@@ -44,6 +44,29 @@ accepted event is logged (nikki/debug_log.py) so "why is she happy/grumpy
 right now" is always traceable to a recent event or ordinary drift, never a
 coin flip.
 
+## Character Brain — the decision pipeline ([nikki/character_brain.py](nikki/character_brain.py))
+
+Character 2.0 Phase 4. The central place "should Nikki react, to what, how
+strongly, and should she speak" gets decided, instead of that logic being
+scattered across ui_reactions.py's individual handlers as ad hoc `if`
+chains. Strict split: the Brain returns a `BehaviorDecision` (intent only --
+action/intensity/speech_required/target/priority/reason); it never touches
+sprites, animation, or TTS. The caller still executes the decision through
+the existing, already-tested systems (reactions.py's line pools,
+_set_action, _say_ambient) -- "Brain decides, existing systems execute."
+
+Only one reaction is wired through it so far: `decide_app_focus` (the
+plan's smallest vertical slice -- a newly-focused app becomes a comment),
+replacing `_on_app_focused`'s inline cooldown/gate logic with a 10-step
+named pipeline (state priority -> user availability -> cooldown ->
+emotional state -> relationship -> current goal [no-op until Phase 3] ->
+select behavior -> speech appropriateness), each step traceable to exactly
+one rejection reason instead of one combined condition. The other reactions
+(proximity, music, drag, ...) deliberately stay on reactions.py's
+declarative table for now -- migrating a dozen already-tested paths at once
+is exactly the regression risk Phase 0 exists to catch; more `decide_*`
+functions land as later phases identify the ad hoc logic they replace.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

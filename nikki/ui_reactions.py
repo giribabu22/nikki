@@ -12,7 +12,7 @@ import time
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from . import daily, debug_log, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
+from . import character_brain, daily, debug_log, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
 from .context import reaction_for
 from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
@@ -186,28 +186,45 @@ class ReactionsMixin:
         self.worker.bus.publish("state_changed", status="idle")
 
     def _on_app_focused(self, app: str | None = None) -> None:
-        """Phase 4: reacts to the focused app (opt-in NIKKI_APP_AWARENESS).
-        The declarative APP_REACTIONS table is the seeded start of Phase 9's
-        reaction registry -- enough to prove the pipe works end to end.
+        """Phase 4 (living-companion roadmap): reacts to the focused app
+        (opt-in NIKKI_APP_AWARENESS). Daily-help: also checks any
+        app-triggered reminders ("remind me when I open vs code to commit")
+        regardless of idle/cooldown state -- unlike the commentary below, a
+        reminder the user explicitly set up should still fire even
+        mid-conversation, not get swallowed by the gate.
 
-        Daily-help: also checks any app-triggered reminders ("remind me
-        when I open vs code to commit") regardless of idle/cooldown state --
-        unlike the quip below, a reminder the user explicitly set up should
-        still fire even mid-conversation, not get swallowed by the gate."""
+        Character 2.0 Phase 4: whether/how to comment now goes through
+        character_brain.decide_app_focus -- the pipeline decides intent
+        (BehaviorDecision), this method still owns execution (looking up
+        the actual line via reactions.reaction_for and speaking it),
+        exactly the "Brain decides, existing systems execute" split the
+        plan requires."""
         if app:
             for what in self.worker.state.reminders.check_app_trigger(app):
                 threading.Thread(target=tts.say, args=(f"Reminder: {what}.",), daemon=True).start()
-        if not self._ambient_gate_open():
+        now = time.monotonic()
+        signals = character_brain.BrainSignals(
+            status=self.status,
+            dragging=self._drag_offset is not None,
+            focus_mode=self.worker.context.focus_mode,
+            app=app,
+            affection_level=self.worker.state.affection.level,
+            curiosity=self.worker.state.needs.get("curiosity"),
+            last_reaction_at=self._last_app_reaction,
+            cooldown_s=_APP_REACTION_COOLDOWN_S * self._personality.app_reaction_cooldown_factor(),
+            now=now,
+            roll=random.random(),
+        )
+        decision = character_brain.decide_app_focus(signals)
+        debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))
+        if decision is None:
             return
-        line = reaction_for(app)
+        line = reaction_for(decision.target)
         if line is None:
             return
-        now = time.monotonic()
-        cooldown = _APP_REACTION_COOLDOWN_S * self._personality.app_reaction_cooldown_factor()
-        if now - self._last_app_reaction < cooldown:
-            return
         self._last_app_reaction = now
-        self._say_ambient(line)
+        if decision.speech_required:
+            self._say_ambient(line)
 
     def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
         """Phase 5: a learned routine recurred (or its usual hour rolled

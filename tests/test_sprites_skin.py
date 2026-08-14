@@ -17,9 +17,13 @@ GENERATED = [n for n in sprites.available_skins() if n != sprites.BUILTIN_SKIN]
 
 # The generated sheets' row layout -- richer than the built-in sheet's
 # (more frames per pose = smoother motion), with four extra poses in rows
-# 8-11. sprites.py maps the first 8 rows the same way as the built-in sheet
-# and exposes 8-11 as DANCE/CHEER/WAVE/GRUMPY.
-EXPECTED_ROW_COUNTS = {0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6}
+# 8-11 and five more (Phase 12 gap-fill) in rows 12-16. sprites.py maps the
+# first 8 rows the same way as the built-in sheet and exposes 8-11 as
+# DANCE/CHEER/WAVE/GRUMPY, 12-16 as SAD/THANK_YOU/TEASE/APOLOGY/STRETCH.
+EXPECTED_ROW_COUNTS = {
+    0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6,
+    12: 8, 13: 6, 14: 6, 15: 8, 16: 8,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -54,6 +58,11 @@ def test_every_generated_skin_has_full_expected_row_layout():
         assert sprites.CHEER == sprites._ROWS.get(9, [])
         assert sprites.WAVE == sprites._ROWS.get(10, [])
         assert sprites.GRUMPY == sprites._ROWS.get(11, [])
+        assert sprites.SAD == sprites._ROWS.get(12, [])
+        assert sprites.THANK_YOU == sprites._ROWS.get(13, [])
+        assert sprites.TEASE == sprites._ROWS.get(14, [])
+        assert sprites.APOLOGY == sprites._ROWS.get(15, [])
+        assert sprites.STRETCH == sprites._ROWS.get(16, [])
 
 
 @pytest.mark.skipif(not GENERATED, reason="no generated skins present")
@@ -63,6 +72,11 @@ def test_new_pose_clips_have_frames():
     assert sprites.CHEER
     assert sprites.WAVE
     assert sprites.GRUMPY
+    assert sprites.SAD
+    assert sprites.THANK_YOU
+    assert sprites.TEASE
+    assert sprites.APOLOGY
+    assert sprites.STRETCH
 
 
 @pytest.mark.skipif(not GENERATED, reason="no generated skins present")

@@ -21,6 +21,17 @@ _DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish hold
 _SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds the REACTING tier
 _APP_REACTION_COOLDOWN_S = 60  # don't react to every alt-tab; focused-app quips are rare
 _PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
+# Character 2.0 Phase 12 gap-fill (apology): the previously-flagged
+# "behavior gap, not just an art gap" (ANIMATION_ART_SPEC.md) -- a grumpy
+# stretch that resolves within this window of a "teased" burst reads as an
+# implicit "sorry I was short with you" beat.
+_APOLOGY_WINDOW_S = 300.0
+_ONE_SHOT_GESTURE_ACTIONS = ("turn", "sit_down", "stand_up", "bow", "sad", "thank_you", "tease", "apology", "stretch")
+APOLOGY_LINES = [
+    "Sorry I was a bit grumpy there.",
+    "My bad for being short with you earlier.",
+    "I didn't mean to be grumpy -- sorry about that.",
+]
 
 
 class ReactionsMixin:
@@ -140,15 +151,19 @@ class ReactionsMixin:
             # as the jump reaction; no new animation code.
             self._bounce_start = now
         elif animation == "sulk":
-            # EMO-style visible sulk on the "ignored" reaction -- reuses the
-            # same one-shot bow flourish _maybe_quip already uses for idle
-            # antics, with the same guards, so no new animation state.
-            # Promoted to the REACTING tier (state_machine.py) so a stray
-            # cursor-proximity ambient reaction can't cut the flourish off
-            # mid-bow; reverts to idle on its own short timer.
+            # EMO-style visible sulk on the "ignored" reaction -- Character
+            # 2.0 Phase 12 gap-fill: prefers the real "sad" droop-plus-
+            # teardrop clip (generated skins) over the plain bow flourish
+            # now that one exists, falling back to bow exactly as before
+            # when it doesn't (built-in sheet). Promoted to the REACTING
+            # tier (state_machine.py) so a stray cursor-proximity ambient
+            # reaction can't cut the flourish off mid-pose; reverts to idle
+            # on its own short timer.
             self.worker.bus.publish("state_changed", status="reacting")
-            if sprites.BOW and not self._is_wandering and self._action not in ("turn", "sit_down", "stand_up", "bow"):
-                self._set_action("bow", sprites.BOW)
+            sulk_clip = sprites.SAD if sprites.SAD else sprites.BOW
+            sulk_action = "sad" if sprites.SAD else "bow"
+            if sulk_clip and not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS:
+                self._set_action(sulk_action, sulk_clip)
             QTimer.singleShot(int(_SULK_DURATION_S * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
         elif animation == "celebrate":
             # game_win: the usual happy-hop bounce plus a confetti burst
@@ -447,6 +462,59 @@ class ReactionsMixin:
         prefix = signature_behaviors.maybe_signature_line("surprise", self._personality.traits())
         line = f"{prefix} Guard alert -- someone's here!" if prefix else "Guard alert -- someone's here!"
         threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+
+    def _on_praise(self, **_ignored) -> None:
+        """Character 2.0 Phase 12 gap-fill (thank_you): a grateful gesture
+        alongside the mood bias emotion_rules.py's "praise" rule already
+        applies (commands.py's "good job"/"well done"/"proud of you").
+        Idle-gated -- a gesture layered on top of an already-spoken "thank
+        you" line, not worth interrupting anything for."""
+        if (
+            sprites.THANK_YOU
+            and self._ambient_gate_open()
+            and not self._is_wandering
+            and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+        ):
+            self._set_action("thank_you", sprites.THANK_YOU)
+
+    def _on_chase_caught(self, **_ignored) -> None:
+        """Character 2.0 Phase 12 gap-fill (tease): a mischievous-trait-
+        gated chance the pounce that caught the cursor (ui_wander.py's
+        _settle_beside_cursor) becomes a playful wink instead of the plain
+        gotcha pose -- layered on top of reactions.py's own chase_caught
+        entry (the GOTCHA_LINES line + jump bounce still fire from that
+        separate subscriber; this only adds the sprite flourish, never
+        replaces the reaction table's own response)."""
+        mischievous = self._personality.traits().get("mischievous", 0.0)
+        if (
+            sprites.TEASE
+            and random.random() < 0.3 + 0.4 * mischievous
+            and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+        ):
+            self._set_action("tease", sprites.TEASE)
+
+    def _on_teased(self, **_ignored) -> None:
+        """Tracks when "teased" last fired -- the signal _maybe_fire_apology
+        (below) needs to decide whether a grumpy mood resolving shortly
+        after counts as "sorry I was short with you." Character 2.0 Phase
+        12 gap-fill; no other call site reads this."""
+        self._last_teased_at = time.monotonic()
+
+    def _maybe_fire_apology(self, before_mood: str, new_mood: str) -> None:
+        """Character 2.0 Phase 12 gap-fill: called by WanderMixin._change_mood
+        after each mood-drift tick with the before/after mood. Fires at most
+        once per "teased" burst -- the timestamp is cleared immediately on
+        firing (or on going stale past _APOLOGY_WINDOW_S) so a later,
+        unrelated grumpy->calm transition can't retrigger it."""
+        if before_mood != "grumpy" or new_mood == "grumpy" or not self._last_teased_at:
+            return
+        recent_enough = time.monotonic() - self._last_teased_at < _APOLOGY_WINDOW_S
+        self._last_teased_at = 0.0
+        if not recent_enough or not self._chatter_allowed():
+            return
+        if sprites.APOLOGY and not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS:
+            self._set_action("apology", sprites.APOLOGY)
+        self._say_ambient(random.choice(APOLOGY_LINES))
 
     def _on_break_suggested(self, minutes: int | None = None) -> None:
         """Daily-help: a continuous session ran past the configured

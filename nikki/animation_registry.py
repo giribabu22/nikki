@@ -43,7 +43,7 @@ class AnimationEntry:
 ANIMATION_REGISTRY: tuple[AnimationEntry, ...] = (
     # -- Emotion (moods.py's BASE_CLIP already ties every mood to a clip) --
     AnimationEntry("happy", "emotion", IMPLEMENTED, "sprites.IDLE", "moods.BASE_CLIP['happy']"),
-    AnimationEntry("sad", "emotion", NOT_IMPLEMENTED, "", "no sad mood/clip exists; closest is grumpy"),
+    AnimationEntry("sad", "emotion", IMPLEMENTED, "sprites.SAD", "Phase 12 gap-fill: kept as a one-shot gesture (not a 13th mood -- see ANIMATION_ART_SPEC.md), reused by the 'ignored' reaction's sulk animation in place of the plain bow; generated skins only"),
     AnimationEntry("grumpy", "emotion", IMPLEMENTED, "sprites.GRUMPY", "generated skins only; degrades to idle on the built-in sheet"),
     AnimationEntry("curious", "emotion", IMPLEMENTED, "sprites.IDLE", "moods.BASE_CLIP['curious']"),
     AnimationEntry("excited", "emotion", IMPLEMENTED, "sprites.WALK", "moods.BASE_CLIP['excited'] -- paces in place"),
@@ -53,16 +53,16 @@ ANIMATION_REGISTRY: tuple[AnimationEntry, ...] = (
     # -- Social ---------------------------------------------------------
     AnimationEntry("greet", "social", IMPLEMENTED, "bounce flourish", "welcomed_back/proximity/presence reactions"),
     AnimationEntry("goodbye", "social", IMPLEMENTED, "sprites.WAVE / sprites.BOW", "_quit_with_farewell"),
-    AnimationEntry("thank_you", "social", NOT_IMPLEMENTED, "", "spoken only (e.g. praise handling); no dedicated gesture"),
-    AnimationEntry("tease", "social", NOT_IMPLEMENTED, "", "no dedicated gesture; DRAG_ANNOYED_LINES is speech-only"),
-    AnimationEntry("apology", "social", NOT_IMPLEMENTED, "", "no apology behavior exists yet"),
+    AnimationEntry("thank_you", "social", IMPLEMENTED, "sprites.THANK_YOU", "Phase 12 gap-fill: _on_praise, a gesture layered onto emotion_rules.py's existing 'praise' mood bias; generated skins only"),
+    AnimationEntry("tease", "social", IMPLEMENTED, "sprites.TEASE", "Phase 12 gap-fill: _on_chase_caught, a mischievous-trait-gated chance layered onto the chase_caught pounce; generated skins only"),
+    AnimationEntry("apology", "social", IMPLEMENTED, "sprites.APOLOGY", "Phase 12 gap-fill: _maybe_fire_apology -- a grumpy mood resolving shortly after 'teased' fires an implicit apology beat (new trigger state, not just new art); generated skins only"),
     AnimationEntry("celebrate", "social", IMPLEMENTED, "sprites.CHEER", "game_win reaction"),
     # -- Physical --------------------------------------------------------
     AnimationEntry("walk", "physical", IMPLEMENTED, "sprites.WALK_RIGHT / WALK_LEFT", "wander system"),
     AnimationEntry("run", "physical", IMPLEMENTED, "sprites.WALK_RIGHT / WALK_LEFT", "Phase 12 gap-fill: chase mode -- same walk frames, cycled at a faster _ACTION_FRAME_MS instead of a distinct run clip"),
     AnimationEntry("jump", "physical", IMPLEMENTED, "bounce flourish", "click/petted/game reactions"),
     AnimationEntry("fall", "physical", IMPLEMENTED, "bounce flourish + gravity step", "dropped off the wander band"),
-    AnimationEntry("stretch", "physical", NOT_IMPLEMENTED, "", "text-only idle antic (_IDLE_ANTICS), no distinct sprite"),
+    AnimationEntry("stretch", "physical", IMPLEMENTED, "sprites.STRETCH", "Phase 12 gap-fill: the stretch idle antic (_IDLE_ANTICS) now plays a real reach-and-arch pose instead of the generic bow-after-quip flourish; generated skins only"),
     AnimationEntry("sleep", "physical", IMPLEMENTED, "sprites.SLEEPY", "OS-idle nap / sleepy mood"),
     AnimationEntry("wake", "physical", IMPLEMENTED, "sprites.IDLE", "welcomed_back reaction on OS-idle return"),
     # -- Environment -------------------------------------------------------

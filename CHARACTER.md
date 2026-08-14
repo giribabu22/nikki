@@ -292,26 +292,42 @@ names onto whichever existing mechanism realizes each one -- a real
 sprites.py clip, a non-sprite mechanism (pupil tracking, a disappear/
 reappear, a wander target), or, honestly, "not yet implemented."
 
-Gap-fill: two of the seven original gaps turned out to be composable from
-material that already exists, with no new art -- `run` reuses the exact
-same WALK_RIGHT/WALK_LEFT frames chase mode already plays, just cycled at
-a faster `_ACTION_FRAME_MS` entry (55ms vs. walk's 90ms) so the legs
-visibly keep pace with chase's own `_CHASE_SPEED_MULT` ground-speed
-boost; `look_at_window` reuses `look_at_cursor`'s exact clamped
-pupil-offset formula, pointed at the active window's center instead of
-the cursor while `goals.OBSERVE` is the pursued goal (its own eligibility
-already means "watching, coding context") -- flagged in the registry note
-as drawn-face-fallback only, since the real sprite sheet has no
-independently-movable eyes to redirect. `thank_you`/`tease`/`apology`/
-`sad` and `stretch` stay genuinely blocked: unlike run/look_at_window,
-none of them can reuse an existing frame, row, or transform -- they'd
-need brand-new iconography (a droop pose, a gratitude gesture, a wink,
-tears), which is exactly the visual-asset task this pass can't
-responsibly make blind, so they're recorded as gaps rather than papered
-over. A test asserts every clip an IMPLEMENTED entry names actually
-exists on the sprites module right now, so the catalog can't silently
-drift from reality;
-the gap list is also surfaced in the debug panel.
+Gap-fill, round 1: two of the seven original gaps turned out to be
+composable from material that already exists, with no new art -- `run`
+reuses the exact same WALK_RIGHT/WALK_LEFT frames chase mode already
+plays, just cycled at a faster `_ACTION_FRAME_MS` entry (55ms vs. walk's
+90ms) so the legs visibly keep pace with chase's own `_CHASE_SPEED_MULT`
+ground-speed boost; `look_at_window` reuses `look_at_cursor`'s exact
+clamped pupil-offset formula, pointed at the active window's center
+instead of the cursor while `goals.OBSERVE` is the pursued goal --
+flagged in the registry note as drawn-face-fallback only, since the real
+sprite sheet has no independently-movable eyes to redirect.
+
+Gap-fill, round 2: the remaining five (`sad`/`thank_you`/`tease`/
+`apology`/`stretch`) turned out to only be blocked on the *hand-drawn*
+built-in sheet -- `make_avatar.py`'s generated skins (milo/coco/pip) are
+parametric `QPainter` code, not illustration, so new rows 12-16 (plus a
+`_draw_eye`/`_draw_arms` refactor for two genuinely new element types --
+an asymmetric wink, clasped arms, and a teardrop) were implementable
+directly; see [ANIMATION_ART_SPEC.md](ANIMATION_ART_SPEC.md) for the full
+parameter curves. Real trigger sites, not just art: `sad` replaces the
+plain bow on the `"ignored"` reaction's sulk animation; `thank_you` is a
+new `_on_praise` subscriber layered onto `emotion_rules.py`'s existing
+praise mood bias; `tease` is a mischievous-trait-gated `_on_chase_caught`
+subscriber layered onto the pounce; `stretch` replaces the generic
+bow-after-quip flourish specifically for the stretch idle-antic line, not
+every line; `apology` needed genuinely new state (`_on_teased` records a
+timestamp, `_maybe_fire_apology` fires at most once when a grumpy mood
+resolves within 5 minutes of it) -- confirming the earlier finding that
+apology was a behavior gap, not just an art gap. All five stay empty on
+the built-in hand-drawn sheet, which still needs an artist; every trigger
+site already falls back to its pre-existing behavior (plain bow, no
+gesture, etc.) when the clip is empty, same contract as
+DANCE/CHEER/WAVE/GRUMPY.
+
+A test asserts every clip an IMPLEMENTED entry names actually exists on
+the sprites module right now, so the catalog can't silently drift from
+reality; the gap list is also surfaced in the debug panel.
 
 ## User experience controls ([nikki/user_controls.py](nikki/user_controls.py))
 

@@ -2,10 +2,19 @@
 
 Companion doc to [nikki/animation_registry.py](nikki/animation_registry.py) and
 [CHARACTER.md](CHARACTER.md)'s "Animation registry / audit" section. `run` and
-`look_at_window` were closed with existing material (no new art); this covers
-the five that are genuinely blocked on new frames: **sad, thank_you, tease,
-apology, stretch**. No code changes in this doc -- it's a spec for whoever
-(human artist or a future coding pass) actually produces the art.
+`look_at_window` were closed with existing material (no new art); this
+originally covered the five that were blocked on new frames: **sad,
+thank_you, tease, apology, stretch**.
+
+**Update: the procedural half of this spec is now implemented.** The
+parameter curves below were written directly into `make_avatar.py` (rows
+12-16, plus the `_draw_eye`/`_draw_arms` additions for wink/clasped/tear),
+with real trigger sites wired in `ui_reactions.py`/`ui_speech.py`/
+`ui_wander.py` -- see CHARACTER.md's "Animation registry / audit" section,
+"Gap-fill, round 2," for the trigger summary. **The built-in hand-drawn
+sheet still needs an artist** -- that part of this doc is still exactly the
+spec to hand off; the rest is now historical record of what the procedural
+implementation followed.
 
 ## Two art pipelines, both need updating
 

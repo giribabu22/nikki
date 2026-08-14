@@ -156,16 +156,23 @@ class SpeechMixin:
                 text = self._pick_varied(_QUIPS[self.mood])
             self._last_quip_text = text
             self._say_ambient(text)
-            if sprites.BOW and not self._is_wandering and self._action not in ("turn", "sit_down", "stand_up", "bow"):
+            # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
+            # its own real pose (generated skins only) instead of the
+            # generic bow-after-quip flourish every other line gets.
+            one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
+            one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
+            if one_shot_clip and not self._is_wandering and self._action not in (
+                "turn", "sit_down", "stand_up", "bow", "sad", "thank_you", "tease", "apology", "stretch",
+            ):
                 was_sitting = self._sitting
 
-                def _after_bow() -> None:
+                def _after_one_shot() -> None:
                     if was_sitting:
                         self._settle_sitting()
                     # otherwise leave it to _sync_action, which picks idle/sleepy next tick
 
-                self._sitting = False  # bow uses the standing pose regardless of prior state
-                self._set_action("bow", sprites.BOW, on_done=_after_bow)
+                self._sitting = False  # bow/stretch use the standing pose regardless of prior state
+                self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
         self._quip_timer.start(self._next_quip_delay_ms())
 
     def _next_quip_delay_ms(self) -> int:
@@ -201,7 +208,7 @@ class SpeechMixin:
             or self._is_wandering
             or self._sitting
             or not sprites.TURN
-            or self._action in ("turn", "sit_down", "stand_up", "bow")
+            or self._action in ("turn", "sit_down", "stand_up", "bow", "sad", "thank_you", "tease", "apology", "stretch")
             or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
             or self._playing_dead()
             or time.monotonic() < self._dancing_until

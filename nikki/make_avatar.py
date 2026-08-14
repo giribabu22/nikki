@@ -27,6 +27,18 @@ there are four poses the original doesn't have at all:
     row 9  = cheer (6)          jump with arms up (game-win celebration)
     row 10 = wave (6)           one arm waving, happy face (farewell/greeting)
     row 11 = grumpy (6)         slumped, half-lidded, frowning (grumpy mood)
+    row 12 = sad (8)            slow droop, single teardrop (ignored reaction)
+    row 13 = thank_you (6)      grateful nod, hands clasped at chest (praise)
+    row 14 = tease (6)          playful wink + head tilt (mischievous chase-catch)
+    row 15 = apology (8)        soft sad bow (grumpy-after-teased resolving)
+    row 16 = stretch (8)        reach up, back arch, one clean peak (idle antic)
+
+Rows 12-16 (Character 2.0 Phase 12 gap-fill, see ANIMATION_ART_SPEC.md) are
+one-shot gestures, same shape as turn/sit/bow/cheer -- not loop-closed.
+They're new poses on the PROCEDURAL skins only: the built-in hand-drawn
+sheet still lacks them (that half genuinely needs an artist, per the spec
+doc), so sprites.SAD/THANK_YOU/TEASE/APOLOGY/STRETCH resolve empty there
+and every call site already falls back accordingly.
 
 Arms are drawn as stubby capsules off the body's sides for cat/bunny; the
 chick keeps its wings. Every new pose is fully parameterized -- add a
@@ -57,7 +69,10 @@ SKINS_DIR = Path(__file__).resolve().parent / "assets" / "skins"
 # Number of frames per action row. Rows 0-7 keep the same *meaning* as the
 # built-in sheet (sprites.py maps them the same way); rows 8-11 are new poses
 # sprites.py exposes as DANCE/CHEER/WAVE/GRUMPY.
-ROW_LAYOUT = {0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6}
+ROW_LAYOUT = {
+    0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6,
+    12: 8, 13: 6, 14: 6, 15: 8, 16: 8,  # Phase 12 gap-fill: sad/thank_you/tease/apology/stretch
+}
 
 
 @dataclass(frozen=True)
@@ -178,6 +193,38 @@ def _draw_arms(
         # (not sin) keeps the sweep closed at the loop boundary.
         sweep = 30 + 60 * (0.5 + 0.5 * math.cos(math.tau * wave_phase))
         _draw_arm(p, color, sx2, sy, sweep, length, width)
+    elif arms == "clasped":
+        # Phase 12 gap-fill (thank_you): both arms angled inward, meeting
+        # low at the chest -- a grateful pose, distinct from "up"'s
+        # outward-diverging reach and "down"'s resting angle.
+        _draw_arm(p, color, sx, sy, 70, length, width)
+        _draw_arm(p, color, sx2, sy, -70, length, width)
+
+
+def _draw_eye(p: QPainter, dark: QColor, ex: float, eye_y: float, shape: str) -> None:
+    """One eye at (ex, eye_y). Split out of _draw_character so "wink" (Phase
+    12 gap-fill) can draw a different shape per side -- every other `eyes`
+    value still draws the same shape on both eyes, calling this twice."""
+    if shape == "open":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(dark))
+        p.drawEllipse(QRectF(ex - 3.5, eye_y - 4.5, 7, 9))
+        p.setBrush(QBrush(QColor(255, 255, 255, 235)))
+        p.drawEllipse(QRectF(ex - 1.5, eye_y - 3.0, 2.6, 2.6))
+    elif shape == "blink":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(dark))
+        p.drawRoundedRect(QRectF(ex - 4.0, eye_y - 1.2, 8, 2.4), 1.2, 1.2)
+    elif shape == "half":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(dark))
+        p.drawEllipse(QRectF(ex - 3.5, eye_y - 2.0, 7, 4))
+    elif shape in ("sleepy", "happy"):
+        # Closed happy arcs: used for sleep and for the cheer's ^ ^ eyes.
+        pen = QPen(dark, 2.6, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(ex - 5.0, eye_y - 3.0, 10, 6), 0, 180 * 16)
 
 
 def _draw_character(
@@ -202,6 +249,7 @@ def _draw_character(
     foot_off_r: float = 0.0,
     foot_lift_l: float = 0.0,
     foot_lift_r: float = 0.0,
+    tear: bool = False,
 ) -> None:
     body_top = bottom + dy - h
     body_cx = cx + lean
@@ -276,28 +324,15 @@ def _draw_character(
     ex_l, ex_r = body_cx - 11.0, body_cx + 11.0
     dark = QColor(ch.dark_line)
     p.setPen(Qt.NoPen)
-    if eyes == "open":
-        p.setBrush(QBrush(dark))
-        p.drawEllipse(QRectF(ex_l - 3.5, eye_y - 4.5, 7, 9))
-        p.drawEllipse(QRectF(ex_r - 3.5, eye_y - 4.5, 7, 9))
-        p.setBrush(QBrush(QColor(255, 255, 255, 235)))
-        p.drawEllipse(QRectF(ex_l - 1.5, eye_y - 3.0, 2.6, 2.6))
-        p.drawEllipse(QRectF(ex_r - 1.5, eye_y - 3.0, 2.6, 2.6))
-    elif eyes == "blink":
-        p.setBrush(QBrush(dark))
-        p.drawRoundedRect(QRectF(ex_l - 4.0, eye_y - 1.2, 8, 2.4), 1.2, 1.2)
-        p.drawRoundedRect(QRectF(ex_r - 4.0, eye_y - 1.2, 8, 2.4), 1.2, 1.2)
-    elif eyes == "half":
-        p.setBrush(QBrush(dark))
-        p.drawEllipse(QRectF(ex_l - 3.5, eye_y - 2.0, 7, 4))
-        p.drawEllipse(QRectF(ex_r - 3.5, eye_y - 2.0, 7, 4))
-    elif eyes in ("sleepy", "happy"):
-        # Closed happy arcs: used for sleep and for the cheer's ^ ^ eyes.
-        pen = QPen(dark, 2.6, Qt.SolidLine, Qt.RoundCap)
-        p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
-        p.drawArc(QRectF(ex_l - 5.0, eye_y - 3.0, 10, 6), 0, 180 * 16)
-        p.drawArc(QRectF(ex_r - 5.0, eye_y - 3.0, 10, 6), 0, 180 * 16)
+    if eyes == "wink":
+        # Phase 12 gap-fill (tease): asymmetric -- one eye open, one closed
+        # -- unlike every other `eyes` value, which draws the same shape on
+        # both sides.
+        _draw_eye(p, dark, ex_l, eye_y, "open")
+        _draw_eye(p, dark, ex_r, eye_y, "blink")
+    else:
+        _draw_eye(p, dark, ex_l, eye_y, eyes)
+        _draw_eye(p, dark, ex_r, eye_y, eyes)
 
     # Cheeks.
     cheek = QColor(ch.cheek)
@@ -322,6 +357,12 @@ def _draw_character(
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(dark))
         p.drawEllipse(QRectF(body_cx - 2.2, eye_y + 5.5, 4.4, 5.2))
+
+    # Phase 12 gap-fill (sad): a single teardrop under the left eye.
+    if tear:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(QColor(120, 170, 220, 200)))
+        p.drawEllipse(QRectF(ex_l - 2.0, eye_y + 6.0, 4.0, 6.0))
 
     # Chick beak + wings.
     if ch.beak:
@@ -370,6 +411,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
     feet, ear_tilt, tail_sway, zzz = "auto", 0.0, 0.0, 0
     arms, wave_phase, tilt_deg = "down", 0.0, 0.0
     foot_off_l = foot_off_r = foot_lift_l = foot_lift_r = 0.0
+    tear = False
 
     if row == 0:  # idle -- full breathing cycle, 2 blinks, tail/ear sway
         t = col / (ROW_LAYOUT[0] - 1)
@@ -453,10 +495,43 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         eyes, mouth = "half", "frown"
         arms = "sulk"
         ear_tilt = 0.12
+    elif row == 12:  # sad -- slow droop, single teardrop (ignored reaction)
+        prog = col / (ROW_LAYOUT[12] - 1)
+        dy = 3.0 * prog
+        h *= 1.0 - 0.12 * prog
+        eyes, mouth = "half", "frown"
+        arms = "sulk"
+        ear_tilt = 0.35 * prog
+        tear = prog > 0.4
+    elif row == 13:  # thank_you -- grateful nod, hands clasped at chest
+        t = col / (ROW_LAYOUT[13] - 1)
+        dy = 2.0 * math.sin(math.pi * t)
+        eyes, mouth = "happy", "smile"
+        arms = "clasped"
+    elif row == 14:  # tease -- playful wink + head tilt
+        t = col / (ROW_LAYOUT[14] - 1)
+        lean = 3.0 * math.sin(math.pi * t)
+        eyes, mouth = "wink", "smile"
+    elif row == 15:  # apology -- a soft, sad bow (bow's sink + sad's face)
+        prog = col / (ROW_LAYOUT[15] - 1)
+        dy = 6.0 * prog
+        h *= 1.0 - 0.20 * prog
+        eyes, mouth = "half", "frown"
+        arms = "sulk"
+        ear_tilt = 0.35 * prog
+        feet = "tucked" if prog > 0.6 else "auto"
+    elif row == 16:  # stretch -- reach up, back arch, one clean peak
+        t = col / (ROW_LAYOUT[16] - 1)
+        stretch = math.sin(math.pi * t)
+        w *= 1.0 - 0.15 * stretch
+        h *= 1.0 + 0.20 * stretch
+        dy = -4.0 * stretch
+        arms = "up"
+        eyes, mouth = "half", "o"
 
     _draw_character(
         p, ch, cx, bottom, w, h, dy, lean, eyes, mouth, feet, ear_tilt, tail_sway, zzz,
-        arms=arms, wave_phase=wave_phase, tilt_deg=tilt_deg,
+        arms=arms, wave_phase=wave_phase, tilt_deg=tilt_deg, tear=tear,
         foot_off_l=foot_off_l, foot_off_r=foot_off_r,
         foot_lift_l=foot_lift_l, foot_lift_r=foot_lift_r,
     )

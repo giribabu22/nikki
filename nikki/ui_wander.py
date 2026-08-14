@@ -692,4 +692,8 @@ class WanderMixin:
         self.worker.state.mood = self.mood  # Phase 11: sync for the AI fallback
         if self.mood != before:
             debug_log.log("mood", old=before, new=self.mood, reason="drift")
+        # Character 2.0 Phase 12 gap-fill: a grumpy mood resolving shortly
+        # after being "teased" gets an implicit apology beat (see
+        # ReactionsMixin._maybe_fire_apology, ui_reactions.py).
+        self._maybe_fire_apology(before, self.mood)
         self._mood_timer.start(random.randint(*_MOOD_CHANGE_MS))

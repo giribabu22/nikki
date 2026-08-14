@@ -93,7 +93,7 @@ def set_skin(name: str) -> bool:
     detect repeated calls, the new list objects make the next same-named
     _set_action call restart with the new frames -- which is exactly the
     restart we want on a skin change."""
-    global _skin, _ROWS, AVAILABLE, IDLE, WALK_RIGHT, WALK_LEFT, WALK, TURN, SIT, SLEEPY, BOW, DANCE, CHEER, WAVE, GRUMPY
+    global _skin, _ROWS, AVAILABLE, IDLE, WALK_RIGHT, WALK_LEFT, WALK, TURN, SIT, SLEEPY, BOW, DANCE, CHEER, WAVE, GRUMPY, SAD, THANK_YOU, TEASE, APOLOGY, STRETCH
     name = (name or BUILTIN_SKIN).strip().lower()
     if name not in available_skins():
         return False
@@ -117,6 +117,15 @@ def set_skin(name: str) -> bool:
     CHEER = _ROWS.get(9, [])
     WAVE = _ROWS.get(10, [])
     GRUMPY = _ROWS.get(11, [])
+    # Character 2.0 Phase 12 gap-fill (rows 12-16): also generated-skins-only
+    # for now -- the built-in hand-drawn sheet still needs an artist (see
+    # ANIMATION_ART_SPEC.md); every call site already falls back when these
+    # resolve empty, same as DANCE/CHEER/WAVE/GRUMPY above.
+    SAD = _ROWS.get(12, [])
+    THANK_YOU = _ROWS.get(13, [])
+    TEASE = _ROWS.get(14, [])
+    APOLOGY = _ROWS.get(15, [])
+    STRETCH = _ROWS.get(16, [])
     _pixmap_cache.clear()
     return True
 
@@ -146,6 +155,14 @@ DANCE = _ROWS.get(8, [])
 CHEER = _ROWS.get(9, [])
 WAVE = _ROWS.get(10, [])
 GRUMPY = _ROWS.get(11, [])
+# Character 2.0 Phase 12 gap-fill (rows 12-16): sad/thank_you/tease/apology/
+# stretch -- generated-skins-only, same fallback contract as DANCE/CHEER/
+# WAVE/GRUMPY above (empty on the built-in sheet).
+SAD = _ROWS.get(12, [])
+THANK_YOU = _ROWS.get(13, [])
+TEASE = _ROWS.get(14, [])
+APOLOGY = _ROWS.get(15, [])
+STRETCH = _ROWS.get(16, [])
 
 
 def pixmap(file_name: str, flipped: bool = False) -> QPixmap:

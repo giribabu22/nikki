@@ -26,6 +26,13 @@ _ACTION_FRAME_MS = {
     "bow": 150,
     "cheer": 90,  # game-win celebration flourish (generated skins only)
     "wave": 140,  # farewell/greeting wave (generated skins only)
+    # Character 2.0 Phase 12 gap-fill: one-shot gestures, generated skins
+    # only (built-in sheet still needs an artist -- ANIMATION_ART_SPEC.md).
+    "sad": 150,
+    "thank_you": 150,
+    "tease": 140,
+    "apology": 150,
+    "stretch": 140,
 }
 
 _BLINK_MS = (2_000, 6_000)  # (min, max) delay between blinks
@@ -505,7 +512,11 @@ class AnimationMixin:
             ):
                 self._set_action("idle", sprites.IDLE)
             return
-        if self._action in ("turn", "sit_down", "stand_up", "bow", "cheer", "wave") and self._on_action_done is not None:
+        if (
+            self._action
+            in ("turn", "sit_down", "stand_up", "bow", "cheer", "wave", "sad", "thank_you", "tease", "apology", "stretch")
+            and self._on_action_done is not None
+        ):
             return
         if self._forced_action is not None:
             if time.monotonic() < self._forced_until:

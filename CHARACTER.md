@@ -310,6 +310,33 @@ discrete clips, not a rig; needs new art, same kind of gap
 (would need an always-on mic, which conflicts with Nikki's deliberate
 "mic only opens on tap" privacy design).
 
+## Developer debug HUD ([nikki/ui_debug_hud.py](nikki/ui_debug_hud.py))
+
+Character 2.0 Phase 14. The plan's own sketch was a live "NIKKI DEBUG"
+panel (state/mood/needs/affection/relationship/context/goal/last
+event/decision/reason); Phase 0 had only ever built a `QMessageBox`
+snapshot off the right-click menu -- accurate, but static, so tuning meant
+"close it, reopen it, hope you caught the state you wanted." `DebugHUD`
+(modeled on `SpeechBubble`: a separate frameless/translucent/always-on-top
+`QWidget`, pinned to a fixed screen corner instead of the pet) is now
+refreshed every anim tick via `MenuMixin._poll_debug_hud` -- the same
+"poll an always-available secondary widget on the existing tick" pattern
+`_poll_speech` already uses, no new timer, and `DebugHUD.show_lines` skips
+its own repaint when nothing actually changed. `MenuMixin._debug_hud_lines`
+builds the plan's exact field list from state that already existed
+(`needs.snapshot()`'s energy/curiosity/stress, `affection.score`/`.level`,
+`daily_life.current_goal`, `social_awareness.classify_activity`) plus two
+new `debug_log.py` reads -- `last_event_line()` (the ring buffer's newest
+entry) and `last_decision()` (the most recent entry carrying an explicit
+`reason`, which `character_brain.decide_app_focus` and
+`daily_life.py`'s goal picks already log) -- so "Decision"/"Reason" are
+real trace data, not new instrumentation. Gated behind the same
+`NIKKI_DEBUG` flag Phase 0's menu entry used (`self._debug_hud` is `None`
+on a normal run, so `_poll_debug_hud` is a no-op check-and-return); the
+Phase 0 message box stays as-is for the full-detail one-shot dump
+(identity, milestones, memory counts, personality traits, animation gaps)
+the HUD deliberately doesn't try to cram into a live-refreshing panel.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

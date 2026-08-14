@@ -419,6 +419,7 @@ class AnimationMixin:
             self._sync_action()
             self._advance_animation()
         self._poll_speech()
+        self._poll_debug_hud()
         self._publish_proximity()
         self._publish_music()
         self._publish_presence()

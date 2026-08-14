@@ -66,3 +66,29 @@ def format_recent(limit: int = 20) -> str:
         fields = " ".join(f"{k}={v}" for k, v in entry.items() if k not in ("ts", "category"))
         lines.append(f"[{when}] {entry['category']}: {fields}" if fields else f"[{when}] {entry['category']}")
     return "\n".join(lines) if lines else "(no debug events recorded yet)"
+
+
+def last_event_line() -> str:
+    """The single most recent event, one compact line -- Character 2.0
+    Phase 14's live HUD "Last Event" field. Same field formatting as
+    format_recent, minus the timestamp (the HUD itself is the live view;
+    a wall-clock stamp on every one-line refresh isn't worth the noise)."""
+    if not recent:
+        return "(none yet)"
+    entry = recent[-1]
+    fields = " ".join(f"{k}={v}" for k, v in entry.items() if k not in ("ts", "category"))
+    return f"{entry['category']}: {fields}" if fields else entry["category"]
+
+
+def last_decision() -> tuple[str, str]:
+    """The most recent logged event that carried an explicit `reason` --
+    character_brain.py's decide_app_focus and daily_life.py's goal picks
+    both log why they fired (or didn't) -- for Phase 14's live HUD
+    "Decision"/"Reason" fields. Falls back to ("(none yet)", "") when
+    nothing in the ring buffer has a reason yet."""
+    for entry in reversed(recent):
+        reason = entry.get("reason")
+        if reason:
+            label = entry.get("event") or entry.get("new") or entry.get("category")
+            return str(label), str(reason)
+    return "(none yet)", ""

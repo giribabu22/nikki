@@ -106,6 +106,7 @@ from .ui_drag import DragMixin
 from .ui_menu import MenuMixin
 from .ui_reactions import ReactionsMixin
 from .ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
+from .ui_debug_hud import DebugHUD
 from .ui_speech import (
     SpeechBubble,
     SpeechMixin,
@@ -622,6 +623,11 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # with actual audio playback, not shown all at once.
         self._speech = SpeechBubble()
         self._last_shown_speech: str | None = None
+        # Character 2.0 Phase 14: an always-visible, live-updating debug HUD
+        # replacing Phase 0's "reopen the menu to refresh" QMessageBox --
+        # only exists at all when NIKKI_DEBUG is on, same gate the old menu
+        # entry used, so a normal run pays nothing for it.
+        self._debug_hud = DebugHUD() if debug_log.ENABLED else None
         self._active_performance = None  # the tts.NikkiPerformance currently being revealed, or None
         self._speech_hide_timer = QTimer(self)
         self._speech_hide_timer.setSingleShot(True)

@@ -1,0 +1,90 @@
+"""Tests for the Character 2.0 Phase 14 live debug HUD: MenuMixin.
+_debug_hud_lines (pure -- no Qt) and _poll_debug_hud's guard around the
+optional DebugHUD widget. Same "construct via __new__, no real Qt widgets"
+approach as the other ui_reactions.py/ui_menu.py regression tests --
+DebugHUD itself (the QWidget) is exercised only through a stub here,
+consistent with the rest of the suite treating nikki.ui as import-safe but
+not Qt-display-tested."""
+from types import SimpleNamespace
+
+from nikki import debug_log, ui
+
+
+def _bare_bubble():
+    b = ui.Bubble.__new__(ui.Bubble)
+    b.status = "idle"
+    b.mood = "content"
+    b.worker = SimpleNamespace(
+        context=SimpleNamespace(focus_mode="normal"),
+        state=SimpleNamespace(
+            needs=SimpleNamespace(
+                snapshot=lambda: {"energy": 67.0, "curiosity": 82.0, "stress": 18.0},
+            ),
+            affection=SimpleNamespace(score=47.4, level="friend"),
+            daily_life=SimpleNamespace(current_goal="OBSERVE"),
+        ),
+    )
+    return b
+
+
+def _clear():
+    debug_log.recent.clear()
+
+
+def test_debug_hud_lines_includes_the_plans_header_and_core_fields():
+    _clear()
+    b = _bare_bubble()
+    lines = b._debug_hud_lines()
+    assert lines[0] == "NIKKI DEBUG"
+    assert "State: IDLE" in lines
+    assert "Mood: Content" in lines
+    assert "Energy: 67" in lines
+    assert "Curiosity: 82" in lines
+    assert "Stress: 18" in lines
+    assert "Affection: 47" in lines
+    assert "Relationship: Friend" in lines
+    assert "Goal: Observe" in lines
+
+
+def test_debug_hud_lines_goal_none_reads_as_none():
+    _clear()
+    b = _bare_bubble()
+    b.worker.state.daily_life.current_goal = None
+    lines = b._debug_hud_lines()
+    assert "Goal: None" in lines
+
+
+def test_debug_hud_lines_surfaces_last_event_and_decision():
+    _clear()
+    b = _bare_bubble()
+    debug_log.log("reaction", event="app_focused", selected=True, reason="curiosity=80 app='vscode'")
+    lines = b._debug_hud_lines()
+    last_event_idx = lines.index("Last Event:") + 1
+    decision_idx = lines.index("Decision:") + 1
+    reason_idx = lines.index("Reason:") + 1
+    assert "app_focused" in lines[last_event_idx]
+    assert lines[decision_idx] == "app_focused"
+    assert "curiosity=80" in lines[reason_idx]
+
+
+def test_debug_hud_lines_reason_falls_back_when_nothing_logged():
+    _clear()
+    b = _bare_bubble()
+    lines = b._debug_hud_lines()
+    reason_idx = lines.index("Reason:") + 1
+    assert lines[reason_idx] == "(none yet)"
+
+
+def test_poll_debug_hud_is_a_noop_when_hud_disabled():
+    b = _bare_bubble()
+    b._debug_hud = None
+    b._poll_debug_hud()  # must not raise -- NIKKI_DEBUG off is the default/common case
+
+
+def test_poll_debug_hud_refreshes_an_enabled_hud():
+    b = _bare_bubble()
+    shown = []
+    b._debug_hud = SimpleNamespace(show_lines=lambda lines: shown.append(lines))
+    b._poll_debug_hud()
+    assert len(shown) == 1
+    assert shown[0][0] == "NIKKI DEBUG"

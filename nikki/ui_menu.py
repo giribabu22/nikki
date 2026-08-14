@@ -254,6 +254,51 @@ class MenuMixin:
         box.setIcon(QMessageBox.Information)
         box.exec()
 
+    def _debug_hud_lines(self) -> list[str]:
+        """Character 2.0 Phase 14: the plan's own live "NIKKI DEBUG" panel
+        layout (state/mood/needs/affection/relationship/context/goal/last
+        event/decision/reason) -- condensed from the same state
+        _show_debug_state already reads, not a new data source. Pure
+        (no Qt), so it's testable without a running app; _poll_debug_hud
+        is the only caller that touches the widget itself."""
+        state = self.worker.state
+        needs_v = state.needs.snapshot()
+        activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
+        goal = state.daily_life.current_goal
+        decision, reason = debug_log.last_decision()
+        return [
+            "NIKKI DEBUG",
+            "",
+            f"State: {self.status.upper()}",
+            f"Mood: {self.mood.capitalize()}",
+            f"Energy: {needs_v.get('energy', 0):.0f}",
+            f"Curiosity: {needs_v.get('curiosity', 0):.0f}",
+            f"Stress: {needs_v.get('stress', 0):.0f}",
+            f"Affection: {round(state.affection.score)}",
+            f"Relationship: {state.affection.level.capitalize()}",
+            "",
+            f"Context: {activity}",
+            f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
+            "",
+            "Last Event:",
+            debug_log.last_event_line(),
+            "",
+            "Decision:",
+            decision,
+            "",
+            "Reason:",
+            reason or "(none yet)",
+        ]
+
+    def _poll_debug_hud(self) -> None:
+        """Called every anim tick (see ui_animation.py._on_anim_tick) when
+        NIKKI_DEBUG is on -- same "poll an always-available secondary
+        widget on the existing tick" pattern SpeechBubble already uses, no
+        new timer. DebugHUD.show_lines is itself a no-op repaint when
+        nothing changed, so this is cheap even at ~30fps."""
+        if self._debug_hud is not None:
+            self._debug_hud.show_lines(self._debug_hud_lines())
+
     def _build_appearance_menu(self, parent_menu: QMenu) -> None:
         """Avatar/outfit/size/speed -- exclusive-choice submenus under one
         "Appearance" submenu of parent_menu, each backed by a QActionGroup so

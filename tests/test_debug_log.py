@@ -63,3 +63,40 @@ def test_format_recent_respects_limit():
         debug_log.log("reaction", event=f"e{i}", selected=True)
     text = debug_log.format_recent(limit=2)
     assert text.count("reaction:") == 2
+
+
+def test_last_event_line_empty_buffer():
+    _clear()
+    assert debug_log.last_event_line() == "(none yet)"
+
+
+def test_last_event_line_is_the_most_recent_entry():
+    _clear()
+    debug_log.log("mood", old="happy", new="curious")
+    debug_log.log("affection", event="tap", delta=0.5)
+    line = debug_log.last_event_line()
+    assert line.startswith("affection:")
+    assert "event=tap" in line
+
+
+def test_last_decision_empty_buffer():
+    _clear()
+    assert debug_log.last_decision() == ("(none yet)", "")
+
+
+def test_last_decision_finds_most_recent_reasoned_entry():
+    _clear()
+    debug_log.log("mood", old="happy", new="curious")  # no reason -- skipped
+    debug_log.log("reaction", event="app_focused", selected=True, reason="curiosity=80 focus_mode='coding'")
+    debug_log.log("need", event="tick")  # no reason -- doesn't shadow the reasoned entry above
+    decision, reason = debug_log.last_decision()
+    assert decision == "app_focused"
+    assert "curiosity=80" in reason
+
+
+def test_last_decision_falls_back_to_new_or_category_label():
+    _clear()
+    debug_log.log("goal", old="WANDER", new="OBSERVE", reason="curiosity high")
+    decision, reason = debug_log.last_decision()
+    assert decision == "OBSERVE"
+    assert reason == "curiosity high"

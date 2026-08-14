@@ -54,6 +54,54 @@ _GREETINGS = {
 # top tier, so the nickname is a Best-Friend reward, not a default.
 _NICKNAMES = ["champ", "chief", "sunshine", "pal", "buddy", "legend"]
 
+# Character 2.0 Phase 5: declarative behavioral differences per tier (plan
+# section 9) -- formality, how often she teases *you* (distinct from the
+# existing "teased" event, which is you dragging/picking *her* up
+# repeatedly), whether personal callbacks are in-bounds, and how big a
+# celebration/reunion reads. A reference layer other phases can consult
+# (dialogue selection, the Character Brain's intensity choices) -- same
+# "documented now, consumed later" seam character.py's identity took in
+# Phase 1. Not consumed by any dialogue logic yet.
+RELATIONSHIP_STYLE = {
+    "stranger": {
+        "formality": "formal",
+        "teasing_chance": 0.0,
+        "personal_references": False,
+        "celebration_intensity": "mild",
+    },
+    "acquaintance": {
+        "formality": "friendly",
+        "teasing_chance": 0.05,
+        "personal_references": False,
+        "celebration_intensity": "mild",
+    },
+    "friend": {
+        "formality": "casual",
+        "teasing_chance": 0.15,
+        "personal_references": True,
+        "celebration_intensity": "normal",
+    },
+    "close friend": {
+        "formality": "casual",
+        "teasing_chance": 0.25,
+        "personal_references": True,
+        "celebration_intensity": "strong",
+    },
+    "best friend": {
+        "formality": "warm",
+        "teasing_chance": 0.3,
+        "personal_references": True,
+        "celebration_intensity": "strongest",
+    },
+}
+
+
+def style_for(level: str) -> dict:
+    """A copy of `level`'s behavioral-style entry, falling back to
+    "stranger" for an unrecognized level so callers never index a missing
+    key."""
+    return dict(RELATIONSHIP_STYLE.get(level, RELATIONSHIP_STYLE["stranger"]))
+
 
 def event_delta(event: str) -> float:
     """The score delta `record(event)` applies (0.0 for an unknown/amount-

@@ -90,6 +90,25 @@ same guard `_on_long_session` already uses: GET_ATTENTION walks toward the
 cursor (WanderMixin's `_try_start_follow`), DANCE plays the same flourish
 the music reaction does.
 
+## Relationship milestones ([nikki/relationship_memory.py](nikki/relationship_memory.py))
+
+Character 2.0 Phase 5. Complements the relationship score/tier below with a
+persisted, one-time-only record of the plan's own milestone list --
+first_meeting, first_game, first_win, first_long_conversation,
+first_compliment, first_nickname, first_shared_routine -- each fired at
+most once, ever, wired to the events that already exist on the bus (tap,
+game_win/game_loss, praise, habit_detected) plus two direct call sites
+(the nickname actually being spoken; a conversation-cycle counter, since
+nothing tracks a single conversation's *duration* -- first_long_
+conversation is documented as counting the 5th conversation instead).
+Reaching one publishes `milestone_reached`, which ui_reactions.py's
+_on_milestone_reached speaks through the same idle-gated ambient-speech
+path everything else uses. affection.py also gained a declarative
+`RELATIONSHIP_STYLE`/`style_for()` reference table (formality, how often
+she teases *you*, whether personal callbacks are in-bounds, celebration
+intensity per tier) -- documented now, not yet consumed by any dialogue
+logic, same seam nikki/character.py's identity used in Phase 1.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

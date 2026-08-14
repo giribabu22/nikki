@@ -28,6 +28,7 @@ from .memory import MemoryStore
 from .mood_weighting import RecentEvents
 from .needs import Needs
 from .personality import Personality
+from .relationship_memory import RelationshipMemory
 from .reminders import ReminderStore
 from .routine import RoutineScheduler
 
@@ -64,6 +65,10 @@ class NikkiState:
         # pet is currently pursuing -- re-evaluated on the same 60s tick
         # (see BrowserWorker's background_tick subscription in ui.py).
         self.daily_life = DailyLifeScheduler()
+        # Character 2.0 Phase 5: one-time relationship milestones (first
+        # game, first win, first compliment, ...) -- complements Affection's
+        # continuous score/tier, unchanged.
+        self.relationship_memory = RelationshipMemory()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

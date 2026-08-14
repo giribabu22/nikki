@@ -142,6 +142,7 @@ class BrowserWorker:
         # recent_events above doesn't track.
         self.state.emotional_events.subscribe_to(bus)
         self.state.daily_life.subscribe_to(bus)
+        self.state.relationship_memory.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -307,6 +308,8 @@ class BrowserWorker:
         if not reverified:
             affection = self.state.affection
             nick = affection.nickname()
+            if nick:
+                self.state.relationship_memory.mark("first_nickname")
             greeting = f"Hey, {nick}!" if nick else affection.greeting()
             tts.say(greeting)
 
@@ -323,6 +326,7 @@ class BrowserWorker:
                 # A finished listen->respond cycle is the relationship's
                 # bread and butter -- counts more than a bare tap.
                 self.state.affection.record("conversation")
+                self.state.relationship_memory.note_conversation()
         finally:
             self.bus.publish("state_changed", status="idle")
 
@@ -344,6 +348,7 @@ class BrowserWorker:
         try:
             handle(phrase, browser, self.state)
             self.state.affection.record("conversation")
+            self.state.relationship_memory.note_conversation()
         finally:
             self.bus.publish("state_changed", status="idle")
 
@@ -440,6 +445,9 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         worker.bus.subscribe("app_focused", self._on_app_focused)
         # Phase 5: a learned routine recurred -- say its line.
         worker.bus.subscribe("habit_detected", self._on_habit_detected)
+        # Character 2.0 Phase 5: a relationship milestone was reached for
+        # the first time ever.
+        worker.bus.subscribe("milestone_reached", self._on_milestone_reached)
         # Phase 7: the daily routine bucket changed (wake/lunch/evening/night)
         # -- say a one-line quip, idle-gated like the other reactions.
         worker.bus.subscribe("routine_transition", self._on_routine_transition)

@@ -13,7 +13,7 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
+from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, relationship_memory, routine, sprites, state_machine, tts
 from .context import reaction_for
 from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
@@ -224,6 +224,21 @@ class ReactionsMixin:
             now = time.monotonic()
             self._dancing_until = now + 4.0
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+
+    def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
+        """Character 2.0 Phase 5: a relationship milestone (nikki/
+        relationship_memory.py) was reached for the first time ever -- a
+        rare, one-shot celebratory line through the same ambient-speech
+        path other reactions use. Idle-gated like the other ambient
+        reactions; a milestone landing mid-conversation just waits for the
+        gate to open naturally (RelationshipMemory.mark() already
+        guarantees this fires at most once per milestone, so there's
+        nothing to lose by not forcing it through immediately)."""
+        if not milestone or not self._ambient_gate_open():
+            return
+        line = relationship_memory.milestone_line(milestone)
+        if line:
+            self._say_ambient(line)
 
     def _on_app_focused(self, app: str | None = None) -> None:
         """Phase 4 (living-companion roadmap): reacts to the focused app

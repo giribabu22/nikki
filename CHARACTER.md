@@ -80,15 +80,25 @@ weight, a duration, and a cooldown. `DailyLifeScheduler` re-evaluates on the
 least its own picked duration before the next tick can replace it, so it
 doesn't flip every minute.
 
-Deliberately not a rewrite of the wander system: most goals
-(EXPLORE/OBSERVE/REST/NAP/PLAY/STAY_NEAR_USER/PEEK_AT_WINDOW/WANDER) are
-signal-only for now, exposed as `NikkiState.daily_life.current_goal` for
-the Character Brain (decide_app_focus now skips app commentary during
-REST/NAP) and the debug panel to read. Two goals get one concrete,
-low-risk consequence, both by reusing already-tested behavior under the
-same guard `_on_long_session` already uses: GET_ATTENTION walks toward the
-cursor (WanderMixin's `_try_start_follow`), DANCE plays the same flourish
-the music reaction does.
+Not a rewrite of the wander system: every goal gets its behavioral
+consequence by reusing already-tested behavior, not new movement code,
+under the same guard `_on_long_session` already uses. `current_goal` is
+still exposed as `NikkiState.daily_life.current_goal` for the Character
+Brain (`decide_app_focus` skips app commentary during REST/NAP) and the
+debug panel to read. GET_ATTENTION and STAY_NEAR_USER walk toward/shadow
+the cursor and PLAY chases it (all `WanderMixin._try_start_follow`, the
+latter two pinning its usual weighted follow/chase/run_away roll instead
+of leaving it to chance); DANCE plays the same flourish the music
+reaction does; REST sits in place and NAP plays the sleepy pose (the same
+sit-down and OS-idle-nap animations the wander system and `_on_idle_state`
+already use); EXPLORE and OBSERVE nudge the very next wander target
+toward curiosity-flavored picks -- monitor jump/icon peek for EXPLORE,
+window peek/sit for OBSERVE -- via a one-shot bias flag
+(`WanderMixin._pending_goal_bias`) consumed by `_begin_walk_to_new_target`,
+then kick off that wander immediately instead of waiting for the passive
+timer; PEEK_AT_WINDOW (Phase 9) occasionally says a curiosity line. Only
+WANDER stays signal-only -- it's the fallback goal the passive wander
+cycle already runs by default, so there's nothing to add.
 
 ## Relationship milestones ([nikki/relationship_memory.py](nikki/relationship_memory.py))
 

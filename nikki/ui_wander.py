@@ -165,6 +165,11 @@ class WanderMixin:
         if not self._is_idle_tier() or self._falling or not self.isVisible():
             self._wander_timer.start(2_000)
             return
+        # Character 2.0 Phase 3 gap-fill: EXPLORE/OBSERVE goals (nikki/goals.py,
+        # via _on_daily_life_tick) set this once to nudge this call toward
+        # curiosity-flavored targets instead of a plain wander -- consumed
+        # here so it never leaks into the wander cycle after this one.
+        goal_bias, self._pending_goal_bias = self._pending_goal_bias, None
         follow_chance = min(1.0, _FOLLOW_CHANCE * self._personality.follow_frequency_factor())
         if self._cursor_follow_enabled and random.random() < follow_chance and self._try_start_follow():
             return  # this wander is a cursor-shadowing session instead
@@ -176,7 +181,8 @@ class WanderMixin:
         # other target, so crossing the shared edge (or "jumping" across a
         # gap between non-contiguous monitors) reads as one continuous walk.
         neighbors = self._adjacent_screens(zones)
-        if neighbors and random.random() < _MONITOR_JUMP_CHANCE:
+        monitor_jump_chance = _MONITOR_JUMP_CHANCE * (2.0 if goal_bias == "explore" else 1.0)
+        if neighbors and random.random() < monitor_jump_chance:
             target_screen = random.choice(neighbors)
             tgeo = target_screen.availableGeometry()
             tox, toy = tgeo.x(), tgeo.y()
@@ -202,8 +208,11 @@ class WanderMixin:
         if window_rect is not None and self._focus_mode != "coding":
             wleft, wtop, wright, _wbottom = window_rect
             if wright - wleft > self.width():
+                observe_mult = 2.0 if goal_bias == "observe" else 1.0
+                window_sit_chance = _WINDOW_SIT_CHANCE * observe_mult
+                window_peek_chance = _WINDOW_PEEK_CHANCE * observe_mult
                 roll = random.random()
-                if roll < _WINDOW_SIT_CHANCE:
+                if roll < window_sit_chance:
                     x = random.randint(wleft, wright - self.width())
                     y = max(0, wtop - self.height())
                     self._pending_window_sit = True
@@ -211,7 +220,7 @@ class WanderMixin:
                     self._wander_target = QPoint(x, y)
                     self._begin_walk(1 if x >= self.x() else -1)
                     return
-                if roll < _WINDOW_SIT_CHANCE + _WINDOW_PEEK_CHANCE:
+                if roll < window_sit_chance + window_peek_chance:
                     x = random.randint(wleft, wright - self.width())
                     y = max(0, wtop - self.height() // 2)  # a shallower peek, half-height over the edge
                     self._pending_window_peek = True
@@ -224,7 +233,8 @@ class WanderMixin:
         # arrival (handled in _finish_wander). Same target-selection shape,
         # new target category; falls back to a normal target if the icon
         # zone is fully blocked.
-        if icon_targets.roll_icon_peek(_ICON_PEEK_CHANCE):
+        icon_peek_chance = _ICON_PEEK_CHANCE * (2.0 if goal_bias == "explore" else 1.0)
+        if icon_targets.roll_icon_peek(icon_peek_chance):
             local_x, local_y = icon_targets.pick_icon_spot(
                 zones["screen_width"], zones["screen_height"], self.width(), self.height()
             )
@@ -322,13 +332,16 @@ class WanderMixin:
                 return mode
         return "follow"
 
-    def _try_start_follow(self) -> bool:
+    def _try_start_follow(self, forced_mode: str | None = None) -> bool:
         """Starts a short cursor-relational session -- follow, chase, or
-        run_away, picked by _pick_cursor_mode. Returns False (leaving state
-        untouched) when there's nowhere meaningful to go -- e.g. the cursor
-        is already right on top of the pet for a follow/chase, closer than
-        a single walk step -- and the caller picks a normal target instead."""
-        self._cursor_mode = self._pick_cursor_mode()
+        run_away, picked by _pick_cursor_mode (or pinned to forced_mode --
+        Character 2.0 Phase 3 gap-fill: PLAY always chases, STAY_NEAR_USER
+        always follows, instead of leaving it to the usual weighted roll).
+        Returns False (leaving state untouched) when there's nowhere
+        meaningful to go -- e.g. the cursor is already right on top of the
+        pet for a follow/chase, closer than a single walk step -- and the
+        caller picks a normal target instead."""
+        self._cursor_mode = forced_mode or self._pick_cursor_mode()
         self._update_follow_target()
         speed = _WALK_SPEED_PX.get(self.mood, 3.0)
         if (

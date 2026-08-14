@@ -192,18 +192,23 @@ class ReactionsMixin:
     def _on_daily_life_tick(self, **_ignored) -> None:
         """Character 2.0 Phase 3: re-evaluates the current autonomous goal
         (nikki/goals.py, via NikkiState.daily_life) on the same 60s tick
-        everything else uses -- no new timer. Most goals (EXPLORE/OBSERVE/
-        REST/NAP/PLAY/STAY_NEAR_USER/PEEK_AT_WINDOW/WANDER) are
-        deliberately signal-only for now, exposed as state.daily_life.
-        current_goal for the Character Brain and debug panel to read --
-        rewriting the already-tested wander system to physically enact each
-        one is future work, not this phase. Three goals get one concrete,
-        low-risk consequence by reusing existing, already-tested behavior
-        under the exact guard _on_long_session already uses for the same
-        "walk over" move: GET_ATTENTION (approach the cursor), DANCE (the
-        same flourish the music reaction plays), and (Character 2.0 Phase 9)
-        PEEK_AT_WINDOW (an occasional curiosity line via
-        nikki/signature_behaviors.py, no wander-system changes)."""
+        everything else uses -- no new timer. Every goal now gets one
+        concrete, low-risk consequence by reusing existing, already-tested
+        behavior under the exact guard _on_long_session already uses for
+        the same "walk over" move: GET_ATTENTION (approach the cursor),
+        DANCE (the same flourish the music reaction plays), PEEK_AT_WINDOW
+        (Character 2.0 Phase 9: an occasional curiosity line via
+        nikki/signature_behaviors.py, no wander-system changes), REST (sits
+        in place -- the same sit_down/_settle_sitting the wander system
+        already uses on its own dice roll), NAP (the same sleepy pose
+        _on_idle_state plays for an OS-idle nap), PLAY/STAY_NEAR_USER (pin
+        _try_start_follow's usual weighted roll to chase/follow instead of
+        leaving it to chance), and EXPLORE/OBSERVE (nudge the very next
+        wander target toward curiosity-flavored picks -- monitor jump/icon
+        peek, or window peek/sit -- via WanderMixin._pending_goal_bias,
+        consumed by _begin_walk_to_new_target). WANDER stays signal-only:
+        it's the fallback goal the passive wander cycle already runs by
+        default, so there's nothing new to add."""
         needs_v = self.worker.state.needs.snapshot()
         signals = goals.GoalSignals(
             hour=datetime.now().hour,
@@ -239,6 +244,22 @@ class ReactionsMixin:
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
             if line:
                 self._say_ambient(line)
+        elif new_goal == goals.REST:
+            if sprites.SIT and not self._sitting:
+                self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
+        elif new_goal == goals.NAP:
+            if sprites.SLEEPY:
+                self._set_action("sleepy", sprites.SLEEPY)
+        elif new_goal == goals.PLAY and self._cursor_follow_enabled:
+            self._try_start_follow(forced_mode="chase")
+        elif new_goal == goals.STAY_NEAR_USER and self._cursor_follow_enabled:
+            self._try_start_follow(forced_mode="follow")
+        elif new_goal == goals.EXPLORE:
+            self._pending_goal_bias = "explore"
+            self._start_new_wander()
+        elif new_goal == goals.OBSERVE:
+            self._pending_goal_bias = "observe"
+            self._start_new_wander()
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
         """Character 2.0 Phase 5: a relationship milestone (nikki/

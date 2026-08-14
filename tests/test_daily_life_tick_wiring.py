@@ -1,9 +1,12 @@
 """Regression test: nikki/ui_reactions.py's _on_daily_life_tick (Character
 2.0 Phase 3) assembles GoalSignals from live Bubble/worker state, drives
-NikkiState.daily_life.check(), and reacts to three goals with a concrete
+NikkiState.daily_life.check(), and reacts to every goal with a concrete
 consequence (GET_ATTENTION -> approach the cursor, DANCE -> the music
-flourish, PEEK_AT_WINDOW -> an occasional curiosity line, Phase 9) without
-touching sprites/animation directly for anything else.
+flourish, PEEK_AT_WINDOW -> an occasional curiosity line (Phase 9),
+REST -> sit in place, NAP -> the sleepy pose, PLAY/STAY_NEAR_USER -> a
+forced chase/follow cursor-relational session, EXPLORE/OBSERVE -> an
+immediate, curiosity-biased wander) except WANDER, which stays
+signal-only since it's the passive wander cycle's own default.
 
 Same "construct via __new__, no real Qt widgets" approach as the other
 ui_reactions.py regression tests."""
@@ -22,13 +25,18 @@ def _bare_bubble(**daily_life_overrides):
     b._dancing_until = 0.0
     b._action = "idle"
     b._facing = 1
+    b._sitting = False
+    b._cursor_follow_enabled = True
+    b._pending_goal_bias = None
     b._personality = SimpleNamespace(traits=lambda: {})
     follow_calls = []
-    b._try_start_follow = lambda: follow_calls.append(True)
+    b._try_start_follow = lambda forced_mode=None: follow_calls.append(forced_mode)
     set_action_calls = []
     b._set_action = lambda name, clip, on_done=None: set_action_calls.append(name)
     spoken = []
     b._say_ambient = lambda text: spoken.append(text) or True
+    wander_calls = []
+    b._start_new_wander = lambda: wander_calls.append(True)
     daily_life = SimpleNamespace(current_goal=None, **daily_life_overrides)
     b.worker = SimpleNamespace(
         context=SimpleNamespace(focus_mode="normal"),
@@ -45,6 +53,7 @@ def _bare_bubble(**daily_life_overrides):
     b._follow_calls = follow_calls
     b._set_action_calls = set_action_calls
     b._spoken = spoken
+    b._wander_calls = wander_calls
     return b
 
 
@@ -60,7 +69,7 @@ def test_daily_life_tick_calls_check_with_assembled_signals():
 def test_daily_life_tick_get_attention_starts_follow():
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.GET_ATTENTION)
     b._on_daily_life_tick()
-    assert b._follow_calls == [True]
+    assert b._follow_calls == [None]
     assert b._set_action_calls == []
 
 
@@ -71,11 +80,64 @@ def test_daily_life_tick_dance_sets_dance_action():
     assert b._follow_calls == []
 
 
-def test_daily_life_tick_other_goal_has_no_visible_effect():
+def test_daily_life_tick_rest_sits_in_place():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.REST)
+    b._on_daily_life_tick()
+    assert b._set_action_calls == ["sit_down"]
+
+
+def test_daily_life_tick_rest_is_a_noop_if_already_sitting():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.REST)
+    b._sitting = True
+    b._on_daily_life_tick()
+    assert b._set_action_calls == []
+
+
+def test_daily_life_tick_nap_plays_sleepy_pose():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.NAP)
+    b._on_daily_life_tick()
+    assert b._set_action_calls == ["sleepy"]
+
+
+def test_daily_life_tick_play_forces_a_chase():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PLAY)
+    b._on_daily_life_tick()
+    assert b._follow_calls == ["chase"]
+
+
+def test_daily_life_tick_stay_near_user_forces_a_follow():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.STAY_NEAR_USER)
+    b._on_daily_life_tick()
+    assert b._follow_calls == ["follow"]
+
+
+def test_daily_life_tick_play_and_stay_near_user_respect_cursor_follow_toggle():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PLAY)
+    b._cursor_follow_enabled = False
+    b._on_daily_life_tick()
+    assert b._follow_calls == []
+
+
+def test_daily_life_tick_explore_starts_an_immediate_wander_with_bias():
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.EXPLORE)
+    b._on_daily_life_tick()
+    assert b._wander_calls == [True]
+    assert b._pending_goal_bias == "explore"
+
+
+def test_daily_life_tick_observe_starts_an_immediate_wander_with_bias():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.OBSERVE)
+    b._on_daily_life_tick()
+    assert b._wander_calls == [True]
+    assert b._pending_goal_bias == "observe"
+
+
+def test_daily_life_tick_wander_goal_has_no_visible_effect():
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.WANDER)
     b._on_daily_life_tick()
     assert b._follow_calls == []
     assert b._set_action_calls == []
+    assert b._wander_calls == []
 
 
 def test_daily_life_tick_no_goal_change_is_a_noop():

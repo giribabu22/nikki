@@ -572,6 +572,11 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._cursor_follow_enabled = True
         self._window_sit_enabled = True
         self._os_idle_napping = False  # True while napping from OS-level input idle (see _on_idle_state)
+        # Character 2.0 Phase 3 gap-fill: EXPLORE/OBSERVE nudge the very next
+        # _begin_walk_to_new_target call toward curiosity-flavored targets
+        # (monitor jump/icon peek for EXPLORE, window peek/sit for OBSERVE)
+        # instead of changing nothing. Consumed and cleared on that one call.
+        self._pending_goal_bias: str | None = None
         self._weather_condition: str | None = None  # "rain"/"snow"/"sunny"/None -- drives the umbrella/sunglasses overlay
         self._farewell_started = False  # guards _quit_with_farewell against firing twice
         self._bounce_start: float | None = None  # monotonic time of the last 'just answered' hop

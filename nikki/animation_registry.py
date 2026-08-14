@@ -71,7 +71,7 @@ ANIMATION_REGISTRY: tuple[AnimationEntry, ...] = (
     AnimationEntry("look_at_cursor", "environment", IMPLEMENTED, "pupil tracking", "ui_animation.py's fallback drawn face, idle-only"),
     AnimationEntry("desktop_peek", "environment", IMPLEMENTED, "icon-peek wander target", "icon_targets.py"),
     AnimationEntry("hide", "environment", IMPLEMENTED, "setVisible(False)", "hide-and-seek game"),
-    AnimationEntry("explore", "environment", IMPLEMENTED, "wander system", "goals.EXPLORE (Phase 3, signal-only -- biases nothing yet beyond existing wander)"),
+    AnimationEntry("explore", "environment", IMPLEMENTED, "wander system", "goals.EXPLORE (Phase 3 gap-fill: nudges the next wander target toward monitor-jump/icon-peek picks and starts it immediately)"),
 )
 
 _BY_NAME: dict[str, AnimationEntry] = {e.name: e for e in ANIMATION_REGISTRY}

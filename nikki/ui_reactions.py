@@ -121,7 +121,10 @@ class ReactionsMixin:
             # ambient-speech gap (same reasoning reminders/guard alerts are
             # exempted for), so playing a couple of games back to back
             # doesn't silently eat the second one's celebrate/troll line.
-            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+            # Character 2.0 Phase 10: mood/personality shift delivery only.
+            threading.Thread(
+                target=tts.say, args=(line,), kwargs={"mood": self.mood, "traits": self._personality.traits()}, daemon=True
+            ).start()
 
         now = time.monotonic()
         animation = entry.get("animation")

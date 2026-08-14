@@ -248,7 +248,10 @@ class SpeechMixin:
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
-            tts.say(text)
+            # Character 2.0 Phase 10: mood/personality shift *delivery*
+            # (speed/gain, nikki/voice_delivery.py) only -- same one
+            # cloned voice either way.
+            tts.say(text, mood=self.mood, traits=self._personality.traits())
             # Only revert to idle if nothing higher-priority (e.g. a REACTING
             # flourish that started while this line was still in flight, see
             # ui_reactions.py's celebrate/die/sulk branches) has already

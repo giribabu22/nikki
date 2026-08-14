@@ -33,6 +33,7 @@ import sounddevice as sd
 import torch
 from omnivoice import OmniVoice, VoiceClonePrompt
 
+from . import voice_delivery
 from .config import DATA_DIR
 
 # Strips characters that read badly out loud rather than sensibly: markdown/
@@ -84,7 +85,7 @@ for _name in ("stdout", "stderr"):
     except (AttributeError, ValueError, OSError):
         pass
 
-_queue: "queue.Queue[tuple[str, threading.Event]]" = queue.Queue()
+_queue: "queue.Queue[tuple[str, float, float, threading.Event]]" = queue.Queue()
 _worker_thread: threading.Thread | None = None
 _lock = threading.Lock()
 
@@ -145,15 +146,16 @@ def _worker() -> None:
     model = _load_model()
     voice_prompt = _load_or_bootstrap_voice(model)
     while True:
-        text, done = _queue.get()
+        text, speed, gain, done = _queue.get()
         print(f"Nikki: {text}", flush=True)
         audio = model.generate(
             text=text,
             voice_clone_prompt=voice_prompt,
-            speed=_SPEECH_SPEED,
+            speed=speed,
             num_step=_NUM_DIFFUSION_STEPS,
         )
-        sd.play(audio[0], _SAMPLE_RATE)
+        samples = audio[0] * gain if gain != 1.0 else audio[0]
+        sd.play(samples, _SAMPLE_RATE)
         sd.wait()
         done.set()
 
@@ -166,13 +168,19 @@ def _ensure_worker() -> None:
             _worker_thread.start()
 
 
-def say(text: str) -> None:
+def say(text: str, mood: str | None = None, traits: dict[str, float] | None = None) -> None:
+    """Speaks `text` through Nikki's one saved voice. `mood`/`traits`
+    (Character 2.0 Phase 10) shift *delivery* only -- speed and playback
+    gain -- never which voice is used; omitted (the default, and every
+    pre-Phase-10 call site) means exactly the old fixed pace/volume."""
     global last_said
     cleaned = _clean_for_speech(text)
     if not cleaned:
         return  # nothing left to say once decoration/symbols are stripped
     last_said = cleaned
     _ensure_worker()
+    speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits)
+    gain = voice_delivery.gain_multiplier(mood, traits)
     done = threading.Event()
-    _queue.put((cleaned, done))
+    _queue.put((cleaned, speed, gain, done))
     done.wait()

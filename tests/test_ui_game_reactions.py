@@ -28,6 +28,8 @@ def _bare_bubble():
 
     b = ui.Bubble.__new__(ui.Bubble)
     b.status = "thinking"
+    b.mood = "content"
+    b._personality = SimpleNamespace(traits=lambda: {})
     b._drag_offset = None
     b._is_wandering = False
     b._dancing_until = 0.0

@@ -198,6 +198,22 @@ every existing "surprise" reaction already has its own tested line pool,
 and "thinking" is purely visual with no natural place to insert speech
 without disrupting listen/respond timing.
 
+## Voice delivery ([nikki/voice_delivery.py](nikki/voice_delivery.py))
+
+Character 2.0 Phase 10. tts.py's one saved voice-clone identity never
+changes -- this only shifts two per-call knobs: speech *speed* (OmniVoice's
+own `speed` parameter) and playback *gain* (a post-generation amplitude
+scale, since OmniVoice has no loudness parameter of its own). Every mood
+maps to a (speed, gain) multiplier -- sleepy slower and quieter, happy/
+excited faster and a touch louder, grumpy clipped, proud measured and
+confident-sounding -- and Mischievous/Shy (personality traits, not moods)
+apply a further speed/gain nudge on top. `tts.say()`'s new `mood`/`traits`
+parameters default to `None`, an exact 1.0/1.0 no-op, so every pre-Phase-10
+call site is unchanged; only the two call sites that already had `self.mood`
+in scope -- ui_speech.py's `_say_ambient` (idle quips, most autonomous
+reactions) and ui_reactions.py's direct game-win/game-loss speech -- were
+wired to pass it through.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

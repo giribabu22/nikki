@@ -214,6 +214,23 @@ in scope -- ui_speech.py's `_say_ambient` (idle quips, most autonomous
 reactions) and ui_reactions.py's direct game-win/game-loss speech -- were
 wired to pass it through.
 
+## Dialogue quality ([nikki/dialogue_quality.py](nikki/dialogue_quality.py))
+
+Character 2.0 Phase 11. `DialogueHistory` extends ui_speech.py's old
+"exclude only the single last quip" rule to a rolling, session-scoped
+~30-minute window across every idle-quip/activity/idle-antic pool (`_pick_
+varied`) -- never goes silent, since `pick_fresh()` falls back to the full
+pool if every option was said recently. `callback_line()` occasionally (a
+small chance inside the antic branch) turns a known semantic-memory fact
+(Phase 6) into a personal callback line ("Speaking of which, I remember
+you like pizza.") instead of generic chatter, and only when there's
+actually a fact to call back to -- never invents one. The plan's other two
+dialogue rules ("shorter lines during focused work" / "more playful during
+relaxed periods") are already covered by nikki/social_awareness.py's
+interaction-policy tiers (Phase 8), which throttle *how often* Nikki
+speaks during focused work rather than needing a second, separate
+line-length categorization of every pool.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

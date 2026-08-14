@@ -21,6 +21,7 @@ from .appearance import Appearance
 from .config import BREAK_INTERVAL_MIN
 from .daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
 from .daily_life import DailyLifeScheduler
+from .dialogue_quality import DialogueHistory
 from .emotional_events import EmotionalEventTracker
 from .episodic_memory import EpisodicMemoryStore
 from .gestures import GestureController
@@ -78,6 +79,11 @@ class NikkiState:
         # covered the other two categories in everything but name.
         self.semantic_memory = SemanticMemoryStore()
         self.episodic_memory = EpisodicMemoryStore()
+        # Character 2.0 Phase 11: rolling record of recently-spoken lines
+        # (session-scoped) so idle chatter avoids repeating itself too
+        # frequently, beyond just the single-last-line rule ui_speech.py
+        # already had.
+        self.dialogue_history = DialogueHistory()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

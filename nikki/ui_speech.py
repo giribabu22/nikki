@@ -11,7 +11,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import activities, debug_log, jokes, micro_behaviors, social_awareness, sprites, tts
+from . import activities, debug_log, dialogue_quality, jokes, micro_behaviors, social_awareness, sprites, tts
 from .config import AMBIENT_SPEECH_GAP_S
 from .moods import QUIPS as _QUIPS
 
@@ -98,10 +98,15 @@ class SpeechMixin:
     def _pick_varied(self, pool: list[str]) -> str:
         """random.choice(pool), but excludes whatever line was said last
         (when the pool has another option) so a 2-3 line quip pool doesn't
-        visibly repeat itself back to back."""
+        visibly repeat itself back to back. Character 2.0 Phase 11: also
+        prefers lines nikki/dialogue_quality.py's DialogueHistory hasn't
+        seen recently (a longer, session-wide window on top of the
+        immediate-last-line rule) -- still never goes silent, since
+        pick_fresh() falls back to the full pool if every option was said
+        recently."""
         if len(pool) > 1 and self._last_quip_text in pool:
             pool = [line for line in pool if line != self._last_quip_text]
-        return random.choice(pool)
+        return self.worker.state.dialogue_history.pick_fresh(pool)
 
     def _maybe_quip(self) -> None:
         # Stay quiet while music plays or the interaction policy says the
@@ -125,10 +130,20 @@ class SpeechMixin:
             # personality traits and needs), still through the same
             # text+audio flourish mechanism; no new animation code.
             if random.random() < 0.3:
+                # Character 2.0 Phase 11: an occasional personal callback
+                # (nikki/dialogue_quality.py) built from a known fact
+                # (semantic_memory.py, Phase 6) -- "prefer callbacks when
+                # memory supports them" -- before falling through to the
+                # existing joke/activity/idle-antic sources.
+                facts = self.worker.state.semantic_memory.facts()
+                callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
                 # Funny pets turn some of these moments into an actual joke
                 # instead of a stretch/yawn/activity line -- same text+audio
                 # flourish, just a different line source.
-                if random.random() < self._personality.funny_joke_chance():
+                if callback:
+                    text = callback
+                    self.worker.state.dialogue_history.record(text)
+                elif random.random() < self._personality.funny_joke_chance():
                     text = jokes.random_joke()
                 elif random.random() < 0.6:
                     activity = activities.pick_activity(

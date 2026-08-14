@@ -268,6 +268,38 @@ duration. Follow-cursor, camera features, notifications, presence, and
 voice already have their own working toggles/env vars and aren't
 duplicated here.
 
+## Speech performance sync ([nikki/performance.py](nikki/performance.py))
+
+Text and voice are now one timeline instead of two independent signals.
+Previously the speech bubble showed the *full* line the instant
+`tts.say()` was called -- before audio generation even started -- and held
+it for a word-count-based guess (`_speech_display_seconds`). Now: OmniVoice
+gives no word/phoneme alignment (`generate()` returns raw audio only, no
+timing metadata -- checked directly against the installed package, not
+assumed), so `nikki/tts.py` computes the real audio duration right after
+generation finishes and builds a `performance.NikkiPerformance` (estimated
+per-word timings, proportional to word length) anchored to the moment
+`sd.play()` actually starts (`tts.playback_started_at`). `ui_speech.py`'s
+`_poll_speech` reveals text word-by-word against that real clock instead of
+all at once, and the bubble's hold time now uses the *measured* duration
+instead of the estimate.
+
+`tts.is_speaking()`/`tts.stop_speaking()` (sd.stop(), which the worker's
+existing `sd.wait()` already returns from cleanly) enable **tap-to-interrupt**:
+[nikki/ui_drag.py](nikki/ui_drag.py)'s `_on_tapped` now cuts off in-progress
+audio on a tap, keyed off `is_speaking()` rather than `Bubble.status` --
+the primary command-response path (`handle()` -> `say()`, synchronous)
+never actually sets a "speaking" status, so status alone can't tell "is she
+talking right now" the way this can.
+
+Deliberately not attempted this pass: a wider 8-state pipeline (existing
+status/tier system already covers the need), independent face-channel
+control (smile/eyebrow/eyes as separate parts -- the sprite skins are
+discrete clips, not a rig; needs new art, same kind of gap
+`animation_registry.py` tracks honestly), and voice-triggered interruption
+(would need an always-on mic, which conflicts with Nikki's deliberate
+"mic only opens on tap" privacy design).
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

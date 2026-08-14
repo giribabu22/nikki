@@ -8,6 +8,7 @@ import time
 
 from PySide6.QtCore import Qt
 
+from . import tts
 from .moods import WANDER_PAUSE_MS as _WANDER_PAUSE_MS
 
 _PET_HOLD_MS = 650  # press-and-hold this long without dragging to count as petting, not a tap
@@ -150,8 +151,17 @@ class DragMixin:
         self.move(self.x(), int(new_y))
 
     def _on_tapped(self) -> None:
-        if self.status != "idle":
-            return  # already mid listen/respond cycle
+        # Nikki performance sync: tapping while she's actually mid-speech
+        # interrupts it (stops the audio, same as clicking during a
+        # sentence) regardless of Bubble.status -- the primary command-
+        # response path never leaves "thinking" while audio plays (say()
+        # runs synchronously inside handle()), so status alone can't tell
+        # "is she talking right now" the way tts.is_speaking() can. A tap
+        # that isn't an interrupt still requires full idle, unchanged.
+        if tts.is_speaking():
+            tts.stop_speaking()
+        elif self.status != "idle":
+            return  # already mid listen/respond cycle, and not currently speaking
         now = time.monotonic()
         # Phase 9: a tap is also a "click" reaction (visual jump flourish);
         # two taps within half a second count as a double-click.

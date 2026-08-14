@@ -11,7 +11,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import activities, debug_log, dialogue_quality, jokes, micro_behaviors, social_awareness, sprites, tts
+from . import activities, debug_log, dialogue_quality, jokes, micro_behaviors, performance, social_awareness, sprites, tts
 from .config import AMBIENT_SPEECH_GAP_S
 from .moods import QUIPS as _QUIPS
 
@@ -230,15 +230,44 @@ class SpeechMixin:
     # -- Speech bubble / cursor-proximity reaction ---------------------------
 
     def _poll_speech(self) -> None:
-        """Anything Nikki says, from anywhere in the app, shows up here --
-        tts.last_said updates the instant say() is called (before speech
-        even finishes), so the bubble appears essentially in sync with the
-        audio rather than lagging behind it."""
+        """Anything Nikki says, from anywhere in the app, shows up here.
+        Nikki performance sync: when tts.py has a real performance timeline
+        for the current line (nikki/performance.py -- built right after
+        audio generation finishes, from the actual measured duration), the
+        bubble reveals text progressively in step with real playback
+        instead of showing the full line all at once. Falls back to the
+        old full-text/estimated-hold behavior (tts.last_said) for the
+        narrow window before a performance becomes available -- e.g. the
+        first tick or two after say() is called, while generation is still
+        running."""
+        perf = tts.current_performance
+        started = tts.playback_started_at
+        if perf is not None and started is not None:
+            if perf is not self._active_performance:
+                self._active_performance = perf
+                self._last_shown_speech = perf.text
+                hold_s = min(_SPEECH_DISPLAY_MAX_S, max(_SPEECH_DISPLAY_MIN_S, perf.duration_s + _SPEECH_DISPLAY_PAD_S))
+                self._speech_hide_timer.start(int(hold_s * 1000))
+            elapsed = time.monotonic() - started
+            self._update_speech_text(performance.revealed_text(perf, elapsed))
+            return
         if tts.last_said and tts.last_said != self._last_shown_speech:
             self._last_shown_speech = tts.last_said
+            self._active_performance = None
             self._show_speech(tts.last_said)
         elif self._speech.isVisible():
             self._reposition_speech()
+
+    def _update_speech_text(self, text: str) -> None:
+        """Repaints the bubble only when the revealed substring actually
+        grew (SpeechBubble.show_text resizes/repositions on every call, so
+        calling it every ~33ms tick with an unchanged string would just be
+        wasted layout work)."""
+        if text == self._speech._text and self._speech.isVisible():
+            self._reposition_speech()
+            return
+        top_left = self.mapToGlobal(QPoint(0, 0))
+        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y())
 
     def _show_speech(self, text: str) -> None:
         top_left = self.mapToGlobal(QPoint(0, 0))

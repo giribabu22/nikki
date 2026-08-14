@@ -28,12 +28,13 @@ import queue
 import re
 import sys
 import threading
+import time
 
 import sounddevice as sd
 import torch
 from omnivoice import OmniVoice, VoiceClonePrompt
 
-from . import voice_delivery
+from . import performance, voice_delivery
 from .config import DATA_DIR
 
 # Strips characters that read badly out loud rather than sensibly: markdown/
@@ -85,13 +86,22 @@ for _name in ("stdout", "stderr"):
     except (AttributeError, ValueError, OSError):
         pass
 
-_queue: "queue.Queue[tuple[str, float, float, threading.Event]]" = queue.Queue()
+_queue: "queue.Queue[tuple[str, float, float, str | None, threading.Event]]" = queue.Queue()
 _worker_thread: threading.Thread | None = None
 _lock = threading.Lock()
 
 # Plain string assignment/read is atomic under the GIL, so this needs no
 # lock of its own -- used by the "repeat that" voice command.
 last_said: str | None = None
+
+# Nikki performance timeline (nikki/performance.py): set right before
+# sd.play() (real playback start), not before generation -- generation
+# (GPU diffusion) can take real time, and anchoring here is what lets
+# ui_speech.py's speech bubble reveal text in sync with actual audio
+# instead of the instant last_said changes. Same GIL-atomic-assignment, no-
+# lock-needed reasoning as last_said above.
+current_performance: "performance.NikkiPerformance | None" = None
+playback_started_at: float | None = None
 
 # Voice Design attributes describing Nikki's character voice -- picked to
 # land in the same calm/gentle female register the old pyttsx3 rate/volume/
@@ -143,10 +153,11 @@ def _load_or_bootstrap_voice(model: OmniVoice) -> VoiceClonePrompt:
 
 
 def _worker() -> None:
+    global current_performance, playback_started_at
     model = _load_model()
     voice_prompt = _load_or_bootstrap_voice(model)
     while True:
-        text, speed, gain, done = _queue.get()
+        text, speed, gain, mood, done = _queue.get()
         print(f"Nikki: {text}", flush=True)
         audio = model.generate(
             text=text,
@@ -155,8 +166,12 @@ def _worker() -> None:
             num_step=_NUM_DIFFUSION_STEPS,
         )
         samples = audio[0] * gain if gain != 1.0 else audio[0]
+        duration_s = len(audio[0]) / _SAMPLE_RATE
+        current_performance = performance.build_performance(text, duration_s, mood)
+        playback_started_at = time.monotonic()
         sd.play(samples, _SAMPLE_RATE)
         sd.wait()
+        playback_started_at = None
         done.set()
 
 
@@ -182,5 +197,30 @@ def say(text: str, mood: str | None = None, traits: dict[str, float] | None = No
     speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits)
     gain = voice_delivery.gain_multiplier(mood, traits)
     done = threading.Event()
-    _queue.put((cleaned, speed, gain, done))
+    _queue.put((cleaned, speed, gain, mood, done))
     done.wait()
+
+
+def is_speaking() -> bool:
+    """True while audio from a say() call is actually playing -- anchored
+    to playback_started_at (set right before sd.play(), cleared as soon as
+    sd.wait() returns, whether that's from finishing naturally or from
+    stop_speaking()). Distinct from Bubble.status: the primary command-
+    response path (handle() -> say(), synchronous) never sets a "speaking"
+    status at all, so callers that need to know "is she actually talking
+    right now" (e.g. tap-to-interrupt) should use this, not status."""
+    if current_performance is None or playback_started_at is None:
+        return False
+    return (time.monotonic() - playback_started_at) < current_performance.duration_s
+
+
+def stop_speaking() -> None:
+    """Cuts off in-progress audio immediately (sd.stop() halts the active
+    stream; the worker's sd.wait() returns as soon as playback stops,
+    finished or not, so the normal done.set() cleanup still runs). A no-op
+    if nothing is currently playing -- including while model.generate() is
+    still synthesizing the *next* line, since there's no audio yet to stop
+    at that point."""
+    global playback_started_at
+    sd.stop()
+    playback_started_at = None

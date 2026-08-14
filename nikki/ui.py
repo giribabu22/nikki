@@ -612,9 +612,12 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._muted_by_pose = False  # True while a forced Sit/Sleep pose is the reason muted=True (see _start_forced_pose)
         self._forced_until = 0.0  # monotonic time the current forced pose runs until
 
-        # Speech bubble, driven by polling tts.last_said.
+        # Speech bubble, driven by polling tts's performance timeline
+        # (Character 2.0 speech-sync work): progressively revealed in step
+        # with actual audio playback, not shown all at once.
         self._speech = SpeechBubble()
         self._last_shown_speech: str | None = None
+        self._active_performance = None  # the tts.NikkiPerformance currently being revealed, or None
         self._speech_hide_timer = QTimer(self)
         self._speech_hide_timer.setSingleShot(True)
         self._speech_hide_timer.timeout.connect(self._speech.hide)

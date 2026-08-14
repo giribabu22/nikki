@@ -8,11 +8,12 @@ import math
 import random
 import threading
 import time
+from datetime import datetime
 
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from . import character_brain, daily, debug_log, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
+from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
 from .context import reaction_for
 from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
@@ -185,6 +186,45 @@ class ReactionsMixin:
         self._bounce_start = time.monotonic()
         self.worker.bus.publish("state_changed", status="idle")
 
+    def _on_daily_life_tick(self, **_ignored) -> None:
+        """Character 2.0 Phase 3: re-evaluates the current autonomous goal
+        (nikki/goals.py, via NikkiState.daily_life) on the same 60s tick
+        everything else uses -- no new timer. Most goals (EXPLORE/OBSERVE/
+        REST/NAP/PLAY/STAY_NEAR_USER/PEEK_AT_WINDOW/WANDER) are
+        deliberately signal-only for now, exposed as state.daily_life.
+        current_goal for the Character Brain and debug panel to read --
+        rewriting the already-tested wander system to physically enact each
+        one is future work, not this phase. Two goals get one concrete,
+        low-risk consequence by reusing existing, already-tested behavior
+        under the exact guard _on_long_session already uses for the same
+        "walk over" move: GET_ATTENTION (approach the cursor) and DANCE
+        (the same flourish the music reaction plays)."""
+        needs_v = self.worker.state.needs.snapshot()
+        signals = goals.GoalSignals(
+            hour=datetime.now().hour,
+            mood=self.mood,
+            energy=needs_v["energy"],
+            sleepiness=needs_v["sleepiness"],
+            curiosity=needs_v["curiosity"],
+            playfulness=needs_v["playfulness"],
+            focus_mode=self.worker.context.focus_mode,
+            affection_level=self.worker.state.affection.level,
+            idle_ticks=self.worker.state.needs.idle_ticks,
+            status=self.status,
+            dragging=self._drag_offset is not None,
+        )
+        new_goal = self.worker.state.daily_life.check(signals)
+        if new_goal is None:
+            return
+        if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):
+            return
+        if new_goal == goals.GET_ATTENTION:
+            self._try_start_follow()
+        elif new_goal == goals.DANCE:
+            now = time.monotonic()
+            self._dancing_until = now + 4.0
+            self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+
     def _on_app_focused(self, app: str | None = None) -> None:
         """Phase 4 (living-companion roadmap): reacts to the focused app
         (opt-in NIKKI_APP_AWARENESS). Daily-help: also checks any
@@ -214,6 +254,7 @@ class ReactionsMixin:
             cooldown_s=_APP_REACTION_COOLDOWN_S * self._personality.app_reaction_cooldown_factor(),
             now=now,
             roll=random.random(),
+            current_goal=self.worker.state.daily_life.current_goal,
         )
         decision = character_brain.decide_app_focus(signals)
         debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))

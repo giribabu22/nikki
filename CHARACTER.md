@@ -67,6 +67,29 @@ declarative table for now -- migrating a dozen already-tested paths at once
 is exactly the regression risk Phase 0 exists to catch; more `decide_*`
 functions land as later phases identify the ad hoc logic they replace.
 
+## Daily life / autonomous goals ([nikki/goals.py](nikki/goals.py), [nikki/daily_life.py](nikki/daily_life.py))
+
+Character 2.0 Phase 3. A small registry of possible autonomous goals --
+EXPLORE, OBSERVE, REST, NAP, PLAY, GET_ATTENTION, STAY_NEAR_USER,
+PEEK_AT_WINDOW, DANCE, WANDER (the plan's own list) -- each with an
+eligibility condition over signals that already exist (needs, mood, focus
+mode/environment, affection/relationship, and needs.py's own idle-tick
+counter as "time since any interaction"), a priority used as a selection
+weight, a duration, and a cooldown. `DailyLifeScheduler` re-evaluates on the
+*existing* 60s background tick (no new timer), and a goal holds for at
+least its own picked duration before the next tick can replace it, so it
+doesn't flip every minute.
+
+Deliberately not a rewrite of the wander system: most goals
+(EXPLORE/OBSERVE/REST/NAP/PLAY/STAY_NEAR_USER/PEEK_AT_WINDOW/WANDER) are
+signal-only for now, exposed as `NikkiState.daily_life.current_goal` for
+the Character Brain (decide_app_focus now skips app commentary during
+REST/NAP) and the debug panel to read. Two goals get one concrete,
+low-risk consequence, both by reusing already-tested behavior under the
+same guard `_on_long_session` already uses: GET_ATTENTION walks toward the
+cursor (WanderMixin's `_try_start_follow`), DANCE plays the same flourish
+the music reaction does.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

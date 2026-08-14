@@ -159,6 +159,16 @@ class Needs:
         with self._lock:
             return dict(self._values)
 
+    @property
+    def idle_ticks(self) -> int:
+        """Consecutive idle 60s ticks since the last interaction event (reset
+        by apply_event, incremented by tick()) -- the same clock sleepiness's
+        ramp-up already uses, read-only here for other modules (goals.py)
+        that want a "how long since anything happened" signal without
+        re-implementing this bookkeeping."""
+        with self._lock:
+            return self._idle_ticks
+
     def apply_event(self, event: str) -> None:
         """Apply one interaction event's deltas (clamped) and persist. Any real
         interaction also resets the idle clock, waking a sleepy pet back up."""

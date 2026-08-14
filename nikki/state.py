@@ -20,6 +20,7 @@ from .affection import Affection
 from .appearance import Appearance
 from .config import BREAK_INTERVAL_MIN
 from .daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
+from .daily_life import DailyLifeScheduler
 from .emotional_events import EmotionalEventTracker
 from .gestures import GestureController
 from .interview import InterviewStore
@@ -59,6 +60,10 @@ class NikkiState:
         # "Event -> Mood influence" edge the periodic hour/needs/sensor
         # drift above doesn't cover on its own.
         self.emotional_events = EmotionalEventTracker()
+        # Character 2.0 Phase 3: which autonomous goal (nikki/goals.py) the
+        # pet is currently pursuing -- re-evaluated on the same 60s tick
+        # (see BrowserWorker's background_tick subscription in ui.py).
+        self.daily_life = DailyLifeScheduler()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

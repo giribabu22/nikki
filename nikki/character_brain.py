@@ -60,6 +60,10 @@ class BrainSignals:
     cooldown_s: float
     now: float
     roll: float = 0.5
+    # Character 2.0 Phase 3: NikkiState.daily_life.current_goal, or None
+    # before Phase 3 wiring existed / no goal system attached -- optional
+    # and defaulted so every pre-Phase-3 caller/test keeps working.
+    current_goal: str | None = None
 
 
 def _tier_ok(signals: BrainSignals) -> bool:
@@ -113,11 +117,17 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
     # something to say before committing to the decision.
     if context_module.reaction_for(signals.app) is None:
         return None
-    # 7. current goal: not wired yet (Phase 3, Daily Life + Goals) --
-    # deliberately a no-op, not silently skipped without a trace.
+    # 7. current goal (Phase 3): a pet currently pursuing REST/NAP is
+    # deliberately winding down -- an app-focus comment would contradict
+    # that, so it's skipped rather than talked over. Any other goal
+    # (including None, for callers that don't wire daily_life in) doesn't
+    # constrain this decision.
+    if signals.current_goal in ("REST", "NAP"):
+        return None
     reason = (
         f"curiosity={signals.curiosity:.0f} focus_mode={signals.focus_mode!r} "
-        f"app={signals.app!r} relationship={signals.affection_level!r} intensity={intensity}"
+        f"app={signals.app!r} relationship={signals.affection_level!r} intensity={intensity} "
+        f"goal={signals.current_goal!r}"
     )
     return BehaviorDecision(
         action="comment_on_app",

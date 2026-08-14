@@ -95,3 +95,21 @@ def test_decide_app_focus_rejected_for_app_with_no_reaction_line():
 def test_decide_app_focus_priority_is_ambient():
     decision = character_brain.decide_app_focus(_signals())
     assert decision.priority == state_machine.AMBIENT
+
+
+def test_decide_app_focus_rejected_while_current_goal_is_rest():
+    assert character_brain.decide_app_focus(_signals(current_goal="REST")) is None
+
+
+def test_decide_app_focus_rejected_while_current_goal_is_nap():
+    assert character_brain.decide_app_focus(_signals(current_goal="NAP")) is None
+
+
+def test_decide_app_focus_allowed_for_unrelated_goal():
+    decision = character_brain.decide_app_focus(_signals(current_goal="EXPLORE"))
+    assert decision is not None
+
+
+def test_decide_app_focus_allowed_with_no_goal_system_attached():
+    decision = character_brain.decide_app_focus(_signals(current_goal=None))
+    assert decision is not None

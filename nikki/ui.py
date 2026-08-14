@@ -141,6 +141,7 @@ class BrowserWorker:
         # for interaction events (tap/praise/game_win/teased/...) that
         # recent_events above doesn't track.
         self.state.emotional_events.subscribe_to(bus)
+        self.state.daily_life.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -237,7 +238,7 @@ class BrowserWorker:
             self.dev_watch.stop()
             self.weather_watch.stop()
             return
-        tts.say("Ready. Tap the bubble to talk to me.")
+        tts.say("Ready. Tap the Nikki to talk to me.")
 
         while True:
             kind, *rest = self._jobs.get()
@@ -430,6 +431,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         worker.bus.subscribe("state_changed", self._apply_status)
         # Phase 2a: refresh the tray tooltip's needs summary on the 60s tick.
         worker.bus.subscribe("background_tick", self._refresh_tray_tooltip)
+        # Character 2.0 Phase 3: re-evaluate the current autonomous goal on
+        # the same tick (see nikki/daily_life.py) -- reuses the existing 60s
+        # cadence rather than a new timer.
+        worker.bus.subscribe("background_tick", self._on_daily_life_tick)
         # Phase 4: react to the aggregated context events (a toast arrived,
         # the focused app changed) instead of polling each sensor itself.
         worker.bus.subscribe("app_focused", self._on_app_focused)

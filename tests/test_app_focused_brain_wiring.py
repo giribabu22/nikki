@@ -24,6 +24,7 @@ def _bare_bubble(focus_mode="coding", curiosity=90.0, last_app_reaction=0.0):
             affection=SimpleNamespace(level="friend"),
             needs=SimpleNamespace(get=lambda name: curiosity),
             reminders=SimpleNamespace(check_app_trigger=lambda app: []),
+            daily_life=SimpleNamespace(current_goal=None),
         ),
     )
     b._say_ambient = lambda text: True

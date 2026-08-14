@@ -212,16 +212,23 @@ briefing.
 Character 2.0 Phase 9. Draws from nikki/character.py's `signature_phrases`
 (defined in Phase 1, unconsumed until now) to occasionally -- a
 personality-weighted chance, talkative/curious/mischievous pets leaning in
-more -- color three existing moments with one of Nikki's own signature
+more -- color four existing moments with one of Nikki's own signature
 lines instead of their usual pool: the tap-flow greeting (ui.py, only when
-there's no nickname to use), the farewell on quit (ui_menu.py), and the
-PEEK_AT_WINDOW autonomous goal (Phase 3, previously signal-only). Every
-call site keeps its original line pool as the fallback -- this only ever
-occasionally colors an existing moment, never replaces its content
-outright. Surprise and thinking have phrase pools too but no call site yet:
-every existing "surprise" reaction already has its own tested line pool,
-and "thinking" is purely visual with no natural place to insert speech
-without disrupting listen/respond timing.
+there's no nickname to use), the farewell on quit (ui_menu.py), the
+PEEK_AT_WINDOW autonomous goal (Phase 3, previously signal-only), and
+guard mode's alert (`_on_guard_alert`, gap-fill: the one surprise-shaped
+moment that didn't already have its own tested pool -- double_click/
+window_moved/quick_draw_hit/fell all do, which is why "surprise" had no
+call site until now). Guard alert's own text is a security-relevant
+message, not idle flavor, so the signature line is always a *prefix*
+("Whoa! Guard alert -- someone's here!"), never a replacement -- every
+other call site keeps its original line pool as the fallback the same
+way. `thinking` still has no call site, deliberately: the only place it
+could plausibly go (before an LLM reply) is a synchronous `tts.say`, which
+would add its own playback time in front of the real answer rather than
+just visual flavor, and there's no way to know in advance whether a given
+LLM call will be fast enough for that to feel natural -- the visual
+thought-bubble/sparkles (ui_animation.py) own that state instead.
 
 ## Voice delivery ([nikki/voice_delivery.py](nikki/voice_delivery.py))
 

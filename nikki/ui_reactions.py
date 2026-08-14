@@ -436,11 +436,17 @@ class ReactionsMixin:
         """EMO-style guard mode: logs the timestamp and announces it --
         deliberately NOT idle-gated (unlike the other reactions), since
         noticing someone while guarding is the one case that should cut
-        through whatever else is happening."""
+        through whatever else is happening. Character 2.0 Phase 9 gap-fill:
+        occasionally prefixes a signature "surprise" line -- the one
+        genuinely surprise-shaped moment that didn't already have its own
+        tested pool (double_click/window_moved/quick_draw_hit/fell all do,
+        which is exactly why "surprise" had no call site until now). Always
+        keeps the actual alert text intact rather than replacing it -- this
+        is a security-relevant message, not idle flavor chatter."""
         guard.log_alert()
-        threading.Thread(
-            target=tts.say, args=("Guard alert -- someone's here!",), daemon=True
-        ).start()
+        prefix = signature_behaviors.maybe_signature_line("surprise", self._personality.traits())
+        line = f"{prefix} Guard alert -- someone's here!" if prefix else "Guard alert -- someone's here!"
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _on_break_suggested(self, minutes: int | None = None) -> None:
         """Daily-help: a continuous session ran past the configured

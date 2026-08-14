@@ -13,7 +13,7 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, relationship_memory, routine, sprites, state_machine, tts
+from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, relationship_memory, routine, social_awareness, sprites, state_machine, tts
 from .context import reaction_for
 from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
@@ -286,8 +286,12 @@ class ReactionsMixin:
         """Phase 5: a learned routine recurred (or its usual hour rolled
         around) -- say its line, but only while idle so it never interrupts
         a conversation. Phase 6: at Friend tier and above the line warms up
-        a notch (see memory.habit_line's `friend` flag)."""
-        if not self._ambient_gate_open():
+        a notch (see memory.habit_line's `friend` flag). Character 2.0
+        Phase 8: also backs off under the interaction policy (nikki/
+        social_awareness.py) -- purely flavor commentary, unlike the
+        once-a-day briefing/recap, so it's fine to just skip this one
+        instead of risking it landing mid-focus."""
+        if not self._ambient_gate_open() or not self._chatter_allowed():
             return
         friend = self.worker.state.affection.unlocked_for("friend")
         self._say_ambient(memory.habit_line(event or "", value or "", friend=friend))
@@ -296,12 +300,21 @@ class ReactionsMixin:
         """Phase 7: the daily routine bucket changed (e.g. night -> morning)
         -- speak a one-line wake/sleep quip through the same text+audio
         flourish mechanism as the idle antics, only while idle so it never
-        interrupts a conversation."""
-        if not self._ambient_gate_open():
+        interrupts a conversation. Character 2.0 Phase 8: same interaction-
+        policy backoff as _on_habit_detected."""
+        if not self._ambient_gate_open() or not self._chatter_allowed():
             return
         if not to_bucket:
             return
         self._say_ambient(routine.transition_quip(to_bucket))
+
+    def _chatter_allowed(self) -> bool:
+        """Character 2.0 Phase 8: the interaction-policy check shared by the
+        purely-flavor ambient reactions (nikki/social_awareness.py) --
+        pulled out to one place so habit/routine commentary and
+        ui_speech.py's idle quip/fidget timers all read the same policy the
+        same way."""
+        return social_awareness.allows_chatter(self.worker.context.focus_mode, datetime.now().hour)
 
     def _on_morning_briefing_due(self) -> None:
         """Daily-help: DailyAnnouncer's once-a-day morning briefing --

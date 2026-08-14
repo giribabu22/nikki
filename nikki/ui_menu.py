@@ -6,12 +6,13 @@ from __future__ import annotations
 import random
 import threading
 import time
+from datetime import datetime
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, sprites, tts
+from . import character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, social_awareness, sprites, tts
 from .commands import HELP_SECTIONS
 from .config import AUTH_REQUIRED, HOME_LOCATION
 from .context import app_awareness_enabled
@@ -225,6 +226,7 @@ class MenuMixin:
         instead of guessed at."""
         state = self.worker.state
         who = character.identity()
+        activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
         lines = [
             f"Identity: {who.name} -- {who.social_style}",
             f"Core values: {', '.join(who.core_values)}",
@@ -238,6 +240,7 @@ class MenuMixin:
             f"Personality: {state.personality.traits()}",
             f"Guard mode: {state.guard_mode}    Focus until: {state.focus_until}    Muted: {state.muted}",
             f"Current goal: {state.daily_life.current_goal}",
+            f"Activity: {activity}    Interaction policy: {social_awareness.policy_for(activity)}",
             f"Active mood bias (recent events): {state.emotional_events.bias_weights()}",
             "",
             "Recent debug events:",

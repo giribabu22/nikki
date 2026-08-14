@@ -158,6 +158,30 @@ most of the plan's other example names (stretch, yawn, scratch_head, peek,
 hide, ...) would need new art or a riskier change to the wander/sit system
 and are left for a later expansion of this same registry.
 
+## Social awareness / interaction policy ([nikki/social_awareness.py](nikki/social_awareness.py))
+
+Character 2.0 Phase 8. Maps context.py's existing focus_mode (fullscreen/
+music/video/coding/normal, unchanged) plus hour-of-day and OS-idle state
+onto the plan's richer activity vocabulary (WORKING, GAMING, WATCHING,
+MEETING, MUSIC, LATE_NIGHT, FOCUSED, AWAY, ...) -- honestly: several of the
+plan's example categories (READING vs BROWSING vs WORKING, GAMING vs a
+fullscreen video) aren't distinguishable with this app's actual sensors, so
+those collapse onto the best available bucket rather than faking precision.
+Each category maps to one of four interaction tiers -- QUIET (meeting/
+fullscreen, no ambient chatter at all), SUPPRESSED (working/coding, rare
+interruptions), SUBTLE (music/late-night/normal use), ENGAGED (idle/away,
+"allow more interaction") -- replacing the old fixed `("fullscreen",
+"coding")` tuples scattered across ui_speech.py's idle-quip/fidget timers
+with one tested, documented policy. The idle-quip interval itself now
+scales by tier too (shorter while ENGAGED, longer while SUPPRESSED) --
+Nikki gets literally chattier when you're available and quieter when
+you're not. Also backs off nikki/memory.py's habit-line and nikki/
+routine.py's wake/sleep-quip reactions, both pure flavor. Deliberately
+*not* wired into the once-a-day morning briefing/evening recap
+(nikki/daily.py) -- those mark themselves "already announced today" the
+instant they're due, so a stricter gate risks silently losing a whole day's
+briefing.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

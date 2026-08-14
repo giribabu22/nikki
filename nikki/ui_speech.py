@@ -5,12 +5,13 @@ from __future__ import annotations
 import random
 import threading
 import time
+from datetime import datetime
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import activities, debug_log, jokes, micro_behaviors, sprites, tts
+from . import activities, debug_log, jokes, micro_behaviors, social_awareness, sprites, tts
 from .config import AMBIENT_SPEECH_GAP_S
 from .moods import QUIPS as _QUIPS
 
@@ -103,10 +104,18 @@ class SpeechMixin:
         return random.choice(pool)
 
     def _maybe_quip(self) -> None:
-        # Stay quiet while music plays or a fullscreen app/game has focus --
-        # the reaction table's "long_listening"/quiet-mode handling covers
-        # the occasional remark instead; this is only the ambient chatter.
-        if self.worker.context.music_playing or self._focus_mode in ("fullscreen", "coding") or self._playing_dead():
+        # Stay quiet while music plays or the interaction policy says the
+        # user is focused/busy (Character 2.0 Phase 8: nikki/
+        # social_awareness.py -- meeting/fullscreen/coding, replacing the
+        # old fixed ("fullscreen", "coding") tuple with the richer, tested
+        # policy) -- the reaction table's "long_listening"/quiet-mode
+        # handling covers the occasional remark instead; this is only the
+        # ambient chatter.
+        if (
+            self.worker.context.music_playing
+            or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
+            or self._playing_dead()
+        ):
             self._quip_timer.start(self._next_quip_delay_ms())
             return
         if self.status == "idle" and self._drag_offset is None and self.isVisible():
@@ -146,8 +155,13 @@ class SpeechMixin:
 
     def _next_quip_delay_ms(self) -> int:
         """A fresh random delay before the next unprompted remark, scaled
-        by the Talkative trait -- down to half the wait at max Talkative."""
-        return int(random.randint(*_QUIP_MS) * self._personality.talkative_quip_interval_factor())
+        by the Talkative trait -- down to half the wait at max Talkative --
+        and (Character 2.0 Phase 8) by the current interaction-policy tier:
+        shorter while the user's idle/away (more active when available),
+        longer while they're focused on something (quieter when busy)."""
+        base = random.randint(*_QUIP_MS) * self._personality.talkative_quip_interval_factor()
+        category = social_awareness.classify_activity(self._focus_mode, datetime.now().hour)
+        return int(base * social_awareness.quip_interval_multiplier(category))
 
     def _maybe_fidget(self) -> None:
         """A brief idle flourish on a 12-30s timer -- "aliveness" between the
@@ -168,7 +182,7 @@ class SpeechMixin:
             or self._sitting
             or not sprites.TURN
             or self._action in ("turn", "sit_down", "stand_up", "bow")
-            or self._focus_mode in ("fullscreen", "coding")
+            or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
             or self._playing_dead()
             or time.monotonic() < self._dancing_until
         ):

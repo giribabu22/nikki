@@ -370,13 +370,33 @@ the primary command-response path (`handle()` -> `say()`, synchronous)
 never actually sets a "speaking" status, so status alone can't tell "is she
 talking right now" the way this can.
 
-Deliberately not attempted this pass: a wider 8-state pipeline (existing
-status/tier system already covers the need), independent face-channel
-control (smile/eyebrow/eyes as separate parts -- the sprite skins are
-discrete clips, not a rig; needs new art, same kind of gap
-`animation_registry.py` tracks honestly), and voice-triggered interruption
-(would need an always-on mic, which conflicts with Nikki's deliberate
-"mic only opens on tap" privacy design).
+Independent face-channel control (smile/eyebrow/eyes as separate parts --
+the sprite skins are discrete clips, not a rig; needs new art, same kind
+of gap `animation_registry.py` tracks honestly) stays out of scope: a
+rendering-pipeline change, not a gap-fill.
+
+**Voice-triggered interruption**, gap-filled in bounded form: the earlier
+concern (an always-on mic conflicting with Nikki's "mic only opens on
+tap" privacy design) is still valid for a true always-on mic, so this
+isn't that. [nikki/voice_interrupt.py](nikki/voice_interrupt.py)'s
+`VoiceInterruptListener` is only ever hot during the window Nikki is
+actually speaking -- started right before `sd.play()` and stopped right
+after `sd.wait()` returns in `tts.py`'s worker, the same
+`sd.InputStream`+RMS mechanism `audio_level.py`'s waveform meter already
+uses, no new dependency. It never transcribes or stores audio, just
+computes one RMS float per block. Detection tracks an adaptive rolling
+baseline (which settles near Nikki's own steady playback-bleed level) and
+fires only on a *sustained spike* above that baseline -- approximating
+"someone started talking on top of what's already there" rather than
+"any sound," since no VAD library actually solves the real risk here
+(Nikki's own voice bleeding into the mic on a speaker+mic desktop setup
+with no echo cancellation -- that needs AEC or a headset, not a better
+classifier). On trigger, it calls the exact same `tts.stop_speaking()`
+tap-to-interrupt already uses. Off by default behind
+`NIKKI_VOICE_INTERRUPT` (same opt-in pattern as `NIKKI_APP_AWARENESS`/
+`NIKKI_PRESENCE_SCAN`/`NIKKI_PASSIVE_MEMORY`), with the headset caveat
+documented in `.env.example`; tap-to-interrupt keeps working regardless
+of this setting either way.
 
 ## Developer debug HUD ([nikki/ui_debug_hud.py](nikki/ui_debug_hud.py))
 

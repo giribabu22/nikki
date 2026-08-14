@@ -12,7 +12,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, social_awareness, sprites, tts
+from . import character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, signature_behaviors, social_awareness, sprites, tts
 from .commands import HELP_SECTIONS
 from .config import AUTH_REQUIRED, HOME_LOCATION
 from .context import app_awareness_enabled
@@ -367,7 +367,13 @@ class MenuMixin:
             self._forced_action = "bow"
             self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
             self._set_action("bow", sprites.BOW)
-        threading.Thread(target=tts.say, args=(random.choice(_FAREWELL_LINES),), daemon=True).start()
+        # Character 2.0 Phase 9: occasionally (personality-weighted) says
+        # one of Nikki's own signature goodbye phrases instead -- the
+        # _FAREWELL_LINES pool stays the default, never replaced outright.
+        line = signature_behaviors.maybe_signature_line(
+            "goodbye", self.worker.state.personality.traits()
+        ) or random.choice(_FAREWELL_LINES)
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
         QTimer.singleShot(int(_FAREWELL_DELAY_S * 1000), QApplication.quit)
 
     def _build_tray(self) -> QSystemTrayIcon:

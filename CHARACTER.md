@@ -182,6 +182,22 @@ routine.py's wake/sleep-quip reactions, both pure flavor. Deliberately
 instant they're due, so a stricter gate risks silently losing a whole day's
 briefing.
 
+## Signature behaviors ([nikki/signature_behaviors.py](nikki/signature_behaviors.py))
+
+Character 2.0 Phase 9. Draws from nikki/character.py's `signature_phrases`
+(defined in Phase 1, unconsumed until now) to occasionally -- a
+personality-weighted chance, talkative/curious/mischievous pets leaning in
+more -- color three existing moments with one of Nikki's own signature
+lines instead of their usual pool: the tap-flow greeting (ui.py, only when
+there's no nickname to use), the farewell on quit (ui_menu.py), and the
+PEEK_AT_WINDOW autonomous goal (Phase 3, previously signal-only). Every
+call site keeps its original line pool as the fallback -- this only ever
+occasionally colors an existing moment, never replaces its content
+outright. Surprise and thinking have phrase pools too but no call site yet:
+every existing "surprise" reaction already has its own tested line pool,
+and "thinking" is purely visual with no natural place to insert speech
+without disrupting listen/respond timing.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

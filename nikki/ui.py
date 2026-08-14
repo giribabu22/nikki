@@ -81,6 +81,7 @@ from . import (
     presence,
     reactions,
     session_watch,
+    signature_behaviors,
     special_days,
     sprites,
     stt,
@@ -311,7 +312,15 @@ class BrowserWorker:
             nick = affection.nickname()
             if nick:
                 self.state.relationship_memory.mark("first_nickname")
-            greeting = f"Hey, {nick}!" if nick else affection.greeting()
+                greeting = f"Hey, {nick}!"
+            else:
+                # Character 2.0 Phase 9: occasionally (personality-weighted)
+                # greets with one of Nikki's own signature phrases instead
+                # of the tier-based line -- affection.greeting() is always
+                # the fallback, never replaced outright.
+                greeting = signature_behaviors.maybe_signature_line(
+                    "greeting", self.state.personality.traits()
+                ) or affection.greeting()
             tts.say(greeting)
 
         self.bus.publish("state_changed", status="listening")

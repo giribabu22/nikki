@@ -1,8 +1,9 @@
 """Regression test: nikki/ui_reactions.py's _on_daily_life_tick (Character
 2.0 Phase 3) assembles GoalSignals from live Bubble/worker state, drives
-NikkiState.daily_life.check(), and reacts to the two goals with a concrete
+NikkiState.daily_life.check(), and reacts to three goals with a concrete
 consequence (GET_ATTENTION -> approach the cursor, DANCE -> the music
-flourish) without touching sprites/animation directly for anything else.
+flourish, PEEK_AT_WINDOW -> an occasional curiosity line, Phase 9) without
+touching sprites/animation directly for anything else.
 
 Same "construct via __new__, no real Qt widgets" approach as the other
 ui_reactions.py regression tests."""
@@ -21,10 +22,13 @@ def _bare_bubble(**daily_life_overrides):
     b._dancing_until = 0.0
     b._action = "idle"
     b._facing = 1
+    b._personality = SimpleNamespace(traits=lambda: {})
     follow_calls = []
     b._try_start_follow = lambda: follow_calls.append(True)
     set_action_calls = []
     b._set_action = lambda name, clip, on_done=None: set_action_calls.append(name)
+    spoken = []
+    b._say_ambient = lambda text: spoken.append(text) or True
     daily_life = SimpleNamespace(current_goal=None, **daily_life_overrides)
     b.worker = SimpleNamespace(
         context=SimpleNamespace(focus_mode="normal"),
@@ -39,6 +43,7 @@ def _bare_bubble(**daily_life_overrides):
     )
     b._follow_calls = follow_calls
     b._set_action_calls = set_action_calls
+    b._spoken = spoken
     return b
 
 
@@ -84,3 +89,27 @@ def test_daily_life_tick_skips_visible_consequence_while_wandering():
     b._is_wandering = True
     b._on_daily_life_tick()
     assert b._follow_calls == []
+
+
+def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)  # always clears the signature-line chance roll
+    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b._on_daily_life_tick()
+    assert b._spoken
+    assert b._set_action_calls == []
+    assert b._follow_calls == []
+
+
+def test_daily_life_tick_peek_at_window_silent_above_chance_roll(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line chance roll
+    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b._on_daily_life_tick()
+    assert b._spoken == []
+
+
+def test_daily_life_tick_peek_at_window_silent_while_coding(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b.worker.context.focus_mode = "coding"
+    b._on_daily_life_tick()
+    assert b._spoken == []

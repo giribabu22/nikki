@@ -13,7 +13,7 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, relationship_memory, routine, social_awareness, sprites, state_machine, tts
+from . import character_brain, daily, debug_log, goals, guard, memory, moods, music_sense, reactions, relationship_memory, routine, signature_behaviors, social_awareness, sprites, state_machine, tts
 from .context import reaction_for
 from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
@@ -194,11 +194,13 @@ class ReactionsMixin:
         deliberately signal-only for now, exposed as state.daily_life.
         current_goal for the Character Brain and debug panel to read --
         rewriting the already-tested wander system to physically enact each
-        one is future work, not this phase. Two goals get one concrete,
+        one is future work, not this phase. Three goals get one concrete,
         low-risk consequence by reusing existing, already-tested behavior
         under the exact guard _on_long_session already uses for the same
-        "walk over" move: GET_ATTENTION (approach the cursor) and DANCE
-        (the same flourish the music reaction plays)."""
+        "walk over" move: GET_ATTENTION (approach the cursor), DANCE (the
+        same flourish the music reaction plays), and (Character 2.0 Phase 9)
+        PEEK_AT_WINDOW (an occasional curiosity line via
+        nikki/signature_behaviors.py, no wander-system changes)."""
         needs_v = self.worker.state.needs.snapshot()
         signals = goals.GoalSignals(
             hour=datetime.now().hour,
@@ -224,6 +226,14 @@ class ReactionsMixin:
             now = time.monotonic()
             self._dancing_until = now + 4.0
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+        elif new_goal == goals.PEEK_AT_WINDOW and self._chatter_allowed():
+            # Character 2.0 Phase 9: the one signature-behavior "curiosity"
+            # call site -- PEEK_AT_WINDOW was signal-only since Phase 3;
+            # this doesn't touch the wander system, just occasionally says
+            # a curiosity line (nikki/signature_behaviors.py) on the goal.
+            line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
+            if line:
+                self._say_ambient(line)
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
         """Character 2.0 Phase 5: a relationship milestone (nikki/

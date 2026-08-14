@@ -137,6 +137,10 @@ class BrowserWorker:
         # Phase 3: track when the sensor events (music / notification /
         # battery_low) last fired so the mood engine can weigh recent context.
         self.state.recent_events.subscribe_to(bus)
+        # Character 2.0 Phase 2: the same event->mood-bias cooldown gate,
+        # for interaction events (tap/praise/game_win/teased/...) that
+        # recent_events above doesn't track.
+        self.state.emotional_events.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -413,7 +417,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # Phase 3: the startup mood draws from a context-assembled weight
         # table (hour + needs + recent sensor events) instead of hour alone.
         self.mood = mood_weighting.startup_mood(
-            datetime.now().hour, self.worker.state.needs, self.worker.state.recent_events.active()
+            datetime.now().hour,
+            self.worker.state.needs,
+            self.worker.state.recent_events.active(),
+            extra_bias=self.worker.state.emotional_events.bias_weights(),
         )
         # Phase 11: keep NikkiState's copy of the current mood in sync so
         # the contextual-AI fallback's payload can reference it.

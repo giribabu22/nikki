@@ -20,6 +20,7 @@ from .affection import Affection
 from .appearance import Appearance
 from .config import BREAK_INTERVAL_MIN
 from .daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
+from .emotional_events import EmotionalEventTracker
 from .gestures import GestureController
 from .interview import InterviewStore
 from .memory import MemoryStore
@@ -53,6 +54,11 @@ class NikkiState:
         # recent_events (not "context") so it can't be confused with Phase 4's
         # DesktopContext, which lives on BrowserWorker, not here.
         self.recent_events = RecentEvents()
+        # Character 2.0 Phase 2: cooldown-gated event -> mood-bias tracker
+        # (nikki/emotion_rules.py's declarative table) -- the direct
+        # "Event -> Mood influence" edge the periodic hour/needs/sensor
+        # drift above doesn't cover on its own.
+        self.emotional_events = EmotionalEventTracker()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

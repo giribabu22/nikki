@@ -55,6 +55,13 @@ _GREETINGS = {
 _NICKNAMES = ["champ", "chief", "sunshine", "pal", "buddy", "legend"]
 
 
+def event_delta(event: str) -> float:
+    """The score delta `record(event)` applies (0.0 for an unknown/amount-
+    only event), without applying it -- same explain-without-reimplement
+    seam as needs.event_delta."""
+    return _EVENT_DELTAS.get(event, 0.0)
+
+
 class Affection:
     def __init__(self, path=AFFECTION_FILE) -> None:
         self._path = path

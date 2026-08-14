@@ -75,6 +75,14 @@ _EVENT_DELTAS = {
 }
 
 
+def event_delta(event: str) -> dict[str, float]:
+    """The (need -> raw delta) `apply_event(event)` applies, without
+    applying it -- lets other modules (emotion_rules.py) describe/explain
+    an event's full effect without re-implementing or drifting out of sync
+    with this table."""
+    return dict(_EVENT_DELTAS.get(event, {}))
+
+
 def _clamp(value: float) -> float:
     return max(_MIN, min(_MAX, value))
 

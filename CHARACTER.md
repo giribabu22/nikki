@@ -23,6 +23,27 @@ decision logic (that starts with the Character Brain, Phase 4) -- for now
 it's the stable reference layer other phases build on, plus a read-only
 entry in the debug panel (see below).
 
+## Emotional cause and effect ([nikki/emotion_rules.py](nikki/emotion_rules.py), [nikki/emotional_events.py](nikki/emotional_events.py))
+
+Character 2.0 Phase 2. needs.py and affection.py already give interaction
+events (tap/praise/game_win/teased/ignored/...) a need_delta and/or
+affection_delta, applied directly at their existing call sites -- untouched
+here. What was missing was a direct event -> *mood* edge: mood otherwise
+only drifted from a periodic weighted pick over hour + needs + a few ambient
+sensor events (music/notification/battery_low). `emotion_rules.EMOTION_RULES`
+declares a small mood_bias (plus a behavior_bias hint and an explain string,
+for the future Character Brain and today's debug panel) for ~13 events
+spanning positive (tap, praise, game_win, welcomed_back, music), negative
+(teased, ignored, game_loss, battery_low), and neutral/contextual (app
+focus, going idle, a meeting starting, weather changing). `emotional_events.
+EmotionalEventTracker` subscribes to those events on the bus, cooldown-gates
+repeats, and exposes a decaying `bias_weights()` that mood_weighting.
+assemble_weights() folds in (its new, optional `extra_bias` parameter) --
+so a genuinely recent cause can tilt the very next mood pick, and every
+accepted event is logged (nikki/debug_log.py) so "why is she happy/grumpy
+right now" is always traceable to a recent event or ordinary drift, never a
+coin flip.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

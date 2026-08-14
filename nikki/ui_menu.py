@@ -235,6 +235,7 @@ class MenuMixin:
             f"Affection: {round(state.affection.score, 1)} ({state.affection.level})",
             f"Personality: {state.personality.traits()}",
             f"Guard mode: {state.guard_mode}    Focus until: {state.focus_until}    Muted: {state.muted}",
+            f"Active mood bias (recent events): {state.emotional_events.bias_weights()}",
             "",
             "Recent debug events:",
             debug_log.format_recent(40),

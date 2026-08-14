@@ -83,27 +83,41 @@ def event_adjustments(active_events: set[str]) -> dict[str, float]:
     return adj
 
 
-def assemble_weights(hour: int, needs: Needs, active_events: set[str]) -> dict[str, float]:
+def assemble_weights(
+    hour: int, needs: Needs, active_events: set[str], extra_bias: dict[str, float] | None = None
+) -> dict[str, float]:
     """The Phase 3 weight table: the hour baseline plus needs and event
     shifts, clamped to non-negative. moods.pick_mood normalizes internally,
-    so the table needn't sum to exactly 1."""
+    so the table needn't sum to exactly 1.
+
+    `extra_bias` (Character 2.0 Phase 2): an optional mood->weight dict from
+    nikki/emotional_events.py's EmotionalEventTracker.bias_weights() --
+    discrete interaction events (tap, praise, game_win, teased, ...) tilting
+    the pick, on top of the ambient hour/needs/sensor shifts above. Additive
+    and optional so every existing caller/test keeps working unchanged."""
     weights = dict(moods.weights_for_hour(hour))
     for mood, delta in needs_adjustments(needs).items():
         weights[mood] = weights.get(mood, 0.05) + delta
     for mood, delta in event_adjustments(active_events).items():
         weights[mood] = weights.get(mood, 0.05) + delta
+    for mood, delta in (extra_bias or {}).items():
+        weights[mood] = weights.get(mood, 0.05) + delta
     return {mood: max(0.0, weight) for mood, weight in weights.items()}
 
 
-def pick_mood(current: str | None, hour: int, needs: Needs, active_events: set[str], rng=None) -> str:
+def pick_mood(
+    current: str | None, hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+) -> str:
     """Context-weighted drift choice, excluding the current mood -- same
     contract as moods.pick_mood, with a richer weight table behind it."""
-    return moods.pick_mood(current, hour, rng=rng, weights=assemble_weights(hour, needs, active_events))
+    return moods.pick_mood(current, hour, rng=rng, weights=assemble_weights(hour, needs, active_events, extra_bias))
 
 
-def startup_mood(hour: int, needs: Needs, active_events: set[str], rng=None) -> str:
+def startup_mood(
+    hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+) -> str:
     """Context-weighted wake-up mood, same contract as moods.startup_mood."""
-    return moods.startup_mood(hour, rng=rng, weights=assemble_weights(hour, needs, active_events))
+    return moods.startup_mood(hour, rng=rng, weights=assemble_weights(hour, needs, active_events, extra_bias))
 
 
 class RecentEvents:

@@ -717,6 +717,8 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
 
     elif "good job" in text or "well done" in text or "proud of you" in text:
         state.affection.record("praise")
+        if state.bus is not None:
+            state.bus.publish("praise")  # Character 2.0 Phase 2: mood-bias only, affection is scored above
         tts.say("Aw, thank you! That means a lot to me.")
 
     elif "happy birthday" in text:

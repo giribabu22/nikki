@@ -670,7 +670,11 @@ class WanderMixin:
         # low battery) -- still on the same random 3-7 min timer.
         before = self.mood
         self.mood = mood_weighting.pick_mood(
-            self.mood, datetime.now().hour, self.worker.state.needs, self.worker.state.recent_events.active()
+            self.mood,
+            datetime.now().hour,
+            self.worker.state.needs,
+            self.worker.state.recent_events.active(),
+            extra_bias=self.worker.state.emotional_events.bias_weights(),
         )
         self.worker.state.mood = self.mood  # Phase 11: sync for the AI fallback
         if self.mood != before:

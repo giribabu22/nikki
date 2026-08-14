@@ -1,0 +1,165 @@
+"""Bubble mixin: mouse press/move/release (pick-up, petting, drag, drop),
+falling back to the toolbar band, and tap detection -- split out of ui.py
+verbatim."""
+from __future__ import annotations
+
+import random
+import time
+
+from PySide6.QtCore import Qt
+
+from .moods import WANDER_PAUSE_MS as _WANDER_PAUSE_MS
+
+_PET_HOLD_MS = 650  # press-and-hold this long without dragging to count as petting, not a tap
+_PET_JITTER_PX = 6  # movement below this during the hold still counts as "still"
+_DRAG_WINDOW_S = 45  # rolling window for counting how often it's been picked up
+_DRAG_ANNOY_THRESHOLD = 4  # picks-up within the window that counts as "being teased"
+_FALL_GRAVITY_PX = 2.2  # per-tick downward acceleration while falling back to the toolbar band
+_FALL_MAX_SPEED_PX = 30.0  # terminal velocity for the drop
+
+
+class DragMixin:
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            pos = event.globalPosition().toPoint()
+            self._drag_offset = pos - self.pos()
+            self._press_pos = pos
+            self._falling = False  # picking it up mid-fall cancels the drop
+            self._fall_vel = 0.0
+            # Hand takes over from here -- cancel any walk (and any pending
+            # one-shot animation callback, e.g. mid-turn) rather than
+            # fighting or resuming it once dropped.
+            self._is_wandering = False
+            self._wander_target = None
+            self._patrol_facing = None
+            self._turning = False
+            self._walk_origin = None
+            self._reversed = False
+            self._reverse_roll = None
+            self._following = False
+            self._follow_until = 0.0
+            self._cursor_mode = None
+            self._peeking_icons = False  # picking it up cancels a desktop-icon peek walk
+            self._pending_window_sit = False
+            self._pending_window_peek = False
+            self._sitting_on_window = False  # picking it up cancels a window-sit too
+            self._pending_quiet_sit = False
+            self._sitting_quiet = False  # picking it up cancels a quiet-sit too
+            self._quiet_sit_reason = None
+            self._os_idle_napping = False  # picking it up wakes it from an OS-idle nap
+            self._on_action_done = None
+            self._cancel_forced_pose()  # touching overrides any menu-forced pose back to normal
+            self._react_to_pickup()
+            # Petting: if the press turns into a held-still hold rather than
+            # a drag or a quick tap, _on_pet_hold fires a separate "petted"
+            # reaction and suppresses the tap-click on release.
+            self._petted_this_press = False
+            self._pet_timer.start(_PET_HOLD_MS)
+
+    def _react_to_pickup(self) -> None:
+        """First pick-up in a while publishes a "drag" event (mild reaction);
+        repeated pick-ups within _DRAG_WINDOW_S read as being teased and
+        publish "teased" -- but only once per burst, not on every single
+        pick-up past the threshold. Phase 9: the *lines* come from the
+        reaction table (drag/teased entries), so this only decides which
+        event to fire."""
+        now = time.monotonic()
+        self._drag_times = [t for t in self._drag_times if now - t < _DRAG_WINDOW_S]
+        self._drag_times.append(now)
+        if len(self._drag_times) == 1:
+            self._annoyed_shown = False
+            self.worker.bus.publish("drag")
+        # Phase 2: mischievous pets enjoy being picked up and tolerate more
+        # drags before the annoyed reaction kicks in.
+        elif len(self._drag_times) >= int(_DRAG_ANNOY_THRESHOLD * self._personality.drag_annoy_factor()) and not self._annoyed_shown:
+            self._annoyed_shown = True
+            self.worker.state.affection.record("teased")
+            self.worker.bus.publish("teased")
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._drag_offset is None:
+            return
+        # Real movement past a small jitter tolerance means this is an
+        # actual drag, not a held-still pet -- stop the pet-hold timer so it
+        # doesn't fire mid-drag.
+        moved = (event.globalPosition().toPoint() - self._press_pos).manhattanLength()
+        if moved > _PET_JITTER_PX and self._pet_timer.isActive():
+            self._pet_timer.stop()
+        new_pos = event.globalPosition().toPoint() - self._drag_offset
+        # The walk clip keeps playing while the pet is held -- keep it facing
+        # the actual drag direction so it never animates the wrong way while
+        # moving.
+        if new_pos.x() != self.x():
+            self._facing = 1 if new_pos.x() > self.x() else -1
+        self.move(new_pos)
+
+    def _on_pet_hold(self) -> None:
+        """The press has been held still (no real drag) for _PET_HOLD_MS --
+        that reads as petting rather than a pickup-in-progress."""
+        if self._drag_offset is None:
+            return  # already released before the timer fired
+        self._petted_this_press = True
+        self.worker.bus.publish("petted")
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._drag_offset is None:
+            return
+        self._pet_timer.stop()
+        moved = (event.globalPosition().toPoint() - self._press_pos).manhattanLength()
+        self._drag_offset = None
+        zones = self._screen_zones()
+        band_top, _band_bottom = zones["bottom_band"]
+        if self.y() < band_top:
+            # Dropped above the toolbar band it's allowed to walk on (the
+            # middle of the screen, say) -- fall straight back down to it
+            # instead of just staying wherever it was let go.
+            self._start_fall(zones)
+        else:
+            # Wherever it got tapped or dropped, wait the normal
+            # mood-dependent pause before wandering off again rather than
+            # immediately walking away from where you just put it.
+            low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])
+            self._wander_timer.start(random.randint(low, high))
+        if moved < 5 and not self._petted_this_press:  # a tap, not a drag or a pet
+            self._on_tapped()
+
+    def _start_fall(self, zones: dict) -> None:
+        x = min(max(self.x(), zones["origin_x"]), zones["max_x"])
+        if x != self.x():
+            self.move(x, self.y())
+        self._falling = True
+        self._fall_vel = 0.0
+        self._fall_target_y = zones["max_y"]
+
+    def _step_fall(self) -> None:
+        if not self._falling:
+            return
+        self._fall_vel = min(self._fall_vel + _FALL_GRAVITY_PX, _FALL_MAX_SPEED_PX)
+        new_y = self.y() + self._fall_vel
+        if new_y >= self._fall_target_y:
+            self.move(self.x(), self._fall_target_y)
+            self._falling = False
+            self._fall_vel = 0.0
+            # Routes through the normal reaction dispatcher (line + landing
+            # bounce), same as every other physical reaction, instead of
+            # setting the bounce flourish directly.
+            self.worker.bus.publish("fell")
+            low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])
+            self._wander_timer.start(random.randint(low, high))
+            return
+        self.move(self.x(), int(new_y))
+
+    def _on_tapped(self) -> None:
+        if self.status != "idle":
+            return  # already mid listen/respond cycle
+        now = time.monotonic()
+        # Phase 9: a tap is also a "click" reaction (visual jump flourish);
+        # two taps within half a second count as a double-click.
+        if now - self._last_tap_time < 0.5:
+            self.worker.bus.publish("double_click")
+        else:
+            self.worker.bus.publish("click")
+        self._last_tap_time = now
+        self.worker.state.affection.record("tap")
+        self.worker.bus.publish("tap")
+        self.worker.submit_tap()

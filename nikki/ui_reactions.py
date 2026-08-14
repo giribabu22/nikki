@@ -1,0 +1,402 @@
+"""Bubble mixin: the Phase 9 declarative reaction dispatcher, sensor-event
+publishers (proximity/music/presence), and the assorted bus-event handlers
+(app focus, habits, routine transitions, session lock/wake, weather, guard,
+break suggestions) -- split out of ui.py verbatim."""
+from __future__ import annotations
+
+import math
+import random
+import threading
+import time
+
+from PySide6.QtCore import QPoint, QTimer
+from PySide6.QtGui import QCursor
+
+from . import daily, debug_log, guard, memory, moods, music_sense, reactions, routine, sprites, state_machine, tts
+from .context import reaction_for
+from .ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
+
+_DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish holds before reviving
+_SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds the REACTING tier
+_APP_REACTION_COOLDOWN_S = 60  # don't react to every alt-tab; focused-app quips are rare
+_PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
+
+
+class ReactionsMixin:
+    # -- Phase 9: detection-only publishers + one table-driven dispatcher ---
+
+    def _ambient_gate_open(self) -> bool:
+        """True if an AMBIENT-tier reaction (proximity/habit/routine/app
+        quips etc) is allowed to fire right now -- centralizes what used to
+        be a dozen copies of `status != "idle" or dragging` so a future tier
+        addition doesn't require re-auditing every call site. See
+        state_machine.py for the tier table."""
+        current = state_machine.effective_tier(self.status, dragging=self._drag_offset is not None)
+        return state_machine.may_enter(current, state_machine.AMBIENT)
+
+    def _publish_proximity(self) -> None:
+        """Detects the cursor close to the pet and publishes the event; the
+        reaction table (nikki/reactions.py) owns cooldown and the line."""
+        if not self._ambient_gate_open():
+            return
+        center = self.mapToGlobal(QPoint(self.width() // 2, self.height() // 2))
+        cursor = QCursor.pos()
+        if math.hypot(cursor.x() - center.x(), cursor.y() - center.y()) < _PROXIMITY_PX:
+            self.worker.bus.publish("proximity")
+
+    def _publish_music(self) -> None:
+        """Publishes the music event whenever audio is actually playing; the
+        table gates the dance/chance/cooldown (never mid-wander or already
+        dancing -- see the "music_ok" condition). Also tracks focus_mode
+        (music/video/fullscreen/coding/normal) each tick and reacts to it
+        changing -- see _on_focus_mode_changed."""
+        mode = self.worker.context.focus_mode
+        if mode != self._focus_mode:
+            old = self._focus_mode
+            self._focus_mode = mode
+            self._on_focus_mode_changed(old, mode)
+        if not music_sense.available() or not self.worker.context.music_playing:
+            return
+        self.worker.bus.publish("music")
+
+    def _publish_presence(self) -> None:
+        """Publishes on the empty->occupied edge; cooldown and the greeting
+        live in the reaction table. EMO-style guard mode: the SAME edge also
+        publishes a separate "guard_alert" event when state.guard_mode is on
+        -- kept distinct from "presence" so the ordinary greeting still
+        fires independently and a guard alert is never silently swallowed
+        by the greeting's cooldown/idle gate."""
+        present = self.worker.context.presence_present
+        if present and not self._presence_was_present:
+            self.worker.bus.publish("presence")
+            if self.worker.state.guard_mode:
+                self.worker.bus.publish("guard_alert")
+        self._presence_was_present = present
+
+    def _dispatch_reaction(self, event: str, **payload) -> None:
+        """The one reaction dispatcher (Phase 9): consults the declarative
+        table for this event, and executes the response -- line, animation,
+        and/or action -- when the table says so. Every reaction event on the
+        bus routes through here; no per-reaction if/else."""
+        now = time.monotonic()
+        ctx = {
+            "status": self.status,
+            "dragging": self._drag_offset is not None,
+            "wandering": self._is_wandering,
+            "dancing": now < self._dancing_until,
+            "last": dict(self._last_reaction),
+            "now": now,
+            "roll": random.random(),
+            "text": payload.get("text"),
+        }
+        entry = reactions.response_for(event, ctx)
+        if entry is None:
+            debug_log.log("reaction", event=event, selected=False)
+            return
+        debug_log.log("reaction", event=event, selected=True, animation=entry.get("animation"), action=entry.get("action"))
+        self._last_reaction[event] = now
+        self._execute_reaction(entry, payload)
+
+    def _execute_reaction(self, entry: dict, payload: dict) -> None:
+        """Runs a table entry: speaks the line (prefix + payload text, or a
+        random line, with {text} formatting), plays the animation, and
+        applies any action (e.g. quiet mode)."""
+        text = payload.get("text") or ""
+        if entry.get("prefix") and text:
+            line = f"{entry['prefix']}{text}"
+        elif entry.get("lines"):
+            line = random.choice(entry["lines"])
+            if "{text}" in line:
+                line = line.format(text=text)
+        else:
+            line = None
+        if entry.get("ambient", True):
+            self._say_ambient(line)
+        elif line:
+            debug_log.log("speech", spoke=True, reason="direct_reaction", text=line)
+            # A handful of reactions are a DIRECT consequence of something
+            # you just did (finishing a game), not idle flavor chatter --
+            # entry["ambient"] = False opts them out of the shared
+            # ambient-speech gap (same reasoning reminders/guard alerts are
+            # exempted for), so playing a couple of games back to back
+            # doesn't silently eat the second one's celebrate/troll line.
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+
+        now = time.monotonic()
+        animation = entry.get("animation")
+        if animation == "dance":
+            self._dancing_until = now + 4.0
+            # Generated skins have a real dance clip; the built-in sheet
+            # falls back to the walk clip sped up, as before.
+            self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+        elif animation in ("jump", "surprised"):
+            self._bounce_start = now
+        elif animation == "slide":
+            # Phase 12: lose-balance flourish -- reuse the same hop visual
+            # as the jump reaction; no new animation code.
+            self._bounce_start = now
+        elif animation == "sulk":
+            # EMO-style visible sulk on the "ignored" reaction -- reuses the
+            # same one-shot bow flourish _maybe_quip already uses for idle
+            # antics, with the same guards, so no new animation state.
+            # Promoted to the REACTING tier (state_machine.py) so a stray
+            # cursor-proximity ambient reaction can't cut the flourish off
+            # mid-bow; reverts to idle on its own short timer.
+            self.worker.bus.publish("state_changed", status="reacting")
+            if sprites.BOW and not self._is_wandering and self._action not in ("turn", "sit_down", "stand_up", "bow"):
+                self._set_action("bow", sprites.BOW)
+            QTimer.singleShot(int(_SULK_DURATION_S * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
+        elif animation == "celebrate":
+            # game_win: the usual happy-hop bounce plus a confetti burst
+            # overlay (see _draw_confetti), and on generated skins a real
+            # arms-up cheer clip (one-shot, then back to idle -- same chain
+            # pattern as the sulk flourish, same guards). REACTING tier for
+            # the same reason as sulk above -- a celebration shouldn't get
+            # trampled by routine ambient chatter.
+            self.worker.bus.publish("state_changed", status="reacting")
+            self._bounce_start = now
+            self._celebrating_until = now + _CELEBRATE_DURATION_S
+            if sprites.CHEER and not self._is_wandering and self._action not in ("turn", "sit_down", "stand_up", "bow"):
+                self._set_action("cheer", sprites.CHEER, on_done=lambda: self._set_action("idle", sprites.IDLE))
+            QTimer.singleShot(int(_CELEBRATE_DURATION_S * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
+        elif animation == "die":
+            # Camera-based Quick Draw landed a shot -- cancel any wander in
+            # progress, freeze on the sit pose (paintEvent tilts it 90° and
+            # draws X eyes while _playing_dead(), see there), and come back
+            # to life on a timer. REACTING tier for the same reason as
+            # celebrate/sulk above; _revive_from_death publishes idle.
+            self.worker.bus.publish("state_changed", status="reacting")
+            self._is_wandering = False
+            self._wander_target = None
+            self._patrol_facing = None
+            self._sitting = False
+            self._dying_until = now + _DEATH_DURATION_S
+            self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
+            QTimer.singleShot(int(_DEATH_DURATION_S * 1000), self._revive_from_death)
+        if entry.get("action") == "quiet_mode":
+            self.worker.state.muted = True
+
+    def _revive_from_death(self) -> None:
+        """Ends the Quick Draw death flourish -- a random REVIVE_LINES line
+        plus the same happy-hop bounce jump/surprised already use, so
+        "waking back up" needs zero new animation code."""
+        self._dying_until = 0.0
+        threading.Thread(target=tts.say, args=(random.choice(reactions.REVIVE_LINES),), daemon=True).start()
+        self._bounce_start = time.monotonic()
+        self.worker.bus.publish("state_changed", status="idle")
+
+    def _on_app_focused(self, app: str | None = None) -> None:
+        """Phase 4: reacts to the focused app (opt-in NIKKI_APP_AWARENESS).
+        The declarative APP_REACTIONS table is the seeded start of Phase 9's
+        reaction registry -- enough to prove the pipe works end to end.
+
+        Daily-help: also checks any app-triggered reminders ("remind me
+        when I open vs code to commit") regardless of idle/cooldown state --
+        unlike the quip below, a reminder the user explicitly set up should
+        still fire even mid-conversation, not get swallowed by the gate."""
+        if app:
+            for what in self.worker.state.reminders.check_app_trigger(app):
+                threading.Thread(target=tts.say, args=(f"Reminder: {what}.",), daemon=True).start()
+        if not self._ambient_gate_open():
+            return
+        line = reaction_for(app)
+        if line is None:
+            return
+        now = time.monotonic()
+        cooldown = _APP_REACTION_COOLDOWN_S * self._personality.app_reaction_cooldown_factor()
+        if now - self._last_app_reaction < cooldown:
+            return
+        self._last_app_reaction = now
+        self._say_ambient(line)
+
+    def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
+        """Phase 5: a learned routine recurred (or its usual hour rolled
+        around) -- say its line, but only while idle so it never interrupts
+        a conversation. Phase 6: at Friend tier and above the line warms up
+        a notch (see memory.habit_line's `friend` flag)."""
+        if not self._ambient_gate_open():
+            return
+        friend = self.worker.state.affection.unlocked_for("friend")
+        self._say_ambient(memory.habit_line(event or "", value or "", friend=friend))
+
+    def _on_routine_transition(self, from_bucket: str | None = None, to_bucket: str | None = None) -> None:
+        """Phase 7: the daily routine bucket changed (e.g. night -> morning)
+        -- speak a one-line wake/sleep quip through the same text+audio
+        flourish mechanism as the idle antics, only while idle so it never
+        interrupts a conversation."""
+        if not self._ambient_gate_open():
+            return
+        if not to_bucket:
+            return
+        self._say_ambient(routine.transition_quip(to_bucket))
+
+    def _on_morning_briefing_due(self) -> None:
+        """Daily-help: DailyAnnouncer's once-a-day morning briefing --
+        idle-gated like the other spoken reactions."""
+        if not self._ambient_gate_open():
+            return
+        threading.Thread(
+            target=tts.say, args=(daily.morning_briefing(self.worker.state),), daemon=True
+        ).start()
+
+    def _on_evening_recap_due(self) -> None:
+        """Daily-help: DailyAnnouncer's once-a-day end-of-day recap."""
+        if not self._ambient_gate_open():
+            return
+        threading.Thread(
+            target=tts.say, args=(daily.evening_recap(self.worker.state),), daemon=True
+        ).start()
+
+    def _on_long_session(self, hours: float | None = None) -> None:
+        """EMO-style: the laptop's been on a long time -- deliberately NOT
+        idle-gated (unlike habit/routine/app-focus reactions), since the
+        whole point is to interrupt a too-long session rather than wait
+        politely for a lull. Also walks to the cursor (reusing the existing
+        cursor-follow wander behavior, guarded so it never yanks the pet out
+        of an in-progress walk/turn or a drag) to physically get attention,
+        same spirit as EMO coming over when you've been away from it."""
+        hours_i = int(hours or 0)
+        threading.Thread(
+            target=tts.say,
+            args=(f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",),
+            daemon=True,
+        ).start()
+        if self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling:
+            self._try_start_follow()
+
+    def _on_session_locked(self, locked: bool = False, **_ignored) -> None:
+        """PC screen lock/unlock (session_watch.py, polling-based on the
+        foreground process). Only unlocking gets a reaction -- "runs to
+        greet you when you unlock" -- locking doesn't need a visible
+        response from a pet that's still sitting right there."""
+        if not locked:
+            self.worker.bus.publish("welcomed_back")
+
+    def _on_session_woke(self, **_ignored) -> None:
+        """Woke from sleep (session_watch.py's poll-gap heuristic) -- the
+        same greet reaction as an unlock. A real resume is very often also
+        a lock-screen unlock moments later; "welcomed_back"'s cooldown
+        naturally collapses the two into one greeting instead of firing
+        twice for the same "you're back" moment."""
+        self.worker.bus.publish("welcomed_back")
+
+    def _on_idle_state(self, idle: bool = False, **_ignored) -> None:
+        """OS-level input idle time (session_watch.py's GetLastInputInfo
+        poll, NIKKI_IDLE_MINUTES threshold) -- "falls asleep if inactive
+        long enough" and "knows when you return". Distinct from the
+        camera-based PresenceMonitor (opt-in, answers "is a face in
+        frame"): this needs no camera and reacts to keyboard/mouse
+        inactivity, which is what "idle" actually means for a desktop pet."""
+        if idle:
+            if not self._ambient_gate_open() or self._forced_action is not None:
+                return  # don't nap mid-conversation, mid-drag, or over a menu-forced pose
+            self._os_idle_napping = True
+            self._is_wandering = False
+            self._wander_target = None
+            self._sitting = False
+            if sprites.SLEEPY:
+                self._set_action("sleepy", sprites.SLEEPY)
+        else:
+            if not self._os_idle_napping:
+                return
+            self._os_idle_napping = False
+            self._set_action("idle", sprites.IDLE)
+            self.worker.bus.publish("welcomed_back")
+
+    def _on_weather_state(self, condition: str | None = None, **_ignored) -> None:
+        """weather_watch.py's classified condition ("rain"/"snow"/"sunny"/
+        None) -- just updates the flag _paint_accessories reads; the ambient
+        line is a separate table-driven reaction on weather_rain/etc."""
+        self._weather_condition = condition
+        self.update()
+
+    def _on_guard_alert(self) -> None:
+        """EMO-style guard mode: logs the timestamp and announces it --
+        deliberately NOT idle-gated (unlike the other reactions), since
+        noticing someone while guarding is the one case that should cut
+        through whatever else is happening."""
+        guard.log_alert()
+        threading.Thread(
+            target=tts.say, args=("Guard alert -- someone's here!",), daemon=True
+        ).start()
+
+    def _on_break_suggested(self, minutes: int | None = None) -> None:
+        """Daily-help: a continuous session ran past the configured
+        interval -- suggest a stretch/water break, only while idle so it
+        never interrupts a conversation."""
+        if not self._ambient_gate_open():
+            return
+        hours = round((minutes or 0) / 60, 1)
+        line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+
+    def _on_hide_and_seek_start(self, **_ignored) -> None:
+        """The pet actually disappears from the desktop for the game's
+        duration (see commands.py's _play_hide_and_seek) instead of just
+        narrating a made-up hiding spot. Not idle-gated -- the game already
+        only starts from a direct command, so the pet is mid-"thinking"/
+        "listening" the whole time anyway, never idle. Cancels any wander/
+        sit in progress so nothing tries to move it while it's invisible;
+        _on_hide_and_seek_end always brings it back regardless of what state
+        this left it in."""
+        self._is_wandering = False
+        self._wander_target = None
+        self._patrol_facing = None
+        self._sitting = False
+        self.setVisible(False)
+
+    def _on_hide_and_seek_end(self, found: bool = False, **_ignored) -> None:
+        """Reappears where it was -- games.hide_and_seek's own say_fn already
+        spoke the "found you"/"got away" line before this fires, so this is
+        visuals only: a found gets the same happy-hop bounce other wins use,
+        a clean getaway just calmly reappears."""
+        self.setVisible(True)
+        self._set_action("idle", sprites.IDLE)
+        if found:
+            self._bounce_start = time.monotonic()
+        self.update()
+
+    def _on_llm_emotion(self, emotion: str | None = None, **_ignored) -> None:
+        """An LLM-sourced reply (commands.py's llm.complete_with_emotion call
+        sites) tagged its own emotion -- nudge mood the same way ui_wander.py's
+        periodic drift does (self.mood + worker.state.mood, so moods.py's
+        existing BASE_CLIP/GLOW/FACE_MOUTH/WALK_SPEED_PX tables pick it up for
+        free), plus the same happy-hop flourish already used elsewhere for a
+        handful of high-energy tags. Deliberately not a reactions.py table row
+        -- an emotion tag is a continuous mood nudge, not a discrete line-pool
+        event."""
+        if not emotion or emotion not in moods.MOODS:
+            return
+        before = self.mood
+        self.mood = emotion
+        self.worker.state.mood = emotion
+        if emotion != before:
+            debug_log.log("mood", old=before, new=emotion, reason="llm_emotion")
+        if emotion in ("excited", "shocked", "proud"):
+            self._bounce_start = time.monotonic()
+
+    def request_quit(self, **_ignored) -> None:
+        """Bus handler for "quit_requested" (the voice "exit" command) --
+        routes through the same farewell as the tray/menu Quit action."""
+        self._quit_with_farewell()
+
+    def _apply_status(self, status: str) -> None:
+        """The single subscriber to the "state_changed" bus event -- now
+        also the single priority-enforcement point (see state_machine.py):
+        a request to enter a lower-priority status than what's already in
+        progress (e.g. a stray "idle" arriving mid-celebration) is silently
+        dropped instead of clobbering it."""
+        requested_tier = state_machine.STATUS_TIER.get(status, state_machine.IDLE)
+        current_tier = state_machine.effective_tier(self.status, dragging=self._drag_offset is not None)
+        if not state_machine.may_enter(current_tier, requested_tier):
+            debug_log.log("state", old=self.status, requested=status, allowed=False)
+            return
+        was_thinking = self.status == "thinking"
+        debug_log.log("state", old=self.status, new=status, allowed=True)
+        self.status = status
+        if status == "idle" and was_thinking:
+            # The AI just finished its turn -- a quick happy hop before the
+            # pet settles back into its idle routine.
+            self._bounce_start = time.monotonic()
+        self.tray.setIcon(_make_dot_icon(_COLORS[status]))
+        self.update()

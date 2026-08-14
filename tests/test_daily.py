@@ -1,0 +1,312 @@
+"""Tests for nikki/daily.py -- morning briefing, evening recap, and the
+break/health-nudge session tracker."""
+import threading
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from nikki import daily, meetings
+from nikki.needs import Needs
+from nikki.reminders import ReminderStore
+
+
+def _needs_with(**overrides):
+    n = Needs.__new__(Needs)  # skip file IO
+    names = ("energy", "curiosity", "confidence", "stress", "playfulness", "sleepiness", "excitement")
+    n._values = {**dict.fromkeys(names, 50.0), **overrides}
+    n._lock = threading.Lock()
+    return n
+
+
+def _state(tmp_path, **need_overrides):
+    reminders = ReminderStore(path=tmp_path / "r.json", fired_path=tmp_path / "f.json")
+    return SimpleNamespace(reminders=reminders, needs=_needs_with(**need_overrides))
+
+
+# -- morning_briefing ---------------------------------------------------------
+
+
+def test_morning_briefing_no_meetings_no_reminders(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "HOME_LOCATION", "")
+    monkeypatch.setattr(daily.psutil, "sensors_battery", lambda: None)
+
+    state = _state(tmp_path)
+    text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
+    assert "No meetings on the books today." in text
+    assert "reminder" not in text.lower()
+
+
+def test_morning_briefing_includes_meetings_and_reminders(monkeypatch, tmp_path):
+    meetings_path = tmp_path / "meetings.json"
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", meetings_path)
+    meetings._save(
+        [{"name": "standup", "start": "09:30", "end": "09:45", "link": "https://x", "joined_on": None}]
+    )
+    monkeypatch.setattr(daily, "HOME_LOCATION", "")
+    monkeypatch.setattr(daily.psutil, "sensors_battery", lambda: None)
+
+    state = _state(tmp_path)
+    now = datetime(2026, 8, 1, 7, 0, 0)
+    state.reminders.add("water the plants", timedelta(hours=2), now=now)
+
+    text = daily.morning_briefing(state, now=now)
+    assert "standup at 09:30" in text
+    assert "1 reminder" in text
+
+
+def test_morning_briefing_includes_battery_when_available(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "HOME_LOCATION", "")
+    fake_battery = SimpleNamespace(percent=42.0, power_plugged=False)
+    monkeypatch.setattr(daily.psutil, "sensors_battery", lambda: fake_battery)
+
+    state = _state(tmp_path)
+    text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
+    assert "42 percent" in text
+    assert "on battery" in text
+
+
+def test_morning_briefing_includes_weather_when_configured(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "HOME_LOCATION", "Testville")
+    monkeypatch.setattr(daily.psutil, "sensors_battery", lambda: None)
+    monkeypatch.setattr(daily.info, "weather_line", lambda place: f"Sunny in {place}")
+
+    state = _state(tmp_path)
+    text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
+    assert "Sunny in Testville" in text
+
+
+def test_morning_briefing_skips_weather_when_fetch_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "HOME_LOCATION", "Testville")
+    monkeypatch.setattr(daily.psutil, "sensors_battery", lambda: None)
+    monkeypatch.setattr(daily.info, "weather_line", lambda place: None)
+
+    state = _state(tmp_path)
+    text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
+    assert "Weather" not in text
+
+
+# -- evening_recap -------------------------------------------------------------
+
+
+def test_evening_recap_no_activity(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    state = _state(tmp_path)
+    text = daily.evening_recap(state, now=datetime(2026, 8, 1, 22, 0, 0))
+    assert "No reminders fired today." in text
+    assert "logged water" not in text
+
+
+def test_log_water_increments_same_day_count(monkeypatch, tmp_path):
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    now = datetime(2026, 8, 1, 9, 0, 0)
+    assert daily.log_water(now) == 1
+    assert daily.log_water(now.replace(hour=14)) == 2
+    assert daily.water_count_today(now.replace(hour=20)) == 2
+
+
+def test_log_water_resets_on_a_new_day(monkeypatch, tmp_path):
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    day1 = datetime(2026, 8, 1, 9, 0, 0)
+    day2 = datetime(2026, 8, 2, 9, 0, 0)
+    daily.log_water(day1)
+    daily.log_water(day1)
+    assert daily.log_water(day2) == 1
+    assert daily.water_count_today(day2) == 1
+
+
+def test_water_count_today_zero_without_logging(monkeypatch, tmp_path):
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    assert daily.water_count_today() == 0
+
+
+def test_evening_recap_mentions_water_when_logged(monkeypatch, tmp_path):
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    now = datetime(2026, 8, 1, 22, 0, 0)
+    daily.log_water(now)
+    daily.log_water(now)
+
+    state = _state(tmp_path)
+    text = daily.evening_recap(state, now=now)
+    assert "logged water 2 times today" in text
+
+
+def test_evening_recap_lists_fired_reminders_and_joined_meetings(monkeypatch, tmp_path):
+    today = datetime(2026, 8, 1, 22, 0, 0)
+    monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
+    monkeypatch.setattr(daily, "TALLY_FILE", tmp_path / "tally.json")
+    meetings._save(
+        [{"name": "standup", "start": "09:30", "end": "09:45", "link": "https://x", "joined_on": today.date().isoformat()}]
+    )
+
+    state = _state(tmp_path)
+    state.reminders.add("stretch", timedelta(minutes=5), now=today - timedelta(hours=1))
+    state.reminders.due(now=today - timedelta(hours=1) + timedelta(minutes=5))
+
+    text = daily.evening_recap(state, now=today)
+    assert "stretch" in text
+    assert "standup" in text
+
+
+# -- SessionTracker (break/health nudges) --------------------------------------
+
+
+class _FakeBus:
+    def __init__(self):
+        self.published = []
+
+    def subscribe(self, event, callback):
+        pass
+
+    def publish(self, event, **payload):
+        self.published.append((event, payload))
+
+
+def test_session_tracker_fires_after_configured_ticks():
+    bus = _FakeBus()
+    tracker = daily.SessionTracker(bus=bus, interval_min=3)
+    assert tracker.tick() is False
+    assert tracker.tick() is False
+    assert tracker.tick() is True
+    assert bus.published == [("break_suggested", {"minutes": 3})]
+
+
+def test_session_tracker_resets_after_firing_and_counts_again():
+    bus = _FakeBus()
+    tracker = daily.SessionTracker(bus=bus, interval_min=2)
+    tracker.tick()
+    tracker.tick()  # fires, resets
+    assert tracker.tick() is False
+    assert tracker.tick() is True
+    assert len(bus.published) == 2
+
+
+def test_session_tracker_reset_restarts_the_count():
+    bus = _FakeBus()
+    tracker = daily.SessionTracker(bus=bus, interval_min=2)
+    tracker.tick()
+    tracker.reset()
+    assert tracker.tick() is False
+    assert tracker.tick() is True
+
+
+def test_session_tracker_without_bus_never_raises():
+    tracker = daily.SessionTracker(bus=None, interval_min=1)
+    assert tracker.tick() is True  # no bus to publish to, but shouldn't raise
+
+
+# -- DailyAnnouncer -------------------------------------------------------------
+
+
+def test_announcer_fires_morning_briefing_once_in_the_bucket(tmp_path):
+    bus = _FakeBus()
+    announcer = daily.DailyAnnouncer(bus=bus, path=tmp_path / "a.json")
+    morning = datetime(2026, 8, 1, 7, 0, 0)
+    announcer.check(morning)
+    announcer.check(morning.replace(hour=8))  # still morning, same day
+    assert [e for e, _ in bus.published] == ["morning_briefing_due"]
+
+
+def test_announcer_fires_again_next_day(tmp_path):
+    bus = _FakeBus()
+    announcer = daily.DailyAnnouncer(bus=bus, path=tmp_path / "a.json")
+    announcer.check(datetime(2026, 8, 1, 7, 0, 0))
+    announcer.check(datetime(2026, 8, 2, 7, 0, 0))
+    assert [e for e, _ in bus.published] == ["morning_briefing_due", "morning_briefing_due"]
+
+
+def test_announcer_fires_recap_in_night_bucket(tmp_path):
+    bus = _FakeBus()
+    announcer = daily.DailyAnnouncer(bus=bus, path=tmp_path / "a.json")
+    announcer.check(datetime(2026, 8, 1, 23, 30, 0))
+    assert [e for e, _ in bus.published] == ["evening_recap_due"]
+
+
+def test_announcer_fires_even_when_started_already_inside_bucket(tmp_path):
+    """The whole point of DailyAnnouncer over the old transition-only
+    trigger: a pet started fresh at 9am (already in the morning bucket,
+    never having crossed the boundary) still gets briefed that day."""
+    bus = _FakeBus()
+    announcer = daily.DailyAnnouncer(bus=bus, path=tmp_path / "a.json")
+    announcer.check(datetime(2026, 8, 1, 9, 0, 0))
+    assert [e for e, _ in bus.published] == ["morning_briefing_due"]
+
+
+# -- LaptopUptimeWatcher --------------------------------------------------------
+
+
+def test_uptime_watcher_no_alert_below_threshold(monkeypatch, tmp_path):
+    boot = 1000.0
+    monkeypatch.setattr(daily.time, "time", lambda: boot + 3 * 3600)  # 3h uptime
+    bus = _FakeBus()
+    watcher = daily.LaptopUptimeWatcher(bus=bus, path=tmp_path / "u.json", boot_time_fn=lambda: boot, threshold_hours=5.0)
+    watcher.check()
+    assert bus.published == []
+
+
+def test_uptime_watcher_fires_once_past_threshold(monkeypatch, tmp_path):
+    boot = 1000.0
+    monkeypatch.setattr(daily.time, "time", lambda: boot + 6 * 3600)  # 6h uptime
+    bus = _FakeBus()
+    watcher = daily.LaptopUptimeWatcher(bus=bus, path=tmp_path / "u.json", boot_time_fn=lambda: boot, threshold_hours=5.0)
+    watcher.check()
+    watcher.check()  # a second check on the same boot must not re-fire
+    assert [e for e, _ in bus.published] == ["long_session"]
+    assert bus.published[0][1]["hours"] == pytest.approx(6.0)
+
+
+def test_uptime_watcher_fires_again_after_a_reboot(monkeypatch, tmp_path):
+    path = tmp_path / "u.json"
+
+    boot1 = 1000.0
+    monkeypatch.setattr(daily.time, "time", lambda: boot1 + 6 * 3600)
+    bus1 = _FakeBus()
+    daily.LaptopUptimeWatcher(bus=bus1, path=path, boot_time_fn=lambda: boot1, threshold_hours=5.0).check()
+    assert len(bus1.published) == 1
+
+    # A fresh instance after a REBOOT (different boot_time) must alert
+    # again, even though the persisted marker exists from the last boot.
+    boot2 = 50_000.0
+    monkeypatch.setattr(daily.time, "time", lambda: boot2 + 6 * 3600)
+    bus2 = _FakeBus()
+    daily.LaptopUptimeWatcher(bus=bus2, path=path, boot_time_fn=lambda: boot2, threshold_hours=5.0).check()
+    assert len(bus2.published) == 1
+
+
+def test_uptime_watcher_persists_across_restarts_same_boot(monkeypatch, tmp_path):
+    path = tmp_path / "u.json"
+    boot = 1000.0
+    monkeypatch.setattr(daily.time, "time", lambda: boot + 6 * 3600)
+
+    bus1 = _FakeBus()
+    daily.LaptopUptimeWatcher(bus=bus1, path=path, boot_time_fn=lambda: boot, threshold_hours=5.0).check()
+    assert len(bus1.published) == 1
+
+    # A fresh instance (simulating a Nikki restart, SAME boot) reads the
+    # persisted marker and must not re-alert.
+    bus2 = _FakeBus()
+    daily.LaptopUptimeWatcher(bus=bus2, path=path, boot_time_fn=lambda: boot, threshold_hours=5.0).check()
+    assert bus2.published == []
+
+
+def test_announcer_persists_across_restarts_same_day(tmp_path):
+    path = tmp_path / "a.json"
+    bus1 = _FakeBus()
+    daily.DailyAnnouncer(bus=bus1, path=path).check(datetime(2026, 8, 1, 7, 0, 0))
+    # A fresh instance (simulating an app restart) reads the persisted date
+    # and must NOT re-announce the same day.
+    bus2 = _FakeBus()
+    daily.DailyAnnouncer(bus=bus2, path=path).check(datetime(2026, 8, 1, 8, 0, 0))
+    assert bus2.published == []

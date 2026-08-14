@@ -1,0 +1,21 @@
+# Secrets -- never commit
+.env
+
+# Local runtime state: browser session/profile, face samples, history
+.browser_profile/
+data/
+
+# Virtualenv
+.venv/
+
+# Python bytecode cache
+__pycache__/
+*.pyc
+
+# Temporary verification scripts (keep out of the repo)
+_verify_harness.py
+_verify_fixes.py
+_verify_dispatch.py
+_cleanup_procs.py
+preview.png
+_verify_reauth.py

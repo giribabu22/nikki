@@ -1,0 +1,28 @@
+"""Entry point. Launches the floating tap-to-talk bubble (nikki/ui.py) --
+Nikki's only interface now. The earlier always-listening console loop is
+gone: that design polled the microphone in a loop forever, which is why the
+mic-in-use indicator used to flicker on/off every few seconds. Tap-to-talk
+means the mic only opens for the few seconds after you click the bubble.
+"""
+from __future__ import annotations
+
+from nikki import face_auth, single_instance, stt, tts
+from nikki.config import AUTH_REQUIRED
+from nikki.ui import run
+
+
+def main() -> None:
+    single_instance.acquire_or_exit()
+
+    if AUTH_REQUIRED:
+        tts.say("Let me see who's there.")
+        name = face_auth.identify_or_passphrase(stt.listen)
+        if not name:
+            tts.say("I couldn't recognize you, and no passphrase matched. Shutting down.")
+            return
+        tts.say(f"Hello, {name}! Good to see you.")
+    run()
+
+
+if __name__ == "__main__":
+    main()

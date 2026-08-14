@@ -1,0 +1,279 @@
+"""Tests for nikki/context.py -- the Phase 4 unified desktop context."""
+import pytest
+
+from nikki.context import (
+    APP_REACTIONS,
+    DesktopContext,
+    app_awareness_enabled,
+    app_name_for,
+    classify_focus,
+    reaction_for,
+)
+
+
+# -- fakes -----------------------------------------------------------------
+
+
+class _FakeBus:
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event_name, **payload):
+        self.events.append((event_name, payload))
+
+
+class _FakeMusic:
+    def __init__(self, playing=False):
+        self.playing = playing
+
+
+class _FakePresence:
+    def __init__(self, present=False):
+        self.present = present
+
+
+class _FakeNotifications:
+    def __init__(self, queue=None):
+        self.queue = list(queue or [])
+
+    def pop_one(self):
+        return self.queue.pop(0) if self.queue else None
+
+
+class _FakeBattery:
+    def __init__(self, low=False):
+        self._low_warned = low
+        self.checks = 0
+
+    def check(self):
+        self.checks += 1
+
+
+class _FakeApp:
+    def __init__(self, app=None, title=None, fullscreen=False):
+        self.app = app
+        self.title = title
+        self.fullscreen = fullscreen
+
+    @property
+    def current_app(self):
+        return self.app
+
+    @property
+    def current_title(self):
+        return self.title
+
+    @property
+    def current_fullscreen(self):
+        return self.fullscreen
+
+
+def make_context(bus, music=None, presence=None, notifications=None, battery=None, app=None):
+    return DesktopContext(
+        bus,
+        music=music if music is not None else _FakeMusic(),
+        presence=presence,
+        notifications=notifications if notifications is not None else _FakeNotifications(),
+        battery=battery if battery is not None else _FakeBattery(),
+        app=app if app is not None else _FakeApp(),
+    )
+
+
+# -- republishing (dedup, payloads) ----------------------------------------
+
+
+def test_no_events_when_state_unchanged():
+    bus = _FakeBus()
+    ctx = make_context(bus)
+    ctx.poll()
+    ctx.poll_battery()
+    assert bus.events == []
+
+
+def test_music_state_change_published_exactly_once():
+    bus = _FakeBus()
+    music = _FakeMusic()
+    ctx = make_context(bus, music=music)
+    music.playing = True
+    ctx.poll()
+    assert bus.events == [("music_state", {"playing": True})]
+    ctx.poll()  # unchanged state -> no duplicate
+    assert len(bus.events) == 1
+    music.playing = False
+    ctx.poll()
+    assert bus.events[-1] == ("music_state", {"playing": False})
+
+
+def test_presence_state_change_published_exactly_once():
+    bus = _FakeBus()
+    presence = _FakePresence()
+    ctx = make_context(bus, presence=presence)
+    presence.present = True
+    ctx.poll()
+    assert bus.events == [("presence_state", {"present": True})]
+    ctx.poll()
+    assert len(bus.events) == 1
+
+
+def test_notification_published_on_arrival_then_drained():
+    bus = _FakeBus()
+    notifications = _FakeNotifications(["chat: hello"])
+    ctx = make_context(bus, notifications=notifications)
+    ctx.poll()
+    assert bus.events == [("notification", {"text": "chat: hello"})]
+    ctx.poll()  # queue is drained -> nothing further
+    assert len(bus.events) == 1
+
+
+def test_battery_low_published_exactly_once_on_change():
+    bus = _FakeBus()
+    battery = _FakeBattery(low=False)
+    ctx = make_context(bus, battery=battery)
+    battery._low_warned = True
+    ctx.poll_battery()
+    assert battery.checks == 1
+    assert bus.events == [("battery_low", {"low": True})]
+    ctx.poll_battery()  # still low -> no duplicate
+    assert len(bus.events) == 1
+    battery._low_warned = False
+    ctx.poll_battery()
+    assert bus.events[-1] == ("battery_low", {"low": False})
+
+
+def test_app_focused_published_exactly_once_on_change():
+    bus = _FakeBus()
+    app = _FakeApp(app=None)
+    ctx = make_context(bus, app=app)
+    ctx.poll()
+    assert bus.events == []  # initial None is pre-seeded, not an event
+    app.app = "chrome"
+    ctx.poll()
+    assert bus.events == [("app_focused", {"app": "chrome"})]
+    ctx.poll()
+    assert len(bus.events) == 1
+
+
+def test_attach_presence_reseeds_state():
+    bus = _FakeBus()
+    ctx = make_context(bus)  # no presence monitor at construction
+    monitor = _FakePresence(present=True)
+    ctx.attach_presence(monitor)
+    ctx.poll()
+    assert bus.events == []  # attaching never fires an event
+
+
+def test_missing_sensors_are_quiet():
+    bus = _FakeBus()
+    ctx = DesktopContext(bus)  # no sensors at all
+    ctx.poll()
+    ctx.poll_battery()
+    assert bus.events == []
+    assert ctx.music_playing is False
+    assert ctx.presence_present is False
+
+
+# -- app_name_for ----------------------------------------------------------
+
+
+def test_app_name_for_maps_known_processes():
+    assert app_name_for("Code.exe", "main.py - project") == "vs code"
+    assert app_name_for("chrome.exe", "new tab") == "chrome"
+    assert app_name_for("msedge.exe", "page") == "edge"
+    assert app_name_for("firefox.exe", "page") == "firefox"
+
+
+def test_app_name_for_ignores_shell_windows():
+    assert app_name_for("explorer.exe", "This PC") is None
+    assert app_name_for("dwm.exe", "") is None
+    assert app_name_for("", "whatever") is None
+
+
+def test_app_name_for_generic_process_requires_title():
+    assert app_name_for("spotify.exe", "song") == "spotify"
+    assert app_name_for("notepad", "untitled") == "notepad"
+    assert app_name_for("some.exe", "") is None
+
+
+# -- reaction table --------------------------------------------------------
+
+
+def test_reaction_for_known_apps():
+    vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
+    browser_lines = [line for kws, lines in APP_REACTIONS if "chrome" in kws for line in lines]
+    assert reaction_for("vs code") in vs_code_lines
+    assert reaction_for("chrome") in browser_lines
+    assert reaction_for("firefox") in browser_lines
+
+
+def test_reaction_for_unknown_app_falls_back():
+    line = reaction_for("spotify")
+    assert line and "spotify" in line
+
+
+def test_reaction_for_none_or_empty_is_silent():
+    assert reaction_for(None) is None
+    assert reaction_for("") is None
+
+
+def test_reaction_for_matches_case_insensitively():
+    vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
+    assert reaction_for("VS Code") in vs_code_lines
+    assert reaction_for("vs code") in vs_code_lines
+
+
+# -- opt-in gate -----------------------------------------------------------
+
+
+# -- classify_focus / DesktopContext.focus_mode ----------------------------
+
+
+def test_classify_focus_fullscreen_wins_outright():
+    assert classify_focus("chrome", "YouTube - some video", fullscreen=True, music_playing=True) == "fullscreen"
+
+
+def test_classify_focus_music_over_title_guessing():
+    assert classify_focus(None, None, fullscreen=False, music_playing=True) == "music"
+
+
+def test_classify_focus_video_title_keyword():
+    assert classify_focus("chrome", "Some Show - Netflix", fullscreen=False, music_playing=False) == "video"
+    assert classify_focus("chrome", "new tab", fullscreen=False, music_playing=False) == "normal"
+
+
+def test_classify_focus_coding():
+    assert classify_focus("vs code", "main.py", fullscreen=False, music_playing=False) == "coding"
+
+
+def test_classify_focus_normal_fallback():
+    assert classify_focus("notepad", "untitled", fullscreen=False, music_playing=False) == "normal"
+
+
+def test_desktop_context_focus_mode_reads_through_app_sensor():
+    bus = _FakeBus()
+    app = _FakeApp(app="chrome", title="Some Show - Netflix")
+    ctx = make_context(bus, app=app)
+    assert ctx.focus_mode == "video"
+    music = _FakeMusic(playing=True)
+    ctx = make_context(bus, app=app, music=music)
+    assert ctx.focus_mode == "music"  # trusted over the title guess
+
+
+def test_fullscreen_state_published_exactly_once_on_change():
+    bus = _FakeBus()
+    app = _FakeApp(fullscreen=False)
+    ctx = make_context(bus, app=app)
+    app.fullscreen = True
+    ctx.poll()
+    assert ("fullscreen_state", {"fullscreen": True}) in bus.events
+    events_before = len(bus.events)
+    ctx.poll()
+    assert len(bus.events) == events_before
+
+
+def test_app_awareness_opt_in_gate(monkeypatch):
+    monkeypatch.setenv("NIKKI_APP_AWARENESS", "false")
+    assert app_awareness_enabled() is False
+    monkeypatch.setenv("NIKKI_APP_AWARENESS", "true")
+    assert app_awareness_enabled() is True
+    monkeypatch.delenv("NIKKI_APP_AWARENESS")
+    assert app_awareness_enabled() is False

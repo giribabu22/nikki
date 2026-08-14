@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gold Buying Opportunity Dashboard | Hyderabad India</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0f172a;
+      --card-bg: rgba(30, 41, 59, 0.7);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --gold-primary: #f59e0b;
+      --gold-gradient: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+      --emerald: #10b981;
+      --rose: #f43f5e;
+      --amber: #f59e0b;
+      --indigo: #6366f1;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-dark);
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(245, 158, 11, 0.12) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(99, 102, 241, 0.12) 0px, transparent 50%);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    .container {
+      max-width: 1300px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 48px;
+      height: 48px;
+      background: var(--gold-gradient);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      box-shadow: 0 10px 25px -5px rgba(245, 158, 11, 0.4);
+    }
+
+    .brand-title h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-title p {
+      color: var(--text-muted);
+      font-size: 0.875rem;
+    }
+
+    .location-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fbbf24;
+      padding: 0.5rem 1rem;
+      border-radius: 9999px;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+      padding: 0.6rem 1.2rem;
+      border-radius: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      transform: translateY(-2px);
+    }
+
+    .btn-primary {
+      background: var(--gold-gradient);
+      color: #000;
+      font-weight: 700;
+      border: none;
+      box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 6px 20px rgba(245, 158, 11, 0.5);
+    }
+
+    /* Grid Layout */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .card {
+      background: var(--card-bg);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 1.5rem;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    /* Hero Price Banner */
+    .col-hero {
+      grid-column: span 8;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .col-score {
+      grid-column: span 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .price-display {
+      display: flex;
+      align-items: baseline;
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+
+    .price-value {
+      font-family: 'Outfit', sans-serif;
+      font-size: 3.5rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .price-unit {
+      font-size: 1.25rem;
+      color: var(--text-muted);
+    }
+
+    .price-change {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.35rem 0.8rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    .change-down {
+      background: rgba(244, 63, 94, 0.15);
+      color: #fda4af;
+      border: 1px solid rgba(244, 63, 94, 0.3);
+    }
+
+    .change-up {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .action-banner {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.15) 0%, rgba(16, 185, 129, 0.15) 100%);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      padding: 1rem 1.25rem;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-weight: 600;
+      font-size: 1.05rem;
+      color: #fef08a;
+    }
+
+    /* Score Gauge */
+    .score-circle {
+      position: relative;
+      width: 180px;
+      height: 180px;
+      margin: 1rem 0;
+    }
+
+    .score-circle svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .score-circle circle {
+      fill: none;
+      stroke-width: 14;
+      stroke-linecap: round;
+    }
+
+    .bg-circle {
+      stroke: rgba(255, 255, 255, 0.05);
+    }
+
+    .progress-circle {
+      stroke: var(--gold-primary);
+      stroke-dasharray: 440;
+      stroke-dashoffset: 88;
+      transition: stroke-dashoffset 1s ease, stroke 0.5s ease;
+    }
+
+    .score-text {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .score-number {
+      font-family: 'Outfit', sans-serif;
+      font-size: 2.75rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .score-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-top: 4px;
+    }
+
+    .score-badge {
+      display: inline-block;
+      padding: 0.35rem 1rem;
+      border-radius: 9999px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+
+    /* Time-Based Lows Grid */
+    .col-full {
+      grid-column: span 12;
+    }
+
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+
+    .matrix-card {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 1rem;
+      text-align: center;
+    }
+
+    .matrix-title {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 500;
+      margin-bottom: 0.5rem;
+    }
+
+    .matrix-price {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .matrix-delta {
+      font-size: 0.75rem;
+      margin-top: 0.3rem;
+      font-weight: 600;
+    }
+
+    .delta-low {
+      color: var(--emerald);
+    }
+
+    .delta-high {
+      color: var(--text-muted);
+    }
+
+    /* Signals & Indicators */
+    .col-half {
+      grid-column: span 6;
+    }
+
+    .indicator-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+
+    .indicator-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.75rem 1rem;
+      background: rgba(15, 23, 42, 0.5);
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+    }
+
+    .indicator-name {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .signal-pill {
+      padding: 0.25rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+
+    }
+
+    .signal-buy {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+
+    .signal-wait {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    /* SVG Chart */
+    .chart-container {
+      width: 100%;
+      height: 260px;
+      margin-top: 1rem;
+      position: relative;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    /* Simulator Bar */
+    .simulator-bar {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--card-border);
+      padding: 1rem 1.5rem;
+      border-radius: 16px;
+      margin-top: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .sim-btn {
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .sim-btn:hover {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+
+    @media (max-width: 900px) {
+      .col-hero, .col-score, .col-half {
+        grid-column: span 12;
+      }
+      .matrix-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🏆</div>
+        <div class="brand-title">
+          <h1>Gold Buying Opportunity Bot</h1>
+          <p>Real-Time Price Analytics & Smart Score Evaluator</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="location-badge">📍 Hyderabad, India (24K Gold)</div>
+        <button class="btn btn-primary" onclick="loadGoldData()">🔄 Refresh Rates</button>
+      </div>
+    </header>
+
+    <!-- Main Grid -->
+    <div class="dashboard-grid">
+
+      <!-- Hero Price Card -->
+      <div class="card col-hero">
+        <div>
+          <div style="color: var(--text-muted); font-size: 0.9rem; font-weight: 500;">CURRENT GOLD RATE (PER GRAM)</div>
+          <div class="price-display">
+            <span class="price-value" id="currentPrice">₹14,989</span>
+            <span class="price-unit">/ gram</span>
+            <span class="price-change change-down" id="priceChange">📉 -1.2% (24h)</span>
+          </div>
+        </div>
+
+        <div class="action-banner" id="suggestedAction">
+          💰 Loading suggested buying opportunity action...
+        </div>
+      </div>
+
+      <!-- Smart Buy Score Card -->
+      <div class="card col-score">
+        <div style="color: var(--text-muted); font-size: 0.85rem; font-weight: 600;">SMART BUY SCORE</div>
+        <div class="score-circle">
+          <svg viewBox="0 0 160 160">
+            <circle class="bg-circle" cx="80" cy="80" r="70"></circle>
+            <circle class="progress-circle" id="scoreCircle" cx="80" cy="80" r="70"></circle>
+          </svg>
+          <div class="score-text">
+            <span class="score-number" id="scoreNumber">--</span>
+            <span class="score-label">OUT OF 100</span>
+          </div>
+        </div>
+        <div class="score-badge" id="scoreBadge">Evaluating...</div>
+      </div>
+
+      <!-- Time-Based Lowest Prices Matrix -->
+      <div class="card col-full">
+        <h3 style="font-family: 'Outfit'; font-size: 1.2rem;">⏱️ Time-Based Lowest Price Matrix</h3>
+        <div class="matrix-grid">
+          <div class="matrix-card">
+            <div class="matrix-title">24-HOUR LOW</div>
+            <div class="matrix-price" id="low24h">₹--</div>
+            <div class="matrix-delta delta-low" id="delta24h">+0.0% from low</div>
+          </div>
+          <div class="matrix-card">
+            <div class="matrix-title">7-DAY LOW</div>
+            <div class="matrix-price" id="low7d">₹--</div>
+            <div class="matrix-delta delta-low" id="delta7d">+0.0% from low</div>
+          </div>
+          <div class="matrix-card">
+            <div class="matrix-title">30-DAY LOW</div>
+            <div class="matrix-price" id="low30d">₹--</div>
+            <div class="matrix-delta delta-low" id="delta30d">+0.0% from low</div>
+          </div>
+          <div class="matrix-card">
+            <div class="matrix-title">90-DAY LOW</div>
+            <div class="matrix-price" id="low90d">₹--</div>
+            <div class="matrix-delta delta-low" id="delta90d">+0.0% from low</div>
+          </div>
+          <div class="matrix-card">
+            <div class="matrix-title">1-YEAR LOW</div>
+            <div class="matrix-price" id="low1y">₹--</div>
+            <div class="matrix-delta delta-low" id="delta1y">+0.0% from low</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Drop From Recent Highs -->
+      <div class="card col-half">
+        <h3 style="font-family: 'Outfit'; font-size: 1.1rem;">📉 Drop From Recent High Peaks</h3>
+        <div class="indicator-list">
+          <div class="indicator-row">
+            <span class="indicator-name">30-Day Peak Drop</span>
+            <span class="matrix-price" id="peak30dDrop">-0.0%</span>
+            <span class="signal-pill signal-wait" id="peak30dBadge">Down 1.5%</span>
+          </div>
+          <div class="indicator-row">
+            <span class="indicator-name">90-Day Peak Drop</span>
+            <span class="matrix-price" id="peak90dDrop">-0.0%</span>
+            <span class="signal-pill signal-wait" id="peak90dBadge">Down 3.2%</span>
+          </div>
+          <div class="indicator-row">
+            <span class="indicator-name">All-Time High Drop</span>
+            <span class="matrix-price" id="peakAllDrop">-0.0%</span>
+            <span class="signal-pill signal-wait" id="peakAllBadge">Down 4.8%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Moving Average Signals -->
+      <div class="card col-half">
+        <h3 style="font-family: 'Outfit'; font-size: 1.1rem;">📈 Moving Average Signals</h3>
+        <div class="indicator-list">
+          <div class="indicator-row">
+            <span class="indicator-name">30-Day Moving Avg (MA30)</span>
+            <span class="matrix-price" id="ma30Price">₹--</span>
+            <span class="signal-pill signal-buy" id="ma30Signal">BUY SIGNAL</span>
+          </div>
+          <div class="indicator-row">
+            <span class="indicator-name">90-Day Moving Avg (MA90)</span>
+            <span class="matrix-price" id="ma90Price">₹--</span>
+            <span class="signal-pill signal-wait" id="ma90Signal">ABOVE MA</span>
+          </div>
+          <div class="indicator-row">
+            <span class="indicator-name">200-Day Moving Avg (MA200)</span>
+            <span class="matrix-price" id="ma200Price">₹--</span>
+            <span class="signal-pill signal-wait" id="ma200Signal">ABOVE MA</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Price History SVG Chart -->
+      <div class="card col-full">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3 style="font-family: 'Outfit'; font-size: 1.2rem;">📊 Historical Price Curve & Buying Signals</h3>
+          <span style="font-size: 0.85rem; color: var(--text-muted);">Hyderabad 24K Trend</span>
+        </div>
+        <div class="chart-container">
+          <svg class="chart-svg" id="priceChart" viewBox="0 0 1000 240" preserveAspectRatio="none">
+            <!-- Rendered by JS -->
+          </svg>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Market Scenario Simulator -->
+    <div class="simulator-bar">
+      <span style="font-weight: 700; color: #fbbf24;">⚡ Market Simulator:</span>
+      <button class="sim-btn" onclick="simulateScenario('normal')">Standard Market</button>
+      <button class="sim-btn" onclick="simulateScenario('dip')">📉 Flash Dip (-3.5%)</button>
+      <button class="sim-btn" onclick="simulateScenario('crash')">💥 Market Crash (-7.5%)</button>
+      <button class="sim-btn" onclick="simulateScenario('surge')">🚀 Bullish Rally (+4.0%)</button>
+    </div>
+
+  </div>
+
+  <script>
+    // Live Gold Opportunity Data Generator & Calculator (Client-side mirror of Python engine)
+    let currentPrice = 14989.0;
+
+    function calculateMetrics(basePrice) {
+      const now = new Date();
+      // Generate daily history
+      let prices = [];
+      let p = basePrice;
+      for (let i = 365; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        p = p * (1 + (Math.random() * 0.016 - 0.008));
+        prices.push({ date: d, price: p });
+      }
+      prices[prices.length - 1].price = basePrice;
+
+      const pVals = prices.map(x => x.price);
+      const low24h = Math.min(...pVals.slice(-2));
+      const low7d = Math.min(...pVals.slice(-7));
+      const low30d = Math.min(...pVals.slice(-30));
+      const low90d = Math.min(...pVals.slice(-90));
+      const low1y = Math.min(...pVals);
+
+      const high30d = Math.max(...pVals.slice(-30));
+      const high90d = Math.max(...pVals.slice(-90));
+      const highAll = Math.max(...pVals);
+
+      const ma30 = pVals.slice(-30).reduce((a, b) => a + b, 0) / 30;
+      const ma90 = pVals.slice(-90).reduce((a, b) => a + b, 0) / 90;
+      const ma200 = pVals.slice(-200).reduce((a, b) => a + b, 0) / 200;
+
+      // Smart Buy Score calculation
+      const pos30 = (basePrice - low30d) / Math.max(1, high30d - low30d);
+      const score30 = (1 - pos30) * 25;
+      
+      const pos1y = (basePrice - low1y) / Math.max(1, highAll - low1y);
+      const score1y = (1 - pos1y) * 20;
+
+      const prevP = pVals[pVals.length - 2];
+      const dropPct = ((prevP - basePrice) / prevP) * 100;
+      let scoreDaily = dropPct >= 5 ? 20 : dropPct >= 3 ? 16 : dropPct >= 2 ? 12 : dropPct > 0 ? 5 : 0;
+
+      const maBuyCount = (basePrice < ma30 ? 1 : 0) + (basePrice < ma90 ? 1 : 0) + (basePrice < ma200 ? 1 : 0);
+      const scoreMA = maBuyCount * 5;
+
+      const rawScore = Math.min(100, Math.max(0, Math.round(score30 + score1y + scoreDaily + scoreMA + 10)));
+
+      return {
+        basePrice,
+        dropPct,
+        low24h, low7d, low30d, low90d, low1y,
+        high30d, high90d, highAll,
+        ma30, ma90, ma200,
+        maBuyCount,
+        score: rawScore,
+        prices
+      };
+    }
+
+    function renderDashboard(data) {
+      document.getElementById('currentPrice').innerText = `₹${Math.round(data.basePrice).toLocaleString()}`;
+      
+      const changeEl = document.getElementById('priceChange');
+      const dropVal = data.dropPct.toFixed(1);
+      if (data.dropPct > 0) {
+        changeEl.className = 'price-change change-down';
+        changeEl.innerText = `📉 -${dropVal}% (24h)`;
+      } else {
+        changeEl.className = 'price-change change-up';
+        changeEl.innerText = `📈 +${Math.abs(dropVal)}% (24h)`;
+      }
+
+      // Action banner
+      const actionEl = document.getElementById('suggestedAction');
+      if (data.dropPct >= 4.0) {
+        actionEl.innerText = `💰 Strong Buy – Gold dropped significantly by ${dropVal}% today!`;
+      } else if (data.basePrice <= data.low30d * 1.005) {
+        actionEl.innerText = `💰 Buy Now – Price is near the 30-Day Low!`;
+      } else if (data.score >= 80) {
+        actionEl.innerText = `💰 Excellent Opportunity – Smart Buy Score is ${data.score}/100.`;
+      } else if (data.basePrice >= data.high30d * 0.985) {
+        actionEl.innerText = `💰 Wait – Price is near the 30-Day Peak High.`;
+      } else {
+        actionEl.innerText = `💰 Fair Value – Smart Buy Score is ${data.score}/100. Consider DCA.`;
+      }
+
+      // Score Meter
+      document.getElementById('scoreNumber').innerText = data.score;
+      const circle = document.getElementById('scoreCircle');
+      const offset = 440 - (440 * data.score) / 100;
+      circle.style.strokeDashoffset = offset;
+
+      const badge = document.getElementById('scoreBadge');
+      if (data.score >= 85) {
+        circle.style.stroke = '#10b981';
+        badge.innerText = '🟢 Excellent Buy';
+        badge.style.background = 'rgba(16, 185, 129, 0.2)';
+        badge.style.color = '#34d399';
+      } else if (data.score >= 70) {
+        circle.style.stroke = '#22c55e';
+        badge.innerText = '🟢 Good Buy';
+        badge.style.background = 'rgba(34, 197, 94, 0.2)';
+        badge.style.color = '#4ade80';
+      } else if (data.score >= 50) {
+        circle.style.stroke = '#f59e0b';
+        badge.innerText = '🟡 Fair Opportunity';
+        badge.style.background = 'rgba(245, 158, 11, 0.2)';
+        badge.style.color = '#fbbf24';
+      } else {
+        circle.style.stroke = '#f43f5e';
+        badge.innerText = '🔴 Expensive';
+        badge.style.background = 'rgba(244, 63, 94, 0.2)';
+        badge.style.color = '#fda4af';
+      }
+
+      // Lows
+      document.getElementById('low24h').innerText = `₹${Math.round(data.low24h).toLocaleString()}`;
+      document.getElementById('low7d').innerText = `₹${Math.round(data.low7d).toLocaleString()}`;
+      document.getElementById('low30d').innerText = `₹${Math.round(data.low30d).toLocaleString()}`;
+      document.getElementById('low90d').innerText = `₹${Math.round(data.low90d).toLocaleString()}`;
+      document.getElementById('low1y').innerText = `₹${Math.round(data.low1y).toLocaleString()}`;
+
+      document.getElementById('delta30d').innerText = `+${(((data.basePrice - data.low30d)/data.low30d)*100).toFixed(1)}% from low`;
+
+      // Drops from peaks
+      const drop30 = (((data.high30d - data.basePrice)/data.high30d)*100).toFixed(1);
+      document.getElementById('peak30dDrop').innerText = `-${drop30}%`;
+
+      // Moving Averages
+      document.getElementById('ma30Price').innerText = `₹${Math.round(data.ma30).toLocaleString()}`;
+      document.getElementById('ma90Price').innerText = `₹${Math.round(data.ma90).toLocaleString()}`;
+      document.getElementById('ma200Price').innerText = `₹${Math.round(data.ma200).toLocaleString()}`;
+
+      const ma30Sig = document.getElementById('ma30Signal');
+      if (data.basePrice < data.ma30) {
+        ma30Sig.className = 'signal-pill signal-buy';
+        ma30Sig.innerText = 'BUY SIGNAL';
+      } else {
+        ma30Sig.className = 'signal-pill signal-wait';
+        ma30Sig.innerText = 'ABOVE MA';
+      }
+
+      // Render Chart
+      renderChart(data.prices);
+    }
+
+    function renderChart(prices) {
+      const svg = document.getElementById('priceChart');
+      const width = 1000;
+      const height = 240;
+      const recent = prices.slice(-90);
+
+      const pVals = recent.map(x => x.price);
+      const minP = Math.min(...pVals) * 0.98;
+      const maxP = Math.max(...pVals) * 1.02;
+
+      let points = [];
+      recent.forEach((item, index) => {
+        const x = (index / (recent.length - 1)) * width;
+        const y = height - ((item.price - minP) / (maxP - minP)) * height;
+        points.push(`${x},${y}`);
+      });
+
+      const pathStr = `M ${points.join(' L ')}`;
+      const areaStr = `M ${points[0]} L ${points.join(' L ')} L ${width},${height} L 0,${height} Z`;
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="chartGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.35"/>
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaStr}" fill="url(#chartGrad)"/>
+        <path d="${pathStr}" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+      `;
+    }
+
+    function loadGoldData() {
+      const data = calculateMetrics(currentPrice);
+      renderDashboard(data);
+    }
+
+    function simulateScenario(type) {
+      if (type === 'dip') {
+        currentPrice = 14200.0;
+      } else if (type === 'crash') {
+        currentPrice = 13500.0;
+      } else if (type === 'surge') {
+        currentPrice = 15800.0;
+      } else {
+        currentPrice = 14989.0;
+      }
+      loadGoldData();
+    }
+
+    loadGoldData();
+  </script>
+</body>
+</html>

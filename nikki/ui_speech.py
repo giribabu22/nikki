@@ -1,0 +1,229 @@
+"""SpeechBubble widget + the Bubble speech/idle-remark behavior (quips,
+fidgets, the floating text balloon) -- split out of ui.py verbatim."""
+from __future__ import annotations
+
+import random
+import threading
+import time
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import QWidget
+
+from . import activities, debug_log, jokes, sprites, tts
+from .config import AMBIENT_SPEECH_GAP_S
+from .moods import QUIPS as _QUIPS
+
+_SPEECH_DISPLAY_MIN_S = 2.0  # floor -- even "Hi!" needs a moment to be readable
+_SPEECH_DISPLAY_MAX_S = 12.0  # ceiling -- a very long reply doesn't hold the bubble forever
+_SPEECH_DISPLAY_PAD_S = 0.6  # a little extra beyond the raw speaking time so reading isn't a race
+_SPEECH_MAX_WIDTH = 220
+_SPEECH_PADDING = 10
+
+_QUIP_MS = (480_000, 1_200_000)  # 8-20 min between unprompted remarks
+_FIDGET_MS = (12_000, 30_000)  # 12-30s between silent idle "glance" flourishes
+_FIDGET_CHANCE = 0.4  # most fidget ticks just reschedule quietly; this one actually plays
+
+# Occasional idle antics -- stretch/yawn/hum -- text + audio only, no new
+# art needed. Mixed into the mood-quip pool at ~30% so the pet's idle
+# chatter has physical little moments, not just commentary.
+_IDLE_ANTICS = [
+    "*stretches* Ahh, that's better.",
+    "*yawn* ...okay, I'm awake.",
+    "*hums a little tune*",
+    "la la la~",
+    "*cracks my knuckles* Ready when you are.",
+]
+
+
+def _speech_display_seconds(text: str) -> float:
+    """How long to keep the speech bubble up: matched to how long tts.say()
+    actually takes to speak `text` (tts._SPEECH_RATE words/minute) instead of
+    a fixed 4s -- a one-word quip and a full sentence used to get the same
+    on-screen time, so short lines lingered and long ones vanished mid-read."""
+    words = max(1, len(text.split()))
+    spoken_s = words / tts._SPEECH_RATE * 60
+    return min(_SPEECH_DISPLAY_MAX_S, max(_SPEECH_DISPLAY_MIN_S, spoken_s + _SPEECH_DISPLAY_PAD_S))
+
+
+class SpeechBubble(QWidget):
+    """A small floating text balloon shown above the pet whenever it says
+    anything -- driven by polling tts.last_said (see Bubble._on_anim_tick)
+    rather than every call site remembering to trigger it, so it covers
+    quips, greetings, gesture-control toggles, command responses, all of it,
+    automatically, without commands.py or any other module needing to know
+    the UI exists."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self._text = ""
+        self._font = QFont()
+        self._font.setPointSize(9)
+        self.hide()
+
+    def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int) -> None:
+        self._text = text
+        metrics = QFontMetrics(self._font)
+        bounds = metrics.boundingRect(0, 0, _SPEECH_MAX_WIDTH, 1000, int(Qt.TextWordWrap), text)
+        self.resize(bounds.width() + _SPEECH_PADDING * 2, bounds.height() + _SPEECH_PADDING * 2)
+        self.reposition(anchor_global_x, anchor_global_y)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        self.move(anchor_global_x - self.width() // 2, anchor_global_y - self.height() - 12)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QBrush(QColor(255, 255, 255, 235)))
+        painter.setPen(QPen(QColor(60, 60, 60), 1))
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
+        painter.setPen(QColor(20, 20, 20))
+        painter.setFont(self._font)
+        text_rect = self.rect().adjusted(_SPEECH_PADDING, _SPEECH_PADDING, -_SPEECH_PADDING, -_SPEECH_PADDING)
+        painter.drawText(text_rect, int(Qt.TextWordWrap), self._text)
+
+
+class SpeechMixin:
+    """Bubble mixin: idle remarks (quips/fidgets) and the speech-bubble
+    polling loop. Depends on other mixins' state/methods via self (e.g.
+    self._set_action from AnimationMixin, self._settle_sitting from
+    WanderMixin) -- fine once composed into one Bubble instance."""
+
+    def _pick_varied(self, pool: list[str]) -> str:
+        """random.choice(pool), but excludes whatever line was said last
+        (when the pool has another option) so a 2-3 line quip pool doesn't
+        visibly repeat itself back to back."""
+        if len(pool) > 1 and self._last_quip_text in pool:
+            pool = [line for line in pool if line != self._last_quip_text]
+        return random.choice(pool)
+
+    def _maybe_quip(self) -> None:
+        # Stay quiet while music plays or a fullscreen app/game has focus --
+        # the reaction table's "long_listening"/quiet-mode handling covers
+        # the occasional remark instead; this is only the ambient chatter.
+        if self.worker.context.music_playing or self._focus_mode in ("fullscreen", "coding") or self._playing_dead():
+            self._quip_timer.start(self._next_quip_delay_ms())
+            return
+        if self.status == "idle" and self._drag_offset is None and self.isVisible():
+            # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
+            # Phase 8: the antic branch can also pick a weighted idle
+            # activity (reading / light exercise / drawing -- chosen by
+            # personality traits and needs), still through the same
+            # text+audio flourish mechanism; no new animation code.
+            if random.random() < 0.3:
+                # Funny pets turn some of these moments into an actual joke
+                # instead of a stretch/yawn/activity line -- same text+audio
+                # flourish, just a different line source.
+                if random.random() < self._personality.funny_joke_chance():
+                    text = jokes.random_joke()
+                elif random.random() < 0.6:
+                    activity = activities.pick_activity(
+                        self._personality.traits(), self.worker.state.needs
+                    )
+                    text = self._pick_varied(activity["lines"])
+                else:
+                    text = self._pick_varied(_IDLE_ANTICS)
+            else:
+                text = self._pick_varied(_QUIPS[self.mood])
+            self._last_quip_text = text
+            self._say_ambient(text)
+            if sprites.BOW and not self._is_wandering and self._action not in ("turn", "sit_down", "stand_up", "bow"):
+                was_sitting = self._sitting
+
+                def _after_bow() -> None:
+                    if was_sitting:
+                        self._settle_sitting()
+                    # otherwise leave it to _sync_action, which picks idle/sleepy next tick
+
+                self._sitting = False  # bow uses the standing pose regardless of prior state
+                self._set_action("bow", sprites.BOW, on_done=_after_bow)
+        self._quip_timer.start(self._next_quip_delay_ms())
+
+    def _next_quip_delay_ms(self) -> int:
+        """A fresh random delay before the next unprompted remark, scaled
+        by the Talkative trait -- down to half the wait at max Talkative."""
+        return int(random.randint(*_QUIP_MS) * self._personality.talkative_quip_interval_factor())
+
+    def _maybe_fidget(self) -> None:
+        """A wordless little glance (the existing turn clip, played once)
+        on a 12-30s timer -- "aliveness" between the much longer quip/wander
+        timers, without any new art or speech. Most ticks are silent
+        (_FIDGET_CHANCE) so it reads as an occasional tic, not a twitch."""
+        self._fidget_timer.start(random.randint(*_FIDGET_MS))
+        if (
+            self.status != "idle"
+            or self._drag_offset is not None
+            or not self.isVisible()
+            or self._is_wandering
+            or self._sitting
+            or not sprites.TURN
+            or self._action in ("turn", "sit_down", "stand_up", "bow")
+            or self._focus_mode in ("fullscreen", "coding")
+            or self._playing_dead()
+            or time.monotonic() < self._dancing_until
+        ):
+            return
+        if random.random() >= _FIDGET_CHANCE:
+            return
+        self._set_action("turn", sprites.TURN, on_done=lambda: None)
+
+    # -- Speech bubble / cursor-proximity reaction ---------------------------
+
+    def _poll_speech(self) -> None:
+        """Anything Nikki says, from anywhere in the app, shows up here --
+        tts.last_said updates the instant say() is called (before speech
+        even finishes), so the bubble appears essentially in sync with the
+        audio rather than lagging behind it."""
+        if tts.last_said and tts.last_said != self._last_shown_speech:
+            self._last_shown_speech = tts.last_said
+            self._show_speech(tts.last_said)
+        elif self._speech.isVisible():
+            self._reposition_speech()
+
+    def _show_speech(self, text: str) -> None:
+        top_left = self.mapToGlobal(QPoint(0, 0))
+        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y())
+        self._speech_hide_timer.start(int(_speech_display_seconds(text) * 1000))
+
+    def _reposition_speech(self) -> None:
+        top_left = self.mapToGlobal(QPoint(0, 0))
+        self._speech.reposition(top_left.x() + self.width() // 2, top_left.y())
+
+    def _say_ambient(self, text: str | None) -> bool:
+        """Speaks `text` only if at least AMBIENT_SPEECH_GAP_S has passed
+        since the last ambient remark of ANY kind -- the shared gate that
+        keeps unrelated flavor events (a proximity greeting, a drag flourish,
+        an idle quip, a weather comment...) from queuing up and coming out
+        back-to-back just because each one's OWN per-event cooldown happened
+        to allow it around the same time. Too soon -> silently skipped, no
+        queueing/delaying (a missed "ooh, nice song!" is harmless; this is
+        never used for reminders/alerts/briefings, which stay direct
+        tts.say calls precisely so they're never silently dropped this way).
+        Returns whether it actually spoke, for callers that also drive an
+        animation off the same line."""
+        if not text:
+            return False
+        now = time.monotonic()
+        if now - self._last_ambient_speech_at < AMBIENT_SPEECH_GAP_S:
+            debug_log.log("speech", spoke=False, reason="ambient_gap", text=text)
+            return False
+        self._last_ambient_speech_at = now
+        debug_log.log("speech", spoke=True, reason="ambient", text=text)
+        self.worker.bus.publish("state_changed", status="speaking")
+
+        def _speak_and_return() -> None:
+            tts.say(text)
+            # Only revert to idle if nothing higher-priority (e.g. a REACTING
+            # flourish that started while this line was still in flight, see
+            # ui_reactions.py's celebrate/die/sulk branches) has already
+            # taken over -- otherwise this would end that flourish early.
+            if self.status == "speaking":
+                self.worker.bus.publish("state_changed", status="idle")
+
+        threading.Thread(target=_speak_and_return, daemon=True).start()
+        return True

@@ -1,0 +1,80 @@
+"""Tests for nikki/bus.py -- the Phase 0 event bus.
+
+The bus is Qt-backed (a QObject with one internal Signal) so publish() is
+thread-safe across the worker/Qt-main-thread split, but these tests only
+exercise the public contract: subscribe, publish, unsubscribe, payload
+delivery. Same-thread publishes are delivered synchronously (direct Qt
+connection), which is all the roadmap's Phase 0 test calls for.
+"""
+import pytest
+from PySide6.QtCore import QCoreApplication
+
+from nikki.bus import EventBus
+
+
+@pytest.fixture
+def app():
+    return QCoreApplication.instance() or QCoreApplication([])
+
+
+@pytest.fixture
+def bus(app):
+    return EventBus()
+
+
+def test_subscribed_callback_receives_payload(bus):
+    received = []
+
+    def handler(**payload):
+        received.append(payload)
+
+    bus.subscribe("state_changed", handler)
+    bus.publish("state_changed", status="thinking")
+    assert received == [{"status": "thinking"}]
+
+
+def test_unsubscribed_callback_not_called(bus):
+    calls = []
+
+    def handler(**payload):
+        calls.append(payload)
+
+    bus.subscribe("tap", handler)
+    bus.publish("tap")
+    bus.unsubscribe("tap", handler)
+    bus.publish("tap")
+    assert calls == [{}]  # only the publish before unsubscribe
+
+
+def test_no_payload_event(bus):
+    fired = []
+
+    def handler(**payload):
+        fired.append(payload)
+
+    bus.subscribe("quit_requested", handler)
+    bus.publish("quit_requested")
+    assert fired == [{}]
+
+
+def test_multiple_subscribers_all_receive(bus):
+    seen = []
+    bus.subscribe("tick", lambda **p: seen.append("a"))
+    bus.subscribe("tick", lambda **p: seen.append("b"))
+    bus.publish("tick")
+    assert seen == ["a", "b"]
+
+
+def test_different_event_names_do_not_cross(bus):
+    received = []
+
+    def handler(**payload):
+        received.append(payload)
+
+    bus.subscribe("music", handler)
+    bus.publish("presence", present=True)
+    assert received == []
+
+
+def test_unsubscribe_missing_callback_is_safe(bus):
+    bus.unsubscribe("never_subscribed", lambda **p: None)  # must not raise

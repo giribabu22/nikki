@@ -1,0 +1,61 @@
+# Core voice I/O
+SpeechRecognition==3.10.4
+PyAudio==0.2.14
+
+# Text-to-speech: OmniVoice, a local GPU-backed diffusion TTS model
+# (replaces the old pyttsx3 backend). Install torch FIRST with the wheel
+# matching your CUDA version -- it's not pip-installable as a plain
+# version pin -- then omnivoice:
+#   pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 --extra-index-url https://download.pytorch.org/whl/cu128
+#   pip install omnivoice
+# (Apple Silicon: pip install torch==2.8.0 torchaudio==2.8.0, no extra index.)
+omnivoice==0.2.1
+
+# Floating tap-to-talk bubble UI
+PySide6==6.8.1
+
+# Live mic-volume waveform animation on the bubble (both already come in
+# transitively via mediapipe/opencv, but the bubble imports them directly now)
+sounddevice==0.5.5
+numpy==1.26.4
+
+# Config
+python-dotenv==1.0.1
+
+# No-browser info lookups (weather/time/who-is/news) + translation
+requests==2.32.3
+beautifulsoup4==4.12.3
+lxml==5.3.0
+deep-translator==1.11.4
+
+# System stats (battery commentary)
+psutil==6.1.0
+
+# Clipboard read/copy voice commands
+pyperclip==1.11.0
+
+# Music/dance reaction: detect when audio is actually playing (Windows only,
+# via pycaw's audio-session enumeration).
+pycaw==20240210
+
+# Dev/test only (not needed to run the pet):
+# pytest
+
+# Optional: OS-notification reactions (NIKKI_NOTIFICATIONS=true). Off by
+# default and never required -- nikki/notifications.py imports these lazily
+# and degrades to "does nothing" if they're missing. Install both only if
+# you want that feature; see the module docstring for the consent-prompt
+# caveat.
+# winrt-Windows.UI.Notifications.Management
+# winrt-Windows.Foundation
+
+# Browser automation for the handful of flows that genuinely need clicking
+# (YouTube Music play, Google Meet join, book search).
+# Manages its own browser binary -- no chromedriver to download/match versions.
+playwright==1.49.0
+
+# Face-gate (LBPH via opencv-contrib, not the dlib-based face_recognition
+# package -- avoids a CMake/C++ build on Windows) + hand-gesture mouse control.
+opencv-contrib-python==4.10.0.84
+mediapipe==0.10.18
+pyautogui==0.9.54

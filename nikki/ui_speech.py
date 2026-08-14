@@ -10,7 +10,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from . import activities, debug_log, jokes, sprites, tts
+from . import activities, debug_log, jokes, micro_behaviors, sprites, tts
 from .config import AMBIENT_SPEECH_GAP_S
 from .moods import QUIPS as _QUIPS
 
@@ -150,10 +150,15 @@ class SpeechMixin:
         return int(random.randint(*_QUIP_MS) * self._personality.talkative_quip_interval_factor())
 
     def _maybe_fidget(self) -> None:
-        """A wordless little glance (the existing turn clip, played once)
-        on a 12-30s timer -- "aliveness" between the much longer quip/wander
-        timers, without any new art or speech. Most ticks are silent
-        (_FIDGET_CHANCE) so it reads as an occasional tic, not a twitch."""
+        """A brief idle flourish on a 12-30s timer -- "aliveness" between the
+        much longer quip/wander timers, without any new art or speech. Most
+        ticks are silent (_FIDGET_CHANCE) so it reads as an occasional tic,
+        not a twitch. Character 2.0 Phase 7: which flourish plays is now a
+        mood/personality-weighted pick among a small registry (nikki/
+        micro_behaviors.py) instead of always the same "turn" glance --
+        still zero new art, just varied selection among existing
+        mechanisms (the turn clip, the same bounce/hop reactions.py's
+        click/petted entries use)."""
         self._fidget_timer.start(random.randint(*_FIDGET_MS))
         if (
             self.status != "idle"
@@ -170,7 +175,19 @@ class SpeechMixin:
             return
         if random.random() >= _FIDGET_CHANCE:
             return
-        self._set_action("turn", sprites.TURN, on_done=lambda: None)
+        now = time.monotonic()
+        picked = micro_behaviors.pick_micro_behavior(
+            self.mood, self._personality.traits(), self._last_micro_behavior, now
+        )
+        if picked is None:
+            return
+        self._last_micro_behavior[picked.name] = now
+        if picked.name == micro_behaviors.HOP:
+            self._bounce_start = now
+        elif picked.name == micro_behaviors.LOOK_AROUND:
+            self._set_action("turn", sprites.TURN, on_done=lambda: self._set_action("turn", sprites.TURN, on_done=lambda: None))
+        else:  # GLANCE
+            self._set_action("turn", sprites.TURN, on_done=lambda: None)
 
     # -- Speech bubble / cursor-proximity reaction ---------------------------
 

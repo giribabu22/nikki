@@ -141,6 +141,23 @@ episodes.
 Both stores' pruning runs on the existing 60s tick (BrowserWorker's
 `_background_tick`, alongside habit analysis) -- no new timer.
 
+## Micro behaviors ([nikki/micro_behaviors.py](nikki/micro_behaviors.py))
+
+Character 2.0 Phase 7. A small registry of brief idle flourishes -- GLANCE
+(the existing "turn" clip), HOP (the same bounce flourish reactions.py's
+click/petted entries already use), LOOK_AROUND (a slower double-glance,
+still just the turn clip) -- each weighted by mood and personality trait
+(the same boost/reduce shape personality.py's own knob multipliers use),
+with an independent per-behavior cooldown. Wired into the existing fidget
+timer (ui_speech.py's `_maybe_fidget`, a 12-30s tic between the much longer
+quip/wander timers): instead of always playing the same glance, it now
+picks among these, so idle Nikki reads as varied without becoming chaotic
+-- zero new art, only the selection logic is new. blink and cursor-tracking
+already exist as independent mechanisms and don't go through this picker;
+most of the plan's other example names (stretch, yawn, scratch_head, peek,
+hide, ...) would need new art or a riskier change to the wander/sit system
+and are left for a later expansion of this same registry.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

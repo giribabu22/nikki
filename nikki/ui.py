@@ -574,6 +574,9 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # (proximity/music/presence/notification/drag/teased/click/double_click/
         # meeting_started). The old per-reaction fields live here now.
         self._last_reaction: dict[str, float] = {}
+        # Character 2.0 Phase 7: per-micro-behavior cooldown ledger (see
+        # nikki/micro_behaviors.py) -- same shape as _last_reaction above.
+        self._last_micro_behavior: dict[str, float] = {}
         # A second, global gate on top of each reaction's own cooldown above
         # -- several different UNRELATED ambient events could each be
         # individually "off cooldown" within the same minute and end up

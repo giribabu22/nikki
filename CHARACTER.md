@@ -290,12 +290,27 @@ clips). What was missing was a single catalog proving it: one declarative
 table mapping the plan's own Emotion/Social/Physical/Environment example
 names onto whichever existing mechanism realizes each one -- a real
 sprites.py clip, a non-sprite mechanism (pupil tracking, a disappear/
-reappear, a wander target), or, honestly, "not yet implemented" (thank_you,
-tease, apology, a distinct run cycle, stretch as an actual animation --
-these need new sprite art, a visual-asset task this pass can't responsibly
-make blind, so they're recorded as gaps rather than papered over). A test
-asserts every clip an IMPLEMENTED entry names actually exists on the
-sprites module right now, so the catalog can't silently drift from reality;
+reappear, a wander target), or, honestly, "not yet implemented."
+
+Gap-fill: two of the seven original gaps turned out to be composable from
+material that already exists, with no new art -- `run` reuses the exact
+same WALK_RIGHT/WALK_LEFT frames chase mode already plays, just cycled at
+a faster `_ACTION_FRAME_MS` entry (55ms vs. walk's 90ms) so the legs
+visibly keep pace with chase's own `_CHASE_SPEED_MULT` ground-speed
+boost; `look_at_window` reuses `look_at_cursor`'s exact clamped
+pupil-offset formula, pointed at the active window's center instead of
+the cursor while `goals.OBSERVE` is the pursued goal (its own eligibility
+already means "watching, coding context") -- flagged in the registry note
+as drawn-face-fallback only, since the real sprite sheet has no
+independently-movable eyes to redirect. `thank_you`/`tease`/`apology`/
+`sad` and `stretch` stay genuinely blocked: unlike run/look_at_window,
+none of them can reuse an existing frame, row, or transform -- they'd
+need brand-new iconography (a droop pose, a gratitude gesture, a wink,
+tears), which is exactly the visual-asset task this pass can't
+responsibly make blind, so they're recorded as gaps rather than papered
+over. A test asserts every clip an IMPLEMENTED entry names actually
+exists on the sprites module right now, so the catalog can't silently
+drift from reality;
 the gap list is also surfaced in the debug panel.
 
 ## User experience controls ([nikki/user_controls.py](nikki/user_controls.py))

@@ -59,14 +59,14 @@ ANIMATION_REGISTRY: tuple[AnimationEntry, ...] = (
     AnimationEntry("celebrate", "social", IMPLEMENTED, "sprites.CHEER", "game_win reaction"),
     # -- Physical --------------------------------------------------------
     AnimationEntry("walk", "physical", IMPLEMENTED, "sprites.WALK_RIGHT / WALK_LEFT", "wander system"),
-    AnimationEntry("run", "physical", NOT_IMPLEMENTED, "", "chase mode reuses the walk clip at higher speed, not a distinct run cycle"),
+    AnimationEntry("run", "physical", IMPLEMENTED, "sprites.WALK_RIGHT / WALK_LEFT", "Phase 12 gap-fill: chase mode -- same walk frames, cycled at a faster _ACTION_FRAME_MS instead of a distinct run clip"),
     AnimationEntry("jump", "physical", IMPLEMENTED, "bounce flourish", "click/petted/game reactions"),
     AnimationEntry("fall", "physical", IMPLEMENTED, "bounce flourish + gravity step", "dropped off the wander band"),
     AnimationEntry("stretch", "physical", NOT_IMPLEMENTED, "", "text-only idle antic (_IDLE_ANTICS), no distinct sprite"),
     AnimationEntry("sleep", "physical", IMPLEMENTED, "sprites.SLEEPY", "OS-idle nap / sleepy mood"),
     AnimationEntry("wake", "physical", IMPLEMENTED, "sprites.IDLE", "welcomed_back reaction on OS-idle return"),
     # -- Environment -------------------------------------------------------
-    AnimationEntry("look_at_window", "environment", NOT_IMPLEMENTED, "", "no distinct look-at-window animation; window peek covers the wander side"),
+    AnimationEntry("look_at_window", "environment", IMPLEMENTED, "pupil tracking", "Phase 12 gap-fill: same pupil-offset mechanism as look_at_cursor, pointed at the active window's center while pursuing OBSERVE -- drawn-face-fallback only, no sprite-sheet equivalent (no independently-movable eyes on the real art)"),
     AnimationEntry("peek_at_app", "environment", IMPLEMENTED, "context.reaction_for + bounce", "app-focus commentary, via character_brain.decide_app_focus"),
     AnimationEntry("look_at_cursor", "environment", IMPLEMENTED, "pupil tracking", "ui_animation.py's fallback drawn face, idle-only"),
     AnimationEntry("desktop_peek", "environment", IMPLEMENTED, "icon-peek wander target", "icon_targets.py"),

@@ -9,13 +9,14 @@ import time
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QCursor, QPainter, QPen, QPolygon
 
-from . import mood_bias, moods, sprites
+from . import goals, mood_bias, moods, sprites
 from .moods import FACE_MOUTH, FACE_SLEEPY_EYES, GLOW as _LISTEN_GLOW
 from .ui_shared import _ANIM_TICK_MS, _CELEBRATE_DURATION_S, _COLORS, _SIZE, _SPRITE_H, _SPRITE_W
 
 _ACTION_FRAME_MS = {
     "idle": 700,
     "walk": 90,
+    "run": 55,  # Phase 12 gap-fill: chase mode -- same WALK_RIGHT/LEFT frames, just cycled faster
     "dance": 60,  # music reaction: the dance clip (or the walk clip sped up, on the built-in sheet)
     "sleepy": 900,
     "turn": 80,
@@ -264,6 +265,18 @@ class AnimationMixin:
             painter.drawRect(int(x - piece / 2), int(y - piece / 2), piece, piece)
         painter.restore()
 
+    def _window_gaze_target(self):
+        """Character 2.0 Phase 12 gap-fill ("look_at_window"): the active
+        window's rect while pursuing OBSERVE, or None otherwise -- pursued
+        goal is the only clean, existing signal for "this is a moment to
+        watch the window, not the cursor" (see goals.OBSERVE's own
+        eligibility: only turns on while coding). Drawn-face-fallback only
+        -- the real sprite sheet has no independently-movable eyes to
+        redirect, so this doesn't touch sprite rendering at all."""
+        if self.worker.state.daily_life.current_goal != goals.OBSERVE:
+            return None
+        return self.worker.context.current_window_rect
+
     def _paint_face(self, painter: QPainter, state: str | None = None) -> None:
         """The fallback drawn face. state=None is the normal idle/walking
         look; "listening" gives wide, attentively-blinking eyes looking
@@ -282,10 +295,21 @@ class AnimationMixin:
         pupil_offset = 2 * self._facing
         pupil_dy = -2 if thinking else 0
         if not self._is_wandering and state is None:
-            # Glance toward the actual cursor while standing still -- small,
-            # clamped offset, not literal eye tracking.
-            cursor = self.mapFromGlobal(QCursor.pos())
-            pupil_offset = max(-2, min(2, (cursor.x() - cx) / 12))
+            # Phase 12 gap-fill ("look_at_window"): while pursuing the
+            # OBSERVE goal (goals.py, coding-context curiosity) and
+            # standing still, glance toward the active window instead of
+            # the cursor -- same clamped pupil-offset math as the ordinary
+            # cursor glance below, just pointed at a different target.
+            window_rect = self._window_gaze_target()
+            if window_rect is not None:
+                wleft, wtop, wright, wbottom = window_rect
+                window_center = self.mapFromGlobal(QPoint(int((wleft + wright) / 2), int((wtop + wbottom) / 2)))
+                pupil_offset = max(-2, min(2, (window_center.x() - cx) / 12))
+            else:
+                # Glance toward the actual cursor while standing still --
+                # small, clamped offset, not literal eye tracking.
+                cursor = self.mapFromGlobal(QCursor.pos())
+                pupil_offset = max(-2, min(2, (cursor.x() - cx) / 12))
 
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(20, 20, 20)))
@@ -499,7 +523,16 @@ class AnimationMixin:
             # up -- same little jig either way.
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif self._is_wandering:
-            self._set_action("walk", self._walk_clip())
+            # Phase 12 gap-fill ("run"): a chase session already moves
+            # faster than a normal wander (_CHASE_SPEED_MULT, ui_wander.py)
+            # -- reuse the exact same WALK_RIGHT/WALK_LEFT frames, just
+            # cycled at "run"'s faster _ACTION_FRAME_MS, so the legs
+            # visibly keep pace with the higher ground speed instead of
+            # looking like a slide.
+            if self._following and self._cursor_mode == "chase":
+                self._set_action("run", self._walk_clip())
+            else:
+                self._set_action("walk", self._walk_clip())
         elif self._sitting:
             self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
         else:

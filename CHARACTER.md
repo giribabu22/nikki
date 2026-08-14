@@ -130,12 +130,27 @@ so both stores enforce the plan's "avoid storing every event forever" rule
 the same way.
 
 **Semantic** -- facts explicitly told to Nikki ("remember that I like
-pizza" -> predicate "likes", value "pizza"), *not* inferred; an
-unrecognized verb still gets stored as a generic "note" fact rather than
-silently dropped. Voice: "remember that I ...", "what do you remember about
-me", "forget what you know about me". Retention is usage-based
-(`prune_stale`): a fact goes stale once nobody's asked about it in ~6
-months *and* its importance is below the keep floor.
+pizza" -> predicate "likes", value "pizza"); an unrecognized verb still
+gets stored as a generic "note" fact rather than silently dropped. Voice:
+"remember that I ...", "what do you remember about me", "forget what you
+know about me". Retention is usage-based (`prune_stale`): a fact goes
+stale once nobody's asked about it in ~6 months *and* its importance is
+below the keep floor.
+
+Gap-fill: facts were explicit-only until now -- `extract_passive_facts`
+widens this to ordinary conversation ("my name is Alex", "I work at
+Google") via a small, deliberately narrow regex pattern set (name/job/
+location/pet only, no open-ended "I'm X" pattern, since that shape is
+dominated by transient mood statements like "I'm so tired" rather than
+facts). A missed fact is harmless; a false positive is the failure mode
+worth avoiding, so precision was chosen over recall. Runs on every
+utterance in `commands.handle()` as a silent side effect -- never speaks,
+never affects command dispatch -- and stores under `source="inferred"`
+(vs. the explicit path's `source="voice"`) so the two stay distinguishable.
+Off by default behind `NIKKI_PASSIVE_MEMORY` (same opt-in pattern as
+`NIKKI_APP_AWARENESS`/`NIKKI_PRESENCE_SCAN`): silently learning facts the
+user never explicitly asked to be remembered is more privacy-sensitive
+than the explicit command, so it stays opt-in rather than on by default.
 
 **Episodic** -- short, auto-captured specific events, currently game
 wins/losses and relationship milestones (subscribed to the same

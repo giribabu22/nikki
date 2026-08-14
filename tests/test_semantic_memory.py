@@ -2,7 +2,12 @@
 semantic memory (facts)."""
 import pytest
 
-from nikki.semantic_memory import SemanticMemoryStore, parse_remember_command
+from nikki.semantic_memory import (
+    SemanticMemoryStore,
+    extract_passive_facts,
+    parse_remember_command,
+    passive_memory_enabled,
+)
 
 
 @pytest.fixture
@@ -131,3 +136,61 @@ def test_describe_lists_known_facts(store):
     description = store.describe()
     assert "pizza" in description
     assert "react" in description
+
+
+# -- passive_memory_enabled ------------------------------------------------
+
+
+def test_passive_memory_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("NIKKI_PASSIVE_MEMORY", raising=False)
+    assert passive_memory_enabled() is False
+
+
+def test_passive_memory_enabled_when_flag_set(monkeypatch):
+    monkeypatch.setenv("NIKKI_PASSIVE_MEMORY", "true")
+    assert passive_memory_enabled() is True
+
+
+# -- extract_passive_facts -------------------------------------------------
+
+
+def test_extract_passive_facts_name():
+    assert extract_passive_facts("hey, my name is Alex, nice to meet you") == [("name", "Alex")]
+
+
+def test_extract_passive_facts_works_at():
+    assert extract_passive_facts("I work at Google these days") == [("works_at", "Google these days")]
+
+
+def test_extract_passive_facts_job():
+    assert extract_passive_facts("I work as a teacher") == [("job", "teacher")]
+
+
+def test_extract_passive_facts_lives_in():
+    assert extract_passive_facts("I live in Austin and I love it here") == [("lives_in", "Austin")]
+
+
+def test_extract_passive_facts_pet_name():
+    assert extract_passive_facts("my dog's name is Max") == [("pet_name", "Max")]
+
+
+def test_extract_passive_facts_clause_boundary_trims_run_on_sentences():
+    facts = extract_passive_facts("I work at Acme but I'm looking for something new")
+    assert facts == [("works_at", "Acme")]
+
+
+def test_extract_passive_facts_no_match_returns_empty():
+    assert extract_passive_facts("what's the weather like today") == []
+
+
+def test_extract_passive_facts_mood_statement_is_not_captured():
+    # "I'm tired" must never be stored as a fact -- no "I'm X" pattern exists
+    # precisely because it's dominated by transient mood statements.
+    assert extract_passive_facts("I'm so tired today") == []
+
+
+def test_extract_passive_facts_skips_explicit_remember_phrasing():
+    # The explicit "remember that..." command already handles this
+    # utterance (parse_remember_command); passive extraction stays out of
+    # its way rather than double-storing under a different predicate.
+    assert extract_passive_facts("remember that I work at Acme") == []

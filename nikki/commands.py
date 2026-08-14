@@ -15,7 +15,7 @@ from .browser import Browser
 from .config import PROJECTS_DIR, OWNER_NAME
 from .mood_weighting import describe_context
 from .needs import describe_needs
-from .semantic_memory import parse_remember_command
+from .semantic_memory import extract_passive_facts, parse_remember_command, passive_memory_enabled
 from .state import NikkiState
 
 # Phase 0: the pet's state lives in nikki/state.py now (one object holding
@@ -308,10 +308,25 @@ def _create_project(name: str) -> None:
         tts.say("VS Code's 'code' command isn't on PATH, so I can't open it automatically.")
 
 
+def _apply_passive_memory(spoken_text: str, state: NikkiState) -> None:
+    """Character 2.0 Phase 6 gap-fill: silently learns a small set of
+    stable self-disclosure facts (name/job/location/pet) from ordinary
+    conversation, not just the explicit "remember that..." command. Never
+    speaks, never affects dispatch -- runs on every utterance (opt-in via
+    passive_memory_enabled()) purely as a side effect, tagged source=
+    "inferred" so it stays distinguishable from what the user explicitly
+    asked to be remembered."""
+    if not passive_memory_enabled():
+        return
+    for predicate, value in extract_passive_facts(spoken_text):
+        state.semantic_memory.remember(predicate, value, source="inferred", confidence=0.7)
+
+
 def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None:
     if not spoken_text:
         return
     history.record(spoken_text)
+    _apply_passive_memory(spoken_text, state)
     text = spoken_text.lower()
 
     if state.muted:

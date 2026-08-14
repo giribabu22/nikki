@@ -7,14 +7,29 @@ predicate, value) triple plus the shared MemoryRecord safeguards
 (nikki/memory_record.py): source, confidence, importance, created_at,
 last_used_at.
 
-Facts are explicitly told, not inferred -- parse_remember_command() is a
+Facts were originally explicitly told only -- parse_remember_command() is a
 small, deterministic keyword parser (not real NLU) for "remember that I
 like pizza" -> predicate "likes", value "pizza"; anything that doesn't
 match a known verb still gets stored as a generic "note" fact rather than
 silently dropped, so "remember" never just fails quietly.
+
+extract_passive_facts() (Character 2.0 Phase 6 gap-fill) widens this to
+ordinary conversation -- "my name is Alex", "I work at Google" -- without
+an explicit "remember that" prefix. Deliberately narrow and regex-based
+(a small, high-precision pattern set, no LLM call) rather than general
+NLU: a missed fact is harmless, a false positive (storing "tired" as a
+fact from "I'm so tired today") is the failure mode worth avoiding, so
+patterns are limited to a handful of stable self-disclosure shapes (name/
+job/location/pet), not open-ended "I'm X" mood statements. Gated behind
+passive_memory_enabled() (default OFF, same NIKKI_*=true opt-in pattern as
+NIKKI_APP_AWARENESS/NIKKI_PRESENCE_SCAN) since silently learning facts the
+user never explicitly asked to be remembered is more privacy-sensitive
+than the explicit command.
 """
 from __future__ import annotations
 
+import os
+import re
 import threading
 import time
 
@@ -24,6 +39,8 @@ from .memory_record import MemoryRecord, is_stale
 from .save import load_json, save_json_atomic
 
 SEMANTIC_MEMORY_FILE = DATA_DIR / "semantic_memory.json"
+
+_PASSIVE_MEMORY_ENV = "NIKKI_PASSIVE_MEMORY"
 
 # A fact is never forgotten just for being old *unless* it's this unused for
 # this long AND below the importance floor is_stale() checks -- see
@@ -67,6 +84,71 @@ def parse_remember_command(text: str) -> tuple[str, str] | None:
             if rest_l.startswith(kw + " "):
                 return predicate, rest[len(kw) + 1 :].strip()
     return "note", rest
+
+
+def passive_memory_enabled() -> bool:
+    """Opt-in gate for extract_passive_facts (same NIKKI_*=true, default-OFF
+    pattern as context.app_awareness_enabled()/presence.scan_enabled()) --
+    silently storing facts the user didn't explicitly ask to be remembered
+    is more privacy-sensitive than the explicit "remember that..." command,
+    so this stays off unless the user turns it on."""
+    return os.getenv(_PASSIVE_MEMORY_ENV, "false").strip().lower() == "true"
+
+
+# (compiled pattern, predicate) -- deliberately narrow: stable
+# self-disclosure shapes only (name/job/location/pet), each captured group
+# trimmed at the first clause boundary so a run-on sentence doesn't get
+# swallowed whole. No "I'm/I feel X" pattern on purpose -- that shape is
+# dominated by transient mood statements ("I'm so tired"), not facts.
+_PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"\bmy name is ([a-z][\w' -]{1,40})", re.I), "name"),
+    (re.compile(r"\bi'?m called ([a-z][\w' -]{1,40})", re.I), "name"),
+    (re.compile(r"\bi work at ([\w' &.-]{1,60})", re.I), "works_at"),
+    (re.compile(r"\bi work as (?:an? )?([\w' -]{1,60})", re.I), "job"),
+    (re.compile(r"\bmy job is ([\w' -]{1,60})", re.I), "job"),
+    (re.compile(r"\bi live in ([\w' -]{1,60})", re.I), "lives_in"),
+    (re.compile(r"\bi'?m from ([\w' -]{1,60})", re.I), "from"),
+    (re.compile(r"\bmy birthday is ([\w' ,.-]{1,40})", re.I), "birthday"),
+    (re.compile(r"\bmy (?:dog|cat|pet)'s name is ([\w' -]{1,40})", re.I), "pet_name"),
+    (re.compile(r"\bmy (?:dog|cat|pet) is named ([\w' -]{1,40})", re.I), "pet_name"),
+)
+_CLAUSE_BREAKS = (" and ", " but ", " so ", " because ", " which ", " who ")
+
+
+def _clean_value(raw: str) -> str:
+    value = raw.strip()
+    for ch in ".,;!?":
+        idx = value.find(ch)
+        if idx != -1:
+            value = value[:idx]
+    lowered = value.lower()
+    for brk in _CLAUSE_BREAKS:
+        idx = lowered.find(brk)
+        if idx != -1:
+            value = value[:idx]
+            lowered = value.lower()
+    return value.strip()
+
+
+def extract_passive_facts(text: str) -> list[tuple[str, str]]:
+    """Best-effort (predicate, value) pairs found in ordinary conversation
+    text, matched against _PASSIVE_PATTERNS. Pure -- callers decide whether
+    passive_memory_enabled() and whether/how to store the result. Skips
+    text containing the explicit-command trigger phrase ("remember that")
+    so "remember that I work at Google" isn't double-counted against the
+    passive "i work at" pattern -- a bare "remember" elsewhere in the
+    sentence (e.g. "do you remember what I do?") doesn't suppress it."""
+    if "remember that" in text.lower():
+        return []
+    found: list[tuple[str, str]] = []
+    for pattern, predicate in _PASSIVE_PATTERNS:
+        match = pattern.search(text)
+        if not match:
+            continue
+        value = _clean_value(match.group(1))
+        if value and value.lower() not in ("i", "me", "my"):
+            found.append((predicate, value))
+    return found
 
 
 class SemanticMemoryStore:

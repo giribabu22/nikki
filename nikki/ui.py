@@ -481,6 +481,15 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # ordinary greeting, but never idle-gated -- the whole point is to
         # notice someone even mid-conversation or mid-wander.
         worker.bus.subscribe("guard_alert", self._on_guard_alert)
+        # Character 2.0 Phase 12 gap-fill: second subscribers alongside the
+        # declarative reaction table below (reactions.py already handles
+        # "praise"'s mood bias / emotion_rules.py and "chase_caught"'s
+        # GOTCHA_LINES + jump bounce) -- these only add the sprite
+        # flourish (thank_you / an occasional tease wink), never replace
+        # the table-driven response.
+        worker.bus.subscribe("praise", self._on_praise)
+        worker.bus.subscribe("chase_caught", self._on_chase_caught)
+        worker.bus.subscribe("teased", self._on_teased)
         # EMO-style: the laptop's been on a long time -- deliberately NOT
         # idle-gated (see _on_long_session), unlike the other reactions.
         worker.bus.subscribe("long_session", self._on_long_session)
@@ -585,6 +594,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._dying_until = 0.0  # monotonic time the Quick Draw "playing dead" flourish runs until
         self._celebrating_until = 0.0  # monotonic time the game_win confetti overlay runs until
         self._last_app_reaction = 0.0  # cooldown for focused-app quips (Phase 4)
+        self._last_teased_at = 0.0  # Phase 12 gap-fill: monotonic time "teased" last fired, for the apology gesture
         # Phase 9: one cooldown ledger for every table-driven reaction event
         # (proximity/music/presence/notification/drag/teased/click/double_click/
         # meeting_started). The old per-reaction fields live here now.

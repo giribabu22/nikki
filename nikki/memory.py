@@ -195,6 +195,21 @@ class MemoryStore:
         with self._lock:
             return [dict(h) for h in self._habits]
 
+    def forget_all(self) -> None:
+        """Clears promoted habits AND truncates the raw event log --
+        "clear habit history" (Section 21). Truncating just habits.json
+        wouldn't be enough: the next analyze() would simply re-promote the
+        same habits straight back out of the untouched events.jsonl."""
+        with self._lock:
+            self._habits = []
+            self._promoted = {}
+            self._fired_today = {}
+            self._save_habits()
+        try:
+            self._path.write_text("", encoding="utf-8")
+        except OSError:
+            pass  # best-effort, same as _append -- never crash the pet over a memory file
+
     def _save_habits(self) -> None:
         save_json_atomic(self._habits_path, self._habits)  # Phase 13: atomic write
 

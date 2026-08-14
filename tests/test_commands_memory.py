@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 from nikki import commands, tts
 from nikki.episodic_memory import EpisodicMemoryStore
+from nikki.memory import MemoryStore
+from nikki.relationship_memory import RelationshipMemory
 from nikki.semantic_memory import SemanticMemoryStore
 
 
@@ -24,6 +26,8 @@ def _state(tmp_path):
         bus=None,
         semantic_memory=SemanticMemoryStore(path=tmp_path / "semantic.json"),
         episodic_memory=EpisodicMemoryStore(path=tmp_path / "episodic.json"),
+        relationship_memory=RelationshipMemory(path=tmp_path / "relationship_milestones.json"),
+        memory=MemoryStore(path=tmp_path / "events.jsonl", habits_path=tmp_path / "habits.json"),
     )
 
 
@@ -80,6 +84,68 @@ def test_what_have_we_done_recently_empty(tmp_path, monkeypatch):
     state = _state(tmp_path)
     commands.handle("what have we done recently", None, state)
     assert said.lines[-1] == "Nothing notable happened recently."
+
+
+def test_forget_this_removes_the_last_fact(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    state.semantic_memory.remember("likes", "pizza")
+    commands.handle("forget this", None, state)
+    assert state.semantic_memory.facts() == []
+    assert said.lines
+
+
+def test_forget_this_with_nothing_to_forget(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    commands.handle("forget this", None, state)
+    assert "don't have anything" in said.lines[-1]
+
+
+def test_forget_todays_memories_clears_episodic_entries(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    state.episodic_memory.record("game_win", "played a game and won")
+    commands.handle("forget today's memories", None, state)
+    assert state.episodic_memory.entries_since(86400) == []
+    assert said.lines
+
+
+def test_clear_relationship_history_clears_milestones(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    state.relationship_memory.mark("first_game")
+    commands.handle("clear relationship history", None, state)
+    assert state.relationship_memory.all_reached() == {}
+    assert said.lines
+
+
+def test_clear_habit_history_clears_habits(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    from datetime import datetime, timedelta
+
+    for i in range(5):
+        ts = (datetime.now() - timedelta(days=i)).replace(hour=10, minute=0, second=0, microsecond=0).timestamp()
+        state.memory._append("app_focused", "chrome", ts)
+    state.memory.analyze()
+    assert state.memory.habits()
+    commands.handle("clear habit history", None, state)
+    assert state.memory.habits() == []
+    assert said.lines
+
+
+def test_clear_all_nikki_memory_clears_every_store(tmp_path, monkeypatch):
+    said = _patch_common(monkeypatch)
+    state = _state(tmp_path)
+    state.semantic_memory.remember("likes", "pizza")
+    state.episodic_memory.record("game_win", "played a game and won")
+    state.relationship_memory.mark("first_game")
+    commands.handle("clear all Nikki memory", None, state)
+    assert state.semantic_memory.facts() == []
+    assert state.episodic_memory.entries_since(86400) == []
+    assert state.relationship_memory.all_reached() == {}
+    assert said.lines
 
 
 def test_remember_without_recognized_verb_still_stores_a_note(tmp_path, monkeypatch):

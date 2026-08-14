@@ -115,6 +115,33 @@ def test_mark_publishes_milestone_reached_on_bus(memory, app):
     assert received == [{"milestone": "first_meeting"}]
 
 
+def test_forget_all_clears_reached_milestones(memory):
+    memory.mark("first_game", now=100.0)
+    memory.mark("first_win", now=100.0)
+    removed = memory.forget_all()
+    assert removed == 2
+    assert memory.all_reached() == {}
+
+
+def test_forget_all_empty_store(memory):
+    assert memory.forget_all() == 0
+
+
+def test_forget_all_resets_conversation_count(memory):
+    for _ in range(3):
+        memory.note_conversation()
+    memory.forget_all()
+    for _ in range(4):
+        assert memory.note_conversation() is False
+    assert memory.note_conversation() is True  # 5th since the reset, not the 5th ever
+
+
+def test_forget_all_lets_a_milestone_be_reached_again(memory):
+    memory.mark("first_game", now=100.0)
+    memory.forget_all()
+    assert memory.mark("first_game", now=200.0) is True
+
+
 def test_mark_logs_to_debug_log(memory):
     debug_log.recent.clear()
     memory.mark("first_win", now=1.0)

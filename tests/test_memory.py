@@ -110,6 +110,41 @@ def test_corrupt_habits_file_falls_back_empty(tmp_path):
     assert store.habits() == []
 
 
+# -- forget_all (Section 21 gap-fill: "clear habit history") ----------------
+
+
+def test_forget_all_clears_promoted_habits(store):
+    for i in range(5):
+        store._append("app_focused", "vs code", _ts(i, 14))
+    store.analyze()
+    assert store.habits()
+    store.forget_all()
+    assert store.habits() == []
+
+
+def test_forget_all_truncates_the_raw_event_log_so_habits_dont_come_back(store):
+    for i in range(5):
+        store._append("app_focused", "vs code", _ts(i, 14))
+    store.analyze()
+    assert store.habits()
+    store.forget_all()
+    store.analyze()  # re-running analyze must NOT re-promote from the old log
+    assert store.habits() == []
+
+
+def test_forget_all_persists_the_cleared_habits(tmp_path):
+    events = tmp_path / "events.jsonl"
+    habits = tmp_path / "habits.json"
+    a = MemoryStore(path=events, habits_path=habits, window_days=14)
+    for i in range(5):
+        a._append("app_focused", "chrome", _ts(i, 10))
+    a.analyze()
+    assert a.habits()
+    a.forget_all()
+    b = MemoryStore(path=events, habits_path=habits, window_days=14)
+    assert b.habits() == []
+
+
 # -- habit_detected firing --------------------------------------------------
 
 

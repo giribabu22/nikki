@@ -106,6 +106,19 @@ class RelationshipMemory:
             self._bus.publish("milestone_reached", milestone=name)
         return True
 
+    def forget_all(self) -> int:
+        """Clears every reached milestone -- "clear relationship history"
+        (Section 21). Deliberately does not touch affection.py's
+        continuous score/tier -- see module docstring: that's a separate
+        concept this store only ever complements, never owns."""
+        with self._lock:
+            removed = len(self._reached)
+            self._reached = {}
+            self._conversation_count = 0
+            if removed:
+                self._save()
+        return removed
+
     def note_conversation(self) -> bool:
         """Counts one finished conversation cycle; marks
         first_long_conversation once the configured threshold is crossed."""

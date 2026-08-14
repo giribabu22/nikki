@@ -109,6 +109,11 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "what do you remember about me",
         "forget what you know about me",
         "what have we done recently",
+        "forget this",
+        "forget today's memories",
+        "clear relationship history",
+        "clear habit history",
+        "clear all Nikki memory",
     ]),
     ("Just Talking", [
         "how are you",
@@ -771,6 +776,45 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
     elif "forget what you know about me" in text or "forget everything about me" in text:
         state.semantic_memory.forget_all()
         tts.say("Okay, I've cleared everything I knew about you.")
+
+    # Section 21 (Privacy) gap-fill: the plan's remaining four
+    # forget/clear phrases, each mapped onto the specific memory store it
+    # actually names -- "forget this" (semantic, last fact only),
+    # "forget today's memories" (episodic, calendar-day), "clear
+    # relationship history" (milestones only, not affection.py's score),
+    # "clear habit history" (memory.py's promoted habits + raw event log),
+    # and "clear all Nikki memory" (all four stores at once).
+    elif "forget this" in text:
+        removed = state.semantic_memory.forget_last()
+        if removed:
+            tts.say(f"Okay, forgetting that you {removed}.")
+        else:
+            tts.say("I don't have anything recent to forget.")
+
+    elif "forget today" in text:
+        removed = state.episodic_memory.forget_today()
+        if removed:
+            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
+        else:
+            tts.say("There's nothing from today to clear.")
+
+    elif "clear relationship history" in text:
+        removed = state.relationship_memory.forget_all()
+        if removed:
+            tts.say("Cleared our relationship milestones.")
+        else:
+            tts.say("There's no relationship history to clear yet.")
+
+    elif "clear habit history" in text:
+        state.memory.forget_all()
+        tts.say("Cleared everything I'd learned about your habits.")
+
+    elif "clear all nikki memory" in text or "clear all memory" in text:
+        state.semantic_memory.forget_all()
+        state.episodic_memory.forget_all()
+        state.relationship_memory.forget_all()
+        state.memory.forget_all()
+        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, and habits.")
 
     elif "what have we done" in text or "what did we do" in text or "what have we been up to" in text:
         tts.say(state.episodic_memory.recent_summary(days=2.0))

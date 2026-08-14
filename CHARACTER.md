@@ -152,6 +152,21 @@ Off by default behind `NIKKI_PASSIVE_MEMORY` (same opt-in pattern as
 user never explicitly asked to be remembered is more privacy-sensitive
 than the explicit command, so it stays opt-in rather than on by default.
 
+**Privacy (Section 21) gap-fill** -- "forget what you know about me" was
+the only deletion control; the plan's other four are now wired to the
+specific store each phrase actually names, not a single "everything"
+switch: "forget this" (`SemanticMemoryStore.forget_last`, undoes just the
+most recently added fact), "forget today's memories"
+(`EpisodicMemoryStore.forget_today`, a calendar-day boundary, distinct
+from `entries_since`'s rolling window), "clear relationship history"
+(`RelationshipMemory.forget_all`, milestones only -- deliberately leaves
+`affection.py`'s continuous score untouched, since that's a separate
+concept this store only ever complements), "clear habit history"
+(`MemoryStore.forget_all`, clears promoted habits AND truncates the raw
+event log, since leaving the log intact would just let the next `analyze()`
+re-promote the same habits), and "clear all Nikki memory" (all four at
+once).
+
 **Episodic** -- short, auto-captured specific events, currently game
 wins/losses and relationship milestones (subscribed to the same
 game_win/game_loss/milestone_reached bus events other systems already use).

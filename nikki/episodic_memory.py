@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime
 
 from . import debug_log
 from .config import DATA_DIR
@@ -113,6 +114,33 @@ class EpisodicMemoryStore:
         bus.subscribe("game_win", self._on_game_win)
         bus.subscribe("game_loss", self._on_game_loss)
         bus.subscribe("milestone_reached", self._on_milestone_reached)
+
+    def forget_today(self, now: float | None = None) -> int:
+        """Removes episodes recorded since local midnight -- "forget
+        today's memories" (Section 21 of the plan). A calendar-day
+        boundary, deliberately distinct from entries_since's rolling
+        `now - seconds_ago` window."""
+        now = now if now is not None else time.time()
+        today = datetime.fromtimestamp(now).date()
+        with self._lock:
+            before = len(self._episodes)
+            self._episodes = [
+                e for e in self._episodes if datetime.fromtimestamp(e.get("created_at", 0.0)).date() != today
+            ]
+            removed = before - len(self._episodes)
+            if removed:
+                self._save()
+        return removed
+
+    def forget_all(self) -> int:
+        """Clears every episode -- the episodic-memory half of "clear all
+        Nikki memory" (Section 21)."""
+        with self._lock:
+            removed = len(self._episodes)
+            if removed:
+                self._episodes = []
+                self._save()
+        return removed
 
     def prune_old(self, max_age_s: float = _DEFAULT_MAX_AGE_S, now: float | None = None) -> int:
         """Retention policy: drops episodes older than `max_age_s` unless

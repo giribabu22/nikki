@@ -106,6 +106,35 @@ def test_prune_old_keeps_high_importance_entries(store):
     assert len(store._episodes) == 1
 
 
+def test_forget_today_removes_only_todays_entries(store):
+    from datetime import datetime, timedelta
+
+    now = datetime(2026, 3, 5, 15, 0, 0).timestamp()
+    yesterday = (datetime(2026, 3, 5, 15, 0, 0) - timedelta(days=1)).timestamp()
+    store.record("game_win", "played a game and won", now=now)
+    store.record("game_loss", "played a game", now=yesterday)
+    removed = store.forget_today(now=now)
+    assert removed == 1
+    kinds = [e["kind"] for e in store._episodes]
+    assert kinds == ["game_loss"]
+
+
+def test_forget_today_empty_store(store):
+    assert store.forget_today(now=1000.0) == 0
+
+
+def test_forget_all_clears_every_episode(store):
+    store.record("game_win", "played a game and won")
+    store.record("milestone", "reached a relationship milestone: first_win", importance=0.9)
+    removed = store.forget_all()
+    assert removed == 2
+    assert store._episodes == []
+
+
+def test_forget_all_empty_store(store):
+    assert store.forget_all() == 0
+
+
 def test_persists_across_instances(tmp_path):
     path = tmp_path / "episodic.json"
     a = EpisodicMemoryStore(path=path)

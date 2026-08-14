@@ -104,6 +104,27 @@ def test_forget_all(store):
     assert store.facts() == []
 
 
+def test_forget_last_removes_the_most_recently_added_fact(store):
+    store.remember("likes", "pizza")
+    store.remember("works_with", "react")
+    removed = store.forget_last()
+    assert removed == "works_with react"
+    assert store.facts_for("works_with") == []
+    assert store.facts_for("likes") == ["pizza"]  # the earlier fact is untouched
+
+
+def test_forget_last_empty_store_returns_none(store):
+    assert store.forget_last() is None
+
+
+def test_forget_last_is_scoped_to_subject(store):
+    store.remember("likes", "pizza", subject="user")
+    store.remember("likes", "napping", subject="nikki")
+    removed = store.forget_last(subject="nikki")
+    assert removed == "likes napping"
+    assert store.facts_for("likes", subject="user") == ["pizza"]  # a different subject's fact is untouched
+
+
 def test_persists_across_instances(tmp_path):
     path = tmp_path / "semantic.json"
     a = SemanticMemoryStore(path=path)

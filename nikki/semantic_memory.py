@@ -245,6 +245,23 @@ class SemanticMemoryStore:
                 self._save()
         return removed
 
+    def forget_last(self, subject: str = "user") -> str | None:
+        """Removes the most recently added fact for `subject` -- "forget
+        this" (Section 21 of the plan): a quick undo right after telling
+        Nikki something (or after passive extraction picked something up)
+        without needing to name the exact predicate/value. Facts are
+        append-only in remember(), so the last matching entry in list order
+        is the most recently added one. Returns a short "predicate value"
+        description of what was removed, or None if there was nothing to
+        forget."""
+        with self._lock:
+            for i in range(len(self._facts) - 1, -1, -1):
+                if self._facts[i]["subject"] == subject:
+                    removed = self._facts.pop(i)
+                    self._save()
+                    return f"{removed['predicate']} {removed['value']}"
+        return None
+
     def prune_stale(self, max_unused_s: float = _DEFAULT_MAX_UNUSED_S, now: float | None = None) -> int:
         """Retention policy: drops low-importance facts nobody's referenced
         in `max_unused_s` -- "avoid storing every event forever" without

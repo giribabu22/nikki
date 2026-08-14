@@ -34,6 +34,7 @@ from .relationship_memory import RelationshipMemory
 from .reminders import ReminderStore
 from .routine import RoutineScheduler
 from .semantic_memory import SemanticMemoryStore
+from .user_controls import UserControls
 
 if TYPE_CHECKING:
     from .bus import EventBus
@@ -84,6 +85,11 @@ class NikkiState:
         # frequently, beyond just the single-last-line rule ui_speech.py
         # already had.
         self.dialogue_history = DialogueHistory()
+        # Character 2.0 Phase 13: user-configurable speech/interaction/
+        # autonomous-behavior frequency, plus the four named presets --
+        # weights only, never a different character (personality/identity
+        # untouched).
+        self.user_controls = UserControls()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

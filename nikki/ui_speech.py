@@ -171,12 +171,17 @@ class SpeechMixin:
     def _next_quip_delay_ms(self) -> int:
         """A fresh random delay before the next unprompted remark, scaled
         by the Talkative trait -- down to half the wait at max Talkative --
-        and (Character 2.0 Phase 8) by the current interaction-policy tier:
+        by the current interaction-policy tier (Character 2.0 Phase 8):
         shorter while the user's idle/away (more active when available),
-        longer while they're focused on something (quieter when busy)."""
+        longer while they're focused on something (quieter when busy) --
+        and by the user's own speech-frequency preference (Character 2.0
+        Phase 13, user_controls.py -- a Quiet-preset pet waits longer, a
+        Very-Social one shorter, regardless of everything else)."""
         base = random.randint(*_QUIP_MS) * self._personality.talkative_quip_interval_factor()
         category = social_awareness.classify_activity(self._focus_mode, datetime.now().hour)
-        return int(base * social_awareness.quip_interval_multiplier(category))
+        base *= social_awareness.quip_interval_multiplier(category)
+        base *= self.worker.state.user_controls.quip_interval_factor()
+        return int(base)
 
     def _maybe_fidget(self) -> None:
         """A brief idle flourish on a 12-30s timer -- "aliveness" between the
@@ -202,7 +207,11 @@ class SpeechMixin:
             or time.monotonic() < self._dancing_until
         ):
             return
-        if random.random() >= _FIDGET_CHANCE:
+        # Character 2.0 Phase 13: the user's own interaction-frequency
+        # preference further scales how often a fidget tick actually does
+        # something, clamped so it can never exceed a sure thing.
+        fidget_chance = min(1.0, _FIDGET_CHANCE * self.worker.state.user_controls.fidget_chance_factor())
+        if random.random() >= fidget_chance:
             return
         now = time.monotonic()
         picked = micro_behaviors.pick_micro_behavior(

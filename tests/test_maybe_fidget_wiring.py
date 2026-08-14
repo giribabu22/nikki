@@ -28,6 +28,7 @@ def _bare_bubble(**overrides):
     b._playing_dead = lambda: False
     b._fidget_timer = SimpleNamespace(start=lambda *_a: None)
     b.isVisible = lambda: True
+    b.worker = SimpleNamespace(state=SimpleNamespace(user_controls=SimpleNamespace(fidget_chance_factor=lambda: 1.0)))
     set_action_calls = []
     b._set_action = lambda name, clip, on_done=None: set_action_calls.append(name)
     b._set_action_calls = set_action_calls

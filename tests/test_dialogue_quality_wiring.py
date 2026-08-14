@@ -33,6 +33,7 @@ def _bare_bubble(facts=None):
             dialogue_history=dialogue_history,
             semantic_memory=SimpleNamespace(facts=lambda: facts or []),
             needs=SimpleNamespace(get=lambda name: 50.0),
+            user_controls=SimpleNamespace(quip_interval_factor=lambda: 1.0),
         ),
     )
     spoken = []

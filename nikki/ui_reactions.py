@@ -218,7 +218,9 @@ class ReactionsMixin:
             status=self.status,
             dragging=self._drag_offset is not None,
         )
-        new_goal = self.worker.state.daily_life.check(signals)
+        new_goal = self.worker.state.daily_life.check(
+            signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()
+        )
         if new_goal is None:
             return
         if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):

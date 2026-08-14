@@ -39,10 +39,13 @@ class DailyLifeScheduler:
     def current_goal(self) -> str:
         return self._current_goal
 
-    def check(self, signals: GoalSignals, now: float | None = None) -> str | None:
+    def check(self, signals: GoalSignals, now: float | None = None, duration_factor: float = 1.0) -> str | None:
         """Re-evaluate the current goal. Returns the new goal name if it
         changed, else None (including while busy, or while the current goal
-        hasn't held its minimum duration yet)."""
+        hasn't held its minimum duration yet). `duration_factor` (Character
+        2.0 Phase 13, user_controls.py's autonomous_duration_factor) scales
+        how long the newly-picked goal holds -- 1.0 (the default) is the
+        old, unscaled behavior."""
         now = time.monotonic() if now is None else now
         if now - self._goal_started_at < self._current_duration:
             return None
@@ -52,7 +55,7 @@ class DailyLifeScheduler:
         old = self._current_goal
         self._current_goal = picked.name
         self._goal_started_at = now
-        self._current_duration = self._rng.uniform(*picked.duration_s)
+        self._current_duration = self._rng.uniform(*picked.duration_s) * duration_factor
         self._last_fired[picked.name] = now
         debug_log.log("goal", old=old, new=picked.name, duration_s=round(self._current_duration, 1))
         if self._bus is not None:

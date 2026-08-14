@@ -71,7 +71,12 @@ def _bare_speech_bubble(focus_mode="normal"):
     b._quip_timer = SimpleNamespace(start=lambda *_a: None)
     b._fidget_timer = SimpleNamespace(start=lambda *_a: None)
     b.isVisible = lambda: True
-    b.worker = SimpleNamespace(context=SimpleNamespace(music_playing=False))
+    b.worker = SimpleNamespace(
+        context=SimpleNamespace(music_playing=False),
+        state=SimpleNamespace(
+            user_controls=SimpleNamespace(quip_interval_factor=lambda: 1.0, fidget_chance_factor=lambda: 1.0)
+        ),
+    )
     spoken = []
     b._say_ambient = lambda text: spoken.append(text) or True
     b._spoken = spoken

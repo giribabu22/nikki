@@ -251,6 +251,23 @@ asserts every clip an IMPLEMENTED entry names actually exists on the
 sprites module right now, so the catalog can't silently drift from reality;
 the gap list is also surfaced in the debug panel.
 
+## User experience controls ([nikki/user_controls.py](nikki/user_controls.py))
+
+Character 2.0 Phase 13. A persisted preference store for the plan's three
+continuous knobs -- speech frequency, interaction (fidget) frequency,
+autonomous-behavior duration -- plus the four named presets (Quiet/
+Balanced/Playful/Very Social Nikki, right-click menu -> Behavior). A preset
+only ever sets these three multipliers; it never touches personality.py's
+birth chart or character.py's identity, so a Quiet Nikki and a Very Social
+Nikki with the same birth chart are still recognizably the same pet, just
+paced differently -- the plan's own rule ("presets should modify behavior
+weights rather than replace the core character"). Wired into the three
+knobs that were already single, centralized call sites: ui_speech.py's
+idle-quip interval and fidget chance, and daily_life.py's autonomous-goal
+duration. Follow-cursor, camera features, notifications, presence, and
+voice already have their own working toggles/env vars and aren't
+duplicated here.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

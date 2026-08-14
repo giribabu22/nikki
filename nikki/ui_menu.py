@@ -12,7 +12,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import animation_registry, character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, signature_behaviors, social_awareness, sprites, tts
+from . import animation_registry, character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, signature_behaviors, social_awareness, sprites, tts, user_controls
 from .commands import HELP_SECTIONS
 from .config import AUTH_REQUIRED, HOME_LOCATION
 from .context import app_awareness_enabled
@@ -58,6 +58,7 @@ class MenuMixin:
 
         menu.addSeparator()
         self._build_appearance_menu(menu)
+        self._build_behavior_menu(menu)
         menu.addSeparator()
         pose_menu = menu.addMenu("Hold a pose (5-10 min)")
         pose_menu.addAction("Sit", lambda: self._start_forced_pose("sit"))
@@ -303,6 +304,34 @@ class MenuMixin:
             action.setCheckable(True)
             action.setChecked(appearance.speed_name == value)
             speed_group.addAction(action)
+
+    _BEHAVIOR_PRESET_LABELS = (
+        ("Quiet Nikki", "quiet"),
+        ("Balanced Nikki", "balanced"),
+        ("Playful Nikki", "playful"),
+        ("Very Social Nikki", "very_social"),
+    )
+
+    def _build_behavior_menu(self, parent_menu: QMenu) -> None:
+        """Character 2.0 Phase 13: the plan's four named presets (Quiet/
+        Balanced/Playful/Very Social Nikki), each only setting
+        user_controls.py's speech/interaction/autonomous-behavior weights
+        -- never personality/identity, so a Quiet Nikki and a Very Social
+        Nikki with the same birth chart are still recognizably the same
+        pet, just paced differently."""
+        controls = self.worker.state.user_controls
+        menu = parent_menu.addMenu("Behavior")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        current = controls.current_preset()
+        for label, name in self._BEHAVIOR_PRESET_LABELS:
+            action = menu.addAction(label, lambda n=name: self._set_behavior_preset(n))
+            action.setCheckable(True)
+            action.setChecked(current == name)
+            group.addAction(action)
+
+    def _set_behavior_preset(self, name: str) -> None:
+        self.worker.state.user_controls.apply_preset(name)
 
     def _set_skin(self, name: str) -> None:
         """Avatar menu pick: swap the sprite sheet live (sprites.set_skin

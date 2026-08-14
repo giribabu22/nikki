@@ -39,6 +39,7 @@ def _bare_bubble(**daily_life_overrides):
             ),
             affection=SimpleNamespace(level="friend"),
             daily_life=daily_life,
+            user_controls=SimpleNamespace(autonomous_duration_factor=lambda: 1.0),
         ),
     )
     b._follow_calls = follow_calls
@@ -49,7 +50,7 @@ def _bare_bubble(**daily_life_overrides):
 
 def test_daily_life_tick_calls_check_with_assembled_signals():
     seen = {}
-    b = _bare_bubble(check=lambda signals: seen.setdefault("signals", signals) or None)
+    b = _bare_bubble(check=lambda signals, **_kwargs: seen.setdefault("signals", signals) or None)
     b._on_daily_life_tick()
     assert seen["signals"].status == "idle"
     assert seen["signals"].focus_mode == "normal"
@@ -57,35 +58,35 @@ def test_daily_life_tick_calls_check_with_assembled_signals():
 
 
 def test_daily_life_tick_get_attention_starts_follow():
-    b = _bare_bubble(check=lambda signals: goals.GET_ATTENTION)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.GET_ATTENTION)
     b._on_daily_life_tick()
     assert b._follow_calls == [True]
     assert b._set_action_calls == []
 
 
 def test_daily_life_tick_dance_sets_dance_action():
-    b = _bare_bubble(check=lambda signals: goals.DANCE)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.DANCE)
     b._on_daily_life_tick()
     assert b._set_action_calls == ["dance"]
     assert b._follow_calls == []
 
 
 def test_daily_life_tick_other_goal_has_no_visible_effect():
-    b = _bare_bubble(check=lambda signals: goals.EXPLORE)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.EXPLORE)
     b._on_daily_life_tick()
     assert b._follow_calls == []
     assert b._set_action_calls == []
 
 
 def test_daily_life_tick_no_goal_change_is_a_noop():
-    b = _bare_bubble(check=lambda signals: None)
+    b = _bare_bubble(check=lambda signals, **_kwargs: None)
     b._on_daily_life_tick()
     assert b._follow_calls == []
     assert b._set_action_calls == []
 
 
 def test_daily_life_tick_skips_visible_consequence_while_wandering():
-    b = _bare_bubble(check=lambda signals: goals.GET_ATTENTION)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.GET_ATTENTION)
     b._is_wandering = True
     b._on_daily_life_tick()
     assert b._follow_calls == []
@@ -93,7 +94,7 @@ def test_daily_life_tick_skips_visible_consequence_while_wandering():
 
 def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
     monkeypatch.setattr("random.random", lambda: 0.0)  # always clears the signature-line chance roll
-    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken
     assert b._set_action_calls == []
@@ -102,14 +103,14 @@ def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
 
 def test_daily_life_tick_peek_at_window_silent_above_chance_roll(monkeypatch):
     monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line chance roll
-    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken == []
 
 
 def test_daily_life_tick_peek_at_window_silent_while_coding(monkeypatch):
     monkeypatch.setattr("random.random", lambda: 0.0)
-    b = _bare_bubble(check=lambda signals: goals.PEEK_AT_WINDOW)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b.worker.context.focus_mode = "coding"
     b._on_daily_life_tick()
     assert b._spoken == []

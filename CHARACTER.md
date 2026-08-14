@@ -231,6 +231,26 @@ interaction-policy tiers (Phase 8), which throttle *how often* Nikki
 speaks during focused work rather than needing a second, separate
 line-length categorization of every pool.
 
+## Animation registry / audit ([nikki/animation_registry.py](nikki/animation_registry.py))
+
+Character 2.0 Phase 12. The plan gates this phase behind the others
+("only after the behavior model is stable should the animation library be
+expanded") and defines success as "animations correspond to character
+decisions rather than being randomly selected decorations" -- already
+substantially true after Phases 3/4/7/9 (goals, the Character Brain, micro
+behaviors, and signature behaviors all reuse existing, decision-tied
+clips). What was missing was a single catalog proving it: one declarative
+table mapping the plan's own Emotion/Social/Physical/Environment example
+names onto whichever existing mechanism realizes each one -- a real
+sprites.py clip, a non-sprite mechanism (pupil tracking, a disappear/
+reappear, a wander target), or, honestly, "not yet implemented" (thank_you,
+tease, apology, a distinct run cycle, stretch as an actual animation --
+these need new sprite art, a visual-asset task this pass can't responsibly
+make blind, so they're recorded as gaps rather than papered over). A test
+asserts every clip an IMPLEMENTED entry names actually exists on the
+sprites module right now, so the catalog can't silently drift from reality;
+the gap list is also surfaced in the debug panel.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

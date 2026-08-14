@@ -22,6 +22,7 @@ from .config import BREAK_INTERVAL_MIN
 from .daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
 from .daily_life import DailyLifeScheduler
 from .emotional_events import EmotionalEventTracker
+from .episodic_memory import EpisodicMemoryStore
 from .gestures import GestureController
 from .interview import InterviewStore
 from .memory import MemoryStore
@@ -31,6 +32,7 @@ from .personality import Personality
 from .relationship_memory import RelationshipMemory
 from .reminders import ReminderStore
 from .routine import RoutineScheduler
+from .semantic_memory import SemanticMemoryStore
 
 if TYPE_CHECKING:
     from .bus import EventBus
@@ -69,6 +71,13 @@ class NikkiState:
         # game, first win, first compliment, ...) -- complements Affection's
         # continuous score/tier, unchanged.
         self.relationship_memory = RelationshipMemory()
+        # Character 2.0 Phase 6: the other two memory categories the plan
+        # calls for -- facts explicitly told to Nikki (semantic) and
+        # short, auto-captured specific events (episodic). Habit memory
+        # (self.memory, above) and relationship memory (above) already
+        # covered the other two categories in everything but name.
+        self.semantic_memory = SemanticMemoryStore()
+        self.episodic_memory = EpisodicMemoryStore()
         # Phase 5: the memory engine -- append-only event log plus learned
         # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
         self.memory = MemoryStore()

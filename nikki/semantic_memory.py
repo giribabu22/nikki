@@ -1,0 +1,194 @@
+"""Semantic memory (Phase 6 of the Character 2.0 plan): "facts Nikki has
+learned" -- "user likes X", "user works with Y", "user prefers Z" -- kept
+distinct from habit memory (nikki/memory.py, repeated *behavior* patterns
+like "VS Code around 9am") and relationship memory (nikki/
+relationship_memory.py, one-time milestones). A fact is a (subject,
+predicate, value) triple plus the shared MemoryRecord safeguards
+(nikki/memory_record.py): source, confidence, importance, created_at,
+last_used_at.
+
+Facts are explicitly told, not inferred -- parse_remember_command() is a
+small, deterministic keyword parser (not real NLU) for "remember that I
+like pizza" -> predicate "likes", value "pizza"; anything that doesn't
+match a known verb still gets stored as a generic "note" fact rather than
+silently dropped, so "remember" never just fails quietly.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+from . import debug_log
+from .config import DATA_DIR
+from .memory_record import MemoryRecord, is_stale
+from .save import load_json, save_json_atomic
+
+SEMANTIC_MEMORY_FILE = DATA_DIR / "semantic_memory.json"
+
+# A fact is never forgotten just for being old *unless* it's this unused for
+# this long AND below the importance floor is_stale() checks -- see
+# prune_stale(). Facts default to a fairly high importance (see remember())
+# since "the user told me this directly" is a strong signal, so most facts
+# never hit this in practice; it exists so a long-abandoned or superseded
+# fact can still eventually be pruned rather than accumulating forever.
+_DEFAULT_MAX_UNUSED_S = 180 * 86400  # ~6 months
+
+# (keywords, predicate) -- first match wins; a phrase matching none of these
+# still becomes a "note" fact rather than being dropped.
+_VERB_PREDICATES = (
+    (("dislike", "hate", "can't stand", "don't like"), "dislikes"),
+    (("like", "love", "enjoy"), "likes"),
+    (("work with", "work on", "use", "working with", "working on"), "works_with"),
+    (("prefer",), "prefers"),
+)
+
+
+def parse_remember_command(text: str) -> tuple[str, str] | None:
+    """"remember that I like pizza" -> ("likes", "pizza"); returns None only
+    when the text isn't shaped like a "remember that I ..." statement at
+    all (no trigger phrase found) -- an unrecognized verb still yields a
+    ("note", ...) fact rather than None, so a genuine "remember that ..."
+    request is never silently discarded just for phrasing Nikki doesn't
+    have a specific predicate for."""
+    text_l = text.lower()
+    marker = "remember that i "
+    idx = text_l.find(marker)
+    if idx == -1:
+        marker = "remember that "
+        idx = text_l.find(marker)
+    if idx == -1:
+        return None
+    rest = text[idx + len(marker) :].strip(" .!?")
+    if not rest or rest.lower() == "i":
+        return None  # "remember that i" / "remember that" with nothing else -- no content to store
+    rest_l = rest.lower()
+    for keywords, predicate in _VERB_PREDICATES:
+        for kw in keywords:
+            if rest_l.startswith(kw + " "):
+                return predicate, rest[len(kw) + 1 :].strip()
+    return "note", rest
+
+
+class SemanticMemoryStore:
+    def __init__(self, path=SEMANTIC_MEMORY_FILE) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._facts: list[dict] = self._load()
+
+    def _load(self) -> list[dict]:
+        data = load_json(self._path, [])
+        facts = []
+        if isinstance(data, list):
+            for entry in data:
+                if not isinstance(entry, dict):
+                    continue
+                if "subject" not in entry or "predicate" not in entry or "value" not in entry:
+                    continue
+                facts.append(entry)
+        return facts
+
+    def _save(self) -> None:
+        save_json_atomic(self._path, self._facts)
+
+    def remember(
+        self,
+        predicate: str,
+        value: str,
+        subject: str = "user",
+        source: str = "voice",
+        confidence: float = 1.0,
+        importance: float = 0.6,
+        now: float | None = None,
+    ) -> bool:
+        """Adds a new fact, or refreshes (touches) an identical existing one
+        instead of duplicating it. Returns True for a genuinely new fact."""
+        value = value.strip()
+        if not value:
+            return False
+        with self._lock:
+            for entry in self._facts:
+                if entry["subject"] == subject and entry["predicate"] == predicate and entry["value"].lower() == value.lower():
+                    record = MemoryRecord.from_dict(entry)
+                    record.touch(now)
+                    entry.update(record.to_dict())
+                    self._save()
+                    return False
+            ts = now if now is not None else time.time()
+            record = MemoryRecord(
+                content=f"{subject} {predicate} {value}",
+                source=source,
+                confidence=confidence,
+                importance=importance,
+                created_at=ts,
+                last_used_at=ts,
+            )
+            entry = {"subject": subject, "predicate": predicate, "value": value, **record.to_dict()}
+            self._facts.append(entry)
+            self._save()
+        debug_log.log("memory", action="semantic_remember", subject=subject, predicate=predicate, value=value)
+        return True
+
+    def facts(self, subject: str = "user") -> list[dict]:
+        with self._lock:
+            return [dict(f) for f in self._facts if f["subject"] == subject]
+
+    def facts_for(self, predicate: str, subject: str = "user") -> list[str]:
+        return [f["value"] for f in self.facts(subject) if f["predicate"] == predicate]
+
+    def forget(self, predicate: str, value: str | None = None, subject: str = "user") -> int:
+        """Removes matching fact(s); `value=None` clears every fact under
+        `predicate`. Returns how many were removed."""
+        with self._lock:
+            before = len(self._facts)
+            self._facts = [
+                f
+                for f in self._facts
+                if not (
+                    f["subject"] == subject
+                    and f["predicate"] == predicate
+                    and (value is None or f["value"].lower() == value.lower())
+                )
+            ]
+            removed = before - len(self._facts)
+            if removed:
+                self._save()
+        return removed
+
+    def forget_all(self, subject: str = "user") -> int:
+        with self._lock:
+            before = len(self._facts)
+            self._facts = [f for f in self._facts if f["subject"] != subject]
+            removed = before - len(self._facts)
+            if removed:
+                self._save()
+        return removed
+
+    def prune_stale(self, max_unused_s: float = _DEFAULT_MAX_UNUSED_S, now: float | None = None) -> int:
+        """Retention policy: drops low-importance facts nobody's referenced
+        in `max_unused_s` -- "avoid storing every event forever" without
+        losing anything the user actually cares about (importance stays
+        high for most directly-told facts; see is_stale())."""
+        with self._lock:
+            before = len(self._facts)
+            self._facts = [f for f in self._facts if not is_stale(MemoryRecord.from_dict(f), max_unused_s, now=now)]
+            removed = before - len(self._facts)
+            if removed:
+                self._save()
+        return removed
+
+    def describe(self, subject: str = "user") -> str:
+        """A short spoken summary of known facts, or an honest "nothing yet"
+        instead of inventing content -- never fabricates a memory."""
+        facts = self.facts(subject)
+        if not facts:
+            return "I don't have anything remembered about you yet."
+        by_predicate: dict[str, list[str]] = {}
+        for f in facts:
+            by_predicate.setdefault(f["predicate"], []).append(f["value"])
+        phrases = []
+        for predicate, values in by_predicate.items():
+            verb = {"likes": "like", "dislikes": "dislike", "works_with": "work with", "prefers": "prefer", "note": "told me about"}.get(
+                predicate, predicate
+            )
+            phrases.append(f"you {verb} {', '.join(values)}")
+        return "Here's what I remember: " + "; ".join(phrases) + "."

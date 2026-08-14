@@ -234,6 +234,7 @@ class MenuMixin:
             f"Needs: {state.needs.snapshot()}",
             f"Affection: {round(state.affection.score, 1)} ({state.affection.level})",
             f"Milestones reached: {sorted(state.relationship_memory.all_reached())}",
+            f"Semantic facts: {len(state.semantic_memory.facts())}    Episodic entries (7d): {len(state.episodic_memory.entries_since(7 * 86400))}",
             f"Personality: {state.personality.traits()}",
             f"Guard mode: {state.guard_mode}    Focus until: {state.focus_until}    Muted: {state.muted}",
             f"Current goal: {state.daily_life.current_goal}",

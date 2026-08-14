@@ -109,6 +109,38 @@ she teases *you*, whether personal callbacks are in-bounds, celebration
 intensity per tier) -- documented now, not yet consumed by any dialogue
 logic, same seam nikki/character.py's identity used in Phase 1.
 
+## Memory 2.0 — semantic + episodic ([nikki/semantic_memory.py](nikki/semantic_memory.py), [nikki/episodic_memory.py](nikki/episodic_memory.py), [nikki/memory_record.py](nikki/memory_record.py))
+
+Character 2.0 Phase 6. The plan's four memory categories: habit memory
+(nikki/memory.py, already built) and relationship memory (nikki/
+relationship_memory.py, Phase 5) already covered two of them in everything
+but name; this phase adds the other two, sharing one safeguard dataclass
+(`MemoryRecord`: source, confidence, importance, created_at, last_used_at)
+so both stores enforce the plan's "avoid storing every event forever" rule
+the same way.
+
+**Semantic** -- facts explicitly told to Nikki ("remember that I like
+pizza" -> predicate "likes", value "pizza"), *not* inferred; an
+unrecognized verb still gets stored as a generic "note" fact rather than
+silently dropped. Voice: "remember that I ...", "what do you remember about
+me", "forget what you know about me". Retention is usage-based
+(`prune_stale`): a fact goes stale once nobody's asked about it in ~6
+months *and* its importance is below the keep floor.
+
+**Episodic** -- short, auto-captured specific events, currently game
+wins/losses and relationship milestones (subscribed to the same
+game_win/game_loss/milestone_reached bus events other systems already use).
+Can't name which game was played (nothing publishes that; threading it
+through every one of games.py's call sites was out of scope) so
+`recent_summary()` reports counts ("we played 3 games, you won 2") --
+documented, same spirit as relationship_memory.py's first_long_conversation
+proxy. Voice: "what have we done recently". Retention is age-based
+(`prune_old`, ~90 days) with a higher importance floor for milestone
+episodes.
+
+Both stores' pruning runs on the existing 60s tick (BrowserWorker's
+`_background_tick`, alongside habit analysis) -- no new timer.
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

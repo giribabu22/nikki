@@ -143,6 +143,7 @@ class BrowserWorker:
         self.state.emotional_events.subscribe_to(bus)
         self.state.daily_life.subscribe_to(bus)
         self.state.relationship_memory.subscribe_to(bus)
+        self.state.episodic_memory.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -384,6 +385,11 @@ class BrowserWorker:
         # Phase 5: promote any repeated (event, hour, day) routines into
         # habits and announce the ones whose hour is now.
         self.state.memory.analyze()
+        # Character 2.0 Phase 6: retention -- prune stale/old semantic facts
+        # and episodic events on the same "slow loop: memory maintenance"
+        # cadence the plan calls for (no new timer).
+        self.state.semantic_memory.prune_stale()
+        self.state.episodic_memory.prune_old()
         # Phase 7: cross the daily routine bucket if the hour changed --
         # publishes routine_transition exactly once per boundary (see
         # RoutineScheduler.check), which Bubble speaks a wake/sleep quip for.

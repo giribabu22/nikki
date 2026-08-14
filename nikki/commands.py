@@ -15,6 +15,7 @@ from .browser import Browser
 from .config import PROJECTS_DIR, OWNER_NAME
 from .mood_weighting import describe_context
 from .needs import describe_needs
+from .semantic_memory import parse_remember_command
 from .state import NikkiState
 
 # Phase 0: the pet's state lives in nikki/state.py now (one object holding
@@ -102,6 +103,12 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "focus mode for <time>",
         "guard mode on / off",
         "guard log",
+    ]),
+    ("Memory", [
+        "remember that I like <thing>",
+        "what do you remember about me",
+        "forget what you know about me",
+        "what have we done recently",
     ]),
     ("Just Talking", [
         "how are you",
@@ -728,6 +735,30 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             tts.say(f"Happy birthday to you too, {OWNER_NAME}!")
         else:
             tts.say("It's not my birthday, but thanks for thinking of me!")
+
+    elif "remember that" in text:
+        # Character 2.0 Phase 6: semantic memory -- a fact explicitly told
+        # to Nikki, not inferred. parse_remember_command always returns a
+        # (predicate, value) once "remember that" is present, even for a
+        # verb it doesn't specifically recognize (falls back to "note"), so
+        # this branch never silently drops a genuine request.
+        parsed = parse_remember_command(spoken_text)
+        if parsed is None:
+            tts.say("Remember what, exactly? Try \"remember that I like...\".")
+        else:
+            predicate, value = parsed
+            state.semantic_memory.remember(predicate, value)
+            tts.say("Got it, I'll remember that.")
+
+    elif "what do you remember about me" in text or "what do you know about me" in text:
+        tts.say(state.semantic_memory.describe())
+
+    elif "forget what you know about me" in text or "forget everything about me" in text:
+        state.semantic_memory.forget_all()
+        tts.say("Okay, I've cleared everything I knew about you.")
+
+    elif "what have we done" in text or "what did we do" in text or "what have we been up to" in text:
+        tts.say(state.episodic_memory.recent_summary(days=2.0))
 
     elif "create" in text and "project" in text:
         name = stt.listen(6)

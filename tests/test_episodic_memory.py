@@ -1,0 +1,114 @@
+"""Tests for nikki/episodic_memory.py -- Phase 6 (Character 2.0 plan)
+episodic memory (specific events)."""
+import pytest
+from PySide6.QtCore import QCoreApplication
+
+from nikki.bus import EventBus
+from nikki.episodic_memory import EpisodicMemoryStore
+
+
+@pytest.fixture
+def store(tmp_path):
+    return EpisodicMemoryStore(path=tmp_path / "episodic.json")
+
+
+@pytest.fixture
+def app():
+    return QCoreApplication.instance() or QCoreApplication([])
+
+
+def test_record_appends_entry(store):
+    store.record("game_win", "played a game and won")
+    entries = store.entries_since(3600, now=store._episodes[0]["created_at"] + 1)
+    assert len(entries) == 1
+    assert entries[0]["kind"] == "game_win"
+
+
+def test_entries_since_excludes_old_entries(store):
+    store.record("game_win", "played a game and won", now=0.0)
+    entries = store.entries_since(100.0, now=1000.0)  # cutoff = 900, entry at 0 is too old
+    assert entries == []
+
+
+def test_entries_since_includes_recent_entries(store):
+    store.record("game_win", "played a game and won", now=950.0)
+    entries = store.entries_since(100.0, now=1000.0)
+    assert len(entries) == 1
+
+
+def test_recent_summary_empty_store(store):
+    assert store.recent_summary(now=1000.0) == "Nothing notable happened recently."
+
+
+def test_recent_summary_reports_wins_and_losses(store):
+    store.record("game_win", "played a game and won", now=999.0)
+    store.record("game_win", "played a game and won", now=999.0)
+    store.record("game_loss", "played a game", now=999.0)
+    summary = store.recent_summary(days=1.0, now=1000.0)
+    assert "3 games" in summary
+    assert "won 2" in summary
+    assert "lost 1" in summary
+
+
+def test_recent_summary_all_wins_no_losses(store):
+    store.record("game_win", "played a game and won", now=999.0)
+    summary = store.recent_summary(days=1.0, now=1000.0)
+    assert "won every time" in summary
+
+
+def test_recent_summary_includes_milestones(store):
+    store.record("milestone", "reached a relationship milestone: first_win", now=999.0, importance=0.9)
+    summary = store.recent_summary(days=1.0, now=1000.0)
+    assert "first_win" in summary
+
+
+def test_subscribe_to_wires_game_win(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("game_win")
+    assert len(store._episodes) == 1
+    assert store._episodes[0]["kind"] == "game_win"
+
+
+def test_subscribe_to_wires_game_loss(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("game_loss")
+    assert store._episodes[0]["kind"] == "game_loss"
+
+
+def test_subscribe_to_wires_milestone_reached(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("milestone_reached", milestone="first_win")
+    assert store._episodes[0]["kind"] == "milestone"
+    assert "first_win" in store._episodes[0]["content"]
+
+
+def test_subscribe_to_milestone_reached_none_is_ignored(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("milestone_reached", milestone=None)
+    assert store._episodes == []
+
+
+def test_prune_old_removes_old_low_importance_entries(store):
+    store.record("game_win", "played a game and won", importance=0.2, now=0.0)
+    removed = store.prune_old(max_age_s=100.0, now=1_000_000.0)
+    assert removed == 1
+    assert store._episodes == []
+
+
+def test_prune_old_keeps_high_importance_entries(store):
+    store.record("milestone", "reached a relationship milestone: first_win", importance=0.9, now=0.0)
+    removed = store.prune_old(max_age_s=100.0, now=1_000_000.0)
+    assert removed == 0
+    assert len(store._episodes) == 1
+
+
+def test_persists_across_instances(tmp_path):
+    path = tmp_path / "episodic.json"
+    a = EpisodicMemoryStore(path=path)
+    a.record("game_win", "played a game and won")
+    b = EpisodicMemoryStore(path=path)
+    assert len(b._episodes) == 1

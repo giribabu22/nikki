@@ -12,6 +12,17 @@ always-listening loop — and she communicates her internal state (listening,
 thinking, reacting) through her own body language instead of generic UI
 elements like a recording indicator or a spinner.
 
+## Character identity — fixed, not rolled ([nikki/character.py](nikki/character.py))
+
+Character 2.0 Phase 1. Distinct from Personality below (which *is* rolled
+per install): identity is the handful of things that stay the same for
+every Nikki, everywhere -- name, core values, likes/dislikes, quirks,
+signature-line pools for greeting/goodbye/thinking/surprise/curiosity,
+favorite behaviors, social style, and boundaries. Not yet consumed by any
+decision logic (that starts with the Character Brain, Phase 4) -- for now
+it's the stable reference layer other phases build on, plus a read-only
+entry in the debug panel (see below).
+
 ## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,

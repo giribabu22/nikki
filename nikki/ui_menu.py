@@ -11,7 +11,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, sprites, tts
+from . import character, debug_log, dev_watch, face_auth, info, llm, mood_weighting, notifications, presence, sprites, tts
 from .commands import HELP_SECTIONS
 from .config import AUTH_REQUIRED, HOME_LOCATION
 from .context import app_awareness_enabled
@@ -224,7 +224,12 @@ class MenuMixin:
         before and after a character-system change can actually be compared
         instead of guessed at."""
         state = self.worker.state
+        who = character.identity()
         lines = [
+            f"Identity: {who.name} -- {who.social_style}",
+            f"Core values: {', '.join(who.core_values)}",
+            f"Quirks: {', '.join(who.quirks)}",
+            "",
             f"Status: {self.status}    Mood: {self.mood}",
             f"Needs: {state.needs.snapshot()}",
             f"Affection: {round(state.affection.score, 1)} ({state.affection.level})",

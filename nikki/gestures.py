@@ -126,6 +126,12 @@ _PAUSE_DEBOUNCE_FRAMES = 5  # slightly stricter than clicks -- an open palm mid-
 _GESTURE_REACTION_FRAMES = 8
 _GESTURE_REACTION_EVENTS = {"rock": "gesture_fist", "gun": "gesture_point"}
 
+# How often (in processed frames) GestureController.latest_frame()'s cache
+# refreshes -- see its docstring. 10 frames at this loop's typical ~30fps is
+# roughly a third of a second, plenty fresh for presence.py's 60s scan
+# cadence, at a fraction of the copy() cost of doing it every frame.
+_FRAME_CACHE_EVERY = 10
+
 # Trackpad-style fingertip movement. _FINGER_GAIN is screen pixels of cursor
 # movement per 1.0 unit of fingertip movement (a full camera-frame-width/
 # height sweep) at rest speed -- deliberately gentle so small real movements
@@ -254,10 +260,26 @@ class GestureController:
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self.bus: "EventBus | None" = None
+        self._frame_lock = threading.Lock()
+        self._last_frame = None  # cv2 BGR ndarray, or None -- see latest_frame()
 
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    def latest_frame(self):
+        """The most recent camera frame this loop processed (flipped BGR,
+        same orientation _run itself works in), or None if not running / no
+        frame captured yet. Lets other opt-in camera consumers (see
+        presence.py's opportunistic reuse) borrow a frame instead of opening
+        a second cv2.VideoCapture on the same device -- most webcam drivers
+        don't support two concurrent readers cleanly. Refreshed every few
+        frames (see _FRAME_CACHE_EVERY in _run), not every single one, since
+        the only consumer today (a 60s presence scan) doesn't need
+        frame-perfect freshness and a copy() on every frame would add
+        needless overhead to the cursor-tracking hot path."""
+        with self._frame_lock:
+            return None if self._last_frame is None else self._last_frame.copy()
 
     def attach_bus(self, bus: "EventBus") -> None:
         """Called once at startup (see ui.py's BrowserWorker.__init__, same
@@ -332,6 +354,7 @@ class GestureController:
         held_shape: str | None = None
         hold_streak = 0
         announced_shape: str | None = None
+        frame_count = 0
 
         try:
             while not self._stop_event.is_set():
@@ -340,6 +363,12 @@ class GestureController:
                     if not ok:
                         continue
                     frame = cv2.flip(frame, 1)
+
+                    frame_count += 1
+                    if frame_count % _FRAME_CACHE_EVERY == 0:
+                        with self._frame_lock:
+                            self._last_frame = frame.copy()
+
                     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     hand_result = hands.process(rgb)
 
@@ -485,3 +514,5 @@ class GestureController:
             hands.close()
             if face_mesh is not None:
                 face_mesh.close()
+            with self._frame_lock:
+                self._last_frame = None  # stopped -- latest_frame() must not hand out a stale frame

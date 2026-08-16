@@ -84,6 +84,23 @@ def test_click_beep_is_a_noop_without_winsound(monkeypatch):
     gestures._click_beep(880, 40)  # must not raise even with no audio backend
 
 
+def test_latest_frame_is_none_before_anything_is_captured():
+    controller = gestures.GestureController()
+    assert controller.latest_frame() is None
+
+
+def test_latest_frame_returns_a_copy_not_the_cached_object():
+    import numpy as np
+
+    controller = gestures.GestureController()
+    original = np.zeros((2, 2, 3), dtype="uint8")
+    controller._last_frame = original
+    returned = controller.latest_frame()
+    assert returned is not original
+    returned[0, 0, 0] = 255
+    assert original[0, 0, 0] == 0  # mutating the returned copy must not affect the cached frame
+
+
 def test_publish_hand_frame_is_a_noop_with_no_bus_attached():
     controller = gestures.GestureController()
     controller._publish_hand_frame(present=False)  # must not raise

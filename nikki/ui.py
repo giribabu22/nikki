@@ -761,11 +761,15 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
 
         if presence.enabled():
             # Opt-in ambient presence scan (face-detection only, nothing
-            # stored). skip_if keeps it from grabbing the camera while
-            # gesture control OR a camera-based game (vision_games.py) is
-            # using it.
+            # stored). While gesture control is running, the detector
+            # opportunistically borrows its already-open camera's latest
+            # frame instead of opening a second one (see presence.py's
+            # _detect_face_once) -- so skip_if only needs to guard against
+            # a camera-based game (vision_games.py), which has genuinely
+            # exclusive use of the device for its turn.
             self._presence = presence.PresenceMonitor(
-                skip_if=lambda: self.worker.state.gestures.running or vision_games.camera_busy
+                detector=lambda: presence._detect_face_once(gestures=self.worker.state.gestures),
+                skip_if=lambda: vision_games.camera_busy,
             )
             self._presence.start()
             self.worker.context.attach_presence(self._presence)

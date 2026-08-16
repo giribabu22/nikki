@@ -35,15 +35,35 @@ def enabled() -> bool:
     return os.getenv("NIKKI_PRESENCE_SCAN", "false").strip().lower() == "true"
 
 
-def _detect_face_once() -> bool:
+def _detect_face_once(gestures=None) -> bool:
     """Read a few camera frames and return whether a face was seen in any
     of them. Best-effort: any camera/OpenCV problem returns False rather
-    than raising into the polling loop."""
+    than raising into the polling loop.
+
+    gestures: the app's GestureController (nikki/gestures.py), or None.
+    When it's actively running, this borrows its already-open camera's
+    latest frame (GestureController.latest_frame()) and runs face detection
+    on that, instead of opening a second cv2.VideoCapture on the same
+    device -- most webcam drivers don't support two concurrent readers
+    cleanly, which used to mean this scan skipped entirely for as long as
+    gesture control was on (see ui.py's PresenceMonitor construction). If
+    gesture control hasn't produced a cached frame yet, this cycle just
+    reports no-face-seen rather than falling through to opening a second
+    camera handle -- the next 60s scan will very likely have one."""
     try:
         import cv2
     except ImportError:
         return False
     cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+
+    if gestures is not None and gestures.running:
+        frame = gestures.latest_frame()
+        if frame is None:
+            return False
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
+        return len(faces) > 0
+
     cam = open_camera()
     try:
         if not cam.isOpened():

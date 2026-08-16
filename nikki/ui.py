@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import queue
 import random
+import signal
 import threading
 import time
 from datetime import datetime
@@ -107,6 +108,7 @@ from .ui_menu import MenuMixin
 from .ui_reactions import ReactionsMixin
 from .ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
 from .ui_debug_hud import DebugHUD
+from .ui_interview_dashboard import InterviewDashboard
 from .ui_speech import (
     SpeechBubble,
     SpeechMixin,
@@ -132,6 +134,12 @@ class BrowserWorker:
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
         self.state = NikkiState()
         self.state.bus = bus
+        # Character 2.0 gesture pipeline: gesture control publishes
+        # "hand_frame" (nikki/hand_frame.py) on every processed camera frame
+        # once running, so other features can subscribe instead of opening
+        # their own camera/MediaPipe session -- see gestures.py's
+        # attach_bus() docstring for why this can't happen at construction.
+        self.state.gestures.attach_bus(bus)
         # Phase 1: the Needs vector hooks the same bus events (tap, ignored,
         # drag/teased, game_win) plus the 60s background tick for drift -- so
         # no per-event direct calls were added to ui.py.
@@ -282,7 +290,9 @@ class BrowserWorker:
             tts.say("I don't recognize you, so I can't help with that right now.")
             return False
         self._last_auth_time = time.monotonic()
-        tts.say(f"Welcome back, {name}.")
+        # Nikki Performance Controller: a re-greeting is one happy
+        # performance (voice + hop), not flat delivery.
+        tts.perform(f"Welcome back, {name}.", "happy")
         return True
 
     def _listen_and_respond(self, browser: Browser) -> None:
@@ -322,7 +332,9 @@ class BrowserWorker:
                 greeting = signature_behaviors.maybe_signature_line(
                     "greeting", self.state.personality.traits()
                 ) or affection.greeting()
-            tts.say(greeting)
+            # Nikki Performance Controller: greetings are one happy
+            # performance (voice + hop), not flat delivery.
+            tts.perform(greeting, "happy")
 
         self.bus.publish("state_changed", status="listening")
         self.level_meter.start()
@@ -590,6 +602,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._weather_condition: str | None = None  # "rain"/"snow"/"sunny"/None -- drives the umbrella/sunglasses overlay
         self._farewell_started = False  # guards _quit_with_farewell against firing twice
         self._bounce_start: float | None = None  # monotonic time of the last 'just answered' hop
+        # Nikki Performance Controller: how strongly the current hop comes
+        # through (0-1, set from the line's intensity; plain clicks/pets
+        # stay at full strength 1.0). Read by _bounce_offset.
+        self._bounce_intensity = 1.0
         self._dancing_until = 0.0  # monotonic time the current music-dance runs until
         self._dying_until = 0.0  # monotonic time the Quick Draw "playing dead" flourish runs until
         self._celebrating_until = 0.0  # monotonic time the game_win confetti overlay runs until
@@ -633,12 +649,36 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # with actual audio playback, not shown all at once.
         self._speech = SpeechBubble()
         self._last_shown_speech: str | None = None
+        self._performance_mood: str | None = None
         # Character 2.0 Phase 14: an always-visible, live-updating debug HUD
         # replacing Phase 0's "reopen the menu to refresh" QMessageBox --
         # only exists at all when NIKKI_DEBUG is on, same gate the old menu
         # entry used, so a normal run pays nothing for it.
         self._debug_hud = DebugHUD() if debug_log.ENABLED else None
+        # Interview Dashboard: a normal (non-frameless) window, built once
+        # and reused every session -- auto-opened on interview_started,
+        # left open afterward so the closing summary stays readable. The
+        # "Keep Answering" button sets state.interview_extend_event, which
+        # run_interview's extend_check_fn (worker thread) polls -- the
+        # GUI->worker half of the interview UI's cross-thread wiring; the
+        # worker->GUI half is the interview_* bus events subscribed below.
+        self._interview_dashboard = InterviewDashboard()
+        self._interview_dashboard.set_extend_requested_callback(
+            worker.state.interview_extend_event.set
+        )
+        worker.bus.subscribe("interview_started", self._interview_dashboard.on_interview_started)
+        worker.bus.subscribe("interview_question", self._interview_dashboard.on_interview_question)
+        worker.bus.subscribe("interview_listening", self._interview_dashboard.on_interview_listening)
+        worker.bus.subscribe("interview_awaiting_extension", self._interview_dashboard.on_interview_awaiting_extension)
+        worker.bus.subscribe("interview_answer", self._interview_dashboard.on_interview_answer)
+        worker.bus.subscribe("interview_thinking", self._interview_dashboard.on_interview_thinking)
+        worker.bus.subscribe("interview_feedback", self._interview_dashboard.on_interview_feedback)
+        worker.bus.subscribe("interview_ended", self._interview_dashboard.on_interview_ended)
         self._active_performance = None  # the tts.NikkiPerformance currently being revealed, or None
+        # Nikki Performance Controller: the emotion of the line currently
+        # being spoken (or None) -- set by ui_speech.py's _poll_speech from
+        # the shared timeline, read by ui_animation.py's fallback face so
+        # the face matches the line while it's live (see _paint_face).
         self._speech_hide_timer = QTimer(self)
         self._speech_hide_timer.setSingleShot(True)
         self._speech_hide_timer.timeout.connect(self._speech.hide)
@@ -751,6 +791,15 @@ def run() -> None:
     # command gets the same wave-goodbye farewell as the tray/menu Quit
     # action, instead of the app vanishing mid-animation.
     bus.subscribe("quit_requested", bubble.request_quit)
+
+    # Ctrl+C in the launching terminal: Python's default SIGINT handler just
+    # raises KeyboardInterrupt wherever the interpreter happens to be when
+    # the signal is next checked -- with Qt's event loop, that's an
+    # arbitrary point mid-callback (whichever QTimer fires next, e.g.
+    # _on_anim_tick), which prints an ugly traceback instead of exiting.
+    # Route it through the same graceful farewell as every other quit path
+    # instead of leaving the default handler in place.
+    signal.signal(signal.SIGINT, lambda *_args: bubble.request_quit())
 
     timer = QTimer()
     timer.timeout.connect(worker.submit_tick)

@@ -22,6 +22,12 @@ A reaction entry is a dict:
   condition  named predicate evaluated against the dispatcher's context
   animation  "dance" | "jump" | "surprised" | None
   action     "quiet_mode" | None
+  mood       the emotion this reaction speaks in (one of moods.MOODS) --
+             the Nikki Performance Controller's per-line emotion, so the
+             line's voice delivery AND its body action (performance.py's
+             matrix) match what the animation is already doing, instead of
+             an excited cheer being spoken in whatever the ambient mood
+             happens to be. Omitted = fall back to the persistent mood.
 
 response_for(event, ctx) is the pure decision: given the event name and a
 context snapshot (status, dragging, wandering, dancing, last-firing times,
@@ -145,6 +151,15 @@ GAME_WIN_LINES = [
     "You got me! Nice work, champ!",
 ]
 
+# Gesture-control reactions (nikki/gestures.py's held-shape -> reaction
+# bridge, see _GESTURE_REACTION_EVENTS there): a fist or a point held for
+# _GESTURE_REACTION_FRAMES while gesture control is running. "always"
+# rather than idle-gated, since holding a gesture on purpose is a deliberate
+# interaction, not idle-time ambient chatter.
+GESTURE_FIST_LINES = ["Ooh, a fist bump?", "*bumps back*", "Grabby hands!"]
+
+GESTURE_POINT_LINES = ["What are you pointing at?", "*looks where you're pointing*", "Ooh, over there?"]
+
 GAME_LOSS_LINES = [
     "Ha! Better luck next time.",
     "*does a little victory dance* Too easy!",
@@ -158,7 +173,7 @@ GAME_LOSS_LINES = [
 # event has exactly one, kept as a list so later phases can layer more).
 REACTIONS = {
     "proximity": [
-        {"lines": PROXIMITY_LINES, "cooldown_s": 25, "condition": "idle_and_not_dragging"},
+        {"lines": PROXIMITY_LINES, "cooldown_s": 25, "condition": "idle_and_not_dragging", "mood": "curious"},
     ],
     "music": [
         # Ambient reaction while music plays -- dance only, no speech, so
@@ -176,44 +191,44 @@ REACTIONS = {
     # real listening session instead of chatter every couple of minutes.
     # cooldown_s is just a safety net; the song-count gate is the real one.
     "long_listening": [
-        {"lines": MUSIC_LINES, "cooldown_s": 60, "condition": "music_ok"},
+        {"lines": MUSIC_LINES, "cooldown_s": 60, "condition": "music_ok", "mood": "playful"},
     ],
     "presence": [
-        {"lines": PRESENCE_LINES, "cooldown_s": 180, "condition": "idle_and_not_dragging"},
+        {"lines": PRESENCE_LINES, "cooldown_s": 180, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],
     "notification": [
-        {"prefix": NOTIFICATION_PREFIX, "cooldown_s": 15, "condition": "idle_and_not_dragging"},
+        {"prefix": NOTIFICATION_PREFIX, "cooldown_s": 15, "condition": "idle_and_not_dragging", "mood": "curious"},
     ],
     "drag": [
-        {"lines": DRAG_FIRST_LINES, "condition": "always"},
+        {"lines": DRAG_FIRST_LINES, "condition": "always", "mood": "playful"},
     ],
     "teased": [
-        {"lines": DRAG_ANNOYED_LINES, "condition": "always"},
+        {"lines": DRAG_ANNOYED_LINES, "condition": "always", "mood": "grumpy"},
     ],
     "fell": [
-        {"lines": FALL_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},
+        {"lines": FALL_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "shocked"},
     ],
     "click": [
         {"lines": CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},
     ],
     "double_click": [
-        {"lines": DOUBLE_CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "surprised"},
+        {"lines": DOUBLE_CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "surprised", "mood": "shocked"},
     ],
     "meeting_started": [
-        {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode"},
+        {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode", "mood": "content"},
     ],
     # Phase 12: a window moved/resized nearby (WindowMoveWatcher) -- the
     # pet loses its balance. The visual is the existing jump/bounce flourish
     # ("slide" maps to the same hop as drag-reaction), no new animation code.
     "window_moved": [
-        {"lines": WINDOW_MOVED_LINES, "cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "slide"},
+        {"lines": WINDOW_MOVED_LINES, "cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "slide", "mood": "shocked"},
     ],
     # EMO-style: affection's multi-day grace decay actually applying means
     # you've genuinely been away a while -- worth a visible reaction, not
     # just a quieter number nobody sees. Long cooldown since "ignored" itself
     # is already rare (see affection.py's grace period).
     "ignored": [
-        {"lines": SULK_LINES, "cooldown_s": 3600, "condition": "idle_and_not_dragging", "animation": "sulk"},
+        {"lines": SULK_LINES, "cooldown_s": 3600, "condition": "idle_and_not_dragging", "animation": "sulk", "mood": "grumpy"},
     ],
     # Cursor-relational play: a press-and-hold (not a quick tap/drag) reads
     # as petting rather than pickup; reuses the same happy-hop flourish as
@@ -221,10 +236,10 @@ REACTIONS = {
     # state machine) fire these on start/settle -- no new animation, just a
     # line, same as drag/teased.
     "petted": [
-        {"lines": PETTED_LINES, "cooldown_s": 2, "condition": "always", "animation": "jump"},
+        {"lines": PETTED_LINES, "cooldown_s": 2, "condition": "always", "animation": "jump", "mood": "happy"},
     ],
     "run_away": [
-        {"lines": RUN_AWAY_LINES, "cooldown_s": 0, "condition": "always"},
+        {"lines": RUN_AWAY_LINES, "cooldown_s": 0, "condition": "always", "mood": "playful"},
     ],
     # Chase's own start/catch pair -- mirrors run_away above (announces the
     # flee) and sit_beside below (announces a plain follow settling in), but
@@ -232,13 +247,13 @@ REACTIONS = {
     # casually keeping pace. "jump" reuses the same bounce flourish as
     # click/petted for the pounce, no new animation code.
     "chase_start": [
-        {"lines": CHASE_START_LINES, "cooldown_s": 0, "condition": "always"},
+        {"lines": CHASE_START_LINES, "cooldown_s": 0, "condition": "always", "mood": "playful"},
     ],
     "chase_caught": [
-        {"lines": GOTCHA_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},
+        {"lines": GOTCHA_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "excited"},
     ],
     "sit_beside": [
-        {"lines": SIT_BESIDE_LINES, "cooldown_s": 0, "condition": "always"},
+        {"lines": SIT_BESIDE_LINES, "cooldown_s": 0, "condition": "always", "mood": "happy"},
     ],
     # OS session awareness (session_watch.py, ui.py's _on_session_locked/
     # _on_session_woke/_on_idle_state): fires on unlock, waking from sleep,
@@ -247,21 +262,21 @@ REACTIONS = {
     # immediately followed by a wake-from-sleep event (very common -- they
     # usually happen together) reads as one greeting, not two.
     "welcomed_back": [
-        {"lines": WELCOME_BACK_LINES, "cooldown_s": 60, "condition": "idle_and_not_dragging", "animation": "jump"},
+        {"lines": WELCOME_BACK_LINES, "cooldown_s": 60, "condition": "idle_and_not_dragging", "animation": "jump", "mood": "happy"},
     ],
     # Dev-workflow delight (dev_watch.py, an opt-in build-status file):
     # cheers a green build, looks disappointed at a red one -- not
     # idle-gated, since a build finishing is exactly the kind of thing
     # worth interrupting a wander for.
     "build_success": [
-        {"lines": BUILD_SUCCESS_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},
+        {"lines": BUILD_SUCCESS_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "excited"},
     ],
     "build_failure": [
-        {"lines": BUILD_FAILURE_LINES, "cooldown_s": 0, "condition": "always", "animation": "sulk"},
+        {"lines": BUILD_FAILURE_LINES, "cooldown_s": 0, "condition": "always", "animation": "sulk", "mood": "grumpy"},
     ],
     # Opt-in downloads-folder watch (NIKKI_DOWNLOAD_WATCH=true).
     "download_completed": [
-        {"prefix": DOWNLOAD_COMPLETED_PREFIX, "cooldown_s": 0, "condition": "idle_and_not_dragging"},
+        {"prefix": DOWNLOAD_COMPLETED_PREFIX, "cooldown_s": 0, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],
     # Weather-driven visuals (weather_watch.py, NIKKI_HOME_LOCATION) -- the
     # accessory itself (umbrella/sunglasses) is drawn continuously by ui.py
@@ -269,20 +284,20 @@ REACTIONS = {
     # for newly entering that condition. Long cooldown as a safety net --
     # the watcher itself only fires on a real condition change anyway.
     "weather_rain": [
-        {"lines": WEATHER_RAIN_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging"},
+        {"lines": WEATHER_RAIN_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging", "mood": "content"},
     ],
     "weather_snow": [
-        {"lines": WEATHER_SNOW_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging"},
+        {"lines": WEATHER_SNOW_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging", "mood": "excited"},
     ],
     "weather_sunny": [
-        {"lines": WEATHER_SUNNY_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging"},
+        {"lines": WEATHER_SUNNY_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],
     # Camera-based Quick Draw (games.target_shoot_camera, published by
     # commands.py on a landed shot) -- not idle-gated: getting hit should
     # interrupt whatever the pet's doing, same reasoning as build_success/
     # build_failure above.
     "quick_draw_hit": [
-        {"lines": DEATH_LINES, "cooldown_s": 0, "condition": "always", "animation": "die"},
+        {"lines": DEATH_LINES, "cooldown_s": 0, "condition": "always", "animation": "die", "mood": "shocked"},
     ],
     # Every mini-game's win/loss (see games.py) routes through commands.py's
     # _play_game/_play_gated_game, which publish these two on the bus --
@@ -294,10 +309,16 @@ REACTIONS = {
     # games played within AMBIENT_SPEECH_GAP_S of each other would silently
     # drop the second one's celebrate/troll line.
     "game_win": [
-        {"lines": GAME_WIN_LINES, "cooldown_s": 0, "condition": "always", "animation": "celebrate", "ambient": False},
+        {"lines": GAME_WIN_LINES, "cooldown_s": 0, "condition": "always", "animation": "celebrate", "ambient": False, "mood": "excited"},
     ],
     "game_loss": [
-        {"lines": GAME_LOSS_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "ambient": False},
+        {"lines": GAME_LOSS_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "ambient": False, "mood": "playful"},
+    ],
+    "gesture_fist": [
+        {"lines": GESTURE_FIST_LINES, "cooldown_s": 20, "condition": "always", "animation": "jump", "mood": "playful"},
+    ],
+    "gesture_point": [
+        {"lines": GESTURE_POINT_LINES, "cooldown_s": 20, "condition": "always", "mood": "curious"},
     ],
 }
 

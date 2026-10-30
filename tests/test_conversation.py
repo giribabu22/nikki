@@ -42,10 +42,9 @@ class TestRollingWindow:
     def test_clear_resets(self):
         ctx = ConversationContext()
         ctx.add_user("test")
-        ctx.ask_clarification("weather", "City?")
+        ctx.add_spoken("Hi there.")
         ctx.clear()
         assert ctx.is_empty()
-        assert not ctx.has_pending_clarification()
 
     def test_history_order(self):
         ctx = ConversationContext()
@@ -101,43 +100,6 @@ class TestAddSpoken:
         assert ctx.is_empty()
 
 
-class TestClarificationFlow:
-    def test_has_pending_after_ask(self):
-        ctx = ConversationContext()
-        ctx.ask_clarification("weather", "City?")
-        assert ctx.has_pending_clarification()
-
-    def test_no_pending_on_init(self):
-        assert not ConversationContext().has_pending_clarification()
-
-    def test_resolve_returns_intent(self):
-        ctx = ConversationContext()
-        ctx.ask_clarification("weather", "City?")
-        assert ctx.resolve("London") == "weather"
-        assert not ctx.has_pending_clarification()
-
-    def test_resolve_on_clean_returns_none(self):
-        assert ConversationContext().resolve("anything") is None
-
-    def test_pending_intent_readable(self):
-        ctx = ConversationContext()
-        ctx.ask_clarification("open_app", "App?")
-        assert ctx.pending_intent() == "open_app"
-        assert ctx.has_pending_clarification()
-
-    def test_second_ask_replaces_first(self):
-        ctx = ConversationContext()
-        ctx.ask_clarification("weather", "City?")
-        ctx.ask_clarification("open_app", "App?")
-        assert ctx.pending_intent() == "open_app"
-
-    def test_clear_cancels_pending(self):
-        ctx = ConversationContext()
-        ctx.ask_clarification("search", "What?")
-        ctx.clear()
-        assert not ctx.has_pending_clarification()
-
-
 class TestThreadSafety:
     def test_concurrent_adds_no_corruption(self):
         ctx = ConversationContext()
@@ -154,48 +116,3 @@ class TestThreadSafety:
         assert not errors
         assert len(ctx.build_history()) <= _MAX_TURNS
 
-
-class TestClarificationRoutingViaCommands:
-    """Driven through the real commands.handle(). Everything it would touch
-    outside this test -- tts, the weather lookup, the on-disk history log,
-    HOME_LOCATION -- goes through monkeypatch so it's restored afterwards;
-    a bare assignment here leaks into every later test in the suite."""
-
-    @staticmethod
-    def _state():
-        from types import SimpleNamespace
-        return SimpleNamespace(muted=False, bus=None, conversation=ConversationContext())
-
-    @staticmethod
-    def _isolate(monkeypatch, said):
-        from nikki.automation import commands
-        monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
-        monkeypatch.setattr(commands.tts, "say", lambda t, **_kw: said.append(t))
-        monkeypatch.setattr(commands.tts, "perform", lambda t, *_a, **_kw: said.append(t))
-
-    def test_weather_no_location_sets_pending(self, monkeypatch):
-        from types import SimpleNamespace
-        from nikki.automation import commands
-        import nikki.core.config as cfg
-        said = []
-        self._isolate(monkeypatch, said)
-        monkeypatch.setattr(cfg, "HOME_LOCATION", "")
-        state = self._state()
-        # "what's the weather" triggers the no-location branch
-        commands.handle("what's the weather today", SimpleNamespace(), state)
-        city_asked = any("city" in s.lower() or "where" in s.lower() for s in said)
-        assert city_asked, f"Expected city prompt, got: {said}"
-        assert state.conversation.has_pending_clarification()
-
-    def test_answer_routed_to_weather(self, monkeypatch):
-        from types import SimpleNamespace
-        from nikki.automation import commands
-        self._isolate(monkeypatch, [])
-        weather_args = []
-        monkeypatch.setattr(commands.info, "weather", lambda place: weather_args.append(place))
-        state = self._state()
-        state.conversation.ask_clarification("weather", "City?")
-        state.conversation.add_user("what is the weather")
-        commands.handle("Hyderabad", SimpleNamespace(), state)
-        assert "Hyderabad" in weather_args
-        assert not state.conversation.has_pending_clarification()

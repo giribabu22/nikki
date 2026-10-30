@@ -7,10 +7,10 @@ import difflib
 import re
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from nikki.ai import history, llm
+from nikki.ai import history, llm, threads
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
 from nikki.core import guard
@@ -531,46 +531,110 @@ def _action_done(state: NikkiState, intent: str, detail: str = "", ok: bool = Tr
         bus.publish("action_done", intent=intent, detail=detail, ok=ok)
 
 
-def _resolve_clarification(spoken_text: str, state: NikkiState, browser: Browser) -> bool:
-    """If there is a pending clarification, treat spoken_text as the
-    answer, dispatch the resolved intent, and return True.  Returns
-    False when there is no pending clarification (normal flow)."""
-    conv = getattr(state, "conversation", None)
-    if conv is None or not conv.has_pending_clarification():
+def _remembered_place(state: NikkiState) -> str | None:
+    """Where the user lives, if they've told Nikki (semantic memory's
+    lives_in fact) -- so "what's the weather" doesn't ask a question she
+    already knows the answer to."""
+    memory = getattr(state, "semantic_memory", None)
+    places = memory.facts_for("lives_in") if memory is not None else []
+    return places[-1] if places else None
+
+
+def _ask(state: NikkiState, kind: str, question: str, context: dict | None = None) -> None:
+    """Ask a question the next tap answers: opened as a thread
+    (nikki/ai/threads.py) *before* speaking, so even an instant reply finds
+    it waiting."""
+    store = getattr(state, "threads", None)
+    if store is not None:
+        store.open(kind, question, context)
+    tts.say(question)
+
+
+_COMMAND_STARTS = (
+    "open ", "play ", "start ", "stop ", "search ", "remind ", "set ", "tell ",
+    "show ", "turn ", "what", "who ", "how ", "why ", "when ", "ask ",
+)
+
+
+def _looks_like_command(text: str) -> bool:
+    """An utterance that's evidently a new request rather than an answer to
+    the question Nikki asked -- so a tap that moves on isn't swallowed."""
+    return text.startswith(_COMMAND_STARTS) or len(text.split()) > 6 or _closest_command(text) is not None
+
+
+def _answer_weather_place(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if _looks_like_command(text):
+        return None
+    info.weather(spoken_text.strip(" .,!?"))
+    return "answered"
+
+
+def _answer_break_offer(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    answer = threads.parse_yes_no(text)
+    if answer is None:
+        return None
+    if not answer:
+        tts.say("Okay, I'll check in again later.")
+        return "no"
+    state.needs.apply_event("took_break")
+    state.session.reset()
+    tts.perform("Good call. Go stretch, I'll be right here.", "happy")
+    _action_done(state, "took_break")
+    return "yes"
+
+
+def _answer_plan_today(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if _looks_like_command(text):
+        return None  # "open VS Code" -- just do it
+    _action_done(state, "plan_today", spoken_text.strip(" .,!?"))
+    tts.perform("Got it, that's the plan. Let's get going.", "happy")
+    return "answered"
+
+
+def _answer_reminder_ack(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    what = thread.context.get("what", "")
+    verdict = threads.parse_done_or_later(text)
+    if verdict == "later":
+        duration = reminders.parse_duration(spoken_text)
+        minutes = max(1, int(duration.total_seconds() // 60)) if duration else 10
+        state.reminders.add(what, timedelta(minutes=minutes))
+        tts.say(f"Okay, I'll remind you to {what} again in {minutes} minutes.")
+        _action_done(state, "snooze_reminder", what)
+        return "later"
+    if verdict == "done":
+        tts.perform("Nice, that's done.", "happy")
+        _action_done(state, "reminder_done", what)
+        return "done"
+    return None
+
+
+# thread kind -> answer handler. A handler returns the outcome it reached,
+# or None when the utterance isn't an answer at all.
+_THREAD_ANSWERS = {
+    threads.WEATHER_PLACE: _answer_weather_place,
+    threads.BREAK_OFFER: _answer_break_offer,
+    threads.PLAN_TODAY: _answer_plan_today,
+    threads.REMINDER_ACK: _answer_reminder_ack,
+}
+
+
+def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
+    """If Nikki is waiting on an answer (nikki/ai/threads.py), treat this
+    utterance as it and return True. One that isn't an answer still closes
+    the thread -- the user moved on -- and returns False, so normal
+    dispatch handles it."""
+    store = getattr(state, "threads", None)
+    thread = store.take() if store is not None else None
+    if thread is None:
         return False
-
-    intent = conv.resolve(spoken_text)
     text = spoken_text.lower().strip()
-
-    if intent == "weather":
-        info.weather(spoken_text.strip())
-    elif intent == "time_in":
-        info.time_in(spoken_text.strip())
-    elif intent == "open_app":
-        target = spoken_text.strip()
-        if not app_launcher.open_app(target):
-            _say(state, f"I couldn't find an app called {target}.")
-        else:
-            _say(state, f"Opening {target}.")
-    elif intent == "search":
-        import webbrowser
-        query = spoken_text.strip()
-        _say(state, f"Searching for {query}.")
-        webbrowser.open(f"https://www.google.com/search?q={quote_plus(query)}")
-    elif intent == "reminder_what":
-        # The clarification was "remind you to do what?" -- now we have the topic.
-        # Default to 10 minutes since no time was given yet.
-        from datetime import timedelta
-        state.reminders.add(spoken_text.strip(), timedelta(minutes=10))
-        _say(state, f"Got it, I'll remind you to {spoken_text.strip()} in 10 minutes.")
-    else:
-        # Unknown intent: treat as a free-form follow-up for the LLM.
-        if llm.available():
-            history_msgs = conv.build_history()
-            if _stream_ai_reply(state, spoken_text, history_msgs):
-                return True
-        _say(state, "Got it.")
-    return True
+    if threads.is_cancel(text):
+        store.finish(thread, "cancelled")
+        tts.say("Okay, never mind.")
+        return True
+    outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
+    store.finish(thread, outcome or "ignored")
+    return outcome is not None
 
 
 def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
@@ -644,7 +708,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         _action_done(state, "mute")
         return
 
-    if _resolve_clarification(spoken_text, state, browser):
+    if _resolve_open_thread(spoken_text, state):
         return
 
     # EMO-style focus/DND mode: a TIMED mute, checked before the plain "mute"
@@ -744,12 +808,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
 
     elif "weather" in text and ("what's" in text or "today" in text or "outside" in text or "current" in text):
         from nikki.core.config import HOME_LOCATION
-        if HOME_LOCATION:
-            info.weather(HOME_LOCATION)
+        place = HOME_LOCATION or _remembered_place(state)
+        if place:
+            info.weather(place)
         else:
-            if conv is not None:
-                conv.ask_clarification("weather", "Weather where? Tell me a city.")
-            tts.say("Weather where? Tell me a city.")
+            _ask(state, threads.WEATHER_PLACE, "Weather where? Tell me a city.")
 
     elif "time in" in text:
         place = spoken_text[text.find("in") + 3:]
@@ -1093,6 +1156,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             tts.say(f"You've got {len(pending)} reminder{'s' if len(pending) != 1 else ''}: {items}{more}.")
 
     elif "brief me" in text or "morning briefing" in text or "daily briefing" in text:
+        # The briefing ends by asking "What are we starting with?" -- the
+        # next tap answers it (see _answer_plan_today).
+        store = getattr(state, "threads", None)
+        if store is not None:
+            store.open(threads.PLAN_TODAY, "What are we starting with?")
         tts.say(daily.morning_briefing(state))
         _action_done(state, "briefing")
 
@@ -1170,6 +1238,13 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         else:
             predicate, value = parsed
             state.semantic_memory.remember(predicate, value)
+            # Plus the structured facts the passive extractor knows (lives_in,
+            # job, name, ...), since the user explicitly asked: "remember that
+            # I live in Hyderabad" is what lets "what's the weather" skip
+            # asking where.
+            told = spoken_text[text.find("remember that") + len("remember that") :]
+            for fact_predicate, fact_value in extract_passive_facts(told):
+                state.semantic_memory.remember(fact_predicate, fact_value)
             tts.say("Got it, I'll remember that.")
             _action_done(state, "remember_fact", f"{predicate} {value}")
 
@@ -1309,6 +1384,8 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         # Clear the conversation window so the next session starts fresh.
         if conv is not None:
             conv.clear()
+        if getattr(state, "threads", None) is not None:
+            state.threads.clear()
 
     elif "quit" in text or "exit" in text or "shut down" in text or "shutdown" in text:
         tts.perform(f"Shutting down. Bye {OWNER_NAME}.", "happy", body="wave")

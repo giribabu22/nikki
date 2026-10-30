@@ -32,6 +32,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta
 
+from nikki.ai import threads
 from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
@@ -165,6 +166,22 @@ def parse_app_reminder(text: str) -> tuple[str, str] | None:
     if not app or not what:
         return None
     return what, app
+
+
+def announce(state, what: str, say) -> None:
+    """Speak a due reminder as an open question (nikki/ai/threads.py): the
+    next tap can answer "done" or "later" -- commands.py resolves it --
+    without the user having to remember the snooze phrase. Also publishes
+    reminder_fired for the session journal. `say` is tts.say, injected so
+    this module stays free of the audio stack."""
+    line = f"Reminder: {what}."
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        bus.publish("reminder_fired", what=what)
+    store = getattr(state, "threads", None)
+    if store is not None:
+        store.open(threads.REMINDER_ACK, line, {"what": what})
+    say(line)
 
 
 class ReminderStore:

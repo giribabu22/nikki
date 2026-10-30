@@ -13,9 +13,9 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
-from nikki.ai import character_brain, goals, memory, moods, relationship_memory, routine, social_awareness
+from nikki.ai import character_brain, goals, memory, moods, relationship_memory, routine, social_awareness, threads
 from nikki.avatar import reactions, signature_behaviors, sprites
-from nikki.companion import daily, music_sense
+from nikki.companion import daily, music_sense, reminders
 from nikki.core import debug_log, guard, state_machine
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
@@ -377,7 +377,9 @@ class ReactionsMixin:
         plan requires."""
         if app:
             for what in self.worker.state.reminders.check_app_trigger(app):
-                threading.Thread(target=tts.say, args=(f"Reminder: {what}.",), daemon=True).start()
+                threading.Thread(
+                    target=reminders.announce, args=(self.worker.state, what, tts.say), daemon=True
+                ).start()
         now = time.monotonic()
         signals = character_brain.BrainSignals(
             status=self.status,
@@ -442,6 +444,9 @@ class ReactionsMixin:
         idle-gated like the other spoken reactions."""
         if not self._ambient_gate_open():
             return
+        # It ends by asking "What are we starting with?" -- the next tap
+        # answers it (commands.py's _answer_plan_today).
+        self.worker.state.threads.open(threads.PLAN_TODAY, "What are we starting with?")
         threading.Thread(
             target=tts.say, args=(daily.morning_briefing(self.worker.state),), daemon=True
         ).start()
@@ -594,6 +599,9 @@ class ReactionsMixin:
             return
         hours = round((minutes or 0) / 60, 1)
         line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
+        # A real question: the next tap's yes/no is the answer
+        # (commands.py's _answer_break_offer).
+        self.worker.state.threads.open(threads.BREAK_OFFER, line)
         threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _on_hide_and_seek_start(self, **_ignored) -> None:

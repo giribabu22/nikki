@@ -13,7 +13,8 @@ Same "construct via __new__, no real Qt widgets" approach as
 test_ui_game_reactions.py/test_daily_life_tick_wiring.py."""
 from types import SimpleNamespace
 
-from nikki.ai import affection as affection_module, character_brain, goals, needs as needs_module, social_awareness
+from nikki.ai import affection as affection_module, character_brain, goals, needs as needs_module, social_awareness, threads
+from nikki.ai.threads import ThreadStore
 from nikki.avatar import reactions
 from nikki.companion import daily
 from nikki.interaction import tts
@@ -37,7 +38,9 @@ def _bare_bubble(**overrides):
     b._drag_times = []
     b._annoyed_shown = False
     b.worker = SimpleNamespace(
-        state=SimpleNamespace(muted=False, affection=SimpleNamespace(record=lambda *a, **k: None)),
+        state=SimpleNamespace(
+            muted=False, affection=SimpleNamespace(record=lambda *a, **k: None), threads=ThreadStore()
+        ),
         bus=SimpleNamespace(publish=lambda *a, **k: None),
     )
     for key, value in overrides.items():
@@ -251,9 +254,12 @@ def test_scenario_f_break_suggested_is_idle_gated(monkeypatch):
 
     _time.sleep(0.05)
     assert spoken == []  # never interrupts a conversation
+    assert b.worker.state.threads.active() is None
 
     b.status = "idle"
     b._on_break_suggested(minutes=180)
     _time.sleep(0.05)
     assert len(spoken) == 1
     assert "3.0 hours" in spoken[0]
+    # M1: it's a real question now -- the next tap's yes/no answers it.
+    assert b.worker.state.threads.active().kind == threads.BREAK_OFFER

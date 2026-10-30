@@ -75,7 +75,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from nikki.ai import mood_weighting
 from nikki.automation import web_actions
 from nikki.avatar import reactions, signature_behaviors, sprites
-from nikki.companion import dev_watch, music_sense, notifications, session_watch, special_days, weather_watch
+from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
 from nikki.interaction import face_auth, stt, tts
 from nikki.perception import gestures, presence, vision_games, window_watch
@@ -101,6 +101,10 @@ from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _FIDGET_MS, _SPEECH_DI
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
 
 _REAUTH_INTERVAL_S = 600  # re-check identity if it's been this long since last confirmed
+# A tap this soon after the last exchange continues the conversation --
+# no fresh greeting, the same way a person doesn't say hello again
+# thirty seconds in.
+_GREETING_QUIET_S = 90.0
 _BACKGROUND_TICK_MS = 60_000
 # What a tap says when its listen came back empty (keyed by stt.last_status)
 # -- silence used to look exactly like being ignored, whether the mic heard
@@ -148,6 +152,7 @@ class BrowserWorker:
         self.state.relationship_memory.subscribe_to(bus)
         self.state.episodic_memory.subscribe_to(bus)
         self.state.journal.subscribe_to(bus)
+        self.state.threads.attach_bus(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -202,6 +207,9 @@ class BrowserWorker:
         # appeared -- count that as the first verification rather than
         # forcing an immediate second check on the very first tap.
         self._last_auth_time = time.monotonic()
+        # When the last listen->respond cycle finished (monotonic); see
+        # _should_greet.
+        self._last_exchange_at = float("-inf")
 
     def start(self) -> None:
         self._thread.start()
@@ -274,6 +282,14 @@ class BrowserWorker:
         except Exception as exc:  # one bad job must not kill the worker thread
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
 
+    def _should_greet(self, now: float | None = None) -> bool:
+        """No greeting while Nikki is waiting on an answer -- this tap *is*
+        the answer -- or within _GREETING_QUIET_S of the last exchange."""
+        if self.state.threads.active() is not None:
+            return False
+        now = time.monotonic() if now is None else now
+        return now - self._last_exchange_at >= _GREETING_QUIET_S
+
     def _needs_reauth(self) -> bool:
         return AUTH_REQUIRED and (time.monotonic() - self._last_auth_time) > _REAUTH_INTERVAL_S
 
@@ -316,7 +332,7 @@ class BrowserWorker:
         # (previously greeting + a second "Oh, it's my {nick}!" sentence)
         # since every extra word here is a delay before you can start
         # talking, not just flavor.
-        if not reverified:
+        if not reverified and self._should_greet():
             affection = self.state.affection
             nick = affection.nickname()
             if nick:
@@ -344,6 +360,7 @@ class BrowserWorker:
         try:
             if spoken:
                 handle(spoken, browser, self.state)
+                self._last_exchange_at = time.monotonic()
                 # A finished listen->respond cycle is the relationship's
                 # bread and butter -- counts more than a bare tap.
                 self.state.affection.record("conversation")
@@ -370,6 +387,7 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="thinking")
         try:
             handle(phrase, browser, self.state)
+            self._last_exchange_at = time.monotonic()
             self.state.affection.record("conversation")
             self.state.relationship_memory.note_conversation()
         finally:
@@ -387,7 +405,7 @@ class BrowserWorker:
         if self.state.affection.last_seen != before:
             self.bus.publish("ignored")
         for what in self.state.reminders.due():
-            tts.say(f"Reminder: {what}.")
+            reminders.announce(self.state, what, tts.say)
         # EMO-style focus/DND mode: an auto-expiring mute (state.focus_until
         # is None unless a "focus mode for X minutes" command set it) --
         # checked on the same tick reminders already use, no second timer.

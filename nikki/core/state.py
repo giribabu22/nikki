@@ -38,6 +38,7 @@ from nikki.companion.reminders import ReminderStore
 from nikki.ai.routine import RoutineScheduler
 from nikki.ai.semantic_memory import SemanticMemoryStore
 from nikki.ai.session_journal import SessionJournal
+from nikki.ai.threads import ThreadStore
 from nikki.interaction.user_controls import UserControls
 
 if TYPE_CHECKING:
@@ -91,6 +92,9 @@ class NikkiState:
         # of every exchange, what Nikki did, and the context around it, fed
         # from the bus (see nikki/ai/session_journal.py).
         self.journal = SessionJournal()
+        # M1: questions Nikki is waiting on an answer to -- the next tap is
+        # heard as the answer (see nikki/ai/threads.py, commands.py).
+        self.threads = ThreadStore()
         # Character 2.0 Phase 11: rolling record of recently-spoken lines
         # (session-scoped) so idle chatter avoids repeating itself too
         # frequently, beyond just the single-last-line rule ui_speech.py
@@ -161,8 +165,8 @@ class NikkiState:
         # just sitting in one static pose for the whole game. None (no
         # animation, just the status flip) if driven without that UI wired up.
         self.level_meter = None
-        # Multi-turn conversation: rolling window of recent turns plus
-        # pending-clarification state. Session-scoped (not persisted);
+        # Multi-turn conversation: rolling window of recent turns.
+        # Session-scoped (not persisted);
         # attached here so every command handler can access it via state
         # without needing its own parameter.
         self.conversation = ConversationContext()

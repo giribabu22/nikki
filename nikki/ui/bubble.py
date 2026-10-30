@@ -123,6 +123,9 @@ class BrowserWorker:
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
         self.state = NikkiState()
         self.state.bus = bus
+        # Every spoken line, whoever speaks it, lands in the conversation
+        # history and the session journal (via nikki_said).
+        tts.add_said_listener(self.state.record_spoken)
         # Character 2.0 gesture pipeline: gesture control publishes
         # "hand_frame" (nikki/hand_frame.py) on every processed camera frame
         # once running, so other features can subscribe instead of opening
@@ -254,6 +257,7 @@ class BrowserWorker:
         self.dev_watch.stop()
         self.weather_watch.stop()
         browser.close()
+        tts.remove_said_listener(self.state.record_spoken)
 
     def _run_job(self, browser: LazyBrowser, kind: str, rest: list) -> None:
         try:

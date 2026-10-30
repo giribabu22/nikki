@@ -573,8 +573,9 @@ def test_stream_complete_with_history_json(monkeypatch):
 
 
 def test_llm_reply_recorded_in_conversation_context(monkeypatch):
-    """Verify that the full streamed speech is recorded in the conversation
-    context once completed."""
+    """The streamed reply reaches the conversation history through the
+    voice layer's said-listener (NikkiState.record_spoken in the app) one
+    sentence at a time, merged back into a single assistant turn."""
     _clear_env(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
 
@@ -586,8 +587,13 @@ def test_llm_reply_recorded_in_conversation_context(monkeypatch):
     from nikki.ai.conversation import ConversationContext
     state.conversation = ConversationContext()
 
-    tts_calls = []
-    monkeypatch.setattr(commands.tts, "perform", lambda t, **k: tts_calls.append(t))
+    # Real say(), minus the voice model: it still notifies listeners.
+    monkeypatch.setattr(commands.tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(commands.tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
+    monkeypatch.setattr(commands.tts, "last_said", commands.tts.last_said)  # restored afterwards
+    monkeypatch.setattr(
+        commands.tts, "_said_listeners", [lambda text, _mood, _priority: state.conversation.add_spoken(text)]
+    )
 
     commands.handle("tell me a story", None, state)
 

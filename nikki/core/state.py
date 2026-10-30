@@ -161,3 +161,12 @@ class NikkiState:
         # attached here so every command handler can access it via state
         # without needing its own parameter.
         self.conversation = ConversationContext()
+
+    def record_spoken(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
+        """tts said-listener, registered by ui.py's BrowserWorker: every line
+        Nikki speaks -- replies, ambient remarks, reminders -- joins the
+        conversation history and goes out on the bus as nikki_said for the
+        session journal."""
+        self.conversation.add_spoken(text)
+        if self.bus is not None:
+            self.bus.publish("nikki_said", text=text, mood=mood, priority=priority)

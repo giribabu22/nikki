@@ -109,6 +109,31 @@ _lock = threading.Lock()
 # lock of its own -- used by the "repeat that" voice command.
 last_said: str | None = None
 
+# Called as fn(text, mood, priority) for every line say() accepts, on the
+# caller's thread, before playback. This is the one place every spoken line
+# passes through -- command replies, ambient remarks, reminders, companion
+# modules that speak for themselves -- so NikkiState.record_spoken hooks in
+# here to keep the session journal and conversation history complete.
+_said_listeners: list = []
+
+
+def add_said_listener(fn) -> None:
+    if fn not in _said_listeners:
+        _said_listeners.append(fn)
+
+
+def remove_said_listener(fn) -> None:
+    if fn in _said_listeners:
+        _said_listeners.remove(fn)
+
+
+def _notify_said(text: str, mood: str | None, priority: str | None) -> None:
+    for fn in list(_said_listeners):
+        try:
+            fn(text, mood, priority)
+        except Exception as exc:  # a broken listener must never cost the line itself
+            print(f"Nikki: speech listener failed ({type(exc).__name__}: {exc})", flush=True)
+
 # Nikki performance timeline (nikki/performance.py): set right before
 # sd.play() (real playback start), not before generation -- generation
 # (GPU diffusion) can take real time, and anchoring here is what lets
@@ -316,11 +341,13 @@ def say(
         cleaned = _clean_for_speech(text)
         if cleaned:
             last_said = cleaned
+            _notify_said(cleaned, mood, priority)
         return
     cleaned = _clean_for_speech(text)
     if not cleaned:
         return  # nothing left to say once decoration/symbols are stripped
     last_said = cleaned
+    _notify_said(cleaned, mood, priority)
     _ensure_worker()
     speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits, intensity)
     gain = voice_delivery.gain_multiplier(mood, traits, intensity)

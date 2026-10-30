@@ -512,15 +512,12 @@ def _apply_passive_memory(spoken_text: str, state: NikkiState) -> None:
 
 
 def _say(state: NikkiState, text: str, emotion: str | None = None) -> None:
-    """Speak a line and record it in the conversation context so the
-    LLM sees both sides of the exchange on the next turn."""
+    """Speak a line. Recording it in the conversation history happens at
+    the voice layer (NikkiState.record_spoken), like every other line."""
     if emotion:
         tts.perform(text, emotion)
     else:
         tts.say(text)
-    conv = getattr(state, "conversation", None)
-    if conv is not None:
-        conv.add_assistant(text)
 
 
 def _resolve_clarification(spoken_text: str, state: NikkiState, browser: Browser) -> bool:
@@ -592,10 +589,8 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
         return False
 
     if full_speech:
-        speech_text = " ".join(full_speech)
-        conv = getattr(state, "conversation", None)
-        if conv is not None:
-            conv.add_assistant(speech_text)
+        # Each sentence already reached the conversation history as it was
+        # spoken (NikkiState.record_spoken merges them into one turn).
         if final_emotion and state.bus is not None:
             state.bus.publish("llm_emotion", emotion=final_emotion)
         return True
@@ -614,6 +609,9 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
     conv = getattr(state, "conversation", None)
     if conv is not None:
         conv.add_user(spoken_text)
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        bus.publish("user_said", text=spoken_text)
 
     text = spoken_text.lower()
 

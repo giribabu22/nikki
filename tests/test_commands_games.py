@@ -187,7 +187,9 @@ def test_hide_and_seek_below_tier_never_publishes_events(monkeypatch):
     commands.handle("play hide and seek", None, state)
 
     assert called == []
-    assert bus.events == []
+    # user_said goes out for every utterance (session journal); nothing
+    # game-related may follow it.
+    assert [name for name, _payload in bus.events] == ["user_said"]
 
 
 def test_play_trivia_loss_publishes_game_loss_not_game_win(monkeypatch):

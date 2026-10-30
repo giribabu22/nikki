@@ -29,10 +29,16 @@ from typing import Optional
 
 
 # Maximum number of turns kept in the rolling window.  Old turns are
-# dropped from the front once the window is full.  5 turns ≈ 2-3
-# complete exchanges -- enough for context without overwhelming the
-# model's token budget or making build_history() slow to call.
-_MAX_TURNS = 6
+# dropped from the front once the window is full.  Sized for 3-4 complete
+# exchanges plus the odd ambient remark in between (those are recorded too,
+# via add_spoken) -- enough for context without overwhelming the model's
+# token budget.
+_MAX_TURNS = 10
+
+# Lines Nikki speaks this close together belong to one reply: a streamed AI
+# answer arrives sentence by sentence, each say() blocking for its own
+# playback, so consecutive sentences land a few seconds apart.
+_MERGE_WINDOW_S = 20.0
 
 
 @dataclass
@@ -89,6 +95,23 @@ class ConversationContext:
         """Record Nikki's reply so the LLM sees both sides."""
         with self._lock:
             self._turns.append(Turn(role="assistant", text=text))
+            self._trim()
+
+    def add_spoken(self, text: str, now: float | None = None) -> None:
+        """Record one line Nikki just spoke (fed from tts's said-listener,
+        so it covers ambient remarks and reminders as well as replies).
+        Sentences spoken back to back -- a streamed reply -- merge into the
+        previous assistant turn instead of each taking a turn of its own."""
+        if not text.strip():
+            return
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            last = self._turns[-1] if self._turns else None
+            if last is not None and last.role == "assistant" and now - last.timestamp < _MERGE_WINDOW_S:
+                last.text = f"{last.text} {text}".strip()
+                last.timestamp = now
+                return
+            self._turns.append(Turn(role="assistant", text=text, timestamp=now))
             self._trim()
 
     def _trim(self) -> None:

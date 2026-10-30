@@ -1,4 +1,4 @@
-from nikki.hand_frame import HAND_FRAME_EVENT, HandFrame
+from nikki.perception.hand_frame import HAND_FRAME_EVENT, HandFrame
 
 
 def test_hand_frame_present_false_has_none_defaults():

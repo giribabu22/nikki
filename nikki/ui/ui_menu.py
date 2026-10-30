@@ -1,0 +1,668 @@
+"""Bubble mixin: the right-click/tray menu, its submenus and toggles, and
+menu-picked "hold this pose" forced-pose commands -- split out of ui.py
+verbatim."""
+from __future__ import annotations
+
+import random
+import threading
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QActionGroup
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
+
+from nikki.ai import character, llm, mood_weighting, social_awareness
+from nikki.avatar import animation_registry, signature_behaviors, sprites
+from nikki.companion import dev_watch, info, notifications
+from nikki.core import debug_log
+from nikki.interaction import face_auth, tts, user_controls
+from nikki.perception import presence
+from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
+from nikki.ai.context import app_awareness_enabled
+from nikki.ui.ui_help import HelpDialog
+from nikki.ui.ui_shared import _COLORS, _SIZE, _SPRITE_H, _SPRITE_W, _make_dot_icon
+
+_FORCED_POSE_DURATION_S = (300.0, 600.0)  # 5-10 min: menu-picked "hold this pose" commands
+_FORCED_POSE_LINES = {
+    "sit": "Okay, sitting for a while.",
+    "dance": "Dance time!",
+    "sleep": "Time for a nap.",
+    "bow": "As you wish!",
+}
+_FAREWELL_LINES = ["Bye for now!", "*waves*", "See you next time!", "Take care!"]
+_FAREWELL_DELAY_S = 1.6  # gives the wave animation/line a moment to land before the app actually exits
+
+
+class MenuMixin:
+    # The clip a forced pose holds when it isn't one of the named menu poses
+    # (hand play's animate mode sets it) -- see _apply_forced_pose.
+    _forced_clip: list[str] | None = None
+
+    def _build_menu(self) -> QMenu:
+        menu = QMenu()
+        menu.addAction("Show/Hide", lambda: self.setVisible(not self.isVisible()))
+        menu.addAction("Type to Nikki...", self._type_to_nikki)
+        self._mute_action = menu.addAction("Mute", self._toggle_mute)
+        self._mute_action.setCheckable(True)
+        self._mute_action.setChecked(self.worker.state.muted)
+        self._gesture_action = menu.addAction("Start gesture control", self._toggle_gesture_control)
+        self._gesture_action.setCheckable(True)
+        self._build_hand_play_menu(menu)
+        menu.addAction("Re-enroll face", self._reenroll_face)
+        menu.addSeparator()
+        self._follow_action = menu.addAction("Follow cursor", self._toggle_cursor_follow)
+        self._follow_action.setCheckable(True)
+        self._follow_action.setChecked(self._cursor_follow_enabled)
+        self._window_sit_action = menu.addAction("Sit on windows", self._toggle_window_sit)
+        self._window_sit_action.setCheckable(True)
+        self._window_sit_action.setChecked(self._window_sit_enabled)
+        menu.addSeparator()
+        self._build_games_menu(menu)
+        self._build_interview_menu(menu)
+        self._build_gold_menu(menu)
+        menu.addAction("Help", self._show_help)
+        menu.addAction("Feature Status", self._show_feature_status)
+        if debug_log.ENABLED:
+            menu.addAction("Debug: Show Internal State", self._show_debug_state)
+
+        menu.addSeparator()
+        self._build_appearance_menu(menu)
+        self._build_behavior_menu(menu)
+        menu.addSeparator()
+        pose_menu = menu.addMenu("Hold a pose (5-10 min)")
+        pose_menu.addAction("Sit", lambda: self._start_forced_pose("sit"))
+        pose_menu.addAction("Dance", lambda: self._start_forced_pose("dance"))
+        pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
+        pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
+        pose_menu.addSeparator()
+        pose_menu.addAction("Back to normal", self._cancel_forced_pose)
+        menu.addSeparator()
+        menu.addAction("Quit", self._quit_with_farewell)
+        return menu
+
+    # Games marked * unlock at the Close Friend relationship tier
+    # (commands.py's _play_gated_game) -- listed here anyway so they're
+    # discoverable; picking one early just gets Nikki's usual "that one's
+    # for closer friends" line instead of silently doing nothing.
+    _GAMES_MENU = [
+        ("Trivia", "play trivia"),
+        ("Word Guess (Hangman)", "play word guess"),
+        ("Guess the Number", "play guess the number"),
+        ("Rock Paper Scissors", "play rock paper scissors"),
+        ("Hide and Seek *", "play hide and seek"),
+        ("Memory Cards *", "play memory cards"),
+        ("Reaction Time *", "play reaction time"),
+        ("Quick Draw *", "play quick draw"),
+    ]
+
+    def _build_games_menu(self, parent_menu: QMenu) -> None:
+        """Lets a game be started from the menu instead of only by voice
+        ("play trivia" etc.) -- picking one sends that exact trigger phrase
+        through the normal command path (worker.submit_command), so
+        gameplay afterward (answering questions, guessing letters...) still
+        listens on the real mic exactly like it always has."""
+        games_menu = parent_menu.addMenu("Games")
+        for label, phrase in self._GAMES_MENU:
+            games_menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
+
+    # Topic labels shown in the menu -> the exact spoken phrase sent through
+    # worker.submit_command, same "menu picks a trigger phrase, then the
+    # normal voice-command path takes over" pattern as _build_games_menu --
+    # interview.parse_config() reads the topic back out of this phrase.
+    _INTERVIEW_TOPICS_MENU = [
+        ("Node.js", "node.js"), ("React", "react"), ("System Design", "system design"),
+        ("AWS", "aws"), ("PostgreSQL", "postgresql"), ("Java", "java"), ("Python", "python"),
+        ("DevOps", "devops"), ("HR", "hr"), ("Communication", "communication"),
+    ]
+    _INTERVIEW_LEVELS_MENU = [
+        ("Beginner", "beginner"), ("Intermediate", "intermediate"), ("Senior", "senior"), ("Lead", "lead"),
+    ]
+    _INTERVIEW_TYPES_MENU = [
+        ("Technical", "technical"), ("HR", "hr"), ("System Design", "system design"),
+        ("Coding", "coding"), ("Behavioral", "behavioral"), ("Mixed", "mixed"),
+    ]
+
+    def _build_interview_menu(self, parent_menu: QMenu) -> None:
+        """Interview Buddy from the menu instead of only by voice ("start
+        interview node js" etc.) -- picking an entry sends the equivalent
+        trigger phrase through worker.submit_command, so the interview that
+        follows (questions, listening for answers, feedback) runs on the
+        real mic exactly like the voice-triggered path does. Level/type
+        picks are sent as "general" topic requests -- interview.parse_config
+        reads the level/type keyword back out regardless of what else is in
+        the phrase, same as it does for a fully spoken request."""
+        menu = parent_menu.addMenu("Interview Buddy")
+        menu.addAction("Quick Interview (5 min)", lambda: self.worker.submit_command("start a 5 minute interview"))
+        menu.addAction("Standard Interview (15 min)", lambda: self.worker.submit_command("start a 15 minute interview"))
+        topic_menu = menu.addMenu("Practice a Topic")
+        for label, topic in self._INTERVIEW_TOPICS_MENU:
+            topic_menu.addAction(label, lambda t=topic: self.worker.submit_command(f"start interview {t}"))
+        level_menu = menu.addMenu("Experience Level")
+        for label, level in self._INTERVIEW_LEVELS_MENU:
+            level_menu.addAction(label, lambda lv=level: self.worker.submit_command(f"start a 15 minute {lv} interview"))
+        type_menu = menu.addMenu("Interview Type")
+        for label, itype in self._INTERVIEW_TYPES_MENU:
+            type_menu.addAction(label, lambda ty=itype: self.worker.submit_command(f"start a 15 minute {ty} interview"))
+        menu.addSeparator()
+        menu.addAction("Practice My Weak Topic", lambda: self.worker.submit_command("practice my weak topic"))
+        menu.addAction("Revise Last Interview", lambda: self.worker.submit_command("revise my last interview"))
+        menu.addSeparator()
+        menu.addAction("Interview Stats", lambda: self.worker.submit_command("interview stats"))
+        menu.addAction("Open Interview Dashboard", self._show_interview_dashboard)
+
+    def _show_interview_dashboard(self) -> None:
+        """Opens the live dashboard on demand (it also auto-opens on
+        interview_started -- see Bubble.__init__'s bus subscriptions) so a
+        session's history/summary can be reviewed even when idle."""
+        self._interview_dashboard.show()
+        self._interview_dashboard.raise_()
+        self._interview_dashboard.activateWindow()
+
+    def _build_gold_menu(self, parent_menu: QMenu) -> None:
+        """Right-click menu section for Gold Buying Opportunities & Rates."""
+        gold_menu = parent_menu.addMenu("Gold Buying Opportunity")
+        gold_menu.addAction("Open Gold Dashboard 📊", info.open_gold_dashboard)
+        gold_menu.addSeparator()
+        gold_menu.addAction("Check Gold Price & Score", lambda: self.worker.submit_command("gold price"))
+        gold_menu.addAction("Hyderabad Gold Rates (24K)", lambda: info.gold_opportunity(location="Hyderabad", carat="24k"))
+        gold_menu.addAction("Hyderabad Gold Rates (22K)", lambda: info.gold_opportunity(location="Hyderabad", carat="22k"))
+        gold_menu.addSeparator()
+        gold_menu.addAction("Check Target Price (₹8,500/g)", lambda: info.gold_opportunity(target_price=8500.0, location="Hyderabad"))
+        gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
+
+
+    def _show_help(self) -> None:
+        """Right-click menu Help: a section-picker window (sidebar of
+        topics + detail pane, see ui_help.HelpDialog) covering both spoken
+        commands (HELP_SECTIONS) and menu-only features (appearance,
+        gestures, gold dashboard, poses...) via MENU_HELP_SECTIONS, plus a
+        short spoken pointer -- instead of expecting someone to remember
+        one long spoken sentence or scroll one wall-of-text popup. Built
+        once and reused (lazy singleton, same shape as the interview
+        dashboard) so the section picked last time is still selected next
+        time it's opened."""
+        threading.Thread(
+            target=tts.say,
+            args=("Here's everything I can do -- take a look at the Help window.",),
+            daemon=True,
+        ).start()
+        if self._help_dialog is None:
+            self._help_dialog = HelpDialog(self)
+        self._help_dialog.show()
+        self._help_dialog.raise_()
+        self._help_dialog.activateWindow()
+
+    def _type_to_nikki(self) -> None:
+        """A text fallback for when voice just isn't cooperating (noisy
+        room, no mic, mishears) -- routes the typed text through
+        worker.submit_command, the exact same re-auth/thinking/idle job the
+        Games menu already uses, so it behaves identically to having said
+        it out loud."""
+        text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:")
+        if ok and text.strip():
+            self.worker.submit_command(text.strip())
+
+    def _show_feature_status(self) -> None:
+        """Right-click menu Feature Status: several real features (presence
+        scan, app awareness, OS notifications, weather visuals...) do
+        nothing at all until a specific env var is set, with no indication
+        from inside the app why -- the audit's biggest "is this broken or
+        just not configured?" source of confusion. Read-only (most of these
+        construct their background thread in BrowserWorker.__init__, so
+        flipping one for real needs an env var change + restart, not a
+        button here) -- this is transparency, not a live toggle."""
+        rows = [
+            ("Presence / room scan", presence.enabled(), "NIKKI_PRESENCE_SCAN"),
+            ("App awareness (music/video/coding modes, window-sit)", app_awareness_enabled(), "NIKKI_APP_AWARENESS"),
+            ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
+            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_API_KEY"),
+            ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
+            ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
+            ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),
+            ("Build-status reactions", bool(dev_watch.build_status_file()), "NIKKI_BUILD_STATUS_FILE"),
+        ]
+        lines = [
+            f"{'ON ' if on else 'OFF'} -- {label}" + ("" if on else f"  (set {var} in .env)")
+            for label, on, var in rows
+        ]
+        guard_state = "ON" if self.worker.state.guard_mode else "OFF"
+        lines.append(f'{guard_state} -- Guard mode (voice: "guard mode on"/"off"; needs Presence scan ON)')
+        hand = self.worker.state.hand_play
+        lines.append(
+            f"{'ON ' if hand.running else 'OFF'} -- Hand play, {hand.mode} mode "
+            '(right-click "Start hand play", or say "start hand play")'
+        )
+        box = QMessageBox(self)
+        box.setWindowTitle("Nikki -- Feature Status")
+        box.setText("\n".join(lines))
+        box.setIcon(QMessageBox.Information)
+        box.exec()
+
+    def _show_debug_state(self) -> None:
+        """NIKKI_DEBUG-only right-click menu entry (Phase 0 of the Character
+        2.0 plan): a read-only snapshot of everything the Character Brain
+        will eventually reason over -- current status/mood, the needs
+        vector, affection score/level, personality traits, guard/focus
+        flags -- plus the most recent logged mood/need/affection/state/
+        reaction/memory/speech events (nikki/debug_log.py), so behavior
+        before and after a character-system change can actually be compared
+        instead of guessed at."""
+        state = self.worker.state
+        who = character.identity()
+        activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
+        lines = [
+            f"Identity: {who.name} -- {who.social_style}",
+            f"Core values: {', '.join(who.core_values)}",
+            f"Quirks: {', '.join(who.quirks)}",
+            "",
+            f"Status: {self.status}    Mood: {self.mood}",
+            f"Needs: {state.needs.snapshot()}",
+            f"Affection: {round(state.affection.score, 1)} ({state.affection.level})",
+            f"Milestones reached: {sorted(state.relationship_memory.all_reached())}",
+            f"Semantic facts: {len(state.semantic_memory.facts())}    Episodic entries (7d): {len(state.episodic_memory.entries_since(7 * 86400))}",
+            f"Animation gaps (Phase 12, new art needed): {[e.name for e in animation_registry.gaps()]}",
+            f"Personality: {state.personality.traits()}",
+            f"Guard mode: {state.guard_mode}    Focus until: {state.focus_until}    Muted: {state.muted}",
+            f"Current goal: {state.daily_life.current_goal}",
+            f"Activity: {activity}    Interaction policy: {social_awareness.policy_for(activity)}",
+            f"Active mood bias (recent events): {state.emotional_events.bias_weights()}",
+            "",
+            "Recent debug events:",
+            debug_log.format_recent(40),
+        ]
+        box = QMessageBox(self)
+        box.setWindowTitle("Nikki -- Debug: Internal State")
+        box.setText("\n".join(lines))
+        box.setIcon(QMessageBox.Information)
+        box.exec()
+
+    def _debug_hud_lines(self) -> list[str]:
+        """Character 2.0 Phase 14: the plan's own live "NIKKI DEBUG" panel
+        layout (state/mood/needs/affection/relationship/context/goal/last
+        event/decision/reason) -- condensed from the same state
+        _show_debug_state already reads, not a new data source. Pure
+        (no Qt), so it's testable without a running app; _poll_debug_hud
+        is the only caller that touches the widget itself.
+
+        The "Performance" block is the Nikki Performance Controller's live
+        readout: while a line is actually playing it shows the ONE decision
+        that drove it (emotion, body action, priority tier, intensity, and
+        the spoken text) plus the sprite action rendering right now -- so
+        you can watch the controller pick a performance and see voice/body/
+        face follow it. Idle = dashes, and the Sprite line still shows the
+        resting action."""
+        state = self.worker.state
+        needs_v = state.needs.snapshot()
+        activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
+        goal = state.daily_life.current_goal
+        decision, reason = debug_log.last_decision()
+        # The live performance (tts.py's shared timeline): only while audio
+        # is actually playing -- after a line ends the HUD drops back to
+        # dashes rather than showing a stale decision.
+        perf = tts.current_performance
+        live = tts.is_speaking() and perf is not None
+        if live:
+            emotion_str = perf.mood.capitalize() if perf.mood else "-"
+            intensity_str = f"{perf.intensity:.2f}" if perf.intensity is not None else "-"
+            body_str = perf.body or "-"
+            tier_str = perf.priority or "-"
+            shown = perf.text if len(perf.text) <= 52 else perf.text[:49] + "..."
+            line_str = f'"{shown}"'
+        else:
+            emotion_str = intensity_str = body_str = tier_str = line_str = "-"
+        return [
+            "NIKKI DEBUG",
+            "",
+            f"State: {self.status.upper()}",
+            f"Mood: {self.mood.capitalize()}",
+            "",
+            "Performance:",
+            f"  Emotion: {emotion_str}   Intensity: {intensity_str}",
+            f"  Body: {body_str}   Tier: {tier_str}",
+            f"  Sprite: {getattr(self, '_action', 'idle')}",
+            f"  Line: {line_str}",
+            "",
+            f"Energy: {needs_v.get('energy', 0):.0f}",
+            f"Curiosity: {needs_v.get('curiosity', 0):.0f}",
+            f"Stress: {needs_v.get('stress', 0):.0f}",
+            f"Affection: {round(state.affection.score)}",
+            f"Relationship: {state.affection.level.capitalize()}",
+            "",
+            f"Context: {activity}",
+            f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
+            "",
+            "Last Event:",
+            debug_log.last_event_line(),
+            "",
+            "Decision:",
+            decision,
+            "",
+            "Reason:",
+            reason or "(none yet)",
+        ]
+
+    def _poll_debug_hud(self) -> None:
+        """Called every anim tick (see ui_animation.py._on_anim_tick) when
+        NIKKI_DEBUG is on -- same "poll an always-available secondary
+        widget on the existing tick" pattern SpeechBubble already uses, no
+        new timer. DebugHUD.show_lines is itself a no-op repaint when
+        nothing changed, so this is cheap even at ~30fps."""
+        if self._debug_hud is not None:
+            self._debug_hud.show_lines(self._debug_hud_lines())
+
+    def _build_appearance_menu(self, parent_menu: QMenu) -> None:
+        """Avatar/outfit/size/speed -- exclusive-choice submenus under one
+        "Appearance" submenu of parent_menu, each backed by a QActionGroup so
+        picking one option unchecks the others, current selection pre-checked
+        from the persisted store. Built via parent_menu.addMenu("title")
+        (not a standalone QMenu attached after the fact) so Qt parents the
+        submenu correctly."""
+        appearance = self.worker.state.appearance
+        menu = parent_menu.addMenu("Appearance")
+
+        # Avatar (sprites.py): swap the whole character for a generated skin
+        # (make_avatar.py). sprites.set_skin() reloads the clip constants and
+        # clears the pixmap cache, so the new look takes effect on the very
+        # next animation tick -- no restart needed.
+        avatar_menu = menu.addMenu("Avatar")
+        avatar_group = QActionGroup(self)
+        avatar_group.setExclusive(True)
+        for name in sprites.available_skins():
+            label = "Nikki (classic)" if name == sprites.BUILTIN_SKIN else name.title()
+            action = avatar_menu.addAction(label, lambda n=name: self._set_skin(n))
+            action.setCheckable(True)
+            action.setChecked(appearance.skin_name == name)
+            avatar_group.addAction(action)
+
+        outfit_menu = menu.addMenu("Outfit")
+        outfit_group = QActionGroup(self)
+        outfit_group.setExclusive(True)
+        for label, value in (("None", None), ("Hat", "hat"), ("Bowtie", "bowtie")):
+            action = outfit_menu.addAction(label, lambda v=value: self._set_outfit(v))
+            action.setCheckable(True)
+            action.setChecked(appearance.accessory == value)
+            outfit_group.addAction(action)
+
+        size_menu = menu.addMenu("Size")
+        size_group = QActionGroup(self)
+        size_group.setExclusive(True)
+        for label, value in (("Small", "small"), ("Normal", "normal"), ("Large", "large")):
+            action = size_menu.addAction(label, lambda v=value: self._set_size(v))
+            action.setCheckable(True)
+            action.setChecked(appearance.size_name == value)
+            size_group.addAction(action)
+
+        speed_menu = menu.addMenu("Walking Speed")
+        speed_group = QActionGroup(self)
+        speed_group.setExclusive(True)
+        for label, value in (("Slow", "slow"), ("Normal", "normal"), ("Fast", "fast")):
+            action = speed_menu.addAction(label, lambda v=value: self._set_speed(v))
+            action.setCheckable(True)
+            action.setChecked(appearance.speed_name == value)
+            speed_group.addAction(action)
+
+    _BEHAVIOR_PRESET_LABELS = (
+        ("Quiet Nikki", "quiet"),
+        ("Balanced Nikki", "balanced"),
+        ("Playful Nikki", "playful"),
+        ("Very Social Nikki", "very_social"),
+    )
+
+    def _build_behavior_menu(self, parent_menu: QMenu) -> None:
+        """Character 2.0 Phase 13: the plan's four named presets (Quiet/
+        Balanced/Playful/Very Social Nikki), each only setting
+        user_controls.py's speech/interaction/autonomous-behavior weights
+        -- never personality/identity, so a Quiet Nikki and a Very Social
+        Nikki with the same birth chart are still recognizably the same
+        pet, just paced differently."""
+        controls = self.worker.state.user_controls
+        menu = parent_menu.addMenu("Behavior")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        current = controls.current_preset()
+        for label, name in self._BEHAVIOR_PRESET_LABELS:
+            action = menu.addAction(label, lambda n=name: self._set_behavior_preset(n))
+            action.setCheckable(True)
+            action.setChecked(current == name)
+            group.addAction(action)
+
+    def _set_behavior_preset(self, name: str) -> None:
+        self.worker.state.user_controls.apply_preset(name)
+
+    def _set_skin(self, name: str) -> None:
+        """Avatar menu pick: swap the sprite sheet live (sprites.set_skin
+        replaces the module-level clip lists with the new skin's frames) and
+        persist the choice. Because set_skin() hands out NEW list objects,
+        the identity guard in _set_action treats the next same-named call as
+        a change and restarts the clip with the new frames -- so just nudge
+        the current action back to idle (when nothing mid-animation would be
+        stranded) and the pet is wearing the new look immediately."""
+        if not sprites.set_skin(name):
+            return
+        self.worker.state.appearance.set_skin(name)
+        # If the pet started without sprite art (built-in assets missing, so
+        # _use_sprites was snapshotted False and it wore the fallback drawn
+        # face), a successful switch means real sprites exist now -- adopt
+        # the sprite frame size and show the new look immediately instead of
+        # silently staying on the fallback face.
+        if not self._use_sprites:
+            self._use_sprites = True
+            scale = self.worker.state.appearance.size_scale
+            self.resize(int(_SPRITE_W * scale), int(_SPRITE_H * scale))
+        if self.status == "idle" and self._on_action_done is None:
+            self._set_action("idle", sprites.IDLE)
+        self.update()
+
+    def _set_outfit(self, accessory: str | None) -> None:
+        self.worker.state.appearance.set_accessory(accessory)
+        self.update()
+
+    def _set_size(self, size: str) -> None:
+        self.worker.state.appearance.set_size(size)
+        scale = self.worker.state.appearance.size_scale
+        if self._use_sprites:
+            self.resize(int(_SPRITE_W * scale), int(_SPRITE_H * scale))
+        else:
+            self.resize(int(_SIZE * scale), int(_SIZE * scale))
+        self.update()
+
+    def _set_speed(self, speed: str) -> None:
+        self.worker.state.appearance.set_speed(speed)
+
+    def _quit_with_farewell(self) -> None:
+        """A wave + goodbye line before the app actually exits, instead of
+        just vanishing mid-animation -- the one path both the tray/menu Quit
+        action and the voice "exit" command funnel through. Guarded so a
+        second trigger (e.g. clicking Quit twice) doesn't restart the delay
+        or speak over itself."""
+        if self._farewell_started:
+            return
+        self._farewell_started = True
+        # Held like a forced pose (_forced_action/_forced_until) so
+        # _sync_action keeps the clip for the farewell instead of overriding
+        # it back to idle on the very next tick (which used to mean the
+        # farewell wave/bow never actually rendered). The app quits before
+        # the hold expires, so no pose-cancel path ever runs.
+        if sprites.WAVE and self.isVisible():
+            # Generated skins wave goodbye with a real wave clip; the built-
+            # in sheet keeps its bow.
+            self._forced_action = "wave"
+            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+            self._set_action("wave", sprites.WAVE)
+        elif sprites.BOW and self.isVisible():
+            self._forced_action = "bow"
+            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+            self._set_action("bow", sprites.BOW)
+        # Character 2.0 Phase 9: occasionally (personality-weighted) says
+        # one of Nikki's own signature goodbye phrases instead -- the
+        # _FAREWELL_LINES pool stays the default, never replaced outright.
+        line = signature_behaviors.maybe_signature_line(
+            "goodbye", self.worker.state.personality.traits()
+        ) or random.choice(_FAREWELL_LINES)
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        QTimer.singleShot(int(_FAREWELL_DELAY_S * 1000), QApplication.quit)
+
+    def _build_tray(self) -> QSystemTrayIcon:
+        tray = QSystemTrayIcon(_make_dot_icon(_COLORS["idle"]), self)
+        tray.setContextMenu(self._menu)
+        tray.setToolTip(self._tooltip_text())
+        tray.show()
+        return tray
+
+    def _tooltip_text(self) -> str:
+        """The tray tooltip carries the needs vector plus any recent sensor
+        context (music playing, a notification, low battery), so the pet's
+        inner state is visible even while it's just sitting there. Called on
+        build and refreshed on each 60s background tick."""
+        v = self.worker.state.needs.snapshot()
+        parts = " ".join(f"{name} {round(value)}" for name, value in v.items())
+        context = mood_weighting.context_summary(self.worker.state.recent_events)
+        if context:
+            parts = f"{parts} · {context}"
+        return f"Nikki ({self.mood}) — {parts}"
+
+    def _refresh_tray_tooltip(self, **_ignored) -> None:
+        self.tray.setToolTip(self._tooltip_text())
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        # Mute can also change by voice ("mute"/"unmute") or by a forced
+        # sit/sleep pose (_start_forced_pose/_cancel_forced_pose) -- synced
+        # right before showing so the checkbox never shows a stale state.
+        self._mute_action.setChecked(self.worker.state.muted)
+        self._menu.exec(event.globalPos())
+
+    def _toggle_mute(self) -> None:
+        state = self.worker.state
+        state.muted = not state.muted
+        state.focus_until = None  # a manual mute/unmute cancels any pending timed focus-mode auto-unmute
+        threading.Thread(
+            target=tts.say,
+            args=("Muted, call my name to wake me." if state.muted else "I'm back, Boss.",),
+            daemon=True,
+        ).start()
+
+    def _toggle_gesture_control(self) -> None:
+        gestures = self.worker.state.gestures
+        if gestures.running:
+            gestures.stop()
+            tts.say("Gesture control off.")
+        else:
+            self.worker.state.hand_play.stop()  # both need the camera and drive the cursor -- see hand_play.py
+            gestures.start()
+            tts.say("Gesture control on. Turn your head to steer, pinch to click. Corner of the screen aborts.")
+        self._sync_gesture_action()
+
+    def _on_gesture_control_stopped(self, reason: str = "stopped") -> None:
+        """gestures.py's GESTURE_CONTROL_STOPPED_EVENT -- "Gesture control
+        on" is said before the camera opens, so say so when it never did,
+        or when it stopped delivering frames mid-session."""
+        line = {
+            "no_camera": "I couldn't open the camera, so gesture control is off.",
+            "camera_lost": "I lost the camera, so gesture control is off.",
+        }.get(reason)
+        if line:
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        self._sync_gesture_action()
+
+    def _sync_gesture_action(self) -> None:
+        running = self.worker.state.gestures.running
+        self._gesture_action.setChecked(running)
+        self._gesture_action.setText("Stop gesture control" if running else "Start gesture control")
+
+    def _toggle_cursor_follow(self) -> None:
+        self._cursor_follow_enabled = self._follow_action.isChecked()
+        if not self._cursor_follow_enabled and self._following:
+            self._cursor_mode = None
+            self._finish_follow()
+
+    def _toggle_window_sit(self) -> None:
+        self._window_sit_enabled = self._window_sit_action.isChecked()
+        if not self._window_sit_enabled and self._sitting_on_window:
+            self._leave_window_seat()
+
+    def _reenroll_face(self) -> None:
+        name, ok = QInputDialog.getText(self, "Enroll face", "Name for this face:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        tts.say(f"Look at the camera, {name}.")
+        threading.Thread(target=face_auth.enroll, args=(name,), daemon=True).start()
+
+    # -- Menu-picked "hold this pose" commands -------------------------------
+
+    def _start_forced_pose(self, name: str) -> None:
+        """Right-click menu commands (sit/dance/sleep/bow): hold that pose
+        for 5-10 minutes regardless of the normal wander/mood cycle, instead
+        of the few-second one-shots those clips are normally used for.
+        Picking the pet up cancels it early and returns to normal behavior
+        (see mousePressEvent) -- a forced pose is meant to be overridable by
+        touch, not a lock."""
+        if self.status != "idle":
+            return
+        self._is_wandering = False
+        self._wander_target = None
+        self._patrol_facing = None
+        self._turning = False
+        self._walk_origin = None
+        self._reversed = False
+        self._reverse_roll = None
+        self._following = False
+        self._follow_until = 0.0
+        self._sitting = False
+        self._on_action_done = None
+        self._forced_action = name
+        self._forced_clip = None
+        self._forced_until = time.monotonic() + random.uniform(*_FORCED_POSE_DURATION_S)
+        self._apply_forced_pose()
+        # Sit/Sleep also mute -- but only actually flip it (and only
+        # restore it in _cancel_forced_pose) if she wasn't already muted,
+        # same "don't clobber a state you didn't set" rule _CameraPriority
+        # uses for gesture control: this should never *unmute* someone who
+        # deliberately muted her for an unrelated reason once the pose ends.
+        self._muted_by_pose = name in ("sit", "sleep") and not self.worker.state.muted
+        if self._muted_by_pose:
+            self.worker.state.muted = True
+        threading.Thread(target=tts.say, args=(_FORCED_POSE_LINES.get(name, "Okay!"),), daemon=True).start()
+
+    def _apply_forced_pose(self) -> None:
+        if self._forced_clip:
+            # Hand play's animate mode (ui_hand_play.py) holds whichever
+            # clip was swiped to, named after it -- not one of the menu
+            # poses below.
+            self._set_action(self._forced_action, self._forced_clip)
+        elif self._forced_action == "sit" and sprites.SIT:
+            self._set_action("sitting", sprites.SIT[-1:])
+        elif self._forced_action == "dance":
+            # Generated skins have a real dance clip; the built-in sheet
+            # falls back to the walk clip, same as the music reaction.
+            self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+        elif self._forced_action == "wave" and sprites.WAVE:
+            # The farewell hold (_quit_with_farewell) -- loops the wave clip
+            # until the app exits.
+            self._set_action("wave", sprites.WAVE)
+        elif self._forced_action == "sleep" and sprites.SLEEPY:
+            self._set_action("sleepy", sprites.SLEEPY)
+        elif self._forced_action == "bow" and sprites.BOW:
+            self._set_action("bow", sprites.BOW[-1:])
+        else:
+            self._set_action("idle", sprites.IDLE)
+
+    def _cancel_forced_pose(self) -> None:
+        """Ends a forced pose (timer ran out, or the pet was picked up) and
+        lets the normal wander/mood cycle resume on its own next tick."""
+        if self._forced_action is None:
+            return
+        if self._muted_by_pose:
+            self.worker.state.muted = False
+            self._muted_by_pose = False
+        self._forced_action = None
+        self._forced_clip = None
+        self._forced_until = 0.0
+        # A forced pose blocks _enter_quiet_sit_mode while it holds (see
+        # there); music/video may have started or still be going, so re-
+        # check now instead of waiting on the next focus_mode transition,
+        # which might not come for a while (or ever, if it was already
+        # "music" the whole time).
+        if self._focus_mode in ("music", "video"):
+            self._enter_quiet_sit_mode(self._focus_mode)

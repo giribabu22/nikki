@@ -3,8 +3,8 @@ episodic memory (specific events)."""
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from nikki.bus import EventBus
-from nikki.episodic_memory import EpisodicMemoryStore
+from nikki.core.bus import EventBus
+from nikki.ai.episodic_memory import EpisodicMemoryStore
 
 
 @pytest.fixture
@@ -141,3 +141,30 @@ def test_persists_across_instances(tmp_path):
     a.record("game_win", "played a game and won")
     b = EpisodicMemoryStore(path=path)
     assert len(b._episodes) == 1
+
+
+def test_record_appends_a_single_line_without_rewriting_the_file(tmp_path):
+    # The DSA fix: record() must append one JSON line, not rewrite the
+    # whole file -- confirmed here by checking line count grows by exactly
+    # one per record() call.
+    path = tmp_path / "episodic.json"
+    store = EpisodicMemoryStore(path=path)
+    store.record("game_win", "played a game and won")
+    assert len(path.read_text(encoding="utf-8").strip().splitlines()) == 1
+    store.record("game_loss", "played a game")
+    assert len(path.read_text(encoding="utf-8").strip().splitlines()) == 2
+
+
+def test_loads_a_legacy_json_array_file(tmp_path):
+    # Backward compat: an existing install's episodic_memory.json from
+    # before the JSONL switch is a single JSON array, not one-object-per-
+    # line -- it must still load correctly rather than silently losing
+    # whatever was already saved.
+    import json
+
+    path = tmp_path / "episodic.json"
+    legacy = [{"kind": "game_win", "content": "played a game and won", "created_at": 100.0}]
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    store = EpisodicMemoryStore(path=path)
+    assert len(store._episodes) == 1
+    assert store._episodes[0]["kind"] == "game_win"

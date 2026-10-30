@@ -1,5 +1,5 @@
 """Tests for nikki/window_avoid.py -- window rect overlap logic."""
-from nikki import window_avoid
+from nikki.perception import window_avoid
 
 
 def test_available_false_when_not_windows(monkeypatch):

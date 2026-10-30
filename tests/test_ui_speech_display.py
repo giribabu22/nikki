@@ -6,7 +6,8 @@ tts._SPEECH_RATE words/minute), within a floor/ceiling. Pure function, no
 QWidget/QApplication needed -- importing nikki.ui itself is import-safe
 (consistent with how the rest of this module is only sanity-checked, not
 UI-tested, elsewhere in the suite)."""
-from nikki import tts, ui
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def test_short_text_uses_the_floor():

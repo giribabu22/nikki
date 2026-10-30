@@ -5,8 +5,8 @@ callback line instead of its usual sources. Same "construct via __new__"
 approach as the other ui_speech.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import ui
-from nikki.dialogue_quality import DialogueHistory
+from nikki.ui import bubble as ui
+from nikki.ai.dialogue_quality import DialogueHistory
 
 
 def _bare_bubble(facts=None):

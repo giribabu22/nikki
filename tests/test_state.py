@@ -8,16 +8,16 @@ writes data/personality.json -- harmless, the file is gitignored and the
 chart is random anyway."""
 import pytest
 
-from nikki import commands
-from nikki.config import BREAK_INTERVAL_MIN
-from nikki.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
-from nikki.appearance import Appearance
-from nikki.memory import MemoryStore
-from nikki.mood_weighting import RecentEvents
-from nikki.needs import Needs
-from nikki.personality import Personality
-from nikki.routine import RoutineScheduler
-from nikki.state import NikkiState
+from nikki.automation import commands
+from nikki.core.config import BREAK_INTERVAL_MIN
+from nikki.companion.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
+from nikki.avatar.appearance import Appearance
+from nikki.ai.memory import MemoryStore
+from nikki.ai.mood_weighting import RecentEvents
+from nikki.ai.needs import Needs
+from nikki.ai.personality import Personality
+from nikki.ai.routine import RoutineScheduler
+from nikki.core.state import NikkiState
 
 
 def test_state_holds_all_stores():

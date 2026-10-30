@@ -2,7 +2,7 @@
 dialogue quality (repetition avoidance + memory callbacks)."""
 import random
 
-from nikki.dialogue_quality import DialogueHistory, callback_line
+from nikki.ai.dialogue_quality import DialogueHistory, callback_line
 
 
 def test_recently_said_false_for_never_said_line():

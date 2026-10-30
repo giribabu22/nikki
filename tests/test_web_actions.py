@@ -4,7 +4,7 @@ comment. Playwright itself isn't exercised here -- these are pure logic
 tests against a fake page-like object."""
 import pytest
 
-from nikki import web_actions
+from nikki.automation import web_actions
 
 
 class _FakePage:
@@ -37,6 +37,71 @@ def _reset_module_state():
 
 def test_poll_song_change_no_tracked_page_is_false():
     assert web_actions.poll_song_change(browser=None) is False
+
+
+# -- URL query encoding ----------------------------------------------------
+
+
+class _RecordingPage:
+    def __init__(self):
+        self.urls = []
+
+    def goto(self, url):
+        self.urls.append(url)
+
+    def locator(self, _selector):
+        return self
+
+    @property
+    def first(self):
+        return self
+
+    def click(self, timeout=None):
+        from playwright.sync_api import TimeoutError as PWTimeoutError
+
+        raise PWTimeoutError("no match")
+
+    def wait_for(self, state=None, timeout=None):
+        from playwright.sync_api import TimeoutError as PWTimeoutError
+
+        raise PWTimeoutError("no match")
+
+    def is_closed(self):
+        return False
+
+
+class _RecordingBrowser:
+    def __init__(self, page):
+        self._page = page
+
+    def new_page(self, url=None):
+        if url is not None:
+            self._page.goto(url)
+        return self._page
+
+
+def test_open_youtube_search_url_encodes_special_characters(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    page = _RecordingPage()
+    browser = _RecordingBrowser(page)
+    web_actions.open_youtube_search(browser, "rock & roll")
+    assert page.urls == ["https://www.youtube.com/results?search_query=rock+%26+roll"]
+
+
+def test_play_song_url_encodes_special_characters(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    page = _RecordingPage()
+    browser = _RecordingBrowser(page)
+    web_actions.play_song(browser, "play Salt & Pepper's Diner")
+    assert page.urls == ["https://music.youtube.com/search?q=Salt+%26+Pepper%27s+Diner"]
+
+
+def test_open_book_search_url_encodes_special_characters(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    page = _RecordingPage()
+    browser = _RecordingBrowser(page)
+    web_actions.open_book_search(browser, "Foo & Bar's Guide")
+    assert page.urls == ["https://www.google.com/search?tbm=bks&q=Foo+%26+Bar%27s+Guide"]
 
 
 def test_poll_song_change_closed_page_is_false():

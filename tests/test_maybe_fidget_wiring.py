@@ -9,7 +9,8 @@ Same "construct via __new__, no real Qt widgets" approach as the other
 ui_speech.py/ui_reactions.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import micro_behaviors, sprites, ui
+from nikki.avatar import micro_behaviors, sprites
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(**overrides):

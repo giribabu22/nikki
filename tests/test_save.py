@@ -7,7 +7,7 @@ raising.
 """
 import json
 
-from nikki.save import load_json, save_json_atomic
+from nikki.core.save import load_json, save_json_atomic
 
 
 # -- load_json -------------------------------------------------------------
@@ -67,7 +67,7 @@ def test_atomic_survives_crash_before_rename(tmp_path):
     # os.replace (the last step before the file is final). The helper
     # swallows OSError, so the observable contract is what we assert: old
     # bytes intact, no temp left behind.
-    import nikki.save as save_mod
+    import nikki.core.save as save_mod
 
     real_replace = save_mod.os.replace
 
@@ -114,7 +114,7 @@ def test_atomic_save_no_tmp_left_on_success(tmp_path):
 def test_affection_file_shape_is_unchanged(tmp_path):
     """The affection store writes the same JSON it always did -- only the
     write is atomic now. Guards the 'no migration needed' promise."""
-    from nikki.affection import Affection
+    from nikki.ai.affection import Affection
 
     path = tmp_path / "affection.json"
     aff = Affection(path=path)
@@ -131,7 +131,7 @@ def test_reminders_file_shape_is_unchanged(tmp_path):
     tests in test_reminders.py, which don't require "id" on read)."""
     from datetime import timedelta
 
-    from nikki.reminders import ReminderStore
+    from nikki.companion.reminders import ReminderStore
 
     path = tmp_path / "reminders.json"
     store = ReminderStore(path=path)

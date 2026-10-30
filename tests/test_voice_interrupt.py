@@ -11,7 +11,7 @@ import time
 import numpy as np
 import pytest
 
-from nikki import voice_interrupt
+from nikki.interaction import voice_interrupt
 
 
 def _frames(rms: float, n: int = 160) -> np.ndarray:
@@ -140,6 +140,67 @@ def test_triggers_at_most_once_per_window(monkeypatch):
         clock[0] += 0.02
     _wait_for_trigger(triggered)
     assert triggered == [True]  # not called again on every subsequent loud block
+
+
+# -- generation (stale-interrupt guard support) --------------------------
+
+
+def test_generation_is_none_before_any_start():
+    listener, _triggered = _listener()
+    assert listener.generation is None
+
+
+def test_generation_reflects_the_value_passed_to_start(monkeypatch):
+    monkeypatch.setattr(
+        voice_interrupt.sd, "InputStream", lambda **kw: _FakeStreamForGeneration()
+    )
+    listener, _triggered = _listener()
+    listener.start(generation=7)
+    assert listener.generation == 7
+
+
+def test_generation_updates_on_a_later_start(monkeypatch):
+    monkeypatch.setattr(
+        voice_interrupt.sd, "InputStream", lambda **kw: _FakeStreamForGeneration()
+    )
+    listener, _triggered = _listener()
+    listener.start(generation=1)
+    listener.stop()
+    listener.start(generation=2)
+    assert listener.generation == 2
+
+
+def test_on_trigger_stays_a_zero_arg_callable(monkeypatch):
+    # Regression: on_trigger must NOT be called with the generation as a
+    # positional argument -- that broke every existing zero-arg on_trigger
+    # callback (including this module's own tests) the first time this was
+    # tried. Callers that need the generation read it from
+    # listener.generation inside their own on_trigger, not from an argument.
+    monkeypatch.setattr(
+        voice_interrupt.sd, "InputStream", lambda **kw: _FakeStreamForGeneration()
+    )
+    listener, triggered = _listener(min_spike_s=0.05)
+    listener.start(generation=3)
+    for _ in range(10):
+        listener._callback(_frames(0.02), 160, None, None)
+    clock = [1000.0]
+    monkeypatch.setattr(voice_interrupt.time, "monotonic", lambda: clock[0])
+    for _ in range(5):
+        listener._callback(_frames(0.3), 160, None, None)
+        clock[0] += 0.02
+    _wait_for_trigger(triggered)
+    assert triggered == [True]  # the zero-arg lambda fired without a TypeError
+
+
+class _FakeStreamForGeneration:
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
 
 
 # -- start()/stop() lifecycle (sounddevice mocked, no real hardware) ------

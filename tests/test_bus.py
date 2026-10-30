@@ -9,7 +9,7 @@ connection), which is all the roadmap's Phase 0 test calls for.
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from nikki.bus import EventBus
+from nikki.core.bus import EventBus
 
 
 @pytest.fixture

@@ -5,8 +5,8 @@ window_avoid.blocked_rects() (pick falls back when the zone is blocked).
 """
 import random
 
-from nikki import icon_targets
-from nikki.icon_targets import icon_zone, pick_icon_spot, roll_icon_peek
+from nikki.perception import icon_targets
+from nikki.perception.icon_targets import icon_zone, pick_icon_spot, roll_icon_peek
 
 
 class _FixedRng:

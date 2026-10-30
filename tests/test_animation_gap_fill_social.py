@@ -11,7 +11,8 @@ logic), not stubs, except _say_ambient which is stubbed to avoid pulling
 in the full TTS/threading machinery that isn't the point of these tests."""
 from types import SimpleNamespace
 
-from nikki import sprites, ui
+from nikki.avatar import sprites
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(**overrides):
@@ -183,7 +184,7 @@ def test_maybe_fire_apology_only_fires_once_per_teased_burst(monkeypatch):
 
 
 def _bare_bubble_for_quip(**overrides):
-    from nikki.ui_speech import _IDLE_ANTICS
+    from nikki.ui.ui_speech import _IDLE_ANTICS
 
     b = ui.Bubble.__new__(ui.Bubble)
     b.status = "idle"
@@ -256,7 +257,7 @@ def test_maybe_quip_other_antic_lines_still_use_bow_not_stretch(monkeypatch):
     rolls = iter([0.0, 1.0, 0.0])
     monkeypatch.setattr("random.random", lambda: next(rolls))
     b, _idle_antics = _bare_bubble_for_quip()
-    import nikki.activities as activities_module
+    import nikki.companion.activities as activities_module
 
     monkeypatch.setattr(activities_module, "pick_activity", lambda traits, needs: {"lines": ["*does a little activity*"]})
     b._maybe_quip()

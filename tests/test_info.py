@@ -4,7 +4,8 @@ search-result HTML for a CSS class Google renames often enough that lookup
 was effectively broken more often than not."""
 import requests
 
-from nikki import info, tts
+from nikki.companion import info
+from nikki.interaction import tts
 
 
 class _FakeResponse:

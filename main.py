@@ -6,15 +6,17 @@ means the mic only opens for the few seconds after you click the bubble.
 """
 from __future__ import annotations
 
-from nikki import face_auth, single_instance, stt, tts
-from nikki.config import AUTH_REQUIRED
-from nikki.ui import run
+from nikki.core import single_instance
+from nikki.interaction import face_auth, stt, tts
+from nikki.core.config import AUTH_REQUIRED
+from nikki.ui.bubble import run
 
 
 def main() -> None:
     single_instance.acquire_or_exit()
 
     if AUTH_REQUIRED:
+        stt.calibrate()  # before the passphrase fallback's listen -- see stt.calibrate
         tts.say("Let me see who's there.")
         name = face_auth.identify_or_passphrase(stt.listen)
         if not name:

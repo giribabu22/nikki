@@ -1,7 +1,7 @@
 """Tests for nikki/state_machine.py -- the priority-tier gate that formalizes
 what used to be scattered `status != "idle"` guards across ui_wander.py and
 ui_reactions.py."""
-from nikki import state_machine
+from nikki.core import state_machine
 
 
 def test_idle_is_always_a_valid_exit():

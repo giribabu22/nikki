@@ -1,7 +1,7 @@
 """Tests for nikki/games.py -- voice mini-games (pure logic, fake I/O)."""
 import random
 
-from nikki import games
+from nikki.companion import games
 
 
 class Scripted:

@@ -9,7 +9,8 @@ tests/test_ui_game_reactions.py / tests/test_ui_state_priority.py."""
 import time
 from types import SimpleNamespace
 
-from nikki import tts, ui
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(focus_mode="coding", curiosity=90.0, last_app_reaction=0.0):

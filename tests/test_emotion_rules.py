@@ -1,6 +1,6 @@
 """Tests for nikki/emotion_rules.py -- Phase 2 (Character 2.0 plan)
 declarative event -> emotional-response rules."""
-from nikki import affection, emotion_rules, needs
+from nikki.ai import affection, emotion_rules, needs
 
 
 def test_rule_for_known_event_returns_rule():
@@ -19,7 +19,7 @@ def test_every_rule_has_positive_cooldown_or_explicit_zero():
 
 
 def test_every_rule_mood_bias_targets_a_real_mood():
-    from nikki import moods
+    from nikki.ai import moods
 
     for event, rule in emotion_rules.EMOTION_RULES.items():
         for mood in rule.mood_bias:

@@ -6,18 +6,54 @@ out loud."""
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from nikki import commands, guard, meetings, presence, tts
-from nikki.needs import Needs
-from nikki.personality import Personality
-from nikki.reminders import ReminderStore
+from nikki.automation import commands
+from nikki.companion import meetings
+from nikki.core import guard
+from nikki.interaction import tts
+from nikki.perception import presence
+from nikki.ai.needs import Needs
+from nikki.ai.personality import Personality
+from nikki.companion.reminders import ReminderStore
 
 
 class _Recorder:
     def __init__(self):
         self.lines: list[str] = []
 
-    def __call__(self, text):
+    def __call__(self, text, **kwargs):
+        # kwargs carries the Performance Controller's mood/body/priority/
+        # intensity on the emotive lines -- not what these tests assert on.
         self.lines.append(text)
+
+
+def test_sanitize_project_name_replaces_spaces_with_underscores():
+    assert commands._sanitize_project_name("my cool app") == "my_cool_app"
+
+
+def test_sanitize_project_name_strips_path_traversal_segments():
+    # Regression: a spoken/AI-derived name reaching PROJECTS_DIR
+    # unsanitized was a path-traversal risk -- "../../Windows/Temp/x"
+    # must collapse to a single safe path segment, never escape
+    # PROJECTS_DIR when joined into a path.
+    assert commands._sanitize_project_name("../../Windows/Temp/x") == "Windows_Temp_x"
+
+
+def test_sanitize_project_name_strips_backslashes_too():
+    assert commands._sanitize_project_name("..\\..\\evil") == "evil"
+
+
+def test_sanitize_project_name_falls_back_to_a_generic_name_when_empty():
+    assert commands._sanitize_project_name("..") == "project"
+    assert commands._sanitize_project_name("   ") == "project"
+    assert commands._sanitize_project_name("/") == "project"
+
+
+def test_sanitize_project_name_result_never_contains_a_path_separator():
+    for name in ("../../etc/passwd", "a/b\\c", "..", "normal name", ""):
+        result = commands._sanitize_project_name(name)
+        assert "/" not in result
+        assert "\\" not in result
+        assert ".." not in result.split("_")
 
 
 def _state(tmp_path):

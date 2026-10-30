@@ -4,8 +4,8 @@ Covers the pure diff (moved_windows), the watcher's first-poll seeding
 (silent), exactly-one-event-per-moved-window, no events on unchanged
 state, and the inert/available gates.
 """
-from nikki import window_watch
-from nikki.window_watch import WindowMoveWatcher, moved_windows
+from nikki.perception import window_watch
+from nikki.perception.window_watch import WindowMoveWatcher, moved_windows
 
 
 # -- pure diff -------------------------------------------------------------

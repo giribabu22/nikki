@@ -4,7 +4,7 @@ logic only (no camera/mediapipe involved): landmarks are faked as plain
 namespaces with .x/.y, same 21-point layout MediaPipe's hand model uses."""
 from types import SimpleNamespace
 
-from nikki.vision_games import classify_hand
+from nikki.perception.vision_games import classify_hand
 
 
 def _lm(x, y):

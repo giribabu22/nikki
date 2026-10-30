@@ -1,5 +1,5 @@
 """Tests for nikki/moods.py -- the 12-mood vocabulary."""
-from nikki import moods
+from nikki.ai import moods
 
 
 def test_twelve_moods():
@@ -10,7 +10,10 @@ def test_twelve_moods():
 
 def test_every_mood_has_all_data():
     tables = {
-        "base_clip": {"idle", "walk", "sleepy", "grumpy"},
+        "base_clip": {
+            "idle", "walk", "sleepy", "grumpy", "happy", "curious", "playful",
+            "silly", "nervous", "proud", "grateful", "shocked",
+        },
         "sit_chance": None,
         "reversal_chance": None,
         "wander_pause_ms": None,
@@ -58,16 +61,25 @@ def test_startup_mood_is_valid():
 
 
 def test_base_clip_new_moods_reuse_existing_clips():
-    # Every mood must map to a clip sprites actually exposes (the generated
-    # skins ship a grumpy row; on the built-in sheet GRUMPY is empty and the
-    # UI falls back to idle -- the mapping itself is still valid either way).
-    from nikki import sprites
+    # Every mood must map to a clip name sprites.py actually exposes as a
+    # module attribute (existence, not non-emptiness -- an unregenerated
+    # skin legitimately resolves a mood-idle row empty and the UI falls
+    # back to idle, same contract as grumpy/GRUMPY always had).
+    from nikki.avatar import sprites
 
     clip_to_frames = {
         "idle": sprites.IDLE,
         "walk": sprites.WALK,
         "sleepy": sprites.SLEEPY,
         "grumpy": sprites.GRUMPY,
+        "happy": sprites.HAPPY,
+        "curious": sprites.CURIOUS,
+        "playful": sprites.PLAYFUL,
+        "silly": sprites.SILLY,
+        "nervous": sprites.NERVOUS,
+        "proud": sprites.PROUD,
+        "grateful": sprites.GRATEFUL,
+        "shocked": sprites.SHOCKED,
     }
     for mood in moods.MOODS:
         assert moods.BASE_CLIP[mood] in clip_to_frames

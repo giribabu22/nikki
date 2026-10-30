@@ -3,12 +3,7 @@ downloads-completed reactions.
 
 Covers the pure classification/diff functions, the watcher's seeding
 behavior (no replay of pre-existing state), and the opt-in gates."""
-from nikki.dev_watch import (
-    DevWatcher,
-    classify_build_status,
-    is_partial_download,
-    new_completed_downloads,
-)
+from nikki.companion.dev_watch import DevWatcher, classify_build_status, is_partial_download, new_completed_downloads
 
 
 # -- pure classification -----------------------------------------------------
@@ -156,6 +151,27 @@ def test_downloads_new_file_publishes_download_completed(tmp_path):
     (tmp_path / "report.pdf").write_text("x")
     watcher.check()
     assert ("download_completed", {"text": "report.pdf"}) in bus.events
+
+
+# -- start()/stop() lifecycle -------------------------------------------
+
+
+def test_stop_resets_thread_so_a_later_start_actually_restarts():
+    # Regression: stop() used to set the shutdown Event but never reset
+    # self._thread to None or join it -- a later start() call saw
+    # self._thread is not None and silently no-opped, leaving the watcher
+    # permanently dead until process restart even though it looked "on".
+    watcher = DevWatcher(status_path_fn=lambda: "")
+    watcher.start()
+    assert watcher._thread is not None
+    first_thread = watcher._thread
+    watcher.stop()
+    assert watcher._thread is None
+    assert not first_thread.is_alive()
+    watcher.start()
+    assert watcher._thread is not None
+    assert watcher._thread.is_alive()
+    watcher.stop()
 
 
 def test_downloads_partial_file_does_not_publish(tmp_path):

@@ -1,5 +1,5 @@
 """Tests for nikki/routine.py -- the Phase 7 daily routine scheduler."""
-from nikki.routine import RoutineScheduler, _QUIPS, _fake_hour, bucket_for_hour, transition_quip
+from nikki.ai.routine import RoutineScheduler, _QUIPS, _fake_hour, bucket_for_hour, transition_quip
 
 
 class _FakeBus:
@@ -33,7 +33,7 @@ def test_buckets_match_moods_partition():
     new ones -- so every hour that moods.weights_for_hour groups together
     must land in the same routine bucket, and no two different mood tables
     may share a routine bucket."""
-    from nikki import moods
+    from nikki.ai import moods
 
     hour_to_mood_table = {h: tuple(sorted(moods.weights_for_hour(h).items())) for h in range(24)}
     mood_groups = {}

@@ -5,9 +5,10 @@ import json
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from nikki import debug_log, relationship_memory
-from nikki.bus import EventBus
-from nikki.relationship_memory import RelationshipMemory
+from nikki.ai import relationship_memory
+from nikki.core import debug_log
+from nikki.core.bus import EventBus
+from nikki.ai.relationship_memory import RelationshipMemory
 
 
 @pytest.fixture

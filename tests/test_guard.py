@@ -4,7 +4,7 @@ so this module is just a small persisted log: log_alert()/recent_alerts()/
 clear_log()."""
 from datetime import datetime
 
-from nikki import guard
+from nikki.core import guard
 
 
 def test_recent_alerts_empty_by_default(monkeypatch, tmp_path):

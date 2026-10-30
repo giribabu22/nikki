@@ -3,7 +3,7 @@ today_agenda() and joined_today(). Both read data/meetings.json without
 mutating it, unlike check_and_join_due()."""
 from datetime import date, datetime
 
-from nikki import meetings
+from nikki.companion import meetings
 
 
 def _write(monkeypatch, tmp_path, entries):

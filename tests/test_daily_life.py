@@ -2,9 +2,10 @@
 scheduler. Clock-injectable, no Qt/timer needed."""
 import random
 
-from nikki import debug_log, goals
-from nikki.daily_life import DailyLifeScheduler
-from nikki.goals import GoalSignals
+from nikki.ai import goals
+from nikki.core import debug_log
+from nikki.ai.daily_life import DailyLifeScheduler
+from nikki.ai.goals import GoalSignals
 
 
 class _PreferNapRng:
@@ -82,7 +83,7 @@ def test_check_logs_goal_change_to_debug_log():
 def test_subscribe_to_publishes_goal_changed_on_bus():
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()

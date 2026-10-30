@@ -1,7 +1,7 @@
 """Tests for nikki/affection.py's Phase 5 (Character 2.0 plan)
 RELATIONSHIP_STYLE / style_for -- the declarative per-tier behavioral-
 difference reference table."""
-from nikki import affection
+from nikki.ai import affection
 
 
 def test_style_for_every_real_tier():

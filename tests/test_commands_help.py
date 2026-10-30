@@ -5,7 +5,8 @@ HELP_SECTIONS so the suggestion dictionary can never drift from what the
 Help window actually lists."""
 from types import SimpleNamespace
 
-from nikki import commands, llm
+from nikki.ai import llm
+from nikki.automation import commands
 
 
 # -- _closest_command: pure matcher -----------------------------------------
@@ -46,7 +47,7 @@ def test_near_miss_speaks_a_suggestion_and_skips_the_llm(monkeypatch):
     # as a substring) and starts the real game instead.
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
     said = []
-    monkeypatch.setattr(commands.tts, "say", lambda text: said.append(text))
+    monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: said.append(text))
     llm_calls = []
     monkeypatch.setattr(commands.llm, "available", lambda: True)
     monkeypatch.setattr(
@@ -65,7 +66,7 @@ def test_near_miss_speaks_a_suggestion_and_skips_the_llm(monkeypatch):
 def test_unrelated_unmatched_phrase_still_reaches_the_llm(monkeypatch):
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
     said = []
-    monkeypatch.setattr(commands.tts, "say", lambda text: said.append(text))
+    monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: said.append(text))
     llm_calls = []
     monkeypatch.setattr(commands.llm, "available", lambda: True)
     monkeypatch.setattr(

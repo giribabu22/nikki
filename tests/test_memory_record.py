@@ -1,6 +1,6 @@
 """Tests for nikki/memory_record.py -- Phase 6 (Character 2.0 plan) shared
 memory-record safeguards."""
-from nikki.memory_record import MemoryRecord, is_stale
+from nikki.ai.memory_record import MemoryRecord, is_stale
 
 
 def test_defaults_are_reasonable():

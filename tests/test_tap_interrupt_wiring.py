@@ -4,7 +4,8 @@ full idle. Same "construct via __new__, no real Qt widgets" approach as
 the other ui_*.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import tts, ui
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(status="idle"):

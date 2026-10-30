@@ -2,7 +2,7 @@
 experience controls."""
 import pytest
 
-from nikki.user_controls import PRESETS, UserControls
+from nikki.interaction.user_controls import PRESETS, UserControls
 
 
 @pytest.fixture

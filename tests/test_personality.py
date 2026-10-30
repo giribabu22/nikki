@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from nikki.personality import PRESETS, TRAITS, Personality, factor, preset_name
+from nikki.ai.personality import PRESETS, TRAITS, Personality, factor, preset_name
 
 
 def test_all_traits_present(tmp_path):

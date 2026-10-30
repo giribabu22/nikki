@@ -9,7 +9,9 @@ Same "construct via __new__, no real Qt widgets" approach as
 test_farewell_signature_wiring.py."""
 from types import SimpleNamespace
 
-from nikki import character, guard, ui, ui_reactions
+from nikki.ai import character
+from nikki.core import guard
+from nikki.ui import bubble as ui, ui_reactions
 
 
 def _bare_bubble():

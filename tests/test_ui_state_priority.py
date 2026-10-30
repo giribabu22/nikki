@@ -13,7 +13,7 @@ directly; only the priority-gating logic is under test here, not the tray
 icon repaint."""
 from types import SimpleNamespace
 
-from nikki import ui, ui_reactions
+from nikki.ui import bubble as ui, ui_reactions
 
 
 def _bare_bubble(status="idle", mood="happy"):

@@ -6,7 +6,7 @@ when the module was imported with NIKKI_DEBUG=true, which is decided once at
 import time -- these tests only exercise the always-on ring-buffer/formatting
 contract, not the env-gated file handler.
 """
-from nikki import debug_log
+from nikki.core import debug_log
 
 
 def _clear():

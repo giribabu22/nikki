@@ -7,7 +7,8 @@ flips status to "listening" (with the mic-waveform meter, when wired up)
 around each turn."""
 from types import SimpleNamespace
 
-from nikki import commands, stt
+from nikki.automation import commands
+from nikki.interaction import stt
 
 
 class _Bus:
@@ -206,3 +207,44 @@ def test_play_trivia_loss_publishes_game_loss_not_game_win(monkeypatch):
 
     assert ("game_loss", {}) in bus.events
     assert ("game_win", {}) not in bus.events
+
+
+# -- a garbled answer is asked for again, not scored as wrong ----------------------
+
+
+def _scripted_listen(monkeypatch, results):
+    """stt.listen stand-in returning (text, last_status) pairs in order."""
+    script = iter(results)
+
+    def _listen(**_kw):
+        text, status = next(script)
+        stt.last_status = status
+        return text
+
+    monkeypatch.setattr(stt, "last_status", None)
+    monkeypatch.setattr(stt, "listen", _listen)
+
+
+def test_game_listen_asks_again_when_words_were_heard_but_not_made_out(monkeypatch):
+    said = []
+    monkeypatch.setattr(commands.tts, "say", said.append)
+    _scripted_listen(monkeypatch, [(None, "unclear"), ("mars", "heard")])
+    assert commands._game_listen(SimpleNamespace(bus=None, level_meter=None))() == "mars"
+    assert said == ["Sorry, say that again?"]
+
+
+def test_game_listen_asks_again_only_once(monkeypatch):
+    said = []
+    monkeypatch.setattr(commands.tts, "say", said.append)
+    _scripted_listen(monkeypatch, [(None, "unclear"), (None, "unclear")])
+    assert commands._game_listen(SimpleNamespace(bus=None, level_meter=None))() is None
+    assert said == ["Sorry, say that again?"]
+
+
+def test_game_listen_does_not_ask_again_after_silence(monkeypatch):
+    # Not answering is a legitimate move (and reaction-time games time it).
+    said = []
+    monkeypatch.setattr(commands.tts, "say", said.append)
+    _scripted_listen(monkeypatch, [(None, "silence")])
+    assert commands._game_listen(SimpleNamespace(bus=None, level_meter=None))() is None
+    assert said == []

@@ -8,7 +8,9 @@ _set_action is the real bound method here (pure attribute assignment, no
 Qt needed), not a stub."""
 from types import SimpleNamespace
 
-from nikki import goals, sprites, ui
+from nikki.ai import goals
+from nikki.avatar import sprites
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(**overrides):
@@ -60,7 +62,7 @@ def test_sync_action_following_but_not_chasing_still_uses_walk():
 
 
 def test_run_has_a_faster_frame_interval_than_walk():
-    from nikki.ui_animation import _ACTION_FRAME_MS
+    from nikki.avatar.ui_animation import _ACTION_FRAME_MS
 
     assert _ACTION_FRAME_MS["run"] < _ACTION_FRAME_MS["walk"]
 

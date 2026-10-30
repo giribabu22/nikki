@@ -4,9 +4,9 @@ for the one subscribe_to wiring test."""
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from nikki import debug_log
-from nikki.bus import EventBus
-from nikki.emotional_events import EmotionalEventTracker
+from nikki.core import debug_log
+from nikki.core.bus import EventBus
+from nikki.ai.emotional_events import EmotionalEventTracker
 
 
 def test_apply_known_event_accepted():

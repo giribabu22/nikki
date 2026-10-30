@@ -13,17 +13,11 @@ Same "construct via __new__, no real Qt widgets" approach as
 test_ui_game_reactions.py/test_daily_life_tick_wiring.py."""
 from types import SimpleNamespace
 
-from nikki import (
-    affection as affection_module,
-    character_brain,
-    daily,
-    goals,
-    needs as needs_module,
-    reactions,
-    social_awareness,
-    tts,
-    ui,
-)
+from nikki.ai import affection as affection_module, character_brain, goals, needs as needs_module, social_awareness
+from nikki.avatar import reactions
+from nikki.companion import daily
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(**overrides):

@@ -2,7 +2,8 @@
 signature character behaviors."""
 import random
 
-from nikki import character, signature_behaviors
+from nikki.ai import character
+from nikki.avatar import signature_behaviors
 
 
 def test_unknown_category_returns_none():

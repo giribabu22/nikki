@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pyperclip
 
-from nikki import system_control
+from nikki.interaction import system_control
 
 
 def test_read_clipboard_empty(monkeypatch):

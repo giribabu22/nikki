@@ -4,8 +4,8 @@ wake-from-sleep, input-idle time).
 Covers the pure classification (is_locked), the watcher's first-poll
 seeding (silent, no startup events), locked/unlocked and idle transitions,
 the sleep-gap heuristic, and the availability gate."""
-from nikki import session_watch
-from nikki.session_watch import SessionWatcher, is_locked
+from nikki.companion import session_watch
+from nikki.companion.session_watch import SessionWatcher, is_locked
 
 
 # -- pure classification -----------------------------------------------------
@@ -133,6 +133,27 @@ def test_normal_poll_gap_does_not_publish_session_woke():
     clock.advance(2.0)
     watcher.check()
     assert all(name != "session_woke" for name, _ in bus.events)
+
+
+# -- start()/stop() lifecycle -------------------------------------------
+
+
+def test_stop_resets_thread_so_a_later_start_actually_restarts(monkeypatch):
+    # Regression: stop() used to set the shutdown Event but never reset
+    # self._thread to None or join it -- a later start() call saw
+    # self._thread is not None and silently no-opped.
+    monkeypatch.setattr(session_watch, "available", lambda: True)
+    watcher = SessionWatcher(poll_s=0.05)
+    watcher.start()
+    assert watcher._thread is not None
+    first_thread = watcher._thread
+    watcher.stop()
+    assert watcher._thread is None
+    assert not first_thread.is_alive()
+    watcher.start()
+    assert watcher._thread is not None
+    assert watcher._thread.is_alive()
+    watcher.stop()
 
 
 # -- availability gate --------------------------------------------------------

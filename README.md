@@ -67,13 +67,21 @@ presented as a floating tap-to-talk bubble instead of a console window.
   recognized against one shared model: `python -m nikki.face_auth "Name"`,
   or right-click the bubble -> "Re-enroll face" to add someone without a
   terminal.
-- **Hand-gesture mouse control** ([nikki/gestures.py](nikki/gestures.py)):
-  MediaPipe hand-tracking + `pyautogui`. Index finger moves the cursor,
-  thumb+index pinch = left click/drag, thumb+middle pinch = right click,
-  index+middle held together and moved vertically = scroll. Off by default,
-  toggled with "Nikki, start/stop gesture control" since it drives your real
-  OS cursor while running. `pyautogui`'s corner fail-safe stays on: yank the
-  cursor into any screen corner to kill it instantly if a gesture misfires.
+- **Head-steered mouse + hand-gesture clicks** ([nikki/perception/gestures.py](nikki/perception/gestures.py)):
+  MediaPipe FaceMesh + hand-tracking + `pyautogui`. Turning/tilting your head
+  away from center steers the cursor joystick-style (further off-center =
+  faster, centered = stopped); the hand handles everything else at the same
+  time -- thumb+index pinch = left click (hold = drag), thumb+middle pinch =
+  right click, thumb+pinky pinch raised/lowered = zoom in/out (Ctrl+scroll),
+  index+middle raised and held together, then raised/lowered = scroll, open
+  palm held = pause hand gestures. Off by default, toggled with "Nikki,
+  start/stop gesture control" since it drives your real OS cursor while
+  running; say "recenter" if the cursor drifts, "precision mode" for small
+  targets. `NIKKI_GESTURE_CURSOR_SPEED` / `NIKKI_GESTURE_DEADZONE_DEG` tune the
+  feel, and `python scripts/gesture_diagnostics.py` shows live what it sees
+  (head offset, pinch distances vs thresholds, hand shape) without touching
+  the real cursor. `pyautogui`'s corner fail-safe stays on: yank the cursor
+  into any screen corner to kill it instantly if a gesture misfires.
   Pinned to `mediapipe==0.10.18` -- mediapipe 1.0+ removed the
   `solutions.hands` API this module uses in favor of a new Task API, so
   don't casually bump this dependency without a rewrite.
@@ -260,6 +268,55 @@ built the architectural spine and the state that later phases consume; v6
 - **Make your own**: `python -m nikki.make_avatar` regenerates the shipped
   skins from their color/species configs, and adding a new character is one
   config entry (body/belly/cheek colors + ears/tail/beak) plus a re-run.
+
+## New in v8: hand play
+
+- **Play with Nikki using your hands** ([nikki/perception/hand_play.py](nikki/perception/hand_play.py),
+  [nikki/ui/ui_hand_play.py](nikki/ui/ui_hand_play.py)): the four modes of
+  the [3D Model Playground](https://github.com/collidingScopes/3d-model-playground)
+  (MIT), adapted to a 2D desktop pet, on top of a hand-driven mouse.
+- **Your hand is the mouse**: moving your hand moves the real cursor
+  (it follows your index knuckle, so pinching doesn't knock it off target;
+  slow moves are precise, quick sweeps cross the screen). A thumb+index
+  pinch is the left mouse button -- click and drag anything. What a pinch
+  that starts *on Nikki* does depends on the mode:
+  - **drag** -- a plain mouse press, so she's picked up and carried; let go
+    and she drops back to the taskbar.
+  - **rotate** -- pinch and swipe sideways to turn her to face that way.
+  - **scale** -- pinch, add your other hand's pinch, and pull them apart or
+    together to resize her (0.5x-2x, kept across restarts as a custom size).
+  - **animate** -- pinch and swipe up/down to flip through her poses (only
+    the ones the current avatar has); the pose holds until you pick her up
+    or stop hand play.
+  During rotate/scale/animate the cursor stays put so the swipe doesn't
+  fling it off her.
+- **Built to hold on**: you don't need pixel-perfect aim -- a pinch within
+  40px of her catches her (her glow brightens when it would), and in drag
+  mode the cursor snaps onto her first. A carry survives a blurred frame or
+  a hand briefly lost to motion blur; the cursor glides at ~120Hz rather
+  than jumping once per camera frame, and holds still for a moment around
+  each press/release so clicks land where you aimed. Only one hand is
+  tracked except in scale mode, which keeps tracking fast. With
+  `NIKKI_DEBUG=true`, `data/debug.log` records the hand-tracking frame rate
+  every few seconds.
+- **Hand shapes** (hold your hand still for about a second, no pinch):
+  open palm -> she waves, fist -> she cheers, thumbs up -> she's happy,
+  pointing finger -> a random trick (dance, spin, bow, cheer...). Skins
+  without a clip (the built-in sheet lacks most) hop instead.
+- **Turning it on**: right-click Nikki -> **Start hand play** (right under
+  "Start gesture control"; it becomes "Stop hand play" while running), or
+  say "start hand play" / "stop hand play". **Feature Status** shows whether
+  it's on and in which mode.
+- **Switching modes**: right-click -> **Hand play mode**, say "drag mode" /
+  "rotate mode" / "scale mode" / "animate mode", or hold a peace sign
+  (index + middle finger up) for about two-thirds of a second to cycle to
+  the next mode. A colored glow under her feet shows the active mode (blue
+  drag, yellow rotate, green scale, purple animate).
+- **Never alongside gesture control**: both need the webcam and both drive
+  the cursor, so starting one turns the other off. pyautogui's corner
+  fail-safe still applies: slam the real mouse into a screen corner and any
+  held pinch lets go.
+  Camera games pause hand play and bring it back in the same mode.
 
 ## Floating desktop pet ([nikki/ui.py](nikki/ui.py))
 

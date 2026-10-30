@@ -1,15 +1,8 @@
 """Tests for nikki/memory.py -- the Phase 5 memory engine (habit learning)."""
 import pytest
 
-from nikki.context import APP_REACTIONS
-from nikki.memory import (
-    MemoryStore,
-    _DEFAULT_WINDOW_DAYS,
-    _MIN_DISTINCT_DAYS,
-    _MIN_OCCURRENCES,
-    _env_window_days,
-    habit_line,
-)
+from nikki.ai.context import APP_REACTIONS
+from nikki.ai.memory import MemoryStore, _DEFAULT_WINDOW_DAYS, _MIN_DISTINCT_DAYS, _MIN_OCCURRENCES, _env_window_days, habit_line
 
 
 class _FakeBus:
@@ -89,6 +82,53 @@ def test_old_events_outside_window_ignored(tmp_path):
         store._append("app_focused", "edge", _ts(i, 10))
     store.analyze()
     assert store.habits() == []
+
+
+# -- prune_old_events (retention) --------------------------------------
+
+
+def test_prune_old_events_drops_entries_past_the_window(tmp_path):
+    store = MemoryStore(
+        bus=_FakeBus(),
+        path=tmp_path / "events.jsonl",
+        habits_path=tmp_path / "habits.json",
+        window_days=14,
+    )
+    store._append("app_focused", "edge", _ts(20, 10))  # outside the window
+    store._append("app_focused", "edge", _ts(1, 10))  # inside the window
+    removed = store.prune_old_events(now=_ts(0, 12))
+    assert removed == 1
+    remaining = store.events_since(0.0)
+    assert len(remaining) == 1
+    assert remaining[0][1] == "edge"
+
+
+def test_prune_old_events_keeps_everything_within_the_window(tmp_path):
+    store = MemoryStore(
+        bus=_FakeBus(),
+        path=tmp_path / "events.jsonl",
+        habits_path=tmp_path / "habits.json",
+        window_days=14,
+    )
+    store._append("tap", "", _ts(1, 10))
+    store._append("tap", "", _ts(2, 10))
+    removed = store.prune_old_events(now=_ts(0, 12))
+    assert removed == 0
+    assert len(store.events_since(0.0)) == 2
+
+
+def test_analyze_prunes_old_events_from_disk_on_its_own_tick(tmp_path):
+    # analyze() (the existing 60s worker tick) calls prune_old_events()
+    # itself -- no new timer/plumbing needed to get retention.
+    store = MemoryStore(
+        bus=_FakeBus(),
+        path=tmp_path / "events.jsonl",
+        habits_path=tmp_path / "habits.json",
+        window_days=14,
+    )
+    store._append("app_focused", "edge", _ts(20, 10))
+    store.analyze(now=_ts(0, 12))
+    assert store.events_since(0.0) == []
 
 
 def test_habits_round_trip(tmp_path):
@@ -206,7 +246,7 @@ def test_habit_line_fallbacks():
 
 
 def test_env_window_days(monkeypatch, tmp_path):
-    import nikki.memory as mem
+    import nikki.ai.memory as mem
 
     monkeypatch.setenv("NIKKI_HABIT_WINDOW_DAYS", "3")
     store = MemoryStore(path=tmp_path / "e.jsonl", habits_path=tmp_path / "h.json", window_days=None)

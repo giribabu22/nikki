@@ -1,8 +1,8 @@
 """Tests for nikki/activities.py -- the Phase 8 idle activities library."""
 import random
 
-from nikki.activities import ACTIVITIES, activity_weights, pick_activity
-from nikki.needs import Needs
+from nikki.companion.activities import ACTIVITIES, activity_weights, pick_activity
+from nikki.ai.needs import Needs
 
 
 class _FixedRng:

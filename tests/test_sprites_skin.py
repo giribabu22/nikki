@@ -10,19 +10,24 @@ import json
 
 import pytest
 
-from nikki import sprites
-from nikki.appearance import Appearance
+from nikki.avatar import sprites
+from nikki.avatar.appearance import Appearance
 
 GENERATED = [n for n in sprites.available_skins() if n != sprites.BUILTIN_SKIN]
 
 # The generated sheets' row layout -- richer than the built-in sheet's
 # (more frames per pose = smoother motion), with four extra poses in rows
-# 8-11 and five more (Phase 12 gap-fill) in rows 12-16. sprites.py maps the
-# first 8 rows the same way as the built-in sheet and exposes 8-11 as
-# DANCE/CHEER/WAVE/GRUMPY, 12-16 as SAD/THANK_YOU/TEASE/APOLOGY/STRETCH.
+# 8-11, five more (Phase 12 gap-fill) in rows 12-16, and eight mood-idle
+# poses in rows 17-24. sprites.py maps the first 8 rows the same way as the
+# built-in sheet and exposes 8-11 as DANCE/CHEER/WAVE/GRUMPY, 12-16 as
+# SAD/THANK_YOU/TEASE/APOLOGY/STRETCH, 17-24 as
+# HAPPY/CURIOUS/PLAYFUL/SILLY/NERVOUS/PROUD/GRATEFUL/SHOCKED. BUILTIN_SKIN
+# ("nikki") stays excluded from GENERATED -- it's the original hand-drawn
+# sheet with its own much thinner row layout, not one of these.
 EXPECTED_ROW_COUNTS = {
     0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6,
     12: 8, 13: 6, 14: 6, 15: 8, 16: 8,
+    17: 8, 18: 8, 19: 8, 20: 8, 21: 8, 22: 8, 23: 8, 24: 8,
 }
 
 
@@ -125,7 +130,12 @@ def test_looping_clips_close_their_animation_loop():
     from PySide6.QtGui import QImage
 
     # (row, first_col, last_col) pairs that must be pixel-identical.
-    loop_pairs = {(0, 0, 11), (1, 0, 11), (2, 0, 11), (8, 0, 7), (10, 0, 5)}
+    loop_pairs = {
+        (0, 0, 11), (1, 0, 11), (2, 0, 11), (8, 0, 7), (10, 0, 5),
+        # Mood-idle poses (rows 17-24) -- all continuous ambient loops.
+        (17, 0, 7), (18, 0, 7), (19, 0, 7), (20, 0, 7),
+        (21, 0, 7), (22, 0, 7), (23, 0, 7), (24, 0, 7),
+    }
 
     def alpha_grid(cell):
         img = QImage(str(sprites._skin_dir(name) / f"r{cell[0]}_c{cell[1]}.png"))

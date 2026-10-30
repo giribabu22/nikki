@@ -1,7 +1,7 @@
 """Tests for nikki/presence.py -- face-detection-only presence scan."""
 import sys
 
-from nikki import presence
+from nikki.perception import presence
 
 
 def test_enabled_default_off(monkeypatch):

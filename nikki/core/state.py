@@ -1,0 +1,163 @@
+"""Unified pet state (Phase 0 of the living-companion roadmap). One object
+holds the pet's long-lived stores -- Affection, ReminderStore, the gesture
+controller -- so there's a single thing to pass around instead of a growing
+list of parallel state pools (the old commands.State vs. Bubble's instance
+attributes). It deliberately does not reimplement any store logic; it just
+owns one instance of each, plus the shared EventBus, so later phases (needs,
+traits, context) can add fields here rather than reaching into ui.py.
+
+The bus is attached by ui.py at startup (BrowserWorker sets state.bus) so
+voice-command code in commands.py can publish events (e.g. game_win)
+without commands.py importing the UI.
+"""
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from nikki.ai.affection import Affection
+from nikki.avatar.appearance import Appearance
+from nikki.core.config import BREAK_INTERVAL_MIN
+from nikki.ai.conversation import ConversationContext
+from nikki.companion.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
+from nikki.ai.daily_life import DailyLifeScheduler
+from nikki.ai.dialogue_quality import DialogueHistory
+from nikki.ai.emotional_events import EmotionalEventTracker
+from nikki.ai.episodic_memory import EpisodicMemoryStore
+from nikki.perception.gestures import GestureController
+from nikki.perception.hand_play import HandPlayController
+from nikki.companion.interview import InterviewStore
+from nikki.ai.memory import MemoryStore
+from nikki.ai.mood_weighting import RecentEvents
+from nikki.ai.needs import Needs
+from nikki.ai.personality import Personality
+from nikki.ai.relationship_memory import RelationshipMemory
+from nikki.companion.reminders import ReminderStore
+from nikki.ai.routine import RoutineScheduler
+from nikki.ai.semantic_memory import SemanticMemoryStore
+from nikki.interaction.user_controls import UserControls
+
+if TYPE_CHECKING:
+    from nikki.core.bus import EventBus
+
+
+class NikkiState:
+    def __init__(self) -> None:
+        self.muted = False
+        self.gestures = GestureController()
+        # Pinch gestures that move/turn/resize/pose Nikki herself rather
+        # than the OS cursor -- never runs alongside gestures (one camera).
+        self.hand_play = HandPlayController()
+        self.affection = Affection()
+        self.reminders = ReminderStore()
+        self.needs = Needs()
+        # Phase 2: the immutable birth chart -- traits multiply existing
+        # behavior knobs (sit/wander/reversal/drag/follow) as a read-only
+        # layer. Needs drift over time; Personality never changes.
+        self.personality = Personality()
+        # User-customizable appearance (right-click menu): manual outfit
+        # accessory, size, walking speed. Read by ui.py's paint/wander code;
+        # never mutated here.
+        self.appearance = Appearance()
+        # Phase 3: when the sensor events (music / notification / battery_low)
+        # last fired -- feeds the mood engine's second weighting pass. Named
+        # recent_events (not "context") so it can't be confused with Phase 4's
+        # DesktopContext, which lives on BrowserWorker, not here.
+        self.recent_events = RecentEvents()
+        # Character 2.0 Phase 2: cooldown-gated event -> mood-bias tracker
+        # (nikki/emotion_rules.py's declarative table) -- the direct
+        # "Event -> Mood influence" edge the periodic hour/needs/sensor
+        # drift above doesn't cover on its own.
+        self.emotional_events = EmotionalEventTracker()
+        # Character 2.0 Phase 3: which autonomous goal (nikki/goals.py) the
+        # pet is currently pursuing -- re-evaluated on the same 60s tick
+        # (see BrowserWorker's background_tick subscription in ui.py).
+        self.daily_life = DailyLifeScheduler()
+        # Character 2.0 Phase 5: one-time relationship milestones (first
+        # game, first win, first compliment, ...) -- complements Affection's
+        # continuous score/tier, unchanged.
+        self.relationship_memory = RelationshipMemory()
+        # Character 2.0 Phase 6: the other two memory categories the plan
+        # calls for -- facts explicitly told to Nikki (semantic) and
+        # short, auto-captured specific events (episodic). Habit memory
+        # (self.memory, above) and relationship memory (above) already
+        # covered the other two categories in everything but name.
+        self.semantic_memory = SemanticMemoryStore()
+        self.episodic_memory = EpisodicMemoryStore()
+        # Character 2.0 Phase 11: rolling record of recently-spoken lines
+        # (session-scoped) so idle chatter avoids repeating itself too
+        # frequently, beyond just the single-last-line rule ui_speech.py
+        # already had.
+        self.dialogue_history = DialogueHistory()
+        # Character 2.0 Phase 13: user-configurable speech/interaction/
+        # autonomous-behavior frequency, plus the four named presets --
+        # weights only, never a different character (personality/identity
+        # untouched).
+        self.user_controls = UserControls()
+        # Phase 5: the memory engine -- append-only event log plus learned
+        # habits. Subscribed to the bus and analyzed on the 60s tick by ui.py.
+        self.memory = MemoryStore()
+        # Interview Buddy: session history (topic/level/score/weak areas)
+        # persisted across restarts so a new session can recall last time's
+        # weak spots. Voice-driven, run entirely inline in commands.py --
+        # no separate UI window.
+        self.interviews = InterviewStore()
+        # Set by the Interview Dashboard's "Keep Answering" button (Qt main
+        # thread) and polled/cleared by run_interview's extend_check_fn on
+        # the worker thread after each answer -- the manual half of the
+        # "keep going" affordance, alongside the voice-native trailing-cue
+        # check (interview._wants_to_continue) run_interview also does.
+        self.interview_extend_event = threading.Event()
+        # Phase 7: the daily routine scheduler -- tracks the hour bucket
+        # (night/morning/midday/evening/late_evening, the same ones moods.py
+        # uses) and fires routine_transition on boundary crossings. Its bus is
+        # attached by ui.py alongside the other stores' subscriptions.
+        self.routine = RoutineScheduler()
+        # Daily-help: counts consecutive 60s ticks and publishes
+        # break_suggested once a continuous session runs long enough --
+        # the one genuinely new signal, no existing tracker to reuse.
+        # Helpful pets suggest a break sooner (personality.py, previously an
+        # unwired trait): the configured interval scales down toward half
+        # at max Helpful, same knob-multiplier pattern as the other traits.
+        self.session = SessionTracker(interval_min=BREAK_INTERVAL_MIN * self.personality.helpful_break_interval_factor())
+        # Checked every tick against the CURRENT hour bucket (not routine's
+        # bucket-transition event) so the briefing/recap still land the
+        # same day even if the pet starts already inside the target bucket.
+        self.daily_announcer = DailyAnnouncer()
+        # How long the LAPTOP itself has been on (psutil.boot_time()), not
+        # just this app's session -- a distinct, more insistent nudge once
+        # past config.LONG_SESSION_HOURS (see LaptopUptimeWatcher's docstring).
+        self.uptime_watcher = LaptopUptimeWatcher()
+        # Phase 11: the pet's *current* mood, synced from Bubble (ui.py) at
+        # startup and on each drift, so the contextual-AI fallback can
+        # reference it without reaching into the UI. None until first set.
+        self.mood: str | None = None
+        # The shared app event bus, attached by ui.py once it exists.
+        self.bus: EventBus | None = None
+        # Set by ui.py to the app's actual quit routine (goes through the
+        # same worker/browser/gesture cleanup as the tray's Quit action).
+        # Stays None (and the voice command becomes a no-op beyond saying
+        # goodbye) if commands.py is ever driven without that UI wired up.
+        self.on_quit: Callable[[], None] | None = None
+        # EMO-style additions: guard mode piggybacks on the existing opt-in
+        # presence scan (never bypasses its NIKKI_PRESENCE_SCAN gate -- see
+        # commands.py) rather than starting the camera itself; it's just a
+        # flag the presence-transition handler checks. focus_until is a
+        # timed mute (Focus/DND mode) auto-cleared on the 60s background
+        # tick, same cadence as reminders -- None means no focus session is
+        # active.
+        self.guard_mode = False
+        self.focus_until: datetime | None = None
+        # Set by ui.py's BrowserWorker to its LevelMeter -- lets a
+        # multi-turn voice game (commands.py's _game_listen) drive the same
+        # mic-waveform animation a tapped listen gets, instead of the pet
+        # just sitting in one static pose for the whole game. None (no
+        # animation, just the status flip) if driven without that UI wired up.
+        self.level_meter = None
+        # Multi-turn conversation: rolling window of recent turns plus
+        # pending-clarification state. Session-scoped (not persisted);
+        # attached here so every command handler can access it via state
+        # without needing its own parameter.
+        self.conversation = ConversationContext()

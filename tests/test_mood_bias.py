@@ -6,8 +6,8 @@ tests/test_mood_weighting.py); only the glow tint remains here.
 """
 import pytest
 
-from nikki.mood_bias import glow_tint
-from nikki.needs import Needs
+from nikki.ai.mood_bias import glow_tint
+from nikki.ai.needs import Needs
 
 
 @pytest.fixture

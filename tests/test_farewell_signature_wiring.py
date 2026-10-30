@@ -6,7 +6,8 @@ QTimer.singleShot are stubbed so nothing actually starts a background
 thread or needs a running Qt event loop."""
 from types import SimpleNamespace
 
-from nikki import sprites, ui, ui_menu
+from nikki.avatar import sprites
+from nikki.ui import bubble as ui, ui_menu
 
 
 def _bare_bubble():
@@ -45,7 +46,7 @@ def test_farewell_uses_signature_line_when_roll_passes(monkeypatch):
     b = _bare_bubble()
     b._quit_with_farewell()
     assert spoken
-    from nikki import character
+    from nikki.ai import character
 
     assert spoken[0] in character.NIKKI.signature_phrases["goodbye"]
 

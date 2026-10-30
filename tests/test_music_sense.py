@@ -1,7 +1,7 @@
 """Tests for nikki/music_sense.py -- pycaw music detection (logic only)."""
 import sys
 
-from nikki import music_sense
+from nikki.companion import music_sense
 
 
 def test_available_false_when_not_windows(monkeypatch):
@@ -37,7 +37,7 @@ def test_poll_once_false_when_no_sessions(monkeypatch):
 def test_system_sessions_ignored():
     """The 'system' mixer session (which always has a peak) must never count
     as music -- that's the whole point of the filter."""
-    from nikki.music_sense import _SYSTEM_SESSION_NAMES
+    from nikki.companion.music_sense import _SYSTEM_SESSION_NAMES
 
     for name in ("system", "microsoft sound mapper", "audio", ""):
         assert name in _SYSTEM_SESSION_NAMES

@@ -2,8 +2,8 @@
 booleans at every tier boundary, Best-Friend-only nicknames, and the
 Friend+ habit-line variants. Scoring/decay of Affection itself is untouched
 (covered by test_affection.py)."""
-from nikki.affection import Affection, _NICKNAMES
-from nikki.memory import habit_line
+from nikki.ai.affection import Affection, _NICKNAMES
+from nikki.ai.memory import habit_line
 
 # (score, tier, expected) -- every boundary floor/ceiling from _LEVELS
 _TIER_BOUNDARIES = [
@@ -68,7 +68,7 @@ def test_nickname_always_a_valid_choice():
 def test_greeting_is_tier_aware():
     """greeting() picks from the tier's own line pool (the levels table
     drives both level name and greeting set, so they can't drift apart)."""
-    from nikki.affection import _GREETINGS
+    from nikki.ai.affection import _GREETINGS
 
     for score, tier in [(5.0, "stranger"), (30.0, "acquaintance"), (50.0, "friend"),
                         (70.0, "close friend"), (90.0, "best friend")]:
@@ -90,7 +90,7 @@ def test_habit_line_app_focus_ignores_friend_flag():
     reactions (those are already friendly). reaction_for() picks randomly, so
     assert membership in the vs-code line pool rather than equality (that
     would compare two independent random draws and flake)."""
-    from nikki.context import APP_REACTIONS
+    from nikki.ai.context import APP_REACTIONS
 
     vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
     assert vs_code_lines

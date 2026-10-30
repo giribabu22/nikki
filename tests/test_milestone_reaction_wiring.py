@@ -4,7 +4,8 @@ ambient reactions. Same "construct via __new__" approach as the other
 ui_reactions.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import relationship_memory, ui
+from nikki.ai import relationship_memory
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(status="idle"):

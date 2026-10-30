@@ -1,7 +1,7 @@
 """Tests for nikki/reminders.py -- duration parsing and reminder storage."""
 from datetime import datetime, timedelta
 
-from nikki import reminders
+from nikki.companion import reminders
 
 
 def test_parse_duration_digits():

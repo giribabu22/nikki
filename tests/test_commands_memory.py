@@ -5,11 +5,12 @@ through the real SemanticMemoryStore/EpisodicMemoryStore but with tts/
 history stubbed, same pattern as tests/test_commands_daily.py."""
 from types import SimpleNamespace
 
-from nikki import commands, tts
-from nikki.episodic_memory import EpisodicMemoryStore
-from nikki.memory import MemoryStore
-from nikki.relationship_memory import RelationshipMemory
-from nikki.semantic_memory import SemanticMemoryStore
+from nikki.automation import commands
+from nikki.interaction import tts
+from nikki.ai.episodic_memory import EpisodicMemoryStore
+from nikki.ai.memory import MemoryStore
+from nikki.ai.relationship_memory import RelationshipMemory
+from nikki.ai.semantic_memory import SemanticMemoryStore
 
 
 class _Recorder:

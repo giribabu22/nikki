@@ -3,20 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from nikki.gold_opportunity import (
-    GoldWatcher,
-    analyze_gold_opportunity,
-    calculate_smart_buy_score,
-    evaluate_gold_notifications,
-    fetch_gold_price_history,
-    get_daily_price_drops,
-    get_drop_from_peaks,
-    get_moving_average_signals,
-    get_suggested_action,
-    get_time_based_lows,
-    gold_opportunity_summary_text,
-    run_hourly_gold_check,
-)
+from nikki.companion.gold_opportunity import GoldWatcher, analyze_gold_opportunity, calculate_smart_buy_score, evaluate_gold_notifications, fetch_gold_price_history, get_daily_price_drops, get_drop_from_peaks, get_moving_average_signals, get_suggested_action, get_time_based_lows, gold_opportunity_summary_text, run_hourly_gold_check
 
 
 class TestGoldOpportunity(unittest.TestCase):

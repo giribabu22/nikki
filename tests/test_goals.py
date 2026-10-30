@@ -1,8 +1,8 @@
 """Tests for nikki/goals.py -- Phase 3 (Character 2.0 plan) goal registry."""
 import random
 
-from nikki import goals
-from nikki.goals import GoalSignals
+from nikki.ai import goals
+from nikki.ai.goals import GoalSignals
 
 
 def _signals(**overrides) -> GoalSignals:

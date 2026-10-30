@@ -12,7 +12,8 @@ Same "construct via __new__, no real Qt widgets" approach as the other
 ui_reactions.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import goals, ui
+from nikki.ai import goals
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble(**daily_life_overrides):

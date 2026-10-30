@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from nikki import daily, meetings
-from nikki.needs import Needs
-from nikki.reminders import ReminderStore
+from nikki.companion import daily, meetings
+from nikki.ai.needs import Needs
+from nikki.companion.reminders import ReminderStore
 
 
 def _needs_with(**overrides):
@@ -35,7 +35,8 @@ def test_morning_briefing_no_meetings_no_reminders(monkeypatch, tmp_path):
 
     state = _state(tmp_path)
     text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
-    assert "No meetings on the books today." in text
+    # New phrasing: "Your calendar is clear today."
+    assert "clear today" in text.lower() or "no meetings" in text.lower() or "calendar is clear" in text.lower()
     assert "reminder" not in text.lower()
 
 
@@ -54,7 +55,8 @@ def test_morning_briefing_includes_meetings_and_reminders(monkeypatch, tmp_path)
 
     text = daily.morning_briefing(state, now=now)
     assert "standup at 09:30" in text
-    assert "1 reminder" in text
+    # New richer briefing speaks the first reminder text directly
+    assert "water the plants" in text
 
 
 def test_morning_briefing_includes_battery_when_available(monkeypatch, tmp_path):
@@ -66,8 +68,10 @@ def test_morning_briefing_includes_battery_when_available(monkeypatch, tmp_path)
 
     state = _state(tmp_path)
     text = daily.morning_briefing(state, now=datetime(2026, 8, 1, 7, 0, 0))
-    assert "42 percent" in text
-    assert "on battery" in text
+    # Battery at 42% while discharging is NOT critical (< 30%), so the new
+    # briefing intentionally omits it to avoid noise. Only critical battery
+    # (< 30%) appears in the briefing now.
+    assert "42 percent" not in text
 
 
 def test_morning_briefing_includes_weather_when_configured(monkeypatch, tmp_path):

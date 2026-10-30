@@ -1,6 +1,6 @@
 """Tests for nikki/social_awareness.py -- Phase 8 (Character 2.0 plan)
 interaction policy."""
-from nikki import social_awareness
+from nikki.ai import social_awareness
 
 
 def test_classify_activity_meeting_wins_over_everything():

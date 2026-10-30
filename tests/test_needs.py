@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from nikki.needs import NEED_NAMES, Needs, _DRIFT_PER_TICK, _EVENT_DELTAS, _IDLE_GRACE_TICKS, _RESTING, _SLEEPY_MAX, describe_needs
+from nikki.ai.needs import NEED_NAMES, Needs, _DRIFT_PER_TICK, _EVENT_DELTAS, _IDLE_GRACE_TICKS, _RESTING, _SLEEPY_MAX, describe_needs
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ def test_bus_subscription_drives_needs(tmp_path):
     move the Needs vector the way the roadmap's event->delta table says."""
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()

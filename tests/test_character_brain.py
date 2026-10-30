@@ -1,8 +1,9 @@
 """Tests for nikki/character_brain.py -- Phase 4 (Character 2.0 plan), the
 decide_app_focus vertical slice (plan section 28). Pure/dataclass-driven,
 no Qt needed."""
-from nikki import character_brain, state_machine
-from nikki.character_brain import BehaviorDecision, BrainSignals
+from nikki.ai import character_brain
+from nikki.core import state_machine
+from nikki.ai.character_brain import BehaviorDecision, BrainSignals
 
 
 def _signals(**overrides) -> BrainSignals:

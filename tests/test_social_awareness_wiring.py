@@ -7,7 +7,7 @@ _maybe_quip/_maybe_fidget (replacing their old fixed
 the other ui_*.py regression tests."""
 from types import SimpleNamespace
 
-from nikki import ui
+from nikki.ui import bubble as ui
 
 
 def _bare_reactions_bubble(focus_mode="normal"):
@@ -99,7 +99,7 @@ def test_maybe_quip_speaks_while_normal(monkeypatch):
 
 
 def test_maybe_fidget_silent_while_coding(monkeypatch):
-    import nikki.sprites as sprites_mod
+    import nikki.avatar.sprites as sprites_mod
 
     monkeypatch.setattr(sprites_mod, "TURN", ["frame"])
     monkeypatch.setattr("random.random", lambda: 0.0)

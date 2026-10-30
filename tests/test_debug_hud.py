@@ -7,7 +7,10 @@ consistent with the rest of the suite treating nikki.ui as import-safe but
 not Qt-display-tested."""
 from types import SimpleNamespace
 
-from nikki import debug_log, ui
+from nikki.avatar import performance
+from nikki.core import debug_log
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble():
@@ -44,6 +47,47 @@ def test_debug_hud_lines_includes_the_plans_header_and_core_fields():
     assert "Affection: 47" in lines
     assert "Relationship: Friend" in lines
     assert "Goal: Observe" in lines
+
+
+def test_debug_hud_lines_surfaces_the_live_performance():
+    """While a line is playing, the HUD shows the ONE decision that drove
+    it -- emotion, body action, tier, intensity, and the spoken text -- so
+    the controller can be watched live. Falls back to dashes once playback
+    ends (and never touches the bare bubble's missing attributes)."""
+    _clear()
+    b = _bare_bubble()
+    tts.current_performance = performance.build_performance(
+        "Yes! Nailed it! Victory is yours!", 2.0, mood="excited", body="cheer", priority="reacting", intensity=0.9
+    )
+    tts.playback_started_at = tts.time.monotonic()
+    try:
+        lines = b._debug_hud_lines()
+    finally:
+        tts.current_performance = None
+        tts.playback_started_at = None
+    assert "Performance:" in lines
+    # HUD lines pack several fields per row, so match by substring across
+    # the block rather than exact element equality.
+    start = lines.index("Performance:")
+    block = lines[start : start + 5]
+    assert any("Emotion: Excited" in l for l in block)
+    assert any("Intensity: 0.90" in l for l in block)
+    assert any("Body: cheer" in l for l in block)
+    assert any("Tier: reacting" in l for l in block)
+    assert any("Nailed it" in l for l in block)  # the line text is shown
+
+
+def test_debug_hud_lines_performance_dashes_when_idle():
+    _clear()
+    tts.current_performance = None
+    tts.playback_started_at = None
+    b = _bare_bubble()
+    lines = b._debug_hud_lines()
+    perf_idx = lines.index("Performance:")
+    # Dashes for every live-only field; the Sprite line still renders.
+    assert "Emotion: -" in lines[perf_idx + 1]
+    assert "Intensity: -" in lines[perf_idx + 1]
+    assert "Sprite:" in lines[perf_idx + 3]
 
 
 def test_debug_hud_lines_goal_none_reads_as_none():

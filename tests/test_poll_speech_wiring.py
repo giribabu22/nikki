@@ -5,7 +5,9 @@ Same "construct via __new__" approach as the other ui_speech.py regression
 tests."""
 from types import SimpleNamespace
 
-from nikki import performance, tts, ui
+from nikki.avatar import performance
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble():

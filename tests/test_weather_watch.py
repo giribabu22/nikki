@@ -4,7 +4,7 @@ rain, sunglasses on sunny days) and the ambient reaction events.
 Covers the pure classification (classify_condition), the watcher's seeding
 behavior (no replay of whatever the weather already was), condition-change
 publishing, and the no-configured-location gate."""
-from nikki.weather_watch import WeatherWatcher, classify_condition
+from nikki.companion.weather_watch import WeatherWatcher, classify_condition
 
 
 # -- pure classification -----------------------------------------------------
@@ -93,9 +93,29 @@ def test_failed_fetch_publishes_nothing():
 
 
 def test_poll_minutes_default_and_override(monkeypatch):
-    from nikki import weather_watch
+    from nikki.companion import weather_watch
 
     monkeypatch.delenv("NIKKI_WEATHER_POLL_MINUTES", raising=False)
     assert weather_watch.poll_minutes() == 30.0
     monkeypatch.setenv("NIKKI_WEATHER_POLL_MINUTES", "5")
     assert weather_watch.poll_minutes() == 5.0
+
+
+# -- start()/stop() lifecycle -------------------------------------------
+
+
+def test_stop_resets_thread_so_a_later_start_actually_restarts():
+    # Regression: stop() used to set the shutdown Event but never reset
+    # self._thread to None or join it -- a later start() call saw
+    # self._thread is not None and silently no-opped.
+    watcher = WeatherWatcher(place="London", poll_min=0.001, fetch_fn=lambda place: None)
+    watcher.start()
+    assert watcher._thread is not None
+    first_thread = watcher._thread
+    watcher.stop()
+    assert watcher._thread is None
+    assert not first_thread.is_alive()
+    watcher.start()
+    assert watcher._thread is not None
+    assert watcher._thread.is_alive()
+    watcher.stop()

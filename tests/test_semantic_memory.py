@@ -2,12 +2,7 @@
 semantic memory (facts)."""
 import pytest
 
-from nikki.semantic_memory import (
-    SemanticMemoryStore,
-    extract_passive_facts,
-    parse_remember_command,
-    passive_memory_enabled,
-)
+from nikki.ai.semantic_memory import SemanticMemoryStore, extract_passive_facts, parse_remember_command, passive_memory_enabled
 
 
 @pytest.fixture
@@ -131,6 +126,46 @@ def test_persists_across_instances(tmp_path):
     a.remember("likes", "pizza")
     b = SemanticMemoryStore(path=path)
     assert b.facts_for("likes") == ["pizza"]
+
+
+def test_remember_new_fact_appends_a_single_line_without_rewriting_the_file(tmp_path):
+    # The DSA fix: a genuinely new fact appends one JSON line rather than
+    # rewriting the whole file.
+    path = tmp_path / "semantic.json"
+    store = SemanticMemoryStore(path=path)
+    store.remember("likes", "pizza")
+    assert len(path.read_text(encoding="utf-8").strip().splitlines()) == 1
+    store.remember("likes", "reading")
+    assert len(path.read_text(encoding="utf-8").strip().splitlines()) == 2
+
+
+def test_remember_duplicate_uses_the_index_not_a_linear_scan(tmp_path):
+    # The O(1) dedup index: a duplicate remember() must still be detected
+    # (and touched, not re-added) even after many other facts exist --
+    # this doesn't measure complexity directly, but pins the *behavior*
+    # the index must preserve exactly (dedup keyed by subject/predicate/
+    # value, case-insensitive) so a future change can't silently break it
+    # while "optimizing".
+    store = SemanticMemoryStore(path=tmp_path / "semantic.json")
+    for i in range(50):
+        store.remember("note", f"fact number {i}")
+    assert store.remember("note", "fact number 25") is False  # duplicate, case-sensitive match
+    assert store.remember("NOTE".lower(), "Fact Number 25".upper()) is False  # case-insensitive on value
+    assert len(store.facts()) == 50
+
+
+def test_loads_a_legacy_json_array_file(tmp_path):
+    # Backward compat: an existing install's semantic_memory.json from
+    # before the JSONL switch is a single JSON array.
+    import json
+
+    path = tmp_path / "semantic.json"
+    legacy = [{"subject": "user", "predicate": "likes", "value": "pizza", "created_at": 100.0}]
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    store = SemanticMemoryStore(path=path)
+    assert store.facts_for("likes") == ["pizza"]
+    # And the dedup index built from the legacy load must actually work.
+    assert store.remember("likes", "pizza") is False
 
 
 def test_prune_stale_removes_low_importance_unused_facts(store):

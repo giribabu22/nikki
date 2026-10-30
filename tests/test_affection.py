@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from nikki.affection import Affection, describe_score
+from nikki.ai.affection import Affection, describe_score
 
 
 @pytest.fixture

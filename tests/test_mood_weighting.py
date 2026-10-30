@@ -1,18 +1,9 @@
 """Tests for nikki/mood_weighting.py -- the Phase 3 context-driven mood engine."""
 import pytest
 
-from nikki import moods
-from nikki.mood_weighting import (
-    RecentEvents,
-    assemble_weights,
-    context_summary,
-    describe_context,
-    event_adjustments,
-    needs_adjustments,
-    pick_mood,
-    startup_mood,
-)
-from nikki.needs import Needs
+from nikki.ai import moods
+from nikki.ai.mood_weighting import RecentEvents, assemble_weights, context_summary, describe_context, event_adjustments, needs_adjustments, pick_mood, startup_mood
+from nikki.ai.needs import Needs
 
 
 @pytest.fixture
@@ -155,7 +146,7 @@ def test_recent_events_tracks_music_state_playing():
     # dance-reaction event.
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()
@@ -170,7 +161,7 @@ def test_recent_events_ignores_music_stopped():
     # A stopped song (playing=False) must not start the mood window.
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()
@@ -186,7 +177,7 @@ def test_recent_events_ignores_old_dance_reaction_event():
     # truth -- it must never start the mood engine's music window.
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()
@@ -199,7 +190,7 @@ def test_recent_events_ignores_old_dance_reaction_event():
 def test_recent_events_still_tracks_other_sensor_events():
     from PySide6.QtCore import QCoreApplication
 
-    from nikki.bus import EventBus
+    from nikki.core.bus import EventBus
 
     QCoreApplication.instance() or QCoreApplication([])
     bus = EventBus()
@@ -211,7 +202,7 @@ def test_recent_events_still_tracks_other_sensor_events():
 
 
 def test_recent_events_window_expires(monkeypatch):
-    import nikki.mood_weighting as mw
+    import nikki.ai.mood_weighting as mw
 
     now = 1000.0
     monkeypatch.setattr(mw.time, "monotonic", lambda: now)

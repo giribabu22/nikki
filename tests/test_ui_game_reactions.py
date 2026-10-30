@@ -20,7 +20,8 @@ follows. Requires PySide6 + an offscreen-capable Qt platform plugin, same as
 importing nikki.ui anywhere else in the suite already does."""
 import time
 
-from nikki import tts, ui
+from nikki.interaction import tts
+from nikki.ui import bubble as ui
 
 
 def _bare_bubble():
@@ -31,6 +32,10 @@ def _bare_bubble():
     b.mood = "content"
     b._personality = SimpleNamespace(traits=lambda: {})
     b._drag_offset = None
+    b._action = "idle"  # real Bubble.__init__ always sets this; needed now that
+    # sprites.CHEER is populated on the built-in skin too (nikki was
+    # regenerated with rows 8-16), so _execute_reaction's celebrate branch
+    # actually reaches the `self._action not in (...)` check below.
     b._is_wandering = False
     b._dancing_until = 0.0
     b._last_reaction = {}

@@ -6,7 +6,7 @@ randomization in identity() itself) plus the small pure helpers around it.
 """
 import random
 
-from nikki import character
+from nikki.ai import character
 
 
 def test_identity_is_stable_across_calls():

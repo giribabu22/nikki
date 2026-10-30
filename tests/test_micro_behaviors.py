@@ -2,8 +2,8 @@
 micro-behavior registry."""
 import random
 
-from nikki import micro_behaviors
-from nikki.micro_behaviors import GLANCE, HOP, LOOK_AROUND
+from nikki.avatar import micro_behaviors
+from nikki.avatar.micro_behaviors import GLANCE, HOP, LOOK_AROUND
 
 
 def test_behavior_for_known_name():

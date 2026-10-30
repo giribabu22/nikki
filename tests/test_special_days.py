@@ -2,7 +2,7 @@
 import json
 from datetime import date
 
-from nikki import special_days
+from nikki.companion import special_days
 
 
 def test_known_fixed_holidays():

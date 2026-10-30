@@ -2,7 +2,7 @@
 (estimated word timings + progressive text reveal). Pure, no Qt/torch."""
 import pytest
 
-from nikki.performance import build_performance, estimate_word_timings, revealed_text
+from nikki.avatar.performance import build_performance, estimate_word_timings, revealed_text
 
 
 def test_estimate_word_timings_empty_text():
@@ -53,21 +53,24 @@ def test_estimate_word_timings_preserves_punctuation_in_word_text():
 # -- revealed_text ----------------------------------------------------------
 
 
-def test_revealed_text_before_any_word_ends_is_empty():
+def test_revealed_text_at_elapsed_zero_shows_first_word():
+    # start_s (not end_s) gates reveal, so the first word is visible the
+    # instant the performance goes live instead of blanking the bubble for
+    # its whole duration -- see performance.py's revealed_text docstring.
     perf = build_performance("Hello there friend", 3.0)
-    assert revealed_text(perf, 0.0) == ""
+    assert revealed_text(perf, 0.0) == "Hello"
 
 
 def test_revealed_text_at_exact_word_boundary():
     perf = build_performance("one two three", 3.0)
-    first_end = perf.words[0].end_s
-    assert revealed_text(perf, first_end) == "one"
+    second_start = perf.words[1].start_s
+    assert revealed_text(perf, second_start) == "one two"
 
 
-def test_revealed_text_mid_word_reveals_only_completed_words():
+def test_revealed_text_mid_word_reveals_started_words():
     perf = build_performance("one two three", 3.0)
-    mid = (perf.words[0].end_s + perf.words[1].end_s) / 2
-    assert revealed_text(perf, mid) == "one"
+    mid = (perf.words[1].start_s + perf.words[2].start_s) / 2
+    assert revealed_text(perf, mid) == "one two"
 
 
 def test_revealed_text_after_full_duration_is_the_whole_line():

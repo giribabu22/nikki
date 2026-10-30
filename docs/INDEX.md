@@ -8,6 +8,7 @@ reference material, or a historical record of work already finished.
 | Doc | What it's for |
 |---|---|
 | [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md) | **Start here.** Milestones M0–M8, order, dependencies, status |
+| [NIKKI_REMAINING_PLAN.md](NIKKI_REMAINING_PLAN.md) | Detailed tasks for every open milestone (M3–M8) and the small backlog |
 | [NIKKI_AGENT_PLAN.md](NIKKI_AGENT_PLAN.md) | Subsystem review and the agent design: session journal, open threads, one brain loop |
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) with live status |
 | [hci/architecture.md](hci/architecture.md) | Perception → Intent → Context → Safety → Action layer contract |

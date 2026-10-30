@@ -77,10 +77,14 @@ def test_failed_launch_raises_and_is_retried_next_use():
     assert len(attempts) == 2
 
 
-def test_background_tick_paths_do_not_launch_the_browser():
+def test_background_tick_paths_do_not_launch_the_browser(monkeypatch):
     # The per-tick browser users: meeting auto-join (no meeting due, since
     # the test data dir has no meetings.json) and the music song-change
-    # poll (reads its own tracked tab, never the browser).
+    # poll (reads its own tracked tab, never the browser). A missing
+    # meetings.json makes meetings.py speak a one-time setup hint -- stub
+    # it, or the test loads the real voice model and talks out loud.
+    monkeypatch.setattr(meetings.tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(meetings, "_warned_no_file", False)
     made = []
     lazy = LazyBrowser(_counting_factory(made))
     assert meetings.check_and_join_due(lazy) is None

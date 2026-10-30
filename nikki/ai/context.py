@@ -398,3 +398,89 @@ class DesktopContext:
     def _poll_fullscreen(self) -> None:
         if self._changed("fullscreen", self.fullscreen):
             self._bus.publish("fullscreen_state", fullscreen=self.fullscreen)
+
+    def snapshot(self, state: Any = None) -> ContextSnapshot:
+        return snapshot(state=state, context=self)
+
+
+# -- Unified Context Snapshot (M4.4) ------------------------------------------
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ContextSnapshot:
+    """One object every consumer reads (agenda, brain, intent engine, planner)."""
+    focus_mode: str = "normal"
+    current_app: str | None = None
+    music_playing: bool = False
+    presence_present: bool = True
+    fullscreen: bool = False
+    battery_low: bool = False
+    in_meeting: bool = False
+    availability: str = "free"
+    current_goal: str | None = None
+    active_thread: Any = None
+    recent_journal: list[dict[str, Any]] = field(default_factory=list)
+    mood: str | None = None
+
+
+def snapshot(state: Any = None, context: DesktopContext | None = None) -> ContextSnapshot:
+    """Single read API over desktop sensors, agenda availability, open threads,
+    and the session journal."""
+    ctx = context
+    if ctx is None and state is not None:
+        ctx = getattr(state, "context", None)
+
+    focus_mode = ctx.focus_mode if ctx else "normal"
+    current_app = getattr(getattr(ctx, "_app", None), "current_app", None) if ctx else None
+    music_playing = ctx.music_playing if ctx else False
+    presence_present = ctx.presence_present if ctx else True
+    fullscreen = ctx.fullscreen if ctx else False
+    battery_low = ctx._battery_low() if ctx else False
+
+    in_meeting = False
+    availability = "free"
+    current_goal = None
+    active_thread = None
+    recent_journal: list[dict[str, Any]] = []
+    mood = None
+
+    if state is not None:
+        mood = getattr(state, "current_mood", None)
+        if hasattr(state, "agenda") and state.agenda is not None:
+            try:
+                avail = state.agenda.availability()
+                availability = avail.value if hasattr(avail, "value") else str(avail)
+                in_meeting = "meeting" in availability.lower()
+            except Exception:
+                pass
+        if hasattr(state, "threads") and state.threads is not None:
+            try:
+                active_thread = state.threads.active()
+            except Exception:
+                pass
+        if hasattr(state, "journal") and state.journal is not None:
+            try:
+                if hasattr(state.journal, "tail"):
+                    recent_journal = state.journal.tail(limit=5)
+                elif hasattr(state.journal, "entries"):
+                    recent_journal = state.journal.entries[-5:]
+            except Exception:
+                pass
+        if hasattr(state, "current_goal"):
+            current_goal = state.current_goal
+
+    return ContextSnapshot(
+        focus_mode=focus_mode,
+        current_app=current_app,
+        music_playing=music_playing,
+        presence_present=presence_present,
+        fullscreen=fullscreen,
+        battery_low=battery_low,
+        in_meeting=in_meeting,
+        availability=availability,
+        current_goal=current_goal,
+        active_thread=active_thread,
+        recent_journal=recent_journal,
+        mood=mood,
+    )

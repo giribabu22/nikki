@@ -1,0 +1,233 @@
+"""One intent language (M4 of docs/NIKKI_MASTER_PLAN.md): unified vocabulary
+of actions used by voice, gestures, the brain, and the AI planner.
+
+Every action in Nikki has:
+  - An intent name (e.g. "CONFIRM", "CANCEL", "SYSTEM_TIME", "SYSTEM_LOCK", "OPEN_APP")
+  - A risk level:
+      * LOW: read-only lookups (time, weather, battery, cpu, stats, jokes)
+      * MEDIUM: system/desktop state changes (launch apps, lock screen, mute, clear history, focus)
+      * HIGH: destructive/external effects (delete data, send messages -- reserved/confirmed)
+  - A priority: higher numbers match earlier (e.g. "full system report" > "system")
+  - A handler returning an ActionResult(intent, ok, speech, emotion, data, detail, is_action, follow_up)
+
+Safety & Confirmation:
+  - When a MEDIUM or HIGH risk intent is triggered from a non-voice source
+    (gestures, AI planner), Nikki asks first via a "confirm" thread (yes/no).
+  - A spoken "yes", a nod (GESTURE_NOD), and a confirm pinch all map to CONFIRM.
+  - A spoken "no", a shake (GESTURE_SHAKE) map to CANCEL.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable
+
+from nikki.ai import threads
+from nikki.core import debug_log
+from nikki.interaction import tts
+from nikki.perception.gesture_event import (
+    GESTURE_CLICK,
+    GESTURE_DRAG_END,
+    GESTURE_DRAG_START,
+    GESTURE_FIST,
+    GESTURE_NOD,
+    GESTURE_PAUSE,
+    GESTURE_POINT,
+    GESTURE_RESUME,
+    GESTURE_SCROLL,
+    GESTURE_SHAKE,
+    GESTURE_ZOOM,
+    GestureEvent,
+)
+
+
+class Risk(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass
+class ActionResult:
+    intent: str
+    ok: bool = True
+    speech: str = ""
+    emotion: str = ""  # mood override for speech delivery
+    data: dict[str, Any] = field(default_factory=dict)
+    detail: str = ""  # detail string for action_done bus events (e.g. app name, reminder text)
+    is_action: bool = False  # if True, announces action_done on the bus
+    follow_up: tuple[str, str, dict] | None = None  # (kind, question, context) to open a thread
+
+
+@dataclass
+class Intent:
+    name: str
+    description: str = ""
+    risk: Risk = Risk.LOW
+    priority: int = 50
+    category: str = "general"
+    matcher: Callable[[str], bool | dict[str, Any] | None] | list[str] | re.Pattern | None = None
+    handler: Callable[..., ActionResult | None] | None = None
+
+
+# ── Multimodal Gesture -> Intent Mapping ─────────────────────────────────────
+
+GESTURE_TO_INTENT: dict[str, str] = {
+    GESTURE_NOD: "CONFIRM",
+    GESTURE_SHAKE: "CANCEL",
+    GESTURE_CLICK: "CLICK",
+    GESTURE_PAUSE: "PAUSE",
+    GESTURE_RESUME: "RESUME",
+    GESTURE_DRAG_START: "DRAG_START",
+    GESTURE_DRAG_END: "DRAG_END",
+    GESTURE_SCROLL: "SCROLL",
+    GESTURE_ZOOM: "ZOOM",
+    GESTURE_FIST: "FIST",
+    GESTURE_POINT: "POINT",
+}
+
+
+def gesture_to_intent(gesture: str | GestureEvent) -> str | None:
+    """Map a GestureEvent or raw gesture name to an intent name."""
+    g_name = gesture.gesture if isinstance(gesture, GestureEvent) else str(gesture)
+    return GESTURE_TO_INTENT.get(g_name.upper())
+
+
+# ── Response Delivery (M1 moved to M4) ───────────────────────────────────────
+
+def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
+    """Handle an ActionResult: speak in Nikki's current mood, publish action_done
+    on the bus for actions with lasting effect, and open follow-up threads."""
+    if not result:
+        return
+
+    bus = getattr(state, "bus", None)
+
+    # 1. Action announcement: only for actions with lasting effect (is_action=True or detail present)
+    if result.is_action and bus is not None:
+        bus.publish("action_done", intent=result.intent, detail=result.detail, ok=result.ok)
+
+    # 2. Spoken response in her current mood
+    if result.speech:
+        # Determine delivery mood: explicit emotion wins, else state.current_mood or neutral
+        mood = result.emotion or getattr(state, "current_mood", None)
+        try:
+            tts.say(result.speech, mood=mood)
+        except Exception as exc:
+            debug_log.log(f"respond: tts.say failed: {exc}")
+
+    # 3. Follow-up thread
+    if result.follow_up and getattr(state, "threads", None):
+        kind, question, ctx = result.follow_up
+        state.threads.open(kind, question, context=ctx)
+
+
+# ── Intent Registry ──────────────────────────────────────────────────────────
+
+class IntentRegistry:
+    def __init__(self) -> None:
+        self._intents: dict[str, Intent] = {}
+
+    def register(self, intent: Intent) -> None:
+        self._intents[intent.name] = intent
+
+    def get(self, name: str) -> Intent | None:
+        return self._intents.get(name)
+
+    def list_intents(self) -> list[Intent]:
+        return list(self._intents.values())
+
+    def match(self, text: str) -> tuple[Intent, dict[str, Any]] | None:
+        """Find the highest-priority matching intent for spoken/input text."""
+        cleaned = text.strip().lower()
+        if not cleaned:
+            return None
+
+        # Sort candidate intents by priority descending
+        sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
+
+        for candidate in sorted_intents:
+            matcher = candidate.matcher
+            if matcher is None:
+                continue
+
+            # Callable matcher
+            if callable(matcher):
+                res = matcher(cleaned)
+                if res is True:
+                    return candidate, {}
+                elif isinstance(res, dict):
+                    return candidate, res
+
+            # Regex pattern matcher
+            elif isinstance(matcher, re.Pattern):
+                m = matcher.search(cleaned)
+                if m:
+                    return candidate, m.groupdict()
+
+            # Sequence of keyword phrases matcher
+            elif isinstance(matcher, (list, tuple, set)):
+                for phrase in matcher:
+                    # Match on word boundaries so short words ('no', 'hi') don't match inside other words ('nonexistentapp')
+                    if re.search(r"\b" + re.escape(phrase.lower()) + r"\b", cleaned):
+                        return candidate, {"matched_phrase": phrase}
+
+        return None
+
+    def dispatch(
+        self,
+        state: Any,
+        text: str,
+        browser: Any = None,
+        source: str = "voice",
+        confirmed: bool = False,
+    ) -> ActionResult | None:
+        """Match and execute an intent from text.
+
+        If a MEDIUM or HIGH risk intent comes from a non-voice source
+        (e.g. gesture or AI planner) and has not been pre-confirmed,
+        it requests confirmation via a thread instead of executing directly.
+        """
+        matched = self.match(text)
+        if not matched:
+            return None
+
+        intent, match_info = matched
+
+        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires confirmation
+        if intent.risk in (Risk.MEDIUM, Risk.HIGH) and source != "voice" and not confirmed:
+            desc = intent.description or intent.name.replace("_", " ").lower()
+            q = f"Do you want me to {desc}?"
+            thread_ctx = {
+                "pending_intent": intent.name,
+                "text": text,
+                "source": source,
+                "match_info": match_info,
+            }
+            res = ActionResult(
+                intent="CONFIRM_REQUIRED",
+                ok=False,
+                speech=q,
+                emotion="curious",
+                follow_up=("confirm", q, thread_ctx),
+            )
+            respond(state, res, source=source)
+            return res
+
+        # Execute handler
+        if intent.handler:
+            try:
+                res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
+                if res:
+                    respond(state, res, source=source)
+                return res
+            except Exception as exc:
+                debug_log.log(f"IntentRegistry: {intent.name} failed: {exc}")
+                return ActionResult(intent=intent.name, ok=False, speech="Something went wrong.")
+
+        return None
+
+
+# Global intent registry instance
+REGISTRY = IntentRegistry()

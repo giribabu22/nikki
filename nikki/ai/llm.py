@@ -148,6 +148,55 @@ def build_context(state) -> dict:
 
     hour = datetime.now().hour
     affection = getattr(state, "affection", None)
+
+    # M6.1 Richer AI context: character identity, semantic facts, journal, goals, reminders
+    character_name = "Nikki"
+    core_values: list[str] = []
+    try:
+        from nikki.ai.character import NIKKI
+        character_name = NIKKI.name
+        core_values = list(NIKKI.core_values)
+    except Exception:
+        pass
+
+    semantic_facts: list[str] = []
+    try:
+        from nikki.ai.semantic_memory import recall
+        facts = recall(limit=5)
+        semantic_facts = [f"{f.predicate}: {f.value}" for f in facts]
+    except Exception:
+        pass
+
+    journal_recent: list[str] = []
+    plan_today: str | None = None
+    journal = getattr(state, "journal", None)
+    if journal:
+        try:
+            if hasattr(journal, "today_summary"):
+                summary = journal.today_summary()
+                plan_today = summary.get("plan")
+            if hasattr(journal, "tail"):
+                entries = journal.tail(limit=8)
+                journal_recent = [f"{e.get('action')}: {e.get('text') or e.get('app') or ''}" for e in entries if isinstance(e, dict)]
+        except Exception:
+            pass
+
+    open_thread_q: str | None = None
+    threads_store = getattr(state, "threads", None)
+    if threads_store and hasattr(threads_store, "active"):
+        act = threads_store.active()
+        if act:
+            open_thread_q = act.question
+
+    current_goal = getattr(state, "current_goal", None)
+    pending_reminders: list[str] = []
+    reminders_store = getattr(state, "reminders", None)
+    if reminders_store and hasattr(reminders_store, "list_pending"):
+        try:
+            pending_reminders = [r.text for r in reminders_store.list_pending()][:5]
+        except Exception:
+            pass
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
@@ -159,11 +208,22 @@ def build_context(state) -> dict:
         "time_of_day": bucket_for_hour(hour),
         "recent_app": recent_app,
         "last_interaction_s": last_event_s,
+        "character_name": character_name,
+        "core_values": core_values,
+        "semantic_facts": semantic_facts,
+        "journal_recent": journal_recent,
+        "plan_today": plan_today,
+        "open_thread": open_thread_q,
+        "current_goal": current_goal,
+        "pending_reminders": pending_reminders,
     }
 
 
 def _format_context(context: dict) -> str:
     parts = []
+    if context.get("character_name"):
+        vals = ", ".join(context.get("core_values", []))
+        parts.append(f"assistant: {context['character_name']} ({vals})")
     now_hour = context.get("hour")
     if context.get("time_of_day") and now_hour is not None:
         # Give the model a natural clock time + bucket rather than just a bucket name.
@@ -190,6 +250,18 @@ def _format_context(context: dict) -> str:
         parts.append(f"last talked: {_humanize_seconds(context['last_interaction_s'])}")
     if context.get("affection"):
         parts.append(f"relationship tier: {context['affection']}")
+    if context.get("semantic_facts"):
+        facts_str = "; ".join(context["semantic_facts"][:4])
+        parts.append(f"known facts: {facts_str}")
+    if context.get("plan_today"):
+        parts.append(f"today's plan: {context['plan_today']}")
+    if context.get("open_thread"):
+        parts.append(f"waiting on question: '{context['open_thread']}'")
+    if context.get("current_goal"):
+        parts.append(f"current goal: {context['current_goal']}")
+    if context.get("pending_reminders"):
+        rem_str = ", ".join(context["pending_reminders"][:3])
+        parts.append(f"pending reminders: {rem_str}")
     if context.get("memory_events"):
         # Summarise recent events in plain language rather than raw key:value pairs.
         seen = "; ".join(f"{event.replace('_', ' ')}: {value}" for event, value in context["memory_events"])

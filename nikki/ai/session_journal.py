@@ -206,6 +206,137 @@ class SessionJournal:
         if summary:
             self.record(kind, summary, {"event": event, **extract(payload)})
 
+    def today_summary(self, now: float | None = None) -> dict:
+        return day_summary(self, day=None, now=now)
+
     def subscribe_to(self, bus) -> None:
         for event in _EVENTS:
             bus.subscribe(event, lambda _e=event, **payload: self._on_event(_e, payload))
+
+
+# -- M3: a day, summarized ------------------------------------------------------
+
+# One focused-app stretch counts for at most this long -- an app left in
+# front while you walk away isn't time spent in it.
+_MAX_APP_STRETCH_S = 30 * 60.0
+_STRETCH_ENDERS = ("context", "segment")
+
+_CODING_APPS = (
+    "vs code", "vscode", "code", "cursor", "pycharm", "intellij",
+    "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
+    "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
+    "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
+)
+
+
+def summarize_day(entries: list[JournalEntry], until: float | None = None) -> dict:
+    """What a day's entries add up to, for the evening recap, the next
+    morning's briefing and welcome-back lines. Only facts the journal
+    actually holds -- nothing is guessed."""
+    entries = sorted(entries, key=lambda e: e.ts)
+    summary = {
+        "plan": None,
+        "app_minutes": {},
+        "apps": {},
+        "coding_minutes": 0.0,
+        "meetings": [],
+        "interviews": [],
+        "games_won": 0,
+        "games_played": 0,
+        "games": {"won": 0, "played": 0},
+        "reminders_due": [],
+        "reminders_done": [],
+        "reminders_snoozed": [],
+        "reminders": {"due": [], "done": [], "snoozed": []},
+        "breaks": 0,
+        "exchanges": 0,
+        "conversations": 0,
+    }
+    app, since = None, 0.0
+
+    def close(at: float) -> None:
+        if app is not None:
+            minutes = min(max(0.0, at - since), _MAX_APP_STRETCH_S) / 60.0
+            summary["app_minutes"][app] = summary["app_minutes"].get(app, 0.0) + minutes
+
+    for e in entries:
+        if e.kind in _STRETCH_ENDERS:
+            close(e.ts)
+            app = e.data.get("app") if e.kind == "context" else None
+            since = e.ts
+        if e.kind == "user_said":
+            summary["exchanges"] += 1
+        elif e.kind == "action":
+            intent, detail = e.data.get("intent"), e.data.get("detail") or ""
+            if intent == "plan_today" and detail:
+                summary["plan"] = detail
+            elif intent == "reminder_done":
+                summary["reminders_done"].append(detail)
+            elif intent == "snooze_reminder":
+                summary["reminders_snoozed"].append(detail)
+            elif intent == "took_break":
+                summary["breaks"] += 1
+        elif e.kind == "reminder" and e.data.get("what"):
+            summary["reminders_due"].append(e.data["what"])
+        elif e.kind == "event" and e.summary.startswith("meeting started: "):
+            summary["meetings"].append(e.summary[len("meeting started: "):])
+        elif e.kind == "episode":
+            if e.data.get("event") == "interview_ended":
+                summary["interviews"].append({"topic": e.data.get("topic"), "score": e.data.get("score")})
+            elif e.data.get("event") in ("game_win", "game_loss"):
+                summary["games_played"] += 1
+                summary["games_won"] += e.data.get("event") == "game_win"
+    if until is not None:
+        close(until)
+
+    # Sync aliases and computed fields
+    summary["apps"] = dict(summary["app_minutes"])
+    summary["conversations"] = summary["exchanges"]
+    summary["games"] = {"won": summary["games_won"], "played": summary["games_played"]}
+    summary["reminders"] = {
+        "due": list(summary["reminders_due"]),
+        "done": list(summary["reminders_done"]),
+        "snoozed": list(summary["reminders_snoozed"]),
+    }
+    coding = sum(
+        mins
+        for app_name, mins in summary["app_minutes"].items()
+        if any(c in app_name.lower() for c in _CODING_APPS)
+    )
+    summary["coding_minutes"] = round(coding, 1)
+    return summary
+
+
+def _day_of(ts: float) -> date:
+    return datetime.fromtimestamp(ts).date()
+
+
+def _entries_for_day(journal: "SessionJournal", day: date) -> list[JournalEntry]:
+    with journal._lock:
+        loaded = [e for e in journal._entries if _day_of(e.ts) == day]
+    if loaded or day == date.today():
+        return loaded
+    raw = load_jsonl(journal._path_for(day), [])
+    return [e for e in (JournalEntry.from_dict(r) for r in raw) if e is not None]
+
+
+def day_summary(journal: "SessionJournal", day: date | None = None, now: float | None = None) -> dict:
+    now = time.time() if now is None else now
+    day = day or _day_of(now)
+    until = now if day == _day_of(now) else None
+    return summarize_day(_entries_for_day(journal, day), until=until)
+
+
+def top_app(summary: dict) -> tuple[str, float] | None:
+    apps = summary["app_minutes"]
+    if not apps:
+        return None
+    name = max(apps, key=apps.get)
+    return name, apps[name]
+
+
+def describe_minutes(minutes: float) -> str:
+    if minutes < 50:
+        return f"about {max(5, round(minutes / 5) * 5)} minutes"
+    hours = round(minutes / 30) / 2
+    return f"about {hours:g} hour{'s' if hours != 1 else ''}"

@@ -109,3 +109,24 @@ SKIN = os.getenv("NIKKI_SKIN", "nikki").strip().lower()
 # either time-critical or already rare enough that throttling them would
 # only risk silently dropping something you actually needed to hear.
 AMBIENT_SPEECH_GAP_S = float(os.getenv("NIKKI_AMBIENT_SPEECH_GAP_S", "150"))
+
+
+# -- HCI Central Config (M4.5 / T003) -----------------------------------------
+# Head gesture recognition thresholds & debounce steps (coordinator.py / nod.py / shake.py)
+HEAD_NOD_CONFIDENCE_THRESHOLD = float(os.getenv("NIKKI_HEAD_NOD_CONFIDENCE", "0.8"))
+HEAD_SHAKE_CONFIDENCE_THRESHOLD = float(os.getenv("NIKKI_HEAD_SHAKE_CONFIDENCE", "0.8"))
+HEAD_NOD_COOLDOWN_STEPS = int(os.getenv("NIKKI_HEAD_NOD_COOLDOWN_STEPS", "24"))
+HEAD_SHAKE_COOLDOWN_STEPS = int(os.getenv("NIKKI_HEAD_SHAKE_COOLDOWN_STEPS", "24"))
+HEAD_AMBIGUITY_MARGIN = float(os.getenv("NIKKI_HEAD_AMBIGUITY_MARGIN", "0.05"))
+
+# Eye tracking & gaze thresholds (gaze_estimator.py / dwell)
+EYE_OPEN_THRESHOLD = float(os.getenv("NIKKI_EYE_OPEN_THRESHOLD", "0.2"))
+EYE_BLINK_THRESHOLD = float(os.getenv("NIKKI_EYE_BLINK_THRESHOLD", "0.15"))
+GAZE_DWELL_SECONDS = float(os.getenv("NIKKI_GAZE_DWELL_SECONDS", "1.5"))
+
+# Intent & safety confirmation timeout
+INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
+
+# Agenda timings
+AGENDA_POLL_INTERVAL_S = float(os.getenv("NIKKI_AGENDA_POLL_INTERVAL_S", "5.0"))
+AGENDA_DEFAULT_HOLD_S = float(os.getenv("NIKKI_AGENDA_DEFAULT_HOLD_S", "10.0"))

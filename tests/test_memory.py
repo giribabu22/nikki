@@ -194,6 +194,7 @@ def test_habit_detected_fires_on_recurrence_once_per_day(store):
     store.analyze()
     assert store.habits()
     store._bus.events.clear()
+    store._fired_today.clear()
 
     store.record_event("app_focused", {"app": "vs code"}, ts=_ts(0, 14))
     store.record_event("app_focused", {"app": "vs code"}, ts=_ts(0, 14))  # same day -> deduped

@@ -151,3 +151,57 @@ def test_non_scalar_payload_fields_are_not_stored(wired):
     journal, bus = wired
     bus.publish("nikki_said", text="Hi.", mood="happy", priority=None, extra={"nested": True})
     assert journal.recent()[-1].data == {"event": "nikki_said", "mood": "happy", "priority": None}
+
+
+def test_today_summary_seeded_day(tmp_path):
+    journal = SessionJournal(tmp_path)
+    base_ts = _ts(0, 9)  # 9:00 AM today
+
+    # Morning plan
+    journal.record("action", "plan_today: auth bug", {"intent": "plan_today", "detail": "auth bug"}, now=base_ts)
+
+    # 40 min in VS Code, but capped at 30 min per stretch
+    journal.record("context", "focused VS Code", {"event": "app_focused", "app": "VS Code"}, now=base_ts + 60)
+    journal.record("context", "focused Chrome", {"event": "app_focused", "app": "Chrome"}, now=base_ts + 2460)  # 40 min later
+
+    # 15 min in Chrome, then locked screen
+    journal.record("segment", "screen locked", {"event": "session_locked", "locked": True}, now=base_ts + 3360)
+
+    # Meeting
+    journal.record("event", "meeting started: Standup", {"event": "meeting_started"}, now=base_ts + 4000)
+
+    # Interview
+    journal.record(
+        "episode", "python interview, scored 85/100",
+        {"event": "interview_ended", "topic": "python", "score": 85},
+        now=base_ts + 5000,
+    )
+
+    # Reminders
+    journal.record("reminder", "reminder due: stretch", {"event": "reminder_fired", "what": "stretch"}, now=base_ts + 5500)
+    journal.record("action", "reminder_done: stretch", {"intent": "reminder_done", "detail": "stretch"}, now=base_ts + 5600)
+    journal.record("action", "snooze_reminder: water", {"intent": "snooze_reminder", "detail": "water"}, now=base_ts + 5700)
+
+    # Breaks, games, conversations
+    journal.record("action", "took_break", {"intent": "took_break"}, now=base_ts + 6000)
+    journal.record("episode", "won trivia", {"event": "game_win"}, now=base_ts + 6500)
+    journal.record("user_said", "hello nikki", {"event": "user_said"}, now=base_ts + 7000)
+
+    summary = journal.today_summary(now=base_ts + 7200)
+
+    assert summary["plan"] == "auth bug"
+    assert summary["apps"]["VS Code"] == 30.0  # capped from 40 to 30 min
+    assert summary["apps"]["Chrome"] == 15.0
+    assert summary["coding_minutes"] == 30.0
+    assert summary["meetings"] == ["Standup"]
+    assert summary["interviews"] == [{"topic": "python", "score": 85}]
+    assert summary["reminders"]["done"] == ["stretch"]
+    assert summary["reminders"]["snoozed"] == ["water"]
+    assert summary["reminders_done"] == ["stretch"]
+    assert summary["reminders_snoozed"] == ["water"]
+    assert summary["reminders_due"] == ["stretch"]
+    assert summary["breaks"] == 1
+    assert summary["games"]["won"] == 1
+    assert summary["games"]["played"] == 1
+    assert summary["conversations"] == 1
+    assert summary["exchanges"] == 1

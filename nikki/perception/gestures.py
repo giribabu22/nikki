@@ -111,14 +111,36 @@ from nikki.perception.gesture_event import (
     GESTURE_PAUSE,
     GESTURE_POINT,
     GESTURE_RESUME,
+    GESTURE_NOD,
     GESTURE_RIGHT_CLICK,
     GESTURE_SCROLL,
+    GESTURE_SHAKE,
     GESTURE_ZOOM,
     SOURCE_HAND,
+    SOURCE_HEAD,
     GestureEvent,
 )
+from nikki.perception.head_gestures.coordinator import HeadGestureCoordinator
 from nikki.perception.hand_frame import HAND_FRAME_EVENT, HandFrame
 from nikki.perception import head_pose as _head_pose_mod
+from nikki.perception.eyes import (
+    compute_eye_state,
+    compute_iris_features,
+    estimate_gaze,
+    GazeSmoother,
+    compute_gaze_confidence,
+    GazeStateMachine,
+    GazeState,
+    GazeCalibration,
+    VirtualGazeCursor,
+    GazeDwellDetector,
+    GAZE_DWELL,
+    GAZE_ENTER,
+    GAZE_EXIT,
+    GAZE_STABLE,
+    DwellEvent,
+)
+from nikki.perception.gesture_event import SOURCE_EYE, GESTURE_GAZE_DWELL
 
 if TYPE_CHECKING:
     from nikki.core.bus import EventBus
@@ -828,7 +850,9 @@ class _HeadCursorController:
 
 
 class GestureController:
-    def __init__(self, mouse=None) -> None:
+    def __init__(self, mouse=None, state=None) -> None:
+        self.state = state
+        self._head_coordinator = HeadGestureCoordinator()
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self.bus: "EventBus | None" = None
@@ -837,7 +861,15 @@ class GestureController:
         self._mouse = mouse if mouse is not None else _OsMouse()
         self._head_controller = _HeadCursorController()
         self._recenter_requested = threading.Event()
+        self._gaze_smoother = GazeSmoother()
+        self._gaze_state_machine = GazeStateMachine()
+        self._gaze_calibration = GazeCalibration()
+        self._virtual_gaze_cursor = VirtualGazeCursor(_SCREEN_W, _SCREEN_H)
+        self._gaze_dwell_detector = GazeDwellDetector()
         self._reset_tracking()
+
+    def attach_state(self, state) -> None:
+        self.state = state
 
     def _reset_tracking(self) -> None:
         """Fresh per-run hand/cursor state -- a previous run's pinch, drag
@@ -846,7 +878,12 @@ class GestureController:
         writes, same as self.bus/self._thread -- purely observational,
         never read back to decide anything."""
         self._head_controller.reset()
+        self._head_coordinator.reset()
         self._recenter_requested.clear()
+        self._gaze_smoother.reset()
+        self._gaze_state_machine.reset()
+        self._gaze_dwell_detector.reset()
+        self._latest_gaze = None
         self._frame_count = 0
         self._no_hand_streak = 0
         self._no_face_streak = 0
@@ -1266,17 +1303,109 @@ class GestureController:
         self._scroll_anchor = None
         self._zoom_anchor = None
 
+    def _yes_no_thread_waiting(self) -> bool:
+        if not self.state:
+            return False
+        threads = getattr(self.state, "threads", None)
+        if not threads:
+            return False
+        active = threads.active()
+        if not active:
+            return False
+        return active.expects in ("yes_no", "confirm", "done_or_later")
+
     def _cursor_frozen(self, now: float) -> bool:
         """Hold the cursor still while fingers close for a click (so it
         lands where it was aimed), briefly after each press/release, and
-        while scrolling/zooming (which act at the cursor)."""
+        while scrolling/zooming (which act at the cursor). Also pauses head-
+        steered cursor movement while a yes/no thread is open waiting on a
+        nod or shake (M4)."""
         return (
             now < self._freeze_until
+            or self._yes_no_thread_waiting()
             or (self._left.raw and not self._dragging)
             or (self._right.raw and not self._right_fired)
             or self._scroll.engaged
             or self._zoom.engaged
         )
+
+    def _on_head_gesture(self, event: GestureEvent) -> None:
+        if self.bus is not None:
+            self.bus.publish(GESTURE_EVENT, event=event)
+        if self.state is not None:
+            from nikki.automation import commands
+            if event.gesture == GESTURE_NOD:
+                if self._yes_no_thread_waiting():
+                    active = self.state.threads.active()
+                    ans = "done" if active and active.expects == "done_or_later" else "yes"
+                    commands.handle(ans, None, self.state)
+            elif event.gesture == GESTURE_SHAKE:
+                if self._yes_no_thread_waiting():
+                    active = self.state.threads.active()
+                    ans = "later" if active and active.expects == "done_or_later" else "no"
+                    commands.handle(ans, None, self.state)
+
+    def _update_gaze(self, landmarks, now: float) -> None:
+        """Processes one frame of eye landmarks for gaze estimation, state tracking, and dwell."""
+        if landmarks is None:
+            state = self._gaze_state_machine.step(present=False, confidence=0.0)
+            self._latest_gaze = None
+            return
+
+        eyes = compute_eye_state(landmarks, now)
+        iris = compute_iris_features(landmarks)
+        raw_estimate = estimate_gaze(iris, eyes, now)
+
+        smoothed = self._gaze_smoother.update(raw_estimate)
+        confidence = compute_gaze_confidence(iris, eyes, smoothed.velocity)
+
+        gaze_state = self._gaze_state_machine.step(present=True, confidence=confidence)
+
+        # Map to screen coordinates via calibration
+        screen_x, screen_y = self._gaze_calibration.map_to_screen(
+            smoothed.x, smoothed.y, _SCREEN_W, _SCREEN_H
+        )
+
+        cursor_pos = self._virtual_gaze_cursor.update(
+            pixel_x=screen_x,
+            pixel_y=screen_y,
+            norm_x=smoothed.x,
+            norm_y=smoothed.y,
+            confidence=confidence,
+            timestamp=now,
+        )
+        self._latest_gaze = cursor_pos
+
+        dwell_events = self._gaze_dwell_detector.update(cursor_pos)
+        for de in dwell_events:
+            if self.bus is not None:
+                self.bus.publish(de.event_type, dwell=de)
+            if de.event_type == GAZE_DWELL:
+                ev = GestureEvent(
+                    source=SOURCE_EYE,
+                    gesture=GESTURE_GAZE_DWELL,
+                    timestamp=now,
+                    confidence=confidence,
+                    position=(smoothed.x, smoothed.y),
+                    target=(screen_x / _SCREEN_W, screen_y / _SCREEN_H),
+                )
+                if self.bus is not None:
+                    self.bus.publish(GESTURE_EVENT, event=ev)
+
+    @property
+    def gaze_cursor(self):
+        return self._latest_gaze
+
+    @property
+    def gaze_state(self) -> GazeState:
+        return self._gaze_state_machine.state
+
+    def update_head_pose(self, yaw: float, pitch: float, roll: float, now: float) -> list[GestureEvent]:
+        """Feed head pose angles directly to the coordinator (used in live step and tests)."""
+        events = self._head_coordinator.update(yaw, pitch, roll, now)
+        for event in events:
+            self._on_head_gesture(event)
+        return events
 
     def _update_cursor(self, angles: tuple[float, float] | None, now: float) -> None:
         """One frame of head steering. angles is head_pose.steering_angles()
@@ -1329,6 +1458,15 @@ class GestureController:
         if face_result.multi_face_landmarks:
             face_lm = face_result.multi_face_landmarks[0].landmark
             angles = _head_pose_mod.steering_angles(face_lm, width, height)
+            pose = _head_pose_mod.extract_head_pose(face_lm, width, height)
+            if pose is not None:
+                yaw, pitch, roll = pose
+                head_events = self._head_coordinator.update(yaw, pitch, roll, now)
+                for event in head_events:
+                    self._on_head_gesture(event)
+            self._update_gaze(face_lm, now)
+        else:
+            self._update_gaze(None, now)
         self._update_cursor(angles, now)
         return hand_lm, face_lm
 

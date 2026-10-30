@@ -54,10 +54,10 @@ def test_available_true_with_key(monkeypatch):
 def test_build_context_shape(monkeypatch):
     _clear_env(monkeypatch)
     ctx = llm.build_context(FakeState())
-    assert set(ctx) == {
+    assert {
         "needs", "mood", "memory_events", "affection", "hour",
         "time_of_day", "recent_app", "last_interaction_s",
-    }
+    }.issubset(set(ctx))
     assert ctx["mood"] == "playful"
     assert ctx["affection"] == "close friend"
     assert ctx["needs"] == {"energy": 55, "stress": 12, "curiosity": 100}  # rounded

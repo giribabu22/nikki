@@ -51,6 +51,10 @@ def _hour_of(ts: float) -> int:
     return int(datetime.fromtimestamp(ts).hour)
 
 
+def _day_kind(ts: float) -> str:
+    return "weekends" if datetime.fromtimestamp(ts).weekday() >= 5 else "weekdays"
+
+
 def _date_of(ts: float) -> str:
     return datetime.fromtimestamp(ts).date().isoformat()
 
@@ -167,6 +171,12 @@ class MemoryStore:
         with self._lock:
             if key not in self._promoted or self._fired_today.get(key) == today:
                 return
+            # M3: a weekday-only routine (Monday standup) isn't announced on
+            # a Saturday. Habits saved before M3 have no "days" -> any day.
+            habit_days = self._promoted[key].get("days", "any")
+            weekday_name = datetime.fromtimestamp(ts).strftime("%A")
+            if habit_days not in ("any", _day_kind(ts), weekday_name):
+                return
             self._fired_today[key] = today
         debug_log.log("memory", action="habit_fired", event=event, value=value, hour=key[2])
         if self._bus is not None:
@@ -180,14 +190,26 @@ class MemoryStore:
         now = time.time() if now is None else now
         self.prune_old_events(now)
         counts: dict[tuple, tuple[int, set[str]]] = {}
+        kinds: dict[tuple, set[str]] = {}
+        weekdays_seen: dict[tuple, set[str]] = {}
         for event, value, ts in self.events_since(now - self._window_days * 86400):
             key = (event, value, _hour_of(ts))
             count, days = counts.get(key, (0, set()))
             days.add(_date_of(ts))
             counts[key] = (count + 1, days)
+            kinds.setdefault(key, set()).add(_day_kind(ts))
+            weekdays_seen.setdefault(key, set()).add(datetime.fromtimestamp(ts).strftime("%A"))
         habits = []
         for (event, value, hour), (count, days) in counts.items():
             if count >= _MIN_OCCURRENCES and len(days) >= _MIN_DISTINCT_DAYS:
+                day_kinds = kinds[(event, value, hour)]
+                w_seen = weekdays_seen[(event, value, hour)]
+                if len(w_seen) == 1:
+                    days_label = next(iter(w_seen))
+                elif len(day_kinds) == 1:
+                    days_label = next(iter(day_kinds))
+                else:
+                    days_label = "any"
                 habits.append(
                     {
                         "event": event,
@@ -196,6 +218,7 @@ class MemoryStore:
                         "occurrences": count,
                         "distinct_days": len(days),
                         "last_seen": max(days),
+                        "days": days_label,
                     }
                 )
         habits.sort(key=lambda h: (h["hour"], h["event"], h["value"]))

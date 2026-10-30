@@ -74,6 +74,7 @@ class InterviewConfig:
     level: str = "intermediate"
     itype: str = "mixed"
     duration_min: int = 15
+    score_offline: bool = False
 
 
 def _find_alias(text: str, aliases: dict[str, str]) -> str | None:
@@ -216,6 +217,81 @@ _ACK_PHRASES = (
     "Thanks for walking me through that.",
     "Okay, appreciate the answer.",
 )
+
+_TOPIC_CONCEPTS: dict[str, list[str]] = {
+    "node.js": ["event loop", "nexttick", "setimmediate", "promise", "stream", "buffer", "async", "cluster", "worker", "i/o", "callback"],
+    "react": ["usememo", "usecallback", "hook", "reconciliation", "render", "re-render", "state", "context", "provider", "virtual dom", "props"],
+    "system design": ["cache", "load balancer", "sharding", "database", "latency", "throughput", "cdn", "scale", "partition", "consistency", "availability", "key-value"],
+    "aws": ["availability zone", "az", "alb", "nlb", "lambda", "secrets", "iam", "s3", "ec2", "autoscale", "cloudwatch"],
+    "postgresql": ["index", "btree", "b-tree", "scan", "explain", "foreign key", "join", "deadlock", "transaction", "acid", "vacuum"],
+    "java": ["interface", "abstract", "garbage collect", "jvm", "thread", "synchronize", "exception", "checked", "unchecked", "heap"],
+    "python": ["generator", "yield", "gil", "thread", "multiprocess", "memory", "tracemalloc", "gc", "decorator", "args", "kwargs"],
+    "devops": ["ci/cd", "pipeline", "zero-downtime", "blue-green", "canary", "deploy", "alert", "monitor", "rollback", "docker", "kubernetes"],
+    "hr": ["team", "role", "grow", "conflict", "manager", "resolve", "strength", "weakness", "learn", "collaborate"],
+    "communication": ["technical", "audience", "simplify", "stakeholder", "remote", "align", "explain", "adjust", "feedback"],
+    "general": ["approach", "debug", "test", "measure", "tradeoff", "collaborate", "priority", "problem", "solve"],
+}
+
+
+def _evaluate_answer_offline(question: str, answer: str, topic: str = "general") -> tuple[int, list[str], list[str]]:
+    """Evaluates an answer against keyword/concept coverage for the given question and topic."""
+    text = (answer or "").lower().strip()
+    words = text.split()
+    if not words or len(words) < 2 or text in ("not sure", "don't know", "dont know", "pass", "no idea"):
+        return 0, [], ["basic answer structure"]
+
+    expected_pool = _TOPIC_CONCEPTS.get(topic, _TOPIC_CONCEPTS["general"])
+    # Also extract distinctive nouns/terms from the question itself
+    q_words = [w.strip('?,.:;"\'') for w in question.lower().split() if len(w) > 3 and w not in ('what', "what's", 'when', 'where', 'which', 'how', 'difference', 'between', 'explain', 'describe', 'would', 'your')]
+    combined_expected = list(dict.fromkeys(expected_pool + q_words))
+
+    matched = [c for c in combined_expected if c in text]
+    missed = [c for c in expected_pool if c not in text][:3]
+
+    if matched:
+        coverage_score = min(70, len(matched) * 25)
+        length_score = min(30, len(words) * 2)
+        score = min(100, coverage_score + length_score)
+    else:
+        # Substantive answer without exact keyword hit
+        score = min(40, max(15, len(words) * 2))
+
+    return score, matched, missed
+
+
+def _concept_summary(config: InterviewConfig, transcript: list[dict]) -> dict:
+    """Computes an honest offline score and feedback based on concept/keyword coverage."""
+    if not transcript:
+        return _heuristic_summary(config, [])
+
+    scores = []
+    all_matched = []
+    all_missed = []
+    for t in transcript:
+        q = t.get("question", "")
+        a = t.get("answer", "")
+        q_score, matched, missed = _evaluate_answer_offline(q, a, config.topic)
+        scores.append(q_score)
+        all_matched.extend(matched)
+        all_missed.extend(missed)
+
+    overall_score = round(sum(scores) / len(scores)) if scores else 0
+    strengths = list(dict.fromkeys(all_matched))[:3]
+    weak_areas = [c for c in dict.fromkeys(all_missed) if c not in strengths][:3]
+
+    suggestions = []
+    if weak_areas:
+        suggestions.append(f"Review core concepts in {config.topic}, especially {', '.join(weak_areas)}.")
+    suggestions.append("Set NIKKI_LLM_API_KEY for dynamic conversational follow-ups.")
+
+    return {
+        "overall_score": overall_score,
+        "scored_by": "heuristic",
+        "strengths": strengths or ["attempted answers"],
+        "weak_areas": weak_areas or ["deeper technical details"],
+        "missed_concepts": weak_areas,
+        "suggestions": suggestions,
+    }
 
 
 def _heuristic_feedback(answer: str, rng=None) -> str:
@@ -364,7 +440,19 @@ class InterviewStore:
         self._sessions: list[dict] = data if isinstance(data, list) else []
 
     def add_session(self, record: dict) -> None:
+        """Adds a session, or replaces the in-progress copy saved under the
+        same id (save_progress) with the finished one."""
+        self._sessions = [s for s in self._sessions if s.get("id") != record.get("id")]
         self._sessions.append(record)
+        save_json_atomic(self._path, self._sessions)
+
+    def save_progress(self, record: dict) -> None:
+        """M3: called after every answer, so a crash or a closed window
+        mid-interview keeps what was answered (marked in_progress)."""
+        self.add_session({**record, "in_progress": True})
+
+    def discard(self, record_id: str) -> None:
+        self._sessions = [s for s in self._sessions if s.get("id") != record_id]
         save_json_atomic(self._path, self._sessions)
 
     def sessions(self) -> list[dict]:
@@ -397,22 +485,28 @@ class InterviewStore:
         correct" answer between two equal averages)."""
         if not self._sessions:
             return None
-        by_topic: dict[str, list[int]] = {}
-        for session in self._sessions:
-            # only sessions with a real LLM-scored evaluation count -- an
-            # unscored (offline/no-API-key) session has no honest score to
-            # average in, and would otherwise drag every topic toward
-            # whatever its word-count fallback happened to produce before
-            # scored_by existed, or toward nothing at all now that it's
-            # None (see _heuristic_summary).
-            if session.get("scored_by") != "llm":
+        # M3: newest first, each older scored session of a topic counting
+        # half as much as the one after it -- last week's improvement
+        # outweighs a bad session from a month ago.
+        by_topic: dict[str, list[tuple[float, float]]] = {}
+        for session in reversed(self._sessions):
+            # M3: newest first, each older scored session of a topic counting
+            # half as much as the one after it. Only sessions with an honest
+            # score (LLM or concept-heuristic) count; unscored practice is ignored.
+            if session.get("score") is None:
                 continue
             topic = session.get("topic")
             if topic:
-                by_topic.setdefault(topic, []).append(session.get("score", 0))
+                seen = by_topic.setdefault(topic, [])
+                seen.append((session.get("score", 0), 0.5 ** len(seen)))
+
+        def weighted(topic: str) -> float:
+            pairs = by_topic[topic]
+            return sum(score * w for score, w in pairs) / sum(w for _, w in pairs)
+
         if not by_topic:
             return None
-        return min(by_topic, key=lambda t: (sum(by_topic[t]) / len(by_topic[t]), t))
+        return min(by_topic, key=lambda t: (weighted(t), t))
 
     def revision_config(self) -> "InterviewConfig | None":
         """Rebuilds the config of the most recent session (any topic) for a
@@ -435,7 +529,7 @@ class InterviewStore:
         # mixing in unscored (offline) sessions would either fabricate a
         # score for them or silently drag the average down with a 0/None,
         # neither of which is honest (see _heuristic_summary).
-        scored = [s for s in sessions if s.get("scored_by") == "llm"]
+        scored = [s for s in sessions if s.get("score") is not None]
         scores = [s.get("score", 0) for s in scored]
         topics = sorted({s.get("topic") for s in sessions if s.get("topic")})
         return {
@@ -538,6 +632,22 @@ _CLOSING_UNSCORED_TEMPLATES = (
 )
 
 
+_STOP_PHRASES = (
+    "stop the interview", "stop interview", "cancel the interview", "cancel interview",
+    "end the interview", "end interview", "i want to stop", "let's stop", "lets stop",
+    "cancel", "stop", "quit", "exit", "cancel please", "stop please", "please stop",
+    "i want to cancel", "end it",
+)
+
+
+def _wants_to_stop(answer: str) -> bool:
+    """M3: a spoken way out mid-interview. ("cancel interview" as a command
+    only ever ran between sessions -- the interview owns the mic while it
+    runs -- so it has to be heard here.)"""
+    text = (answer or "").lower()
+    return any(phrase in text for phrase in _STOP_PHRASES)
+
+
 def run_interview(
     config: InterviewConfig,
     listen_fn,
@@ -550,6 +660,8 @@ def run_interview(
     ask_fn=None,
     react_fn=None,
     extension_grace_s: float = _EXTENSION_GRACE_S,
+    stop_check_fn=None,
+    score_offline: bool | None = None,
 ) -> dict:
     """Runs one full mock interview turn by turn -- one question at a time,
     brief feedback after each answer, a final summary -- then persists the
@@ -595,6 +707,24 @@ def run_interview(
 
     bank_questions = None if use_llm else _bank_questions(config.topic, n, rng=rng)
     transcript: list[dict] = []
+    record_id = str(uuid.uuid4())
+    started = datetime.now().isoformat(timespec="seconds")
+
+    def _record(**extra) -> dict:
+        return {
+            "id": record_id,
+            "date": started,
+            "topic": config.topic,
+            "level": config.level,
+            "type": config.itype,
+            "duration_min": config.duration_min,
+            "questions": [t["question"] for t in transcript],
+            "answers": [t["answer"] for t in transcript],
+            "feedback": [t["feedback"] for t in transcript],
+            **extra,
+        }
+
+    stopped = False
     for i in range(n):
         if use_llm:
             question = _llm_question(config, transcript)
@@ -620,6 +750,10 @@ def run_interview(
             if not more:
                 break
             answer = f"{answer} {more}".strip()
+        if _wants_to_stop(answer) or (stop_check_fn is not None and stop_check_fn()):
+            stopped = True
+            say_fn("Okay, let's stop here.")
+            break
         _publish("interview_answer", index=i, question=question, answer=answer)
 
         _publish("interview_thinking", index=i)
@@ -630,12 +764,22 @@ def run_interview(
         _publish("interview_feedback", index=i, feedback=feedback)
 
         transcript.append({"question": question, "answer": answer, "feedback": feedback})
+        store.save_progress(_record(score=None, scored_by=None))
+
+    if stopped and not transcript:
+        store.discard(record_id)  # stopped before answering anything: nothing to keep
+        _publish("interview_cancelled")
+        return {}
 
     summary = _llm_summary(config, transcript) if use_llm else None
     if summary is not None:
         summary["scored_by"] = "llm"
     else:
-        summary = _heuristic_summary(config, [t["answer"] for t in transcript])
+        should_score = config.score_offline if score_offline is None else score_offline
+        if should_score:
+            summary = _concept_summary(config, transcript)
+        else:
+            summary = _heuristic_summary(config, [t["answer"] for t in transcript])
 
     score = summary.get("overall_score")
     scored_by = summary.get("scored_by")
@@ -651,23 +795,15 @@ def run_interview(
             closing += f" Focus on {weak_areas[0]} before your next practice."
     say_fn(closing)
 
-    record = {
-        "id": str(uuid.uuid4()),
-        "date": datetime.now().isoformat(timespec="seconds"),
-        "topic": config.topic,
-        "level": config.level,
-        "type": config.itype,
-        "duration_min": config.duration_min,
-        "questions": [t["question"] for t in transcript],
-        "answers": [t["answer"] for t in transcript],
-        "feedback": [t["feedback"] for t in transcript],
-        "score": score,
-        "scored_by": scored_by,
-        "strengths": strengths,
-        "weak_areas": weak_areas,
-        "missed_concepts": summary.get("missed_concepts") or [],
-        "suggestions": summary.get("suggestions") or [],
-    }
+    record = _record(
+        score=score,
+        scored_by=scored_by,
+        strengths=strengths,
+        weak_areas=weak_areas,
+        missed_concepts=summary.get("missed_concepts") or [],
+        suggestions=summary.get("suggestions") or [],
+        **({"stopped_early": True} if stopped else {}),
+    )
     store.add_session(record)
     _publish("interview_ended", record=record)
     return record

@@ -73,6 +73,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from nikki.core import debug_log
+from nikki.core.config import (
+    HEAD_AMBIGUITY_MARGIN,
+    HEAD_NOD_COOLDOWN_STEPS,
+    HEAD_SHAKE_COOLDOWN_STEPS,
+)
 from nikki.perception.gesture_event import GESTURE_NOD, GESTURE_SHAKE, SOURCE_HEAD, GestureEvent
 from nikki.perception.gesture_state import GestureState, GestureStateMachine
 from nikki.perception.head_gestures.nod import DEFAULT_CONFIG as DEFAULT_NOD_CONFIG
@@ -81,19 +86,10 @@ from nikki.perception.head_gestures.shake import DEFAULT_CONFIG as DEFAULT_SHAKE
 from nikki.perception.head_gestures.shake import ShakeConfig, evaluate_shake
 from nikki.perception.head_motion_history import DEFAULT_WINDOW_SIZE, HeadMotionHistory
 
-# ~24 steps at a 30fps step rate covers nod's ideal_duration_s (0.5s) and
-# shake's (0.7s) several times over, so a single physical gesture normally
-# finishes (and its samples age out of the window) well before cooldown
-# would expire and risk a second ACTION -- see module docstring's "known
-# edge case" note.
-DEFAULT_NOD_COOLDOWN_STEPS = 24
-DEFAULT_SHAKE_COOLDOWN_STEPS = 24
-
-# How much higher one gesture's confidence must be than the other's, when a
-# single window improbably satisfies both evaluate_nod and evaluate_shake
-# (see module docstring section 10.4 / _resolve_conflict below), before
-# it's trusted as "clearly the winner" rather than rejected as ambiguous.
-DEFAULT_AMBIGUITY_MARGIN = 0.05
+# Values imported from central config (M4.5 / T003), kept as module constants for compatibility
+DEFAULT_NOD_COOLDOWN_STEPS = HEAD_NOD_COOLDOWN_STEPS
+DEFAULT_SHAKE_COOLDOWN_STEPS = HEAD_SHAKE_COOLDOWN_STEPS
+DEFAULT_AMBIGUITY_MARGIN = HEAD_AMBIGUITY_MARGIN
 
 
 @dataclass(frozen=True)

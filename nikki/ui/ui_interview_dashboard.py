@@ -232,3 +232,8 @@ class InterviewDashboard(QDialog):
     def on_interview_ended(self, record) -> None:
         self.model.on_ended(record)
         self._refresh()
+
+    def on_interview_cancelled(self) -> None:
+        self.model.status = "Stopped before any answers -- nothing saved."
+        self.model.extension_enabled = False
+        self._refresh()

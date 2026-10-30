@@ -117,7 +117,7 @@ def describe_needs(needs: Needs) -> str:
     for name, op, threshold, phrase in _SPEECH_RULES:
         if name in seen:
             continue  # each need contributes at most one phrase
-        value = v[name]
+        value = v.get(name, 50.0)
         matches = value >= threshold if op == ">=" else value <= threshold
         if matches:
             said.append(phrase)

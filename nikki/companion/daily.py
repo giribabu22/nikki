@@ -48,12 +48,13 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import psutil
 
 from nikki.companion import info, meetings
 from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR, HOME_LOCATION, LONG_SESSION_HOURS
+from nikki.ai import session_journal
 from nikki.ai.needs import describe_needs
 from nikki.ai.routine import bucket_for_hour
 from nikki.core.save import load_json, save_json_atomic
@@ -83,7 +84,13 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     JARVIS-style prompt so the user knows Nikki is ready to go."""
     now = now or datetime.now()
     day_str = now.strftime("%A, %B %d")  # e.g. "Sunday, August 17"
-    parts = [f"Good morning! It's {day_str}."]
+    user_name = None
+    if hasattr(state, "semantic_memory") and state.semantic_memory is not None:
+        names = state.semantic_memory.facts_for("name")
+        if names:
+            user_name = names[-1]
+    greeting = f"Good morning, {user_name}! It's {day_str}." if user_name else f"Good morning! It's {day_str}."
+    parts = [greeting]
 
     # Meetings
     agenda = meetings.today_agenda(now)
@@ -115,16 +122,10 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     if battery is not None and not battery.power_plugged and battery.percent < 30:
         parts.append(f"Heads up: battery is down to {int(battery.percent)} percent. Might want to plug in.")
 
-    # Needs-based focus suggestion
-    needs_snapshot = getattr(getattr(state, 'needs', None), 'snapshot', None)
-    if needs_snapshot:
-        needs = needs_snapshot()
-        stress = needs.get('stress', 50)
-        energy = needs.get('energy', 50)
-        if stress > 70:
-            parts.append("Your stress levels are running high — consider starting with something small and manageable.")
-        elif energy < 30:
-            parts.append("Energy looks low. A quick stretch or a glass of water before diving in wouldn't hurt.")
+    # M3: yesterday, from the session journal and interview history. (The
+    # old needs-based lines read Nikki's own stress/energy out as if they
+    # were the user's, and are gone.)
+    parts.extend(_yesterday_lines(state, now))
 
     # JARVIS-style closing prompt
     parts.append("That's your briefing. What are we starting with?")
@@ -132,11 +133,74 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     return " ".join(parts)
 
 
+def _yesterday_lines(state, now: datetime) -> list[str]:
+    lines = []
+    journal = getattr(state, "journal", None)
+    if journal is not None:
+        y = session_journal.day_summary(journal, (now - timedelta(days=1)).date(), now=now.timestamp())
+        if y["plan"]:
+            lines.append(f"Yesterday you started with {y['plan']}.")
+        left = [r for r in y["reminders_snoozed"] if r not in y["reminders_done"]]
+        if left:
+            lines.append(f"You snoozed {left[-1]} yesterday and never got back to it.")
+    interviews = getattr(state, "interviews", None)
+    last = interviews.last_session() if interviews is not None else None
+    if last and str(last.get("date", "")).startswith((now - timedelta(days=1)).date().isoformat()):
+        weak = (last.get("weak_areas") or [None])[0]
+        score = last.get("score")
+        line = f"Yesterday's {last.get('topic')} interview"
+        line += f" scored {score} out of 100." if score is not None else " is done."
+        if weak:
+            line += f" Say 'practice my weak topic' to warm up on {weak}."
+            threads_store = getattr(state, "threads", None)
+            if threads_store is not None and hasattr(threads_store, "open"):
+                from nikki.ai import threads
+                threads_store.open(
+                    threads.PRACTICE_OFFER,
+                    f"Want to practice {weak} today?",
+                    context={"topic": last.get("topic") or "general", "weak_area": weak},
+                    now=now.timestamp(),
+                )
+        lines.append(line)
+    return lines
+
+
+def _journal_recap_lines(state, now: datetime) -> list[str]:
+    journal = getattr(state, "journal", None)
+    if journal is None:
+        return []
+    today = session_journal.day_summary(journal, now.date(), now=now.timestamp())
+    lines = []
+    top = session_journal.top_app(today)
+    if today["plan"]:
+        line = f"This morning you said you'd start with {today['plan']}."
+        if top:
+            line += f" You spent the most time in {top[0]}, {session_journal.describe_minutes(top[1])}."
+        lines.append(line)
+    elif top and top[1] >= 15:
+        lines.append(f"You spent the most time in {top[0]}, {session_journal.describe_minutes(top[1])}.")
+    for interview in today["interviews"]:
+        score = interview.get("score")
+        lines.append(
+            f"You practiced a {interview.get('topic')} interview"
+            + (f" and scored {score} out of 100." if score is not None else ".")
+        )
+    if today["reminders_done"] or today["reminders_snoozed"]:
+        lines.append(
+            f"You finished {len(today['reminders_done'])} reminder{'s' if len(today['reminders_done']) != 1 else ''}"
+            f" and snoozed {len(today['reminders_snoozed'])}."
+        )
+    if today["breaks"]:
+        lines.append(f"You took {today['breaks']} break{'s' if today['breaks'] != 1 else ''}.")
+    return lines
+
+
 def evening_recap(state, now: datetime | None = None) -> str:
     """Assembles what actually happened today -- fired reminders, joined
     meetings, and a needs check-in -- into one spoken wind-down summary."""
     now = now or datetime.now()
     parts = ["Wrapping up the day."]
+    parts.extend(_journal_recap_lines(state, now))
 
     fired = state.reminders.fired_today(now)
     if fired:
@@ -159,7 +223,15 @@ def evening_recap(state, now: datetime | None = None) -> str:
     if water:
         parts.append(f"You logged water {water} time{'s' if water != 1 else ''} today.")
 
-    parts.append(describe_needs(state.needs))
+    needs_line = describe_needs(state.needs)
+    if "winding down" in needs_line:
+        parts.append(needs_line)
+    elif needs_line == "Everything feels pretty balanced right now.":
+        parts.append("I'm winding down too.")
+    elif needs_line.startswith("I'm "):
+        parts.append(f"{needs_line.rstrip('.')} too, ready to wind down.")
+    else:
+        parts.append(f"I'm winding down too. {needs_line}")
     return " ".join(parts)
 
 

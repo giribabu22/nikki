@@ -3,6 +3,7 @@ service/alg.py's NikkiCondition. Same trigger phrases as the original where
 practical."""
 from __future__ import annotations
 
+import sys
 import difflib
 import re
 import shutil
@@ -19,11 +20,13 @@ from nikki.perception import hand_play, presence, vision_games
 from nikki.ai.conversation import ConversationContext
 from nikki.ai.affection import describe_score
 from nikki.automation.browser import Browser
-from nikki.core.config import PROJECTS_DIR, OWNER_NAME
+from nikki.core.config import PROJECTS_DIR, HOME_LOCATION, OWNER_NAME
 from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command, passive_memory_enabled
 from nikki.core.state import NikkiState
+from nikki.core.intents import REGISTRY, ActionResult, respond, Risk
+from nikki.automation import command_intents
 
 # Phase 0: the pet's state lives in nikki/state.py now (one object holding
 # the existing stores). `State` is kept as an alias so any existing call
@@ -343,11 +346,28 @@ def _interview_extend_check(state: NikkiState):
     stale click that arrived too late for a just-ended session (e.g. a
     race against the dashboard disabling the button) can't spuriously
     auto-extend the very first answer of the next one."""
-    state.interview_extend_event.clear()
+    if hasattr(state, "interview_extend_event"):
+        state.interview_extend_event.clear()
 
     def _check() -> bool:
-        if state.interview_extend_event.is_set():
+        if hasattr(state, "interview_extend_event") and state.interview_extend_event.is_set():
             state.interview_extend_event.clear()
+            return True
+        return False
+
+    return _check
+
+
+def _interview_stop_check(state: NikkiState):
+    """M3: Wraps state.interview_stop_event into the check-and-clear callable
+    run_interview expects as stop_check_fn -- lets external cancellation
+    (voice interrupt, dashboard button, cancel intent) stop the running session."""
+    if hasattr(state, "interview_stop_event"):
+        state.interview_stop_event.clear()
+
+    def _check() -> bool:
+        if hasattr(state, "interview_stop_event") and state.interview_stop_event.is_set():
+            state.interview_stop_event.clear()
             return True
         return False
 
@@ -540,6 +560,14 @@ def _remembered_place(state: NikkiState) -> str | None:
     return places[-1] if places else None
 
 
+def _user_name(state: NikkiState) -> str:
+    """What to call the user: the name they told Nikki ("my name is ...",
+    semantic memory) wins over the NIKKI_OWNER_NAME default (M3)."""
+    memory = getattr(state, "semantic_memory", None)
+    names = memory.facts_for("name") if memory is not None else []
+    return names[-1] if names else OWNER_NAME
+
+
 def _ask(state: NikkiState, kind: str, question: str, context: dict | None = None) -> None:
     """Ask a question the next tap answers: opened as a thread
     (nikki/ai/threads.py) *before* speaking, so even an instant reply finds
@@ -628,12 +656,63 @@ def _answer_meeting_checkin(spoken_text: str, text: str, thread, state: NikkiSta
 
 # thread kind -> answer handler. A handler returns the outcome it reached,
 # or None when the utterance isn't an answer at all.
+def _answer_practice_offer(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    answer = threads.parse_yes_no(text)
+    if answer is None:
+        return None
+    topic = thread.context.get("topic") or "general"
+    if not answer:
+        tts.say(f"Okay, we can practice {topic} another time.")
+        return "no"
+    tts.say(f"Awesome! Let's practice {topic}.")
+    config = interview.InterviewConfig(topic=topic)
+    recall_hint = state.interviews.recall_line(topic) if hasattr(state, "interviews") and state.interviews else None
+    interview.run_interview(
+        config,
+        _interview_listen(state),
+        tts.say,
+        state.interviews,
+        recall_hint=recall_hint,
+        bus=state.bus,
+        extend_check_fn=_interview_extend_check(state),
+        stop_check_fn=_interview_stop_check(state),
+        ask_fn=_interview_ask,
+        react_fn=_interview_react,
+    )
+    return "yes"
+
+
+def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    yes = threads.parse_yes_no(text)
+    if yes is True:
+        pending_intent_name = thread.context.get("pending_intent")
+        if pending_intent_name:
+            intent = REGISTRY.get(pending_intent_name)
+            if intent and intent.handler:
+                orig_text = thread.context.get("text", "")
+                match_info = thread.context.get("match_info", {})
+                source = thread.context.get("source", "voice")
+                browser = thread.context.get("browser", None)
+                res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source)
+                if res:
+                    respond(state, res, source=source)
+        else:
+            tts.perform("Confirmed!", "happy")
+        return "yes"
+    elif yes is False:
+        tts.say("Cancelled.")
+        return "no"
+    return None
+
+
 _THREAD_ANSWERS = {
     threads.WEATHER_PLACE: _answer_weather_place,
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,
     threads.REMINDER_ACK: _answer_reminder_ack,
     threads.MEETING_CHECKIN: _answer_meeting_checkin,
+    threads.PRACTICE_OFFER: _answer_practice_offer,
+    threads.CONFIRM: _answer_confirm,
 }
 
 
@@ -692,7 +771,7 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     return False
 
 
-def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None:
+def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source: str = "voice") -> None:
     if not spoken_text:
         return
     history.record(spoken_text)
@@ -707,12 +786,9 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
     if bus is not None:
         bus.publish("user_said", text=spoken_text)
 
-    text = spoken_text.lower()
+    text = spoken_text.lower().strip()
 
-    # --- Clarification resolution (highest priority) -------------------
-    # If Nikki asked a clarifying question on the previous turn, treat
-    # this utterance as the answer before doing anything else.  This
-    # runs AFTER mute/unmute so "unmute" always works even mid-flow.
+    # --- Mute / Unmute (highest priority) ------------------------------
     if state.muted:
         if "unmute" in text or "wake up" in text:
             state.muted = False
@@ -727,708 +803,29 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         _action_done(state, "mute")
         return
 
+    # --- Clarification & Thread resolution -----------------------------
     if _resolve_open_thread(spoken_text, state):
         return
 
-    # EMO-style focus/DND mode: a TIMED mute, checked before the plain "mute"
-    # branch above would ever apply since neither phrase contains "mute" --
-    # placed here anyway so the intent is easy to find next to it.
-    elif "focus" in text or "do not disturb" in text or "dnd" in text:
-        duration = reminders.parse_duration(spoken_text)
-        if duration is None:
-            tts.say("Say it like 'focus mode for 30 minutes'.")
-        else:
-            state.muted = True
-            state.focus_until = datetime.now() + duration
-            minutes = int(duration.total_seconds() / 60)
-            tts.say(f"Focus mode on for {minutes} minutes. I'll stay quiet until then -- call my name to end it early.")
-            _action_done(state, "focus_mode", f"{minutes} minutes")
-
-    # EMO-style guard/watch mode: builds on the existing opt-in presence
-    # scan (never starts the camera itself -- see guard.py's docstring).
-    # Phrase lists (not "guard" in text and ...) so phrases that don't
-    # literally contain the word "guard" (like "watch my desk") still match.
-    elif any(p in text for p in ("guard mode on", "watch my desk", "keep guard", "start guarding")):
-        if not presence.enabled():
-            tts.say(
-                "Guard mode needs the presence camera scan turned on first -- "
-                "set NIKKI_PRESENCE_SCAN=true in your .env and restart me."
-            )
-        else:
-            state.guard_mode = True
-            tts.say("Guard mode on, I'll keep an eye on things.")
-            _action_done(state, "guard_mode", "on")
-
-    elif any(p in text for p in ("guard mode off", "stop guarding", "stand down")):
-        state.guard_mode = False
-        tts.say("Guard mode off.")
-        _action_done(state, "guard_mode", "off")
-
-    # Hand play (hand_play.py): the hand becomes the mouse, and pinches on
-    # Nikki move/turn/resize/pose her. Checked this early because "play"
-    # also appears in the music and game branches below.
-    elif "hand play" in text or hand_play.mode_for_phrase(text) is not None:
-        _handle_hand_play(text, state)
-
-    # Gesture control (gestures.py) adjustments while it runs: recenter the
-    # head joystick when posture has drifted and the cursor creeps, or slow
-    # the cursor down for small targets. Gated on it running, so the same
-    # words mean nothing otherwise.
-    elif _gesture_control_running(state) and any(p in text for p in ("recenter", "re-center", "center the cursor", "centre the cursor")):
-        state.gestures.recenter()
-        tts.say("Recentered. Wherever you're facing now is the middle.")
-
-    elif _gesture_control_running(state) and "precision" in text:
-        precise = not any(word in text for word in ("off", "stop", "normal"))
-        state.gestures.set_precision(precise)
-        tts.say("Precision mode on, the cursor's slower now." if precise else "Precision mode off.")
-
-    elif "guard log" in text or "anyone come by" in text or "did anyone come by" in text:
-        alerts = guard.recent_alerts()
-        if not alerts:
-            tts.say("No one's been spotted.")
-        else:
-            last = datetime.fromisoformat(alerts[-1]).strftime("%I:%M %p")
-            tts.say(f"{len(alerts)} alert{'s' if len(alerts) != 1 else ''} logged, most recently at {last}.")
-
-    # "drank"/"had some" (past tense) rather than a bare "drink water" --
-    # the latter would also match inside "remind me ... to drink water" and
-    # steal that phrase from the recurring-reminder branch further down.
-    elif "drank water" in text or "log water" in text or "had some water" in text:
-        count = daily.log_water()
-        tts.perform(f"Nice, that's {count} time{'s' if count != 1 else ''} today!", "happy")
-        _action_done(state, "log_water", f"{count} today")
-
-    elif (ask_question := _ask_question(text, spoken_text)) is not None:
-        # Phase 11 extension: an EXPLICIT "ask nikki <anything>" intent.
-        # Unlike the unmatched-input fallback (which only fires for phrases
-        # no intent catches), this forces an AI reply on purpose -- even for
-        # phrases a matched intent would otherwise handle, which is the
-        # whole point of the explicit form: say the phrase WITHOUT "ask
-        # nikki" to keep its normal fast path. Placed first in the chain so
-        # it wins. Same graceful degradation as the fallback: no key or a
-        # silent model -> a short in-character line, never a crash.
-        if not ask_question:
-            tts.say("Ask me anything! Say 'ask nikki' and then your question.")
-        elif not llm.available():
-            tts.say("I'd love to think that one through, but my AI brain isn't switched on. Set NIKKI_LLM_API_KEY and I'll answer!")
-        else:
-            history_msgs = conv.build_history() if conv is not None else []
-            if not _stream_ai_reply(state, ask_question, history_msgs):
-                tts.say("I'm still learning that one.")
-
-    elif "who is" in text:
-        info.who_is(spoken_text[spoken_text.lower().find("who is") + 7:])
-
-    # "weather" without a location → clarify
-    elif "weather" in text and "in" in text:
-        place = spoken_text[text.find("in") + 3:]
-        info.weather(place)
-
-    elif "weather" in text and ("what's" in text or "today" in text or "outside" in text or "current" in text):
-        from nikki.core.config import HOME_LOCATION
-        place = HOME_LOCATION or _remembered_place(state)
-        if place:
-            info.weather(place)
-        else:
-            _ask(state, threads.WEATHER_PLACE, "Weather where? Tell me a city.")
-
-    elif "time in" in text:
-        place = spoken_text[text.find("in") + 3:]
-        info.time_in(place)
-
-    elif "news today" in text or "today's news" in text:
-        info.news_today()
-
-    elif "translate" in text:
-        word = spoken_text[text.find("translate") + 10:]
-        info.translate(word)
-
-    elif "define" in text or "what does" in text and "mean" in text:
-        idx = text.find("define")
-        if idx != -1:
-            word = spoken_text[idx + 7:]
-        else:
-            word = spoken_text[text.find("what does") + 10:].replace("mean", "").strip()
-        info.define(word)
-
-    elif "calculate" in text or "what is" in text and any(op in text for op in ("+", "-", "times", "divided", "percent")):
-        idx = text.find("calculate")
-        if idx != -1:
-            info_calc = spoken_text[idx + 10:]
-        else:
-            info_calc = spoken_text[text.find("what is") + 8:]
-        calc.calculate(info_calc)
-
-    elif "currency" in text or ("exchange rate" in text) or ("convert" in text and any(c in text.upper() for c in ("USD", "EUR", "GBP", "INR", "JPY", "AUD"))):
-        # Parse "currency USD to INR" or "USD to INR" or "exchange rate USD"
-        words = text.upper().split()
-        currencies = [w for w in words if len(w) == 3 and w.isalpha() and w not in ("THE", "FOR", "AND", "YOU", "ARE", "NOW")]
-        if len(currencies) >= 2:
-            info.currency_rate(currencies[0], currencies[1])
-        elif len(currencies) == 1:
-            info.currency_rate(currencies[0])
-        else:
-            tts.say("Say it like 'currency USD to INR' or 'what is one dollar in rupees'.")
-
-    elif "what's my ip" in text or "my ip address" in text or "what is my ip" in text:
-        info.my_ip()
-
-    elif "repeat that" in text or "say that again" in text or "what did you say" in text:
-        if tts.last_said:
-            tts.say(tts.last_said)
-        else:
-            tts.say("I haven't said anything yet.")
-
-    elif "what time is it" in text or "current time" in text or "what's the time" in text:
-        system_control.say_current_time()
-
-    elif "what's the date" in text or "today's date" in text or "what day is it" in text:
-        system_control.say_current_date()
-
-    elif "battery" in text:
-        system_control.say_battery_status()
-
-    elif "full system report" in text or "system report" in text:
-        # Comprehensive one-shot status: CPU + RAM + disk + network + battery.
-        # Checked BEFORE the individual CPU/disk/network branches so the
-        # specific combined phrase always wins over its component keywords.
-        system_control.say_full_status()
-
-    elif "cpu" in text or "system status" in text or "system usage" in text or "how's my computer" in text or "how is my computer" in text:
-        system_control.say_system_status()
-
-    elif "disk" in text and ("space" in text or "storage" in text or "how much space" in text or "free space" in text):
-        system_control.say_disk_status()
-
-    elif "network" in text and ("status" in text or "check" in text or "connection" in text) or "am i online" in text or "are we online" in text:
-        system_control.say_network_status()
-
-    elif "what's running" in text or "top processes" in text or "running processes" in text or "what processes" in text:
-        system_control.say_top_processes()
-
-    elif ("uptime" in text or ("how long" in text and ("computer" in text or "pc" in text or "system" in text or "laptop" in text))) and "been on" in text or "uptime" in text and "how long" not in text:
-        system_control.say_uptime()
-
-    elif "lock" in text and ("screen" in text or "computer" in text or "pc" in text):
-        system_control.lock_screen()
-
-    elif "screenshot" in text:
-        system_control.take_screenshot()
-
-    elif "volume" in text and ("up" in text or "increase" in text or "louder" in text):
-        system_control.volume_up()
-
-    elif "volume" in text and ("down" in text or "decrease" in text or "lower" in text or "quieter" in text):
-        system_control.volume_down()
-
-    elif "volume" in text and "mute" in text:
-        system_control.volume_mute_toggle()
-
-    elif "next track" in text or "skip song" in text or "skip track" in text:
-        system_control.media_next()
-
-    elif "previous track" in text or "last track" in text or "last song" in text or "go back" in text and "track" in text:
-        system_control.media_previous()
-
-    elif "open" in text and ("email" in text or "mail" in text or "gmail" in text or "outlook" in text):
-        # Smart email open: Outlook if installed, otherwise Gmail in browser.
-        if not app_launcher.open_app("outlook"):
-            import webbrowser
-            tts.say("Opening Gmail.")
-            webbrowser.open("https://mail.google.com")
-        _action_done(state, "open_email")
-
-    elif "website" in text:
-        idx = text.find("website")
-        info.open_website(spoken_text[idx + 8 :])
-        _action_done(state, "open_website", spoken_text[idx + 8 :].strip())
-
-    elif "search" in text or "google" in text:
-        idx = text.find("search")
-        if idx != -1:
-            query = spoken_text[idx + 7 :]
-        elif text.startswith("google"):
-            query = spoken_text[len("google") :]
-        else:
-            query = spoken_text
-        query = query.removeprefix("for ").strip()  # "search for X" -> "X"
-        info.open_search(query)
-        _action_done(state, "web_search", query)
-
-    elif "play" in text and ("music" in text or "song" in text or "youtube music" in text):
-        web_actions.play_song(browser, spoken_text)
-        _action_done(state, "play_music", spoken_text)
-
-    elif "stop music" in text or "playback" in text or "pause" in text:
-        web_actions.toggle_playback(browser)
-
-    elif "youtube" in text:
-        idx = text.find("youtube")
-        query = spoken_text[idx + 8 :]
-        web_actions.open_youtube_search(browser, query)
-        _action_done(state, "youtube_search", query.strip())
-
-    elif " book " in f" {text} " and ("read" in text or "open" in text):
-        # word-boundary check: "book" must stand alone, not be a substring of
-        # "facebook"/"bookmarks" -- "open facebook" should reach the app launcher.
-        book = spoken_text[text.find("book") + 5 :].strip() or stt.listen(6) or ""
-        if book:
-            web_actions.open_book_search(browser, book)
-
-    elif "meeting" in text and ("join" in text or "create" in text):
-        meetings.check_and_join_due(browser)
-
-    elif "collect" in text and "meeting" in text:
-        meetings.collect_from_google_meet(browser)
-
-    elif "joke" in text:
-        tts.perform(jokes.random_joke(), "silly")
-
-    # Interview Buddy -- placed before the games block since "practice
-    # interview"/"mock interview" would otherwise fall into the generic
-    # "play a game" catch-all further down. Stats/progress checked first so
-    # "interview stats" doesn't get swallowed by the start-interview branch
-    # (neither phrase overlaps the other's keywords, but keeping the more
-    # specific check first is the same ordering discipline used everywhere
-    # else in this dispatcher).
-    elif "interview" in text and ("cancel" in text or "stop" in text or "end" in text or "exit" in text):
-        tts.say("Got it, stopping any active interview right now!")
-
-    elif "interview" in text and ("stats" in text or "progress" in text or "how am i doing" in text):
-        tts.say(interview.describe_stats(state.interviews))
-
-    # "Practice my weak topic" -- doesn't contain the word "interview" so it
-    # can't collide with the config-driven branch below; picks whichever
-    # practiced topic has the lowest average score and starts a normal
-    # session on it (falling back to "general" the first time, before any
-    # history exists).
-    elif "weak topic" in text or "weakest topic" in text:
-        topic = state.interviews.weakest_topic()
-        if topic is None:
-            tts.say("You don't have any interview history yet, so let's start with a general one.")
-            topic = "general"
-        config = interview.InterviewConfig(topic=topic)
-        recall_hint = state.interviews.recall_line(topic)
-        interview.run_interview(
-            config, _interview_listen(state), tts.say, state.interviews, recall_hint,
-            bus=state.bus, extend_check_fn=_interview_extend_check(state),
-            ask_fn=_interview_ask, react_fn=_interview_react,
-        )
-
-    # "Revise/review my last interview" -- replays the topic/level/type of
-    # the most recent session (any topic) as a short 5-minute refresher.
-    # Checked before the generic start/mock/practice branch below even
-    # though the keyword sets don't overlap, so the more specific intent
-    # always reads first, matching this dispatcher's usual ordering rule.
-    elif "interview" in text and ("revise" in text or "review" in text) and ("last" in text or "previous" in text):
-        config = state.interviews.revision_config()
-        if config is None:
-            tts.say("You don't have a previous interview to revise yet -- say 'start interview' to begin one.")
-        else:
-            recall_hint = state.interviews.recall_line(config.topic)
-            interview.run_interview(
-                config, _interview_listen(state), tts.say, state.interviews, recall_hint,
-                bus=state.bus, extend_check_fn=_interview_extend_check(state),
-                ask_fn=_interview_ask, react_fn=_interview_react,
-            )
-
-    elif "interview" in text and (
-        "start" in text or "mock" in text or "practice" in text or "interview me" in text
-    ):
-        config = interview.parse_config(spoken_text)
-        recall_hint = state.interviews.recall_line(config.topic)
-        interview.run_interview(
-            config, _interview_listen(state), tts.say, state.interviews, recall_hint,
-            bus=state.bus, extend_check_fn=_interview_extend_check(state),
-            ask_fn=_interview_ask, react_fn=_interview_react,
-        )
-
-    # Phase 10 games -- gated at Close Friend, and placed BEFORE the generic
-    # "play a game" catch-all below so "play memory game" / "play hide and
-    # seek" reach the specific handler.
-    elif "hide and seek" in text or "hide n seek" in text or "hide-and-seek" in text:
-        # The pet actually disappears from the desktop for the duration (see
-        # ui_reactions.py's _on_hide_and_seek_start/_end) -- hide_and_seek()
-        # itself is still the pure voice/timer game logic (games.py), these
-        # two bus events just bracket it with the visual.
-        def _play_hide_and_seek():
-            if state.bus is not None:
-                state.bus.publish("hide_and_seek_start")
-            found = games.hide_and_seek(_game_listen(state), tts.say)
-            if state.bus is not None:
-                state.bus.publish("hide_and_seek_end", found=found)
-            return found
-
-        _play_gated_game(state, _play_hide_and_seek, "hide and seek")
-
-    elif "memory cards" in text or "memory game" in text or "simon says" in text:
-        _play_gated_game(state, lambda: games.memory_cards(_game_listen(state), tts.say) > 0, "memory cards")
-
-    elif "reaction time" in text or "reaction game" in text or "reaction test" in text:
-        # Competitive pets (personality.py) run a tighter threshold -- down
-        # to half the default at max Competitive, same knob-multiplier
-        # pattern as the other traits.
-        threshold = 3.0 * state.personality.competitive_threshold_factor()
-        _play_gated_game(state, lambda: games.reaction_time(_game_listen(state), tts.say, threshold=threshold), "reaction time")
-
-    elif "quick draw" in text or "target practice" in text or "target shoot" in text or "shooting game" in text:
-        # Camera-based: point a finger-gun at the webcam within the timing
-        # window instead of saying "shoot". Same Competitive scaling as
-        # reaction time -- a tighter upper window bound, harder to land the
-        # shot in time. A landed shot ALSO publishes "quick_draw_hit" (on
-        # top of the usual game_win/affection bookkeeping _play_gated_game
-        # already does) -- that's what triggers ui.py's death/revive
-        # animation.
-        window = (0.4, 2.0 * state.personality.competitive_threshold_factor())
-
-        def _play_quick_draw():
-            with _CameraPriority(state):
-                won = games.target_shoot_camera(vision_games.watch_for_gesture, tts.say, window=window)
-            if won and state.bus is not None:
-                state.bus.publish("quick_draw_hit")
-            return won
-
-        _play_gated_game(state, _play_quick_draw, "quick draw")
-
-    elif "guess the number" in text or "play a game" in text or ("game" in text and "play" in text):
-        _play_game(state, lambda: games.guess_the_number(_game_listen(state), tts.say), "guess the number")
-
-    elif "rock paper scissors" in text:
-        # Camera-based: shows your hand shape to the webcam instead of
-        # saying the word.
-        def _play_rps():
-            with _CameraPriority(state):
-                return games.rock_paper_scissors_camera(vision_games.read_gesture, tts.say)
-
-        _play_game(state, _play_rps, "rock paper scissors")
-
-    elif "trivia" in text:
-        _play_game(state, lambda: games.trivia(_game_listen(state), tts.say) > 0, "trivia")
-
-    elif "word guess" in text or "guess the word" in text or "hangman" in text:
-        _play_game(state, lambda: games.word_guess(_game_listen(state), tts.say), "word guess")
-
-    # Smarter reminders: recurring and app-triggered forms are checked
-    # BEFORE the plain one-shot "remind me" below, since both phrasings
-    # also contain "remind me" and would otherwise be swallowed by it.
-    elif "remind me" in text and "every" in text:
-        parsed = reminders.parse_recurring_reminder(spoken_text)
-        if parsed is None:
-            tts.say("Say it like 'remind me every day to stretch'.")
-        else:
-            what, interval = parsed
-            state.reminders.add_recurring(what, interval)
-            tts.say(f"Got it, I'll remind you to {what} on repeat.")
-            _action_done(state, "set_reminder", f"{what} (repeating)")
-
-    elif "remind me" in text and "when i open" in text:
-        parsed = reminders.parse_app_reminder(spoken_text)
-        if parsed is None:
-            tts.say("Say it like 'remind me when I open vs code to commit'.")
-        else:
-            what, app = parsed
-            state.reminders.add_app_trigger(what, app)
-            tts.say(f"Got it, next time you open {app} I'll remind you to {what}.")
-            _action_done(state, "set_reminder", f"{what} (when {app} opens)")
-
-    elif "remind me" in text:
-        parsed = reminders.parse_reminder(spoken_text)
-        if parsed is None:
-            tts.say("Say it like 'remind me in 10 minutes to stretch'.")
-        else:
-            what, due_in = parsed
-            state.reminders.add(what, due_in)
-            tts.say(f"Got it, I'll remind you to {what}.")
-            _action_done(state, "set_reminder", what)
-
-    elif "snooze" in text:
-        minutes = reminders.parse_duration(spoken_text)
-        minutes = (minutes.total_seconds() / 60) if minutes else 10.0
-        what = state.reminders.snooze_last(minutes)
-        if what:
-            tts.say(f"Alright, I'll remind you about {what} again in {int(minutes)} minutes.")
-            _action_done(state, "snooze_reminder", what)
-        else:
-            tts.say("I don't have a recent reminder to snooze.")
-
-    elif ("cancel" in text or "delete" in text or "remove" in text) and "reminder" in text:
-        marker = next((m for m in (" about ", " to ", " for ") if m in text), None)
-        subject = spoken_text[text.find(marker) + len(marker) :].strip(" .,") if marker else ""
-        if not subject:
-            tts.say("Say it like 'cancel my reminder about stretching'.")
-        else:
-            removed = state.reminders.cancel(subject)
-            if removed:
-                tts.say(f"Cancelled {len(removed)} reminder{'s' if len(removed) != 1 else ''}: {', '.join(removed)}.")
-                _action_done(state, "cancel_reminder", ", ".join(removed))
-            else:
-                tts.say(f"I couldn't find a pending reminder matching '{subject}'.")
-
-    elif "list" in text and "reminder" in text or "what are my reminders" in text or "my reminders" in text:
-        pending = state.reminders.pending()
-        if not pending:
-            tts.say("You don't have any reminders pending.")
-        else:
-            items = ", ".join(f"{p['what']} at {p['due'].strftime('%H:%M')}" for p in pending[:5])
-            more = f", and {len(pending) - 5} more" if len(pending) > 5 else ""
-            tts.say(f"You've got {len(pending)} reminder{'s' if len(pending) != 1 else ''}: {items}{more}.")
-
-    elif "brief me" in text or "morning briefing" in text or "daily briefing" in text:
-        # The briefing ends by asking "What are we starting with?" -- the
-        # next tap answers it (see _answer_plan_today).
-        store = getattr(state, "threads", None)
-        if store is not None:
-            store.open(threads.PLAN_TODAY, "What are we starting with?")
-        tts.say(daily.morning_briefing(state))
-        _action_done(state, "briefing")
-
-    elif "recap my day" in text or "how was my day" in text or "end of day" in text or "end-of-day" in text:
-        tts.say(daily.evening_recap(state))
-        _action_done(state, "recap")
-
-    elif "gold" in text and ("dashboard" in text or "chart" in text or "ui" in text or "page" in text):
-        info.open_gold_dashboard()
-
-    elif "gold" in text and ("price" in text or "buy" in text or "opportunity" in text or "score" in text or "check" in text or "rate" in text):
-        info.gold_opportunity()
-
-
-
-    elif "took a break" in text or "taking a break" in text or "i stretched" in text or "back from a break" in text:
-        state.needs.apply_event("took_break")
-        state.session.reset()
-        tts.say("Nice, glad you stepped away for a bit. Feel free to keep going!")
-        _action_done(state, "took_break")
-
-    elif "clipboard" in text and ("read" in text or "what's on" in text or "what is on" in text):
-        system_control.read_clipboard()
-
-    elif text.startswith("copy "):
-        phrase = spoken_text[len("copy ") :].strip()
-        if phrase.lower().endswith("to clipboard"):
-            phrase = phrase[: -len("to clipboard")].strip()
-        system_control.copy_to_clipboard(phrase)
-
-    elif "how do you feel" in text or "what's your mood" in text or "how are you feeling" in text:
-        line = f"{describe_needs(state.needs)} {describe_score(state.affection)}"
-        context = describe_context(state.recent_events)
-        if context:
-            line += f" {context.capitalize()}."
-        tts.say(line)
-
-    elif "do you love me" in text or "how much do you like me" in text or "are we friends" in text:
-        tts.say(describe_score(state.affection))
-
-    elif "how close are we" in text or "what level are we" in text or "relationship status" in text or "where do we stand" in text:
-        # Phase 6: an exact relationship-status readout (level name, plus
-        # the Best-Friend nickname when earned) -- the precise tier the
-        # manual threshold test crosses 20/40/60/80 to confirm.
-        affection = state.affection
-        line = f"Relationship level: {affection.level}."
-        nick = affection.nickname()
-        if nick:
-            line = f"{line} I've even got a nickname for you: {nick}."
-        tts.say(line)
-
-    elif "good job" in text or "well done" in text or "proud of you" in text:
-        state.affection.record("praise")
-        if state.bus is not None:
-            state.bus.publish("praise")  # Character 2.0 Phase 2: mood-bias only, affection is scored above
-        tts.perform("Aw, thank you! That means a lot to me.", "grateful")
-
-    elif "happy birthday" in text:
-        from nikki.companion.special_days import BIRTHDAY_MMDD
-
-        if BIRTHDAY_MMDD:
-            tts.say(f"Happy birthday to you too, {OWNER_NAME}!")
-        else:
-            tts.say("It's not my birthday, but thanks for thinking of me!")
-
-    elif "remember that" in text:
-        # Character 2.0 Phase 6: semantic memory -- a fact explicitly told
-        # to Nikki, not inferred. parse_remember_command always returns a
-        # (predicate, value) once "remember that" is present, even for a
-        # verb it doesn't specifically recognize (falls back to "note"), so
-        # this branch never silently drops a genuine request.
-        parsed = parse_remember_command(spoken_text)
-        if parsed is None:
-            tts.say("Remember what, exactly? Try \"remember that I like...\".")
-        else:
-            predicate, value = parsed
-            state.semantic_memory.remember(predicate, value)
-            # Plus the structured facts the passive extractor knows (lives_in,
-            # job, name, ...), since the user explicitly asked: "remember that
-            # I live in Hyderabad" is what lets "what's the weather" skip
-            # asking where.
-            told = spoken_text[text.find("remember that") + len("remember that") :]
-            for fact_predicate, fact_value in extract_passive_facts(told):
-                state.semantic_memory.remember(fact_predicate, fact_value)
-            tts.say("Got it, I'll remember that.")
-            _action_done(state, "remember_fact", f"{predicate} {value}")
-
-    elif "what do you remember about me" in text or "what do you know about me" in text:
-        tts.say(state.semantic_memory.describe())
-
-    elif "forget what you know about me" in text or "forget everything about me" in text:
-        state.semantic_memory.forget_all()
-        tts.say("Okay, I've cleared everything I knew about you.")
-
-    # Section 21 (Privacy) gap-fill: the plan's remaining four
-    # forget/clear phrases, each mapped onto the specific memory store it
-    # actually names -- "forget this" (semantic, last fact only),
-    # "forget today's memories" (episodic, calendar-day), "clear
-    # relationship history" (milestones only, not affection.py's score),
-    # "clear habit history" (memory.py's promoted habits + raw event log),
-    # and "clear all Nikki memory" (all four stores at once).
-    elif "forget this" in text:
-        removed = state.semantic_memory.forget_last()
-        if removed:
-            tts.say(f"Okay, forgetting that you {removed}.")
-        else:
-            tts.say("I don't have anything recent to forget.")
-
-    elif "forget today" in text:
-        removed = state.episodic_memory.forget_today()
-        journal = getattr(state, "journal", None)
-        logged = journal.forget_today() if journal is not None else 0
-        if removed:
-            tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
-        elif logged:
-            tts.say("Cleared today's session log.")
-        else:
-            tts.say("There's nothing from today to clear.")
-
-    elif "clear relationship history" in text:
-        removed = state.relationship_memory.forget_all()
-        if removed:
-            tts.say("Cleared our relationship milestones.")
-        else:
-            tts.say("There's no relationship history to clear yet.")
-
-    elif "clear habit history" in text:
-        state.memory.forget_all()
-        tts.say("Cleared everything I'd learned about your habits.")
-
-    elif "clear all nikki memory" in text or "clear all memory" in text:
-        state.semantic_memory.forget_all()
-        state.episodic_memory.forget_all()
-        state.relationship_memory.forget_all()
-        state.memory.forget_all()
-        journal = getattr(state, "journal", None)
-        if journal is not None:
-            journal.forget_all()
-        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, and our session log.")
-
-    elif "what have we done" in text or "what did we do" in text or "what have we been up to" in text:
-        tts.say(state.episodic_memory.recent_summary(days=2.0))
-
-    elif "create" in text and "project" in text:
-        name = stt.listen(6)
-        if name:
-            _create_project(name)
-            _action_done(state, "create_project", name)
-
-    elif "one more last time" in text or "start my routine" in text or "open my apps" in text:
-        _open_routine_apps()
-        _action_done(state, "open_routine")
-
-    elif "gesture" in text:
-        # stop/off must be checked first: "on" is a substring of "control",
-        # so "stop gesture control" would otherwise land in the start branch
-        # and gestures could never be switched off by voice.
-        if "stop" in text or "off" in text:
-            state.gestures.stop()
-            tts.say("Gesture control off.")
-            _action_done(state, "gesture_control", "off")
-        elif "start" in text or "on" in text:
-            if state.gestures.running:
-                tts.say("Gesture control is already on.")
-            else:
-                state.hand_play.stop()  # both need the camera -- see hand_play.py
-                state.gestures.start()
-                _action_done(state, "gesture_control", "on")
-                tts.say(
-                    "Gesture control on. Turn your head to steer the cursor, further for faster, and "
-                    "face the screen to stop. Pinch thumb and index to click, or hold the pinch to drag. "
-                    "Thumb and middle finger right-clicks. Hold two fingers together and raise or lower "
-                    "your hand to scroll, and an open palm pauses your hand gestures. Say recenter if "
-                    "the cursor drifts. Your regular mouse still works, and the corner of the screen aborts."
-                )
-
-    elif "open " in text and "youtube" not in text:
-        target = spoken_text[text.find("open ") + 5 :].strip()
-        if app_launcher.open_common_folder(target):
-            tts.say(f"Opening your {target} folder.")
-            _action_done(state, "open_folder", target)
-        elif app_launcher.open_app(target):
-            tts.say(f"Opening {target}.")
-            _action_done(state, "open_app", target)
-        else:
-            tts.say(f"I couldn't find an app or folder called {target}.")
-            _action_done(state, "open_app", target, ok=False)
-
-    elif "how are you" in text or "how do you feel" in text or "what's your mood" in text or "how are you feeling" in text:
-        # Read the ACTUAL mood and needs state rather than a static canned line.
-        mood = getattr(state, "mood", None)
-        mood_str = f"I'm feeling {mood}" if mood else "I'm doing well"
-        line = f"{mood_str}. {describe_needs(state.needs)} {describe_score(state.affection)}"
-        context = describe_context(state.recent_events)
-        if context:
-            line += f" {context.capitalize()}."
-        tts.perform(line, mood)
-
-    elif "what is your name" in text or "your name" in text:
-        tts.say("My name is Nikki.")
-
-    elif "good morning" in text or "good evening" in text or "good afternoon" in text:
-        hour = datetime.now().hour
-        greeting = "good morning" if hour < 12 else "good afternoon" if hour < 16 else "good evening"
-        tts.perform(greeting, "happy")
-
-    elif "help" in text:
-        # Short by design -- the full, categorized list (games, music, info,
-        # system, reminders, ...) lives in HELP_SECTIONS above and is what
-        # ui.py's right-click menu "Help" action shows as a readable window,
-        # a better format for a long reference list than one spoken run-on.
-        tts.say(
-            "Here's a taste: play a song, tell a joke, play trivia or another game, "
-            "set a reminder, check the weather, or ask me anything. "
-            "For the full list, right-click me and open Help."
-        )
-
-    elif "bye" in text:
-        tts.perform(f"Bye {OWNER_NAME}, talk soon.", "happy", body="wave")
-        state.muted = True
-        # Clear the conversation window so the next session starts fresh.
-        if conv is not None:
-            conv.clear()
-        if getattr(state, "threads", None) is not None:
-            state.threads.clear()
-
-    elif "quit" in text or "exit" in text or "shut down" in text or "shutdown" in text:
-        tts.perform(f"Shutting down. Bye {OWNER_NAME}.", "happy", body="wave")
-        if conv is not None:
-            conv.clear()
-        if state.on_quit:
-            state.on_quit()
-        else:
-            tts.say("Actually, I don't have a way to shut myself down right now.")
-
-    else:
-        # A near-miss on a real command (mishear/typo) is more useful to
-        # name directly than to hand off to the AI -- checked before the
-        # LLM path, and short-circuits it, so a fixable "did you mean" case
-        # never quietly becomes a plausible-sounding but unrelated AI reply.
-        suggestion = _closest_command(text)
-        if suggestion is not None:
-            tts.say(f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.')
+    # --- Intent Registry dispatch (M4: One Intent Language) -----------
+    res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
+    if res is not None:
+        return
+
+    # --- Near-miss did-you-mean fallback -------------------------------
+    suggestion = _closest_command(text)
+    if suggestion is not None:
+        tts.say(f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.')
+        return
+
+    # --- Conversational LLM fallback ----------------------------------
+    if llm.available():
+        history_msgs = conv.build_history() if conv is not None else []
+        if _stream_ai_reply(state, spoken_text, history_msgs):
             return
-        # Phase 11 + multi-turn: the unmatched-input fallback now uses
-        # complete_with_history() so the model can see what was said
-        # before and give a contextually-aware reply.
-        if llm.available():
-            history_msgs = conv.build_history() if conv is not None else []
-            if _stream_ai_reply(state, spoken_text, history_msgs):
-                return
-        tts.say("I'm still learning that one.")
+
+    tts.say("I'm still learning that one.")
+
+
+# Register all intents into REGISTRY at import time
+command_intents.register_all_intents(sys.modules[__name__])

@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 class NikkiState:
     def __init__(self) -> None:
         self.muted = False
-        self.gestures = GestureController()
+        self.gestures = GestureController(state=self)
         # Pinch gestures that move/turn/resize/pose Nikki herself rather
         # than the OS cursor -- never runs alongside gestures (one camera).
         self.hand_play = HandPlayController()
@@ -130,6 +130,7 @@ class NikkiState:
         # "keep going" affordance, alongside the voice-native trailing-cue
         # check (interview._wants_to_continue) run_interview also does.
         self.interview_extend_event = threading.Event()
+        self.interview_stop_event = threading.Event()
         # Phase 7: the daily routine scheduler -- tracks the hour bucket
         # (night/morning/midday/evening/late_evening, the same ones moods.py
         # uses) and fires routine_transition on boundary crossings. Its bus is

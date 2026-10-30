@@ -63,6 +63,10 @@ GESTURE_POINT = "POINT"
 GESTURE_NOD = "NOD"
 GESTURE_SHAKE = "SHAKE"
 
+# Eye / gaze gestures (Phase 4, G013 / T090-T095)
+GESTURE_GAZE_DWELL = "GAZE_DWELL"
+GESTURE_GAZE_BLINK = "GAZE_BLINK"
+
 
 @dataclass(frozen=True)
 class GestureEvent:

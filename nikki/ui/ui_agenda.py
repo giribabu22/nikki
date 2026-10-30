@@ -20,7 +20,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QTimer
 
-from nikki.ai import character_brain, social_awareness, threads
+from nikki.ai import character_brain, session_journal, social_awareness, threads
 from nikki.core import debug_log
 
 # A beat that held something only to space lines out looks again after
@@ -30,6 +30,8 @@ _RETRY_REASONS = ("spacing", "next_beat", "question_pending")
 # A question Nikki asked this recently and that's still open blocks the
 # next question-carrying line (character_brain's "question_pending").
 _QUESTION_GRACE_S = 120.0
+# An absence at least this long earns a "here's where you were" line (M3).
+_WELCOME_BACK_AFTER_S = 600.0
 # Events after which what may be said can have changed.
 _BEAT_EVENTS = ("proposal_added", "background_tick", "session_locked", "session_woke", "idle_state", "presence_state")
 
@@ -41,6 +43,8 @@ class AgendaMixin:
         self._agenda_retry.setSingleShot(True)
         self._agenda_retry.timeout.connect(self._run_agenda)
         bus.subscribe("meeting_ended", self._on_meeting_ended)
+        for event in ("session_locked", "idle_state", "presence_state"):
+            bus.subscribe(event, self._maybe_welcome_back)
         for event in _BEAT_EVENTS:
             bus.subscribe(event, self._run_agenda)
         bus.subscribe("state_changed", self._on_status_for_agenda)
@@ -105,3 +109,33 @@ class AgendaMixin:
             "meeting_checkin", f"How did {name} go?", 0.6, 1800.0,
             thread=(threads.MEETING_CHECKIN, {"meeting": name}),
         )
+
+    def _maybe_welcome_back(self, **_ignored) -> None:
+        """M3: back from a real absence -- remind them where they were
+        (the app in front before they left, and the morning's plan) instead
+        of only a generic hello. Proposed, so it follows the welcome
+        reaction's greeting a beat later rather than on top of it."""
+        state = self.worker.state
+        availability = state.availability
+        if not availability.present or availability.last_absence_s < _WELCOME_BACK_AFTER_S:
+            return
+        if time.time() - availability.last_return_at > 5.0:
+            return  # this event isn't the return itself
+        line = welcome_back_line(state.journal, availability.left_at)
+        if line:
+            state.agenda.propose("welcome_back", line, 0.5, 600.0, merge_key="welcome")
+
+
+def welcome_back_line(journal, left_at: float) -> str | None:
+    """"You were in VS Code before you stepped away, on the auth bug." --
+    only from what the journal actually recorded."""
+    before = [e for e in journal.recent(200, kinds=("context",)) if e.ts < left_at and e.data.get("app")]
+    app = before[-1].data["app"] if before else None
+    plan = session_journal.day_summary(journal, now=left_at)["plan"]
+    if app and plan:
+        return f"You were in {app} before you stepped away, working on {plan}."
+    if app:
+        return f"You were in {app} before you stepped away."
+    if plan:
+        return f"Still on {plan}?"
+    return None

@@ -199,6 +199,8 @@ class Availability:
         self.idle = False
         self.camera_absent = False
         self.last_return_at = 0.0  # epoch time of the latest away/idle -> present transition
+        self.left_at = 0.0  # epoch time the latest absence began
+        self.last_absence_s = 0.0  # how long that absence lasted (set on return)
 
     @property
     def away(self) -> bool:
@@ -209,10 +211,14 @@ class Availability:
         return not (self.away or self.idle)
 
     def _update(self, attr: str, value: bool, now: float | None = None) -> None:
+        now = time.time() if now is None else now
         was_present = self.present
         setattr(self, attr, value)
-        if not was_present and self.present:
-            self.last_return_at = time.time() if now is None else now
+        if was_present and not self.present:
+            self.left_at = now
+        elif not was_present and self.present:
+            self.last_return_at = now
+            self.last_absence_s = now - self.left_at if self.left_at else 0.0
 
     def subscribe_to(self, bus) -> None:
         bus.subscribe("session_locked", lambda locked=False, **_: self._update("locked", bool(locked)))

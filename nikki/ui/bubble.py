@@ -716,6 +716,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         worker.bus.subscribe("interview_thinking", self._interview_dashboard.on_interview_thinking)
         worker.bus.subscribe("interview_feedback", self._interview_dashboard.on_interview_feedback)
         worker.bus.subscribe("interview_ended", self._interview_dashboard.on_interview_ended)
+        worker.bus.subscribe("interview_cancelled", self._interview_dashboard.on_interview_cancelled)
         self._active_performance = None  # the tts.NikkiPerformance currently being revealed, or None
         # Nikki Performance Controller: the emotion of the line currently
         # being spoken (or None) -- set by ui_speech.py's _poll_speech from

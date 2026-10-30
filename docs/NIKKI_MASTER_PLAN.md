@@ -17,8 +17,8 @@ sub-plans, so this file never duplicates them:
 | Milestone | What it gives you | Track | Size | Status |
 |---|---|---|---|---|
 | M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | **Done** 2026-10-30 (branch `m0-safe-ground`) |
-| M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | TODO — **next** |
-| M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | TODO |
+| M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | **Done** 2026-10-30 (branch `m1-she-remembers`) |
+| M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | TODO — **next** |
 | M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO |
 | M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | TODO |
 | M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | In progress (G001–G005 done) |
@@ -36,10 +36,10 @@ Updated after M0. The pre-M0 state is described in §5's M0 section.
 
 | Area | State | Biggest gap |
 |---|---|---|
-| Code | 8 packages, ~26k lines, committed on branch `m0-safe-ground` | Not yet merged into `master` (your call) |
-| Tests | **1,618 passed, 0 failed**; the suite runs in a temp data folder, never the real `data/` | None |
+| Code | 8 packages, ~27k lines; M0 on `m0-safe-ground`, M1 stacked on it as `m1-she-remembers` | Neither branch merged into `master` yet (your call) |
+| Tests | **1,709 passed, 0 failed**; the suite runs in a temp data folder, never the real `data/` | None |
 | Character (mood, needs, personality, affection) | Complete and well connected internally | Command replies mostly ignore mood |
-| Agent behavior | Weak | No session thread. Actions are dead ends. Proactive questions can't be answered. ([agent plan §3](NIKKI_AGENT_PLAN.md#3-why-nikki-feels-like-a-task-doer-not-an-agent)) |
+| Agent behavior | Has a session (M1): every line recorded, a 14-day journal, questions answered by the next tap, no re-greeting | Proactive lines still each decide for themselves when to speak and get dropped rather than held (M2) |
 | Voice commands | ~90 offline keyword intents, reliable | Return nothing, can't chain, mostly unrecorded |
 | AI | Optional fallback, OpenAI-compatible endpoint | Talk-only: no tools, thin context |
 | Perception | Hand control mature; head nod/shake built and tested; gaze 5 of 15 tasks | Nod/shake not wired live. No fusion yet. |
@@ -153,9 +153,35 @@ Original scope:
 **Exit checks:** clean `git status`; 100% green; 0 broken doc links; Nikki
 starts without opening a browser window.
 
-### M1 — She remembers · Agent · M
+### M1 — She remembers · Agent · M · ✅ Done 2026-10-30
 
-From [agent plan](NIKKI_AGENT_PLAN.md) Phases A and B:
+**Outcome:** branch `m1-she-remembers` (3 code commits on top of M0);
+1,709 tests passing, including end-to-end exit checks
+(`tests/test_m1_session_flow.py`). An offscreen smoke run of the real
+`BrowserWorker` showed a command, an ambient remark, a break offer with its
+answer, and a reminder snooze all landing in the journal and the LLM
+history, without the browser launching.
+
+Where the build differed from the plan:
+
+- **Recording happens at the voice layer, not through `respond()`.** A
+  said-listener on `tts.say` captures *every* line, including companion
+  modules that speak for themselves, which routing `handle()`'s 85 call
+  sites through `respond()` would have missed. `respond()`/`ActionResult`
+  moves to M4, where intent handlers return results anyway. Replies taking
+  on her mood is a visible behavior change, so it moves with it.
+- **`action_done` is tagged on 27 lasting-effect actions**, not every
+  branch. Plain lookups are already captured by what she says; full
+  per-intent tagging falls out of M4's registry.
+- **Nod/shake as yes/no moved to M4.** FaceMesh only runs during gesture
+  control, where head movement steers the cursor, so a nod would also drag
+  the pointer. This needs M4's gesture → `CONFIRM`/`CANCEL` design.
+- **The break offer's "back yet?" follow-up moved to M2**, which adds
+  scheduled proposals.
+- Added beyond the plan: "remember that I live in X" now stores `lives_in`,
+  so "what's the weather" can skip the question.
+
+Original scope:
 
 1. `respond()` / `ActionResult`; `user_said` / `nikki_said` events;
    `SessionJournal`; an `action_done` intent tag on every `handle()` branch.
@@ -219,11 +245,15 @@ Agent plan Phase E merged with the core of HCI Phases 7–11 (§3 above):
    section at a time, keeping the keyword fast path. Ordering rules become
    explicit priorities.
 2. `GestureEvent`s map onto intents (`CLICK`, `CONFIRM`, `CANCEL`, `OPEN`,
-   ...); nod → `CONFIRM`, shake → `CANCEL`.
+   ...); nod → `CONFIRM`, shake → `CANCEL`. Wire the head-gesture
+   coordinator live (moved from M1); head-steered cursor movement pauses
+   while a yes/no thread is waiting on a nod.
 3. One context read API (journal + DesktopContext). A `risk` tier on every
    intent, with confirmation through threads.
 4. Central config (HCI T003), so intent, gesture, and calibration thresholds
    have one home.
+5. `respond()` / `ActionResult` (moved from M1): intent handlers return
+   results, and replies are spoken in her current mood.
 
 **Exit checks:** `handle()` is a thin router; every intent has a risk tier
 and tests; voice and gesture both reach `CONFIRM`/`CANCEL`.
@@ -322,15 +352,19 @@ Not tied to a milestone. Pick one up when it's convenient:
    without it.
 5. ✅ Fix the doc links, merge the duplicate README, retire the stale audit,
    add `docs/INDEX.md`.
-6. **Next:** Add `respond()` / `ActionResult` and route `handle()`'s 85 speech calls
-   through it.
-7. Add `SessionJournal` with its bus subscriptions, and point
-   `ConversationContext` history at it.
-8. Add `ThreadStore`, with greeting suppression in the tap flow.
-9. Convert the break offer, briefing close, and reminder acknowledgment
+6. ✅ Record every spoken line (done via a voice-layer listener; `respond()`
+   moved to M4, see M1 outcome).
+7. ✅ Add `SessionJournal` with its bus subscriptions, and feed
+   `ConversationContext` from the same voice-layer hook.
+8. ✅ Add `ThreadStore`, with greeting suppression in the tap flow.
+9. ✅ Convert the break offer, briefing close, and reminder acknowledgment
    into threads.
-10. Add the game name to win/loss events, send `interview_ended` to
+10. ✅ Add the game name to win/loss events, send `interview_ended` to
     episodic memory, and add the `goal_changed` / `gold_alert` listeners.
+
+**Next up: M2.** Move proactive sources onto `brain.propose()`, starting
+with reminders, so they're held while you're away and delivered when you
+return.
 
 ---
 
@@ -338,8 +372,8 @@ Not tied to a milestone. Pick one up when it's convenient:
 
 | # | Decision | Options | Recommendation | Blocks |
 |---|---|---|---|---|
-| 1 | How Nikki hears answers to her own questions | Tap-only · ~5s listen window after a question · nod/shake when the camera is on | Tap-only first, then add nod/shake | M1 step 4 only |
-| 2 | Journal persistence | Session-only · per-day JSONL with ~14 days of retention | Persisted, covered by forget/clear | M1 storage |
+| 1 | How Nikki hears answers to her own questions | Tap-only · ~5s listen window after a question · nod/shake when the camera is on | Tap-only for now (built in M1); nod/shake in M4 | M4 |
+| 2 | Journal persistence | Session-only · per-day JSONL with ~14 days of retention | ✅ Decided: persisted, 14 days, covered by forget/clear | — |
 | 3 | Track priority if working solo | Agent first · gaze first | Agent first (it's the "feels alive" work) | Ordering only |
 | 4 | Proactivity ceiling | Use existing presets · new setting | Existing presets | M2 |
 | 5 | LLM tool permissions | Which intents run without confirmation | Low-risk only | M6 |

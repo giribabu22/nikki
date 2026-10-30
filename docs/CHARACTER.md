@@ -167,19 +167,46 @@ event log, since leaving the log intact would just let the next `analyze()`
 re-promote the same habits), and "clear all Nikki memory" (all four at
 once).
 
-**Episodic** -- short, auto-captured specific events, currently game
-wins/losses and relationship milestones (subscribed to the same
-game_win/game_loss/milestone_reached bus events other systems already use).
-Can't name which game was played (nothing publishes that; threading it
-through every one of games.py's call sites was out of scope) so
-`recent_summary()` reports counts ("we played 3 games, you won 2") --
-documented, same spirit as relationship_memory.py's first_long_conversation
-proxy. Voice: "what have we done recently". Retention is age-based
-(`prune_old`, ~90 days) with a higher importance floor for milestone
-episodes.
+**Episodic** -- short, auto-captured specific events: game wins/losses
+(named since M1 -- "played trivia and won"), Interview Buddy sessions with
+their score, and relationship milestones (subscribed to the
+game_win/game_loss/interview_ended/milestone_reached bus events).
+`recent_summary()` keeps games as counts ("we played 3 games, you won 2")
+so a busy day stays one sentence, and lists each interview. Voice: "what
+have we done recently". Retention is age-based (`prune_old`, ~90 days)
+with a higher importance floor for milestone episodes.
 
 Both stores' pruning runs on the existing 60s tick (BrowserWorker's
 `_background_tick`, alongside habit analysis) -- no new timer.
+
+## Session journal and open questions ([nikki/ai/session_journal.py](../nikki/ai/session_journal.py), [nikki/ai/threads.py](../nikki/ai/threads.py))
+
+M1 of [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md): one session instead of
+disconnected exchanges.
+
+**Everything she says is recorded at the voice layer.** `tts.say` notifies
+a said-listener for every line -- command replies, ambient remarks,
+reminders, companion modules that speak for themselves -- and
+`NikkiState.record_spoken` adds it to the conversation history (sentences
+spoken back to back merge into one turn) and publishes `nikki_said`. So a
+follow-up to an ambient remark has something to refer to.
+
+**The journal** is the session's timeline: `user_said` / `nikki_said`, what
+she did (`action_done`, tagged on lasting-effect actions such as reminders,
+apps, music, modes and memory), and the context around it (app focus,
+screen lock and idle, meetings, goals, gold alerts, reminders, questions).
+Fed from the bus through one declarative table; short summaries only;
+one JSONL file per day in `data/journal/`, kept 14 days, covered by
+"forget today" and "clear all Nikki memory".
+
+**Open questions (threads).** When she asks something, the next tap is the
+answer: "Weather where?" (skipped when she knows where you live), the break
+nudge's yes/no, the morning briefing's "What are we starting with?", and
+every reminder's "done" or "later" / "in 20 minutes". An utterance that
+isn't an answer closes the question and runs as a normal request; a bare
+"never mind" drops it; a stale question expires on its own. While a
+question is open, or within 90 seconds of the last exchange, a tap skips
+the greeting -- she doesn't say hello again mid-conversation.
 
 ## Micro behaviors ([nikki/avatar/micro_behaviors.py](../nikki/avatar/micro_behaviors.py))
 

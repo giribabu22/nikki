@@ -122,7 +122,7 @@ def test_play_trivia_routes_through_game_listen(monkeypatch, tmp_path):
     assert captured["listen_fn"] is not commands.stt.listen  # wrapped, not the raw default
     assert ("state_changed", {"status": "listening"}) in bus.events
     assert ("state_changed", {"status": "thinking"}) in bus.events
-    assert ("game_win", {}) in bus.events
+    assert ("game_win", {"game": "trivia"}) in bus.events
 
 
 def test_hide_and_seek_brackets_the_game_with_start_and_end_events(monkeypatch):
@@ -147,7 +147,7 @@ def test_hide_and_seek_brackets_the_game_with_start_and_end_events(monkeypatch):
     assert "hide_and_seek_start" in names
     assert names.index("hide_and_seek_start") < names.index("hide_and_seek_end")
     assert ("hide_and_seek_end", {"found": True}) in bus.events
-    assert ("game_win", {}) in bus.events
+    assert ("game_win", {"game": "hide and seek"}) in bus.events
 
 
 def test_hide_and_seek_gave_up_publishes_found_false(monkeypatch):
@@ -165,7 +165,7 @@ def test_hide_and_seek_gave_up_publishes_found_false(monkeypatch):
     commands.handle("play hide and seek", None, state)
 
     assert ("hide_and_seek_end", {"found": False}) in bus.events
-    assert ("game_loss", {}) in bus.events
+    assert ("game_loss", {"game": "hide and seek"}) in bus.events
 
 
 def test_hide_and_seek_below_tier_never_publishes_events(monkeypatch):
@@ -207,8 +207,8 @@ def test_play_trivia_loss_publishes_game_loss_not_game_win(monkeypatch):
     )
     commands.handle("play trivia", None, state)
 
-    assert ("game_loss", {}) in bus.events
-    assert ("game_win", {}) not in bus.events
+    assert ("game_loss", {"game": "trivia"}) in bus.events
+    assert not any(name == "game_win" for name, _payload in bus.events)
 
 
 # -- a garbled answer is asked for again, not scored as wrong ----------------------

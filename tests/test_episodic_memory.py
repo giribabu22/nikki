@@ -92,6 +92,37 @@ def test_subscribe_to_milestone_reached_none_is_ignored(store, app):
     assert store._episodes == []
 
 
+def test_game_episodes_name_the_game_when_the_event_does(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("game_win", game="trivia")
+    bus.publish("game_loss", game="word guess")
+    assert [e["content"] for e in store._episodes] == ["played trivia and won", "played word guess"]
+
+
+def test_subscribe_to_wires_interview_ended(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("interview_ended", record={"topic": "dsa", "score": 62})
+    assert store._episodes[0]["kind"] == "interview"
+    assert store._episodes[0]["content"] == "you practiced a dsa interview and scored 62 out of 100"
+
+
+def test_unscored_interview_still_recorded(store, app):
+    bus = EventBus()
+    store.subscribe_to(bus)
+    bus.publish("interview_ended", record={"topic": "system design", "score": None})
+    assert store._episodes[0]["content"] == "you practiced a system design interview"
+
+
+def test_recent_summary_lists_interviews(store):
+    store.record("game_win", "played trivia and won", now=900.0)
+    store.record("interview", "you practiced a dsa interview and scored 62 out of 100", now=950.0)
+    summary = store.recent_summary(now=1000.0)
+    assert "you won every time" in summary
+    assert "you practiced a dsa interview and scored 62 out of 100" in summary
+
+
 def test_prune_old_removes_old_low_importance_entries(store):
     store.record("game_win", "played a game and won", importance=0.2, now=0.0)
     removed = store.prune_old(max_age_s=100.0, now=1_000_000.0)

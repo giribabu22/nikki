@@ -37,6 +37,7 @@ from nikki.ai.relationship_memory import RelationshipMemory
 from nikki.companion.reminders import ReminderStore
 from nikki.ai.routine import RoutineScheduler
 from nikki.ai.semantic_memory import SemanticMemoryStore
+from nikki.ai.session_journal import SessionJournal
 from nikki.interaction.user_controls import UserControls
 
 if TYPE_CHECKING:
@@ -86,6 +87,10 @@ class NikkiState:
         # covered the other two categories in everything but name.
         self.semantic_memory = SemanticMemoryStore()
         self.episodic_memory = EpisodicMemoryStore()
+        # M1 (docs/NIKKI_MASTER_PLAN.md): the session timeline -- both sides
+        # of every exchange, what Nikki did, and the context around it, fed
+        # from the bus (see nikki/ai/session_journal.py).
+        self.journal = SessionJournal()
         # Character 2.0 Phase 11: rolling record of recently-spoken lines
         # (session-scoped) so idle chatter avoids repeating itself too
         # frequently, beyond just the single-last-line rule ui_speech.py

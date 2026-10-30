@@ -258,29 +258,30 @@ def _ask_question(text: str, spoken_text: str) -> str | None:
     return None
 
 
-def _publish_game_win(state: NikkiState) -> None:
+def _publish_game_win(state: NikkiState, game: str | None = None) -> None:
     """Publish the game_win event on the shared bus, so later phases (needs,
-    moods, ...) can react without commands.py having to know about them."""
+    moods, ...) can react without commands.py having to know about them.
+    `game` names which one, for episodic memory and the session journal."""
     if state.bus is not None:
-        state.bus.publish("game_win")
+        state.bus.publish("game_win", game=game)
 
 
-def _publish_game_loss(state: NikkiState) -> None:
+def _publish_game_loss(state: NikkiState, game: str | None = None) -> None:
     """Publish game_loss on a loss/tie -- mirrors _publish_game_win, drives
     the celebrate-on-win / troll-on-loss reactions in reactions.py."""
     if state.bus is not None:
-        state.bus.publish("game_loss")
+        state.bus.publish("game_loss", game=game)
 
 
-def _play_game(state: NikkiState, play) -> None:
+def _play_game(state: NikkiState, play, game: str | None = None) -> None:
     """Run a game's play callable; record affection + publish game_win/
     game_loss depending on the outcome. Shared by all seven games so the
     win/loss path stays identical."""
     if play():
         state.affection.record("game_win")
-        _publish_game_win(state)
+        _publish_game_win(state, game)
     else:
-        _publish_game_loss(state)
+        _publish_game_loss(state, game)
 
 
 def _game_listen(state: NikkiState):
@@ -382,7 +383,7 @@ def _interview_listen(state: NikkiState):
     return _listen
 
 
-def _play_gated_game(state: NikkiState, play) -> None:
+def _play_gated_game(state: NikkiState, play, game: str | None = None) -> None:
     """Phase 10: the three new games unlock at Close Friend (Phase 6 tier
     gate). Below that threshold the pet declines playfully and explains
     why -- the gate is flavor, never a hard lock, matching the affection
@@ -390,7 +391,7 @@ def _play_gated_game(state: NikkiState, play) -> None:
     if not state.affection.unlocked_for("close friend"):
         tts.say("That one's for closer friends. Keep chatting with me and it'll unlock!")
         return
-    _play_game(state, play)
+    _play_game(state, play, game)
 
 
 class _CameraPriority:
@@ -520,6 +521,16 @@ def _say(state: NikkiState, text: str, emotion: str | None = None) -> None:
         tts.say(text)
 
 
+def _action_done(state: NikkiState, intent: str, detail: str = "", ok: bool = True) -> None:
+    """Announce what Nikki just did (session journal now, the brain loop
+    later). Tagged on actions with a lasting effect -- reminders, apps,
+    music, memory, modes; plain lookups are already captured by what she
+    said about them."""
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        bus.publish("action_done", intent=intent, detail=detail, ok=ok)
+
+
 def _resolve_clarification(spoken_text: str, state: NikkiState, browser: Browser) -> bool:
     """If there is a pending clarification, treat spoken_text as the
     answer, dispatch the resolved intent, and return True.  Returns
@@ -624,11 +635,13 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             state.muted = False
             state.focus_until = None
             _say(state, "I'm back, Boss.", "happy")
+            _action_done(state, "unmute")
         return
 
     if ("mute" in text or "go to sleep" in text) and "volume" not in text:
         state.muted = True
         tts.say("Muted, call my name to wake me.")
+        _action_done(state, "mute")
         return
 
     if _resolve_clarification(spoken_text, state, browser):
@@ -646,6 +659,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             state.focus_until = datetime.now() + duration
             minutes = int(duration.total_seconds() / 60)
             tts.say(f"Focus mode on for {minutes} minutes. I'll stay quiet until then -- call my name to end it early.")
+            _action_done(state, "focus_mode", f"{minutes} minutes")
 
     # EMO-style guard/watch mode: builds on the existing opt-in presence
     # scan (never starts the camera itself -- see guard.py's docstring).
@@ -660,10 +674,12 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         else:
             state.guard_mode = True
             tts.say("Guard mode on, I'll keep an eye on things.")
+            _action_done(state, "guard_mode", "on")
 
     elif any(p in text for p in ("guard mode off", "stop guarding", "stand down")):
         state.guard_mode = False
         tts.say("Guard mode off.")
+        _action_done(state, "guard_mode", "off")
 
     # Hand play (hand_play.py): the hand becomes the mouse, and pinches on
     # Nikki move/turn/resize/pose her. Checked this early because "play"
@@ -698,6 +714,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
     elif "drank water" in text or "log water" in text or "had some water" in text:
         count = daily.log_water()
         tts.perform(f"Nice, that's {count} time{'s' if count != 1 else ''} today!", "happy")
+        _action_done(state, "log_water", f"{count} today")
 
     elif (ask_question := _ask_question(text, spoken_text)) is not None:
         # Phase 11 extension: an EXPLICIT "ask nikki <anything>" intent.
@@ -838,10 +855,12 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             import webbrowser
             tts.say("Opening Gmail.")
             webbrowser.open("https://mail.google.com")
+        _action_done(state, "open_email")
 
     elif "website" in text:
         idx = text.find("website")
         info.open_website(spoken_text[idx + 8 :])
+        _action_done(state, "open_website", spoken_text[idx + 8 :].strip())
 
     elif "search" in text or "google" in text:
         idx = text.find("search")
@@ -853,9 +872,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             query = spoken_text
         query = query.removeprefix("for ").strip()  # "search for X" -> "X"
         info.open_search(query)
+        _action_done(state, "web_search", query)
 
     elif "play" in text and ("music" in text or "song" in text or "youtube music" in text):
         web_actions.play_song(browser, spoken_text)
+        _action_done(state, "play_music", spoken_text)
 
     elif "stop music" in text or "playback" in text or "pause" in text:
         web_actions.toggle_playback(browser)
@@ -864,6 +885,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         idx = text.find("youtube")
         query = spoken_text[idx + 8 :]
         web_actions.open_youtube_search(browser, query)
+        _action_done(state, "youtube_search", query.strip())
 
     elif " book " in f" {text} " and ("read" in text or "open" in text):
         # word-boundary check: "book" must stand alone, not be a substring of
@@ -956,17 +978,17 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
                 state.bus.publish("hide_and_seek_end", found=found)
             return found
 
-        _play_gated_game(state, _play_hide_and_seek)
+        _play_gated_game(state, _play_hide_and_seek, "hide and seek")
 
     elif "memory cards" in text or "memory game" in text or "simon says" in text:
-        _play_gated_game(state, lambda: games.memory_cards(_game_listen(state), tts.say) > 0)
+        _play_gated_game(state, lambda: games.memory_cards(_game_listen(state), tts.say) > 0, "memory cards")
 
     elif "reaction time" in text or "reaction game" in text or "reaction test" in text:
         # Competitive pets (personality.py) run a tighter threshold -- down
         # to half the default at max Competitive, same knob-multiplier
         # pattern as the other traits.
         threshold = 3.0 * state.personality.competitive_threshold_factor()
-        _play_gated_game(state, lambda: games.reaction_time(_game_listen(state), tts.say, threshold=threshold))
+        _play_gated_game(state, lambda: games.reaction_time(_game_listen(state), tts.say, threshold=threshold), "reaction time")
 
     elif "quick draw" in text or "target practice" in text or "target shoot" in text or "shooting game" in text:
         # Camera-based: point a finger-gun at the webcam within the timing
@@ -985,10 +1007,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
                 state.bus.publish("quick_draw_hit")
             return won
 
-        _play_gated_game(state, _play_quick_draw)
+        _play_gated_game(state, _play_quick_draw, "quick draw")
 
     elif "guess the number" in text or "play a game" in text or ("game" in text and "play" in text):
-        _play_game(state, lambda: games.guess_the_number(_game_listen(state), tts.say))
+        _play_game(state, lambda: games.guess_the_number(_game_listen(state), tts.say), "guess the number")
 
     elif "rock paper scissors" in text:
         # Camera-based: shows your hand shape to the webcam instead of
@@ -997,13 +1019,13 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             with _CameraPriority(state):
                 return games.rock_paper_scissors_camera(vision_games.read_gesture, tts.say)
 
-        _play_game(state, _play_rps)
+        _play_game(state, _play_rps, "rock paper scissors")
 
     elif "trivia" in text:
-        _play_game(state, lambda: games.trivia(_game_listen(state), tts.say) > 0)
+        _play_game(state, lambda: games.trivia(_game_listen(state), tts.say) > 0, "trivia")
 
     elif "word guess" in text or "guess the word" in text or "hangman" in text:
-        _play_game(state, lambda: games.word_guess(_game_listen(state), tts.say))
+        _play_game(state, lambda: games.word_guess(_game_listen(state), tts.say), "word guess")
 
     # Smarter reminders: recurring and app-triggered forms are checked
     # BEFORE the plain one-shot "remind me" below, since both phrasings
@@ -1016,6 +1038,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             what, interval = parsed
             state.reminders.add_recurring(what, interval)
             tts.say(f"Got it, I'll remind you to {what} on repeat.")
+            _action_done(state, "set_reminder", f"{what} (repeating)")
 
     elif "remind me" in text and "when i open" in text:
         parsed = reminders.parse_app_reminder(spoken_text)
@@ -1025,6 +1048,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             what, app = parsed
             state.reminders.add_app_trigger(what, app)
             tts.say(f"Got it, next time you open {app} I'll remind you to {what}.")
+            _action_done(state, "set_reminder", f"{what} (when {app} opens)")
 
     elif "remind me" in text:
         parsed = reminders.parse_reminder(spoken_text)
@@ -1034,6 +1058,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             what, due_in = parsed
             state.reminders.add(what, due_in)
             tts.say(f"Got it, I'll remind you to {what}.")
+            _action_done(state, "set_reminder", what)
 
     elif "snooze" in text:
         minutes = reminders.parse_duration(spoken_text)
@@ -1041,6 +1066,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         what = state.reminders.snooze_last(minutes)
         if what:
             tts.say(f"Alright, I'll remind you about {what} again in {int(minutes)} minutes.")
+            _action_done(state, "snooze_reminder", what)
         else:
             tts.say("I don't have a recent reminder to snooze.")
 
@@ -1053,6 +1079,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             removed = state.reminders.cancel(subject)
             if removed:
                 tts.say(f"Cancelled {len(removed)} reminder{'s' if len(removed) != 1 else ''}: {', '.join(removed)}.")
+                _action_done(state, "cancel_reminder", ", ".join(removed))
             else:
                 tts.say(f"I couldn't find a pending reminder matching '{subject}'.")
 
@@ -1067,9 +1094,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
 
     elif "brief me" in text or "morning briefing" in text or "daily briefing" in text:
         tts.say(daily.morning_briefing(state))
+        _action_done(state, "briefing")
 
     elif "recap my day" in text or "how was my day" in text or "end of day" in text or "end-of-day" in text:
         tts.say(daily.evening_recap(state))
+        _action_done(state, "recap")
 
     elif "gold" in text and ("dashboard" in text or "chart" in text or "ui" in text or "page" in text):
         info.open_gold_dashboard()
@@ -1083,6 +1112,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         state.needs.apply_event("took_break")
         state.session.reset()
         tts.say("Nice, glad you stepped away for a bit. Feel free to keep going!")
+        _action_done(state, "took_break")
 
     elif "clipboard" in text and ("read" in text or "what's on" in text or "what is on" in text):
         system_control.read_clipboard()
@@ -1141,6 +1171,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
             predicate, value = parsed
             state.semantic_memory.remember(predicate, value)
             tts.say("Got it, I'll remember that.")
+            _action_done(state, "remember_fact", f"{predicate} {value}")
 
     elif "what do you remember about me" in text or "what do you know about me" in text:
         tts.say(state.semantic_memory.describe())
@@ -1165,8 +1196,12 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
 
     elif "forget today" in text:
         removed = state.episodic_memory.forget_today()
+        journal = getattr(state, "journal", None)
+        logged = journal.forget_today() if journal is not None else 0
         if removed:
             tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
+        elif logged:
+            tts.say("Cleared today's session log.")
         else:
             tts.say("There's nothing from today to clear.")
 
@@ -1186,7 +1221,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         state.episodic_memory.forget_all()
         state.relationship_memory.forget_all()
         state.memory.forget_all()
-        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, and habits.")
+        journal = getattr(state, "journal", None)
+        if journal is not None:
+            journal.forget_all()
+        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, and our session log.")
 
     elif "what have we done" in text or "what did we do" in text or "what have we been up to" in text:
         tts.say(state.episodic_memory.recent_summary(days=2.0))
@@ -1195,9 +1233,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         name = stt.listen(6)
         if name:
             _create_project(name)
+            _action_done(state, "create_project", name)
 
     elif "one more last time" in text or "start my routine" in text or "open my apps" in text:
         _open_routine_apps()
+        _action_done(state, "open_routine")
 
     elif "gesture" in text:
         # stop/off must be checked first: "on" is a substring of "control",
@@ -1206,12 +1246,14 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         if "stop" in text or "off" in text:
             state.gestures.stop()
             tts.say("Gesture control off.")
+            _action_done(state, "gesture_control", "off")
         elif "start" in text or "on" in text:
             if state.gestures.running:
                 tts.say("Gesture control is already on.")
             else:
                 state.hand_play.stop()  # both need the camera -- see hand_play.py
                 state.gestures.start()
+                _action_done(state, "gesture_control", "on")
                 tts.say(
                     "Gesture control on. Turn your head to steer the cursor, further for faster, and "
                     "face the screen to stop. Pinch thumb and index to click, or hold the pinch to drag. "
@@ -1224,10 +1266,13 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState) -> None
         target = spoken_text[text.find("open ") + 5 :].strip()
         if app_launcher.open_common_folder(target):
             tts.say(f"Opening your {target} folder.")
+            _action_done(state, "open_folder", target)
         elif app_launcher.open_app(target):
             tts.say(f"Opening {target}.")
+            _action_done(state, "open_app", target)
         else:
             tts.say(f"I couldn't find an app or folder called {target}.")
+            _action_done(state, "open_app", target, ok=False)
 
     elif "how are you" in text or "how do you feel" in text or "what's your mood" in text or "how are you feeling" in text:
         # Read the ACTUAL mood and needs state rather than a static canned line.

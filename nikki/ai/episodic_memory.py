@@ -5,13 +5,11 @@ habit memory (nikki/memory.py, *repeated* patterns) and semantic memory
 summary plus the shared MemoryRecord safeguards (nikki/memory_record.py).
 
 Auto-captured from bus events that already exist (game_win/game_loss,
-milestone_reached) -- no new event plumbing needed. Game episodes can't
-name the specific game (nothing publishes which game just finished on
-game_win/game_loss; threading that through every one of games.py's
-~10 call sites is out of scope here), so recent_summary() reports counts
-("we played 3 games, you won 2") rather than per-game detail -- a
-documented simplification, same spirit as relationship_memory.py's
-first_long_conversation proxy.
+milestone_reached, interview_ended) -- no new event plumbing needed. Game
+episodes name the game when the event carries one (commands.py passes it
+since M1); recent_summary() still reports games as counts ("we played 3
+games, you won 2") so a busy day stays one short sentence, and lists each
+interview individually.
 
 Retention is age-based (not usage-based like semantic_memory.py's facts --
 nobody "references" a past episode the way they reference a known
@@ -86,6 +84,7 @@ class EpisodicMemoryStore:
         wins = sum(1 for e in entries if e["kind"] == "game_win")
         losses = sum(1 for e in entries if e["kind"] == "game_loss")
         milestones = [e["content"] for e in entries if e["kind"] == "milestone"]
+        interviews = [e["content"] for e in entries if e["kind"] == "interview"]
         bits = []
         games_played = wins + losses
         if games_played:
@@ -95,16 +94,26 @@ class EpisodicMemoryStore:
                 bits.append(f"we played {games_played} game{'s' if games_played != 1 else ''} and you won every time")
             else:
                 bits.append(f"we played {games_played} game{'s' if games_played != 1 else ''}")
+        bits.extend(interviews)
         bits.extend(milestones)
         if not bits:
             return "Nothing notable happened recently."
         return "Lately, " + "; ".join(bits) + "."
 
-    def _on_game_win(self, **_ignored) -> None:
-        self.record("game_win", _KIND_SUMMARIES["game_win"])
+    def _on_game_win(self, game: str | None = None, **_ignored) -> None:
+        self.record("game_win", f"played {game} and won" if game else _KIND_SUMMARIES["game_win"])
 
-    def _on_game_loss(self, **_ignored) -> None:
-        self.record("game_loss", _KIND_SUMMARIES["game_loss"])
+    def _on_game_loss(self, game: str | None = None, **_ignored) -> None:
+        self.record("game_loss", f"played {game}" if game else _KIND_SUMMARIES["game_loss"])
+
+    def _on_interview_ended(self, record: dict | None = None, **_ignored) -> None:
+        """An Interview Buddy session finished (companion/interview.py) --
+        until M1 its result only ever reached the dashboard window."""
+        record = record or {}
+        topic = record.get("topic") or "general"
+        score = record.get("score")
+        summary = f"you practiced a {topic} interview" + (f" and scored {score} out of 100" if score is not None else "")
+        self.record("interview", summary, importance=0.6)
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
         if not milestone:
@@ -115,6 +124,7 @@ class EpisodicMemoryStore:
         bus.subscribe("game_win", self._on_game_win)
         bus.subscribe("game_loss", self._on_game_loss)
         bus.subscribe("milestone_reached", self._on_milestone_reached)
+        bus.subscribe("interview_ended", self._on_interview_ended)
 
     def forget_today(self, now: float | None = None) -> int:
         """Removes episodes recorded since local midnight -- "forget

@@ -99,6 +99,8 @@ import pyautogui
 
 from nikki.core import debug_log
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
+from nikki.perception import fusion
+from nikki.perception.fusion import GazeMemory
 from nikki.perception.gesture_tuning import GestureTuning
 from nikki.perception import vision_games
 from nikki.perception.camera import open_camera
@@ -402,6 +404,18 @@ class _OsMouse:
         pyautogui.moveTo(
             _clamp(x + dx, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
             _clamp(y + dy, _EDGE_MARGIN_PX, _SCREEN_H - _EDGE_MARGIN_PX),
+        )
+
+    def position(self) -> tuple[int, int]:
+        x, y = pyautogui.position()
+        return int(x), int(y)
+
+    def move_to(self, x: int, y: int) -> None:
+        """M7: jump to where you looked, inside the same edge margin move_by
+        keeps (pyautogui's corner fail-safe stays reachable only by hand)."""
+        pyautogui.moveTo(
+            _clamp(x, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
+            _clamp(y, _EDGE_MARGIN_PX, _SCREEN_H - _EDGE_MARGIN_PX),
         )
 
     def press(self) -> None:
@@ -904,6 +918,7 @@ class GestureController:
         self._gaze_state_machine = GazeStateMachine()
         self._gaze_calibration = load_calibration()  # saved by a previous calibration (M5)
         self._calibration_session: CalibrationSession | None = None
+        self._gaze_memory = GazeMemory()  # M7: steady gaze + dwells, for fusion
         # M8: the user's saved cursor speed / still zone.
         self._tuning = GestureTuning()
         apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
@@ -1244,6 +1259,7 @@ class GestureController:
         # meanwhile). A pinch held through the cooldown presses once it ends.
         if self._left.engaged:
             if not self._dragging and now - self._last_click_time > _CLICK_COOLDOWN:
+                self._redirect_pinch_to_gaze(now)
                 self._mouse.press()
                 self._dragging = True
                 self._drag_start_time = now
@@ -1419,6 +1435,7 @@ class GestureController:
 
         gaze_state = self._gaze_state_machine.step(present=True, confidence=confidence)
         self._feed_calibration(smoothed.x, smoothed.y, confidence, now)
+        steady = gaze_state == GazeState.STABLE
 
         # Map to screen coordinates via calibration
         screen_x, screen_y = self._gaze_calibration.map_to_screen(
@@ -1434,12 +1451,15 @@ class GestureController:
             timestamp=now,
         )
         self._latest_gaze = cursor_pos
+        if steady:
+            self._gaze_memory.note_steady(screen_x, screen_y, confidence, now)
 
         dwell_events = self._gaze_dwell_detector.update(cursor_pos)
         for de in dwell_events:
             if self.bus is not None:
                 self.bus.publish(de.event_type, dwell=de)
             if de.event_type == GAZE_DWELL:
+                self._gaze_memory.note_dwell(*de.position, confidence, now)  # where the gaze rested
                 ev = GestureEvent(
                     source=SOURCE_EYE,
                     gesture=GESTURE_GAZE_DWELL,
@@ -1450,6 +1470,53 @@ class GestureController:
                 )
                 if self.bus is not None:
                     self.bus.publish(GESTURE_EVENT, event=ev)
+
+    # -- multimodal fusion (M7) ---------------------------------------------
+
+    def _cursor_position(self) -> tuple[int, int] | None:
+        position = getattr(self._mouse, "position", None)
+        return position() if position is not None else None
+
+    def _redirect_pinch_to_gaze(self, now: float) -> None:
+        """Look, then pinch: a dwell far from the cursor just before the
+        pinch moves the cursor there first (fusion.pinch_target)."""
+        if not GAZE_TRACKING:
+            return
+        target = fusion.pinch_target(
+            self._gaze_memory, self._cursor_position(), now, self._gaze_calibration.is_calibrated
+        )
+        move_to = getattr(self._mouse, "move_to", None)
+        if target is None or move_to is None:
+            return
+        move_to(*target)
+        debug_log.log("fusion", action="pinch_at_gaze", x=target[0], y=target[1])
+
+    def gaze_point(self, now: float | None = None) -> tuple[int, int] | None:
+        """Where "this"/"here" points in a spoken command right now, or None
+        (eye tracking off, not calibrated, no steady recent gaze)."""
+        if not GAZE_TRACKING:
+            return None
+        return fusion.deictic_point(
+            self._gaze_memory, time.monotonic() if now is None else now, self._gaze_calibration.is_calibrated
+        )
+
+    @property
+    def gaze_calibrated(self) -> bool:
+        return self._gaze_calibration.is_calibrated
+
+    def move_cursor_to(self, point: tuple[int, int]) -> bool:
+        move_to = getattr(self._mouse, "move_to", None)
+        if move_to is None:
+            return False
+        move_to(*point)
+        return True
+
+    def click_at(self, point: tuple[int, int]) -> bool:
+        if not self.move_cursor_to(point):
+            return False
+        self._mouse.press()
+        self._mouse.release()
+        return True
 
     # -- gaze calibration (M5) --------------------------------------------
 

@@ -3,6 +3,7 @@ Wires each command handler to an Intent in REGISTRY with explicit risk and prior
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -13,11 +14,11 @@ from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
-from nikki.core import guard
+from nikki.core import config, guard
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import stt, system_control, tts
-from nikki.perception import gesture_tuning, hand_play, presence, vision_games
+from nikki.perception import gesture_tuning, hand_play, presence, vision_games, win32_windows
 
 
 def register_all_intents(cmd_mod: Any) -> None:
@@ -908,6 +909,72 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="GESTURE_TUNE", description="Adjust head-cursor speed or steadiness", risk=Risk.LOW, priority=77, category="Gesture Control", matcher=lambda t: gesture_tuning.change_for(t) is not None, handler=_handle_gesture_tune))
     REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much")), handler=_handle_talk_report))
+    # -- M7: voice + gaze ("click this", "switch to this window") ------------
+
+    def _gaze_point_or_explain(state):
+        """Where the user is looking, or None after saying what's missing."""
+        g = getattr(state, "gestures", None)
+        if g is None or not g.running:
+            tts.say("That needs gesture control on -- it's how I see your eyes.")
+            return None
+        if not config.GAZE_TRACKING:
+            tts.say("Eye tracking is off. Set NIKKI_GAZE_TRACKING to true in my settings, then calibrate my eyes.")
+            return None
+        if not g.gaze_calibrated:
+            tts.say("I need to calibrate your eyes first. Say 'calibrate my eyes'.")
+            return None
+        point = g.gaze_point()
+        if point is None:
+            tts.say("I'm not sure where you're looking. Hold your eyes on it for a moment and ask again.")
+        return point
+
+    def _short(title: str) -> str:
+        return title if len(title) <= 40 else title[:37] + "..."
+
+    def _handle_gaze_click(state, text, **_kw):
+        point = _gaze_point_or_explain(state)
+        if point is not None and state.gestures.click_at(point):
+            tts.say("Clicked.")
+            return ActionResult(intent="gaze_click", detail=f"{point[0]},{point[1]}", is_action=True)
+        return ActionResult(intent="GAZE_CLICK", ok=False)
+
+    def _handle_gaze_move(state, text, **_kw):
+        point = _gaze_point_or_explain(state)
+        if point is not None and state.gestures.move_cursor_to(point):
+            tts.say("There.")
+            return ActionResult(intent="GAZE_MOVE")
+        return ActionResult(intent="GAZE_MOVE", ok=False)
+
+    def _handle_gaze_focus(state, text, **_kw):
+        point = _gaze_point_or_explain(state)
+        if point is None:
+            return ActionResult(intent="GAZE_FOCUS", ok=False)
+        window = win32_windows.window_at_point(*point)
+        if window is None:
+            tts.say("I don't see a window there.")
+            return ActionResult(intent="GAZE_FOCUS", ok=False)
+        hwnd, title = window
+        if win32_windows.focus_window(hwnd):
+            tts.say(f"Switched to {_short(title)}.")
+            return ActionResult(intent="focus_window", detail=title, is_action=True)
+        tts.say(f"Windows wouldn't let me bring {_short(title)} to the front.")
+        return ActionResult(intent="GAZE_FOCUS", ok=False)
+
+    def _handle_gaze_what(state, text, **_kw):
+        point = _gaze_point_or_explain(state)
+        if point is None:
+            return ActionResult(intent="GAZE_WHAT", ok=False)
+        window = win32_windows.window_at_point(*point)
+        tts.say(f"That's {_short(window[1])}." if window else "Just the desktop, I think.")
+        return ActionResult(intent="GAZE_WHAT")
+
+    _GAZE_CLICK = re.compile(r"\bclick (on )?(this|that|here|there)\b")
+    _GAZE_MOVE = re.compile(r"\b(move|put) the (cursor|mouse|pointer) (here|there)\b")
+    _GAZE_FOCUS = re.compile(r"\b(switch to|focus( on)?|bring up|go to) (this|that)( window| app)?\b")
+    REGISTRY.register(Intent(name="GAZE_CLICK", description="Click where you're looking", risk=Risk.LOW, priority=78, category="Eyes", matcher=_GAZE_CLICK, handler=_handle_gaze_click))
+    REGISTRY.register(Intent(name="GAZE_MOVE", description="Move the cursor to where you're looking", risk=Risk.LOW, priority=78, category="Eyes", matcher=_GAZE_MOVE, handler=_handle_gaze_move))
+    REGISTRY.register(Intent(name="GAZE_FOCUS", description="Bring the window you're looking at to the front", risk=Risk.LOW, priority=78, category="Eyes", matcher=_GAZE_FOCUS, handler=_handle_gaze_focus))
+    REGISTRY.register(Intent(name="GAZE_WHAT", description="Name the window you're looking at", risk=Risk.LOW, priority=78, category="Eyes", matcher=lambda t: any(p in t for p in ("what am i looking at", "what window is this", "what's this window")), handler=_handle_gaze_what))
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
 

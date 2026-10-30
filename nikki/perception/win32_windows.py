@@ -48,3 +48,35 @@ def enumerate_windows() -> list[tuple[str, tuple[int, int, int, int]]]:
     except Exception:
         return []
     return out
+
+
+def window_at_point(x: int, y: int) -> tuple[int, str] | None:
+    """(handle, title) of the top-level window under a screen point (M7:
+    "what am I looking at", "switch to this window"), or None off Windows /
+    over the desktop. WindowFromPoint returns the innermost child; its root
+    ancestor is the window a person means."""
+    try:
+        import win32gui
+    except ImportError:
+        return None
+    try:
+        child = win32gui.WindowFromPoint((int(x), int(y)))
+        hwnd = win32gui.GetAncestor(child, 2) if child else 0  # GA_ROOT
+        title = win32gui.GetWindowText(hwnd) if hwnd else ""
+    except Exception:
+        return None
+    if not hwnd or not title or title in ("Program Manager",):
+        return None
+    return hwnd, title
+
+
+def focus_window(hwnd: int) -> bool:
+    """Brings a top-level window to the front. Windows may refuse focus
+    stealing; False then, never raises."""
+    try:
+        import win32gui
+
+        win32gui.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False

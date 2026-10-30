@@ -1,5 +1,18 @@
 # Nikki Desktop Companion — Complete Codebase Audit, Optimizations & Fixes
 
+> **Superseded — kept for history (checked against the code 2026-10-30).**
+> Several claims below did not match the codebase. For current status, see
+> [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md).
+>
+> - §3.1 EventBus guard: was **not** in the code. It landed in commit
+>   `c33512b` (per-subscriber try/except, logged via `debug_log`).
+> - §3.2 "cancel interview": the branch only speaks a confirmation and does
+>   not end a session. Tracked in the master plan's feature backlog.
+> - §3.3 streaming → `complete_with_emotion` fallback: never present. The
+>   sample also reads `reply.text`, but `LlmReply` has `.speech`.
+> - §4/§5 "280 tests, 100% passing, PRODUCTION READY": the suite had 1,608
+>   tests with 11 failing. All pass as of commit `65ee214`.
+
 **Target Codebase:** Nikki AI Companion (`c:\Users\durga\Desktop\my-world\nikki`)  
 **Audited Modules:** `core`, `ai`, `automation`, `avatar`, `companion`, `interaction`, `perception`, `ui`.
 

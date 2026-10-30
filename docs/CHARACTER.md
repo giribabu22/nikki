@@ -12,7 +12,7 @@ always-listening loop — and she communicates her internal state (listening,
 thinking, reacting) through her own body language instead of generic UI
 elements like a recording indicator or a spinner.
 
-## Character identity — fixed, not rolled ([nikki/character.py](nikki/character.py))
+## Character identity — fixed, not rolled ([nikki/ai/character.py](../nikki/ai/character.py))
 
 Character 2.0 Phase 1. Distinct from Personality below (which *is* rolled
 per install): identity is the handful of things that stay the same for
@@ -23,7 +23,7 @@ decision logic (that starts with the Character Brain, Phase 4) -- for now
 it's the stable reference layer other phases build on, plus a read-only
 entry in the debug panel (see below).
 
-## Emotional cause and effect ([nikki/emotion_rules.py](nikki/emotion_rules.py), [nikki/emotional_events.py](nikki/emotional_events.py))
+## Emotional cause and effect ([nikki/ai/emotion_rules.py](../nikki/ai/emotion_rules.py), [nikki/ai/emotional_events.py](../nikki/ai/emotional_events.py))
 
 Character 2.0 Phase 2. needs.py and affection.py already give interaction
 events (tap/praise/game_win/teased/ignored/...) a need_delta and/or
@@ -44,7 +44,7 @@ accepted event is logged (nikki/debug_log.py) so "why is she happy/grumpy
 right now" is always traceable to a recent event or ordinary drift, never a
 coin flip.
 
-## Character Brain — the decision pipeline ([nikki/character_brain.py](nikki/character_brain.py))
+## Character Brain — the decision pipeline ([nikki/ai/character_brain.py](../nikki/ai/character_brain.py))
 
 Character 2.0 Phase 4. The central place "should Nikki react, to what, how
 strongly, and should she speak" gets decided, instead of that logic being
@@ -67,7 +67,7 @@ declarative table for now -- migrating a dozen already-tested paths at once
 is exactly the regression risk Phase 0 exists to catch; more `decide_*`
 functions land as later phases identify the ad hoc logic they replace.
 
-## Daily life / autonomous goals ([nikki/goals.py](nikki/goals.py), [nikki/daily_life.py](nikki/daily_life.py))
+## Daily life / autonomous goals ([nikki/ai/goals.py](../nikki/ai/goals.py), [nikki/ai/daily_life.py](../nikki/ai/daily_life.py))
 
 Character 2.0 Phase 3. A small registry of possible autonomous goals --
 EXPLORE, OBSERVE, REST, NAP, PLAY, GET_ATTENTION, STAY_NEAR_USER,
@@ -100,7 +100,7 @@ timer; PEEK_AT_WINDOW (Phase 9) occasionally says a curiosity line. Only
 WANDER stays signal-only -- it's the fallback goal the passive wander
 cycle already runs by default, so there's nothing to add.
 
-## Relationship milestones ([nikki/relationship_memory.py](nikki/relationship_memory.py))
+## Relationship milestones ([nikki/ai/relationship_memory.py](../nikki/ai/relationship_memory.py))
 
 Character 2.0 Phase 5. Complements the relationship score/tier below with a
 persisted, one-time-only record of the plan's own milestone list --
@@ -119,7 +119,7 @@ she teases *you*, whether personal callbacks are in-bounds, celebration
 intensity per tier) -- documented now, not yet consumed by any dialogue
 logic, same seam nikki/character.py's identity used in Phase 1.
 
-## Memory 2.0 — semantic + episodic ([nikki/semantic_memory.py](nikki/semantic_memory.py), [nikki/episodic_memory.py](nikki/episodic_memory.py), [nikki/memory_record.py](nikki/memory_record.py))
+## Memory 2.0 — semantic + episodic ([nikki/ai/semantic_memory.py](../nikki/ai/semantic_memory.py), [nikki/ai/episodic_memory.py](../nikki/ai/episodic_memory.py), [nikki/ai/memory_record.py](../nikki/ai/memory_record.py))
 
 Character 2.0 Phase 6. The plan's four memory categories: habit memory
 (nikki/memory.py, already built) and relationship memory (nikki/
@@ -181,7 +181,7 @@ episodes.
 Both stores' pruning runs on the existing 60s tick (BrowserWorker's
 `_background_tick`, alongside habit analysis) -- no new timer.
 
-## Micro behaviors ([nikki/micro_behaviors.py](nikki/micro_behaviors.py))
+## Micro behaviors ([nikki/avatar/micro_behaviors.py](../nikki/avatar/micro_behaviors.py))
 
 Character 2.0 Phase 7. A small registry of brief idle flourishes -- GLANCE
 (the existing "turn" clip), HOP (the same bounce flourish reactions.py's
@@ -198,7 +198,7 @@ most of the plan's other example names (stretch, yawn, scratch_head, peek,
 hide, ...) would need new art or a riskier change to the wander/sit system
 and are left for a later expansion of this same registry.
 
-## Social awareness / interaction policy ([nikki/social_awareness.py](nikki/social_awareness.py))
+## Social awareness / interaction policy ([nikki/ai/social_awareness.py](../nikki/ai/social_awareness.py))
 
 Character 2.0 Phase 8. Maps context.py's existing focus_mode (fullscreen/
 music/video/coding/normal, unchanged) plus hour-of-day and OS-idle state
@@ -222,7 +222,7 @@ routine.py's wake/sleep-quip reactions, both pure flavor. Deliberately
 instant they're due, so a stricter gate risks silently losing a whole day's
 briefing.
 
-## Signature behaviors ([nikki/signature_behaviors.py](nikki/signature_behaviors.py))
+## Signature behaviors ([nikki/avatar/signature_behaviors.py](../nikki/avatar/signature_behaviors.py))
 
 Character 2.0 Phase 9. Draws from nikki/character.py's `signature_phrases`
 (defined in Phase 1, unconsumed until now) to occasionally -- a
@@ -245,7 +245,7 @@ just visual flavor, and there's no way to know in advance whether a given
 LLM call will be fast enough for that to feel natural -- the visual
 thought-bubble/sparkles (ui_animation.py) own that state instead.
 
-## Voice delivery ([nikki/voice_delivery.py](nikki/voice_delivery.py))
+## Voice delivery ([nikki/interaction/voice_delivery.py](../nikki/interaction/voice_delivery.py))
 
 Character 2.0 Phase 10. tts.py's one saved voice-clone identity never
 changes -- this only shifts two per-call knobs: speech *speed* (OmniVoice's
@@ -261,7 +261,7 @@ in scope -- ui_speech.py's `_say_ambient` (idle quips, most autonomous
 reactions) and ui_reactions.py's direct game-win/game-loss speech -- were
 wired to pass it through.
 
-## Dialogue quality ([nikki/dialogue_quality.py](nikki/dialogue_quality.py))
+## Dialogue quality ([nikki/ai/dialogue_quality.py](../nikki/ai/dialogue_quality.py))
 
 Character 2.0 Phase 11. `DialogueHistory` extends ui_speech.py's old
 "exclude only the single last quip" rule to a rolling, session-scoped
@@ -278,7 +278,7 @@ interaction-policy tiers (Phase 8), which throttle *how often* Nikki
 speaks during focused work rather than needing a second, separate
 line-length categorization of every pool.
 
-## Animation registry / audit ([nikki/animation_registry.py](nikki/animation_registry.py))
+## Animation registry / audit ([nikki/avatar/animation_registry.py](../nikki/avatar/animation_registry.py))
 
 Character 2.0 Phase 12. The plan gates this phase behind the others
 ("only after the behavior model is stable should the animation library be
@@ -329,7 +329,7 @@ A test asserts every clip an IMPLEMENTED entry names actually exists on
 the sprites module right now, so the catalog can't silently drift from
 reality; the gap list is also surfaced in the debug panel.
 
-## User experience controls ([nikki/user_controls.py](nikki/user_controls.py))
+## User experience controls ([nikki/interaction/user_controls.py](../nikki/interaction/user_controls.py))
 
 Character 2.0 Phase 13. A persisted preference store for the plan's three
 continuous knobs -- speech frequency, interaction (fidget) frequency,
@@ -346,7 +346,7 @@ duration. Follow-cursor, camera features, notifications, presence, and
 voice already have their own working toggles/env vars and aren't
 duplicated here.
 
-## Speech performance sync ([nikki/performance.py](nikki/performance.py))
+## Speech performance sync ([nikki/avatar/performance.py](../nikki/avatar/performance.py))
 
 Text and voice are now one timeline instead of two independent signals.
 Previously the speech bubble showed the *full* line the instant
@@ -364,7 +364,7 @@ instead of the estimate.
 
 `tts.is_speaking()`/`tts.stop_speaking()` (sd.stop(), which the worker's
 existing `sd.wait()` already returns from cleanly) enable **tap-to-interrupt**:
-[nikki/ui_drag.py](nikki/ui_drag.py)'s `_on_tapped` now cuts off in-progress
+[nikki/ui/ui_drag.py](../nikki/ui/ui_drag.py)'s `_on_tapped` now cuts off in-progress
 audio on a tap, keyed off `is_speaking()` rather than `Bubble.status` --
 the primary command-response path (`handle()` -> `say()`, synchronous)
 never actually sets a "speaking" status, so status alone can't tell "is she
@@ -378,7 +378,7 @@ rendering-pipeline change, not a gap-fill.
 **Voice-triggered interruption**, gap-filled in bounded form: the earlier
 concern (an always-on mic conflicting with Nikki's "mic only opens on
 tap" privacy design) is still valid for a true always-on mic, so this
-isn't that. [nikki/voice_interrupt.py](nikki/voice_interrupt.py)'s
+isn't that. [nikki/interaction/voice_interrupt.py](../nikki/interaction/voice_interrupt.py)'s
 `VoiceInterruptListener` is only ever hot during the window Nikki is
 actually speaking -- started right before `sd.play()` and stopped right
 after `sd.wait()` returns in `tts.py`'s worker, the same
@@ -398,7 +398,7 @@ tap-to-interrupt already uses. Off by default behind
 documented in `.env.example`; tap-to-interrupt keeps working regardless
 of this setting either way.
 
-## Developer debug HUD ([nikki/ui_debug_hud.py](nikki/ui_debug_hud.py))
+## Developer debug HUD ([nikki/ui/ui_debug_hud.py](../nikki/ui/ui_debug_hud.py))
 
 Character 2.0 Phase 14. The plan's own sketch was a live "NIKKI DEBUG"
 panel (state/mood/needs/affection/relationship/context/goal/last
@@ -425,7 +425,7 @@ Phase 0 message box stays as-is for the full-detail one-shot dump
 (identity, milestones, memory counts, personality traits, animation gaps)
 the HUD deliberately doesn't try to cram into a live-refreshing panel.
 
-## Personality — 10 fixed traits ([nikki/personality.py](nikki/personality.py))
+## Personality — 10 fixed traits ([nikki/ai/personality.py](../nikki/ai/personality.py))
 
 Rolled once per install (seeded RNG), persisted to `data/personality.json`,
 effectively permanent afterward — a birth chart, not a mood. Deliberately
@@ -450,7 +450,7 @@ read-only multiplier on an existing behavior knob.
 install; everything else still rolls randomly, and an already-rolled pet's
 chart never changes.
 
-## Mood — 12 values ([nikki/moods.py](nikki/moods.py))
+## Mood — 12 values ([nikki/ai/moods.py](../nikki/ai/moods.py))
 
 ```
 happy, curious, sleepy, playful, excited, silly,
@@ -459,7 +459,7 @@ grumpy, nervous, content, proud, grateful, shocked
 
 Each mood maps to a base sprite clip, a listening-glow tint, a drawn-face
 expression, walk speed, sit chance, and an unprompted-line pool. Mood drifts
-every few minutes, chosen by [nikki/mood_weighting.py](nikki/mood_weighting.py)'s
+every few minutes, chosen by [nikki/ai/mood_weighting.py](../nikki/ai/mood_weighting.py)'s
 `assemble_weights()`, which blends:
 - hour of day (base weight table)
 - the Needs vector (below)
@@ -467,7 +467,7 @@ every few minutes, chosen by [nikki/mood_weighting.py](nikki/mood_weighting.py)'
 
 Not `random.choice()` — always a weighted pick (`random.choices(weights=...)`).
 
-## Needs — 7-value internal state ([nikki/needs.py](nikki/needs.py))
+## Needs — 7-value internal state ([nikki/ai/needs.py](../nikki/ai/needs.py))
 
 ```
 energy, curiosity, confidence, stress,
@@ -481,7 +481,7 @@ enough, sleepiness's drift target rises further — a neglected pet genuinely
 gets sleepier over time. Feeds mood selection and the "how do you feel"
 answer.
 
-## State + priority system ([nikki/state_machine.py](nikki/state_machine.py))
+## State + priority system ([nikki/core/state_machine.py](../nikki/core/state_machine.py))
 
 Five tiers, low to high:
 
@@ -503,7 +503,7 @@ to idle is the one universal exception) — e.g. a game-win celebration cannot
 be cut short by a routine cursor movement, which used to be possible before
 this was formalized.
 
-## Relationship memory ([nikki/affection.py](nikki/affection.py))
+## Relationship memory ([nikki/ai/affection.py](../nikki/ai/affection.py))
 
 A persisted 0–100 score across 5 tiers:
 
@@ -513,26 +513,26 @@ stranger (0) < acquaintance (20) < friend (40) < close friend (60) < best friend
 
 Grows from taps, conversations, game wins; slowly decays if ignored for
 days. Gates *flavor only* — never access control: Friend+ warms habit lines,
-Best Friend earns a nickname. Separately, [nikki/memory.py](nikki/memory.py)
+Best Friend earns a nickname. Separately, [nikki/ai/memory.py](../nikki/ai/memory.py)
 learns routines from an append-only event log over a rolling window
 (`NIKKI_HABIT_WINDOW_DAYS`, default 14 days) — e.g. noticing you open the
 same app at the same hour daily — and comments when the pattern recurs.
 
 ## Body language
 
-- **Listening** ([nikki/ui_animation.py](nikki/ui_animation.py)) — leans
+- **Listening** ([nikki/avatar/ui_animation.py](../nikki/avatar/ui_animation.py)) — leans
   toward you, a mood-tinted breathing glow, live sound-wave arcs driven by
   actual mic volume. No generic recording indicator.
 - **Thinking** — a warm glow, a thought cloud with drifting sparkles, a
   gentle sway. No spinner.
-- **Idle** ([nikki/ui_wander.py](nikki/ui_wander.py)) — wanders between
+- **Idle** ([nikki/ui/ui_wander.py](../nikki/ui/ui_wander.py)) — wanders between
   bottom screen corners, occasional vertical patrol or a brief cursor-shadow
   along the bottom edge, desktop-icon peeks, window-top peeks; pupils track
-  your actual cursor while standing still ([nikki/ui_animation.py](nikki/ui_animation.py)'s
+  your actual cursor while standing still ([nikki/avatar/ui_animation.py](../nikki/avatar/ui_animation.py)'s
   fallback drawn face); unprompted remarks roughly every 8–20 minutes,
   idle-only, output-only (never opens the mic on its own).
 
-## Reactions ([nikki/reactions.py](nikki/reactions.py))
+## Reactions ([nikki/avatar/reactions.py](../nikki/avatar/reactions.py))
 
 One declarative table — new reactions are table rows, never new `if`
 branches. Each row: line pool, cooldown, chance, a gating condition, an
@@ -542,7 +542,7 @@ music, notifications, drag/pickup, click/double-click, meeting-started
 cursor chase/run-away/gotcha, weather comments, build success/failure,
 Quick Draw hit/death, game win/loss celebration.
 
-## Voice ([nikki/tts.py](nikki/tts.py))
+## Voice ([nikki/interaction/tts.py](../nikki/interaction/tts.py))
 
 OmniVoice — a local, GPU-backed diffusion TTS model, replacing the earlier
 pyttsx3 backend. A single consistent voice: the first ever `say()` call
@@ -552,7 +552,7 @@ reusable voice-prompt from that audio, and saves it to
 future run, reuses the exact same saved voice instead of re-sampling a new
 one each time.
 
-## LLM fallback ([nikki/llm.py](nikki/llm.py))
+## LLM fallback ([nikki/ai/llm.py](../nikki/ai/llm.py))
 
 Only reached for unmatched voice input or the explicit "ask nikki ..."
 intent — every matched command stays on its local, deterministic fast path.
@@ -560,12 +560,12 @@ Fully offline and behavior-unchanged unless `NIKKI_LLM_API_KEY` is set.
 `complete_with_emotion()` asks the model for `{"speech": "...", "emotion":
 "..."}` (emotion drawn from the same 12-mood vocabulary above); a reply's
 emotion tag nudges Nikki's mood/animation via
-[nikki/ui_reactions.py](nikki/ui_reactions.py)'s `_on_llm_emotion`, but the
+[nikki/ui/ui_reactions.py](../nikki/ui/ui_reactions.py)'s `_on_llm_emotion`, but the
 LLM never picks an animation directly — a deterministic handler always owns
 that decision. A non-JSON reply degrades gracefully to plain speech with no
 emotion, never silence.
 
-## Appearance ([nikki/sprites.py](nikki/sprites.py), [nikki/make_avatar.py](nikki/make_avatar.py))
+## Appearance ([nikki/avatar/sprites.py](../nikki/avatar/sprites.py), [nikki/avatar/make_avatar.py](../nikki/avatar/make_avatar.py))
 
 The original hand-drawn sheet plus 3 procedurally generated alternate skins
 — **milo** (teal cat), **coco** (mint bunny), **pip** (orange chick) — all
@@ -573,7 +573,7 @@ sharing one 96×104 sprite-row layout (idle, walk both directions, turn,
 sit, sleep, bow, dance, cheer, wave, grumpy), switchable live via
 right-click → Appearance → Avatar.
 
-## Games & abilities ([nikki/games.py](nikki/games.py), [nikki/vision_games.py](nikki/vision_games.py))
+## Games & abilities ([nikki/companion/games.py](../nikki/companion/games.py), [nikki/perception/vision_games.py](../nikki/perception/vision_games.py))
 
 Ten voice mini-games: guess-the-number (1-10, 3 tries, hi/lo hints), trivia
 (3 rounds from a 10-question bank), word-guess (Hangman, 6 misses),
@@ -587,87 +587,87 @@ knows you.
 
 ## Camera-based features (opt-in, off by default)
 
-- **Hand-gesture mouse control** ([nikki/gestures.py](nikki/gestures.py)) —
+- **Hand-gesture mouse control** ([nikki/perception/gestures.py](../nikki/perception/gestures.py)) —
   toggled by voice, index-fingertip movement nudges the cursor,
   thumb+index pinch = left click/drag, thumb+middle pinch = right click,
   index+middle together moving vertically = scroll, open palm = pause.
   pyautogui's corner fail-safe stays active (yank the cursor into a corner
   to kill it instantly).
-- **Face gate + greet-by-name** ([nikki/face_auth.py](nikki/face_auth.py))
+- **Face gate + greet-by-name** ([nikki/interaction/face_auth.py](../nikki/interaction/face_auth.py))
   — LBPH (not `dlib`, for an easier Windows install), multiple people share
   one retrained model. Explicitly **not** strong security (a printed photo
   can pass) — a failed match always falls back to a spoken passphrase so
   a bad camera read can never permanently lock you out. Off by default
   (`NIKKI_AUTH_REQUIRED`).
-- **Ambient presence scan** ([nikki/presence.py](nikki/presence.py)) —
+- **Ambient presence scan** ([nikki/perception/presence.py](../nikki/perception/presence.py)) —
   opt-in (`NIKKI_PRESENCE_SCAN`), face-detection only, reads a few frames
   every 60s then releases the camera immediately; frames are never stored,
   saved, or uploaded. Yields to gesture control/games for the one shared
-  webcam ([nikki/camera.py](nikki/camera.py)).
-- **Guard mode** ([nikki/guard.py](nikki/guard.py)) — an EMO-style alert:
+  webcam ([nikki/perception/camera.py](../nikki/perception/camera.py)).
+- **Guard mode** ([nikki/core/guard.py](../nikki/core/guard.py)) — an EMO-style alert:
   built on the same presence scan, logs (timestamp only, no frames) when
   someone enters the room while guarding, up to 20 recent entries.
 
 ## Desktop & system awareness
 
-- **Unified context** ([nikki/context.py](nikki/context.py)) aggregates
+- **Unified context** ([nikki/ai/context.py](../nikki/ai/context.py)) aggregates
   music/presence/notification/battery state plus opt-in foreground-app
   awareness (`NIKKI_APP_AWARENESS`) into one coarse activity bucket —
   fullscreen (goes silent) > music > video > coding > normal — that shapes
   how chatty she is.
-- **Session watch** ([nikki/session_watch.py](nikki/session_watch.py)) —
+- **Session watch** ([nikki/companion/session_watch.py](../nikki/companion/session_watch.py)) —
   polling-based lock/unlock, wake-from-sleep, and OS input-idle detection
   (`NIKKI_IDLE_MINUTES`, default 5) — she naps if you step away and greets
   you when you're back.
-- **Window & desktop-icon awareness** ([nikki/window_watch.py](nikki/window_watch.py),
-  [nikki/window_avoid.py](nikki/window_avoid.py), [nikki/icon_targets.py](nikki/icon_targets.py))
+- **Window & desktop-icon awareness** ([nikki/perception/window_watch.py](../nikki/perception/window_watch.py),
+  [nikki/perception/window_avoid.py](../nikki/perception/window_avoid.py), [nikki/perception/icon_targets.py](../nikki/perception/icon_targets.py))
   — a nearby window moving makes her lose her balance; wander targets
   avoid overlapping open windows and sometimes aim at the desktop-icon
   grid for a peek-and-hide moment.
-- **Weather visuals** ([nikki/weather_watch.py](nikki/weather_watch.py)) —
+- **Weather visuals** ([nikki/companion/weather_watch.py](../nikki/companion/weather_watch.py)) —
   polls wttr.in every 30 min (needs `HOME_LOCATION`), adds an
   umbrella/sunglasses accessory on rain/sunny conditions.
-- **Dev-tool awareness** ([nikki/dev_watch.py](nikki/dev_watch.py)) — opt-in
+- **Dev-tool awareness** ([nikki/companion/dev_watch.py](../nikki/companion/dev_watch.py)) — opt-in
   reactions to a build-status file your own build script writes
   (`NIKKI_BUILD_STATUS_FILE`) and to newly-completed Downloads — she never
   runs a build herself, only reacts to it finishing.
-- **OS notifications** ([nikki/notifications.py](nikki/notifications.py)) —
+- **OS notifications** ([nikki/companion/notifications.py](../nikki/companion/notifications.py)) —
   opt-in (`NIKKI_NOTIFICATIONS`), Windows-only, a real consent-gated
   system listener (not a screen-scrape); only sees modern toast
   notifications.
 
 ## Things she can actually do for you
 
-- **System control** ([nikki/system_control.py](nikki/system_control.py)) —
+- **System control** ([nikki/interaction/system_control.py](../nikki/interaction/system_control.py)) —
   time/date, battery/CPU/memory status, lock screen, screenshot, volume,
   media next/previous, clipboard read/copy. Deliberately excludes
   shutdown/restart/sign-out.
-- **Open anything** ([nikki/app_launcher.py](nikki/app_launcher.py)) —
+- **Open anything** ([nikki/automation/app_launcher.py](../nikki/automation/app_launcher.py)) —
   fuzzy-matches spoken app names against your indexed Start Menu shortcuts,
   plus a fixed set of common folders (Downloads/Documents/Desktop/...).
-- **Web & media** ([nikki/web_actions.py](nikki/web_actions.py),
-  [nikki/browser.py](nikki/browser.py)) — YouTube search/play (reuses one
+- **Web & media** ([nikki/automation/web_actions.py](../nikki/automation/web_actions.py),
+  [nikki/automation/browser.py](../nikki/automation/browser.py)) — YouTube search/play (reuses one
   tracked tab, comments after a few songs), Google Meet auto-join, book
   search — via a persistent Playwright browser profile so logins survive
   restarts, same as staying signed into a normal browser.
-- **Information** ([nikki/info.py](nikki/info.py)) — weather, "who is X"
+- **Information** ([nikki/companion/info.py](../nikki/companion/info.py)) — weather, "who is X"
   (Wikipedia), time in a city, news headlines, translation, dictionary
   definitions, opening any website by name.
-- **Safe calculator** ([nikki/calc.py](nikki/calc.py)) — spoken arithmetic
+- **Safe calculator** ([nikki/automation/calc.py](../nikki/automation/calc.py)) — spoken arithmetic
   ("calculate 47 times 12 plus 3"), evaluated via a restricted AST walk,
   not a raw `eval()` — can't be tricked into running arbitrary code from
   an open mic.
-- **Daily rhythm** ([nikki/daily.py](nikki/daily.py),
-  [nikki/reminders.py](nikki/reminders.py),
-  [nikki/meetings.py](nikki/meetings.py)) — a morning briefing (meetings,
+- **Daily rhythm** ([nikki/companion/daily.py](../nikki/companion/daily.py),
+  [nikki/companion/reminders.py](../nikki/companion/reminders.py),
+  [nikki/companion/meetings.py](../nikki/companion/meetings.py)) — a morning briefing (meetings,
   reminders, battery, weather) and evening recap (what fired, what you did)
   once a day; one-shot, recurring, or app-triggered reminders ("remind me
   when I open VS Code to commit"); meeting auto-join from a local
   `data/meetings.json`.
-- **Special days** ([nikki/special_days.py](nikki/special_days.py)) —
+- **Special days** ([nikki/companion/special_days.py](../nikki/companion/special_days.py)) —
   birthday (from `.env`) and a fixed holiday calendar, including Easter
   computed exactly and a hand-maintained lunar table for Diwali/Eid.
-- **Interview practice** ([nikki/interview.py](nikki/interview.py)) — "Interview
+- **Interview practice** ([nikki/companion/interview.py](../nikki/companion/interview.py)) — "Interview
   Buddy": parses topic/level/type/duration from one spoken request, runs
   fully offline via a built-in question bank when no LLM key is set, or
   LLM-backed dynamic questions/feedback when there is one. Remembers your
@@ -675,19 +675,19 @@ knows you.
 
 ## How she's handled
 
-[nikki/ui_drag.py](nikki/ui_drag.py) tells a held-still touch (≥650ms, no
+[nikki/ui/ui_drag.py](../nikki/ui/ui_drag.py) tells a held-still touch (≥650ms, no
 real movement) apart from an actual drag — the former reads as **petting**,
 the latter cancels her current walk and drops her wherever you let go. Being
 repeatedly picked up in a short window reads as being **teased** and dents
 the relationship score. A quick tap fires click/double-click reactions
 instead. The right-click/tray menu
-([nikki/ui_menu.py](nikki/ui_menu.py)) additionally offers a typed-text
+([nikki/ui/ui_menu.py](../nikki/ui/ui_menu.py)) additionally offers a typed-text
 fallback, mute, follow-cursor and sit-on-windows toggles, a "Hold a pose"
 override (Sit/Dance/Sleep/Bow for 5-10 min, cancelable by picking her up),
 a live feature-status readout (which opt-in features are on/off and their
 env var), and a farewell wave/bow with a spoken line on Quit.
 
-## Voice command surface ([nikki/commands.py](nikki/commands.py))
+## Voice command surface ([nikki/automation/commands.py](../nikki/automation/commands.py))
 
 One large intent dispatcher (~60+ matched phrase branches) grouped into the
 categories the in-app Help lists: Interview Buddy, Games, Music & Media,

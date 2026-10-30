@@ -28,6 +28,12 @@ fixing the failures below is its own task, not bundled into gesture work).
 history, nod, shake, gesture state, gesture event/confidence, head
 gesture coordinator).
 
+**Resolved 2026-10-30 (commit `65ee214`):** all 11 failures below are
+fixed and the full suite is green. Ten were order-dependent:
+`test_conversation.py` replaced `tts.say`/`tts.perform` without restoring
+them. One mocked an LLM function the code no longer calls. Neither cause was
+the TTS/UI reorg suspected below. The original record follows.
+
 **Overall suite:** 11 pre-existing failures, unrelated to gesture work —
 confirmed present before any gesture-system changes were made, caused by
 an in-progress TTS/UI module reorganization (not the multimodal gesture

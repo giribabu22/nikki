@@ -1,6 +1,6 @@
 # Animation art spec: the five remaining Phase 12 gaps
 
-Companion doc to [nikki/animation_registry.py](nikki/animation_registry.py) and
+Companion doc to [nikki/avatar/animation_registry.py](../nikki/avatar/animation_registry.py) and
 [CHARACTER.md](CHARACTER.md)'s "Animation registry / audit" section. `run` and
 `look_at_window` were closed with existing material (no new art); this
 originally covered the five that were blocked on new frames: **sad,
@@ -23,13 +23,13 @@ pose, or `sprites.py`'s clip constant resolves empty on whichever skin is
 missing it (every call site already has an empty-clip fallback, so nothing
 crashes -- it just silently doesn't show the new pose on that skin):
 
-1. **Built-in hand-drawn sheet** ([nikki/assets/sprites/](nikki/assets/sprites/),
+1. **Built-in hand-drawn sheet** ([nikki/assets/sprites](../nikki/assets/sprites),
    loaded by `sprites.py`) -- real illustrated PNGs, needs an actual artist.
    Currently **8 rows** (0-7), 51 populated cells, frame counts per row are
    uneven (row 0 = 6, rows 1/2/5 = 8, row 3 = 4, row 4 = 5, rows 6/7 = 6) --
    whoever illustrates a new row should match that lower, hand-drawn frame
    budget (4-8 frames), not the richer procedural counts below.
-2. **Procedural generated skins** ([nikki/make_avatar.py](nikki/make_avatar.py),
+2. **Procedural generated skins** ([nikki/avatar/make_avatar.py](../nikki/avatar/make_avatar.py),
    milo/coco/pip) -- code-drawn "kawaii blob" characters via `QPainter`
    primitives, governed by `ROW_LAYOUT` and `_render_frame`'s per-row
    parameter curves. **This one is not actually blocked on a human artist** --

@@ -16,8 +16,8 @@ sub-plans, so this file never duplicates them:
 
 | Milestone | What it gives you | Track | Size | Status |
 |---|---|---|---|---|
-| M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | TODO — **next** |
-| M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | TODO |
+| M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | **Done** 2026-10-30 (branch `m0-safe-ground`) |
+| M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | TODO — **next** |
 | M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | TODO |
 | M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO |
 | M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | TODO |
@@ -32,18 +32,20 @@ Sizes: **S** ≈ one focused session, **M** ≈ 2–3, **L** ≈ 4+.
 
 ## 1. Where Nikki is today
 
+Updated after M0. The pre-M0 state is described in §5's M0 section.
+
 | Area | State | Biggest gap |
 |---|---|---|
-| Code | 8 packages, ~26k lines, 1,608 tests collected | The whole package reorg plus hand play is **uncommitted**: 351 staged, 318 modified, 8 untracked files |
-| Tests | **1,597 passed, 11 failed** (2026-10-30 run, 39s) | The 11 failures are exactly the pre-existing list in [gesture-system-audit.md](gesture-system-audit.md#project-health-tracker) (TTS performance, ambient delivery, e2e/scenario wiring), left over from the TTS/UI reorg |
+| Code | 8 packages, ~26k lines, committed on branch `m0-safe-ground` | Not yet merged into `master` (your call) |
+| Tests | **1,618 passed, 0 failed**; the suite runs in a temp data folder, never the real `data/` | None |
 | Character (mood, needs, personality, affection) | Complete and well connected internally | Command replies mostly ignore mood |
 | Agent behavior | Weak | No session thread. Actions are dead ends. Proactive questions can't be answered. ([agent plan §3](NIKKI_AGENT_PLAN.md#3-why-nikki-feels-like-a-task-doer-not-an-agent)) |
 | Voice commands | ~90 offline keyword intents, reliable | Return nothing, can't chain, mostly unrecorded |
 | AI | Optional fallback, OpenAI-compatible endpoint | Talk-only: no tools, thin context |
 | Perception | Hand control mature; head nod/shake built and tested; gaze 5 of 15 tasks | Nod/shake not wired live. No fusion yet. |
 | Proactive features | Reminders, briefing, recap, weather, gold, habits, meetings, build/download watch | Each speaks on its own. Reminders are lost while you're away. |
-| Docs | Many good audits | 143 broken links (pre-reorg paths). [docs/README.md](README.md) duplicates the root README. [NIKKI_PROJECT_AUDIT_AND_FIXES.md](NIKKI_PROJECT_AUDIT_AND_FIXES.md) claims a bus fix that isn't in the code. |
-| Startup | Works | A visible Chromium launches on every start; if it fails, the worker exits and nothing works, even offline commands |
+| Docs | Indexed at [INDEX.md](INDEX.md); module links fixed; the stale audit is annotated | None |
+| Startup | Chromium launches only when a command needs it | None |
 
 ---
 
@@ -109,7 +111,26 @@ without losing the thread:
 
 ## 5. Milestones
 
-### M0 — Safe ground · Foundation · S–M
+### M0 — Safe ground · Foundation · S–M · ✅ Done 2026-10-30
+
+**Outcome:** on branch `m0-safe-ground` (10 commits, starting at
+`6f43561`). Clean tree; 1,618 tests passing; 0 broken module links; no
+browser at startup. The state before M0 was saved to
+`refs/backup/pre-m0-index`.
+
+- The 11 "pre-existing" failures had nothing to do with the TTS/UI reorg.
+  Ten came from one test class leaking `tts.say`/`tts.perform` stubs into
+  every later test. One was a stale LLM mock that also made a real HTTP
+  request during the test run.
+- **Found along the way:** every test run was writing into the real
+  `data/` folder (test phrases in `history.txt`, test values over
+  `user_controls.json`, `needs.json`, `reminders_fired.json`). Fixed with a
+  `NIKKI_DATA_DIR` override and `tests/conftest.py`. Data written by past
+  runs is still in `data/`, left for the owner to clean up. Real and test
+  lines in `history.txt` can't be told apart automatically, and the
+  Behavior preset needs re-picking from the right-click menu.
+
+Original scope:
 
 1. Put the reorg and hand play on a branch and commit in logical chunks:
    package moves, hand play, tests, docs. Right now one bad checkout could
@@ -294,14 +315,14 @@ Not tied to a milestone. Pick one up when it's convenient:
 
 ## 8. First ten tasks
 
-1. Create a branch and commit the reorg and hand play in logical chunks.
-2. Fix the 11 failing tests (baseline: 1,597 passed / 11 failed).
-3. Add exception isolation to `EventBus._dispatch`, with a test.
-4. Lazy-launch the browser, with a test that non-browser intents work
+1. ✅ Create a branch and commit the reorg and hand play in logical chunks.
+2. ✅ Fix the 11 failing tests (baseline: 1,597 passed / 11 failed).
+3. ✅ Add exception isolation to `EventBus._dispatch`, with a test.
+4. ✅ Lazy-launch the browser, with a test that non-browser intents work
    without it.
-5. Fix the doc links, merge the duplicate README, retire the stale audit,
+5. ✅ Fix the doc links, merge the duplicate README, retire the stale audit,
    add `docs/INDEX.md`.
-6. Add `respond()` / `ActionResult` and route `handle()`'s 85 speech calls
+6. **Next:** Add `respond()` / `ActionResult` and route `handle()`'s 85 speech calls
    through it.
 7. Add `SessionJournal` with its bus subscriptions, and point
    `ConversationContext` history at it.

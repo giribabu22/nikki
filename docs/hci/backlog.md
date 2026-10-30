@@ -44,6 +44,10 @@ blocks later phases).
 | T016 | Live head stream tests (clean nod/shake, jitter, repeated, two-separate) | **DONE** — `tests/test_head_gesture_coordinator.py` (13 tests) |
 | T017 | Head subsystem milestone | **DONE — HCI-M1 declared.** See `docs/hci/architecture.md`. Not wired into `gestures.py`'s live `_run` loop yet (deliberate — see coordinator.py docstring); that wiring is a small follow-up, not blocking Phase 3. |
 
+*(2026-10-30: the 11 pre-existing failures mentioned in the snapshots below
+are fixed; the full suite is green. See the health tracker in
+`docs/gesture-system-audit.md`.)*
+
 **Gesture suite: 112/112 passing.** Overall suite: 11 pre-existing failures
 tracked separately in `docs/gesture-system-audit.md`'s "Project health
 tracker" — unrelated to HCI work, not to be mixed into this backlog's

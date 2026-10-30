@@ -1,8 +1,8 @@
 # Interview Buddy — End-to-End Flow & Improvement Notes
 
-Source: [nikki/interview.py](nikki/interview.py), wired into
-[nikki/commands.py](nikki/commands.py) (dispatch) and
-[nikki/character.py](nikki/character.py)/`NikkiState` (holds the
+Source: [nikki/companion/interview.py](../nikki/companion/interview.py), wired into
+[nikki/automation/commands.py](../nikki/automation/commands.py) (dispatch) and
+[nikki/ai/character.py](../nikki/ai/character.py)/`NikkiState` (holds the
 `interviews: InterviewStore` instance). Persisted to `data/interviews.json`.
 
 Each section below is one "tab" of the pipeline: what it does today, the
@@ -12,7 +12,7 @@ exact code it lives in, and improvement ideas to consider.
 
 ## 1. Voice entry points
 
-**File:** [nikki/commands.py:528-569](nikki/commands.py)
+**File:** [nikki/commands.py:528-569](../nikki/automation/commands.py)
 
 Four spoken intents, matched by substring before falling to the LLM
 fallback:
@@ -41,7 +41,7 @@ fallback:
 
 ## 2. Config parsing
 
-**File:** [nikki/interview.py:78-117](nikki/interview.py)
+**File:** [nikki/interview.py:78-117](../nikki/companion/interview.py)
 
 `parse_config(text)` extracts topic/level/type/duration from one spoken
 sentence via longest-phrase-first alias matching + a duration regex
@@ -68,7 +68,7 @@ snapped to `{5,15,30,60}` minutes.
 
 ## 3. Question sourcing (offline bank vs LLM)
 
-**File:** [nikki/interview.py:124-207, 265-276](nikki/interview.py)
+**File:** [nikki/interview.py:124-207, 265-276](../nikki/companion/interview.py)
 
 - Offline: `_bank_questions()` shuffles a fixed per-topic list (4-5
   questions), padded with `_GENERAL_QUESTIONS` if the topic pool is
@@ -95,10 +95,10 @@ snapped to `{5,15,30,60}` minutes.
 
 ## 4. Interview loop
 
-**File:** [nikki/interview.py:393-463](nikki/interview.py) `run_interview()`
+**File:** [nikki/interview.py:393-463](../nikki/companion/interview.py) `run_interview()`
 
 One question → spoken → `listen_fn()` (25s phrase limit / 10s timeout,
-[commands.py:233-250](nikki/commands.py)) → feedback → next, for
+[commands.py:233-250](../nikki/automation/commands.py)) → feedback → next, for
 `question_count(duration_min)` questions, then a closing summary line.
 
 **Improvements to consider**
@@ -122,7 +122,7 @@ One question → spoken → `listen_fn()` (25s phrase limit / 10s timeout,
 
 ## 5. Feedback (per-answer)
 
-**File:** [nikki/interview.py:210-216, 278-286](nikki/interview.py)
+**File:** [nikki/interview.py:210-216, 278-286](../nikki/companion/interview.py)
 
 - Offline: `_heuristic_feedback()` — purely word-count based (0 words /
   <8 words / else), three canned responses.
@@ -142,7 +142,7 @@ One question → spoken → `listen_fn()` (25s phrase limit / 10s timeout,
 
 ## 6. Session summary & scoring
 
-**File:** [nikki/interview.py:219-234, 289-307](nikki/interview.py)
+**File:** [nikki/interview.py:219-234, 289-307](../nikki/companion/interview.py)
 
 - Offline: `_heuristic_summary()` — score is `(answered/total)*60 +
   min(40, avg_words*2)`, weak areas / strengths derived from average word
@@ -173,7 +173,7 @@ One question → spoken → `listen_fn()` (25s phrase limit / 10s timeout,
 
 ## 7. Persistence — `InterviewStore`
 
-**File:** [nikki/interview.py:312-388](nikki/interview.py)
+**File:** [nikki/interview.py:312-388](../nikki/companion/interview.py)
 
 Load-once/save-on-every-write over `data/interviews.json` (list of
 session dicts), same pattern as `reminders.ReminderStore`.
@@ -193,7 +193,7 @@ session dicts), same pattern as `reminders.ReminderStore`.
 
 ## 8. "Smart learning" hooks
 
-**File:** [nikki/interview.py:335-377](nikki/interview.py)
+**File:** [nikki/interview.py:335-377](../nikki/companion/interview.py)
 
 - `recall_line(topic)` — one-line callback to last session's first weak
   area for that topic.
@@ -218,7 +218,7 @@ session dicts), same pattern as `reminders.ReminderStore`.
 
 ## 9. Stats / progress reporting
 
-**File:** [nikki/interview.py:379-388, 466-478](nikki/interview.py)
+**File:** [nikki/interview.py:379-388, 466-478](../nikki/companion/interview.py)
 
 `stats()` → total/avg/last score + topics practiced list;
 `describe_stats()` renders it as one spoken sentence
@@ -239,8 +239,8 @@ session dicts), same pattern as `reminders.ReminderStore`.
 
 ## 10. Test coverage
 
-**Files:** [tests/test_interview.py](tests/test_interview.py),
-[tests/test_commands_interview.py](tests/test_commands_interview.py)
+**Files:** [tests/test_interview.py](../tests/test_interview.py),
+[tests/test_commands_interview.py](../tests/test_commands_interview.py)
 
 Covers: config parsing/aliases, offline bank fallback, heuristic
 feedback/summary, store methods (`recall_line`, `weakest_topic`,
@@ -257,7 +257,7 @@ feedback/summary, store methods (`recall_line`, `weakest_topic`,
   (`json.loads` raising, or a dict missing `overall_score`) even though
   that's a named, deliberate contract in the code.
 - No test for the "start interview" main dispatch branch itself
-  ([commands.py:564-569](nikki/commands.py)) — only the two side branches
+  ([commands.py:564-569](../nikki/automation/commands.py)) — only the two side branches
   (weak-topic, revise) are covered by `test_commands_interview.py`.
 
 ---

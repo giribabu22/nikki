@@ -19,14 +19,23 @@ sub-plans, so this file never duplicates them:
 | M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | **Done** 2026-10-30 (branch `m0-safe-ground`) |
 | M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | **Done** 2026-10-30 (branch `m1-she-remembers`) |
 | M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | **Done** 2026-10-30 (branch `m2-one-brain`) |
-| M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO — **next** |
-| M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | TODO |
-| M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | In progress (G001–G005 done) |
-| M6 Planner | LLM can act through safe tools | Agent | L | TODO |
+| M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | **Done** (offline interview scoring built but off — rewards echoing the question) |
+| M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | **Done** (other agent; reviewed + fixed). `handle()` is 58 lines; nod/shake answer via the worker queue |
+| M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | **Partly done**: G006–G013 code + tests; no user calibration flow yet; off by default (`NIKKI_GAZE_TRACKING`) |
+| M6 Planner | LLM can act through safe tools | Agent | L | **Done** (other agent; reviewed, fixed, wired into the fallback). Not tried against a live API — **next: verify** |
 | M7 Multimodal | Gaze + pinch / nod / voice fusion | Perception | L | TODO |
 | M8 Production | Reliability, performance, calibration, first run | Quality | M–L | TODO |
 
 Sizes: **S** ≈ one focused session, **M** ≈ 2–3, **L** ≈ 4+.
+
+**2026-10-30 review of M4–M6** (built by another agent): 1,876 tests pass on
+`m3-days-connect`. Fixed in review: nod answers ran on the camera thread
+(froze the cursor during replies); the planner called a journal method
+that doesn't exist and reported unmatched actions as successes; its
+questions were never spoken and were filed as "today's plan"; replies
+never used Nikki's mood; crashing commands were silent; bare yes/no spoke
+twice; six config values were never read; two tests spoke aloud. Details:
+commits `0e8b4e9`–`1dc1b34`.
 
 ---
 

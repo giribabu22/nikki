@@ -5,7 +5,6 @@ HELP_SECTIONS so the suggestion dictionary can never drift from what the
 Help window actually lists."""
 from types import SimpleNamespace
 
-from nikki.ai import llm
 from nikki.automation import commands
 
 
@@ -52,8 +51,8 @@ def test_near_miss_speaks_a_suggestion_and_skips_the_llm(monkeypatch):
     monkeypatch.setattr(commands.llm, "available", lambda: True)
     monkeypatch.setattr(
         commands.llm,
-        "complete_with_emotion",
-        lambda *a, **k: llm_calls.append(a) or llm.LlmReply("AI reply", None),
+        "stream_complete_with_history",
+        lambda *a, **k: llm_calls.append(a) or iter([("AI reply", None)]),
     )
 
     commands.handle("play rock paper scisors", None, _state())
@@ -69,10 +68,12 @@ def test_unrelated_unmatched_phrase_still_reaches_the_llm(monkeypatch):
     monkeypatch.setattr(commands.tts, "say", lambda text, **_kw: said.append(text))
     llm_calls = []
     monkeypatch.setattr(commands.llm, "available", lambda: True)
+    # The unmatched fallback streams its reply (commands._stream_ai_reply),
+    # so this is the call that proves the phrase reached the LLM.
     monkeypatch.setattr(
         commands.llm,
-        "complete_with_emotion",
-        lambda *a, **k: llm_calls.append(a) or llm.LlmReply("AI reply", None),
+        "stream_complete_with_history",
+        lambda *a, **k: llm_calls.append(a) or iter([("AI reply", None)]),
     )
 
     commands.handle("I'm feeling tired today", None, _state())

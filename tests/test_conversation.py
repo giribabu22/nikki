@@ -118,38 +118,44 @@ class TestThreadSafety:
 
 
 class TestClarificationRoutingViaCommands:
-    def test_weather_no_location_sets_pending(self):
+    """Driven through the real commands.handle(). Everything it would touch
+    outside this test -- tts, the weather lookup, the on-disk history log,
+    HOME_LOCATION -- goes through monkeypatch so it's restored afterwards;
+    a bare assignment here leaks into every later test in the suite."""
+
+    @staticmethod
+    def _state():
+        from types import SimpleNamespace
+        return SimpleNamespace(muted=False, bus=None, conversation=ConversationContext())
+
+    @staticmethod
+    def _isolate(monkeypatch, said):
+        from nikki.automation import commands
+        monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
+        monkeypatch.setattr(commands.tts, "say", lambda t, **_kw: said.append(t))
+        monkeypatch.setattr(commands.tts, "perform", lambda t, *_a, **_kw: said.append(t))
+
+    def test_weather_no_location_sets_pending(self, monkeypatch):
         from types import SimpleNamespace
         from nikki.automation import commands
-        from nikki.interaction import tts
-        from nikki.core.state import NikkiState
-        said = []
-        tts.say = lambda t, **kw: said.append(t)
-        tts.perform = lambda t, *a, **kw: said.append(t)
         import nikki.core.config as cfg
-        original = cfg.HOME_LOCATION
-        cfg.HOME_LOCATION = ""
-        try:
-            state = NikkiState()
-            # "what's the weather" triggers the no-location branch
-            commands.handle("what's the weather today", SimpleNamespace(), state)
-        finally:
-            cfg.HOME_LOCATION = original
+        said = []
+        self._isolate(monkeypatch, said)
+        monkeypatch.setattr(cfg, "HOME_LOCATION", "")
+        state = self._state()
+        # "what's the weather" triggers the no-location branch
+        commands.handle("what's the weather today", SimpleNamespace(), state)
         city_asked = any("city" in s.lower() or "where" in s.lower() for s in said)
         assert city_asked, f"Expected city prompt, got: {said}"
         assert state.conversation.has_pending_clarification()
 
-    def test_answer_routed_to_weather(self):
+    def test_answer_routed_to_weather(self, monkeypatch):
         from types import SimpleNamespace
         from nikki.automation import commands
-        from nikki.companion import info
-        from nikki.interaction import tts
-        from nikki.core.state import NikkiState
-        tts.say = lambda *a, **kw: None
-        tts.perform = lambda *a, **kw: None
+        self._isolate(monkeypatch, [])
         weather_args = []
-        info.weather = lambda place: weather_args.append(place)
-        state = NikkiState()
+        monkeypatch.setattr(commands.info, "weather", lambda place: weather_args.append(place))
+        state = self._state()
         state.conversation.ask_clarification("weather", "City?")
         state.conversation.add_user("what is the weather")
         commands.handle("Hyderabad", SimpleNamespace(), state)

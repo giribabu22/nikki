@@ -32,3 +32,13 @@ def _no_real_voice(monkeypatch):
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
+
+
+@pytest.fixture(autouse=True)
+def _no_ai_tool_planner(monkeypatch):
+    """Tests that force llm.available() exercise the plain conversational
+    path; the tool planner would otherwise make real HTTP calls first.
+    Planner tests opt back in by setting commands.AI_TOOLS."""
+    from nikki.automation import commands
+
+    monkeypatch.setattr(commands, "AI_TOOLS", False)

@@ -126,6 +126,10 @@ GAZE_DWELL_SECONDS = float(os.getenv("NIKKI_GAZE_DWELL_SECONDS", "1.5"))
 # feature consumes its dwell events (M7), so it costs nothing meanwhile.
 GAZE_TRACKING = os.getenv("NIKKI_GAZE_TRACKING", "false").strip().lower() == "true"
 
+# The AI fallback may act through safe tools (ai/planner.py) when an LLM
+# key is set; "false" keeps it to conversation only.
+AI_TOOLS = os.getenv("NIKKI_AI_TOOLS", "true").strip().lower() == "true"
+
 # Intent & safety confirmation timeout
 INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
 

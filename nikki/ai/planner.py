@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from nikki.ai import agenda, llm, threads
 from nikki.core import debug_log
+from nikki.interaction import tts
 from nikki.core.intents import ActionResult, REGISTRY, Risk
 
 _MAX_PLANNER_STEPS = 5
@@ -212,6 +213,7 @@ class AIPlanner:
                 self.state.threads.open(threads.AI_QUESTION, q, context={"source": "ai_planner"})
             if journal:
                 journal.record("action", f"ask_user: {q}", {"intent": "ask_user", "detail": q})
+            tts.say(q)  # the question has to be heard for the next tap to answer it
             return ActionResult(intent="ASK_USER", ok=True, speech=q)
 
         if tool_name == "propose_later":
@@ -248,6 +250,7 @@ class AIPlanner:
                 q = f"Should I {intent.description or intent.name.lower().replace('_', ' ')}?"
                 if getattr(self.state, "threads", None):
                     self.state.threads.open(threads.CONFIRM, q, context={"pending_intent": intent.name, "text": command_text})
+                tts.say(q)
                 return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
         # Dispatch execution
@@ -290,8 +293,10 @@ class AIPlanner:
             return "focus mode"
         return ""
 
-    def plan_and_run(self, user_prompt: str) -> PlanResult:
-        """Executes a multi-step planning loop for a user request."""
+    def plan_and_run(self, user_prompt: str, history: list[dict] | None = None) -> PlanResult:
+        """Executes a multi-step planning loop for a user request. `history`
+        is ConversationContext.build_history() -- which already ends with
+        this utterance when commands.handle recorded it."""
         result = PlanResult()
         if not llm.available():
             # Inert without API key
@@ -300,15 +305,16 @@ class AIPlanner:
         base_url, model, api_key = llm._config()
         context_payload = llm.build_context(self.state)
         system_instruction = (
-            "You are Nikki's cognitive planner. Plan and execute necessary tools to assist the user. "
-            f"Context: {llm._format_context(context_payload)}. "
-            "Reply with natural final speech when all tools are finished."
+            f"{llm._SYSTEM_PROMPT} "
+            "You can also act through the tools provided when the user wants something done. "
+            "Each tool already speaks its own result aloud, so after using tools reply with at most "
+            "one short sentence, or nothing. Without tools, just answer in 1-3 spoken sentences. "
+            f"Context: {llm._format_context(context_payload)}."
         )
 
-        messages = [
-            {"role": "system", "content": system_instruction},
-            {"role": "user", "content": user_prompt},
-        ]
+        messages = [{"role": "system", "content": system_instruction}, *(history or [])]
+        if not history or history[-1] != {"role": "user", "content": user_prompt}:
+            messages.append({"role": "user", "content": user_prompt})
 
         import requests
 

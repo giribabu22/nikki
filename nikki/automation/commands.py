@@ -18,9 +18,10 @@ from nikki.core import guard
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play, presence, vision_games
 from nikki.ai.conversation import ConversationContext
+from nikki.ai.planner import AIPlanner
 from nikki.ai.affection import describe_score
 from nikki.automation.browser import Browser
-from nikki.core.config import PROJECTS_DIR, HOME_LOCATION, OWNER_NAME
+from nikki.core.config import AI_TOOLS, PROJECTS_DIR, HOME_LOCATION, OWNER_NAME
 from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command, passive_memory_enabled
@@ -739,6 +740,22 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
     return outcome is not None
 
 
+def _plan_with_tools(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
+    """M6: lets the AI act -- set a reminder, open an app, start an
+    interview -- through the intent registry's safety tiers (ai/planner.py).
+    Returns False when the planner couldn't run (no tool support, network
+    error), so the caller falls back to the plain streamed reply."""
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        bus.publish("state_changed", status="thinking")
+    result = AIPlanner(state).plan_and_run(prompt, history_msgs)
+    if not result.ok:
+        return False
+    if result.final_speech:
+        tts.say(result.final_speech)
+    return bool(result.steps or result.final_speech)
+
+
 def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
     """Helper to stream an AI response sentence-by-sentence to TTS."""
     if state.bus is not None:
@@ -822,9 +839,11 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         tts.say(f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.')
         return
 
-    # --- Conversational LLM fallback ----------------------------------
+    # --- AI fallback: act through safe tools, else just converse --------
     if llm.available():
         history_msgs = conv.build_history() if conv is not None else []
+        if AI_TOOLS and _plan_with_tools(state, spoken_text, history_msgs):
+            return
         if _stream_ai_reply(state, spoken_text, history_msgs):
             return
 

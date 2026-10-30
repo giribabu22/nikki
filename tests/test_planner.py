@@ -30,8 +30,10 @@ class MockJournal:
     def __init__(self):
         self.actions = []
 
-    def record_action(self, action: str, **kwargs):
-        self.actions.append((action, kwargs))
+    def record(self, kind, summary, data=None, now=None):
+        # Same signature as SessionJournal.record (the fake used to invent a
+        # record_action method the real journal doesn't have).
+        self.actions.append(((data or {}).get("intent", summary), data or {}))
 
     def tail(self, limit=10):
         return [{"action": "app_focused", "app": "vs code"}]

@@ -97,7 +97,7 @@ def test_respond_speaks_in_current_mood_and_publishes_action_done(monkeypatch):
     monkeypatch.setattr(commands.tts, "say", lambda text, mood=None: spoken.append((text, mood)))
 
     bus = _MockBus()
-    state = SimpleNamespace(bus=bus, current_mood="playful", threads=ThreadStore())
+    state = SimpleNamespace(bus=bus, mood="playful", threads=ThreadStore())
 
     # Action result with lasting action
     res = ActionResult(
@@ -233,6 +233,7 @@ def test_nod_and_shake_cursor_frozen_while_yes_no_thread_waiting(monkeypatch):
         session=SimpleNamespace(reset=lambda: None),
     )
     controller = GestureController(mouse=mouse, state=state)
+    controller.bus = bus
     state.gestures = controller
 
     # Open a yes/no thread (e.g. break offer)
@@ -244,13 +245,16 @@ def test_nod_and_shake_cursor_frozen_while_yes_no_thread_waiting(monkeypatch):
     controller._update_cursor(angles=(15.0, 10.0), now=100.1)
     assert mouse.moves == []  # Cursor held still!
 
-    # A nod should resolve the thread with "yes"
+    # A nod is handed to the worker queue as the answer "yes" -- never
+    # answered on the camera thread itself (BrowserWorker turns head_answer
+    # into submit_command).
     nod_event = GestureEvent(source=SOURCE_HEAD, gesture=GESTURE_NOD, timestamp=100.2, confidence=1.0)
     controller._on_head_gesture(nod_event)
+    assert bus.named("head_answer") == [{"answer": "yes"}]
 
-    # Thread resolved and closed!
-    assert thread_store.active() is None
-    assert controller._yes_no_thread_waiting() is False
+    shake_event = GestureEvent(source=SOURCE_HEAD, gesture=GESTURE_SHAKE, timestamp=100.3, confidence=1.0)
+    controller._on_head_gesture(shake_event)
+    assert bus.named("head_answer")[-1] == {"answer": "no"}
 
 
 # ── 6. Context Read API ──────────────────────────────────────────────────────
@@ -272,7 +276,7 @@ def test_context_snapshot_aggregates_state_and_sensors():
         threads=thread_store,
         journal=mock_journal,
         agenda=mock_agenda,
-        current_mood="focused",
+        mood="focused",
         current_goal="Finish Milestone 4",
     )
 

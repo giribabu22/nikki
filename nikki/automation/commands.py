@@ -713,6 +713,10 @@ _THREAD_ANSWERS = {
     threads.MEETING_CHECKIN: _answer_meeting_checkin,
     threads.PRACTICE_OFFER: _answer_practice_offer,
     threads.CONFIRM: _answer_confirm,
+    # The planner's ask_user: the answer isn't a command of its own, so it
+    # goes through normal dispatch -- an unmatched reply reaches the LLM with
+    # the question already in the conversation history.
+    threads.AI_QUESTION: lambda *_args: None,
 }
 
 

@@ -30,16 +30,14 @@ def register_all_intents(cmd_mod: Any) -> None:
         if active and active.expects in ("yes_no", "confirm", "done_or_later"):
             cmd_mod.handle("yes", None, state)
             return ActionResult(intent="CONFIRM", speech="")
-        tts.perform("Confirmed!", "happy")
-        return ActionResult(intent="CONFIRM", speech="Confirmed!")
+        return ActionResult(intent="CONFIRM", speech="There's nothing waiting on a yes right now.")
 
     def _handle_cancel(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
         if active and active.expects in ("yes_no", "confirm", "done_or_later"):
             cmd_mod.handle("no", None, state)
             return ActionResult(intent="CANCEL", speech="")
-        tts.say("Cancelled.")
-        return ActionResult(intent="CANCEL", speech="Cancelled.")
+        return ActionResult(intent="CANCEL", speech="Okay.")
 
     def _is_bare_confirm(t: str) -> bool:
         cleaned = t.strip().lower()

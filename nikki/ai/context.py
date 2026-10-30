@@ -446,7 +446,7 @@ def snapshot(state: Any = None, context: DesktopContext | None = None) -> Contex
     mood = None
 
     if state is not None:
-        mood = getattr(state, "current_mood", None)
+        mood = getattr(state, "mood", None)
         if hasattr(state, "agenda") and state.agenda is not None:
             try:
                 avail = state.agenda.availability()

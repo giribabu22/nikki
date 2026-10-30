@@ -179,6 +179,9 @@ class BrowserWorker:
         # fires aboutToQuit -> submit_quit(), the same cleanup path the
         # tray's Quit action uses.
         self.state.on_quit = lambda: bus.publish("quit_requested")
+        # A nod/shake answering a question (gestures.py) runs through the
+        # same job queue as a spoken answer.
+        bus.subscribe("head_answer", lambda answer, **_: self.submit_command(answer))
         self.level_meter = LevelMeter()
         self.state.level_meter = self.level_meter
         self._battery = BatteryMonitor()

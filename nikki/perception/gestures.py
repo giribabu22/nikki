@@ -1332,18 +1332,17 @@ class GestureController:
     def _on_head_gesture(self, event: GestureEvent) -> None:
         if self.bus is not None:
             self.bus.publish(GESTURE_EVENT, event=event)
-        if self.state is not None:
-            from nikki.automation import commands
+        # The answer runs on BrowserWorker's thread like any spoken one
+        # (head_answer -> submit_command): commands.handle must never run on
+        # this camera thread -- it speaks (blocking the loop, and the cursor,
+        # for the whole reply) and isn't safe alongside a worker job.
+        if self.state is not None and self.bus is not None and self._yes_no_thread_waiting():
+            active = self.state.threads.active()
+            done_or_later = active is not None and active.expects == "done_or_later"
             if event.gesture == GESTURE_NOD:
-                if self._yes_no_thread_waiting():
-                    active = self.state.threads.active()
-                    ans = "done" if active and active.expects == "done_or_later" else "yes"
-                    commands.handle(ans, None, self.state)
+                self.bus.publish("head_answer", answer="done" if done_or_later else "yes")
             elif event.gesture == GESTURE_SHAKE:
-                if self._yes_no_thread_waiting():
-                    active = self.state.threads.active()
-                    ans = "later" if active and active.expects == "done_or_later" else "no"
-                    commands.handle(ans, None, self.state)
+                self.bus.publish("head_answer", answer="later" if done_or_later else "no")
 
     def _update_gaze(self, landmarks, now: float) -> None:
         """Processes one frame of eye landmarks for gaze estimation, state tracking, and dwell."""

@@ -209,9 +209,9 @@ class AIPlanner:
         if tool_name == "ask_user":
             q = args.get("question", "")
             if getattr(self.state, "threads", None):
-                self.state.threads.open(threads.PLAN_TODAY, q, context={"source": "ai_planner"})
+                self.state.threads.open(threads.AI_QUESTION, q, context={"source": "ai_planner"})
             if journal:
-                journal.record_action("ask_user", question=q)
+                journal.record("action", f"ask_user: {q}", {"intent": "ask_user", "detail": q})
             return ActionResult(intent="ASK_USER", ok=True, speech=q)
 
         if tool_name == "propose_later":
@@ -227,7 +227,7 @@ class AIPlanner:
                     delay_s=delay,
                 )
             if journal:
-                journal.record_action("propose_later", text=text, delay_s=delay)
+                journal.record("action", f"propose_later: {text}", {"intent": "propose_later", "detail": text})
             return ActionResult(intent="PROPOSE_LATER", ok=True, speech=f"I'll remind you in {int(delay)} seconds.")
 
         # 2. Map tool to Intent Registry command text
@@ -252,10 +252,14 @@ class AIPlanner:
 
         # Dispatch execution
         res = REGISTRY.dispatch(self.state, command_text, source="ai_planner")
-        if journal and res:
-            journal.record_action(tool_name, ok=res.ok, text=command_text)
-
-        return res or ActionResult(intent=tool_name, ok=True)
+        if res is None:
+            # Nothing matched: tell the model it failed rather than letting
+            # it believe (and tell the user) the action happened.
+            return ActionResult(intent=tool_name, ok=False, speech=f"I couldn't do '{command_text}'.")
+        if journal:
+            journal.record("action", f"planner {tool_name}: {command_text}",
+                           {"intent": f"planner_{tool_name}", "detail": command_text, "ok": res.ok})
+        return res
 
     def _map_tool_to_command(self, tool_name: str, args: dict[str, Any]) -> str:
         """Transforms structured tool arguments into an intent command string."""

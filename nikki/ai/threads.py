@@ -32,6 +32,7 @@ REMINDER_ACK = "reminder_ack"
 MEETING_CHECKIN = "meeting_checkin"
 PRACTICE_OFFER = "practice_offer"
 CONFIRM = "confirm"
+AI_QUESTION = "ai_question"
 
 # kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
@@ -42,6 +43,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     MEETING_CHECKIN: ("free", 1800.0),
     PRACTICE_OFFER: ("yes_no", 1800.0),
     CONFIRM: ("yes_no", 120.0),
+    AI_QUESTION: ("free", 600.0),
 }
 
 

@@ -110,12 +110,13 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
 
     # 2. Spoken response in her current mood
     if result.speech:
-        # Determine delivery mood: explicit emotion wins, else state.current_mood or neutral
-        mood = result.emotion or getattr(state, "current_mood", None)
+        # Delivery mood: the result's own emotion wins, else her current
+        # mood (NikkiState.mood -- there is no "current_mood" attribute).
+        mood = result.emotion or getattr(state, "mood", None)
         try:
             tts.say(result.speech, mood=mood)
         except Exception as exc:
-            debug_log.log(f"respond: tts.say failed: {exc}")
+            debug_log.log("intent", action="respond_failed", error=str(exc))
 
     # 3. Follow-up thread
     if result.follow_up and getattr(state, "threads", None):
@@ -223,8 +224,10 @@ class IntentRegistry:
                     respond(state, res, source=source)
                 return res
             except Exception as exc:
-                debug_log.log(f"IntentRegistry: {intent.name} failed: {exc}")
-                return ActionResult(intent=intent.name, ok=False, speech="Something went wrong.")
+                debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
+                respond(state, failed, source=source)  # never fail silently
+                return failed
 
         return None
 

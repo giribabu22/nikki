@@ -7,6 +7,9 @@ data/
 
 # Virtualenv
 .venv/
+.pytest_cache/
+.browser_profile/
+.claude/
 
 # Python bytecode cache
 __pycache__/

@@ -1,0 +1,341 @@
+# Nikki Master Plan
+
+The one place to look for "what's next for Nikki." It sets the order and how
+the pieces depend on each other. The detailed task lists live in the
+sub-plans, so this file never duplicates them:
+
+| Sub-plan | Covers |
+|---|---|
+| [NIKKI_AGENT_PLAN.md](NIKKI_AGENT_PLAN.md) | Agent behavior: session journal, open threads, one brain, memory that talks back, LLM tools |
+| [hci/backlog.md](hci/backlog.md) | Hands, head, eyes: task-by-task (T0xx / G0xx) |
+| [hci/architecture.md](hci/architecture.md) | Perception → Intent → Context → Safety → Action layer contract |
+| [INTERVIEW_BUDDY_REVIEW.md](INTERVIEW_BUDDY_REVIEW.md) | Interview Buddy improvements |
+
+- Created: 2026-10-30
+- Update the **Status** column below whenever a milestone's exit checks pass.
+
+| Milestone | What it gives you | Track | Size | Status |
+|---|---|---|---|---|
+| M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | TODO — **next** |
+| M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | TODO |
+| M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | TODO |
+| M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO |
+| M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | TODO |
+| M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | In progress (G001–G005 done) |
+| M6 Planner | LLM can act through safe tools | Agent | L | TODO |
+| M7 Multimodal | Gaze + pinch / nod / voice fusion | Perception | L | TODO |
+| M8 Production | Reliability, performance, calibration, first run | Quality | M–L | TODO |
+
+Sizes: **S** ≈ one focused session, **M** ≈ 2–3, **L** ≈ 4+.
+
+---
+
+## 1. Where Nikki is today
+
+| Area | State | Biggest gap |
+|---|---|---|
+| Code | 8 packages, ~26k lines, 1,608 tests collected | The whole package reorg plus hand play is **uncommitted**: 351 staged, 318 modified, 8 untracked files |
+| Tests | **1,597 passed, 11 failed** (2026-10-30 run, 39s) | The 11 failures are exactly the pre-existing list in [gesture-system-audit.md](gesture-system-audit.md#project-health-tracker) (TTS performance, ambient delivery, e2e/scenario wiring), left over from the TTS/UI reorg |
+| Character (mood, needs, personality, affection) | Complete and well connected internally | Command replies mostly ignore mood |
+| Agent behavior | Weak | No session thread. Actions are dead ends. Proactive questions can't be answered. ([agent plan §3](NIKKI_AGENT_PLAN.md#3-why-nikki-feels-like-a-task-doer-not-an-agent)) |
+| Voice commands | ~90 offline keyword intents, reliable | Return nothing, can't chain, mostly unrecorded |
+| AI | Optional fallback, OpenAI-compatible endpoint | Talk-only: no tools, thin context |
+| Perception | Hand control mature; head nod/shake built and tested; gaze 5 of 15 tasks | Nod/shake not wired live. No fusion yet. |
+| Proactive features | Reminders, briefing, recap, weather, gold, habits, meetings, build/download watch | Each speaks on its own. Reminders are lost while you're away. |
+| Docs | Many good audits | 143 broken links (pre-reorg paths). [docs/README.md](README.md) duplicates the root README. [NIKKI_PROJECT_AUDIT_AND_FIXES.md](NIKKI_PROJECT_AUDIT_AND_FIXES.md) claims a bus fix that isn't in the code. |
+| Startup | Works | A visible Chromium launches on every start; if it fails, the worker exits and nothing works, even offline commands |
+
+---
+
+## 2. The vision
+
+> **Nikki V4: one character who lives through your day with you.** She
+> remembers, follows up, acts when it helps, and stays quiet when you're
+> busy. She understands voice, hands, head, and eyes as one language.
+
+Measured by behavior, not feature count:
+
+- She never greets you twice in a minute, and never forgets a question she asked.
+- News waits until you're free and arrives as one sentence, not three.
+- Today's evening knows about today's morning, and tomorrow knows about today.
+- A nod, a "yes", and a pinch on a confirm prompt all mean the same thing.
+- Total unprompted speech per hour stays flat or goes down as she gets smarter.
+
+---
+
+## 3. How the existing plans fit together
+
+The HCI backlog's Phases 7–11 (Intent, Voice integration, Context, Action,
+Safety) and the agent plan's pieces (intent registry, session journal, brain,
+risk tiers) describe **the same layers from two directions**. One comes from
+gestures, the other from voice and behavior. Build each layer once, shared by
+every input:
+
+| Layer | Agent plan | HCI backlog | Build once as |
+|---|---|---|---|
+| Intent | Intent registry (Phase E) | Intent Engine (Ph 7), voice intent schema (Ph 8) | `nikki/core/intents.py`: one vocabulary used by voice, gestures, LLM tools, and the brain |
+| Context | Session Journal + DesktopContext | Context Engine (Ph 9) | One read API over the journal and DesktopContext |
+| Decision | `brain.decide_next()` | Fusion (Ph 5–6) feeds it | The brain also consumes fused gesture intents |
+| Safety | Risk tiers for LLM tools | Safety (Ph 11) | A `risk` field on every intent; confirmation through open threads (voice yes / nod / pinch) |
+| Action | `respond()` / `ActionResult` | Action Engine (Ph 10) | Intent handlers return results; only this layer touches the OS |
+
+```text
+ voice ──┐                                         ┌──► speak + animate (performance.py)
+ hands ──┤                                         │
+ head ───┼──► INTENTS ──► BRAIN ──► ACTION ────────┼──► apps · web · OS · reminders
+ eyes ───┤      ▲        │ journal │               │
+ LLM ────┘      │        │ threads │               └──► journal  (closes the loop)
+ sensors ───────┘        │ goals   │
+                         │ safety  │
+```
+
+---
+
+## 4. Tracks
+
+Work is split into tracks so a solo developer can switch between them
+without losing the thread:
+
+- **Foundation:** do first, keep short. Makes everything after it safe.
+- **Agent:** *the priority.* This is what makes Nikki feel alive.
+- **Perception:** eyes, hands, head. Independent of Agent until M7, so it's a
+  good change of pace.
+- **Features:** depth on existing features (Interview Buddy, info lookups,
+  habits). Slots in wherever it fits.
+- **Quality:** tests, reliability, performance, first-run. Cross-cutting,
+  closes out in M8.
+
+---
+
+## 5. Milestones
+
+### M0 — Safe ground · Foundation · S–M
+
+1. Put the reorg and hand play on a branch and commit in logical chunks:
+   package moves, hand play, tests, docs. Right now one bad checkout could
+   lose all of it.
+2. Get the suite fully green. Fix the 11 pre-existing failures instead of
+   carrying them forward. Four are in `test_tts_performance.py`, two in
+   `test_say_ambient_delivery_wiring.py`, and the rest are e2e/scenario
+   wiring. M1 rewires exactly these speech paths, so they have to be
+   trustworthy first.
+3. Guard `EventBus._dispatch` ([core/bus.py:95](../nikki/core/bus.py#L95))
+   so one failing subscriber can't stop the others or crash the Qt
+   callback.
+4. Lazy-launch the browser: start Chromium on the first intent that needs
+   it, not at startup. Reminders, chat, games, and system commands keep
+   working if Playwright fails.
+5. Docs: fix the 143 broken links, merge `docs/README.md` into the root
+   README, mark `NIKKI_PROJECT_AUDIT_AND_FIXES.md` as superseded, and add a
+   short `docs/INDEX.md`.
+
+**Exit checks:** clean `git status`; 100% green; 0 broken doc links; Nikki
+starts without opening a browser window.
+
+### M1 — She remembers · Agent · M
+
+From [agent plan](NIKKI_AGENT_PLAN.md) Phases A and B:
+
+1. `respond()` / `ActionResult`; `user_said` / `nikki_said` events;
+   `SessionJournal`; an `action_done` intent tag on every `handle()` branch.
+2. `ThreadStore`. The tap flow stops re-greeting within ~90s or while a
+   thread is open. Break offer, briefing close, "weather where", and
+   reminder acknowledgment become threads.
+3. Fill payload gaps: game name on win/loss; `interview_ended` → episodic
+   memory; listeners for `goal_changed` and `gold_alert`.
+4. Wire head nod/shake live (the HCI T017 follow-up, pulled forward) as
+   yes/no, only while the camera is already on.
+
+**Exit checks:** e2e tests showing (a) a question is answered by the next
+tap, (b) a command and an ambient line both land in the journal and LLM
+history, (c) no greeting within 90s of the last exchange.
+**You'll notice:** she stops re-greeting, handles follow-ups, and "what did
+we do today" is real.
+
+### M2 — One brain · Agent · M–L
+
+From agent plan Phase C:
+
+1. `Proposal` + `decide_next()`: defer instead of drop, merge related lines,
+   threshold set by the Quiet/Balanced/Playful/Very Social presets.
+2. Move reminders first (fixes "spoken to an empty room"), then briefing,
+   recap, break, habit, routine, weather, gold, notifications, and quips.
+3. `meeting_ended` detection; user-serving goals (`SUPPORT_FOCUS`,
+   `CHECK_IN`, `FOLLOW_UP`, `WIND_DOWN`, `CELEBRATE`); quips chosen by goal.
+4. Debug HUD counters: ambient lines per hour, proposals held / merged /
+   expired.
+
+**Exit checks:** pure `decide_next` table tests (held while locked, merged
+at unlock, survives a meeting, quips expire); ambient lines per hour no
+higher than the M0 baseline.
+**You'll notice:** quiet while you work, news waits until you're free, one
+line instead of three.
+
+### M3 — Days connect · Agent + Features · M
+
+From agent plan Phase D, plus the top Interview Buddy items:
+
+1. Episodic memory for interviews, meetings, coding stretches, reminders
+   done/snoozed, and the morning plan.
+2. Recap and briefing built from the journal; morning plan ↔ evening recap;
+   welcome-back and next-day callbacks.
+3. Commands check semantic memory before asking (`lives_in` → weather).
+4. Interview Buddy ([review §Suggested priority](INTERVIEW_BUDDY_REVIEW.md#suggested-priority-order)):
+   incremental session persistence, recency-aware `weakest_topic()`, better
+   offline feedback.
+5. Habit memory learns weekday as well as hour ([PHASE_AUDIT open item](PHASE_AUDIT.md#open-items-deliberate-documented--not-defects)).
+
+**Exit checks:** recap/briefing content tests from a seeded journal;
+callbacks only fire when backed by real entries.
+**You'll notice:** "This morning you said the auth bug, how'd it go?",
+"Yesterday's DSA round was 6/10, want arrays first?"
+
+### M4 — One intent language · Agent + Perception · L
+
+Agent plan Phase E merged with the core of HCI Phases 7–11 (§3 above):
+
+1. `nikki/core/intents.py` registry. Move `handle()` branches over one help
+   section at a time, keeping the keyword fast path. Ordering rules become
+   explicit priorities.
+2. `GestureEvent`s map onto intents (`CLICK`, `CONFIRM`, `CANCEL`, `OPEN`,
+   ...); nod → `CONFIRM`, shake → `CANCEL`.
+3. One context read API (journal + DesktopContext). A `risk` tier on every
+   intent, with confirmation through threads.
+4. Central config (HCI T003), so intent, gesture, and calibration thresholds
+   have one home.
+
+**Exit checks:** `handle()` is a thin router; every intent has a risk tier
+and tests; voice and gesture both reach `CONFIRM`/`CANCEL`.
+
+### M5 — Eyes · Perception · M–L (runs alongside M1–M3)
+
+From [hci/backlog.md](hci/backlog.md):
+
+1. T022 hand regression suite, needed before fusion builds on the hand
+   baseline.
+2. G006–G015: gaze smoothing, confidence, state machine, screen calibration
+   (5-point), virtual cursor, target detection, dwell, observability, test
+   suite.
+
+**Exit checks:** HCI-M2 declared; 20+ gaze tests; still one camera and one
+FaceMesh session.
+
+### M6 — Planner · Agent · L (needs M4)
+
+Agent plan Phase F:
+
+1. LLM context: identity, facts, journal tail, threads, goal, reminders,
+   agenda.
+2. Tools come from the intent registry. Low-risk intents run automatically;
+   medium-risk ones need a confirm thread; destructive ones are never
+   exposed.
+3. The LLM can open threads and schedule follow-ups. Every tool call is
+   journaled.
+
+**Exit checks:** "Help me prep for tomorrow's 10am interview" sets a 9:15
+reminder and starts a warm-up on the weakest topic; no-key mode is unchanged.
+
+### M7 — Multimodal · Perception · L (needs M4 + M5)
+
+HCI Phases 5, 6, and 8 on the shared intent engine: gaze + pinch click,
+gaze + nod confirm, gaze + shake cancel, voice + gaze ("open *this*") with
+pronoun resolution from the journal.
+**Exit checks:** HCI-M3, M4, M5.
+
+### M8 — Production · Quality · M–L
+
+1. Reliability (HCI Ph 18): camera disconnect recovery, tracking-loss
+   recovery, multiple-people safety (a bystander can't drive the cursor).
+2. Performance (HCI Ph 17): FPS, CPU, and latency in the HUD; startup time.
+3. Calibration (HCI Ph 12) persisted through the central config.
+4. First-run experience: guided setup for optional features (LLM key, app
+   awareness, presence, home location).
+
+**Exit checks:** HCI-M7 to M9; a fresh machine reaches "talking to Nikki"
+with no manual `.env` edits.
+
+---
+
+## 6. Dependency map
+
+```text
+M0 ──► M1 ──► M2 ──► M3
+ │             │
+ │             └──────► M4 ──► M6
+ │                       │
+ └──► M5 ────────────────┴──► M7 ──► M8
+```
+
+- **Now:** M0, then M1.
+- **Next:** M2 and M3. Pick up M5 whenever you want a perception break.
+- **Later:** M4, M6, M7, M8.
+
+---
+
+## 7. Feature-depth backlog (slot in anywhere)
+
+Not tied to a milestone. Pick one up when it's convenient:
+
+- Replace the fragile `who_is` / `time_in` Google-HTML scraping
+  ([companion/info.py](../nikki/companion/info.py)) with stable sources:
+  the Wikipedia REST summary, and `zoneinfo` + geocoding.
+- "Cancel interview" currently only speaks a line
+  ([automation/commands.py:893](../nikki/automation/commands.py#L893)).
+  Make it actually end a running session.
+- The morning briefing reports Nikki's own stress as if it were yours
+  ([companion/daily.py:125](../nikki/companion/daily.py#L125)). Reword it,
+  or base it on the user's session length instead.
+- Interview Buddy follow-ons: question bank depth and difficulty scaling,
+  dashboard polish, schema versioning.
+- An offline speech-recognition option (STT currently needs Google Web
+  Speech online). Treat it as a decision, not a default.
+
+---
+
+## 8. First ten tasks
+
+1. Create a branch and commit the reorg and hand play in logical chunks.
+2. Fix the 11 failing tests (baseline: 1,597 passed / 11 failed).
+3. Add exception isolation to `EventBus._dispatch`, with a test.
+4. Lazy-launch the browser, with a test that non-browser intents work
+   without it.
+5. Fix the doc links, merge the duplicate README, retire the stale audit,
+   add `docs/INDEX.md`.
+6. Add `respond()` / `ActionResult` and route `handle()`'s 85 speech calls
+   through it.
+7. Add `SessionJournal` with its bus subscriptions, and point
+   `ConversationContext` history at it.
+8. Add `ThreadStore`, with greeting suppression in the tap flow.
+9. Convert the break offer, briefing close, and reminder acknowledgment
+   into threads.
+10. Add the game name to win/loss events, send `interview_ended` to
+    episodic memory, and add the `goal_changed` / `gold_alert` listeners.
+
+---
+
+## 9. Decisions needed
+
+| # | Decision | Options | Recommendation | Blocks |
+|---|---|---|---|---|
+| 1 | How Nikki hears answers to her own questions | Tap-only · ~5s listen window after a question · nod/shake when the camera is on | Tap-only first, then add nod/shake | M1 step 4 only |
+| 2 | Journal persistence | Session-only · per-day JSONL with ~14 days of retention | Persisted, covered by forget/clear | M1 storage |
+| 3 | Track priority if working solo | Agent first · gaze first | Agent first (it's the "feels alive" work) | Ordering only |
+| 4 | Proactivity ceiling | Use existing presets · new setting | Existing presets | M2 |
+| 5 | LLM tool permissions | Which intents run without confirmation | Low-risk only | M6 |
+
+---
+
+## 10. Ground rules (apply to every milestone)
+
+- **Suite green after every step.** A milestone isn't done until its exit
+  checks pass.
+- **Connected doesn't mean chattier.** Track ambient lines per hour from M2
+  on.
+- **Offline-first.** Everything up to M5 works with no LLM key.
+- **One camera, one FaceMesh, one Hands session.** No second reader, ever.
+- **Brain decides, existing systems execute.** No new module calls TTS or
+  sprites directly.
+- **Privacy.** The journal stores summaries only, and every forget/clear
+  command covers it.
+- **Don't rewrite working features.** Re-route their inputs and outputs
+  instead.

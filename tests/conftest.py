@@ -16,3 +16,19 @@ import tempfile
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_real_voice(monkeypatch):
+    """No test may load the voice model or speak aloud: tts.say takes its
+    no-model path (still sets last_said and notifies said-listeners, so
+    speech-recording tests keep working). Tests of the playback worker
+    drive tts._worker directly with their own mocks."""
+    from nikki.interaction import tts
+
+    monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
+    monkeypatch.setattr(tts, "last_said", tts.last_said)

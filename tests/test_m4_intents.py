@@ -114,7 +114,12 @@ def test_respond_speaks_in_current_mood_and_publishes_action_done(monkeypatch):
     assert bus.named("action_done") == [{"intent": "TEST_ACTION", "detail": "sample_detail", "ok": True}]
 
 
-def test_respond_opens_follow_up_thread():
+def test_respond_opens_follow_up_thread(monkeypatch):
+    # respond() speaks result.speech: stub it, or this test loads the real
+    # voice model and says "Where?" out loud.
+    from nikki.core import intents as intents_mod
+
+    monkeypatch.setattr(intents_mod.tts, "say", lambda *_a, **_k: None)
     bus = _MockBus()
     thread_store = ThreadStore()
     thread_store.attach_bus(bus)

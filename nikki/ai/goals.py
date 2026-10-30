@@ -32,6 +32,14 @@ STAY_NEAR_USER = "STAY_NEAR_USER"
 PEEK_AT_WINDOW = "PEEK_AT_WINDOW"
 DANCE = "DANCE"
 WANDER = "WANDER"
+# M2 (docs/NIKKI_MASTER_PLAN.md): the first goal about the *user* rather
+# than Nikki herself -- you've been heads-down in code for a while, so she
+# settles down and the brain holds everything but urgent lines
+# (character_brain.hold_reason's "user_focused").
+SUPPORT_FOCUS = "SUPPORT_FOCUS"
+
+# How long coding focus has to hold before SUPPORT_FOCUS applies.
+_FOCUS_SETTLE_MINUTES = 25.0
 
 
 @dataclass(frozen=True)
@@ -51,6 +59,9 @@ class GoalSignals:
     idle_ticks: int  # needs.idle_ticks -- consecutive idle 60s ticks since any interaction
     status: str
     dragging: bool
+    # Minutes the current focus_mode has held (M2) -- defaulted so callers
+    # predating SUPPORT_FOCUS keep working.
+    focus_minutes: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -60,6 +71,10 @@ class Goal:
     duration_s: tuple[float, float]
     cooldown_s: float
     eligible: Callable[[GoalSignals], bool]
+    # A dominant goal isn't one weighted option among others: when it's
+    # eligible, it's the pick. Reserved for goals about respecting the
+    # user, where "usually" isn't good enough.
+    dominant: bool = False
 
 
 def _busy(signals: GoalSignals) -> bool:
@@ -139,6 +154,14 @@ GOALS: tuple[Goal, ...] = (
         eligible=lambda s: not _busy(s) and s.focus_mode in ("coding", "normal") and s.curiosity >= 45.0,
     ),
     Goal(
+        SUPPORT_FOCUS,
+        priority=1.0,
+        duration_s=(300.0, 600.0),
+        cooldown_s=0.0,
+        eligible=lambda s: not _busy(s) and s.focus_mode == "coding" and s.focus_minutes >= _FOCUS_SETTLE_MINUTES,
+        dominant=True,
+    ),
+    Goal(
         DANCE,
         priority=2.2,
         duration_s=(20.0, 60.0),
@@ -176,5 +199,6 @@ def pick_goal(
     candidates = eligible_goals(signals, last_fired, now)
     if not candidates:
         return None
+    candidates = [g for g in candidates if g.dominant] or candidates
     rng = rng or random
     return rng.choices(candidates, weights=[g.priority for g in candidates], k=1)[0]

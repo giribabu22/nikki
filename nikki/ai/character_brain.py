@@ -25,7 +25,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from nikki.ai import context as context_module
+from nikki.ai import goals
+from nikki.ai.agenda import IMPORTANT, URGENT, compose
 from nikki.core import state_machine
+from nikki.core.config import AMBIENT_SPEECH_GAP_S
 
 
 @dataclass(frozen=True)
@@ -136,4 +139,104 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
         target=signals.app,
         priority=state_machine.AMBIENT,
         reason=reason,
+    )
+
+
+# -- M2 (docs/NIKKI_MASTER_PLAN.md): one decision for everything unprompted --
+
+
+@dataclass(frozen=True)
+class AgentSignals:
+    """What decide_next needs about right now, assembled by the caller
+    (ui_agenda.py) -- plain data, Qt-free, like BrainSignals."""
+
+    now: float  # epoch seconds, the clock proposals use
+    tier_ok: bool  # an AMBIENT-tier line may start (not mid-conversation/drag/flourish)
+    away: bool  # locked screen, or the opt-in camera sees nobody
+    idle: bool  # OS input idle -- maybe reading at the desk, maybe not there
+    in_meeting: bool
+    focus_mode: str  # DesktopContext.focus_mode
+    since_unprompted_s: float  # since Nikki last spoke up on her own
+    speech_factor: float = 1.0  # user_controls.quip_interval_factor(): >1 quieter, <1 chattier
+    goal: str | None = None
+    last_return_at: float = 0.0  # Availability.last_return_at
+
+
+@dataclass(frozen=True)
+class Delivery:
+    proposals: tuple
+    text: str
+    mood: str | None
+    thread: tuple[str, dict] | None
+    gesture: str | None
+    reason: str
+
+
+# Two unprompted lines never start closer together than this, whatever
+# their urgency -- one thing at a time, with a breath in between.
+_MIN_BEAT_GAP_S = 20.0
+# Fullscreen games/video: as quiet as a meeting.
+_QUIET_FOCUS_MODES = ("fullscreen", "video")
+
+
+def hold_reason(proposal, signals: AgentSignals) -> str | None:
+    """Why `proposal` can't be said right now, or None if it can. One named
+    gate per reason, so every held line is explainable (the HUD shows
+    them)."""
+    if proposal.not_before > signals.now:
+        return "scheduled"
+    if proposal.after_away and signals.last_return_at <= proposal.created_at:
+        return "waiting_for_return"
+    if proposal.requires_presence and signals.away:
+        return "away"
+    if proposal.requires_presence and signals.idle and proposal.urgency < URGENT:
+        return "idle"
+    if signals.in_meeting:
+        return "meeting"
+    if signals.focus_mode in _QUIET_FOCUS_MODES:
+        return "fullscreen"
+    if signals.goal == goals.SUPPORT_FOCUS and proposal.urgency < URGENT:
+        return "user_focused"
+    if signals.since_unprompted_s < _MIN_BEAT_GAP_S:
+        return "spacing"
+    if proposal.urgency < IMPORTANT and signals.since_unprompted_s < AMBIENT_SPEECH_GAP_S * signals.speech_factor:
+        return "chatter_gap"
+    return None
+
+
+def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict[int, str]]:
+    """At most one thing to say right now, plus why each other proposal is
+    waiting ({pid: reason}). The pick is the most urgent ready proposal
+    (oldest first on a tie); every ready proposal sharing its merge_key
+    rides along in the same utterance. Never touches TTS -- the caller
+    speaks the Delivery ("brain decides, existing systems execute")."""
+    if not signals.tier_ok:
+        return None, {p.pid: "busy" for p in proposals}
+    held = {}
+    ready = []
+    for proposal in proposals:
+        reason = hold_reason(proposal, signals)
+        if reason is None:
+            ready.append(proposal)
+        else:
+            held[proposal.pid] = reason
+    if not ready:
+        return None, held
+    top = max(ready, key=lambda p: (p.urgency, -p.created_at))
+    group = [p for p in ready if p.merge_key == top.merge_key] if top.merge_key else [top]
+    group.sort(key=lambda p: p.created_at)
+    for proposal in ready:
+        if proposal not in group:
+            held[proposal.pid] = "next_beat"
+    last = group[-1]
+    return (
+        Delivery(
+            proposals=tuple(group),
+            text=compose(group, signals.now),
+            mood=top.mood,
+            thread=last.thread,
+            gesture=top.gesture,
+            reason=f"{top.source} urgency={top.urgency} merged={len(group)}",
+        ),
+        held,
     )

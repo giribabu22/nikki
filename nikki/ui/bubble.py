@@ -762,6 +762,8 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._gesture_check_timer.timeout.connect(self._sync_hand_play_menu)
         self._gesture_check_timer.start(1_000)
         self.worker.bus.subscribe(gestures.GESTURE_CONTROL_STOPPED_EVENT, self._on_gesture_control_stopped)
+        for _notice in ("gesture_paused", "gesture_resumed", "camera_lost", "camera_recovered"):
+            self.worker.bus.subscribe(_notice, lambda _e=_notice, **_payload: self._on_gesture_notice(_e))
 
         # Character timers: each reschedules itself with a fresh random delay
         # every time it fires, rather than running on a fixed period.

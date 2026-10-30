@@ -273,6 +273,31 @@ _CAMERA_OPEN_ATTEMPTS = 3
 _CAMERA_RETRY_S = 0.5
 _MAX_READ_FAILURES = 60
 _READ_RETRY_S = 0.03
+# M8: when the camera stops delivering frames (unplugged, taken by another
+# app), keep trying to reopen it this long before giving up.
+_RECOVERY_WINDOW_S = 60.0
+_RECOVERY_RETRY_S = 2.0
+
+# M8: two faces in view for this many frames in a row pauses all control
+# (head steering, clicks, nod answers) -- a bystander must never drive the
+# cursor; this many single-face frames resumes it. The asymmetry keeps a
+# one-frame double detection from flickering control off and on.
+_CROWD_ENTER_FRAMES = 3
+_CROWD_EXIT_FRAMES = 15
+
+
+def _crowd_step(crowded: bool, multi_streak: int, single_streak: int, faces: int) -> tuple[bool, int, int]:
+    """Pure hysteresis for the multiple-people guard: returns the new
+    (crowded, multi_streak, single_streak)."""
+    if faces > 1:
+        multi_streak, single_streak = multi_streak + 1, 0
+    else:
+        multi_streak, single_streak = 0, single_streak + 1
+    if not crowded and multi_streak >= _CROWD_ENTER_FRAMES:
+        crowded = True
+    elif crowded and single_streak >= _CROWD_EXIT_FRAMES:
+        crowded = False
+    return crowded, multi_streak, single_streak
 
 # ── Head joystick ────────────────────────────────────────────────────────────
 # Head POSITION relative to a calibrated center drives cursor VELOCITY.
@@ -869,6 +894,12 @@ class GestureController:
         self._gaze_state_machine = GazeStateMachine()
         self._gaze_calibration = load_calibration()  # saved by a previous calibration (M5)
         self._calibration_session: CalibrationSession | None = None
+        # M8: multiple-people guard (see _crowd_step) and live stats for the
+        # debug HUD.
+        self._crowded = False
+        self._multi_streak = 0
+        self._single_streak = 0
+        self.stats = {"fps": 0.0, "step_ms": 0.0, "faces": 0}
         self._virtual_gaze_cursor = VirtualGazeCursor(_SCREEN_W, _SCREEN_H)
         self._gaze_dwell_detector = GazeDwellDetector()
         self._reset_tracking()
@@ -1486,6 +1517,17 @@ class GestureController:
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self._frame_count += 1
 
+        # FaceMesh first (M8): whether someone else is in view decides
+        # whether this frame's hand and head input count at all.
+        face_result = face_mesh.process(rgb)
+        faces = face_result.multi_face_landmarks or []
+        self.stats["faces"] = len(faces)
+        self._update_crowd(len(faces), now)
+        if self._crowded:
+            self._update_hand(None, None, 0.0, height / width, now)  # lets go of any held pinch
+            self._update_cursor(None, now)
+            return None, None
+
         hand_lm = None
         if self._no_hand_streak < _IDLE_HAND_FRAMES or self._frame_count % _IDLE_SKIP_EVERY == 0:
             hand_result = hands.process(rgb)
@@ -1499,9 +1541,11 @@ class GestureController:
 
         face_lm = None
         angles = None
-        face_result = face_mesh.process(rgb)
-        if face_result.multi_face_landmarks:
-            face_lm = face_result.multi_face_landmarks[0].landmark
+        # Exactly one face, or the head counts for nothing this frame: two
+        # faces not (yet) long enough to pause still mustn't let the
+        # bystander's head steer or nod for even a frame.
+        if len(faces) == 1:
+            face_lm = faces[0].landmark
             angles = _head_pose_mod.steering_angles(face_lm, width, height)
             pose = _head_pose_mod.extract_head_pose(face_lm, width, height)
             if pose is not None:
@@ -1515,6 +1559,36 @@ class GestureController:
             self._update_gaze(None, now)
         self._update_cursor(angles, now)
         return hand_lm, face_lm
+
+    def _update_crowd(self, faces: int, now: float) -> None:
+        was = self._crowded
+        self._crowded, self._multi_streak, self._single_streak = _crowd_step(
+            self._crowded, self._multi_streak, self._single_streak, faces
+        )
+        if self._crowded != was:
+            if self._crowded:
+                self._release_all(now)
+            debug_log.log("gestures", action="crowd", crowded=self._crowded)
+            if self.bus is not None:
+                self.bus.publish("gesture_paused" if self._crowded else "gesture_resumed", reason="multiple_people")
+
+    @property
+    def paused_for_others(self) -> bool:
+        return self._crowded
+
+    def _recover_camera(self, deadline: float):
+        """M8: the camera stopped delivering frames -- keep trying to reopen
+        it until `deadline` (monotonic). Returns the reopened camera, or None
+        (out of time, or stopped meanwhile). The deadline spans the whole
+        outage: a camera that reopens but still delivers nothing doesn't
+        restart the clock."""
+        while time.monotonic() < deadline:
+            if self._stop_event.wait(_RECOVERY_RETRY_S):
+                return None
+            cam = open_camera()
+            if cam is not None:
+                return cam
+        return None
 
     def _open_camera(self):
         """open_camera(), retried briefly -- see _CAMERA_OPEN_ATTEMPTS."""
@@ -1543,6 +1617,7 @@ class GestureController:
         self._reset_tracking()
         stop_reason = "stopped"
         read_failures = 0
+        outage_since: float | None = None  # M8: when frames stopped, until they flow again
         fps_window_start = time.monotonic()
         fps_window_frames = 0
 
@@ -1553,15 +1628,34 @@ class GestureController:
                     if not ok:
                         read_failures += 1
                         if read_failures >= _MAX_READ_FAILURES:
-                            print("Gesture control: the camera stopped delivering frames -- stopping.")
-                            stop_reason = "camera_lost"
-                            break
+                            self._release_all(time.monotonic())
+                            cam.release()
+                            if outage_since is None:
+                                outage_since = time.monotonic()
+                                print("Gesture control: the camera stopped delivering frames -- trying to reconnect.")
+                                if self.bus is not None:
+                                    self.bus.publish("camera_lost")
+                            cam = self._recover_camera(outage_since + _RECOVERY_WINDOW_S)
+                            if cam is None:
+                                stop_reason = "stopped" if self._stop_event.is_set() else "camera_lost"
+                                break
+                            read_failures = 0
+                            self._reset_tracking()
+                            continue
                         time.sleep(_READ_RETRY_S)  # don't spin a CPU core on a dead camera
                         continue
                     read_failures = 0
+                    if outage_since is not None:  # frames are really flowing again
+                        outage_since = None
+                        debug_log.log("gestures", action="camera_recovered")
+                        if self.bus is not None:
+                            self.bus.publish("camera_recovered")
                     frame = cv2.flip(frame, 1)
 
-                    self._step(frame, hands, face_mesh, time.monotonic())
+                    step_started = time.monotonic()
+                    self._step(frame, hands, face_mesh, step_started)
+                    step_ms = (time.monotonic() - step_started) * 1000.0
+                    self.stats["step_ms"] = round(0.9 * self.stats["step_ms"] + 0.1 * step_ms, 1)
 
                     if self._frame_count % _FRAME_CACHE_EVERY == 0:
                         with self._frame_lock:
@@ -1570,10 +1664,12 @@ class GestureController:
                     fps_window_frames += 1
                     fps_elapsed = time.monotonic() - fps_window_start
                     if fps_elapsed >= _FPS_LOG_INTERVAL_S:
+                        self.stats["fps"] = round(fps_window_frames / fps_elapsed, 1)
                         debug_log.log(
                             "gestures",
                             action="fps",
-                            inference_fps=round(fps_window_frames / fps_elapsed, 1),
+                            inference_fps=self.stats["fps"],
+                            step_ms=self.stats["step_ms"],
                             idle=self._no_hand_streak >= _IDLE_HAND_FRAMES,
                         )
                         fps_window_start = time.monotonic()
@@ -1592,7 +1688,8 @@ class GestureController:
                     time.sleep(0.2)  # let the physical mouse settle before resuming
         finally:
             self._release_all(time.monotonic())
-            cam.release()
+            if cam is not None:
+                cam.release()
             hands.close()
             face_mesh.close()
             self._drag_state = DragState.IDLE
@@ -1618,5 +1715,7 @@ def _make_face_mesh():
     # unrenumbered and unaffected; still exactly one FaceMesh session, never
     # a second one for eyes.
     return mp.solutions.face_mesh.FaceMesh(
-        max_num_faces=1, refine_landmarks=True, min_detection_confidence=0.6, min_tracking_confidence=0.6
+        # 2 faces (M8): only so a second person can be noticed -- control
+        # pauses rather than following whichever face MediaPipe lists first.
+        max_num_faces=2, refine_landmarks=True, min_detection_confidence=0.6, min_tracking_confidence=0.6
     )

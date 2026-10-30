@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime
 
+import psutil
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
@@ -33,6 +34,16 @@ _FORCED_POSE_LINES = {
 _FAREWELL_LINES = ["Bye for now!", "*waves*", "See you next time!", "Take care!"]
 _FAREWELL_DELAY_S = 1.6  # gives the wave animation/line a moment to land before the app actually exits
 
+
+
+# M8: what Nikki says about gesture control's camera and the bystander guard.
+_GESTURE_NOTICES = {
+    "gesture_paused": "Someone else is in view, so I've paused gesture control until it's just you.",
+    "gesture_resumed": "Just you again, gesture control's back.",
+    "camera_lost": "The camera dropped out. I'll keep trying to reconnect for a minute.",
+    "camera_recovered": "Camera's back.",
+}
+_GESTURE_NOTICE_GAP_S = 60.0
 
 class MenuMixin:
     # The clip a forced pose holds when it isn't one of the named menu poses
@@ -332,6 +343,7 @@ class MenuMixin:
             f"Context: {activity}",
             f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
             *self._agenda_hud_lines(),
+            *self._camera_hud_lines(),
             "",
             "Last Event:",
             debug_log.last_event_line(),
@@ -575,11 +587,40 @@ class MenuMixin:
         or when it stopped delivering frames mid-session."""
         line = {
             "no_camera": "I couldn't open the camera, so gesture control is off.",
-            "camera_lost": "I lost the camera, so gesture control is off.",
+            "camera_lost": "I couldn't get the camera back, so gesture control is off.",
         }.get(reason)
         if line:
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()
         self._sync_gesture_action()
+
+    def _on_gesture_notice(self, event: str) -> None:
+        """M8: say why gesture control paused or what the camera is doing.
+        Each notice at most once a minute, so a flickering camera or someone
+        walking back and forth behind you doesn't turn into chatter."""
+        line = _GESTURE_NOTICES.get(event)
+        now = time.monotonic()
+        last = getattr(self, "_gesture_notice_at", {})
+        if not line or now - last.get(event, -1e9) < _GESTURE_NOTICE_GAP_S:
+            return
+        last[event] = now
+        self._gesture_notice_at = last
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+
+    def _camera_hud_lines(self) -> list[str]:
+        """M8: live gesture-control cost, for spotting a slow camera or a
+        CPU-hungry session."""
+        gestures = getattr(self.worker.state, "gestures", None)
+        if not getattr(gestures, "running", False):
+            return ["Camera: off"]
+        stats = getattr(gestures, "stats", {})
+        if getattr(self, "_process", None) is None:
+            self._process = psutil.Process()
+        paused = "  PAUSED (someone else in view)" if getattr(gestures, "paused_for_others", False) else ""
+        return [
+            f"Camera: {stats.get('fps', 0):.0f} fps  {stats.get('step_ms', 0):.0f} ms/frame"
+            f"  faces {stats.get('faces', 0)}{paused}",
+            f"Nikki CPU: {self._process.cpu_percent(None):.0f}%",
+        ]
 
     def _sync_gesture_action(self) -> None:
         running = self.worker.state.gestures.running

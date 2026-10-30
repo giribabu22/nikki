@@ -1310,9 +1310,16 @@ def test_run_stops_with_camera_lost_when_frames_stop_coming(monkeypatch):
     monkeypatch.setattr(gestures, "open_camera", lambda: camera)
     monkeypatch.setattr(gestures, "_MAX_READ_FAILURES", 3)
     monkeypatch.setattr(gestures, "_READ_RETRY_S", 0.0)
+    # M8: it now tries to reconnect first -- keep that window tiny. The dead
+    # camera keeps "reopening" but never delivers a frame, which must not
+    # restart the window (it used to loop forever).
+    monkeypatch.setattr(gestures, "_RECOVERY_WINDOW_S", 0.05)
+    monkeypatch.setattr(gestures, "_RECOVERY_RETRY_S", 0.0)
     rig = _Rig()
     rig.controller._run()
     assert camera.released
+    assert ("camera_lost", {}) in rig.published
+    assert ("camera_recovered", {}) not in rig.published
     assert (gestures.GESTURE_CONTROL_STOPPED_EVENT, {"reason": "camera_lost"}) in rig.published
 
 

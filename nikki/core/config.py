@@ -9,7 +9,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
+# NIKKI_DATA_DIR relocates all persistent state; tests/conftest.py points it
+# at a throwaway folder so a test run never touches the real data/.
+DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or PROJECT_ROOT / "data")
 HISTORY_DIR = DATA_DIR / "history"
 MEMORY_DIR = DATA_DIR / "memory"
 BROWSER_PROFILE_DIR = PROJECT_ROOT / ".browser_profile"

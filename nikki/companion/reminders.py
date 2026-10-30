@@ -168,20 +168,32 @@ def parse_app_reminder(text: str) -> tuple[str, str] | None:
     return what, app
 
 
-def announce(state, what: str, say) -> None:
-    """Speak a due reminder as an open question (nikki/ai/threads.py): the
-    next tap can answer "done" or "later" -- commands.py resolves it --
-    without the user having to remember the snooze phrase. Also publishes
-    reminder_fired for the session journal. `say` is tts.say, injected so
-    this module stays free of the audio stack."""
-    line = f"Reminder: {what}."
+# A due reminder is the user's own request: urgent enough to interrupt
+# coding (agenda.URGENT), and kept for half a day so a long absence can't
+# lose it.
+REMINDER_URGENCY = 0.9
+_REMINDER_TTL_S = 12 * 3600.0
+
+
+def propose(state, what: str) -> None:
+    """Hand a due reminder to the agenda (nikki/ai/agenda.py) instead of
+    speaking it on the spot: the brain says it when you can hear it -- held
+    while the screen is locked or a meeting is on, merged with any others
+    that fell due meanwhile -- and opens the "done or later?" question
+    (nikki/ai/threads.py) at that moment, so the next tap can answer it.
+    Also publishes reminder_fired for the session journal."""
     bus = getattr(state, "bus", None)
     if bus is not None:
         bus.publish("reminder_fired", what=what)
-    store = getattr(state, "threads", None)
-    if store is not None:
-        store.open(threads.REMINDER_ACK, line, {"what": what})
-    say(line)
+    state.agenda.propose(
+        "reminder",
+        f"Reminder: {what}.",
+        REMINDER_URGENCY,
+        _REMINDER_TTL_S,
+        merge_key="reminder",
+        thread=(threads.REMINDER_ACK, {"what": what}),
+        data={"what": what},
+    )
 
 
 class ReminderStore:

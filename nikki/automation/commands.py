@@ -580,6 +580,11 @@ def _answer_break_offer(spoken_text: str, text: str, thread, state: NikkiState) 
     state.session.reset()
     tts.perform("Good call. Go stretch, I'll be right here.", "happy")
     _action_done(state, "took_break")
+    # Welcome them back -- but only once they've actually stepped away and
+    # returned (agenda's after_away), never while they're still sitting here.
+    agenda = getattr(state, "agenda", None)
+    if agenda is not None:
+        agenda.propose("break_return", "Welcome back. Hope that break helped.", 0.4, 3600.0, after_away=True)
     return "yes"
 
 
@@ -608,6 +613,19 @@ def _answer_reminder_ack(spoken_text: str, text: str, thread, state: NikkiState)
     return None
 
 
+def _answer_meeting_checkin(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if _looks_like_command(text):
+        return None
+    meeting = thread.context.get("meeting") or "the meeting"
+    answer = spoken_text.strip(" .,!?")
+    memory = getattr(state, "episodic_memory", None)
+    if memory is not None:
+        memory.record("meeting", f"after {meeting} you said: {answer}", importance=0.5)
+    _action_done(state, "meeting_checkin", f"{meeting}: {answer}")
+    tts.say("Got it, thanks for telling me.")
+    return "answered"
+
+
 # thread kind -> answer handler. A handler returns the outcome it reached,
 # or None when the utterance isn't an answer at all.
 _THREAD_ANSWERS = {
@@ -615,6 +633,7 @@ _THREAD_ANSWERS = {
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,
     threads.REMINDER_ACK: _answer_reminder_ack,
+    threads.MEETING_CHECKIN: _answer_meeting_checkin,
 }
 
 

@@ -331,6 +331,7 @@ class MenuMixin:
             "",
             f"Context: {activity}",
             f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
+            *self._agenda_hud_lines(),
             "",
             "Last Event:",
             debug_log.last_event_line(),
@@ -340,6 +341,21 @@ class MenuMixin:
             "",
             "Reason:",
             reason or "(none yet)",
+        ]
+
+    def _agenda_hud_lines(self) -> list[str]:
+        """M2: what the agenda is holding and why, and how much Nikki has
+        said unprompted in the last hour."""
+        agenda = getattr(self.worker.state, "agenda", None)
+        if agenda is None:
+            return []
+        waiting = len(agenda.pending())
+        holds = ", ".join(f"{reason} {n}" for reason, n in sorted(agenda.last_holds.items())) or "-"
+        stats = agenda.stats
+        return [
+            f"Agenda: {waiting} waiting (held: {holds})",
+            f"  said {stats['delivered']}  merged {stats['merged']}  expired {stats['expired']}"
+            f"  unprompted/hr {agenda.lines_last_hour()}",
         ]
 
     def _poll_debug_hud(self) -> None:

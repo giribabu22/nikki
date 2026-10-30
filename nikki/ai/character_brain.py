@@ -160,6 +160,9 @@ class AgentSignals:
     speech_factor: float = 1.0  # user_controls.quip_interval_factor(): >1 quieter, <1 chattier
     goal: str | None = None
     last_return_at: float = 0.0  # Availability.last_return_at
+    chatter_ok: bool = True  # social_awareness.allows_chatter -- False while you work
+    muted: bool = False  # "mute" / focus mode / a menu sleep pose
+    question_pending: bool = False  # Nikki asked something moments ago that's still unanswered
 
 
 @dataclass(frozen=True)
@@ -193,12 +196,20 @@ def hold_reason(proposal, signals: AgentSignals) -> str | None:
         return "idle"
     if signals.in_meeting:
         return "meeting"
+    if signals.muted and proposal.urgency < URGENT:
+        return "muted"  # "focus mode ... I'll stay quiet" -- but your own reminders still come through
     if signals.focus_mode in _QUIET_FOCUS_MODES:
         return "fullscreen"
     if signals.goal == goals.SUPPORT_FOCUS and proposal.urgency < URGENT:
         return "user_focused"
     if signals.since_unprompted_s < _MIN_BEAT_GAP_S:
         return "spacing"
+    if proposal.thread is not None and signals.question_pending:
+        # Never a second question before the first is answered -- the next
+        # tap answers the newest one, so the earlier would be misheard.
+        return "question_pending"
+    if proposal.urgency < IMPORTANT and not signals.chatter_ok:
+        return "user_working"
     if proposal.urgency < IMPORTANT and signals.since_unprompted_s < AMBIENT_SPEECH_GAP_S * signals.speech_factor:
         return "chatter_gap"
     return None
@@ -232,7 +243,7 @@ def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict
     return (
         Delivery(
             proposals=tuple(group),
-            text=compose(group, signals.now),
+            text=compose(group, signals.now, signals.last_return_at),
             mood=top.mood,
             thread=last.thread,
             gesture=top.gesture,

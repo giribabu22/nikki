@@ -14,6 +14,8 @@ test_ui_game_reactions.py/test_daily_life_tick_wiring.py."""
 from types import SimpleNamespace
 
 from nikki.ai import affection as affection_module, character_brain, goals, needs as needs_module, social_awareness, threads
+from nikki.ai.agenda import Agenda
+from nikki.ai.character_brain import AgentSignals, decide_next
 from nikki.ai.threads import ThreadStore
 from nikki.avatar import reactions
 from nikki.companion import daily
@@ -39,7 +41,8 @@ def _bare_bubble(**overrides):
     b._annoyed_shown = False
     b.worker = SimpleNamespace(
         state=SimpleNamespace(
-            muted=False, affection=SimpleNamespace(record=lambda *a, **k: None), threads=ThreadStore()
+            muted=False, affection=SimpleNamespace(record=lambda *a, **k: None), threads=ThreadStore(),
+            agenda=Agenda(),
         ),
         bus=SimpleNamespace(publish=lambda *a, **k: None),
     )
@@ -244,22 +247,27 @@ def test_scenario_f_break_suggestion_fires_once_per_interval_not_every_tick():
     assert len(published) == 3
 
 
-def test_scenario_f_break_suggested_is_idle_gated(monkeypatch):
-    spoken = []
-    monkeypatch.setattr(tts, "say", lambda text, *a, **k: spoken.append(text))
-    b = _bare_bubble()
-    b.status = "speaking"  # mid-conversation -- the gate the plan's "no spam" leans on
-    b._on_break_suggested(minutes=180)
+def test_scenario_f_break_suggested_waits_out_a_conversation():
+    """M2: the nudge is proposed to the agenda; the brain holds it while
+    Nikki is mid-conversation (never interrupts) and says it -- with its
+    yes/no question -- once she's free, instead of dropping it."""
     import time as _time
 
-    _time.sleep(0.05)
-    assert spoken == []  # never interrupts a conversation
-    assert b.worker.state.threads.active() is None
-
-    b.status = "idle"
+    b = _bare_bubble()
+    b.status = "speaking"
     b._on_break_suggested(minutes=180)
-    _time.sleep(0.05)
-    assert len(spoken) == 1
-    assert "3.0 hours" in spoken[0]
-    # M1: it's a real question now -- the next tap's yes/no answers it.
-    assert b.worker.state.threads.active().kind == threads.BREAK_OFFER
+    pending = b.worker.state.agenda.pending()
+    assert len(pending) == 1
+
+    def signals(tier_ok):
+        return AgentSignals(
+            now=_time.time(), tier_ok=tier_ok, away=False, idle=False, in_meeting=False,
+            focus_mode="normal", since_unprompted_s=10_000.0,
+        )
+
+    delivery, held = decide_next(signals(tier_ok=False), pending)
+    assert delivery is None and set(held.values()) == {"busy"}  # never interrupts a conversation
+
+    delivery, _ = decide_next(signals(tier_ok=True), pending)
+    assert "3.0 hours" in delivery.text
+    assert delivery.thread == (threads.BREAK_OFFER, {})  # opened as it's said; a yes takes the break

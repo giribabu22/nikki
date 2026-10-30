@@ -113,7 +113,8 @@ _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dic
     "game_loss": ("episode", lambda p: f"played {p.get('game') or 'a game'}", _scalars),
     "goal_changed": ("goal", lambda p: f"goal: {p['new']}" if p.get("new") else None, _scalars),
     "gold_alert": ("event", _gold_summary, lambda p: {}),
-    "reminder_fired": ("reminder", lambda p: f"reminded: {p['what']}" if p.get("what") else None, _scalars),
+    "reminder_fired": ("reminder", lambda p: f"reminder due: {p['what']}" if p.get("what") else None, _scalars),
+    "meeting_ended": ("event", lambda p: f"meeting ended: {p.get('text') or 'a meeting'}", _scalars),
     "thread_opened": ("thread", lambda p: f"asked: {p.get('question') or p.get('thread')}", _scalars),
     "thread_closed": ("thread", lambda p: f"{p.get('thread')}: {p.get('outcome')}", _scalars),
 }

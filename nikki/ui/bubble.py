@@ -86,10 +86,11 @@ from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext
-from nikki.companion.meetings import check_and_join_due
+from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
 
 from nikki.avatar.ui_animation import AnimationMixin
+from nikki.ui.ui_agenda import AgendaMixin
 from nikki.ui.ui_drag import DragMixin
 from nikki.ui.ui_hand_play import HandPlayMixin
 from nikki.ui.ui_menu import MenuMixin
@@ -153,6 +154,10 @@ class BrowserWorker:
         self.state.episodic_memory.subscribe_to(bus)
         self.state.journal.subscribe_to(bus)
         self.state.threads.attach_bus(bus)
+        # M2: subscribed before Bubble's agenda beats, so availability is
+        # already up to date when a lock/idle event triggers one.
+        self.state.agenda.attach_bus(bus)
+        self.state.availability.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
         # events drive its speech reactions).
@@ -282,6 +287,19 @@ class BrowserWorker:
         except Exception as exc:  # one bad job must not kill the worker thread
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
 
+    def _track_meeting(self, joined: str | None) -> None:
+        """M2: keeps state.meeting on the scheduled meeting in progress, so
+        Nikki stays quiet through it, and publishes meeting_ended once its
+        window closes (quiet mode off, a check-in -- see ui_agenda.py).
+        meeting_started (the reaction table's quiet mode) still fires only
+        for a meeting Nikki just joined."""
+        previous = self.state.meeting
+        self.state.meeting = current_meeting() or joined
+        if joined:
+            self.bus.publish("meeting_started", text=joined)
+        if previous and not self.state.meeting:
+            self.bus.publish("meeting_ended", text=previous)
+
     def _should_greet(self, now: float | None = None) -> bool:
         """No greeting while Nikki is waiting on an answer -- this tap *is*
         the answer -- or within _GREETING_QUIET_S of the last exchange."""
@@ -405,7 +423,7 @@ class BrowserWorker:
         if self.state.affection.last_seen != before:
             self.bus.publish("ignored")
         for what in self.state.reminders.due():
-            reminders.announce(self.state, what, tts.say)
+            reminders.propose(self.state, what)
         # EMO-style focus/DND mode: an auto-expiring mute (state.focus_until
         # is None unless a "focus mode for X minutes" command set it) --
         # checked on the same tick reminders already use, no second timer.
@@ -444,9 +462,7 @@ class BrowserWorker:
         self.state.uptime_watcher.check()
         # Phase 9: if a scheduled meeting just started, publish it so the
         # reaction table can switch the pet into quiet mode.
-        joined = check_and_join_due(browser)
-        if joined:
-            self.bus.publish("meeting_started", text=joined)
+        self._track_meeting(check_and_join_due(browser))
         # Long-listening comment: counts real song changes on the tracked
         # YouTube Music tab (see web_actions.poll_song_change) instead of a
         # flat timer, so Nikki only speaks up after a real multi-song
@@ -458,7 +474,7 @@ class BrowserWorker:
             web_actions.reset_music_session()
 
 
-class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin, MenuMixin, HandPlayMixin, QWidget):
+class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin, AgendaMixin, MenuMixin, HandPlayMixin, QWidget):
     def __init__(self, worker: BrowserWorker) -> None:
         super().__init__()
         self.worker = worker
@@ -607,6 +623,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._sitting_quiet = False
         self._quiet_sit_reason: str | None = None
         self._focus_mode = "normal"
+        self._focus_mode_since = time.monotonic()  # when _focus_mode last changed (SUPPORT_FOCUS)
         # User-toggleable via the right-click menu (both default on) --
         # cursor-relational play and window-sitting are the two new
         # behaviors intrusive enough that some users will want them off.
@@ -785,6 +802,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._window_follow_timer = QTimer(self)
         self._window_follow_timer.timeout.connect(self._reposition_on_window)
         self._window_follow_timer.start(1_000)
+
+        # M2: the agenda's beat loop -- everything Nikki says unprompted,
+        # beyond in-the-moment reactions, goes through it (ui_agenda.py).
+        self._init_agenda()
 
         if presence.enabled():
             # Opt-in ambient presence scan (face-detection only, nothing

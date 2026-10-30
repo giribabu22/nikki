@@ -82,6 +82,7 @@ class ReactionsMixin:
         if mode != self._focus_mode:
             old = self._focus_mode
             self._focus_mode = mode
+            self._focus_mode_since = time.monotonic()
             self._on_focus_mode_changed(old, mode)
         if not music_sense.available() or not self.worker.context.music_playing:
             return
@@ -247,7 +248,10 @@ class ReactionsMixin:
             else:
                 self._bounce_start = now
         if entry.get("action") == "quiet_mode":
-            self.worker.state.muted = True
+            state = self.worker.state
+            if not state.muted:
+                state.muted = True
+                state.muted_by_meeting = True  # ui_agenda._on_meeting_ended switches it back off
 
     def _reaction_clip(self, animation: str) -> tuple[str, list[str]] | None:
         """(action name, frames) for a _CLIP_ANIMATIONS entry, or None if
@@ -307,6 +311,7 @@ class ReactionsMixin:
             idle_ticks=self.worker.state.needs.idle_ticks,
             status=self.status,
             dragging=self._drag_offset is not None,
+            focus_minutes=(time.monotonic() - getattr(self, "_focus_mode_since", time.monotonic())) / 60.0,
         )
         new_goal = self.worker.state.daily_life.check(
             signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()
@@ -329,7 +334,8 @@ class ReactionsMixin:
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
             if line:
                 self._say_ambient(line)
-        elif new_goal == goals.REST:
+        elif new_goal in (goals.REST, goals.SUPPORT_FOCUS):
+            # SUPPORT_FOCUS (M2): you're heads-down, so she settles down too.
             if sprites.SIT and not self._sitting:
                 self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
         elif new_goal == goals.NAP:
@@ -349,17 +355,17 @@ class ReactionsMixin:
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
         """Character 2.0 Phase 5: a relationship milestone (nikki/
         relationship_memory.py) was reached for the first time ever -- a
-        rare, one-shot celebratory line through the same ambient-speech
-        path other reactions use. Idle-gated like the other ambient
-        reactions; a milestone landing mid-conversation just waits for the
-        gate to open naturally (RelationshipMemory.mark() already
-        guarantees this fires at most once per milestone, so there's
-        nothing to lose by not forcing it through immediately)."""
-        if not milestone or not self._ambient_gate_open():
+        rare, one-shot celebratory line, proposed to the agenda (M2): a
+        milestone landing mid-conversation or while you're away waits
+        there (for up to two days) instead of being dropped --
+        RelationshipMemory.mark() guarantees it fires at most once ever."""
+        if not milestone:
             return
         line = relationship_memory.milestone_line(milestone)
         if line:
-            self._say_ambient(line)
+            # M2: proposed rather than spoken -- the agenda holds it through
+            # a conversation or an absence instead of the idle gate dropping it.
+            self.worker.state.agenda.propose("milestone", line, 0.4, 2 * 86400.0)
 
     def _on_app_focused(self, app: str | None = None) -> None:
         """Phase 4 (living-companion roadmap): reacts to the focused app
@@ -377,9 +383,7 @@ class ReactionsMixin:
         plan requires."""
         if app:
             for what in self.worker.state.reminders.check_app_trigger(app):
-                threading.Thread(
-                    target=reminders.announce, args=(self.worker.state, what, tts.say), daemon=True
-                ).start()
+                reminders.propose(self.worker.state, what)
         now = time.monotonic()
         signals = character_brain.BrainSignals(
             status=self.status,
@@ -407,29 +411,25 @@ class ReactionsMixin:
 
     def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
         """Phase 5: a learned routine recurred (or its usual hour rolled
-        around) -- say its line, but only while idle so it never interrupts
-        a conversation. Phase 6: at Friend tier and above the line warms up
-        a notch (see memory.habit_line's `friend` flag). Character 2.0
-        Phase 8: also backs off under the interaction policy (nikki/
-        social_awareness.py) -- purely flavor commentary, unlike the
-        once-a-day briefing/recap, so it's fine to just skip this one
-        instead of risking it landing mid-focus."""
-        if not self._ambient_gate_open() or not self._chatter_allowed():
-            return
+        around) -- propose its line to the agenda (M2). Phase 6: at Friend
+        tier and above the line warms up a notch (see memory.habit_line's
+        `friend` flag). Low urgency and short-lived: the brain holds it
+        through a conversation or focused work (the interaction policy,
+        nikki/social_awareness.py) and lets it expire after ten minutes --
+        flavor commentary only matters around when the habit happens."""
         friend = self.worker.state.affection.unlocked_for("friend")
-        self._say_ambient(memory.habit_line(event or "", value or "", friend=friend))
+        line = memory.habit_line(event or "", value or "", friend=friend)
+        # M2: the agenda's brain applies the same idle/focus backoff, and a
+        # habit line only matters around when it happens -- 10 minutes.
+        self.worker.state.agenda.propose("habit", line, 0.3, 600.0)
 
     def _on_routine_transition(self, from_bucket: str | None = None, to_bucket: str | None = None) -> None:
         """Phase 7: the daily routine bucket changed (e.g. night -> morning)
-        -- speak a one-line wake/sleep quip through the same text+audio
-        flourish mechanism as the idle antics, only while idle so it never
-        interrupts a conversation. Character 2.0 Phase 8: same interaction-
-        policy backoff as _on_habit_detected."""
-        if not self._ambient_gate_open() or not self._chatter_allowed():
-            return
+        -- propose a one-line wake/sleep quip to the agenda (M2), with the
+        same low urgency and focus backoff as _on_habit_detected."""
         if not to_bucket:
             return
-        self._say_ambient(routine.transition_quip(to_bucket))
+        self.worker.state.agenda.propose("routine", routine.transition_quip(to_bucket), 0.3, 1800.0)
 
     def _chatter_allowed(self) -> bool:
         """Character 2.0 Phase 8: the interaction-policy check shared by the
@@ -440,41 +440,37 @@ class ReactionsMixin:
         return social_awareness.allows_chatter(self.worker.context.focus_mode, datetime.now().hour)
 
     def _on_morning_briefing_due(self) -> None:
-        """Daily-help: DailyAnnouncer's once-a-day morning briefing --
-        idle-gated like the other spoken reactions."""
-        if not self._ambient_gate_open():
-            return
-        # It ends by asking "What are we starting with?" -- the next tap
-        # answers it (commands.py's _answer_plan_today).
-        self.worker.state.threads.open(threads.PLAN_TODAY, "What are we starting with?")
-        threading.Thread(
-            target=tts.say, args=(daily.morning_briefing(self.worker.state),), daemon=True
-        ).start()
+        """Daily-help: DailyAnnouncer's once-a-day morning briefing,
+        proposed to the agenda so it waits for a moment you can hear it."""
+        # M2: proposed, not spoken on the spot -- DailyAnnouncer fires once
+        # a day, so a briefing that found Nikki busy used to be lost until
+        # tomorrow. It ends by asking "What are we starting with?", which
+        # opens when it's actually said (commands.py's _answer_plan_today).
+        self.worker.state.agenda.propose(
+            "briefing", daily.morning_briefing(self.worker.state), 0.7, 4 * 3600.0,
+            thread=(threads.PLAN_TODAY, {"question": "What are we starting with?"}),
+        )
 
     def _on_evening_recap_due(self) -> None:
-        """Daily-help: DailyAnnouncer's once-a-day end-of-day recap."""
-        if not self._ambient_gate_open():
-            return
-        threading.Thread(
-            target=tts.say, args=(daily.evening_recap(self.worker.state),), daemon=True
-        ).start()
+        """Daily-help: DailyAnnouncer's once-a-day end-of-day recap,
+        proposed to the agenda like the briefing."""
+        self.worker.state.agenda.propose("recap", daily.evening_recap(self.worker.state), 0.65, 3 * 3600.0)
 
     def _on_long_session(self, hours: float | None = None) -> None:
-        """EMO-style: the laptop's been on a long time -- deliberately NOT
-        idle-gated (unlike habit/routine/app-focus reactions), since the
-        whole point is to interrupt a too-long session rather than wait
-        politely for a lull. Also walks to the cursor (reusing the existing
-        cursor-follow wander behavior, guarded so it never yanks the pet out
-        of an in-progress walk/turn or a drag) to physically get attention,
-        same spirit as EMO coming over when you've been away from it."""
+        """EMO-style: the laptop's been on a long time. Proposed at
+        "important" urgency (M2), so it skips the chatter gap and interrupts
+        ordinary work, but still waits out a conversation, a meeting or a
+        fullscreen game. Delivered with the "approach" gesture: she walks to
+        the cursor (the existing cursor-follow behavior) to physically get
+        attention, same spirit as EMO coming over."""
         hours_i = int(hours or 0)
-        threading.Thread(
-            target=tts.say,
-            args=(f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",),
-            daemon=True,
-        ).start()
-        if self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling:
-            self._try_start_follow()
+        # M2: still walks over (the delivery's "approach" gesture), but waits
+        # out a meeting or fullscreen game; "Maybe take a break?" is a real
+        # question -- a yes takes the break.
+        self.worker.state.agenda.propose(
+            "long_session", f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",
+            0.6, 3600.0, gesture="approach", thread=(threads.BREAK_OFFER, {}),
+        )
 
     def _on_session_locked(self, locked: bool = False, **_ignored) -> None:
         """PC screen lock/unlock (session_watch.py, polling-based on the
@@ -593,16 +589,13 @@ class ReactionsMixin:
 
     def _on_break_suggested(self, minutes: int | None = None) -> None:
         """Daily-help: a continuous session ran past the configured
-        interval -- suggest a stretch/water break, only while idle so it
-        never interrupts a conversation."""
-        if not self._ambient_gate_open():
-            return
+        interval -- propose a stretch/water break offer (M2); the agenda
+        holds it through a conversation or a meeting."""
         hours = round((minutes or 0) / 60, 1)
         line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
         # A real question: the next tap's yes/no is the answer
-        # (commands.py's _answer_break_offer).
-        self.worker.state.threads.open(threads.BREAK_OFFER, line)
-        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        # (commands.py's _answer_break_offer), asked when it's actually said.
+        self.worker.state.agenda.propose("break_offer", line, 0.6, 1200.0, thread=(threads.BREAK_OFFER, {}))
 
     def _on_hide_and_seek_start(self, **_ignored) -> None:
         """The pet actually disappears from the desktop for the game's

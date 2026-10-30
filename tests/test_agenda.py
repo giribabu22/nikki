@@ -46,7 +46,7 @@ def test_held_while_locked_then_merged_at_unlock(agenda):
     assert delivery is None
     assert set(held.values()) == {"away"}
 
-    delivery, held = decide_next(_signals(now=later), agenda.pending(later))
+    delivery, held = decide_next(_signals(now=later, last_return_at=later), agenda.pending(later))
     assert delivery.text == "While you were away, you had reminders: stretch, and drink water."
     assert delivery.thread == (threads.REMINDER_ACK, {"what": "drink water"})  # "done/later" answers the last one
     assert held == {}
@@ -57,7 +57,7 @@ def test_survives_a_meeting(agenda):
     delivery, held = decide_next(_signals(now=T0 + 30, in_meeting=True), agenda.pending(T0 + 30))
     assert delivery is None and set(held.values()) == {"meeting"}
     delivery, _ = decide_next(_signals(now=T0 + 1800), agenda.pending(T0 + 1800))
-    assert "send the notes" in delivery.text
+    assert delivery.text == "Earlier, you had a reminder: send the notes."  # waited out a meeting, not an absence
 
 
 def test_low_value_lines_expire_instead_of_piling_up(agenda):
@@ -164,7 +164,7 @@ def test_stats_count_deliveries_merges_and_holds(agenda):
     a, b = _reminder(agenda, "stretch"), _reminder(agenda, "water")
     agenda.note_holds({a.pid: "away", b.pid: "away"})
     agenda.note_holds({a.pid: "away", b.pid: "away"})  # same two, a later beat: not double counted
-    agenda.delivered([a, b], now=T0)
+    agenda.delivered([a, b])
     assert agenda.stats == {"proposed": 2, "delivered": 1, "merged": 1, "expired": 0, "held": 2}
     assert agenda.pending(T0) == []
 
@@ -221,3 +221,12 @@ def test_support_focus_needs_the_focus_to_settle_first():
     rng = random.Random(0)
     picks = {goals.pick_goal(_goal_signals(focus_minutes=10.0), {}, T0, rng=rng).name for _ in range(30)}
     assert goals.SUPPORT_FOCUS not in picks
+
+
+def test_a_second_question_waits_until_the_first_is_answered(agenda):
+    checkin = agenda.propose("meeting_checkin", "How did standup go?", 0.6, 1800, now=T0,
+                             thread=(threads.MEETING_CHECKIN, {"meeting": "standup"}))
+    agenda.propose("milestone", "That's ten games!", 0.4, 3600, now=T0)
+    delivery, held = decide_next(_signals(question_pending=True), agenda.pending(T0))
+    assert delivery.proposals[0].source == "milestone"  # plain lines still go
+    assert held == {checkin.pid: "question_pending"}

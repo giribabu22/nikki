@@ -77,6 +77,21 @@ def _valid(meeting) -> bool:
     return True
 
 
+def current_meeting(now: datetime | None = None) -> str | None:
+    """The scheduled meeting whose window contains `now`, if any. This is
+    what "in a meeting" means for keeping Nikki quiet (M2), and its end is
+    when she checks in afterwards."""
+    now = now or datetime.now()
+    for meeting in _load():
+        if not _valid(meeting):
+            continue
+        start = datetime.strptime(str(meeting["start"]), "%H:%M").time()
+        end = datetime.strptime(str(meeting["end"]), "%H:%M").time()
+        if start <= now.time() <= end:
+            return str(meeting["name"])
+    return None
+
+
 def check_and_join_due(browser: Browser) -> str | None:
     """Call periodically; joins any meeting whose window we're inside and that
     hasn't already been joined today. Returns the name of the meeting that

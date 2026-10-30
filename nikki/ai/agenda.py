@@ -34,8 +34,9 @@ from dataclasses import dataclass, field
 URGENT = 0.8  # your own reminders: said even while you code; never into a meeting
 IMPORTANT = 0.6  # briefing, recap, break offer: wait out focus, skip the chatter gap
 
-# A held merge of reminders reads "While you were away, ..." once its oldest
-# line has waited at least this long.
+# A reminder that has waited at least this long says so: "While you were
+# away, ..." if you came back since it fell due, else "Earlier, ..." (it
+# waited out a meeting, a conversation, a mute).
 _HELD_PREFIX_S = 90.0
 
 _ids = itertools.count(1)
@@ -59,19 +60,26 @@ class Proposal:
     pid: int = field(default_factory=lambda: next(_ids))
 
 
-def compose(proposals: list[Proposal], now: float) -> str:
+def compose(proposals: list[Proposal], now: float, returned_at: float = 0.0) -> str:
     """The one utterance for a merged group. Reminders read as a list --
     "While you were away, you had reminders: stretch, and drink water." --
-    anything else is simply joined."""
+    anything else is simply joined. `returned_at` (Availability.
+    last_return_at) tells an absence apart from any other wait."""
     first = proposals[0]
     if first.merge_key != "reminder":
         return " ".join(p.text for p in proposals)
     whats = [p.data.get("what") or p.text for p in proposals]
-    held = now - min(p.created_at for p in proposals) >= _HELD_PREFIX_S
+    oldest = min(p.created_at for p in proposals)
+    if now - oldest < _HELD_PREFIX_S:
+        prefix = None
+    elif returned_at > oldest:
+        prefix = "While you were away"
+    else:
+        prefix = "Earlier"
     if len(whats) == 1:
-        return f"While you were away, you had a reminder: {whats[0]}." if held else f"Reminder: {whats[0]}."
+        return f"{prefix}, you had a reminder: {whats[0]}." if prefix else f"Reminder: {whats[0]}."
     listed = ", ".join(whats[:-1]) + f", and {whats[-1]}"
-    return f"While you were away, you had reminders: {listed}." if held else f"Reminders: {listed}."
+    return f"{prefix}, you had reminders: {listed}." if prefix else f"Reminders: {listed}."
 
 
 class Agenda:
@@ -153,14 +161,15 @@ class Agenda:
                 reasons[reason] = reasons.get(reason, 0) + 1
             self.last_holds = reasons
 
-    def delivered(self, proposals, now: float | None = None) -> None:
+    def delivered(self, proposals) -> None:
+        """Drop what was just said. (The speech itself is counted by
+        note_unprompted, from the one path that speaks it.)"""
         pids = {p.pid for p in proposals}
         with self._lock:
             self._pending = [p for p in self._pending if p.pid not in pids]
             self._held_once -= pids
             self.stats["delivered"] += 1
             self.stats["merged"] += len(pids) - 1
-        self.note_unprompted(now)
 
     def note_unprompted(self, now: float | None = None) -> None:
         """One unprompted line was spoken (a delivery, or an in-the-moment

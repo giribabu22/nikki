@@ -1,0 +1,107 @@
+"""Bubble mixin (M2 of docs/NIKKI_MASTER_PLAN.md): the beat loop that turns
+the agenda into speech.
+
+Proactive features propose() lines to NikkiState.agenda instead of speaking
+(nikki/ai/agenda.py). At each beat -- a new proposal, the 60s tick, the
+user locking/unlocking or going idle/coming back, a conversation finishing
+-- this asks character_brain.decide_next what, if anything, to say, then
+executes it through pieces that already exist: the open question
+(nikki/ai/threads.py) the line starts, the shared unprompted-speech path
+(SpeechMixin._speak_unprompted), and the walk-over-to-the-cursor move for
+lines that want attention. The brain decides; this only executes.
+
+Also owns the end of a meeting: the quiet mode its start switched on goes
+off again, and Nikki asks how it went.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QTimer
+
+from nikki.ai import character_brain, social_awareness, threads
+from nikki.core import debug_log
+
+# A beat that held something only to space lines out looks again after
+# this long, rather than leaving it for the next 60s tick.
+_RETRY_BEAT_MS = 21_000
+_RETRY_REASONS = ("spacing", "next_beat", "question_pending")
+# A question Nikki asked this recently and that's still open blocks the
+# next question-carrying line (character_brain's "question_pending").
+_QUESTION_GRACE_S = 120.0
+# Events after which what may be said can have changed.
+_BEAT_EVENTS = ("proposal_added", "background_tick", "session_locked", "session_woke", "idle_state", "presence_state")
+
+
+class AgendaMixin:
+    def _init_agenda(self) -> None:
+        bus = self.worker.bus
+        self._agenda_retry = QTimer(self)
+        self._agenda_retry.setSingleShot(True)
+        self._agenda_retry.timeout.connect(self._run_agenda)
+        bus.subscribe("meeting_ended", self._on_meeting_ended)
+        for event in _BEAT_EVENTS:
+            bus.subscribe(event, self._run_agenda)
+        bus.subscribe("state_changed", self._on_status_for_agenda)
+
+    def _agenda_signals(self) -> character_brain.AgentSignals:
+        state = self.worker.state
+        availability = state.availability
+        focus_mode = self.worker.context.focus_mode
+        now = time.time()
+        open_question = state.threads.active(now)
+        return character_brain.AgentSignals(
+            now=now,
+            tier_ok=self._ambient_gate_open(),
+            away=availability.away,
+            idle=availability.idle,
+            in_meeting=bool(state.meeting),
+            focus_mode=focus_mode,
+            since_unprompted_s=time.monotonic() - self._last_ambient_speech_at,
+            speech_factor=state.user_controls.quip_interval_factor(),
+            goal=state.daily_life.current_goal,
+            last_return_at=availability.last_return_at,
+            chatter_ok=social_awareness.allows_chatter(focus_mode, datetime.now().hour),
+            muted=state.muted,
+            question_pending=open_question is not None and now - open_question.opened_at < _QUESTION_GRACE_S,
+        )
+
+    def _run_agenda(self, **_ignored) -> None:
+        """One beat: say the brain's pick, if it has one."""
+        agenda = self.worker.state.agenda
+        proposals = agenda.pending()
+        if not proposals:
+            return
+        delivery, held = character_brain.decide_next(self._agenda_signals(), proposals)
+        agenda.note_holds(held)
+        if any(reason in _RETRY_REASONS for reason in held.values()) and not self._agenda_retry.isActive():
+            self._agenda_retry.start(_RETRY_BEAT_MS)
+        if delivery is None:
+            return
+        debug_log.log("decision", event="agenda", reason=delivery.reason, text=delivery.text)
+        agenda.delivered(delivery.proposals)
+        if delivery.thread is not None:
+            # Open before speaking, so even an instant tap finds the question.
+            kind, context = delivery.thread
+            self.worker.state.threads.open(kind, context.get("question") or delivery.text, context)
+        if delivery.gesture == "approach" and not self._is_wandering and not self._falling:
+            self._try_start_follow()
+        self._speak_unprompted(delivery.text, delivery.mood, reason="agenda")
+
+    def _on_status_for_agenda(self, status: str) -> None:
+        """A conversation or flourish just finished -- whatever it held up
+        may go now."""
+        if status == "idle":
+            self._run_agenda()
+
+    def _on_meeting_ended(self, text: str | None = None, **_ignored) -> None:
+        state = self.worker.state
+        if state.muted_by_meeting:
+            state.muted = False
+            state.muted_by_meeting = False
+        name = text or "the meeting"
+        state.agenda.propose(
+            "meeting_checkin", f"How did {name} go?", 0.6, 1800.0,
+            thread=(threads.MEETING_CHECKIN, {"meeting": name}),
+        )

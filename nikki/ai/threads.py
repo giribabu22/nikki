@@ -29,6 +29,7 @@ WEATHER_PLACE = "weather_place"
 BREAK_OFFER = "break_offer"
 PLAN_TODAY = "plan_today"
 REMINDER_ACK = "reminder_ack"
+MEETING_CHECKIN = "meeting_checkin"
 
 # kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
@@ -36,6 +37,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     BREAK_OFFER: ("yes_no", 600.0),
     PLAN_TODAY: ("free", 1800.0),
     REMINDER_ACK: ("done_or_later", 900.0),
+    MEETING_CHECKIN: ("free", 1800.0),
 }
 
 

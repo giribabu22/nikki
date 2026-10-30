@@ -225,7 +225,9 @@ REACTIONS = {
         {"lines": DOUBLE_CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "surprised", "mood": "shocked"},
     ],
     "meeting_started": [
-        {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode", "mood": "content"},
+        # ambient False: said directly -- by the time it plays, the meeting
+        # is already in progress, and ambient lines stay silent in meetings.
+        {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode", "mood": "content", "ambient": False},
     ],
     # Phase 12: a window moved/resized nearby (WindowMoveWatcher) -- the
     # pet loses its balance. The visual is the existing jump/bounce flourish

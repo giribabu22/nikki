@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from nikki.ai import threads
+from nikki.ai.agenda import Agenda
 from nikki.ai.conversation import ConversationContext
 from nikki.ai.semantic_memory import SemanticMemoryStore
 from nikki.ai.threads import ThreadStore
@@ -52,6 +53,7 @@ def env(monkeypatch, tmp_path):
         session=SimpleNamespace(reset=lambda: events.append("session_reset")),
         reminders=SimpleNamespace(add=lambda what, due: snoozed.append((what, due))),
         affection=SimpleNamespace(record=lambda *_a, **_k: None),
+        agenda=Agenda(),
     )
     return SimpleNamespace(state=state, said=said, weather=weather, events=events, snoozed=snoozed, bus=bus)
 
@@ -157,29 +159,37 @@ def test_a_command_as_the_plan_answer_just_runs(env, monkeypatch):
 # -- reminder acknowledgment -------------------------------------------------------
 
 
-def test_announce_opens_the_ack_question(env):
-    reminders.announce(env.state, "stretch", env.said.append)
-    assert env.said == ["Reminder: stretch."]
+def test_a_due_reminder_is_proposed_with_its_ack_question(env):
+    reminders.propose(env.state, "stretch")
+    assert env.said == []  # M2: the agenda says it when you can hear it
     assert env.bus.named("reminder_fired") == [{"what": "stretch"}]
-    assert env.state.threads.active().context == {"what": "stretch"}
+    (proposal,) = env.state.agenda.pending()
+    assert proposal.text == "Reminder: stretch."
+    assert proposal.thread == (threads.REMINDER_ACK, {"what": "stretch"})
+
+
+def _reminder_said(env, what):
+    """What ui_agenda does when the reminder is finally spoken: open its
+    question, then say it."""
+    env.state.threads.open(threads.REMINDER_ACK, f"Reminder: {what}.", {"what": what})
 
 
 def test_done_acknowledges_the_reminder(env):
-    reminders.announce(env.state, "stretch", env.said.append)
+    _reminder_said(env, "stretch")
     commands.handle("done", None, env.state)
     assert {"intent": "reminder_done", "detail": "stretch", "ok": True} in env.bus.named("action_done")
     assert env.snoozed == []
 
 
 def test_later_snoozes_that_exact_reminder(env):
-    reminders.announce(env.state, "stretch", env.said.append)
+    _reminder_said(env, "stretch")
     commands.handle("in 20 minutes", None, env.state)
     assert env.snoozed == [("stretch", timedelta(minutes=20))]
     assert env.said[-1] == "Okay, I'll remind you to stretch again in 20 minutes."
 
 
 def test_plain_later_defaults_to_ten_minutes(env):
-    reminders.announce(env.state, "drink water", env.said.append)
+    _reminder_said(env, "drink water")
     commands.handle("later", None, env.state)
     assert env.snoozed == [("drink water", timedelta(minutes=10))]
 

@@ -9,6 +9,7 @@ tests/test_ui_game_reactions.py / tests/test_ui_state_priority.py."""
 import time
 from types import SimpleNamespace
 
+from nikki.ai.agenda import Agenda
 from nikki.interaction import tts
 from nikki.ui import bubble as ui
 
@@ -26,6 +27,7 @@ def _bare_bubble(focus_mode="coding", curiosity=90.0, last_app_reaction=0.0):
             needs=SimpleNamespace(get=lambda name: curiosity),
             reminders=SimpleNamespace(check_app_trigger=lambda app: []),
             daily_life=SimpleNamespace(current_goal=None),
+            agenda=Agenda(),
         ),
     )
     b._say_ambient = lambda text: True
@@ -75,6 +77,8 @@ def test_on_app_focused_checks_reminders_regardless_of_app(monkeypatch):
     monkeypatch.setattr(tts, "say", lambda *a, **k: None)
     b._on_app_focused(app="vs code")
     assert triggered == ["vs code"]
+    # M2: handed to the agenda, which says it when you can hear it.
+    assert [p.data["what"] for p in b.worker.state.agenda.pending()] == ["commit your work"]
 
 
 def test_on_app_focused_none_app_is_a_noop(monkeypatch):

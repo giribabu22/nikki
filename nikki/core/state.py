@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from nikki.ai.affection import Affection
+from nikki.ai.agenda import Agenda, Availability
 from nikki.avatar.appearance import Appearance
 from nikki.core.config import BREAK_INTERVAL_MIN
 from nikki.ai.conversation import ConversationContext
@@ -95,6 +96,16 @@ class NikkiState:
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).
         self.threads = ThreadStore()
+        # M2: what Nikki would like to say unprompted, and whether you're
+        # around to hear it -- character_brain.decide_next picks from the
+        # agenda at each beat (see nikki/ui/ui_agenda.py).
+        self.agenda = Agenda()
+        self.availability = Availability()
+        # The scheduled meeting in progress (meetings.current_meeting), set
+        # on the worker's 60s tick; muted_by_meeting marks a mute that the
+        # meeting's quiet mode switched on, so its end can switch it off.
+        self.meeting: str | None = None
+        self.muted_by_meeting = False
         # Character 2.0 Phase 11: rolling record of recently-spoken lines
         # (session-scoped) so idle chatter avoids repeating itself too
         # frequently, beyond just the single-last-line rule ui_speech.py

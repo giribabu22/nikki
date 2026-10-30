@@ -11,7 +11,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from nikki.ai import dialogue_quality, social_awareness
+from nikki.ai import dialogue_quality, goals, social_awareness
 from nikki.avatar import micro_behaviors, performance, sprites
 from nikki.companion import activities, jokes
 from nikki.core import debug_log
@@ -159,7 +159,7 @@ class SpeechMixin:
                 else:
                     text = self._pick_varied(_IDLE_ANTICS)
             else:
-                text = self._pick_varied(_QUIPS[self.mood])
+                text = self._pick_varied(_QUIPS[self._quip_pool()])
             self._last_quip_text = text
             self._say_ambient(text)
             # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
@@ -362,6 +362,20 @@ class SpeechMixin:
         top_left = self.mapToGlobal(QPoint(0, 0))
         self._speech.reposition(top_left.x() + self.width() // 2, top_left.y())
 
+    def _quip_pool(self) -> str:
+        """Which mood's quip pool an idle remark draws from: what she's
+        doing (her current goal) wins over the ambient mood, so a napping
+        Nikki never pipes up with a playful "let's play!" (M2)."""
+        daily_life = getattr(getattr(self.worker, "state", None), "daily_life", None)
+        goal = daily_life.current_goal if daily_life is not None else None
+        if goal in (goals.REST, goals.NAP):
+            return "sleepy"
+        if goal == goals.PLAY:
+            return "playful"
+        if goal in (goals.EXPLORE, goals.OBSERVE, goals.PEEK_AT_WINDOW):
+            return "curious"
+        return self.mood
+
     def _say_ambient(self, text: str | None, mood: str | None = None) -> bool:
         """Speaks `text` only if at least AMBIENT_SPEECH_GAP_S has passed
         since the last ambient remark of ANY kind -- the shared gate that
@@ -382,12 +396,30 @@ class SpeechMixin:
         speak in the persistent mood, exactly as before."""
         if not text:
             return False
+        if getattr(getattr(self.worker, "state", None), "meeting", None):
+            # M2: no ambient chatter into a meeting (lines that must wait
+            # for its end go through the agenda instead).
+            debug_log.log("speech", spoke=False, reason="meeting", text=text)
+            return False
         now = time.monotonic()
         if now - self._last_ambient_speech_at < AMBIENT_SPEECH_GAP_S:
             debug_log.log("speech", spoke=False, reason="ambient_gap", text=text)
             return False
-        self._last_ambient_speech_at = now
-        debug_log.log("speech", spoke=True, reason="ambient", text=text)
+        self._speak_unprompted(text, mood)
+        return True
+
+    def _speak_unprompted(self, text: str, mood: str | None = None, reason: str = "ambient") -> None:
+        """Speaks one line Nikki says on her own -- the shared path for
+        in-the-moment ambient remarks (_say_ambient, after its gap check)
+        and for the agenda's deliveries (ui_agenda.py, which the brain has
+        already gated). Restarts the ambient gap either way, so a quip
+        never lands right on top of a reminder, and counts the line for
+        the HUD's lines-per-hour."""
+        self._last_ambient_speech_at = time.monotonic()
+        debug_log.log("speech", spoke=True, reason=reason, text=text)
+        agenda = getattr(getattr(self.worker, "state", None), "agenda", None)
+        if agenda is not None:
+            agenda.note_unprompted()
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
@@ -405,4 +437,3 @@ class SpeechMixin:
                 self.worker.bus.publish("state_changed", status="idle")
 
         threading.Thread(target=_speak_and_return, daemon=True).start()
-        return True

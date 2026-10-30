@@ -65,6 +65,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
+from nikki.core import debug_log
+
 
 class EventBus(QObject):
     _event = Signal(str, object)
@@ -96,4 +98,12 @@ class EventBus(QObject):
         with self._lock:
             callbacks = list(self._subscribers.get(event_name, ()))
         for callback in callbacks:
-            callback(**payload)
+            # One failing subscriber must not starve the others subscribed to
+            # the same event, or raise out of publish() / Qt's signal delivery.
+            try:
+                callback(**payload)
+            except Exception as exc:
+                handler = getattr(callback, "__qualname__", repr(callback))
+                error = f"{type(exc).__name__}: {exc}"
+                print(f"Nikki: a {event_name!r} handler failed ({handler}: {error})", flush=True)
+                debug_log.log("bus", event=event_name, handler=handler, error=error)

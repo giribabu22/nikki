@@ -78,3 +78,30 @@ def test_different_event_names_do_not_cross(bus):
 
 def test_unsubscribe_missing_callback_is_safe(bus):
     bus.unsubscribe("never_subscribed", lambda **p: None)  # must not raise
+
+
+def test_failing_subscriber_does_not_block_the_rest(bus):
+    seen = []
+
+    def broken(**_payload):
+        raise RuntimeError("boom")
+
+    bus.subscribe("tick", broken)
+    bus.subscribe("tick", lambda **p: seen.append("after"))
+    bus.publish("tick")  # must not raise out of publish()
+    assert seen == ["after"]
+
+
+def test_failing_subscriber_is_logged(bus):
+    from nikki.core import debug_log
+
+    def broken(**_payload):
+        raise ValueError("bad payload")
+
+    bus.subscribe("tap", broken)
+    bus.publish("tap")
+    entry = debug_log.recent_events(1)[-1]
+    assert entry["category"] == "bus"
+    assert entry["event"] == "tap"
+    assert "broken" in entry["handler"]
+    assert entry["error"] == "ValueError: bad payload"

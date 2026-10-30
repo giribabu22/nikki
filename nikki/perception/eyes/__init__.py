@@ -12,7 +12,13 @@ Exposes:
 - Virtual gaze cursor & targets (gaze_target)
 - Look and hold dwell detection (gaze_dwell)
 """
-from nikki.perception.eyes.calibration import CalibrationPoint, GazeCalibration
+from nikki.perception.eyes.calibration import (
+    CalibrationPoint,
+    CalibrationSession,
+    GazeCalibration,
+    load_calibration,
+    save_calibration,
+)
 from nikki.perception.eyes.eye_state import EyeState, compute_eye_state, eye_aspect_ratio
 from nikki.perception.eyes.gaze_confidence import compute_gaze_confidence
 from nikki.perception.eyes.gaze_dwell import (

@@ -97,6 +97,7 @@ from nikki.ui.ui_menu import MenuMixin
 from nikki.ui.ui_reactions import ReactionsMixin
 from nikki.ui.ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
 from nikki.ui.ui_debug_hud import DebugHUD
+from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
 from nikki.ui.ui_interview_dashboard import InterviewDashboard
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _FIDGET_MS, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
@@ -807,6 +808,11 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._window_follow_timer.timeout.connect(self._reposition_on_window)
         self._window_follow_timer.start(1_000)
 
+        # M5: the 5-dot eye calibration overlay, driven by gesture control.
+        self._gaze_overlay = GazeCalibrationOverlay()
+        worker.bus.subscribe("gaze_calibration_target", self._gaze_overlay.show_target)
+        worker.bus.subscribe("gaze_calibration_done", self._on_gaze_calibration_done)
+
         # M2: the agenda's beat loop -- everything Nikki says unprompted,
         # beyond in-the-moment reactions, goes through it (ui_agenda.py).
         self._init_agenda()
@@ -830,6 +836,29 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
             )
             self._presence.start()
             self.worker.context.attach_presence(self._presence)
+
+
+    def _on_gaze_calibration_done(self, ok: bool = False, reason: str | None = None, **_ignored) -> None:
+        """M5: hide the dots and say how it went -- a direct reply to the
+        user's "calibrate my eyes", so spoken now, not via the agenda."""
+        self._gaze_overlay.finish()
+        threading.Thread(target=tts.say, args=(_gaze_calibration_line(ok, reason),), daemon=True).start()
+
+
+_GAZE_CALIBRATION_RESULT_LINES = {
+    None: "Done. Your eyes are calibrated.",
+    "cancelled": "Okay, I stopped the eye calibration.",
+    "no_eye_movement": "I couldn't see your eyes move between the dots, so I kept the old calibration. "
+                       "Try again with better light on your face.",
+}
+
+
+def _gaze_calibration_line(ok: bool, reason: str | None) -> str:
+    if ok:
+        return _GAZE_CALIBRATION_RESULT_LINES[None]
+    return _GAZE_CALIBRATION_RESULT_LINES.get(
+        reason, "I lost sight of your eyes on one of the dots, so I kept the old calibration. Try again?"
+    )
 
 
 def run() -> None:

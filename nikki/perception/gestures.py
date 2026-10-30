@@ -132,7 +132,10 @@ from nikki.perception.eyes import (
     compute_gaze_confidence,
     GazeStateMachine,
     GazeState,
+    CalibrationSession,
     GazeCalibration,
+    load_calibration,
+    save_calibration,
     VirtualGazeCursor,
     GazeDwellDetector,
     GAZE_DWELL,
@@ -864,7 +867,8 @@ class GestureController:
         self._recenter_requested = threading.Event()
         self._gaze_smoother = GazeSmoother()
         self._gaze_state_machine = GazeStateMachine()
-        self._gaze_calibration = GazeCalibration()
+        self._gaze_calibration = load_calibration()  # saved by a previous calibration (M5)
+        self._calibration_session: CalibrationSession | None = None
         self._virtual_gaze_cursor = VirtualGazeCursor(_SCREEN_W, _SCREEN_H)
         self._gaze_dwell_detector = GazeDwellDetector()
         self._reset_tracking()
@@ -1324,6 +1328,7 @@ class GestureController:
         return (
             now < self._freeze_until
             or self._yes_no_thread_waiting()
+            or self._calibration_session is not None
             or (self._left.raw and not self._dragging)
             or (self._right.raw and not self._right_fired)
             or self._scroll.engaged
@@ -1350,6 +1355,7 @@ class GestureController:
         if landmarks is None:
             state = self._gaze_state_machine.step(present=False, confidence=0.0)
             self._latest_gaze = None
+            self._feed_calibration(0.0, 0.0, 0.0, now)  # keeps the session's clock moving
             return
 
         eyes = compute_eye_state(landmarks, now)
@@ -1360,6 +1366,7 @@ class GestureController:
         confidence = compute_gaze_confidence(iris, eyes, smoothed.velocity)
 
         gaze_state = self._gaze_state_machine.step(present=True, confidence=confidence)
+        self._feed_calibration(smoothed.x, smoothed.y, confidence, now)
 
         # Map to screen coordinates via calibration
         screen_x, screen_y = self._gaze_calibration.map_to_screen(
@@ -1391,6 +1398,44 @@ class GestureController:
                 )
                 if self.bus is not None:
                     self.bus.publish(GESTURE_EVENT, event=ev)
+
+    # -- gaze calibration (M5) --------------------------------------------
+
+    def start_gaze_calibration(self) -> None:
+        """Begins the 5-dot calibration; the overlay (ui_gaze_calibration.py)
+        follows the gaze_calibration_target events. The cursor holds still
+        until it's over (_cursor_frozen)."""
+        self._calibration_session = CalibrationSession()
+        self._publish_calibration_target()
+
+    def cancel_gaze_calibration(self) -> None:
+        if self._calibration_session is not None:
+            self._calibration_session = None
+            if self.bus is not None:
+                self.bus.publish("gaze_calibration_done", ok=False, reason="cancelled")
+
+    def _publish_calibration_target(self) -> None:
+        session = self._calibration_session
+        if session is None or session.current is None or self.bus is None:
+            return
+        _name, x, y = session.current
+        self.bus.publish("gaze_calibration_target", index=session.index, total=len(session.targets), x=x, y=y)
+
+    def _feed_calibration(self, gaze_x: float, gaze_y: float, confidence: float, now: float) -> None:
+        session = self._calibration_session
+        if session is None:
+            return
+        outcome = session.add_sample(gaze_x, gaze_y, confidence, now)
+        if outcome in ("next", "retry"):
+            self._publish_calibration_target()
+        elif outcome in ("done", "failed"):
+            self._calibration_session = None
+            result = session.result()
+            if result is not None:
+                self._gaze_calibration = result
+                save_calibration(result)
+            if self.bus is not None:
+                self.bus.publish("gaze_calibration_done", ok=result is not None, reason=session.failed)
 
     @property
     def gaze_cursor(self):
@@ -1464,9 +1509,9 @@ class GestureController:
                 head_events = self._head_coordinator.update(yaw, pitch, roll, now)
                 for event in head_events:
                     self._on_head_gesture(event)
-            if GAZE_TRACKING:
+            if GAZE_TRACKING or self._calibration_session is not None:
                 self._update_gaze(face_lm, now)
-        elif GAZE_TRACKING:
+        elif GAZE_TRACKING or self._calibration_session is not None:
             self._update_gaze(None, now)
         self._update_cursor(angles, now)
         return hand_lm, face_lm

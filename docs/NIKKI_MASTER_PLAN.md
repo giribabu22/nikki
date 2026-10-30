@@ -21,7 +21,7 @@ sub-plans, so this file never duplicates them:
 | M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | **Done** 2026-10-30 (branch `m2-one-brain`) |
 | M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | **Done** (offline interview scoring built but off — rewards echoing the question) |
 | M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | **Done** (other agent; reviewed + fixed). `handle()` is 58 lines; nod/shake answer via the worker queue |
-| M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | **Partly done**: G006–G013 code + tests; no user calibration flow yet; off by default (`NIKKI_GAZE_TRACKING`) |
+| M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | **Done**: G006–G013 + "calibrate my eyes" 5-dot flow (saved, loaded at start); gaze stays opt-in (`NIKKI_GAZE_TRACKING`) until M7 uses it. Not tried on a real camera |
 | M6 Planner | LLM can act through safe tools | Agent | L | **Done** (other agent; reviewed, fixed, wired into the fallback). Not tried against a live API — **next: verify** |
 | M7 Multimodal | Gaze + pinch / nod / voice fusion | Perception | L | TODO |
 | M8 Production | Reliability, performance, calibration, first run | Quality | M–L | TODO |

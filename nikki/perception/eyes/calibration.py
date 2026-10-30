@@ -13,6 +13,9 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Dict, List, Optional, Tuple
 
+from nikki.core.config import DATA_DIR
+from nikki.core.save import load_json, save_json_atomic
+
 
 @dataclass(frozen=True)
 class CalibrationPoint:
@@ -141,3 +144,105 @@ class GazeCalibration:
         calib._offset_y = data.get("offset_y", 0.0)
         calib._is_calibrated = data.get("is_calibrated", False)
         return calib
+
+
+# -- the calibration session (M5, G010) ---------------------------------------
+
+GAZE_CALIBRATION_FILE = DATA_DIR / "gaze_calibration.json"
+
+_SETTLE_S = 0.8  # eyes travel to the new dot before anything counts
+_COLLECT_S = 1.5  # then this long of samples per dot
+_MIN_CONFIDENCE = 0.5
+_MIN_SAMPLES = 8
+# Measured gaze must spread at least this much between the left and right
+# dots -- if it doesn't, the camera didn't really see the eyes move and the
+# fit would be noise.
+_MIN_GAZE_SPAN = 0.02
+
+
+def _median(values: List[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+class CalibrationSession:
+    """Walks the five CALIBRATION_TARGETS. Pure and clock-injected: the
+    caller feeds one gaze sample per camera frame (confidence 0 when no
+    face is seen, so a missing face still advances the clock) and acts on
+    the returned outcome."""
+
+    def __init__(self, targets=CALIBRATION_TARGETS) -> None:
+        self.targets = tuple(targets)
+        self.index = 0
+        self.points: List[CalibrationPoint] = []
+        self.failed: Optional[str] = None  # name of the dot that failed, or "no_eye_movement"
+        self._target_started: Optional[float] = None
+        self._samples: List[Tuple[float, float]] = []
+        self._retried: set = set()
+
+    @property
+    def current(self) -> Optional[Tuple[str, float, float]]:
+        return self.targets[self.index] if not self.finished else None
+
+    @property
+    def finished(self) -> bool:
+        return self.failed is not None or self.index >= len(self.targets)
+
+    def add_sample(self, gaze_x: float, gaze_y: float, confidence: float, now: float) -> Optional[str]:
+        """Returns "next" (moved to the next dot), "retry" (same dot again),
+        "done", "failed", or None while still collecting."""
+        if self.finished:
+            return None
+        if self._target_started is None:
+            self._target_started = now
+        elapsed = now - self._target_started
+        if elapsed < _SETTLE_S:
+            return None
+        if confidence >= _MIN_CONFIDENCE:
+            self._samples.append((gaze_x, gaze_y))
+        if elapsed < _SETTLE_S + _COLLECT_S:
+            return None
+        name, target_x, target_y = self.targets[self.index]
+        if len(self._samples) < _MIN_SAMPLES:
+            if self.index in self._retried:
+                self.failed = name
+                return "failed"
+            self._retried.add(self.index)
+            self._restart(now)
+            return "retry"
+        self.points.append(CalibrationPoint(
+            target_x, target_y, _median([s[0] for s in self._samples]), _median([s[1] for s in self._samples])
+        ))
+        self.index += 1
+        self._restart(now)
+        if self.index < len(self.targets):
+            return "next"
+        xs = [p.gaze_x for p in self.points]
+        if max(xs) - min(xs) < _MIN_GAZE_SPAN:
+            self.failed = "no_eye_movement"
+            return "failed"
+        return "done"
+
+    def _restart(self, now: float) -> None:
+        self._target_started = now
+        self._samples = []
+
+    def result(self) -> Optional[GazeCalibration]:
+        if self.failed is not None or self.index < len(self.targets):
+            return None
+        return GazeCalibration(list(self.points))
+
+
+def load_calibration(path=GAZE_CALIBRATION_FILE) -> GazeCalibration:
+    data = load_json(path, None)
+    if isinstance(data, dict):
+        try:
+            return GazeCalibration.from_dict(data)
+        except (KeyError, TypeError, ValueError):
+            pass
+    return GazeCalibration()
+
+
+def save_calibration(calibration: GazeCalibration, path=GAZE_CALIBRATION_FILE) -> None:
+    save_json_atomic(path, calibration.to_dict())

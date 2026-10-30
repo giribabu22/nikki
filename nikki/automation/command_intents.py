@@ -882,6 +882,18 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="HAND_PLAY", description="Pinch and interact with Nikki using your hand", risk=Risk.MEDIUM, priority=75, category="Hand Play", matcher=lambda t: "hand play" in t or hand_play.mode_for_phrase(t) is not None, handler=_handle_hand_play))
     REGISTRY.register(Intent(name="GESTURE_RECENTER", description="Recenter head-steered cursor joystick", risk=Risk.LOW, priority=75, category="Gesture Control", matcher=lambda t: any(p in t for p in ("recenter", "re-center", "center the cursor", "centre the cursor")), handler=_handle_gesture_recenter))
     REGISTRY.register(Intent(name="GESTURE_PRECISION", description="Toggle precision slow cursor speed", risk=Risk.LOW, priority=75, category="Gesture Control", matcher=lambda t: "precision" in t, handler=_handle_gesture_precision))
+    def _handle_calibrate_gaze(state, text, **_kw):
+        if not cmd_mod._gesture_control_running(state):
+            tts.say("Eye calibration uses the camera through gesture control. "
+                    "Say 'start gesture control' first, then ask me again.")
+            return ActionResult(intent="CALIBRATE_GAZE", ok=False)
+        # Instructions first: say() blocks until they're spoken, so the
+        # first dot's timing doesn't run while Nikki is still talking.
+        tts.say("Let's calibrate your eyes. Keep your head still and look at each orange dot until it moves.")
+        state.gestures.start_gaze_calibration()
+        return ActionResult(intent="CALIBRATE_GAZE")
+
+    REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
 
     # ── Identity & Lifecycle ─────────────────────────────────────────────────

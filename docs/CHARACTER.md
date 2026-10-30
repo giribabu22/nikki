@@ -55,7 +55,9 @@ sprites, animation, or TTS. The caller still executes the decision through
 the existing, already-tested systems (reactions.py's line pools,
 _set_action, _say_ambient) -- "Brain decides, existing systems execute."
 
-Only one reaction is wired through it so far: `decide_app_focus` (the
+Two decisions go through it. `decide_next` (M2) decides everything Nikki
+says unprompted beyond in-the-moment reactions -- see "The agenda" below.
+The first was `decide_app_focus` (the
 plan's smallest vertical slice -- a newly-focused app becomes a comment),
 replacing `_on_app_focused`'s inline cooldown/gate logic with a 10-step
 named pipeline (state priority -> user availability -> cooldown ->
@@ -88,7 +90,10 @@ Brain (`decide_app_focus` skips app commentary during REST/NAP) and the
 debug panel to read. GET_ATTENTION and STAY_NEAR_USER walk toward/shadow
 the cursor and PLAY chases it (all `WanderMixin._try_start_follow`, the
 latter two pinning its usual weighted follow/chase/run_away roll instead
-of leaving it to chance); DANCE plays the same flourish the music
+of leaving it to chance); SUPPORT_FOCUS (M2, the first goal about the
+*user*) applies after 25 minutes of coding, wins outright (a "dominant"
+goal, not one weighted option), sits her down like REST, and makes the
+brain hold everything below reminder urgency; DANCE plays the same flourish the music
 reaction does; REST sits in place and NAP plays the sleepy pose (the same
 sit-down and OS-idle-nap animations the wander system and `_on_idle_state`
 already use); EXPLORE and OBSERVE nudge the very next wander target
@@ -99,6 +104,43 @@ then kick off that wander immediately instead of waiting for the passive
 timer; PEEK_AT_WINDOW (Phase 9) occasionally says a curiosity line. Only
 WANDER stays signal-only -- it's the fallback goal the passive wander
 cycle already runs by default, so there's nothing to add.
+
+## The agenda: one decision for everything unprompted ([nikki/ai/agenda.py](../nikki/ai/agenda.py), [nikki/ui/ui_agenda.py](../nikki/ui/ui_agenda.py))
+
+M2 of [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md). Proactive features no
+longer speak the instant their timer fires. Reminders, the morning briefing
+and evening recap, the break offer, the long-session nudge, habit and
+routine lines, milestones, and the post-meeting check-in each *propose* a
+line: its urgency, how long it stays worth saying, whether you need to be
+there, and the question it should open when it's finally said.
+
+At each beat (a new proposal, the 60s tick, a lock/unlock, going idle or
+coming back, a conversation finishing) `character_brain.decide_next` says
+at most one thing and gives each held line a named reason the debug HUD
+shows:
+`busy`, `away`, `idle`, `meeting`, `fullscreen`, `muted`, `user_focused`,
+`spacing`, `question_pending`, `user_working`, `chatter_gap`, `scheduled`,
+`waiting_for_return`, `next_beat`.
+
+- **Defer, don't drop.** A locked screen holds everything. Input-idle holds
+  all but reminders, since you may be reading at the desk. Meetings and
+  fullscreen games hold everything. Low-value lines expire on their own.
+- **Merge.** Reminders that fell due together become one sentence: "While
+  you were away, you had reminders: stretch, and drink water." It says
+  "Earlier" instead if they waited out a meeting rather than an absence.
+- **One thing at a time.** Lines are at least 20 seconds apart, chatter
+  keeps the ambient gap (scaled by the Quiet/Balanced/Playful/Very Social
+  preset), and a second question waits until the first is answered.
+- **Mute and focus mode** hold everything except your own reminders.
+
+In-the-moment reactions (a drag, a nice song, the app you just focused)
+stay on the immediate ambient path, which shares the gap with the agenda
+and is silent during meetings.
+
+**Meetings** now have an end: the worker tracks the scheduled meeting in
+progress, its window closing publishes `meeting_ended`, the quiet mode it
+switched on goes off again, and Nikki asks how it went (the answer goes to
+episodic memory).
 
 ## Relationship milestones ([nikki/ai/relationship_memory.py](../nikki/ai/relationship_memory.py))
 

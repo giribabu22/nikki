@@ -18,8 +18,8 @@ sub-plans, so this file never duplicates them:
 |---|---|---|---|---|
 | M0 Safe ground | Committed, green, documented, starts cleanly | Foundation | S–M | **Done** 2026-10-30 (branch `m0-safe-ground`) |
 | M1 She remembers | Session journal, follow-ups, no re-greeting | Agent | M | **Done** 2026-10-30 (branch `m1-she-remembers`) |
-| M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | TODO — **next** |
-| M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO |
+| M2 One brain | Proactive lines arbitrated, held, merged | Agent | M–L | **Done** 2026-10-30 (branch `m2-one-brain`) |
+| M3 Days connect | Recaps, callbacks, Interview Buddy depth | Agent + Features | M | TODO — **next** |
 | M4 One intent language | Voice, gestures, LLM, brain share intents, context, safety | Agent + Perception | L | TODO |
 | M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | In progress (G001–G005 done) |
 | M6 Planner | LLM can act through safe tools | Agent | L | TODO |
@@ -36,10 +36,10 @@ Updated after M0. The pre-M0 state is described in §5's M0 section.
 
 | Area | State | Biggest gap |
 |---|---|---|
-| Code | 8 packages, ~27k lines; M0 on `m0-safe-ground`, M1 stacked on it as `m1-she-remembers` | Neither branch merged into `master` yet (your call) |
-| Tests | **1,709 passed, 0 failed**; the suite runs in a temp data folder, never the real `data/` | None |
+| Code | 8 packages, ~28k lines; branches stacked `m0-safe-ground` → `m1-she-remembers` → `m2-one-brain` | None merged into `master` yet (your call) |
+| Tests | **1,756 passed, 0 failed**; temp data folder, and no test loads the voice model | None |
 | Character (mood, needs, personality, affection) | Complete and well connected internally | Command replies mostly ignore mood |
-| Agent behavior | Has a session (M1): every line recorded, a 14-day journal, questions answered by the next tap, no re-greeting | Proactive lines still each decide for themselves when to speak and get dropped rather than held (M2) |
+| Agent behavior | One session (M1) and one brain for unprompted speech (M2): lines held while you're away or in a meeting, merged, never two questions at once | Days don't connect yet: recap and briefing don't use the journal; no callbacks to yesterday (M3) |
 | Voice commands | ~90 offline keyword intents, reliable | Return nothing, can't chain, mostly unrecorded |
 | AI | Optional fallback, OpenAI-compatible endpoint | Talk-only: no tools, thin context |
 | Perception | Hand control mature; head nod/shake built and tested; gaze 5 of 15 tasks | Nod/shake not wired live. No fusion yet. |
@@ -199,9 +199,47 @@ history, (c) no greeting within 90s of the last exchange.
 **You'll notice:** she stops re-greeting, handles follow-ups, and "what did
 we do today" is real.
 
-### M2 — One brain · Agent · M–L
+### M2 — One brain · Agent · M–L · ✅ Done 2026-10-30
 
-From agent plan Phase C:
+**Outcome:** branch `m2-one-brain` (2 code commits plus a test-hygiene
+fix, on top of M1); 1,756 tests passing. Exit checks:
+`decide_next` table tests (held while locked, merged at unlock, survives a
+meeting, low-value lines expire) in `tests/test_agenda.py`. A simulated
+40-minute absence in `tests/test_m2_scenarios.py` shows six sources
+producing four lines, none into the empty room, where all six used to be
+spoken immediately. An offscreen smoke run of the real `BrowserWorker` and
+`Bubble` confirmed the wiring.
+
+Fixed along the way: meeting quiet mode never unmuted Nikki (she stayed
+muted until "unmute"); a briefing that found her busy was lost for the
+day; reminders were spoken to a locked screen; ambient lines and
+reminders still spoke during meetings, because nothing passed
+`meeting_active` to the chatter policy; and an M0 test loaded the voice
+model and spoke out loud during test runs.
+
+Where the build differed from the plan:
+
+- **Gold alerts aren't routed.** `GoldWatcher` is never started
+  persistently (the menu runs one-off checks with no bus), so
+  `gold_alert` never fires. Wire it when gold monitoring is actually
+  turned on.
+- **Notifications, quips and app-focus comments stay on the immediate
+  path** by design: an in-the-moment remark held for later makes no
+  sense. They now share the gap with the agenda and are silent in
+  meetings.
+- **User-serving goals:** SUPPORT_FOCUS is a real goal. CHECK_IN became an
+  agenda proposal on `meeting_ended` rather than a goal, plus the
+  break-return "welcome back". WIND_DOWN, CELEBRATE and FOLLOW_UP are
+  deferred. A build-success reaction already exists, and re-asking
+  unanswered questions risks nagging, so it waits for M6, where the
+  planner can judge.
+- Added beyond the plan: never two questions at once (`question_pending`);
+  "Earlier" vs "While you were away" wording; mute/focus mode holding all
+  but reminders.
+- **Not yet measured on the live app:** unprompted lines per hour. The
+  HUD now shows the number (with `NIKKI_DEBUG=true`).
+
+Original scope:
 
 1. `Proposal` + `decide_next()`: defer instead of drop, merge related lines,
    threshold set by the Quiet/Balanced/Playful/Very Social presets.
@@ -362,9 +400,9 @@ Not tied to a milestone. Pick one up when it's convenient:
 10. ✅ Add the game name to win/loss events, send `interview_ended` to
     episodic memory, and add the `goal_changed` / `gold_alert` listeners.
 
-**Next up: M2.** Move proactive sources onto `brain.propose()`, starting
-with reminders, so they're held while you're away and delivered when you
-return.
+**M2 done** (see its outcome above). **Next up: M3.** Build the evening
+recap and morning briefing from the session journal and episodic memory,
+so the morning plan, the day's work and yesterday's events connect.
 
 ---
 

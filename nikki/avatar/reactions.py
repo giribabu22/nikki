@@ -183,7 +183,9 @@ GAME_LOSS_LINES = [
 # event has exactly one, kept as a list so later phases can layer more).
 REACTIONS = {
     "proximity": [
-        {"lines": PROXIMITY_LINES, "cooldown_s": 25, "condition": "idle_and_not_dragging", "mood": "curious"},
+        # M8: 600s (was 25) -- the first real-use journal showed cursor-play
+        # lines among the chattiest; once per ten minutes is plenty.
+        {"lines": PROXIMITY_LINES, "cooldown_s": 600, "condition": "idle_and_not_dragging", "mood": "curious"},
     ],
     "music": [
         # Ambient reaction while music plays -- dance only, no speech, so
@@ -233,7 +235,10 @@ REACTIONS = {
     # pet loses its balance. The visual is the existing jump/bounce flourish
     # ("slide" maps to the same hop as drag-reaction), no new animation code.
     "window_moved": [
-        {"lines": WINDOW_MOVED_LINES, "cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "slide", "mood": "shocked"},
+        # M8: the stumble stays, the line goes -- moving windows is constant
+        # and "Careful with that window!" was the most repeated line in the
+        # first real-use journal (8 of 39 unprompted lines in 2.5 hours).
+        {"cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "slide", "mood": "shocked"},
     ],
     # EMO-style: affection's multi-day grace decay actually applying means
     # you've genuinely been away a while -- worth a visible reaction, not
@@ -251,7 +256,7 @@ REACTIONS = {
         {"lines": PETTED_LINES, "cooldown_s": 2, "condition": "always", "animation": "jump", "mood": "happy"},
     ],
     "run_away": [
-        {"lines": RUN_AWAY_LINES, "cooldown_s": 0, "condition": "always", "mood": "playful"},
+        {"lines": RUN_AWAY_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},  # M8: was 0
     ],
     # Chase's own start/catch pair -- mirrors run_away above (announces the
     # flee) and sit_beside below (announces a plain follow settling in), but
@@ -259,13 +264,13 @@ REACTIONS = {
     # casually keeping pace. "jump" reuses the same bounce flourish as
     # click/petted for the pounce, no new animation code.
     "chase_start": [
-        {"lines": CHASE_START_LINES, "cooldown_s": 0, "condition": "always", "mood": "playful"},
+        {"lines": CHASE_START_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},  # M8: was 0
     ],
     "chase_caught": [
         {"lines": GOTCHA_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "excited"},
     ],
     "sit_beside": [
-        {"lines": SIT_BESIDE_LINES, "cooldown_s": 0, "condition": "always", "mood": "happy"},
+        {"lines": SIT_BESIDE_LINES, "cooldown_s": 300, "condition": "always", "mood": "happy"},  # M8: was 0
     ],
     # OS session awareness (session_watch.py, ui.py's _on_session_locked/
     # _on_session_woke/_on_idle_state): fires on unlock, waking from sleep,
@@ -274,7 +279,7 @@ REACTIONS = {
     # immediately followed by a wake-from-sleep event (very common -- they
     # usually happen together) reads as one greeting, not two.
     "welcomed_back": [
-        {"lines": WELCOME_BACK_LINES, "cooldown_s": 60, "condition": "idle_and_not_dragging", "animation": "jump", "mood": "happy"},
+        {"lines": WELCOME_BACK_LINES, "cooldown_s": 600, "condition": "idle_and_not_dragging", "animation": "jump", "mood": "happy"},  # M8: was 60
     ],
     # Dev-workflow delight (dev_watch.py, an opt-in build-status file):
     # cheers a green build, looks disappointed at a red one -- not

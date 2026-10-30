@@ -21,6 +21,7 @@ from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
 from nikki.ai.context import app_awareness_enabled
+from nikki.ui import ui_setup
 from nikki.ui.ui_help import HelpDialog
 from nikki.ui.ui_shared import _COLORS, _SIZE, _SPRITE_H, _SPRITE_W, _make_dot_icon
 
@@ -73,6 +74,7 @@ class MenuMixin:
         self._build_interview_menu(menu)
         self._build_gold_menu(menu)
         menu.addAction("Help", self._show_help)
+        menu.addAction("Setup...", self._show_setup)
         menu.addAction("Feature Status", self._show_feature_status)
         if debug_log.ENABLED:
             menu.addAction("Debug: Show Internal State", self._show_debug_state)
@@ -182,6 +184,15 @@ class MenuMixin:
         gold_menu.addAction("Check Target Price (₹8,500/g)", lambda: info.gold_opportunity(target_price=8500.0, location="Hyderabad"))
         gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
 
+
+    def _show_setup(self) -> None:
+        """M8: the first-run form (also reopened from the menu)."""
+        dialog = ui_setup.SetupDialog()
+        if dialog.exec():
+            line = ui_setup.save_setup(dialog.values(), self.worker.state)
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        else:
+            ui_setup.mark_done()  # skipped: don't ask again at every start
 
     def _show_help(self) -> None:
         """Right-click menu Help: a section-picker window (sidebar of

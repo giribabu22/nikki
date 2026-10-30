@@ -99,6 +99,7 @@ import pyautogui
 
 from nikki.core import debug_log
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
+from nikki.perception.gesture_tuning import GestureTuning
 from nikki.perception import vision_games
 from nikki.perception.camera import open_camera
 from nikki.perception.gesture_confidence import gesture_confidence
@@ -320,6 +321,15 @@ _HEAD_DEADZONE_DEG: float = GESTURE_DEADZONE_DEG
 _HEAD_MAX_DEG: float = 18.0
 _HEAD_CURVE_POWER: float = 1.7
 _HEAD_MAX_SPEED: float = 1000.0 * GESTURE_CURSOR_SPEED  # px/sec
+
+
+def apply_tuning(speed_factor: float, deadzone_deg: float) -> None:
+    """M8: per-user sensitivity (gesture_tuning.py). The speed curve reads
+    these module values on every frame, so a change takes effect on the
+    next one -- no restart."""
+    global _HEAD_MAX_SPEED, _HEAD_DEADZONE_DEG
+    _HEAD_MAX_SPEED = 1000.0 * GESTURE_CURSOR_SPEED * speed_factor
+    _HEAD_DEADZONE_DEG = deadzone_deg
 _PRECISION_SPEED_SCALE: float = 0.3  # precision mode's fraction of every speed
 
 # The velocity eases toward its target with this time constant (smooth
@@ -894,6 +904,9 @@ class GestureController:
         self._gaze_state_machine = GazeStateMachine()
         self._gaze_calibration = load_calibration()  # saved by a previous calibration (M5)
         self._calibration_session: CalibrationSession | None = None
+        # M8: the user's saved cursor speed / still zone.
+        self._tuning = GestureTuning()
+        apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
         # M8: multiple-people guard (see _crowd_step) and live stats for the
         # debug HUD.
         self._crowded = False
@@ -954,6 +967,14 @@ class GestureController:
     def set_precision(self, on: bool) -> None:
         """Toggle precision cursor mode."""
         self._head_controller.set_precision(on)
+
+    def tune(self, change: str) -> str:
+        """M8: one sensitivity step ("faster", "slower", "steadier",
+        "more_sensitive", "reset"), applied now and saved. Returns the line
+        to say about it."""
+        line = self._tuning.adjust(change)
+        apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
+        return line
 
     def recenter(self) -> None:
         """Make wherever the head is facing now the joystick's center -- for

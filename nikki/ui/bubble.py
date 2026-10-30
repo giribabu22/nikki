@@ -98,6 +98,7 @@ from nikki.ui.ui_reactions import ReactionsMixin
 from nikki.ui.ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
 from nikki.ui.ui_debug_hud import DebugHUD
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
+from nikki.ui import ui_setup
 from nikki.ui.ui_interview_dashboard import InterviewDashboard
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _FIDGET_MS, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
@@ -814,6 +815,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._gaze_overlay = GazeCalibrationOverlay()
         worker.bus.subscribe("gaze_calibration_target", self._gaze_overlay.show_target)
         worker.bus.subscribe("gaze_calibration_done", self._on_gaze_calibration_done)
+
+        # M8: first start -- offer the setup form once the pet is on screen.
+        if ui_setup.needs_setup():
+            QTimer.singleShot(2500, self._show_setup)
 
         # M2: the agenda's beat loop -- everything Nikki says unprompted,
         # beyond in-the-moment reactions, goes through it (ui_agenda.py).

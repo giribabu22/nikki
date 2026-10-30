@@ -24,7 +24,7 @@ sub-plans, so this file never duplicates them:
 | M5 Eyes | Gaze tracking to dwell, hand regression suite | Perception | M–L | **Done**: G006–G013 + "calibrate my eyes" 5-dot flow (saved, loaded at start); gaze stays opt-in (`NIKKI_GAZE_TRACKING`) until M7 uses it. Not tried on a real camera |
 | M6 Planner | LLM can act through safe tools | Agent | L | **Done** (other agent; reviewed, fixed, wired into the fallback). Not tried against a live API — **next: verify** |
 | M7 Multimodal | Gaze + pinch / nod / voice fusion | Perception | L | TODO |
-| M8 Production | Reliability, performance, calibration, first run | Quality | M–L | **In progress**: camera reconnect, bystander guard, camera/CPU in HUD done. Left: per-user gesture calibration, first-run setup, live measurement |
+| M8 Production | Reliability, performance, calibration, first run | Quality | M–L | **Done** except a re-measurement: first real journal showed ~10 unprompted lines/hour; reactions tuned (window line dropped, longer cooldowns). Re-check with `scripts/talk_report.py` after a few days |
 
 Sizes: **S** ≈ one focused session, **M** ≈ 2–3, **L** ≈ 4+.
 

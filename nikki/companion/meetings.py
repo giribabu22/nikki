@@ -41,9 +41,12 @@ def _load() -> list[dict]:
     global _warned_no_file, _warned_malformed
     if not MEETINGS_FILE.exists():
         if not _warned_no_file:
-            tts.say(
-                "I don't have any meetings saved. Add a data/meetings.json file "
-                "or say 'collect my meetings' to grab them from Google Meet."
+            # Console only (M8): this ran on the first 60s tick of every
+            # start, so it was spoken unprompted every single time.
+            print(
+                "Nikki: no meetings saved -- add data/meetings.json or say "
+                "'collect my meetings' to grab them from Google Meet.",
+                flush=True,
             )
             _warned_no_file = True
         return []

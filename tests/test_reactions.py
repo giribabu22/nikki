@@ -27,7 +27,7 @@ def _ctx(**overrides):
 def test_proximity_entry_is_the_old_reaction():
     entry = REACTIONS["proximity"][0]
     assert entry["lines"] == PROXIMITY_LINES
-    assert entry["cooldown_s"] == 25  # old _PROXIMITY_COOLDOWN_S
+    assert entry["cooldown_s"] == 600  # M8: was 25 (old _PROXIMITY_COOLDOWN_S); tuned from real-use data
     assert entry["condition"] == "idle_and_not_dragging"
     # Old code only reacted while idle and not being dragged.
     assert response_for("proximity", _ctx(status="listening")) is None
@@ -152,11 +152,10 @@ def test_cooldown_blocks_repeated_firing():
     entry = REACTIONS["proximity"][0]
     now = 1000.0
     assert response_for("proximity", _ctx(now=now)) is not None
-    ctx = _ctx(now=now + 10, last={"proximity": now})  # 10s < 25s cooldown
-    assert response_for("proximity", _ctx(now=now + 10, last={"proximity": now})) is None
+    assert response_for("proximity", _ctx(now=now + 300, last={"proximity": now})) is None  # within 600s
     # After the cooldown elapses, it fires again.
-    assert response_for("proximity", _ctx(now=now + 30, last={"proximity": now})) is not None
-    assert entry["cooldown_s"] == 25
+    assert response_for("proximity", _ctx(now=now + 601, last={"proximity": now})) is not None
+    assert entry["cooldown_s"] == 600
 
 
 def test_no_cooldown_entries_fire_every_time():
@@ -245,7 +244,7 @@ def test_welcomed_back_entry_greets_on_unlock_wake_or_idle_return():
     entry = REACTIONS["welcomed_back"][0]
     assert entry["lines"] == WELCOME_BACK_LINES
     assert entry["animation"] == "jump"
-    assert entry["cooldown_s"] == 60
+    assert entry["cooldown_s"] == 600  # M8: was 60
     assert response_for("welcomed_back", _ctx()) is not None
     assert response_for("welcomed_back", _ctx(status="listening")) is None
     assert response_for("welcomed_back", _ctx(dragging=True)) is None
@@ -254,7 +253,8 @@ def test_welcomed_back_entry_greets_on_unlock_wake_or_idle_return():
 def test_welcomed_back_cooldown_collapses_unlock_and_wake_into_one_greeting():
     now = 1000.0
     assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 1})) is None
-    assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 61})) is not None
+    assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 61})) is None  # M8: 600s now
+    assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 601})) is not None
 
 
 def test_build_success_entry_cheers():
@@ -298,3 +298,11 @@ def test_reaction_rows_are_lists():
     for event, rows in REACTIONS.items():
         assert isinstance(rows, list) and rows
         assert isinstance(rows[0], dict)
+
+
+
+def test_moving_a_window_stumbles_without_a_line():
+    """M8: "Careful with that window!" was the most repeated unprompted line
+    in the first real-use journal; the stumble animation stays."""
+    entry = REACTIONS["window_moved"][0]
+    assert "lines" not in entry and entry["animation"] == "slide"

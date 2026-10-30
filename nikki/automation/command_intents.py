@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from nikki.ai import llm, threads
+from nikki.ai import llm, talk_report, threads
 from nikki.ai.affection import describe_score
 from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
@@ -17,7 +17,7 @@ from nikki.core import guard
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import stt, system_control, tts
-from nikki.perception import hand_play, presence, vision_games
+from nikki.perception import gesture_tuning, hand_play, presence, vision_games
 
 
 def register_all_intents(cmd_mod: Any) -> None:
@@ -893,6 +893,21 @@ def register_all_intents(cmd_mod: Any) -> None:
         state.gestures.start_gaze_calibration()
         return ActionResult(intent="CALIBRATE_GAZE")
 
+    def _handle_gesture_tune(state, text, **_kw):
+        line = state.gestures.tune(gesture_tuning.change_for(text))
+        if not cmd_mod._gesture_control_running(state):
+            line += " It'll apply when gesture control is on."
+        tts.say(line)
+        return ActionResult(intent="GESTURE_TUNE", detail=gesture_tuning.change_for(text) or "", is_action=True)
+
+    def _handle_talk_report(state, text, **_kw):
+        journal = getattr(state, "journal", None)
+        rows = talk_report.report(journal) if journal is not None else []
+        tts.say(talk_report.describe(rows))
+        return ActionResult(intent="TALK_REPORT")
+
+    REGISTRY.register(Intent(name="GESTURE_TUNE", description="Adjust head-cursor speed or steadiness", risk=Risk.LOW, priority=77, category="Gesture Control", matcher=lambda t: gesture_tuning.change_for(t) is not None, handler=_handle_gesture_tune))
+    REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much")), handler=_handle_talk_report))
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
 

@@ -399,10 +399,12 @@ opt-in toggles (LLM fallback, app-awareness, notifications, presence scan,
 weather, birthday, ...); ignore all of them for a first run and turn on
 whichever ones you want later.
 
-First run: Nikki opens a browser window against a fresh, empty profile in
-`.browser_profile/`. Log into whatever sites you want a session for (Google,
-etc.) in that window -- it persists to future runs. The bubble then appears;
-tap it to talk.
+First run: the bubble appears; tap it to talk. Nikki only opens her browser
+window (a fresh, empty profile in `.browser_profile/`) the first time you ask
+for something that needs it -- playing music, a YouTube search, joining a
+meeting. Log into whatever sites you want a session for (Google, etc.) in
+that window -- it persists to future runs. If the browser can't start,
+everything else (chat, reminders, games, system commands) keeps working.
 
 Want the face-match gate? Enroll first, *then* turn it on -- flipping
 `NIKKI_AUTH_REQUIRED=true` before enrolling (or with no

@@ -81,7 +81,7 @@ from nikki.interaction import face_auth, stt, tts
 from nikki.perception import gestures, presence, vision_games, window_watch
 from nikki.perception.audio_level import LevelMeter
 from nikki.companion.battery import BatteryMonitor
-from nikki.automation.browser import Browser
+from nikki.automation.browser import Browser, BrowserUnavailable, LazyBrowser
 from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
@@ -228,18 +228,10 @@ class BrowserWorker:
         self.session_watch.start()
         self.dev_watch.start()
         self.weather_watch.start()
-        tts.say("Setting up the browser, one moment.")
-        try:
-            browser = Browser()
-        except Exception as exc:  # a browser that won't launch must not leave a silent, dead pet
-            print(f"Nikki: couldn't start the browser ({type(exc).__name__}: {exc})", flush=True)
-            tts.say("Sorry, I couldn't start the browser, so I can't help right now.")
-            self.music.stop()
-            self.window_watch.stop()
-            self.session_watch.stop()
-            self.dev_watch.stop()
-            self.weather_watch.stop()
-            return
+        # Chromium launches on the first job that actually needs a page (see
+        # LazyBrowser) -- reminders, chat, games and system commands never
+        # wait on it, and keep working if it can't start at all.
+        browser = LazyBrowser()
         # Measure the room's background noise once, here -- a moment nobody
         # is talking to Nikki yet -- instead of at the start of every listen,
         # where it swallowed prompt answers (see stt.py's module docstring).
@@ -250,15 +242,7 @@ class BrowserWorker:
             kind, *rest = self._jobs.get()
             if kind == "quit":
                 break
-            try:
-                if kind == "tap":
-                    self._listen_and_respond(browser)
-                elif kind == "tick":
-                    self._background_tick(browser)
-                elif kind == "command":
-                    self._run_command(browser, rest[0])
-            except Exception as exc:  # one bad job must not kill the worker thread
-                print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
+            self._run_job(browser, kind, rest)
 
         self.state.gestures.stop()
         self.state.hand_play.stop()
@@ -270,6 +254,20 @@ class BrowserWorker:
         self.dev_watch.stop()
         self.weather_watch.stop()
         browser.close()
+
+    def _run_job(self, browser: LazyBrowser, kind: str, rest: list) -> None:
+        try:
+            if kind == "tap":
+                self._listen_and_respond(browser)
+            elif kind == "tick":
+                self._background_tick(browser)
+            elif kind == "command":
+                self._run_command(browser, rest[0])
+        except BrowserUnavailable as exc:  # only this job needed the browser; say so, keep going
+            print(f"Nikki: couldn't start the browser ({exc})", flush=True)
+            tts.say("Sorry, I couldn't open the browser for that one.")
+        except Exception as exc:  # one bad job must not kill the worker thread
+            print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
 
     def _needs_reauth(self) -> bool:
         return AUTH_REQUIRED and (time.monotonic() - self._last_auth_time) > _REAUTH_INTERVAL_S

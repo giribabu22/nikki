@@ -59,3 +59,47 @@ class Browser:
             self.context.close()
         finally:
             self._playwright.stop()
+
+
+class BrowserUnavailable(RuntimeError):
+    """The Chromium launch failed -- raised to whichever job first needed
+    the browser, so that one command fails instead of the whole worker."""
+
+
+class LazyBrowser:
+    """Stands in for Browser until something actually needs a page. The
+    real launch (a visible Chromium window, a few seconds) happens on the
+    first attribute access rather than at startup, so a session that never
+    plays music or joins a meeting never opens a browser at all.
+
+    Same thread-affinity rule as Browser: only BrowserWorker's thread ever
+    touches it, so the launch happens on that thread too. A failed launch
+    raises BrowserUnavailable and is retried on the next use."""
+
+    def __init__(self, factory=Browser) -> None:
+        self._factory = factory
+        self._browser: Browser | None = None
+
+    @property
+    def started(self) -> bool:
+        return self._browser is not None
+
+    def _ensure(self) -> Browser:
+        if self._browser is None:
+            try:
+                self._browser = self._factory()
+            except Exception as exc:
+                raise BrowserUnavailable(f"{type(exc).__name__}: {exc}") from exc
+        return self._browser
+
+    def __getattr__(self, name: str):
+        # Only reached for names LazyBrowser doesn't define itself, i.e.
+        # Browser's own API (context, new_page, page_with_title_containing...).
+        return getattr(self._ensure(), name)
+
+    def close(self) -> None:
+        """Closes the real browser if one was ever launched -- never
+        launches one just to close it."""
+        if self._browser is not None:
+            self._browser.close()
+            self._browser = None

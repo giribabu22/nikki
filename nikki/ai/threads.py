@@ -20,6 +20,7 @@ Publishes thread_opened / thread_closed (payload key "thread", never
 """
 from __future__ import annotations
 
+from nikki.core.config import INTENT_CONFIRM_TIMEOUT_S
 import re
 import threading
 import time
@@ -42,7 +43,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     REMINDER_ACK: ("done_or_later", 900.0),
     MEETING_CHECKIN: ("free", 1800.0),
     PRACTICE_OFFER: ("yes_no", 1800.0),
-    CONFIRM: ("yes_no", 120.0),
+    CONFIRM: ("yes_no", INTENT_CONFIRM_TIMEOUT_S),
     AI_QUESTION: ("free", 600.0),
 }
 

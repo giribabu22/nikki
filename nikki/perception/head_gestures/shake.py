@@ -31,6 +31,7 @@ times", not "were the two excursions the same size".
 """
 from __future__ import annotations
 
+from nikki.core.config import HEAD_SHAKE_CONFIDENCE_THRESHOLD
 from dataclasses import dataclass
 from statistics import mean
 from typing import Sequence
@@ -43,7 +44,7 @@ from nikki.perception.head_motion_history import HeadMotionSample
 # A shake must clear this confidence to count as detected -- same tier
 # nod.py uses (CONFIDENCE_CANDIDATE), so both head gestures sit at the same
 # trust level within this architecture.
-SHAKE_CONFIDENCE_THRESHOLD = CONFIDENCE_CANDIDATE
+SHAKE_CONFIDENCE_THRESHOLD = HEAD_SHAKE_CONFIDENCE_THRESHOLD  # config, default CONFIDENCE_CANDIDATE (0.8)
 
 # Soft-score blend weights (amplitude, duration, oscillation, baseline_return)
 # -- see ShakeConfig fields below for what each measures. Amplitude weighted

@@ -86,6 +86,7 @@ every call -- mouseUp included -- while the cursor sits in a corner.
 """
 from __future__ import annotations
 
+from nikki.core.config import GAZE_TRACKING
 import math
 import threading
 import time
@@ -1463,8 +1464,9 @@ class GestureController:
                 head_events = self._head_coordinator.update(yaw, pitch, roll, now)
                 for event in head_events:
                     self._on_head_gesture(event)
-            self._update_gaze(face_lm, now)
-        else:
+            if GAZE_TRACKING:
+                self._update_gaze(face_lm, now)
+        elif GAZE_TRACKING:
             self._update_gaze(None, now)
         self._update_cursor(angles, now)
         return hand_lm, face_lm

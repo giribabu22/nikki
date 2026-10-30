@@ -23,6 +23,7 @@ hand's.
 """
 from __future__ import annotations
 
+from nikki.core.config import EYE_OPEN_THRESHOLD
 import math
 from dataclasses import dataclass
 from typing import Sequence
@@ -34,7 +35,7 @@ from nikki.perception.eyes.eye_landmarks import LEFT_EYE_EAR_POINTS, RIGHT_EYE_E
 # points, not device-calibrated constants" stance), not derived from any
 # specific user's face geometry yet; expect real-world tuning once this is
 # wired to a live camera.
-EAR_OPEN_THRESHOLD = 0.2
+EAR_OPEN_THRESHOLD = EYE_OPEN_THRESHOLD  # config, default 0.2
 # How far from the threshold EAR must sit to count as fully confident
 # (clamped) -- EAR values within this margin of the threshold are
 # ambiguous (an eye mid-blink, or borderline-narrow eyes), scored lower.

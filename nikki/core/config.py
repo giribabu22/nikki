@@ -121,12 +121,11 @@ HEAD_AMBIGUITY_MARGIN = float(os.getenv("NIKKI_HEAD_AMBIGUITY_MARGIN", "0.05"))
 
 # Eye tracking & gaze thresholds (gaze_estimator.py / dwell)
 EYE_OPEN_THRESHOLD = float(os.getenv("NIKKI_EYE_OPEN_THRESHOLD", "0.2"))
-EYE_BLINK_THRESHOLD = float(os.getenv("NIKKI_EYE_BLINK_THRESHOLD", "0.15"))
 GAZE_DWELL_SECONDS = float(os.getenv("NIKKI_GAZE_DWELL_SECONDS", "1.5"))
+# Gaze estimation runs on every gesture-control frame when on. Off until a
+# feature consumes its dwell events (M7), so it costs nothing meanwhile.
+GAZE_TRACKING = os.getenv("NIKKI_GAZE_TRACKING", "false").strip().lower() == "true"
 
 # Intent & safety confirmation timeout
 INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
 
-# Agenda timings
-AGENDA_POLL_INTERVAL_S = float(os.getenv("NIKKI_AGENDA_POLL_INTERVAL_S", "5.0"))
-AGENDA_DEFAULT_HOLD_S = float(os.getenv("NIKKI_AGENDA_DEFAULT_HOLD_S", "10.0"))

@@ -40,6 +40,7 @@ single-sourced instead.
 """
 from __future__ import annotations
 
+from nikki.core.config import HEAD_NOD_CONFIDENCE_THRESHOLD
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -53,7 +54,7 @@ from nikki.perception.head_motion_history import HeadMotionSample
 # confidence band) rather than picking a new, unrelated number, so nod
 # detection sits at the same trust level the rest of this architecture
 # already treats as "strong candidate."
-NOD_CONFIDENCE_THRESHOLD = CONFIDENCE_CANDIDATE
+NOD_CONFIDENCE_THRESHOLD = HEAD_NOD_CONFIDENCE_THRESHOLD  # config, default CONFIDENCE_CANDIDATE (0.8)
 
 # Soft-score blend weights (amplitude, duration, symmetry, baseline_return)
 # -- see NodConfig fields below for what each measures. Amplitude weighted

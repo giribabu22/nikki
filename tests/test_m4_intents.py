@@ -302,7 +302,18 @@ def test_central_config_thresholds_and_defaults():
     assert config.HEAD_NOD_COOLDOWN_STEPS > 0
     assert config.HEAD_SHAKE_COOLDOWN_STEPS > 0
     assert config.INTENT_CONFIRM_TIMEOUT_S > 0
-    assert config.AGENDA_POLL_INTERVAL_S > 0
+
+
+def test_central_config_values_actually_reach_their_consumers():
+    """A setting nothing reads is worse than none: it looks tunable and
+    isn't. Each value must be the one the consuming module uses."""
+    from nikki.perception.eyes import eye_state
+    from nikki.perception.head_gestures import nod, shake
+
+    assert nod.NOD_CONFIDENCE_THRESHOLD == config.HEAD_NOD_CONFIDENCE_THRESHOLD
+    assert shake.SHAKE_CONFIDENCE_THRESHOLD == config.HEAD_SHAKE_CONFIDENCE_THRESHOLD
+    assert eye_state.EAR_OPEN_THRESHOLD == config.EYE_OPEN_THRESHOLD
+    assert threads.THREAD_KINDS[threads.CONFIRM][1] == config.INTENT_CONFIRM_TIMEOUT_S
 
 
 # ── 8. Table Test: Help Section Phrases Map to Intents ───────────────────────

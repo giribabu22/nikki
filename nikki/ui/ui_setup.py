@@ -1,4 +1,4 @@
-"""First-run setup (M8): name, home city, an optional AI key and the two
+"""First-run setup (M8): name, home city, an optional AI key and the
 privacy switches, without editing .env by hand. Shown once on the first
 start (and from the right-click menu's "Setup..."). The name and city also
 go straight into semantic memory, so Nikki uses them immediately; the key
@@ -41,6 +41,8 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
     updates = {
         "NIKKI_APP_AWARENESS": "true" if values.get("app_awareness") else "false",
         "NIKKI_PRESENCE_SCAN": "true" if values.get("presence_scan") else "false",
+        "NIKKI_PASSIVE_MEMORY": "true" if values.get("learn_from_talk") else "false",
+        "NIKKI_UI_AUTOMATION": "true" if values.get("work_inside_apps") else "false",
     }
     memory = getattr(state, "semantic_memory", None)
     if name:
@@ -69,6 +71,8 @@ def prefill(current: dict[str, str]) -> dict:
         "key_is_set": bool(current.get("NIKKI_LLM_API_KEY")),
         "app_awareness": current.get("NIKKI_APP_AWARENESS", "false").lower() == "true",
         "presence_scan": current.get("NIKKI_PRESENCE_SCAN", "false").lower() == "true",
+        "learn_from_talk": current.get("NIKKI_PASSIVE_MEMORY", "false").lower() == "true",
+        "work_inside_apps": current.get("NIKKI_UI_AUTOMATION", "false").lower() == "true",
     }
 
 
@@ -90,6 +94,17 @@ class SetupDialog(QDialog):
         self._apps.setChecked(start["app_awareness"])
         self._presence = QCheckBox("Notice when you sit down (camera, face detection only, nothing saved)")
         self._presence.setChecked(start["presence_scan"])
+        self._learn = QCheckBox(
+            "Remember what we talk about -- your interests, plans, how things went (stored on this PC; "
+            "\"clear all Nikki memory\" wipes it)"
+        )
+        self._learn.setChecked(start["learn_from_talk"])
+        self._inside_apps = QCheckBox("Work inside Notepad, File Explorer and VS Code (I always ask first)")
+        self._inside_apps.setToolTip(
+            'Lets you say "click save in notepad" or "type hello into notepad". I ask before every '
+            "click or typing, never touch passwords, and never type over text unless you say replace."
+        )
+        self._inside_apps.setChecked(start["work_inside_apps"])
 
         form = QFormLayout()
         form.addRow("Your name", self._name)
@@ -104,6 +119,8 @@ class SetupDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(self._apps)
         layout.addWidget(self._presence)
+        layout.addWidget(self._learn)
+        layout.addWidget(self._inside_apps)
         layout.addWidget(buttons)
 
     def values(self) -> dict:
@@ -113,4 +130,6 @@ class SetupDialog(QDialog):
             "api_key": self._key.text(),
             "app_awareness": self._apps.isChecked(),
             "presence_scan": self._presence.isChecked(),
+            "learn_from_talk": self._learn.isChecked(),
+            "work_inside_apps": self._inside_apps.isChecked(),
         }

@@ -44,6 +44,108 @@ accepted event is logged (nikki/debug_log.py) so "why is she happy/grumpy
 right now" is always traceable to a recent event or ordinary drift, never a
 coin flip.
 
+## The unified emotion pipeline ([nikki/ai/emotion_engine.py](../nikki/ai/emotion_engine.py), [nikki/ai/social_cues.py](../nikki/ai/social_cues.py), [nikki/ui/ui_emotion.py](../nikki/ui/ui_emotion.py))
+
+The bias above only tilts the *next* drift pick, minutes later, so on its own
+praise was spoken "proud" by a body still showing the previous mood. Mood also
+had five writers (startup, drift, activity, the LLM's emotion tag, the menu),
+each assigning `Bubble.mood` and `NikkiState.mood` by hand. Now every action
+runs through one path:
+
+```text
+user action / system event
+  -> recognition      bus event, or social_cues.classify(utterance) in commands.handle
+  -> context          EmotionContext: hour, affection tier, last absence, traits, activity
+  -> emotion update   EmotionEngine.feel() -- the one source of truth
+  -> "emotion_update" on the bus (BrowserWorker._on_emotion_changed)
+  -> behaviour        character_brain.decide_emotional_response (gesture + tier)
+  -> avatar           ui_emotion._play_gesture; pose/glow/face/walk speed read Bubble.mood
+  -> voice            replies voiced in state.mood (the LLM stream's fallback emotion)
+```
+
+**One source of truth.** `NikkiState.emotion` owns the mood. `NikkiState.mood`
+and `Bubble.mood` are read-through properties, so nothing else stores a copy.
+Drift and activity set the **baseline**; a caused **reaction** (`EmotionRule.
+reaction/intensity/hold_s`) sits on top of it, decays over its hold, settles
+through a softer mood (`SETTLE`: grumpy→content, shocked→curious, excited/
+proud→happy), then returns to the baseline. A weaker reaction can't replace a
+stronger live one (`_PREEMPT_RATIO`), and the same mood again refreshes it.
+A cue too weak to change the feeling is still announced as `acknowledged`,
+so she waves at a hello while staying excited about a win. The LLM's
+reply-tone tag counts at 0.8×, so it never stomps what the user's own words
+caused.
+
+**Context, not fixed reactions** (`_contextualize`): a hello after an hour
+away is excited; teasing from a friend is banter (playful) until it repeats
+within five minutes; "good night" outside bedtime is a goodbye (content plus
+a wave); affection tier scales warm reactions, `shy` dampens social ones, and
+`competitive` amplifies wins. Everything is read from the existing stores
+(affection, availability, personality, daily_life). There is no new memory.
+
+**Social cues** (`social_cues.py`): greeting, thanks, praise, teasing, asking
+for help, finishing something, good night and goodbye. They're classified
+synchronously before dispatch, so the reply, face and body start from the
+same feeling. The cue names are the `user_*` rules, distinct from the bus's
+`praise`/`teased`, so needs/affection deltas are never applied twice.
+
+**Behaviour** (`EMOTIONAL_BEHAVIOURS`, keyed by cause, optionally narrowed by
+mood):
+
+| Cause | Feeling | Gesture | Tier |
+|---|---|---|---|
+| hello | happy (excited after a long absence) | wave; friends also get a hop | conversation |
+| praise | proud | celebrate or hop | conversation |
+| thanks | grateful | thank-you clip | conversation |
+| tease | playful / grumpy | wink / huff (turns her back) | conversation |
+| asks for help, interrupts | curious | stop and face you | conversation |
+| finished something, build passed | proud | celebrate (confetti) | conversation / ambient |
+| good night at bedtime | sleepy | yawn, then sleep until you're back | conversation |
+| waving the cursor around her (`cursor_play.py`) | playful | chase | attention |
+| left alone a long while | low grumpy | look toward you (plus the sulk) | ambient |
+
+Gestures never change `Bubble.status`, so one landing mid-reply can't end the
+conversation tier. A decorative one isn't repeated within 45 s, and the tier
+gate means a celebration in progress isn't interrupted.
+
+**Signature behaviours**: she stretches on waking (from a nap, after good
+night, or tapped awake), hops when you return, yawns before sleeping, and,
+while you're idle, wakes now and then to look for you. That check backs off
+from 15 to 30 to 60 minutes and stops after three unanswered checks
+(`decide_check_on_user`).
+
+**Interruption is turn-level** (`tts._interrupted`): a tap, or talking over
+her, drops the rest of a streamed reply, not just the current sentence. A tap
+while the next sentence is still synthesizing also counts (`tts.is_busy()`).
+The worker publishes `user_interrupted` (she stops and faces you), queues a
+listen for a voice interrupt, and clears the flag at each job boundary.
+
+**Avatar sync fixes**: the OS-idle nap pose no longer gets replaced by the
+mood pose on the next tick; she's never in the sleep pose while speaking; and
+the mouth opens and closes with the words (`performance.mouth_open`, on the
+same estimated word clock as the bubble text).
+
+**Priority** maps the brief's seven levels onto the existing tiers in
+[state_machine.py](../nikki/core/state_machine.py): safety/system alerts
+bypass the gates (guard alert, quit, meeting quiet mode); active interaction
+is ATTENTION; conversation is CONVERSATION; scripted flourishes are REACTING;
+activity and routine are IDLE/AMBIENT. Feelings always update. Only the
+*gesture* waits for the tier.
+
+**Conversation and memory know why**: the AI's context says what she feels
+*and why* (`Nikki's mood: proud (strongly) -- why: the user complimented
+her`, from `llm._mood_cause`). Her own reply's tone is never reported as a
+cause. Fresh reactions go in the session journal as `feeling` entries; the
+day summary lists them, and the evening recap adds one line for the warmest
+cause of the day ("I was really proud of you for getting things done") and
+never recaps the bad bits.
+
+**Debugging**: every transition logs to `debug_log`, and the HUD's `Feeling:`
+line shows the live reaction: its strength, time left and why. `emotion` entries are
+reaction, suppressed, baseline or decay, each with a reason; `behaviour`
+entries record which gesture was chosen and why. The HUD's Decision/Reason
+lines show the latest. Tests: `tests/test_emotion_engine.py` (units) and
+`tests/test_unified_behaviour.py` (end-to-end flows).
+
 ## Character Brain — the decision pipeline ([nikki/ai/character_brain.py](../nikki/ai/character_brain.py))
 
 Character 2.0 Phase 4. The central place "should Nikki react, to what, how
@@ -104,6 +206,22 @@ then kick off that wander immediately instead of waiting for the passive
 timer; PEEK_AT_WINDOW (Phase 9) occasionally says a curiosity line. Only
 WANDER stays signal-only -- it's the fallback goal the passive wander
 cycle already runs by default, so there's nothing to add.
+
+**Her day, and living an activity.** The one-shot kick alone left her
+reading as random: "naps", then 20s later the wander loop's own dice sent
+her chasing the cursor. Now each goal also has a `GoalStyle`
+(`goals.STYLES`) that the wander loop reads on every decision for as long
+as the goal holds: the mood it brings (NAP sleepy, PLAY playful, EXPLORE
+curious, STAY_NEAR_USER happy...), whether she stays put (REST, NAP,
+SUPPORT_FOCUS, DANCE -- sitting stays sitting), where walks head (explore/
+observe targets, or near the cursor), how much she plays with the cursor
+and how long she pauses. And `goals.RHYTHM` weights the pick by time of
+day: mornings explore, midday plays (with a 2-4pm lull toward resting),
+evenings stay near you, nights doze. Moods hold too:
+`mood_weighting.drift_mood` keeps an ordinary mood 60% of drift ticks and
+never picks grumpy/nervous/shocked/proud/grateful (`CAUSED_MOODS`) without
+an event or need pushing it; an activity's own mood overrides drift while
+it lasts.
 
 ## The agenda: one decision for everything unprompted ([nikki/ai/agenda.py](../nikki/ai/agenda.py), [nikki/ui/ui_agenda.py](../nikki/ui/ui_agenda.py))
 
@@ -633,6 +751,43 @@ emotion tag nudges Nikki's mood/animation via
 LLM never picks an animation directly — a deterministic handler always owns
 that decision. A non-JSON reply degrades gracefully to plain speech with no
 emotion, never silence.
+
+### The conversational reply path
+
+```text
+utterance -> commands.handle
+  -> mute check (_MUTE_RE: a command to her, not "my commute")
+  -> social cue -> emotion engine
+  -> open thread? (her own question with a parser: weather place, break offer...)
+  -> chat intent, or a bare yes/no right after she asked something?  -> stream (no tools)
+  -> registry command                                                -> canned fast path
+  -> did-you-mean (with the AI: only near-certain typos, ratio >= 0.8)
+  -> looks like a task (_ACTION_RE)?  -> tool planner, else -> stream
+```
+
+- **Streaming** (`_SpeechStream`): the model is asked for `{"emotion": ...,
+  "speech": ...}`, *emotion first*. The parser decodes the speech string as it
+  arrives (JSON escapes included) and releases each sentence as soon as it's
+  complete. Sentences under 12 characters are joined to the next, and
+  abbreviations and decimals don't split. It also accepts fenced JSON and plain
+  prose. The emotion is yielded the moment it arrives.
+- **Face and voice in step**: `_stream_ai_reply` publishes `llm_emotion`
+  before the first sentence is voiced and speaks every sentence in that
+  emotion, so the face no longer changes after she has finished talking.
+- **Pipelined voice**: `tts.say(..., wait=False)` queues a line and returns
+  an event. Synthesis (`_worker`) and playback (`_play_loop`) run on
+  separate threads, so the next sentence is generated while this one plays.
+  The reply stays at most one sentence ahead, which bounds what an
+  interruption leaves recorded in the history.
+- **Memory relevance** (`build_context(state, query=...)`): each reply gets
+  the newest 6 facts, 5 journal items and 2 topics, plus older ones that
+  share words with what's being said now or was said just before. "What do
+  you know about me" gets everything. History is capped at 8000 characters,
+  keeping the newest turns.
+- **No verbal tics**: when two of her last four replies opened with the
+  same word ("Oh..."), the next request tells the model to start differently.
+
+Tests: [tests/test_natural_conversation.py](../tests/test_natural_conversation.py).
 
 ## Appearance ([nikki/avatar/sprites.py](../nikki/avatar/sprites.py), [nikki/avatar/make_avatar.py](../nikki/avatar/make_avatar.py))
 

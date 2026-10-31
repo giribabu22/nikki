@@ -13,6 +13,12 @@ Every action in Nikki has:
 Safety & Confirmation:
   - When a MEDIUM or HIGH risk intent is triggered from a non-voice source
     (gestures, AI planner), Nikki asks first via a "confirm" thread (yes/no).
+  - An intent with confirm_voice=True asks even when spoken (M9: clicking
+    and typing inside apps, where a misheard command acts on someone's
+    work). Its confirm_prompt, if set, words the question from the request
+    ("Should I click Save in Notepad?"); returning None means nothing will
+    happen that needs confirming (the feature is off, the app isn't
+    allowed), so the handler runs and explains instead of asking first.
   - A spoken "yes", a nod (GESTURE_NOD), and a confirm pinch all map to CONFIRM.
   - A spoken "no", a shake (GESTURE_SHAKE) map to CANCEL.
 """
@@ -58,6 +64,7 @@ class ActionResult:
     detail: str = ""  # detail string for action_done bus events (e.g. app name, reminder text)
     is_action: bool = False  # if True, announces action_done on the bus
     follow_up: tuple[str, str, dict] | None = None  # (kind, question, context) to open a thread
+    record_as: str | None = None  # recorded in history/journal instead of speech when speech is private
 
 
 @dataclass
@@ -69,6 +76,8 @@ class Intent:
     category: str = "general"
     matcher: Callable[[str], bool | dict[str, Any] | None] | list[str] | re.Pattern | None = None
     handler: Callable[..., ActionResult | None] | None = None
+    confirm_voice: bool = False
+    confirm_prompt: Callable[[str, dict[str, Any]], str | None] | None = None
 
 
 # ── Multimodal Gesture -> Intent Mapping ─────────────────────────────────────
@@ -114,7 +123,10 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
         # mood (NikkiState.mood -- there is no "current_mood" attribute).
         mood = result.emotion or getattr(state, "mood", None)
         try:
-            tts.say(result.speech, mood=mood)
+            if result.record_as is None:
+                tts.say(result.speech, mood=mood)
+            else:
+                tts.say(result.speech, mood=mood, record_as=result.record_as)
         except Exception as exc:
             debug_log.log("intent", action="respond_failed", error=str(exc))
 
@@ -176,6 +188,18 @@ class IntentRegistry:
 
         return None
 
+    @staticmethod
+    def confirm_question(intent: Intent, text: str, match_info: dict[str, Any]) -> str | None:
+        desc = intent.description or intent.name.replace("_", " ").lower()
+        default = f"Do you want me to {desc}?"
+        if intent.confirm_prompt is None:
+            return default
+        try:
+            return intent.confirm_prompt(text, match_info)
+        except Exception as exc:
+            debug_log.log("intent", action="confirm_prompt_failed", intent=intent.name, error=str(exc))
+            return default  # never skip the question because wording it failed
+
     def dispatch(
         self,
         state: Any,
@@ -196,10 +220,12 @@ class IntentRegistry:
 
         intent, match_info = matched
 
-        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires confirmation
-        if intent.risk in (Risk.MEDIUM, Risk.HIGH) and source != "voice" and not confirmed:
-            desc = intent.description or intent.name.replace("_", " ").lower()
-            q = f"Do you want me to {desc}?"
+        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires
+        # confirmation, and so does voice for confirm_voice intents.
+        q = None
+        if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
+            q = self.confirm_question(intent, text, match_info)
+        if q is not None:
             thread_ctx = {
                 "pending_intent": intent.name,
                 "text": text,

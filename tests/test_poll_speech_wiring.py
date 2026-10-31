@@ -31,7 +31,9 @@ def _bare_bubble():
     b._speech = SimpleNamespace(
         _text="",
         isVisible=lambda: bool(shown),
-        show_text=lambda text, x, y: (shown.append(text), setattr(b._speech, "_text", text)),
+        show_text=lambda text, x, y, speaker="nikki": (
+            shown.append(text), setattr(b._speech, "_text", text), setattr(b._speech, "_speaker", speaker)
+        ),
         reposition=lambda x, y: None,
     )
     b._speech_hide_timer = SimpleNamespace(start=lambda *_a: None)

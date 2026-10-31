@@ -6,6 +6,11 @@ means the mic only opens for the few seconds after you click the bubble.
 """
 from __future__ import annotations
 
+import os
+
+# Suppress Qt's benign Windows DPI context warning when Win32/OpenCV initialized first
+os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
+
 from nikki.core import single_instance
 from nikki.interaction import face_auth, stt, tts
 from nikki.core.config import AUTH_REQUIRED

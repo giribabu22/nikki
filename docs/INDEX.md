@@ -7,9 +7,11 @@ reference material, or a historical record of work already finished.
 
 | Doc | What it's for |
 |---|---|
-| [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md) | **Start here.** Milestones M0–M8, order, dependencies, status |
+| [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md) | **Start here.** Milestones M0–M9, order, dependencies, status |
 | [NIKKI_REMAINING_PLAN.md](NIKKI_REMAINING_PLAN.md) | Detailed tasks for every open milestone (M3–M8) and the small backlog |
 | [NIKKI_AGENT_PLAN.md](NIKKI_AGENT_PLAN.md) | Subsystem review and the agent design: session journal, open threads, one brain loop |
+| [NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) | Proposed M9: seeing and using controls inside apps (UI Automation), phases 0–9 |
+| [NIKKI_UI_AUTOMATION_AUDIT.md](NIKKI_UI_AUTOMATION_AUDIT.md) | M9 security, privacy and integration audit: findings, verification, limitations, Phase 8 readiness |
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) with live status |
 | [hci/architecture.md](hci/architecture.md) | Perception → Intent → Context → Safety → Action layer contract |
 

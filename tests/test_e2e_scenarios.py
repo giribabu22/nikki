@@ -103,7 +103,7 @@ def test_unmatched_phrase_flows_through_ai_to_a_fully_resolved_performance(monke
     monkeypatch.setattr(
         commands.tts,
         "say",
-        lambda text, mood=None, traits=None, body=None, priority=None, intensity=1.0: say_calls.append(
+        lambda text, mood=None, traits=None, body=None, priority=None, intensity=1.0, **_k: say_calls.append(
             (text, mood, body, priority, intensity)
         ),
     )

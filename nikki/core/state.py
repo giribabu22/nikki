@@ -20,12 +20,12 @@ from typing import TYPE_CHECKING
 from nikki.ai.affection import Affection
 from nikki.ai.agenda import Agenda, Availability
 from nikki.avatar.appearance import Appearance
-from nikki.core.config import BREAK_INTERVAL_MIN
+from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR
 from nikki.ai.conversation import ConversationContext
 from nikki.companion.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
 from nikki.ai.daily_life import DailyLifeScheduler
 from nikki.ai.dialogue_quality import DialogueHistory
-from nikki.ai.emotional_events import EmotionalEventTracker
+from nikki.ai.emotion_engine import EmotionContext, EmotionEngine
 from nikki.ai.episodic_memory import EpisodicMemoryStore
 from nikki.perception.gestures import GestureController
 from nikki.perception.hand_play import HandPlayController
@@ -34,6 +34,7 @@ from nikki.ai.memory import MemoryStore
 from nikki.ai.mood_weighting import RecentEvents
 from nikki.ai.needs import Needs
 from nikki.ai.personality import Personality
+from nikki.ai.reflection import ConversationReflector
 from nikki.ai.relationship_memory import RelationshipMemory
 from nikki.companion.reminders import ReminderStore
 from nikki.ai.routine import RoutineScheduler
@@ -69,11 +70,13 @@ class NikkiState:
         # recent_events (not "context") so it can't be confused with Phase 4's
         # DesktopContext, which lives on BrowserWorker, not here.
         self.recent_events = RecentEvents()
-        # Character 2.0 Phase 2: cooldown-gated event -> mood-bias tracker
-        # (nikki/emotion_rules.py's declarative table) -- the direct
-        # "Event -> Mood influence" edge the periodic hour/needs/sensor
-        # drift above doesn't cover on its own.
-        self.emotional_events = EmotionalEventTracker()
+        # The one owner of what Nikki feels (nikki/ai/emotion_engine.py):
+        # the baseline mood plus any caused, decaying reaction. `mood`
+        # below reads through to it; every writer goes through it.
+        self.emotion = EmotionEngine(context_fn=self._emotion_context)
+        # Character 2.0 Phase 2's event -> mood-bias tracker, now owned by
+        # the engine so one subscription feeds both layers.
+        self.emotional_events = self.emotion.bias
         # Character 2.0 Phase 3: which autonomous goal (nikki/goals.py) the
         # pet is currently pursuing -- re-evaluated on the same 60s tick
         # (see BrowserWorker's background_tick subscription in ui.py).
@@ -151,10 +154,6 @@ class NikkiState:
         # just this app's session -- a distinct, more insistent nudge once
         # past config.LONG_SESSION_HOURS (see LaptopUptimeWatcher's docstring).
         self.uptime_watcher = LaptopUptimeWatcher()
-        # Phase 11: the pet's *current* mood, synced from Bubble (ui.py) at
-        # startup and on each drift, so the contextual-AI fallback can
-        # reference it without reaching into the UI. None until first set.
-        self.mood: str | None = None
         # The shared app event bus, attached by ui.py once it exists.
         self.bus: EventBus | None = None
         # Set by ui.py to the app's actual quit routine (goes through the
@@ -177,11 +176,36 @@ class NikkiState:
         # just sitting in one static pose for the whole game. None (no
         # animation, just the status flip) if driven without that UI wired up.
         self.level_meter = None
-        # Multi-turn conversation: rolling window of recent turns.
-        # Session-scoped (not persisted);
-        # attached here so every command handler can access it via state
-        # without needing its own parameter.
-        self.conversation = ConversationContext()
+        # Multi-turn conversation: the last ~20 exchanges, persisted so
+        # Nikki picks up where you left off after a restart; attached here
+        # so every command handler can access it via state without needing
+        # its own parameter.
+        self.conversation = ConversationContext(DATA_DIR / "conversation.jsonl")
+        # Learns what's worth keeping from those exchanges -- interests,
+        # goals, what you talked about (nikki/ai/reflection.py).
+        self.reflector = ConversationReflector(self)
+
+    @property
+    def mood(self) -> str | None:
+        """What Nikki feels right now -- the emotion engine's visible mood
+        (None until the pet sets its startup mood)."""
+        return self.emotion.mood
+
+    @mood.setter
+    def mood(self, value: str | None) -> None:
+        if value is not None:
+            self.emotion.set_baseline(value, reason="direct")
+
+    def _emotion_context(self) -> EmotionContext:
+        """What the emotion engine judges a reaction against, read from the
+        stores that already track it -- no separate memory."""
+        return EmotionContext(
+            hour=datetime.now().hour,
+            affection_level=self.affection.level,
+            absence_s=self.availability.last_absence_s,
+            traits=self.personality.traits(),
+            activity=self.daily_life.current_goal,
+        )
 
     def record_spoken(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
         """tts said-listener, registered by ui.py's BrowserWorker: every line

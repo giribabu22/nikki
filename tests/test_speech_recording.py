@@ -74,5 +74,10 @@ def test_record_spoken_feeds_conversation_and_publishes_nikki_said():
         bus=SimpleNamespace(publish=lambda name, **payload: published.append((name, payload))),
     )
     NikkiState.record_spoken(state, "Nice song!", "playful", "ambient")
-    assert state.conversation.build_history() == [{"role": "assistant", "content": "Nice song!"}]
+    # An ambient remark joins the conversation once the user answers it.
+    state.conversation.add_user("thanks, it's my favorite")
+    assert state.conversation.build_history() == [
+        {"role": "assistant", "content": "Nice song!"},
+        {"role": "user", "content": "thanks, it's my favorite"},
+    ]
     assert published == [("nikki_said", {"text": "Nice song!", "mood": "playful", "priority": "ambient"})]

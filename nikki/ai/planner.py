@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from nikki.ai import agenda, llm, threads
+from nikki.automation import ui_automation, ui_policy
 from nikki.core import debug_log
+from nikki.perception import win32_windows
 from nikki.interaction import tts
 from nikki.core.intents import ActionResult, REGISTRY, Risk
 
@@ -180,6 +182,86 @@ TOOL_DEFINITIONS = [
 ]
 
 
+# M9 (docs/NIKKI_UI_AUTOMATION_PLAN.md): working inside app windows. Offered
+# only while NIKKI_UI_AUTOMATION is on. Deliberately no "read" tool: field
+# contents never go to the model -- the user can ask Nikki to read aloud.
+def _ui_tool_definitions() -> list[dict]:
+    apps = ", ".join(sorted(ui_policy.allowed_apps())) or "none"
+    app_param = {"type": "string", "description": f"The app, e.g. 'notepad'. Only these work: {apps}"}
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "list_windows",
+                "description": "Which of the apps Nikki can work inside are open right now.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "inspect_window",
+                "description": "List the buttons, menus, tabs and fields in an open app window (names and types only).",
+                "parameters": {"type": "object", "properties": {"app": app_param}, "required": ["app"]},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "click_control",
+                "description": "Click a button, menu item, tab or list item by its name in an app window. "
+                               "The user is asked to confirm first. Closing, deleting or discarding is not "
+                               "allowed from here -- the user has to ask for that themselves.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "app": app_param,
+                        "control": {"type": "string", "description": "The control's name, as inspect_window lists it"},
+                    },
+                    "required": ["app", "control"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "type_into_control",
+                "description": "Type text into an app window's main text area, or a named field. The user is "
+                               "asked to confirm first. Refuses fields that already contain text.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "app": app_param,
+                        "text": {"type": "string", "description": "The exact text to type"},
+                        "control": {"type": "string", "description": "Optional field name; omit for the main text area"},
+                    },
+                    "required": ["app", "text"],
+                },
+            },
+        },
+    ]
+
+
+def tool_definitions() -> list[dict]:
+    """The tools offered to the model this turn."""
+    if ui_automation.enabled():
+        return TOOL_DEFINITIONS + _ui_tool_definitions()
+    return TOOL_DEFINITIONS
+
+
+def tool_result_content(res: ActionResult) -> dict[str, Any]:
+    """What the model sees of a tool's result. Normally its spoken line; an
+    intent whose speech may carry private content (a read-back field, a
+    Notepad tab name) supplies data["for_model"] instead, and only that is
+    sent."""
+    content: dict[str, Any] = {"ok": res.ok, "intent": res.intent}
+    if "for_model" in res.data:
+        content["result"] = res.data["for_model"]
+    else:
+        content["speech"] = res.speech
+    return content
+
+
 @dataclass
 class PlanStep:
     tool_name: str
@@ -232,6 +314,15 @@ class AIPlanner:
                 journal.record("action", f"propose_later: {text}", {"intent": "propose_later", "detail": text})
             return ActionResult(intent="PROPOSE_LATER", ok=True, speech=f"I'll remind you in {int(delay)} seconds.")
 
+        if tool_name == "list_windows":
+            return self._list_windows()
+
+        # The model may not start a destructive click; the user has to say it.
+        if tool_name == "click_control" and ui_policy.is_destructive(str(args.get("control", ""))):
+            return ActionResult(intent="UI_CLICK_CONTROL", ok=False,
+                                data={"for_model": {"error": "destructive_needs_user",
+                                                    "hint": "Ask the user to say this click themselves."}})
+
         # 2. Map tool to Intent Registry command text
         command_text = self._map_tool_to_command(tool_name, args)
         if not command_text:
@@ -240,18 +331,27 @@ class AIPlanner:
         # Intent lookup to check risk level
         matched = REGISTRY.match(command_text)
         if matched:
-            intent, _ = matched
+            intent, match_info = matched
             # Prohibit HIGH risk intents from AI planner outright
             if intent.risk == Risk.HIGH:
                 return ActionResult(intent=intent.name, ok=False, speech="This action is restricted.")
 
-            # MEDIUM risk requires confirmation thread
+            # MEDIUM risk requires confirmation thread. An intent's own
+            # confirm_prompt words it ("Should I click Save in Notepad?");
+            # None from it means nothing would happen, so dispatch below
+            # runs the handler, which explains.
             if intent.risk == Risk.MEDIUM:
-                q = f"Should I {intent.description or intent.name.lower().replace('_', ' ')}?"
-                if getattr(self.state, "threads", None):
-                    self.state.threads.open(threads.CONFIRM, q, context={"pending_intent": intent.name, "text": command_text})
-                tts.say(q)
-                return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
+                if intent.confirm_prompt is not None:
+                    q = REGISTRY.confirm_question(intent, command_text, match_info)
+                else:
+                    q = f"Should I {intent.description or intent.name.lower().replace('_', ' ')}?"
+                if q is not None:
+                    if getattr(self.state, "threads", None):
+                        self.state.threads.open(threads.CONFIRM, q, context={
+                            "pending_intent": intent.name, "text": command_text, "source": "ai_planner",
+                            "match_info": match_info})
+                    tts.say(q)
+                    return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
         # Dispatch execution
         res = REGISTRY.dispatch(self.state, command_text, source="ai_planner")
@@ -291,7 +391,33 @@ class AIPlanner:
             return "system"
         elif tool_name == "focus_mode":
             return "focus mode"
+        elif tool_name == "inspect_window":
+            return f"what can i click in {args.get('app', '')}"
+        elif tool_name == "click_control":
+            return f"click {args.get('control', '')} in {args.get('app', '')}"
+        elif tool_name == "type_into_control":
+            # Quoted, so the text survives the round trip through the
+            # command parser even when it contains "into" or "in".
+            control, app = args.get("control"), args.get("app", "")
+            target = f"the {control} in {app}" if control else app
+            return f'type "{args.get("text", "")}" into {target}'
         return ""
+
+    def _list_windows(self) -> ActionResult:
+        """Which allowed apps are open and how many windows each -- app names
+        only, never window titles (a Notepad title is a file name or the
+        first line of a note)."""
+        if not ui_automation.enabled():
+            return ActionResult(intent="LIST_WINDOWS", ok=False,
+                                data={"for_model": {"error": "ui_automation_off"}})
+        allowed = ui_policy.allowed_apps()
+        counts: dict[str, int] = {}
+        for win in win32_windows.list_windows():
+            stem = win.process.removesuffix(".exe")
+            if stem in allowed:
+                counts[stem] = counts.get(stem, 0) + 1
+        apps = [{"app": app, "windows": n} for app, n in sorted(counts.items())]
+        return ActionResult(intent="LIST_WINDOWS", ok=True, data={"for_model": {"apps": apps}})
 
     def plan_and_run(self, user_prompt: str, history: list[dict] | None = None) -> PlanResult:
         """Executes a multi-step planning loop for a user request. `history`
@@ -303,17 +429,19 @@ class AIPlanner:
             return result
 
         base_url, model, api_key = llm._config()
-        context_payload = llm.build_context(self.state)
+        context_payload = llm.build_context(self.state, query=user_prompt)
         system_instruction = (
             f"{llm._SYSTEM_PROMPT} "
             "You can also act through the tools provided when the user wants something done. "
             "Each tool already speaks its own result aloud, so after using tools reply with at most "
-            "one short sentence, or nothing. Without tools, just answer in 1-3 spoken sentences. "
-            f"Context: {llm._format_context(context_payload)}."
+            "one short sentence, or nothing. When nothing needs doing, just talk with them as Nikki. "
+            f"Context right now: {llm._format_context(context_payload)}."
         )
 
         messages = [{"role": "system", "content": system_instruction}, *(history or [])]
-        if not history or history[-1] != {"role": "user", "content": user_prompt}:
+        last = history[-1] if history else None
+        # endswith: build_history may prefix a turn with "[2 hours later] ".
+        if not last or last.get("role") != "user" or not last.get("content", "").endswith(user_prompt):
             messages.append({"role": "user", "content": user_prompt})
 
         import requests
@@ -329,10 +457,13 @@ class AIPlanner:
                     json={
                         "model": model,
                         "messages": messages,
-                        "tools": TOOL_DEFINITIONS,
+                        "tools": tool_definitions(),
                         "tool_choice": "auto",
-                        "max_tokens": 150,
-                        "temperature": 0.3,
+                        # Most turns here are conversation, not tool calls:
+                        # room for a real answer, and a temperature that
+                        # still picks tools reliably without sounding flat.
+                        "max_tokens": 300,
+                        "temperature": 0.6,
                     },
                     timeout=15,
                 )
@@ -359,7 +490,7 @@ class AIPlanner:
                         messages.append({
                             "role": "tool",
                             "tool_call_id": call.get("id", f"call_{step_idx}"),
-                            "content": json.dumps({"ok": action_res.ok, "speech": action_res.speech, "intent": action_res.intent}),
+                            "content": json.dumps(tool_result_content(action_res)),
                         })
                 else:
                     # Final assistant speech

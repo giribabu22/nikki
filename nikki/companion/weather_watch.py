@@ -77,12 +77,12 @@ class WeatherWatcher:
     def __init__(
         self,
         bus=None,
-        place: str = "",
+        place: str | None = None,
         poll_min: float | None = None,
         fetch_fn=_fetch_condition,
     ) -> None:
         self._bus = bus
-        self._place = place or HOME_LOCATION
+        self._place = HOME_LOCATION if place is None else place
         self._poll_s = (poll_min if poll_min is not None else poll_minutes()) * 60.0
         self._fetch_fn = fetch_fn
         self._condition = _UNSET

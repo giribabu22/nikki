@@ -32,6 +32,10 @@ def _no_real_voice(monkeypatch):
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
+    # An interrupt in one test (stop_speaking) must not silence the next.
+    tts.clear_interrupt()
+    yield
+    tts.clear_interrupt()
 
 
 @pytest.fixture(autouse=True)

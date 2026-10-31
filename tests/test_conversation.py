@@ -1,6 +1,12 @@
 import threading
 import pytest
-from nikki.ai.conversation import _MAX_TURNS, _MERGE_WINDOW_S, ConversationContext
+from nikki.ai.conversation import (
+    _AMBIENT_KEEP_S,
+    _MAX_TURNS,
+    _MERGE_WINDOW_S,
+    _REPLY_WINDOW_S,
+    ConversationContext,
+)
 
 class TestRollingWindow:
     def test_add_user_records_turn(self):
@@ -67,7 +73,7 @@ class TestRollingWindow:
 class TestAddSpoken:
     def test_back_to_back_lines_merge_into_one_turn(self):
         ctx = ConversationContext()
-        ctx.add_user("tell me a story")
+        ctx.add_user("tell me a story", now=99.0)
         ctx.add_spoken("Once upon a time.", now=100.0)
         ctx.add_spoken("The end.", now=104.0)
         assert ctx.build_history() == [
@@ -77,20 +83,40 @@ class TestAddSpoken:
 
     def test_merge_window_follows_the_latest_sentence(self):
         ctx = ConversationContext()
+        ctx.add_user("tell me a long one", now=99.0)
         for i in range(4):  # a long reply: each sentence restarts the window
             ctx.add_spoken(f"S{i}.", now=100.0 + i * (_MERGE_WINDOW_S - 1))
-        assert [m["content"] for m in ctx.build_history()] == ["S0. S1. S2. S3."]
+        assert [m["content"] for m in ctx.build_history()][1:] == ["S0. S1. S2. S3."]
 
-    def test_lines_far_apart_are_separate_turns(self):
+    def test_unanswered_ambient_lines_stay_out_of_the_conversation(self):
+        ctx = ConversationContext()
+        ctx.add_spoken("Careful with that window!", now=100.0)
+        ctx.add_spoken("Whoa, that window moved!", now=100.0 + _MERGE_WINDOW_S + 1)
+        assert ctx.is_empty()
+
+    def test_only_the_latest_ambient_line_joins_when_answered(self):
         ctx = ConversationContext()
         ctx.add_spoken("Nice song!", now=100.0)
-        ctx.add_spoken("Reminder: stretch.", now=100.0 + _MERGE_WINDOW_S + 1)
-        assert [m["content"] for m in ctx.build_history()] == ["Nice song!", "Reminder: stretch."]
+        ctx.add_spoken("Want a stretch break?", now=100.0 + _MERGE_WINDOW_S + 1)
+        ctx.add_user("sure", now=130.0)
+        assert [m["content"] for m in ctx.build_history()] == ["Want a stretch break?", "sure"]
+
+    def test_a_stale_ambient_line_is_dropped(self):
+        ctx = ConversationContext()
+        ctx.add_spoken("Nice song!", now=100.0)
+        ctx.add_user("what's the weather", now=100.0 + _AMBIENT_KEEP_S + 1)
+        assert [m["content"] for m in ctx.build_history()] == ["what's the weather"]
+
+    def test_a_late_line_after_the_reply_window_is_ambient(self):
+        ctx = ConversationContext()
+        ctx.add_user("thanks", now=100.0)
+        ctx.add_spoken("Reminder: stretch.", now=100.0 + _REPLY_WINDOW_S + 1)
+        assert [m["role"] for m in ctx.build_history()] == ["user"]
 
     def test_a_user_turn_always_starts_a_new_assistant_turn(self):
         ctx = ConversationContext()
         ctx.add_spoken("Weather where?", now=100.0)
-        ctx.add_user("Hyderabad")
+        ctx.add_user("Hyderabad", now=101.0)
         ctx.add_spoken("Sunny, 31 degrees.", now=102.0)
         assert [m["role"] for m in ctx.build_history()] == ["assistant", "user", "assistant"]
 
@@ -116,3 +142,56 @@ class TestThreadSafety:
         assert not errors
         assert len(ctx.build_history()) <= _MAX_TURNS
 
+
+
+class TestPersistence:
+    def test_turns_survive_a_restart(self, tmp_path):
+        path = tmp_path / "conversation.jsonl"
+        ctx = ConversationContext(path)
+        ctx.add_user("I have a python interview friday", now=10.0)
+        ctx.add_spoken("Ooh, want to practice?", now=12.0)
+        again = ConversationContext(path)
+        assert [m["content"] for m in again.build_history()] == [
+            "I have a python interview friday",
+            "Ooh, want to practice?",
+        ]
+
+    def test_a_reloaded_turn_never_merges_with_a_new_line(self, tmp_path):
+        path = tmp_path / "conversation.jsonl"
+        ConversationContext(path).add_user("hello", now=10.0)
+        again = ConversationContext(path)
+        again.add_spoken("Nice song!", now=11.0)  # not a reply to last run's turn
+        assert [m["role"] for m in again.build_history()] == ["user"]
+
+    def test_clear_wipes_the_file_too(self, tmp_path):
+        path = tmp_path / "conversation.jsonl"
+        ctx = ConversationContext(path)
+        ctx.add_user("hello")
+        ctx.clear()
+        assert ConversationContext(path).is_empty()
+
+    def test_forget_today_keeps_older_days(self, tmp_path):
+        ctx = ConversationContext(tmp_path / "conversation.jsonl")
+        ctx.add_user("old")
+        ctx.add_user("new")
+        ctx._turns[0].at -= 3 * 86400
+        assert ctx.forget_today() == 1
+        assert [m["content"] for m in ctx.build_history()] == ["[3 days ago] old"]
+
+
+class TestGapMarkers:
+    def test_old_and_resumed_turns_are_marked(self):
+        ctx = ConversationContext()
+        ctx.add_user("I have an interview friday")
+        ctx.add_user("it went well!")
+        ctx._turns[0].at -= 2 * 86400
+        ctx._turns[1].at -= 600
+        history = [m["content"] for m in ctx.build_history()]
+        assert history[0] == "[2 days ago] I have an interview friday"
+        assert history[1].startswith("[2 days later] ")
+
+    def test_a_fresh_conversation_has_no_markers(self):
+        ctx = ConversationContext()
+        ctx.add_user("hi")
+        ctx.add_user("how are you")
+        assert [m["content"] for m in ctx.build_history()] == ["hi", "how are you"]

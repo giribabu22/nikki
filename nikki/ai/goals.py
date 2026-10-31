@@ -21,6 +21,8 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from nikki.ai.routine import bucket_for_hour
+
 # The plan's example goal roster (section 7), unchanged.
 EXPLORE = "EXPLORE"
 OBSERVE = "OBSERVE"
@@ -173,6 +175,75 @@ GOALS: tuple[Goal, ...] = (
 _BY_NAME: dict[str, Goal] = {g.name: g for g in GOALS}
 
 
+# -- Character: how she lives a goal, and how her day goes --------------------
+
+
+@dataclass(frozen=True)
+class GoalStyle:
+    """How Nikki carries herself for as long as a goal holds. The wander
+    loop (ui_wander.py) reads this on every step, so a goal shapes
+    everything she does for its whole duration -- mood, where she walks,
+    whether she sits, how much she plays with the cursor -- instead of one
+    action when it starts and independent dice rolls after that, which is
+    what made her read as random ("naps", then chases the cursor 20s
+    later)."""
+
+    mood: str | None = None  # the mood this activity brings; None leaves mood drift alone
+    stay: bool = False  # hold still for the whole activity instead of wandering
+    sit: float | None = None  # chance to sit on arriving somewhere; None = the mood's own chance
+    follow: float = 1.0  # multiplier on the chance a wander becomes cursor play
+    cursor_mode: str | None = None  # pin which cursor play it becomes (follow/chase/run_away)
+    roam: str | None = None  # where walks head: "explore", "observe", "near_user"; None = anywhere
+    pause: float = 1.0  # multiplier on the pause between walks
+
+
+_PLAIN = GoalStyle()
+
+STYLES: dict[str, GoalStyle] = {
+    WANDER: _PLAIN,
+    # Curious and on the move: new places, other monitors, the icons.
+    EXPLORE: GoalStyle(mood="curious", roam="explore", follow=0.3, sit=0.05, pause=0.6),
+    # Watching what you're doing: perches on/peeks over your window.
+    OBSERVE: GoalStyle(mood="curious", roam="observe", follow=0.3, sit=0.3),
+    PEEK_AT_WINDOW: GoalStyle(mood="curious", roam="observe", follow=0.5),
+    # Settled: sits down and stays down until the activity ends.
+    REST: GoalStyle(mood="content", stay=True, sit=1.0, follow=0.0),
+    NAP: GoalStyle(mood="sleepy", stay=True, follow=0.0),
+    SUPPORT_FOCUS: GoalStyle(mood="content", stay=True, sit=1.0, follow=0.0),
+    DANCE: GoalStyle(mood="excited", stay=True, follow=0.0),
+    # Wants you: plays tag with the cursor, or tags along beside it.
+    PLAY: GoalStyle(mood="playful", follow=3.0, sit=0.0, pause=0.5),
+    GET_ATTENTION: GoalStyle(mood="happy", follow=4.0, cursor_mode="follow", pause=0.5),
+    STAY_NEAR_USER: GoalStyle(mood="happy", roam="near_user", follow=1.5, cursor_mode="follow", sit=0.6, pause=1.3),
+}
+
+
+def style_for(name: str | None) -> GoalStyle:
+    return STYLES.get(name or WANDER, _PLAIN)
+
+
+# Nikki's day: how much each part of it pulls toward each goal (a multiplier
+# on priority in pick_goal). Not a schedule -- needs still decide what's
+# possible (no nap unless she's sleepy) -- but it's why mornings are for
+# exploring, afternoons for play (with a post-lunch lull), evenings for
+# keeping you company and late nights for dozing near you.
+RHYTHM: dict[str, dict[str, float]] = {
+    "morning": {EXPLORE: 2.0, OBSERVE: 1.5, PEEK_AT_WINDOW: 1.5, NAP: 0.3, REST: 0.5},
+    "midday": {PLAY: 1.8, GET_ATTENTION: 1.3, DANCE: 1.3, EXPLORE: 1.2},
+    "evening": {STAY_NEAR_USER: 2.0, DANCE: 1.5, PLAY: 1.2, EXPLORE: 0.7},
+    "late_evening": {STAY_NEAR_USER: 2.0, REST: 1.8, PLAY: 0.5, EXPLORE: 0.5},
+    "night": {NAP: 2.5, REST: 2.0, STAY_NEAR_USER: 1.5, PLAY: 0.3, EXPLORE: 0.3, DANCE: 0.5},
+}
+_SIESTA_HOURS = (14, 15)  # the post-lunch lull inside "midday"
+_SIESTA = {REST: 2.0, NAP: 2.0, PLAY: 0.8}
+
+
+def rhythm_weight(goal: str, hour: int) -> float:
+    if hour in _SIESTA_HOURS and goal in _SIESTA:
+        return _SIESTA[goal]
+    return RHYTHM.get(bucket_for_hour(hour), {}).get(goal, 1.0)
+
+
 def goal_for(name: str) -> Goal | None:
     return _BY_NAME.get(name)
 
@@ -192,8 +263,9 @@ def pick_goal(
     signals: GoalSignals, last_fired: dict[str, float], now: float, rng: random.Random | None = None
 ) -> Goal | None:
     """A priority-weighted random pick among the eligible, off-cooldown
-    goals -- or None while busy (dragging/mid-conversation/reacting), which
-    the caller should treat as "leave the current goal alone"."""
+    goals, each weight shaped by the time of day (RHYTHM) -- or None while
+    busy (dragging/mid-conversation/reacting), which the caller should
+    treat as "leave the current goal alone"."""
     if _busy(signals):
         return None
     candidates = eligible_goals(signals, last_fired, now)
@@ -201,4 +273,5 @@ def pick_goal(
         return None
     candidates = [g for g in candidates if g.dominant] or candidates
     rng = rng or random
-    return rng.choices(candidates, weights=[g.priority for g in candidates], k=1)[0]
+    weights = [g.priority * rhythm_weight(g.name, signals.hour) for g in candidates]
+    return rng.choices(candidates, weights=weights, k=1)[0]

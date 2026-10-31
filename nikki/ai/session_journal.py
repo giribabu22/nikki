@@ -97,6 +97,16 @@ def _gold_summary(p: dict) -> str:
     return f"gold alert: {first}" if first else "gold buying alert"
 
 
+def _feeling_summary(p: dict) -> str | None:
+    """A fresh reaction the emotion engine had to something (emotion_update):
+    what she felt and why. Settling down, a cue that didn't change the
+    feeling, and the tone of her own reply aren't moments worth keeping."""
+    cause = p.get("cause")
+    if not cause or cause == "conversation" or p.get("settling") or p.get("acknowledged") or not p.get("new"):
+        return None
+    return f"felt {p['new']}: {p.get('reason') or cause}"
+
+
 # bus event -> (journal kind, summary builder, data builder). A summary
 # builder returning None skips the event (e.g. app_focused with no app).
 _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dict]]] = {
@@ -117,6 +127,7 @@ _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dic
     "meeting_ended": ("event", lambda p: f"meeting ended: {p.get('text') or 'a meeting'}", _scalars),
     "thread_opened": ("thread", lambda p: f"asked: {p.get('question') or p.get('thread')}", _scalars),
     "thread_closed": ("thread", lambda p: f"{p.get('thread')}: {p.get('outcome')}", _scalars),
+    "emotion_update": ("feeling", _feeling_summary, lambda p: {"mood": p.get("new"), "cause": p.get("cause")}),
 }
 
 
@@ -251,6 +262,7 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
         "breaks": 0,
         "exchanges": 0,
         "conversations": 0,
+        "feelings": [],  # {"mood", "cause"} for each fresh reaction, in order
     }
     app, since = None, 0.0
 
@@ -276,6 +288,8 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
                 summary["reminders_snoozed"].append(detail)
             elif intent == "took_break":
                 summary["breaks"] += 1
+        elif e.kind == "feeling":
+            summary["feelings"].append({"mood": e.data.get("mood"), "cause": e.data.get("cause")})
         elif e.kind == "reminder" and e.data.get("what"):
             summary["reminders_due"].append(e.data["what"])
         elif e.kind == "event" and e.summary.startswith("meeting started: "):

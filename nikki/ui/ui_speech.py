@@ -54,27 +54,30 @@ def _speech_display_seconds(text: str) -> float:
 
 
 class SpeechBubble(QWidget):
-    """A small floating text balloon shown above the pet whenever it says
-    anything -- driven by polling tts.last_said (see Bubble._on_anim_tick)
-    rather than every call site remembering to trigger it, so it covers
-    quips, greetings, gesture-control toggles, command responses, all of it,
-    automatically, without commands.py or any other module needing to know
-    the UI exists."""
+    """A floating text balloon shown above the pet whenever it speaks or
+    when the user speaks -- showing both sides of the dialogue so the user
+    has clear visual confirmation of what was heard and answered."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self._text = ""
+        self._speaker = "nikki"
         self._font = QFont()
         self._font.setPointSize(9)
+        self._header_font = QFont()
+        self._header_font.setPointSize(8)
+        self._header_font.setBold(True)
         self.hide()
 
-    def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int) -> None:
+    def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int, speaker: str = "nikki") -> None:
         self._text = text
+        self._speaker = speaker
         metrics = QFontMetrics(self._font)
         bounds = metrics.boundingRect(0, 0, _SPEECH_MAX_WIDTH, 1000, int(Qt.TextWordWrap), text)
-        self.resize(bounds.width() + _SPEECH_PADDING * 2, bounds.height() + _SPEECH_PADDING * 2)
+        header_height = 14
+        self.resize(max(80, bounds.width() + _SPEECH_PADDING * 2), bounds.height() + _SPEECH_PADDING * 2 + header_height)
         self.reposition(anchor_global_x, anchor_global_y)
         self.show()
         self.raise_()
@@ -86,12 +89,34 @@ class SpeechBubble(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QBrush(QColor(255, 255, 255, 235)))
-        painter.setPen(QPen(QColor(60, 60, 60), 1))
-        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
-        painter.setPen(QColor(20, 20, 20))
+
+        is_user = self._speaker == "user"
+        if is_user:
+            bg_color = QColor(245, 248, 255, 245)
+            border_color = QColor(99, 102, 241, 200)
+            tag_color = QColor(79, 70, 229)
+            text_color = QColor(30, 41, 59)
+            speaker_tag = "You"
+        else:
+            bg_color = QColor(255, 255, 255, 245)
+            border_color = QColor(168, 85, 247, 180)
+            tag_color = QColor(147, 51, 234)
+            text_color = QColor(30, 41, 59)
+            speaker_tag = "Nikki"
+
+        painter.setBrush(QBrush(bg_color))
+        painter.setPen(QPen(border_color, 1.2))
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 9, 9)
+
+        # Header speaker label
+        painter.setFont(self._header_font)
+        painter.setPen(tag_color)
+        painter.drawText(_SPEECH_PADDING, _SPEECH_PADDING + 9, speaker_tag)
+
+        # Body text
         painter.setFont(self._font)
-        text_rect = self.rect().adjusted(_SPEECH_PADDING, _SPEECH_PADDING, -_SPEECH_PADDING, -_SPEECH_PADDING)
+        painter.setPen(text_color)
+        text_rect = self.rect().adjusted(_SPEECH_PADDING, _SPEECH_PADDING + 14, -_SPEECH_PADDING, -_SPEECH_PADDING)
         painter.drawText(text_rect, int(Qt.TextWordWrap), self._text)
 
 
@@ -260,6 +285,9 @@ class SpeechMixin:
         mood, so text + voice + face + body all answer to the same clock."""
         perf = tts.current_performance
         started = tts.playback_started_at
+        # The body and mouth follow the voice: live only while audio plays.
+        self._voice_live = perf is not None and started is not None
+        self._mouth_open = self._voice_live and performance.mouth_open(perf, time.monotonic() - started)
         if perf is not None and started is None:
             # Playback for the current line finished (or was cut off by
             # stop_speaking) -- the performance's transient emotion is no
@@ -277,6 +305,8 @@ class SpeechMixin:
                 self._performance_mood = perf.mood
             elapsed = time.monotonic() - started
             self._update_speech_text(performance.revealed_text(perf, elapsed))
+            return
+        if tts.is_busy() and tts._HAS_OMNIVOICE:
             return
         if tts.last_said and tts.last_said != self._last_shown_speech:
             self._last_shown_speech = tts.last_said
@@ -342,20 +372,29 @@ class SpeechMixin:
 
         self._set_action(body, clip, on_done=_after_one_shot)
 
+    def _show_user_speech(self, text: str) -> None:
+        """Display what the user said in the SpeechBubble so they immediately see
+        Nikki heard and transcribed their input."""
+        if not text or not self.isVisible():
+            return
+        top_left = self.mapToGlobal(QPoint(0, 0))
+        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="user")
+        self._speech_hide_timer.start(4000)
+
     def _update_speech_text(self, text: str) -> None:
         """Repaints the bubble only when the revealed substring actually
         grew (SpeechBubble.show_text resizes/repositions on every call, so
         calling it every ~33ms tick with an unchanged string would just be
         wasted layout work)."""
-        if text == self._speech._text and self._speech.isVisible():
+        if text == self._speech._text and self._speech.isVisible() and getattr(self._speech, "_speaker", None) == "nikki":
             self._reposition_speech()
             return
         top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y())
+        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="nikki")
 
     def _show_speech(self, text: str) -> None:
         top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y())
+        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="nikki")
         self._speech_hide_timer.start(int(_speech_display_seconds(text) * 1000))
 
     def _reposition_speech(self) -> None:

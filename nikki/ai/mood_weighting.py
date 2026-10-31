@@ -21,6 +21,7 @@ tint, while mood *choice* now goes through this module.
 """
 from __future__ import annotations
 
+import random
 import threading
 import time
 
@@ -83,8 +84,23 @@ def event_adjustments(active_events: set[str]) -> dict[str, float]:
     return adj
 
 
+# Moods that need a reason: the clock alone never picks these -- only a
+# recent event, need or interaction pushing them (teased -> grumpy, a game
+# win -> proud). Rolled from the hour table they read as "why is she
+# suddenly grumpy?", which is most of what made her moods feel random.
+CAUSED_MOODS = frozenset({"grumpy", "nervous", "shocked", "proud", "grateful"})
+
+# Chance a drift tick keeps an ordinary mood rather than switching: moods
+# last a while instead of changing every 5-10 minutes like clockwork.
+MOOD_INERTIA = 0.6
+
+
 def assemble_weights(
-    hour: int, needs: Needs, active_events: set[str], extra_bias: dict[str, float] | None = None
+    hour: int,
+    needs: Needs,
+    active_events: set[str],
+    extra_bias: dict[str, float] | None = None,
+    caused_need_a_reason: bool = False,
 ) -> dict[str, float]:
     """The Phase 3 weight table: the hour baseline plus needs and event
     shifts, clamped to non-negative. moods.pick_mood normalizes internally,
@@ -94,8 +110,14 @@ def assemble_weights(
     nikki/emotional_events.py's EmotionalEventTracker.bias_weights() --
     discrete interaction events (tap, praise, game_win, teased, ...) tilting
     the pick, on top of the ambient hour/needs/sensor shifts above. Additive
-    and optional so every existing caller/test keeps working unchanged."""
+    and optional so every existing caller/test keeps working unchanged.
+
+    `caused_need_a_reason` zeroes CAUSED_MOODS' hour baseline, so they only
+    carry weight the needs/events/bias added -- drift_mood/wake_mood's
+    table."""
     weights = dict(moods.weights_for_hour(hour))
+    if caused_need_a_reason:
+        weights.update({mood: 0.0 for mood in CAUSED_MOODS})
     for mood, delta in needs_adjustments(needs).items():
         weights[mood] = weights.get(mood, 0.05) + delta
     for mood, delta in event_adjustments(active_events).items():
@@ -111,6 +133,27 @@ def pick_mood(
     """Context-weighted drift choice, excluding the current mood -- same
     contract as moods.pick_mood, with a richer weight table behind it."""
     return moods.pick_mood(current, hour, rng=rng, weights=assemble_weights(hour, needs, active_events, extra_bias))
+
+
+def drift_mood(
+    current: str | None, hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+) -> str:
+    """The mood timer's pick: an ordinary mood usually holds (MOOD_INERTIA),
+    a caused one always resolves, and the next mood is never a caused one
+    without a cause behind it."""
+    rng = rng or random
+    if current and current not in CAUSED_MOODS and rng.random() < MOOD_INERTIA:
+        return current
+    weights = assemble_weights(hour, needs, active_events, extra_bias, caused_need_a_reason=True)
+    return moods.pick_mood(current, hour, rng=rng, weights=weights)
+
+
+def wake_mood(
+    hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+) -> str:
+    """startup_mood without uncaused grumpy/nervous/... -- what she wakes in."""
+    weights = assemble_weights(hour, needs, active_events, extra_bias, caused_need_a_reason=True)
+    return moods.startup_mood(hour, rng=rng, weights=weights)
 
 
 def startup_mood(

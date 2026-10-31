@@ -9,11 +9,12 @@ import time
 from datetime import datetime
 
 import psutil
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 from nikki.ai import character, llm, mood_weighting, social_awareness
+from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
 from nikki.core import debug_log
@@ -54,10 +55,14 @@ class MenuMixin:
     def _build_menu(self) -> QMenu:
         menu = QMenu()
         menu.addAction("Show/Hide", lambda: self.setVisible(not self.isVisible()))
-        menu.addAction("Type to Nikki...", self._type_to_nikki)
+        menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
+        menu.addAction("Conversation History...", self._show_conversation_history)
         self._mute_action = menu.addAction("Mute", self._toggle_mute)
         self._mute_action.setCheckable(True)
         self._mute_action.setChecked(self.worker.state.muted)
+        self._conversation_action = menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
+        self._conversation_action.setCheckable(True)
+        self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
         self._gesture_action = menu.addAction("Start gesture control", self._toggle_gesture_control)
         self._gesture_action.setCheckable(True)
         self._build_hand_play_menu(menu)
@@ -72,6 +77,7 @@ class MenuMixin:
         menu.addSeparator()
         self._build_games_menu(menu)
         self._build_interview_menu(menu)
+        self._build_inside_apps_menu(menu)
         self._build_gold_menu(menu)
         menu.addAction("Help", self._show_help)
         menu.addAction("Setup...", self._show_setup)
@@ -135,6 +141,35 @@ class MenuMixin:
         ("Technical", "technical"), ("HR", "hr"), ("System Design", "system design"),
         ("Coding", "coding"), ("Behavioral", "behavioral"), ("Mixed", "mixed"),
     ]
+
+    # M9: the safe, read-only "inside apps" commands, one click each. They
+    # go through the same commands.handle path as speech, so nothing here
+    # skips a confirmation -- clicking and typing need a control named, so
+    # they're offered through the chat bar instead of as fixed entries.
+    _INSIDE_APPS_MENU = [
+        ("What can I click in Notepad?", "what can I click in notepad"),
+        ("What can I click in File Explorer?", "what can I click in file explorer"),
+        ("What can I click in VS Code?", "what can I click in vs code"),
+        ("Read Notepad aloud", "read what's in notepad"),
+        ("How has it gone? (report)", "inside apps report"),
+    ]
+
+    def _build_inside_apps_menu(self, parent_menu: QMenu) -> None:
+        """Built once at startup, like the rest of the menu; the on/off state
+        it shows is the one this run started with (Setup changes apply after
+        a restart)."""
+        menu = parent_menu.addMenu("Inside Apps")
+        if not ui_automation.enabled():
+            menu.addAction("Off -- I can't work inside your apps yet").setEnabled(False)
+            menu.addAction("Turn it on in Setup...", self._show_setup)
+            return
+        if not ui_automation.available():
+            menu.addAction("Needs the uiautomation package (pip install uiautomation)").setEnabled(False)
+            return
+        for label, phrase in self._INSIDE_APPS_MENU:
+            menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
+        menu.addSeparator()
+        menu.addAction("Click or type something... (I'll ask first)", self._type_to_nikki)
 
     def _build_interview_menu(self, parent_menu: QMenu) -> None:
         """Interview Buddy from the menu instead of only by voice ("start
@@ -215,15 +250,26 @@ class MenuMixin:
         self._help_dialog.raise_()
         self._help_dialog.activateWindow()
 
+    def _show_conversation_history(self) -> None:
+        """Opens the transcript dialog displaying recent exchanges between user and Nikki."""
+        if not hasattr(self, "_history_dialog") or self._history_dialog is None:
+            from nikki.ui.ui_chat_history import ConversationHistoryDialog
+            self._history_dialog = ConversationHistoryDialog(self.worker.state, self)
+        self._history_dialog.reload_history()
+        self._history_dialog.show()
+        self._history_dialog.raise_()
+        self._history_dialog.activateWindow()
+
     def _type_to_nikki(self) -> None:
         """A text fallback for when voice just isn't cooperating (noisy
-        room, no mic, mishears) -- routes the typed text through
-        worker.submit_command, the exact same re-auth/thinking/idle job the
-        Games menu already uses, so it behaves identically to having said
-        it out loud."""
-        text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:")
-        if ok and text.strip():
-            self.worker.submit_command(text.strip())
+        room, no mic, mishears) -- opens the floating chat input bar."""
+        if hasattr(self, "_chat_bar") and self._chat_bar is not None:
+            top_left = self.mapToGlobal(QPoint(0, 0))
+            self._chat_bar.show_at(top_left.x() + self.width() // 2, top_left.y())
+        else:
+            text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:")
+            if ok and text.strip():
+                self.worker.submit_command(text.strip())
 
     def _show_feature_status(self) -> None:
         """Right-click menu Feature Status: several real features (presence
@@ -243,11 +289,21 @@ class MenuMixin:
             ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),
             ("Build-status reactions", bool(dev_watch.build_status_file()), "NIKKI_BUILD_STATUS_FILE"),
+            (f"Working inside apps ({', '.join(sorted(ui_policy.allowed_apps())) or 'no apps allowed'})",
+             ui_automation.enabled() and ui_automation.available(),
+             "NIKKI_UI_AUTOMATION or tick it in Setup..., + pip install uiautomation"),
         ]
         lines = [
             f"{'ON ' if on else 'OFF'} -- {label}" + ("" if on else f"  (set {var} in .env)")
             for label, on, var in rows
         ]
+        conversation = getattr(self.worker, "conversation_mode", False)
+        lines.append(f"{'ON ' if conversation else 'OFF'} -- Keep listening after I answer "
+                     "(menu toggle; NIKKI_CONVERSATION_MODE sets the default)")
+        hotkey = getattr(self, "_talk_hotkey", None)
+        hotkey_status = hotkey.status if hotkey is not None else "off"
+        lines.append(f"{'ON ' if hotkey_status.startswith('on') else 'OFF'} -- Talk hotkey ({hotkey_status}; "
+                     "set NIKKI_TALK_HOTKEY, e.g. ctrl+alt+n, or off)")
         guard_state = "ON" if self.worker.state.guard_mode else "OFF"
         lines.append(f'{guard_state} -- Guard mode (voice: "guard mode on"/"off"; needs Presence scan ON)')
         hand = self.worker.state.hand_play
@@ -338,6 +394,7 @@ class MenuMixin:
             "",
             f"State: {self.status.upper()}",
             f"Mood: {self.mood.capitalize()}",
+            self._feeling_hud_line(),
             "",
             "Performance:",
             f"  Emotion: {emotion_str}   Intensity: {intensity_str}",
@@ -365,6 +422,17 @@ class MenuMixin:
             "Reason:",
             reason or "(none yet)",
         ]
+
+    def _feeling_hud_line(self) -> str:
+        """The emotion engine's live state: a caused reaction with its
+        strength, time left and why, or the plain baseline."""
+        engine = getattr(self.worker.state, "emotion", None)
+        felt = getattr(engine, "state", None)
+        if felt is None or not felt.reacting:
+            return "  Feeling: baseline (no live reaction)"
+        left = max(0, round(felt.until - time.monotonic()))
+        settling = ", settling" if felt.settling else ""
+        return f"  Feeling: {felt.mood} {engine.intensity():.2f}, {left}s left{settling} -- {felt.reason}"
 
     def _agenda_hud_lines(self) -> list[str]:
         """M2: what the agenda is holding and why, and how much Nikki has
@@ -643,6 +711,10 @@ class MenuMixin:
         if not self._cursor_follow_enabled and self._following:
             self._cursor_mode = None
             self._finish_follow()
+
+    def _toggle_conversation_mode(self) -> None:
+        """For this session; NIKKI_CONVERSATION_MODE sets the default."""
+        self.worker.conversation_mode = self._conversation_action.isChecked()
 
     def _toggle_window_sit(self) -> None:
         self._window_sit_enabled = self._window_sit_action.isChecked()

@@ -34,7 +34,7 @@ def test_ai_reply_flows_through_to_a_fully_resolved_performance(monkeypatch):
     monkeypatch.setattr(
         commands.tts,
         "say",
-        lambda text, mood=None, traits=None, body=None, priority=None, intensity=1.0: say_calls.append(
+        lambda text, mood=None, traits=None, body=None, priority=None, intensity=1.0, **_k: say_calls.append(
             (text, mood, body, priority, intensity)
         ),
     )
@@ -76,17 +76,23 @@ def test_ai_reply_publishes_the_final_emotion_on_the_bus(monkeypatch):
         def publish(self, name, **payload):
             published.append((name, payload))
 
-    monkeypatch.setattr(commands.tts, "say", lambda *a, **k: None)
+    monkeypatch.setattr(commands.tts, "say", lambda text, *a, **k: published.append(("say", text, k.get("mood"))))
     monkeypatch.setattr(
         commands.llm,
         "stream_complete_with_history",
-        lambda *a, **k: iter([("Hi!", "happy"), ("Bye!", "content")]),
+        lambda *a, **k: iter([("", "happy"), ("Hi there, you!", None), ("See you soon then.", None)]),
     )
     state = _state()
     state.bus = _FakeBus()
     commands._stream_ai_reply(state, "hi", history_msgs=[])
 
     assert ("state_changed", {"status": "thinking"}) in published
-    # The LAST non-None emotion in the stream wins -- avatar/UI react to
-    # where the reply ended up emotionally, not its opening line.
-    assert ("llm_emotion", {"emotion": "content"}) in published
+    # The reply's emotion (llm.py asks for it first) is published once,
+    # BEFORE the first sentence is voiced -- so her face changes as she
+    # starts talking, not after she's finished -- and every sentence is
+    # spoken in it.
+    assert published[1:] == [
+        ("llm_emotion", {"emotion": "happy"}),
+        ("say", "Hi there, you!", "happy"),
+        ("say", "See you soon then.", "happy"),
+    ]

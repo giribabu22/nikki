@@ -66,6 +66,8 @@ def test_save_setup_writes_env_teaches_memory_and_marks_done(tmp_path):
     assert values["NIKKI_OWNER_NAME"] == "Giri" and values["NIKKI_HOME_LOCATION"] == "Hyderabad"
     assert values["NIKKI_LLM_API_KEY"] == "sk-old"  # blank keeps the existing key
     assert values["NIKKI_APP_AWARENESS"] == "true" and values["NIKKI_PRESENCE_SCAN"] == "false"
+    assert values["NIKKI_PASSIVE_MEMORY"] == "false"  # learning from talk stays opt-in
+    assert values["NIKKI_UI_AUTOMATION"] == "false"  # so does working inside apps
     assert state.semantic_memory.facts_for("name") == ["Giri"]
     assert state.semantic_memory.facts_for("lives_in") == ["Hyderabad"]
     assert not ui_setup.needs_setup(marker)
@@ -84,7 +86,8 @@ def test_form_prefill_never_shows_the_key(tmp_path):
     env.write_text(ENV + "NIKKI_HOME_LOCATION=Pune" + chr(10), encoding="utf-8")
     start = ui_setup.prefill(read_env(env))
     assert start == {"name": "", "city": "Pune", "key_is_set": True,  # the "Boss" default isn't a name
-                     "app_awareness": False, "presence_scan": False}
+                     "app_awareness": False, "presence_scan": False, "learn_from_talk": False,
+                     "work_inside_apps": False}
 
 
 # -- gesture tuning -----------------------------------------------------------------

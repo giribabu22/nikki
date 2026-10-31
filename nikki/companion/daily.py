@@ -165,6 +165,28 @@ def _yesterday_lines(state, now: datetime) -> list[str]:
     return lines
 
 
+# What the day's feelings (the journal's emotion_update entries) add up to,
+# for the recap: the cause she reacted to most warmly, in one line. Only
+# causes worth thanking you for -- never "you teased me five times".
+_RECAP_FEELINGS = {
+    "user_accomplished": "I was really proud of you for getting things done.",
+    "build_success": "I was really proud of you for getting things done.",
+    "user_praised": "Thanks for being so nice to me today.",
+    "praise": "Thanks for being so nice to me today.",
+    "user_thanked": "Thanks for being so nice to me today.",
+    "game_win": "Those games were fun.",
+    "game_loss": "Those games were fun.",
+    "cursor_play": "Thanks for playing with me.",
+    "petted": "Thanks for playing with me.",
+    "chase_caught": "Thanks for playing with me.",
+}
+
+
+def _feeling_recap_line(feelings: list[dict]) -> str | None:
+    lines = [_RECAP_FEELINGS[f["cause"]] for f in feelings if f.get("cause") in _RECAP_FEELINGS]
+    return Counter(lines).most_common(1)[0][0] if lines else None
+
+
 def _journal_recap_lines(state, now: datetime) -> list[str]:
     journal = getattr(state, "journal", None)
     if journal is None:
@@ -192,6 +214,9 @@ def _journal_recap_lines(state, now: datetime) -> list[str]:
         )
     if today["breaks"]:
         lines.append(f"You took {today['breaks']} break{'s' if today['breaks'] != 1 else ''}.")
+    feeling = _feeling_recap_line(today.get("feelings", []))
+    if feeling:
+        lines.append(feeling)
     return lines
 
 

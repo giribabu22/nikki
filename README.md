@@ -320,11 +320,63 @@ built the architectural spine and the state that later phases consume; v6
   held pinch lets go.
   Camera games pause hand play and bring it back in the same mode.
 
+## New in v9: working inside your apps (off by default)
+
+- **Nikki can see and use the controls inside a window**
+  ([nikki/automation/ui_automation.py](nikki/automation/ui_automation.py)),
+  through Windows UI Automation: the buttons, menus, tabs, fields and folder
+  items of Notepad, File Explorer and VS Code. She acts through each
+  control's own "press" or "set text" action, never by moving your mouse,
+  so she can't fight gesture control or hand play.
+- **What to say**:
+  - "what can I click in notepad"
+  - "read the address bar in explorer" / "read what's in notepad"
+  - "click save in notepad" / "click sub_a in file explorer"
+  - "type hello into notepad" / "replace the text in notepad with ..."
+  - "inside apps report" (how it's gone lately; or
+    `python scripts/ui_report.py`)
+- **She always asks before clicking or typing**, even when you say it
+  yourself: "Should I click save in Notepad?" Answer yes or no, or nod or
+  shake. If the window changes before you answer (another tab, another
+  folder), she doesn't do it. After acting she checks that something really
+  happened, and says so when she can't tell.
+- **What she won't do**:
+  - type over text that's already there, unless you say "replace";
+  - type into or read password fields;
+  - press a window's own Close/Minimise/Maximise buttons;
+  - press Delete, Close Tab, Don't save and the like unless you say that
+    exact name;
+  - work inside browsers (she uses her own for web pages), sign-in or
+    administrator prompts, or any app not on your list;
+  - guess between two controls with similar names (she asks which you
+    meant).
+- **With an AI key**: the AI can look inside windows and ask to click or
+  type for you (you still say yes first), but it can't start a
+  delete/close-type click. It never sees what's in your fields, your window
+  titles, or your Notepad tab names: only app names, control names and
+  types. File and folder names in a listing *are* visible to it, so it can
+  open them for you. One caveat: what *you* say, e.g. "type my PIN into
+  notepad", is part of the conversation like anything else you say.
+- **Turning it on**: `pip install uiautomation` (in requirements.txt), then
+  right-click Nikki -> **Setup...** -> tick "Work inside Notepad, File
+  Explorer and VS Code" and restart her (or set `NIKKI_UI_AUTOMATION=true`
+  in `.env`). `NIKKI_UI_APPS` lists the apps she may work inside (default
+  `notepad,explorer,code`; process names without `.exe`). **Feature
+  Status** shows whether it's on.
+- **From the menu**: right-click -> **Inside Apps** for one-click "what can
+  I click in Notepad / File Explorer / VS Code", "Read Notepad aloud" and
+  the report; "Click or type something..." opens the typing bar for the
+  rest. Help lists all of it under **Inside Apps**.
+- Details, safety rules and test results:
+  [docs/NIKKI_UI_AUTOMATION_PLAN.md](docs/NIKKI_UI_AUTOMATION_PLAN.md) and
+  [docs/NIKKI_UI_AUTOMATION_AUDIT.md](docs/NIKKI_UI_AUTOMATION_AUDIT.md).
+
 ## Floating desktop pet ([nikki/ui/bubble.py](nikki/ui/bubble.py))
 
 Nikki is a small always-on-top roaming character instead of a console window
--- **the microphone only opens when you tap it.** There is no
-always-listening loop, so there's no continuous mic-indicator flicker. The
+-- **the microphone only opens when you start talking to her**: a tap, the
+talk hotkey, or the few seconds after she answers you (see Usage). There is
+no always-listening loop, so there's no continuous mic-indicator flicker. The
 pet itself shows an interaction in progress -- no generic recording or
 loading bubble: while listening it leans in with a soft breathing glow
 tinted by its mood and live sound waves driven off your actual mic volume;
@@ -425,8 +477,18 @@ actions) don't depend on Windows.
 
 ## Usage
 
-Tap the bubble, then say your request -- no wake word needed, the tap is the
-activation:
+Tap the bubble (or press **Ctrl+Alt+N** from any app), then say your request
+-- no wake word needed, the tap is the activation. After she answers, she
+keeps listening for about 6 seconds, so you can just carry on: ask the next
+thing, or answer her question ("Should I click Save in Notepad?" ->
+"yes") without tapping again. Stay quiet, say "that's all", or say bye to
+end it. When she asks *you* something on her own -- a reminder check-in,
+"want to take a break?" -- she listens for your answer as soon as she's
+finished asking, so that needs no tap either (staying quiet just leaves the
+question for later). Turn this off with right-click -> **Keep listening after I answer**
+(or `NIKKI_CONVERSATION_MODE=false`); change or disable the hotkey with
+`NIKKI_TALK_HOTKEY` (e.g. `ctrl+shift+space`, or `off`). **Feature Status**
+shows both.
 
 - "weather in Hyderabad"
 - "time in Tokyo"

@@ -3,16 +3,17 @@ Wires each command handler to an Intent in REGISTRY with explicit risk and prior
 """
 from __future__ import annotations
 
+import random
 import re
 from datetime import datetime
 from typing import Any
 
-from nikki.ai import llm, talk_report, threads
+from nikki.ai import llm, social_cues, talk_report, threads
 from nikki.ai.affection import describe_score
 from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
-from nikki.automation import app_launcher, calc, web_actions
+from nikki.automation import app_launcher, calc, ui_intents, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
 from nikki.core import config, guard
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
@@ -31,7 +32,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         if active and active.expects in ("yes_no", "confirm", "done_or_later"):
             cmd_mod.handle("yes", None, state)
             return ActionResult(intent="CONFIRM", speech="")
-        return ActionResult(intent="CONFIRM", speech="There's nothing waiting on a yes right now.")
+        tts.perform("Sounds good!", "content")
+        return ActionResult(intent="CONFIRM")  # already spoken above
 
     def _handle_cancel(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
@@ -292,7 +294,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WEATHER_LOCATION")
 
     def _handle_weather_current(state, text, **_kw):
-        place = HOME_LOCATION or cmd_mod._remembered_place(state)
+        remembered = cmd_mod._remembered_place(state)
+        place = remembered or config.HOME_LOCATION
         if place:
             info.weather(place)
         else:
@@ -306,7 +309,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="TIME_IN")
 
     def _handle_time_at_home(state, text, **_kw):
-        place = HOME_LOCATION or cmd_mod._remembered_place(state)
+        remembered = cmd_mod._remembered_place(state)
+        place = remembered or config.HOME_LOCATION
         if place:
             info.time_in(place)
         else:
@@ -314,9 +318,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="TIME_AT_HOME")
 
     def _handle_where_do_i_live(state, text, **_kw):
-        place = HOME_LOCATION or cmd_mod._remembered_place(state)
+        remembered = cmd_mod._remembered_place(state)
+        place = remembered or config.HOME_LOCATION
         if place:
-            tts.say(f"You live in {place}.")
+            tts.say(f"You live in {place.title()}.")
         else:
             tts.say("You haven't told me where you live yet. Say 'remember that I live in...' to tell me.")
         return ActionResult(intent="WHERE_DO_I_LIVE")
@@ -745,7 +750,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         journal = getattr(state, "journal", None)
         if journal is not None:
             journal.forget_all()
-        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, and our session log.")
+        conv = getattr(state, "conversation", None)
+        if conv is not None:
+            conv.clear()
+        tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, our conversations, and our session log.")
         return ActionResult(intent="FORGET_ALL_MEMORY")
 
     def _handle_forget_this(state, text, **_kw):
@@ -760,6 +768,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         removed = state.episodic_memory.forget_today()
         journal = getattr(state, "journal", None)
         logged = journal.forget_today() if journal is not None else 0
+        conv = getattr(state, "conversation", None)
+        logged += conv.forget_today() if conv is not None else 0
         if removed:
             tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
         elif logged:
@@ -978,6 +988,108 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
 
+    # -- M9: inside app windows ("click save in notepad") ------------------
+    ui_intents.register_ui_intents()
+
+    # ── Social & Conversational Communication ──────────────────────────────
+
+    def _handle_thank_you(state, text, **_kw):
+        user_name = cmd_mod._user_name(state)
+        replies = [
+            f"You're very welcome, {user_name}!" if user_name else "You're very welcome!",
+            f"Anytime, {user_name}! Happy to help." if user_name else "Anytime! Happy to help.",
+            "Always happy to be here for you!",
+            "Glad I could help!",
+        ]
+        history = getattr(state, "dialogue_history", None)
+        line = history.pick_fresh(replies) if history else replies[0]
+        tts.perform(line, "grateful", body="jump")
+        if getattr(state, "affection", None):
+            state.affection.record("conversation")
+        return ActionResult(intent="THANK_YOU")  # already spoken above
+
+    def _handle_apology(state, text, **_kw):
+        user_name = cmd_mod._user_name(state)
+        replies = [
+            f"No worries at all, {user_name}!",
+            "Don't worry about it, we're all good!",
+            "All good! No need to apologize.",
+            "No problem at all!",
+        ]
+        history = getattr(state, "dialogue_history", None)
+        line = history.pick_fresh(replies) if history else replies[0]
+        tts.perform(line, "content")
+        return ActionResult(intent="APOLOGY")  # already spoken above
+
+    def _handle_user_empathy(state, text, **_kw):
+        user_name = cmd_mod._user_name(state)
+        clean = text.lower()
+        if any(w in clean for w in ("tired", "exhausted", "sleepy", "drained", "long day")):
+            line = f"You've worked hard today, {user_name}. Make sure to rest and take it easy!" if user_name else "You've worked hard today. Make sure to rest and take it easy!"
+            mood = "content"
+        elif any(w in clean for w in ("stressed", "overwhelmed", "anxious", "too much work")):
+            line = f"Take a deep breath, {user_name}. One step at a time -- I'm right here cheering for you!" if user_name else "Take a deep breath. One step at a time -- you've got this!"
+            mood = "content"
+        elif any(w in clean for w in ("sad", "down", "unhappy", "depressed", "lonely")):
+            line = f"I'm sorry you're feeling down, {user_name}. Tough days happen, but you're not alone. Sending you warmth!" if user_name else "I'm sorry you're feeling down. Sending you warmth and positive vibes!"
+            mood = "grateful"
+        elif any(w in clean for w in ("happy", "excited", "great", "wonderful")):
+            line = f"That's awesome to hear, {user_name}! Your good mood makes me happy too!" if user_name else "That's awesome to hear! Your good mood makes me happy too!"
+            mood = "happy"
+        else:
+            line = f"I'm right here with you, {user_name}." if user_name else "I'm right here with you."
+            mood = "content"
+        tts.perform(line, mood)
+        return ActionResult(intent="USER_EMPATHY")  # already spoken above
+
+    def _handle_about_nikki(state, text, **_kw):
+        line = "I'm Nikki! Your animated desktop pet and AI companion. I wander your screen, keep you company, answer questions, set reminders, play games, and react to your day!"
+        tts.perform(line, "happy", body="jump")
+        return ActionResult(intent="ABOUT_NIKKI")  # already spoken above
+
+    def _handle_what_can_you_do(state, text, **_kw):
+        line = (
+            "I can do so much! Check the weather, time, and PC stats; set reminders and timers; "
+            "play trivia and word games; launch apps; control system audio; or just keep you company. "
+            "Say 'help' or right-click me anytime for the full list!"
+        )
+        tts.perform(line, "happy")
+        return ActionResult(intent="WHAT_CAN_YOU_DO")  # already spoken above
+
+    _FUN_FACTS = [
+        "Did you know? Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old and still perfectly edible!",
+        "Fun fact: Octopuses have three hearts, and two of them stop beating when they swim!",
+        "Here's one: A day on Venus is longer than a year on Venus. It takes 243 Earth days to rotate once!",
+        "Did you know? The first computer programmer was Ada Lovelace, who wrote an algorithm for Charles Babbage's Analytical Engine in 1843!",
+        "Fun fact: Sea otters hold hands while sleeping so they don't drift away from each other!",
+        "Did you know? Bananas are slightly radioactive because they contain high levels of potassium!",
+    ]
+
+    def _handle_fun_fact(state, text, **_kw):
+        history = getattr(state, "dialogue_history", None)
+        line = history.pick_fresh(_FUN_FACTS) if history else random.choice(_FUN_FACTS)
+        tts.perform(line, "curious")
+        return ActionResult(intent="FUN_FACT")  # already spoken above
+
+    def _handle_how_is_your_day(state, text, **_kw):
+        mood = getattr(state, "mood", "content")
+        replies = [
+            f"I'm having a great time on your desktop! Feeling {mood} and ready to help.",
+            f"My day is going wonderful, thanks for asking! Currently feeling {mood}.",
+            f"Just exploring around your screen and keeping an eye on things. Feeling {mood}!",
+        ]
+        history = getattr(state, "dialogue_history", None)
+        line = history.pick_fresh(replies) if history else replies[0]
+        tts.perform(line, "happy")
+        return ActionResult(intent="HOW_IS_YOUR_DAY")  # already spoken above
+
+    def _handle_ok(state, text, **_kw):
+        replies = ["Awesome!", "Sounds great!", "Got it!", "Perfect!", "Glad to hear!"]
+        history = getattr(state, "dialogue_history", None)
+        line = history.pick_fresh(replies) if history else replies[0]
+        tts.perform(line, "content")
+        return ActionResult(intent="CONVERSATIONAL_OK")  # already spoken above
+
     # ── Identity & Lifecycle ─────────────────────────────────────────────────
 
     def _handle_name(state, text, **_kw):
@@ -1009,18 +1121,24 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_bye(state, text, **_kw):
         tts.perform(f"Bye {cmd_mod._user_name(state)}, talk soon.", "happy", body="wave")
         state.muted = True
-        conv = getattr(state, "conversation", None)
-        if conv is not None:
-            conv.clear()
+        # The conversation itself is kept: "bye" ends a session, not the
+        # friendship -- build_history marks the gap when you come back.
         if getattr(state, "threads", None) is not None:
             state.threads.clear()
         return ActionResult(intent="BYE")
 
+    def _handle_goodnight(state, text, **_kw):
+        # Spoken sleepily, delivery only: the yawn and dozing off come from
+        # the emotion engine's reaction to the same words (ui_emotion.py),
+        # not a second body action here.
+        tts.say(f"Good night, {cmd_mod._user_name(state)}. Sweet dreams.", mood="sleepy")
+        state.muted = True
+        if getattr(state, "threads", None) is not None:
+            state.threads.clear()
+        return ActionResult(intent="GOODNIGHT")
+
     def _handle_quit(state, text, **_kw):
         tts.perform(f"Shutting down. Bye {cmd_mod._user_name(state)}.", "happy", body="wave")
-        conv = getattr(state, "conversation", None)
-        if conv is not None:
-            conv.clear()
         if state.on_quit:
             state.on_quit()
         else:
@@ -1029,8 +1147,30 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="NAME_TELL", description="Tell Nikki's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is your name", "your name"], handler=_handle_name))
     REGISTRY.register(Intent(name="USER_NAME_TELL", description="Tell the user's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is my name", "what's my name", "who am i"], handler=_handle_user_name))
-    REGISTRY.register(Intent(name="GREETING_HELLO", description="Say hello", risk=Risk.LOW, priority=60, category="General", matcher=lambda t: t in ("hello", "hi", "hey", "hello nikki", "hi nikki", "hey nikki"), handler=_handle_hello))
+    def _match_hello(t: str) -> bool:
+        t_clean = t.strip().lower()
+        if t_clean in ("hello", "hi", "hey", "heya", "hiya", "howdy", "yo", "greetings", "hello nikki", "hi nikki", "hey nikki", "hey there", "hi there", "hello there"):
+            return True
+        words = t_clean.split()
+        if len(words) <= 3 and any(w in ("hello", "hi", "hey", "heya", "hiya", "howdy", "yo") for w in words):
+            return True
+        return False
+
+    def _match_empathy(t: str) -> bool:
+        clean = t.strip().lower()
+        return len(clean.split()) <= 7 and any(w in clean for w in ("tired", "exhausted", "sleepy", "stressed", "overwhelmed", "anxious", "unhappy", "depressed", "feeling down", "feeling sad", "feeling blue", "feeling lonely", "feeling great", "feeling happy"))
+
+    REGISTRY.register(Intent(name="GREETING_HELLO", description="Say hello", risk=Risk.LOW, priority=60, category="General", matcher=_match_hello, handler=_handle_hello))
+    REGISTRY.register(Intent(name="THANK_YOU", description="Respond to user's thanks with warm appreciation", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("thank you", "thanks", "thank u", "thx", "appreciate it", "appreciate you")), handler=_handle_thank_you))
+    REGISTRY.register(Intent(name="APOLOGY", description="Respond to user's apology with kindness", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("sorry", "my bad", "i apologize", "excuse me", "pardon me")), handler=_handle_apology))
+    REGISTRY.register(Intent(name="USER_EMPATHY", description="Support the user when they share how they are feeling", risk=Risk.LOW, priority=64, category="Companion", matcher=_match_empathy, handler=_handle_user_empathy))
+    REGISTRY.register(Intent(name="ABOUT_NIKKI", description="Tell the user who Nikki is and what she can do", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("who are you", "what are you", "tell me about yourself", "who made you", "who created you")), handler=_handle_about_nikki))
+    REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities conversationally", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("what can you do", "what are your skills", "how can you help", "what do you do", "what else can you do")), handler=_handle_what_can_you_do))
+    REGISTRY.register(Intent(name="FUN_FACT", description="Share a curious or interesting fun fact", risk=Risk.LOW, priority=60, category="Companion", matcher=["tell me a fact", "fun fact", "tell me something interesting", "random fact", "interesting fact"], handler=_handle_fun_fact))
+    REGISTRY.register(Intent(name="HOW_IS_YOUR_DAY", description="Check in on Nikki's day and activities", risk=Risk.LOW, priority=61, category="Companion", matcher=["how is your day", "how's your day", "how has your day been", "how was your day", "how's it going", "how are things"], handler=_handle_how_is_your_day))
+    REGISTRY.register(Intent(name="CONVERSATIONAL_OK", description="Acknowledge conversational affirmative remarks", risk=Risk.LOW, priority=55, category="Companion", matcher=lambda t: t.strip().lower() in ("ok", "okay", "cool", "awesome", "great", "nice", "sounds good", "sweet", "perfect"), handler=_handle_ok))
     REGISTRY.register(Intent(name="GREETING_TIME_OF_DAY", description="Time of day greeting", risk=Risk.LOW, priority=60, category="General", matcher=["good morning", "good evening", "good afternoon"], handler=_handle_time_greeting))
     REGISTRY.register(Intent(name="HELP", description="Show or speak available commands", risk=Risk.LOW, priority=60, category="General", matcher=["help"], handler=_handle_help))
     REGISTRY.register(Intent(name="BYE", description="Say goodbye and sleep", risk=Risk.LOW, priority=60, category="General", matcher=["bye"], handler=_handle_bye))
+    REGISTRY.register(Intent(name="GOODNIGHT", description="Say good night and sleep", risk=Risk.LOW, priority=61, category="General", matcher=lambda t: len(t.split()) <= 6 and social_cues.classify(t) == "user_said_goodnight", handler=_handle_goodnight))
     REGISTRY.register(Intent(name="QUIT", description="Shut down Nikki desktop app", risk=Risk.MEDIUM, priority=90, category="General", matcher=["quit", "exit", "shut down", "shutdown"], handler=_handle_quit))

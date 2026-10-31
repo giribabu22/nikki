@@ -12,9 +12,9 @@ from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication
 
-from nikki.ai import mood_weighting
+from nikki.ai import goals, mood_weighting
 from nikki.avatar import sprites
-from nikki.core import debug_log, state_machine
+from nikki.core import state_machine
 from nikki.perception import icon_targets, window_avoid
 from nikki.ai.moods import REVERSAL_CHANCE as _REVERSAL_CHANCE, SIT_CHANCE as _SIT_CHANCE, WALK_SPEED_PX as _WALK_SPEED_PX, WANDER_PAUSE_MS as _WANDER_PAUSE_MS
 
@@ -40,6 +40,8 @@ _CHASE_SPEED_MULT = 1.6  # chase closes distance faster than a plain follow
 _SIT_BESIDE_DISTANCE = 90  # px: close enough to the cursor to stop and settle instead of overshooting
 _MOOD_CHANGE_MS = (300_000, 600_000)  # 5-10 min between mood shifts
 _SIT_DURATION_S = (18.0, 28.0)  # a sit holds noticeably longer than a wander pause, not a quick blip
+_ACTIVITY_RECHECK_MS = 15_000  # while an activity holds her still, how often to check it's still on
+_NEAR_USER_SPREAD = 160  # px either side of the cursor a "stay near you" walk aims for
 
 
 class WanderMixin:
@@ -50,6 +52,25 @@ class WanderMixin:
         ambient-reaction guards in ui_reactions.py. See state_machine.py."""
         current = state_machine.effective_tier(self.status, dragging=self._drag_offset is not None)
         return current == state_machine.IDLE
+
+    def _activity_style(self) -> goals.GoalStyle:
+        """How the current daily-life goal says she should carry herself
+        (goals.STYLES) -- read on every wander decision below."""
+        daily_life = getattr(getattr(self.worker, "state", None), "daily_life", None)
+        return goals.style_for(daily_life.current_goal if daily_life is not None else None)
+
+    def _adopt_activity_mood(self, goal: str) -> None:
+        """A new activity brings its mood (napping is sleepy, playing is
+        playful), so face, pace and words match what she's doing. It
+        becomes the emotion engine's baseline: a caused reaction (grumpy
+        after teasing, proud after a win) stays on top of it until it
+        decays, then she settles into the activity's mood."""
+        mood = goals.style_for(goal).mood
+        if not mood:
+            return
+        if self._emotion_engine() is None and (mood == self.mood or self.mood in mood_weighting.CAUSED_MOODS):
+            return
+        self._set_baseline_mood(mood, f"activity:{goal}")
 
     def _snap_to_corner(self) -> None:
         zones = self._screen_zones()
@@ -148,6 +169,14 @@ class WanderMixin:
         if self._os_idle_napping:
             self._wander_timer.start(2_000)  # napping from OS-level idle -- check back later
             return
+        style = self._activity_style()
+        if style.stay:
+            # Resting/napping/keeping you company while you focus: stay put
+            # (sitting, if the activity sits) until the activity ends.
+            if style.sit and sprites.SIT and not self._sitting:
+                self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
+            self._wander_timer.start(_ACTIVITY_RECHECK_MS)
+            return
         if self._sitting and sprites.SIT:
             def _after_stand_up() -> None:
                 self._sitting = False
@@ -168,10 +197,30 @@ class WanderMixin:
         # curiosity-flavored targets instead of a plain wander -- consumed
         # here so it never leaks into the wander cycle after this one.
         goal_bias, self._pending_goal_bias = self._pending_goal_bias, None
-        follow_chance = min(1.0, _FOLLOW_CHANCE * self._personality.follow_frequency_factor())
-        if self._cursor_follow_enabled and random.random() < follow_chance and self._try_start_follow():
+        # The current activity keeps steering every walk while it lasts,
+        # not just the first one after it started.
+        style = self._activity_style()
+        goal_bias = goal_bias or style.roam
+        follow_chance = min(1.0, _FOLLOW_CHANCE * style.follow * self._personality.follow_frequency_factor())
+        if (
+            self._cursor_follow_enabled
+            and random.random() < follow_chance
+            and self._try_start_follow(forced_mode=style.cursor_mode)
+        ):
             return  # this wander is a cursor-shadowing session instead
         zones = self._screen_zones()
+        if goal_bias == "near_user":
+            # Keeping you company: a spot along the bottom band near
+            # wherever you're working, not a random corner.
+            band_top, band_bottom = zones["bottom_band"]
+            cursor_x = QCursor.pos().x() - self.width() // 2
+            lo = max(zones["origin_x"], cursor_x - _NEAR_USER_SPREAD)
+            hi = max(lo, min(zones["max_x"], cursor_x + _NEAR_USER_SPREAD))
+            x, y = self._free_spot((lo, hi), (band_top, band_bottom))
+            self._patrol_facing = None
+            self._wander_target = QPoint(x, y)
+            self._begin_walk(1 if x >= self.x() else -1)
+            return
         left_zone, right_zone = zones["left_zone"], zones["right_zone"]
         # Multi-monitor: sometimes a wander heads onto a horizontally
         # adjacent monitor instead of staying on the current one -- picks a
@@ -372,6 +421,8 @@ class WanderMixin:
         self.worker.bus.publish("chase_caught" if caught_a_chase else "sit_beside")
         self._finish_follow()
         if caught_a_chase:
+            if self._action in ("walk", "run"):
+                self._set_action("idle", sprites.IDLE)
             return  # chase_caught's reaction table entry plays the pounce bounce
         if sprites.SIT and self._action not in ("sit_down", "sitting"):
             self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
@@ -420,6 +471,8 @@ class WanderMixin:
         self._reversed = False
         self._reverse_roll = None
         self._wander_target = None
+        if self._action in ("walk", "run"):
+            self._set_action("idle", sprites.IDLE)
         # Phase 12: arrived at the desktop-icon peek target -- a tiny hop
         # reads as peeking at / hiding behind the icons, reusing the same
         # bounce flourish as the click reaction.
@@ -433,7 +486,8 @@ class WanderMixin:
             self._bounce_start = time.monotonic()
         # Phase 2: personality scales the mood's own knobs -- explorers pause
         # less between walks, lazy pets longer; lazy pets also sit more often.
-        pause_factor = self._personality.wander_pause_factor()
+        style = self._activity_style()
+        pause_factor = self._personality.wander_pause_factor() * style.pause
         low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])
         self._wander_timer.start(random.randint(int(low * pause_factor), int(high * pause_factor)))
 
@@ -455,7 +509,8 @@ class WanderMixin:
             if sprites.SIT:
                 self._set_action("sit_down", sprites.SIT, on_done=self._settle_quiet_sit)
                 return
-        sit_chance = min(1.0, _SIT_CHANCE.get(self.mood, 0.2) * self._personality.sit_chance_factor())
+        base_sit = style.sit if style.sit is not None else _SIT_CHANCE.get(self.mood, 0.2)
+        sit_chance = min(1.0, base_sit * self._personality.sit_chance_factor())
         if sprites.SIT and random.random() < sit_chance:
             self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
         else:
@@ -573,6 +628,9 @@ class WanderMixin:
         if not self._is_idle_tier():
             QTimer.singleShot(2_000, self._maybe_stand_up_from_idle_sit)  # try again shortly
             return
+        if self._activity_style().stay:
+            QTimer.singleShot(_ACTIVITY_RECHECK_MS, self._maybe_stand_up_from_idle_sit)  # still resting
+            return
         if not sprites.SIT:
             self._sitting = False
             return
@@ -646,7 +704,15 @@ class WanderMixin:
             self._set_action("turn", sprites.TURN, on_done=_finish_turn)
             return
         self._facing = desired
-        self.move(int(current.x() + speed * dx / distance), int(current.y() + speed * dy / distance))
+        step_x = speed * dx / distance
+        step_y = speed * dy / distance
+        move_x = int(round(step_x))
+        move_y = int(round(step_y))
+        if move_x == 0 and dx != 0:
+            move_x = 1 if dx > 0 else -1
+        if move_y == 0 and dy != 0:
+            move_y = 1 if dy > 0 else -1
+        self.move(current.x() + move_x, current.y() + move_y)
 
     def _maybe_reverse(self, distance: float, current: QPoint) -> None:
         """Occasionally changes its mind partway through a horizontal walk
@@ -679,17 +745,25 @@ class WanderMixin:
         # Phase 3: this drift's weight table is assembled from the hour, the
         # needs vector, and any recent sensor events (music, notification,
         # low battery) -- still on the same random 3-7 min timer.
+        # An activity's mood holds for as long as the activity does; otherwise
+        # drift_mood usually keeps an ordinary mood and never lands on
+        # grumpy/nervous/... without a cause.
+        # The drift moves the emotion engine's baseline; a live reaction
+        # stays on top until it decays, so drift starts from the baseline.
         before = self.mood
-        self.mood = mood_weighting.pick_mood(
-            self.mood,
-            datetime.now().hour,
-            self.worker.state.needs,
-            self.worker.state.recent_events.active(),
-            extra_bias=self.worker.state.emotional_events.bias_weights(),
+        engine = self._emotion_engine()
+        current = engine.state.baseline if engine is not None else self.mood
+        activity_mood = self._activity_style().mood
+        self._set_baseline_mood(
+            activity_mood or mood_weighting.drift_mood(
+                current,
+                datetime.now().hour,
+                self.worker.state.needs,
+                self.worker.state.recent_events.active(),
+                extra_bias=self.worker.state.emotional_events.bias_weights(),
+            ),
+            "drift",
         )
-        self.worker.state.mood = self.mood  # Phase 11: sync for the AI fallback
-        if self.mood != before:
-            debug_log.log("mood", old=before, new=self.mood, reason="drift")
         # Character 2.0 Phase 12 gap-fill: a grumpy mood resolving shortly
         # after being "teased" gets an implicit apology beat (see
         # ReactionsMixin._maybe_fire_apology, ui_reactions.py).

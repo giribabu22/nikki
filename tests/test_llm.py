@@ -568,7 +568,9 @@ def test_stream_complete_with_history_json(monkeypatch):
     sentences = [r[0] for r in results if r[0]]
     emotions = [r[1] for r in results if r[1]]
 
-    assert sentences == ["Hello.", "How is it going?", "Everything looks fine."]
+    # "Hello." alone is too short to be its own synthesis clip; it's voiced
+    # in one breath with the sentence after it.
+    assert sentences == ["Hello. How is it going?", "Everything looks fine."]
     assert emotions == ["happy"]
 
 

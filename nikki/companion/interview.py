@@ -393,6 +393,7 @@ def _llm_question(config: InterviewConfig, transcript: list[dict]) -> str | None
         # really just starved of tokens.
         max_tokens=300,
         temperature=0.9,
+        timeout=25.0,
     )
 
 
@@ -404,6 +405,7 @@ def _llm_feedback(config: InterviewConfig, question: str, answer: str) -> str | 
         ],
         max_tokens=250,  # see _llm_question's comment on reasoning-model headroom
         temperature=0.6,
+        timeout=25.0,
     )
 
 
@@ -416,6 +418,7 @@ def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None
         ],
         max_tokens=700,  # see _llm_question's comment on reasoning-model headroom; the JSON summary is also the longest reply of the three
         temperature=0.4,
+        timeout=35.0,
     )
     if not reply:
         return None

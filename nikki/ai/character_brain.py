@@ -251,3 +251,137 @@ def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict
         ),
         held,
     )
+
+
+# -- Emotion -> behaviour: what her body does about what she just felt -------
+#
+# The emotion engine (nikki/ai/emotion_engine.py) decides *what she feels*;
+# this decides *what she does about it*. The reaction table (avatar/
+# reactions.py) still owns the spoken line for bus events; these gestures
+# are wordless and never change Bubble.status, so one landing mid-reply
+# can't end the conversation tier early. Keyed by the reaction's cause,
+# optionally narrowed by the mood it produced -- teasing that read as banter
+# (playful) gets a wink, teasing that annoyed her (grumpy) gets a huff.
+
+
+@dataclass(frozen=True)
+class GestureRule:
+    variants: tuple[str, ...]  # the gestures to choose from, least recently used first
+    tier: str  # the state_machine tier the gesture needs
+    familiar: tuple[str, ...] = ()  # extra variants once you're friends (familiar greetings)
+    flourish: bool = True  # decorative: skipped rather than repeated back to back
+
+
+_CONVERSATION = state_machine.CONVERSATION
+_ATTENTION = state_machine.ATTENTION
+_AMBIENT = state_machine.AMBIENT
+
+EMOTIONAL_BEHAVIOURS: dict[tuple[str, str | None], GestureRule] = {
+    ("user_greeted", None): GestureRule(("wave",), _CONVERSATION, familiar=("hop",)),
+    ("user_praised", None): GestureRule(("celebrate", "hop"), _CONVERSATION),
+    ("praise", None): GestureRule(("celebrate", "hop"), _CONVERSATION),
+    ("user_thanked", None): GestureRule(("thank_you",), _CONVERSATION),
+    ("user_teased", "playful"): GestureRule(("tease",), _CONVERSATION),
+    ("user_teased", "grumpy"): GestureRule(("huff",), _CONVERSATION),
+    ("teased", "playful"): GestureRule(("tease",), _ATTENTION),
+    ("teased", "grumpy"): GestureRule(("huff",), _ATTENTION),
+    ("user_asked_help", None): GestureRule(("attend",), _CONVERSATION, flourish=False),
+    ("user_interrupted", None): GestureRule(("attend",), _CONVERSATION, flourish=False),
+    ("user_accomplished", None): GestureRule(("celebrate",), _CONVERSATION),
+    ("build_success", None): GestureRule(("celebrate",), _AMBIENT),
+    ("user_said_goodnight", "sleepy"): GestureRule(("yawn_sleep",), _CONVERSATION, flourish=False),
+    ("user_said_goodnight", "content"): GestureRule(("wave",), _CONVERSATION),
+    ("cursor_play", None): GestureRule(("chase",), _ATTENTION, flourish=False),
+    ("ignored", None): GestureRule(("look_at_user",), _AMBIENT, flourish=False),
+}
+
+# A decorative gesture isn't repeated within this long -- the second
+# compliment in a row gets a different flourish, or none.
+GESTURE_REPEAT_S = 45.0
+_FAMILIAR_LEVELS = ("friend", "close friend", "best friend")
+
+
+@dataclass(frozen=True)
+class EmotionSignals:
+    """What decide_emotional_response needs, assembled by the caller from
+    the engine's new state and the live Bubble."""
+
+    cause: str | None  # the event behind the reaction (EmotionalState.cause)
+    mood: str | None
+    intensity: float
+    current_tier: str  # state_machine.effective_tier right now
+    affection_level: str
+    now: float
+    last_gesture_at: dict[str, float]  # gesture -> monotonic time last played
+    settling: bool = False
+
+
+def _rule_for(cause: str | None, mood: str | None) -> GestureRule | None:
+    if cause is None:
+        return None
+    return EMOTIONAL_BEHAVIOURS.get((cause, mood)) or EMOTIONAL_BEHAVIOURS.get((cause, None))
+
+
+def decide_emotional_response(signals: EmotionSignals) -> BehaviorDecision | None:
+    """The gesture for a reaction that just landed, or None. Settling and
+    decaying back to baseline never gesture -- only a fresh cause does."""
+    if signals.settling:
+        return None
+    rule = _rule_for(signals.cause, signals.mood)
+    if rule is None:
+        return None
+    if not state_machine.may_enter(signals.current_tier, rule.tier):
+        return None
+    variants = rule.variants
+    if rule.familiar and signals.affection_level in _FAMILIAR_LEVELS:
+        variants = variants + rule.familiar
+    never = float("-inf")
+    ordered = sorted(variants, key=lambda g: signals.last_gesture_at.get(g, never))
+    gesture = ordered[0]
+    since = signals.now - signals.last_gesture_at.get(gesture, never)
+    if rule.flourish and since < GESTURE_REPEAT_S:
+        return None
+    return BehaviorDecision(
+        action="emotional_gesture",
+        intensity="engaged" if signals.intensity >= 0.6 else "subtle",
+        animation_hint=gesture,
+        target=signals.cause,
+        priority=rule.tier,
+        reason=f"cause={signals.cause} mood={signals.mood} intensity={signals.intensity:.2f} gesture={gesture}",
+    )
+
+
+# Checking whether you're still around, while you're idle: she wakes from
+# her doze, looks for you, and settles back. Unanswered checks back off
+# (15 min, 30, 60) and stop after three until you come back -- curious,
+# never nagging.
+CHECK_ON_USER_BASE_S = 900.0
+CHECK_ON_USER_MAX_UNANSWERED = 3
+
+
+@dataclass(frozen=True)
+class CheckSignals:
+    now: float
+    idle: bool  # OS input idle: maybe reading, maybe gone
+    away: bool  # locked screen / camera sees nobody -- certainly gone
+    tier_ok: bool  # nothing above IDLE in progress
+    idle_since: float  # monotonic time the idle stretch began
+    last_check_at: float
+    unanswered: int  # checks since the user was last active
+
+
+def decide_check_on_user(signals: CheckSignals) -> BehaviorDecision | None:
+    if not signals.idle or signals.away or not signals.tier_ok:
+        return None
+    if signals.unanswered >= CHECK_ON_USER_MAX_UNANSWERED:
+        return None
+    wait = CHECK_ON_USER_BASE_S * (2 ** signals.unanswered)
+    since = signals.now - max(signals.last_check_at, signals.idle_since)
+    if since < wait:
+        return None
+    return BehaviorDecision(
+        action="check_on_user",
+        animation_hint="look_at_user",
+        priority=state_machine.AMBIENT,
+        reason=f"idle {since / 60:.0f} min, check {signals.unanswered + 1} of {CHECK_ON_USER_MAX_UNANSWERED}",
+    )

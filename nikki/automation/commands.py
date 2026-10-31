@@ -11,10 +11,10 @@ import subprocess
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from nikki.ai import history, llm, threads
+from nikki.ai import history, llm, social_cues, threads
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
-from nikki.core import guard
+from nikki.core import debug_log, guard
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play, presence, vision_games
 from nikki.ai.conversation import ConversationContext
@@ -59,6 +59,14 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "memory cards / simon says *",
         "reaction time *",
         "quick draw / target practice *",
+    ]),
+    ("Inside Apps (NIKKI_UI_AUTOMATION)", [
+        "what can I click in notepad",
+        "read the address bar in explorer",
+        "click save in notepad",
+        "type hello into notepad",
+        "replace the text in notepad with hello",
+        "inside apps report",
     ]),
     ("Gesture Control", [
         "start gesture control / stop gesture control",
@@ -148,6 +156,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "what is your name",
         "good morning / afternoon / evening",
         "repeat that",
+        "that's all / stop listening",
         "bye",
         "quit / exit",
     ]),
@@ -166,8 +175,23 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "Show/Hide -- toggle Nikki's visibility",
         "Type to Nikki... -- type instead of speaking",
         "Mute -- stop Nikki listening/speaking",
+        "Ctrl+Alt+N, from any app -- talk without tapping her, or cut her off mid-sentence "
+        "(change it with NIKKI_TALK_HOTKEY)",
+        "Keep listening after I answer -- after she replies, the mic stays open a few seconds for your "
+        "next sentence, so one tap carries a back-and-forth; stay quiet or say \"that's all\" to end it. "
+        "When she asks you something herself (a reminder, a break), she listens for your answer too",
         "Help -- this window",
+        "Setup... -- your name, home city, AI key and the optional switches, including working inside apps",
         "Feature Status -- see which optional features are configured on",
+    ]),
+    ("Inside Apps", [
+        "Inside Apps submenu -- see what you can click in Notepad, File Explorer or VS Code, "
+        "have Notepad read aloud, or hear how it's gone, with one click",
+        "Click or type something... -- opens the typing bar for \"click save in notepad\" or "
+        "\"type hello into notepad\"; she always asks before clicking or typing, even when you say it",
+        "Off by default -- turn it on with the \"Work inside ...\" box in Setup..., then restart Nikki",
+        "Never: passwords, browsers, sign-in or admin prompts, a window's own Close button, "
+        "typing over existing text (say \"replace\"), or Delete-type buttons you didn't name exactly",
     ]),
     ("Camera & Gestures", [
         "Start/Stop gesture control -- turn your head to steer the cursor, pinch to click/drag, two fingers to scroll",
@@ -230,14 +254,15 @@ def _canonical_phrases() -> list[str]:
 _KNOWN_PHRASES = _canonical_phrases()
 
 
-def _closest_command(text: str) -> str | None:
+def _closest_command(text: str, cutoff: float = 0.65) -> str | None:
     """The closest known command phrase to an unmatched utterance, or None
     if nothing's close enough to be a confident guess. cutoff=0.65 was
     picked empirically: it catches realistic mishears/typos ("play trivial"
     -> "play trivia") while producing zero false positives against genuine
     unrelated fallback phrases ("I'm feeling tired today", "blah blah
-    unknown") -- see tests/test_commands_help.py."""
-    matches = difflib.get_close_matches(text, _KNOWN_PHRASES, n=1, cutoff=0.65)
+    unknown") -- see tests/test_commands_help.py. A higher `cutoff` is for
+    when Nikki can just answer instead (see handle)."""
+    matches = difflib.get_close_matches(text, _KNOWN_PHRASES, n=1, cutoff=cutoff)
     return matches[0] if matches else None
 
 
@@ -757,39 +782,157 @@ def _plan_with_tools(state: NikkiState, prompt: str, history_msgs: list[dict]) -
 
 
 def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
-    """Helper to stream an AI response sentence-by-sentence to TTS."""
+    """Stream an AI reply to the voice sentence by sentence.
+
+    The reply's emotion usually arrives first (llm's emotion-first JSON):
+    it's published straight away, so her face changes as she starts
+    talking rather than after she's finished, and every sentence is voiced
+    in it. Each sentence is queued while the one before it is playing, so
+    the next one synthesizes during playback instead of in a silent gap
+    after it -- one ahead only, so an interruption leaves at most one
+    queued sentence behind."""
     if state.bus is not None:
         state.bus.publish("state_changed", status="thinking")
 
-    full_speech = []
-    final_emotion = None
+    spoke = False
+    reply_emotion = None
+    queued: list = []
 
     try:
-        generator = llm.stream_complete_with_history(prompt, llm.build_context(state), history_msgs)
+        generator = llm.stream_complete_with_history(prompt, llm.build_context(state, query=prompt), history_msgs)
         if generator is None:
             return False
 
         for sentence, emotion in generator:
+            if tts.interrupted():
+                # Talked over or tapped: stop generating the rest of the
+                # reply instead of voicing it after the cut.
+                break
+            if emotion and reply_emotion is None:
+                reply_emotion = emotion
+                if state.bus is not None:
+                    state.bus.publish("llm_emotion", emotion=emotion)
             if sentence:
-                target_emotion = emotion or getattr(state, "mood", None)
-                if target_emotion:
-                    tts.perform(sentence, emotion=target_emotion)
-                else:
-                    tts.say(sentence)
-                full_speech.append(sentence)
-            if emotion:
-                final_emotion = emotion
-    except Exception:
+                spoke = True
+                queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), wait=False))
+                if len(queued) > 1:
+                    _wait_spoken(queued.pop(0))
+    except Exception as exc:
+        debug_log.log("llm", action="stream_reply", status="error", error=type(exc).__name__)
+    finally:
+        for done in queued:
+            _wait_spoken(done)
+
+    # Each sentence already reached the conversation history as it was
+    # queued (NikkiState.record_spoken merges them into one turn).
+    return spoke
+
+
+def _wait_spoken(done) -> None:
+    """Block until a sentence queued with wait=False has been played (or
+    dropped). None: there was nothing to wait for."""
+    if done is not None:
+        done.wait()
+
+
+# With an AI key these are conversation, not commands: their canned handlers
+# answer "how are you" with a status readout ("I'm feeling curious. I'm
+# getting sleepy. We're basically best friends.") where a person would just
+# talk back -- and the model already has the mood/affection behind it.
+_CHAT_INTENTS = frozenset({
+    "HOW_DO_YOU_FEEL", "AFFECTION_STATUS", "RELATIONSHIP_STATUS", "NAME_TELL",
+    "USER_NAME_TELL", "GREETING_HELLO", "GREETING_TIME_OF_DAY", "HAPPY_BIRTHDAY",
+    "THANK_YOU", "APOLOGY", "USER_EMPATHY", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO",
+    "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK",
+})
+
+# One-keyword matchers that only mean the command in a short utterance
+# (max words): "help" is the help menu, "I need help picking a laptop
+# for college" is a conversation; "quit" closes Nikki, "should I quit my
+# job" must not. Longer than this, the keyword is never run as the command.
+_SHORT_ONLY_INTENTS = {"HELP": 4, "BYE": 5, "QUIT": 4, "JOKE": 10, "PRAISE": 6}
+
+# "mute" / "go to sleep" said *to her* -- not "my commute was brutal", "the
+# mutex deadlocked" or "I couldn't go to sleep last night", which all used
+# to silence her until "unmute".
+_MUTE_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|hey|nikki|niki|please|just|now|you can|can you|could you)[ ,]+)*"
+    r"(?:mute|go to sleep)(?:[ ,]+(?:now|nikki|niki|please|yourself|for a (?:bit|while)))*[ .!]*$"
+)
+
+_AI_DID_YOU_MEAN_CUTOFF = 0.8
+
+# Bare yes/no intents: with no question pending they answer on their own
+# ("Sounds good!"); right after she asked something, the answer belongs to
+# that conversation.
+_ANSWER_INTENTS = frozenset({"CONFIRM", "CANCEL"})
+
+# What the planner's tools can do (ai/planner.py TOOL_DEFINITIONS), plus
+# the ways people ask for something. Anything else -- "ugh, long day",
+# "do you like jazz" -- is conversation: it streams straight back without a
+# tool-calling round trip, so she starts talking sooner, the reply keeps
+# its emotion, and the tool schema isn't sent for a chat.
+_ACTION_RE = re.compile(
+    r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
+    r"weather|forecast|temperature|rain(ing)?|music|song|playlist|interview|practi[cs]e|remember|note|"
+    r"focus|disturb|cpu|battery|disk|system|click|type|window|notepad|app|set|turn (on|off)|check|"
+    r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm)|"
+    r"can you|could you|would you|will you|please|i want you to|i need you to|help me)\b"
+)
+
+
+def _wants_action(text: str) -> bool:
+    """Might this need one of the planner's tools? Generous on purpose: a
+    false positive only costs the streamed reply, a false negative a task
+    she could have done."""
+    return bool(_ACTION_RE.search(text))
+
+
+def _answers_her_question(text: str, conv) -> bool:
+    """A bare "yeah" / "nope" right after Nikki asked something."""
+    if conv is None or not conv.answering_question():
         return False
+    matched = REGISTRY.match(text)
+    return matched is not None and matched[0].name in _ANSWER_INTENTS
 
-    if full_speech:
-        # Each sentence already reached the conversation history as it was
-        # spoken (NikkiState.record_spoken merges them into one turn).
-        if final_emotion and state.bus is not None:
-            state.bus.publish("llm_emotion", emotion=final_emotion)
-        return True
 
-    return False
+def _keyword_overreach(text: str) -> bool:
+    """A one-keyword command matched inside a longer sentence."""
+    matched = REGISTRY.match(text)
+    limit = _SHORT_ONLY_INTENTS.get(matched[0].name) if matched else None
+    return limit is not None and len(text.split()) > limit
+
+
+def _is_conversation(text: str) -> bool:
+    """With an AI key: should this go to Nikki herself rather than the
+    canned handler it happens to match?"""
+    matched = REGISTRY.match(text)
+    return matched is not None and (matched[0].name in _CHAT_INTENTS or _keyword_overreach(text))
+
+
+def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True) -> bool:
+    """Answer through the model -- acting through safe tools when that's
+    what's asked, else just talking -- then let the reflector learn from
+    the exchange. False if the model couldn't be reached."""
+    history_msgs = conv.build_history() if conv is not None else []
+    use_tools = tools and AI_TOOLS and _wants_action(spoken_text.lower())
+    replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs)) or _stream_ai_reply(
+        state, spoken_text, history_msgs
+    )
+    reflector = getattr(state, "reflector", None)
+    if replied and reflector is not None:
+        reflector.note_exchange()
+    return replied
+
+
+def _feel_social_cue(spoken_text: str, state: NikkiState) -> None:
+    """Greeting, thanks, praise, teasing, asking for help, finishing
+    something, saying good night (nikki/ai/social_cues.py) -> the emotion
+    engine, which weighs it against context and the relationship."""
+    engine = getattr(state, "emotion", None)
+    cue = social_cues.classify(spoken_text)
+    if cue and engine is not None:
+        engine.feel(cue)
 
 
 def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source: str = "voice") -> None:
@@ -818,34 +961,50 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
             _action_done(state, "unmute")
         return
 
-    if ("mute" in text or "go to sleep" in text) and "volume" not in text:
+    if _MUTE_RE.match(text):
         state.muted = True
         tts.say("Muted, call my name to wake me.")
         _action_done(state, "mute")
         return
 
+    # --- How she feels about what you said ------------------------------
+    # Decided here, synchronously, before any reply is voiced -- so the
+    # reply, her face and her body all start from the same feeling (the
+    # emotion engine's listeners carry it to the avatar).
+    _feel_social_cue(spoken_text, state)
+
     # --- Clarification & Thread resolution -----------------------------
     if _resolve_open_thread(spoken_text, state):
         return
 
-    # --- Intent Registry dispatch (M4: One Intent Language) -----------
-    res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
-    if res is not None:
+    # --- Conversation goes to Nikki herself (AI key only) ---------------
+    # Straight to the streamed reply: nothing here needs a tool. If the
+    # model can't be reached, the canned handler below still answers.
+    ai = llm.available()
+    if ai and (_is_conversation(text) or _answers_her_question(text, conv)) and _ai_reply(
+        state, spoken_text, conv, tools=False
+    ):
         return
 
+    # --- Intent Registry dispatch (M4: One Intent Language) -----------
+    if not _keyword_overreach(text):
+        res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
+        if res is not None:
+            return
+
     # --- Near-miss did-you-mean fallback -------------------------------
-    suggestion = _closest_command(text)
+    # With the AI, only for a near-certain typo ("play rock paper scisors",
+    # 0.86); a sentence that merely resembles one ("what do you think about
+    # rust" ~ "what do you remember about me", 0.67) is someone talking to
+    # her, not a command she misheard.
+    suggestion = _closest_command(text, cutoff=_AI_DID_YOU_MEAN_CUTOFF if ai else 0.65)
     if suggestion is not None:
         tts.say(f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.')
         return
 
     # --- AI fallback: act through safe tools, else just converse --------
-    if llm.available():
-        history_msgs = conv.build_history() if conv is not None else []
-        if AI_TOOLS and _plan_with_tools(state, spoken_text, history_msgs):
-            return
-        if _stream_ai_reply(state, spoken_text, history_msgs):
-            return
+    if ai and _ai_reply(state, spoken_text, conv):
+        return
 
     tts.say("I'm still learning that one.")
 

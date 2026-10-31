@@ -217,4 +217,5 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
         tts.say(f"{OWNER_NAME}, network error, check your wifi")
         return None
     last_status = "heard"
+    print(f"You: {text}", flush=True)
     return text

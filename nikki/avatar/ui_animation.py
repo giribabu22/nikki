@@ -16,25 +16,25 @@ from nikki.ai.moods import FACE_MOUTH, FACE_SLEEPY_EYES, GLOW as _LISTEN_GLOW
 from nikki.ui.ui_shared import _ANIM_TICK_MS, _CELEBRATE_DURATION_S, _COLORS, _SIZE, _SPRITE_H, _SPRITE_W
 
 _ACTION_FRAME_MS = {
-    "idle": 700,
-    "walk": 90,
-    "run": 55,  # Phase 12 gap-fill: chase mode -- same WALK_RIGHT/LEFT frames, just cycled faster
-    "dance": 60,  # music reaction: the dance clip (or the walk clip sped up, on the built-in sheet)
-    "sleepy": 900,
-    "turn": 80,
-    "sit_down": 120,
-    "stand_up": 120,
-    "sitting": 700,
-    "bow": 150,
-    "cheer": 90,  # game-win celebration flourish (generated skins only)
-    "wave": 140,  # farewell/greeting wave (generated skins only)
+    "idle": 750,
+    "walk": 130,  # relaxed, natural stride pacing (~7.7 fps)
+    "run": 90,   # Phase 12 gap-fill: chase mode -- faster than walk, but clear and readable
+    "dance": 105, # music reaction: rhythmic, smooth jig
+    "sleepy": 950,
+    "turn": 110,
+    "sit_down": 135,
+    "stand_up": 135,
+    "sitting": 750,
+    "bow": 175,
+    "cheer": 125, # game-win celebration flourish
+    "wave": 160,  # farewell/greeting wave
     # Character 2.0 Phase 12 gap-fill: one-shot gestures, generated skins
     # only (built-in sheet still needs an artist -- ANIMATION_ART_SPEC.md).
-    "sad": 150,
-    "thank_you": 150,
-    "tease": 140,
-    "apology": 150,
-    "stretch": 140,
+    "sad": 160,
+    "thank_you": 160,
+    "tease": 155,
+    "apology": 160,
+    "stretch": 155,
     # Mood-idle poses (rows 17-24) -- tempo matches each pose's energy:
     # nervous/silly read as jittery, proud/grateful as slow and composed.
     "happy": 240,
@@ -199,7 +199,11 @@ class AnimationMixin:
             self._draw_x_eyes(painter)
         if self._celebrating():
             self._draw_confetti(painter)
-        elif self.status == "idle" and self._action in _MOOD_NEUTRAL_ACTIONS and not self._playing_dead():
+        elif (
+            (self.status == "idle" or getattr(self, "_voice_live", False))
+            and self._action in _MOOD_NEUTRAL_ACTIONS
+            and not self._playing_dead()
+        ):
             # The mood-idle poses (rows 17-24) only cover the *resting*
             # pose -- walk/run/the held sit pose reuse the same generic
             # face for every mood (moods.py's BASE_CLIP only ever swaps the
@@ -302,6 +306,8 @@ class AnimationMixin:
         than a fourth shape."""
         mood = getattr(self, "_performance_mood", None) or self.mood
         mouth = FACE_MOUTH.get(mood, "neutral")
+        if getattr(self, "_mouth_open", False):
+            mouth = "o"  # mid-syllable while she's talking (performance.mouth_open)
         if mouth == "neutral":
             return
         w, h = self.width(), self.height()
@@ -427,7 +433,7 @@ class AnimationMixin:
             painter.setBrush(QBrush(QColor(20, 20, 20)))
             painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
         else:
-            mouth = FACE_MOUTH.get(face_mood, "neutral")
+            mouth = "o" if getattr(self, "_mouth_open", False) else FACE_MOUTH.get(face_mood, "neutral")
             if mouth == "smile":
                 pen = QPen(QColor(20, 20, 20), 2)
                 painter.setPen(pen)
@@ -544,6 +550,7 @@ class AnimationMixin:
             self._sync_action()
             self._advance_animation()
         self._poll_speech()
+        self._emotion_tick()
         self._poll_debug_hud()
         self._publish_proximity()
         self._publish_music()
@@ -605,6 +612,10 @@ class AnimationMixin:
                 and self._on_action_done is None
             ):
                 self._set_action("idle", sprites.IDLE)
+            elif self.status == "speaking":
+                # Never show walk/run or sleep while speaking without a performance body action
+                if self._action in ("walk", "run", "sleepy"):
+                    self._set_action("idle", sprites.IDLE)
             return
         if (
             self._action in _ONE_SHOT_BODY_ACTIONS
@@ -620,6 +631,11 @@ class AnimationMixin:
             # Stay frozen in the sit pose _execute_reaction set -- paintEvent
             # tilts it and draws X eyes for the duration; _revive_from_death
             # ends this on its own timer, not a per-tick check here.
+            return
+        if getattr(self, "_os_idle_napping", False) and sprites.SLEEPY:
+            # Asleep (idle nap, or after good night) stays asleep -- the
+            # mood pose below used to replace the nap on the very next tick.
+            self._set_action("sleepy", sprites.SLEEPY)
             return
         if time.monotonic() < self._dancing_until and not self._is_wandering:
             # Generated skins ship a real dance clip (arms up, bounce); the
@@ -644,7 +660,10 @@ class AnimationMixin:
             if base_clip == "sleepy":
                 self._set_action("sleepy", sprites.SLEEPY)
             elif base_clip == "walk":
-                self._set_action("walk", self._walk_clip())  # excited paces in place
+                if self._is_wandering:
+                    self._set_action("walk", self._walk_clip())
+                else:
+                    self._set_action("happy", sprites.HAPPY if sprites.HAPPY else sprites.IDLE)
             else:
                 # Every other mood points at its own dedicated pose
                 # (make_avatar.py rows 17-24) -- MOOD_CLIP_FRAMES is read

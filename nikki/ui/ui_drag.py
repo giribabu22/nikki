@@ -6,7 +6,7 @@ from __future__ import annotations
 import random
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 
 from nikki.interaction import tts
 from nikki.ai.moods import WANDER_PAUSE_MS as _WANDER_PAUSE_MS
@@ -21,12 +21,19 @@ _FALL_MAX_SPEED_PX = 30.0  # terminal velocity for the drop
 
 class DragMixin:
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MiddleButton:
+            if hasattr(self, "_chat_bar") and self._chat_bar is not None:
+                top_left = self.mapToGlobal(QPoint(0, 0))
+                self._chat_bar.show_at(top_left.x() + self.width() // 2, top_left.y())
+            return
         if event.button() == Qt.LeftButton:
             pos = event.globalPosition().toPoint()
             self._drag_offset = pos - self.pos()
             self._press_pos = pos
             self._falling = False  # picking it up mid-fall cancels the drop
             self._fall_vel = 0.0
+            # _halt_activity wakes her; a tap (not a drag) stretches awake.
+            self._napped_at_press = getattr(self, "_os_idle_napping", False)
             self._halt_activity()
             self._react_to_pickup()
             # Petting: if the press turns into a held-still hold rather than
@@ -126,6 +133,7 @@ class DragMixin:
             self._pause_before_wandering()
         if moved < 5 and not self._petted_this_press:  # a tap, not a drag or a pet
             self._on_tapped()
+        self._napped_at_press = False
 
     def _pause_before_wandering(self) -> None:
         low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])
@@ -164,10 +172,16 @@ class DragMixin:
         # runs synchronously inside handle()), so status alone can't tell
         # "is she talking right now" the way tts.is_speaking() can. A tap
         # that isn't an interrupt still requires full idle, unchanged.
-        if tts.is_speaking():
+        # is_busy() also covers the gap while the next sentence of a reply
+        # is still being synthesized -- a tap there interrupts too, and
+        # stop_speaking() drops the rest of the reply (tts._interrupted).
+        if tts.is_speaking() or tts.is_busy():
             tts.stop_speaking()
         elif self.status != "idle":
             return  # already mid listen/respond cycle, and not currently speaking
+        if getattr(self, "_napped_at_press", False):
+            self._napped_at_press = False
+            self._wake_up()
         now = time.monotonic()
         # Phase 9: a tap is also a "click" reaction (visual jump flourish);
         # two taps within half a second count as a double-click.

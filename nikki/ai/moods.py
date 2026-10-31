@@ -45,7 +45,7 @@ BASE_CLIP = {
     "curious": "curious",
     "sleepy": "sleepy",
     "playful": "playful",
-    "excited": "walk",
+    "excited": "happy",
     "silly": "silly",
     "grumpy": "grumpy",
     "nervous": "nervous",
@@ -97,19 +97,19 @@ REVERSAL_CHANCE = {  # per-walk chance of changing its mind and heading back
 _FLAT_PAUSE = (30_000, 70_000)
 WANDER_PAUSE_MS = {mood: _FLAT_PAUSE for mood in MOODS}
 
-WALK_SPEED_PX = {  # per animation tick
-    "happy": 3.0,
-    "curious": 3.0,
-    "sleepy": 1.5,
-    "playful": 4.0,
-    "excited": 5.0,
-    "silly": 4.0,
-    "grumpy": 2.0,
-    "nervous": 3.5,
-    "content": 1.5,
-    "proud": 3.0,
-    "grateful": 2.5,
-    "shocked": 2.0,
+WALK_SPEED_PX = {  # per animation tick (~33ms) -- calm, natural movement
+    "happy": 2.2,
+    "curious": 2.2,
+    "sleepy": 1.2,
+    "playful": 2.8,
+    "excited": 3.2,
+    "silly": 2.8,
+    "grumpy": 1.6,
+    "nervous": 2.4,
+    "content": 1.2,
+    "proud": 2.2,
+    "grateful": 2.0,
+    "shocked": 1.6,
 }
 
 # Listening-glow tint (used by the breathing halo and sound waves). Thinking

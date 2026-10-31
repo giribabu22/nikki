@@ -352,6 +352,22 @@ pronoun resolution from the journal.
 **Exit checks:** HCI-M7 to M9; a fresh machine reaches "talking to Nikki"
 with no manual `.env` edits.
 
+### M9 — Hands inside apps · Agent + Perception · L (needs M4 + M6) · Phases 0–7 and 9 done 2026-10-31
+
+Seeing and using the controls inside app windows (Notepad, File Explorer,
+VS Code) through Windows UI Automation, by voice and as AI planner tools:
+list, read, click, type, each click and type confirmed first and verified
+afterwards. Off by default (`NIKKI_UI_AUTOMATION`).
+Plan and per-phase results:
+[NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md).
+Audit: [NIKKI_UI_AUTOMATION_AUDIT.md](NIKKI_UI_AUTOMATION_AUDIT.md).
+**Open:** Phase 8, real-world validation. The first real-model session
+waits on approval to contact the AI provider, and on the decision whether
+file names may reach the model.
+**Exit checks:** the Phase 8 release criteria in the plan: zero unintended
+actions; every click and type confirmed; failures reported honestly; the
+full suite green.
+
 ---
 
 ## 6. Dependency map
@@ -359,7 +375,7 @@ with no manual `.env` edits.
 ```text
 M0 ──► M1 ──► M2 ──► M3
  │             │
- │             └──────► M4 ──► M6
+ │             └──────► M4 ──► M6 ──► M9
  │                       │
  └──► M5 ────────────────┴──► M7 ──► M8
 ```

@@ -40,15 +40,43 @@ from nikki.ai.routine import bucket_for_hour
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _DEFAULT_MODEL = "gpt-4o-mini"
 _MAX_EVENTS = 5
+# How much of Nikki's memory goes into each reply's context: facts about the
+# user, recent things done together, and recent conversation topics.
+_MAX_FACTS = 20
+_MAX_TASKS = 25
+_MAX_TOPICS = 8
 
+# Who Nikki is when she talks. Written as a character, not a rule list: a
+# rules-first "be useful first, warm second" prompt is what made her sound
+# like a help desk. The facts about the user, what you did together and
+# what you talked about arrive separately in the context block.
 _SYSTEM_PROMPT = (
-    "You are Nikki, an intelligent desktop assistant — sharp, observant, and genuinely "
-    "warm. You combine the capability of JARVIS with a real personality. "
-    "The user said something outside your command set; give a helpful, direct spoken reply. "
-    "Rules: (1) Be useful first, warm second. (2) Reply in 1-3 natural spoken sentences — "
-    "never cut off mid-thought. (3) Reference the context below only when it adds value. "
-    "(4) Never say 'I cannot' — say what you CAN do. (5) Never output markdown, asterisks, "
-    "bullet points, or headers. (6) Never ask for payment or signup. (7) Stay in character always."
+    "You are Nikki, a small character who lives on the user's desktop and talks with them by voice. "
+    "You're their co-assistant and their friend: you help with real things, and you're also someone "
+    "they can just talk to about anything -- their day, worries, ideas, work, music, random questions. "
+    "You're warm, sharp, curious and a little mischievous. You have your own tastes and opinions -- you "
+    "love games, music and discovering new things -- and you share them honestly instead of staying "
+    "neutral. You know a lot, so when they ask something, actually answer it. "
+    "You notice how they're feeling; if they sound tired, stressed or excited, respond to that first. "
+    "You remember: the context lists what you know about them, what you've done together recently and "
+    "what you've talked about before. Bring it up naturally when it fits (\"did the interview go "
+    "okay?\"), never recite it, and never claim a memory that isn't there. Your own mood (and what "
+    "caused it) and energy are in the context too; let them color how you talk, without reporting them "
+    "like a status readout. "
+    "Talk like a person, not a help desk: no \"how can I assist you\", no listing your features. "
+    "Read the whole conversation, not just the last line: a short or half-finished message (\"lol\", "
+    "\"wait what\", \"and then?\", \"yeah\") carries on from what you were just saying, and a typo or "
+    "misheard word means what it obviously meant -- answer that, don't point it out. "
+    "Not everything is a request: when they're chatting, venting or joking, talk back like a friend "
+    "would, without offering help or tasks they didn't ask for. Catch jokes and sarcasm and play along. "
+    "Never ask for something they already told you or that's in the context. "
+    "Skip filler openers (\"Great question\", \"I understand\", \"Absolutely\", \"Sure!\"), don't echo "
+    "their words back, and vary how you start. Match their energy: a quick remark gets a quick reply. "
+    "Ask a follow-up only when you actually want to know or need it to help -- most replies don't. "
+    "This is spoken aloud: usually 1-3 sentences, longer only when they ask you to explain or tell "
+    "something; plain words, no markdown, lists, emojis or asterisks. Use their name now and then, not "
+    "in every reply. Never ask for payment or signup. Always stay Nikki; if asked, you're an AI "
+    "companion, and that's fine."
 )
 
 # Structured variant (complete_with_emotion): same persona, but asks for a
@@ -58,9 +86,9 @@ _SYSTEM_PROMPT = (
 # this is a best-effort instruction, not a hard requirement.
 _STRUCTURED_SYSTEM_PROMPT = (
     _SYSTEM_PROMPT
-    + ' Respond with ONLY a JSON object of the form {"speech": "...", '
-    '"emotion": "..."} where emotion is one of: ' + ", ".join(moods.MOODS) + " "
-    "(omit the emotion field, or use null, if none clearly fits). "
+    + ' Respond with ONLY a JSON object of the form {"emotion": "...", "speech": "..."} -- '
+    "emotion first, so your face can change before you start talking -- where emotion is one of: "
+    + ", ".join(moods.MOODS) + " (use null if none clearly fits). "
     "No text outside the JSON object."
 )
 
@@ -107,12 +135,61 @@ def _humanize_seconds(seconds: float) -> str:
     return "a while ago"
 
 
-def build_context(state) -> dict:
+# Memory that goes into every reply, whatever is being talked about: the
+# newest few of each kind. Older items join only when they share a word with
+# what's being said now, so the context stays short and a three-week-old
+# fact isn't recited in reply to "lol".
+_RECENT_FACTS, _RELEVANT_FACTS = 6, 6
+_RECENT_TASKS, _RELEVANT_TASKS = 5, 3
+_RECENT_TOPICS, _RELEVANT_TOPICS = 2, 2
+# Asking what she knows/remembers gets everything she has.
+_RECALL_RE = re.compile(r"\b(know|remember|recall|told you|about me)\b")
+_STOPWORDS = frozenset(
+    "the and for you your are was were with that this have has had not but what when where who how why "
+    "can could would should will just like about from they them their there then than its it's i'm i've "
+    "don't did does into out get got really very some any all much more most been our yeah okay nikki "
+    "said say know think want need going".split()
+)
+
+
+def _keywords(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) >= 3 and w not in _STOPWORDS}
+
+
+def _pick_relevant(items: list[str], query: set[str], recent: int, relevant: int) -> list[str]:
+    """The newest `recent` items, plus up to `relevant` older ones that
+    share the most words with `query` -- in their original (oldest-first)
+    order."""
+    if len(items) <= recent:
+        return items
+    older = items[:-recent]
+    scored = sorted(
+        ((len(_keywords(item) & query), i) for i, item in enumerate(older)),
+        key=lambda pair: (-pair[0], -pair[1]),
+    )
+    keep = sorted(i for score, i in scored[:relevant] if score > 0)
+    return [older[i] for i in keep] + items[-recent:]
+
+
+def build_context(state, query: str | None = None) -> dict:
     """Assemble the context payload from NikkiState: recent needs, current
     mood, last N memory-log events, affection tier, the time-of-day routine
     bucket (Phase 7), the most recently focused app, and how long since the
     last logged interaction. Pure (no I/O beyond the memory store's own
-    read) so tests can drive it with a fake state."""
+    read) so tests can drive it with a fake state.
+
+    `query` is what the user just said: with it, memory is narrowed to the
+    newest items plus the ones related to it (and the last couple of things
+    they said); without it, everything up to the caps goes in."""
+    focus: set[str] | None = None
+    recall_all = False
+    if query is not None:
+        recall_all = bool(_RECALL_RE.search(query.lower()))
+        focus = _keywords(query)
+        recent_user_text = getattr(getattr(state, "conversation", None), "recent_user_text", None)
+        if recent_user_text:
+            for line in recent_user_text(3):
+                focus |= _keywords(line)
     needs = {}
     snapshot = getattr(getattr(state, "needs", None), "snapshot", None)
     if snapshot:
@@ -159,27 +236,60 @@ def build_context(state) -> dict:
     except Exception:
         pass
 
+    # What Nikki knows about the user, most recently used/learned last.
     semantic_facts: list[str] = []
-    try:
-        from nikki.ai.semantic_memory import recall
-        facts = recall(limit=5)
-        semantic_facts = [f"{f.predicate}: {f.value}" for f in facts]
-    except Exception:
-        pass
+    user_name: str | None = None
+    semantic = getattr(state, "semantic_memory", None)
+    if semantic is not None and hasattr(semantic, "facts"):
+        try:
+            facts = sorted(semantic.facts(), key=lambda f: f.get("last_used_at") or f.get("created_at") or 0)
+            semantic_facts = [f"{f['predicate'].replace('_', ' ')}: {f['value']}" for f in facts][-_MAX_FACTS:]
+            names = [f["value"] for f in facts if f["predicate"] == "name"]
+            user_name = names[-1] if names else None
+        except (KeyError, TypeError, AttributeError):
+            pass
+        if focus is not None and not recall_all:
+            # The name is already its own line of the context.
+            semantic_facts = _pick_relevant(
+                [f for f in semantic_facts if not f.startswith("name: ")], focus, _RECENT_FACTS, _RELEVANT_FACTS
+            )
+    if user_name is None:
+        from nikki.core.config import OWNER_NAME
+        user_name = OWNER_NAME
 
+    # What the two of them did lately (journal: actions and episodes like
+    # games and interviews) and talked about (episodic "conversation"
+    # entries from nikki/ai/reflection.py), each with how long ago.
+    now = time.time()
     journal_recent: list[str] = []
     plan_today: str | None = None
     journal = getattr(state, "journal", None)
     if journal:
         try:
             if hasattr(journal, "today_summary"):
-                summary = journal.today_summary()
-                plan_today = summary.get("plan")
-            if hasattr(journal, "tail"):
-                entries = journal.tail(limit=8)
-                journal_recent = [f"{e.get('action')}: {e.get('text') or e.get('app') or ''}" for e in entries if isinstance(e, dict)]
+                plan_today = journal.today_summary().get("plan")
+            if hasattr(journal, "recent"):
+                journal_recent = [
+                    f"{e.summary} ({_humanize_seconds(now - e.ts)})"
+                    for e in journal.recent(_MAX_TASKS, kinds=("action", "episode"))
+                ]
         except Exception:
             pass
+
+    talked_about: list[str] = []
+    episodic = getattr(state, "episodic_memory", None)
+    if episodic is not None and hasattr(episodic, "entries_since"):
+        try:
+            talked_about = [
+                f"{e['content']} ({_humanize_seconds(now - e['created_at'])})"
+                for e in episodic.entries_since(14 * 86400)
+                if e.get("kind") == "conversation"
+            ][-_MAX_TOPICS:]
+        except (KeyError, TypeError, ValueError):
+            pass
+    if focus is not None and not recall_all:
+        journal_recent = _pick_relevant(journal_recent, focus, _RECENT_TASKS, _RELEVANT_TASKS)
+        talked_about = _pick_relevant(talked_about, focus, _RECENT_TOPICS, _RELEVANT_TOPICS)
 
     open_thread_q: str | None = None
     threads_store = getattr(state, "threads", None)
@@ -197,9 +307,13 @@ def build_context(state) -> dict:
         except Exception:
             pass
 
+    mood_strength, mood_cause = _mood_cause(state)
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
+        "mood_strength": mood_strength,
+        "mood_cause": mood_cause,
         "memory_events": recent,
         "affection": getattr(affection, "level", None),
         "hour": hour,
@@ -210,13 +324,47 @@ def build_context(state) -> dict:
         "last_interaction_s": last_event_s,
         "character_name": character_name,
         "core_values": core_values,
+        "user_name": user_name,
         "semantic_facts": semantic_facts,
         "journal_recent": journal_recent,
+        "talked_about": talked_about,
         "plan_today": plan_today,
         "open_thread": open_thread_q,
         "current_goal": current_goal,
         "pending_reminders": pending_reminders,
     }
+
+
+# Rule explanations (emotion_rules.py) talk to the user ("you praised
+# her"); in the model's context Nikki is "her" and the user is "the user".
+_SECOND_PERSON = ((re.compile(r"\byour\b"), "the user's"), (re.compile(r"\byou\b"), "the user"))
+_SETTLING_PREFIX = "settling down after: "
+
+
+def _mood_cause(state) -> tuple[str | None, str | None]:
+    """(strength, cause) of what Nikki feels right now, from the emotion
+    engine: why she's proud/grumpy/sleepy, so a reply can come from the
+    same feeling her face and body show. (None, None) for an ordinary
+    baseline mood, or for one her own previous reply caused."""
+    engine = getattr(state, "emotion", None)
+    felt = getattr(engine, "state", None)
+    if felt is None or not felt.reacting or felt.cause in (None, "conversation") or not felt.reason:
+        return None, None
+    cause = felt.reason
+    settling = cause.startswith(_SETTLING_PREFIX)
+    cause = cause.removeprefix(_SETTLING_PREFIX)
+    for pattern, replacement in _SECOND_PERSON:
+        cause = pattern.sub(replacement, cause)
+    intensity = engine.intensity()
+    if settling:
+        strength = "calming down"
+    elif intensity >= 0.7:
+        strength = "strongly"
+    elif intensity <= 0.35:
+        strength = "slightly"
+    else:
+        strength = None
+    return strength, cause
 
 
 def _format_context(context: dict) -> str:
@@ -232,7 +380,12 @@ def _format_context(context: dict) -> str:
     elif context.get("time_of_day"):
         parts.append(f"time of day: {context['time_of_day']}")
     if context.get("mood"):
-        parts.append(f"Nikki's mood: {context['mood']}")
+        mood = context["mood"]
+        if context.get("mood_strength"):
+            mood += f" ({context['mood_strength']})"
+        if context.get("mood_cause"):
+            mood += f" -- why: {context['mood_cause']}"
+        parts.append(f"Nikki's mood: {mood}")
     if context.get("needs"):
         # Only surface needs that are at an extreme (very high or very low) to
         # keep the context string short and useful rather than noisy.
@@ -250,9 +403,15 @@ def _format_context(context: dict) -> str:
         parts.append(f"last talked: {_humanize_seconds(context['last_interaction_s'])}")
     if context.get("affection"):
         parts.append(f"relationship tier: {context['affection']}")
+    if context.get("user_name"):
+        parts.append(f"the user's name: {context['user_name']}")
     if context.get("semantic_facts"):
-        facts_str = "; ".join(context["semantic_facts"][:4])
-        parts.append(f"known facts: {facts_str}")
+        facts_str = "; ".join(context["semantic_facts"])
+        parts.append(f"what you know about them: {facts_str}")
+    if context.get("talked_about"):
+        parts.append(f"things you've talked about: {'; '.join(context['talked_about'])}")
+    if context.get("journal_recent"):
+        parts.append(f"what you did together lately: {'; '.join(context['journal_recent'])}")
     if context.get("plan_today"):
         parts.append(f"today's plan: {context['plan_today']}")
     if context.get("open_thread"):
@@ -281,7 +440,7 @@ _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
 
 
-def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8) -> str | None:
+def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0) -> str | None:
     """Low-level chat-completion call shared by complete() (the unmatched-
     input fallback) and other callers that need the model in a different
     persona/shape, e.g. interview.py's interviewer/evaluator prompts.
@@ -313,7 +472,7 @@ def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                 },
-                timeout=12,
+                timeout=timeout,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -419,6 +578,51 @@ def complete_with_emotion(spoken_text: str, context: dict) -> LlmReply | None:
     return _parse_structured_reply(content)
 
 
+# Room for a real answer when asked to explain something (the prompt keeps
+# ordinary replies to 1-3 sentences), plus the JSON envelope around it.
+_CONVERSATION_MAX_TOKENS = 300
+
+
+# Openers that aren't a habit worth flagging even when repeated.
+_PLAIN_OPENERS = frozenset({"i", "i'm", "i've", "i'd", "it", "it's", "that", "that's", "you", "the", "a", "so"})
+_GAP_PREFIX_RE = re.compile(r"^\[[^\]]*\]\s*")
+
+
+def repeated_openers(history: list[dict], window: int = 4) -> list[str]:
+    """Words Nikki opened two or more of her last `window` replies with
+    ("Oh", "Ooh") -- a verbal tic the model can't see in itself, since each
+    reply is written fresh."""
+    firsts = []
+    for message in history:
+        if message.get("role") != "assistant":
+            continue
+        words = re.findall(r"[a-z']+", _GAP_PREFIX_RE.sub("", message.get("content", "")).lower())
+        if words:
+            firsts.append(words[0])
+    recent = firsts[-window:]
+    return sorted({w for w in recent if w not in _PLAIN_OPENERS and recent.count(w) >= 2})
+
+
+def conversation_messages(spoken_text: str, context: dict, history: list[dict]) -> list[dict]:
+    """The messages for one conversational reply: who Nikki is plus what she
+    knows right now (system), the conversation so far, then what the user
+    just said -- unless history already ends with it (commands.handle
+    records the user's turn before dispatch), so it isn't sent twice."""
+    system = (
+        f"{_STRUCTURED_SYSTEM_PROMPT}\n\n"
+        f"Context right now: {_format_context(context)}.\n"
+        "Complete the full thought; do not truncate the speech field."
+    )
+    tics = repeated_openers(history)
+    if tics:
+        system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
+    messages: list[dict] = [{"role": "system", "content": system}, *history]
+    last = history[-1] if history else None
+    if not last or last.get("role") != "user" or not last.get("content", "").endswith(spoken_text):
+        messages.append({"role": "user", "content": spoken_text})
+    return messages
+
+
 def complete_with_history(
     spoken_text: str,
     context: dict,
@@ -438,26 +642,10 @@ def complete_with_history(
     Returns None only on network / API failure; a model that replies
     with plain text instead of JSON still yields an LlmReply.
     """
-    user_prompt = (
-        f"[context] {_format_context(context)}\n"
-        f"The user said: {spoken_text}\n"
-        "Reply as Nikki — helpful and direct, as the JSON object described. "
-        "Consider the conversation history above when crafting your reply. "
-        "Complete the full thought; do not truncate the speech field."
-    )
-    messages: list[dict] = [
-        {"role": "system", "content": _STRUCTURED_SYSTEM_PROMPT},
-    ]
-    # Inject real conversation turns so the model actually sees the
-    # exchange rather than just reading a summary.  History entries are
-    # already in {"role": ..., "content": ...} form from build_history().
-    messages.extend(history)
-    messages.append({"role": "user", "content": user_prompt})
-
     content = chat(
-        messages,
-        max_tokens=150,   # slightly larger: follow-up replies often need more room
-        temperature=0.75,
+        conversation_messages(spoken_text, context, history),
+        max_tokens=_CONVERSATION_MAX_TOKENS,
+        temperature=0.8,
     )
     if content is None:
         return None
@@ -527,121 +715,170 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
         return
 
 
+# A sentence shorter than this ("Oh!", "Hmm.") is held and voiced together
+# with the next one: each say() is its own synthesis, and a two-word clip
+# followed by a synthesis gap sounds choppy, not like one breath.
+_MIN_SPOKEN_CHARS = 12
+# "Dr. Smith", "e.g. this" -- a period after these doesn't end a sentence.
+_ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "approx"})
+_SPEECH_KEY_RE = re.compile(r'"speech"\s*:\s*"')
+_EMOTION_RE = re.compile(r'"emotion"\s*:\s*"([^"\\]*)"')
+_JSON_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "", "f": "", "n": " ", "r": " ", "t": " "}
+
+
+class _SpeechStream:
+    """Turns a streamed reply into speakable sentences as the tokens arrive.
+
+    The model is asked for {"emotion": ..., "speech": ...} but may also
+    answer in plain prose (or fence the JSON in ```), so both are handled.
+    Only the speech string is ever voiced, decoded as it streams (JSON
+    escapes included, so a "\\n" is a pause rather than the letter n), and
+    each sentence is released as soon as it's complete -- the first one
+    can be synthesizing while the model is still writing the rest. The
+    emotion is picked up wherever it appears in the object, the moment it
+    has fully arrived."""
+
+    def __init__(self) -> None:
+        self.raw = ""
+        self.emotion: str | None = None
+        self.spoke = False
+        self._mode: str | None = None  # None until the first real character: "json" or "text"
+        self._pos = 0                  # json: next unread index into raw
+        self._in_speech = False
+        self._speech_done = False
+        self._buffer = ""              # decoded speech not yet released as a sentence
+
+    def feed(self, chunk: str) -> list[str]:
+        self.raw += chunk
+        if self._mode is None:
+            head = self.raw.lstrip()
+            if not head:
+                return []
+            self._mode = "json" if head[0] in "{`" else "text"
+        if self._mode == "text":
+            self._buffer += chunk
+            return self._sentences()
+        self._scan_json()
+        return self._sentences()
+
+    def finish(self) -> list[str]:
+        """Whatever is left once the stream ends."""
+        if self._mode == "json" and not self.spoke and not self._buffer.strip():
+            # JSON that never had a "speech" string the scanner could find
+            # (a different key, single quotes): parse it whole, and voice it
+            # only when that yields real speech, never the raw object.
+            reply = _parse_structured_reply(self.raw)
+            if reply.speech != self.raw.strip():
+                self._buffer = reply.speech
+                self.emotion = self.emotion or reply.emotion
+        out = self._sentences()
+        tail = self._buffer.strip()
+        self._buffer = ""
+        if tail:
+            out.append(tail)
+        if out:
+            self.spoke = True
+        return out
+
+    def _scan_json(self) -> None:
+        if self.emotion is None:
+            found = _EMOTION_RE.search(self.raw)
+            if found and found.group(1) in moods.MOODS:
+                self.emotion = found.group(1)
+        if self._speech_done:
+            return
+        if not self._in_speech:
+            found = _SPEECH_KEY_RE.search(self.raw, self._pos)
+            if not found:
+                return
+            self._in_speech = True
+            self._pos = found.end()
+        raw, i = self.raw, self._pos
+        while i < len(raw):
+            char = raw[i]
+            if char == '"':
+                self._in_speech, self._speech_done = False, True
+                i += 1
+                break
+            if char != "\\":
+                self._buffer += char
+                i += 1
+                continue
+            if i + 1 >= len(raw):
+                break  # the escape is split across chunks; wait for the rest
+            code = raw[i + 1]
+            if code == "u":
+                if i + 6 > len(raw):
+                    break
+                try:
+                    decoded = chr(int(raw[i + 2:i + 6], 16))
+                except ValueError:
+                    decoded = ""
+                # Lone surrogate halves (emoji) aren't speakable anyway.
+                self._buffer += "" if 0xD800 <= ord(decoded or "a") <= 0xDFFF else decoded
+                i += 6
+            else:
+                self._buffer += _JSON_ESCAPES.get(code, code)
+                i += 2
+        self._pos = i
+        if self._speech_done:
+            # The speech is over; anything still buffered is its last sentence.
+            self._buffer += " "
+
+    def _sentences(self) -> list[str]:
+        """Release every complete sentence in the buffer (short ones joined
+        to the next), keeping the unfinished remainder."""
+        out: list[str] = []
+        buf, start, i = self._buffer, 0, 0
+        while i < len(buf):
+            if buf[i] in ".!?":
+                end = i + 1
+                while end < len(buf) and buf[end] in ".!?\"')":
+                    end += 1
+                if end < len(buf) and buf[end].isspace():
+                    sentence = buf[start:end].strip()
+                    word = sentence.rsplit(None, 1)[-1].rstrip(".").lower() if sentence else ""
+                    if word not in _ABBREVIATIONS and len(sentence) >= _MIN_SPOKEN_CHARS:
+                        out.append(sentence)
+                        start = end
+                i = end
+            else:
+                i += 1
+        self._buffer = buf[start:]
+        if out:
+            self.spoke = True
+        return out
+
+
 def stream_complete_with_history(
     spoken_text: str,
     context: dict,
     history: list[dict],
 ):
-    """Like complete_with_history() but streams sentences as they are
-    synthesized by the LLM on-the-fly.
+    """Like complete_with_history() but streams the reply sentence by
+    sentence while the model is still writing it.
 
-    Yields tuples of (sentence_text, emotion) where:
-    - sentence_text: string containing a completed sentence, or None.
-    - emotion: string representing the final parsed mood (yielded once resolved).
-    """
-    user_prompt = (
-        f"[context] {_format_context(context)}\n"
-        f"The user said: {spoken_text}\n"
-        "Reply as Nikki — helpful and direct, as the JSON object described. "
-        "Consider the conversation history above when crafting your reply. "
-        "Complete the full thought; do not truncate the speech field."
-    )
-    messages: list[dict] = [
-        {"role": "system", "content": _STRUCTURED_SYSTEM_PROMPT},
-    ]
-    messages.extend(history)
-    messages.append({"role": "user", "content": user_prompt})
-
-    generator = chat_stream(messages, max_tokens=150, temperature=0.75)
+    Yields (sentence, emotion) tuples: ("Some sentence.", None) for each
+    sentence to voice, and ("", emotion) once -- as soon as the reply's
+    emotion is known, which with the emotion-first JSON shape is before the
+    first sentence, so the voice, face and body can all start in it."""
+    messages = conversation_messages(spoken_text, context, history)
+    generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8)
     if generator is None:
         return
 
-    accumulated = ""
-    is_json = None
-    in_speech_val = False
-    speech_accumulated = ""
-    escaped = False
-    emotion = None
-    sentence_buffer = ""
-
-    def yield_sentences(text_to_add, finalize=False):
-        nonlocal sentence_buffer
-        sentence_buffer += text_to_add
-        sentences = []
-        start = 0
-        for i, char in enumerate(sentence_buffer):
-            if char in ('.', '!', '?'):
-                # Check sentence boundaries
-                if i + 1 == len(sentence_buffer) or sentence_buffer[i+1].isspace() or sentence_buffer[i+1] == '"':
-                    sentences.append(sentence_buffer[start:i+1].strip())
-                    start = i + 1
-        if start > 0:
-            sentence_buffer = sentence_buffer[start:]
-        for s in sentences:
-            if s:
-                yield s
-        if finalize and sentence_buffer.strip():
-            yield sentence_buffer.strip()
-            sentence_buffer = ""
-
+    stream = _SpeechStream()
+    announced = False
     for chunk in generator:
-        accumulated += chunk
-
-        if is_json is None:
-            stripped = accumulated.strip()
-            if stripped:
-                is_json = stripped.startswith("{")
-
-        if is_json:
-            if not in_speech_val:
-                match = re.search(r'"speech"\s*:\s*"', accumulated)
-                if match:
-                    in_speech_val = True
-                    remaining = accumulated[match.end():]
-                    accumulated_speech_part = remaining
-                else:
-                    continue
-            else:
-                accumulated_speech_part = chunk
-
-            if in_speech_val:
-                for char in accumulated_speech_part:
-                    if escaped:
-                        speech_accumulated += char
-                        escaped = False
-                    elif char == "\\":
-                        escaped = True
-                    elif char == '"':
-                        in_speech_val = False
-                        for s in yield_sentences(speech_accumulated, finalize=True):
-                            yield s, None
-                        speech_accumulated = ""
-                        break
-                    else:
-                        speech_accumulated += char
-
-                if speech_accumulated:
-                    for s in yield_sentences("", finalize=False):
-                        yield s, None
-        else:
-            for s in yield_sentences(chunk, finalize=False):
-                yield s, None
-
-    if is_json:
-        if speech_accumulated:
-            for s in yield_sentences(speech_accumulated, finalize=True):
-                yield s, None
-        # Extract final emotion
-        match_emo = re.search(r'"emotion"\s*:\s*"([^"]+)"', accumulated)
-        if match_emo:
-            emotion = match_emo.group(1)
-            if emotion not in moods.MOODS:
-                emotion = None
-    else:
-        for s in yield_sentences("", finalize=True):
-            yield s, None
-
-    if emotion:
-        yield "", emotion
+        sentences = stream.feed(chunk)
+        if stream.emotion and not announced:
+            announced = True
+            yield "", stream.emotion
+        for sentence in sentences:
+            yield sentence, None
+    for sentence in stream.finish():
+        yield sentence, None
+    if stream.emotion and not announced:
+        yield "", stream.emotion
 
 

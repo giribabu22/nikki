@@ -4,8 +4,81 @@ filtering (visible, non-minimized, not our own process, not the desktop/
 taskbar shell); this is that one implementation, reused by both instead of
 duplicated. win32gui/win32process are imported lazily so this module still
 loads on non-Windows machines.
+
+M9 (docs/NIKKI_UI_AUTOMATION_PLAN.md) adds window *lookup* on the same walk:
+list_windows/find_windows return handle, title and owning process, so UI
+automation can resolve "notepad" or "file explorer" to one window without a
+second enumeration of its own.
 """
 from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+_SHELL_CLASSES = ("Progman", "Shell_TrayWnd", "WorkerW")
+
+# Spoken app names -> process name (without .exe). Anything not listed is
+# matched against process names and titles as spoken.
+PROCESS_ALIASES = {
+    "file explorer": "explorer",
+    "files": "explorer",
+    "vs code": "code",
+    "vscode": "code",
+    "visual studio code": "code",
+    "edge": "msedge",
+    "word": "winword",
+}
+
+
+@dataclass(frozen=True)
+class WindowInfo:
+    hwnd: int
+    title: str
+    process: str  # lowercase exe name, e.g. "notepad.exe"; "" if unreadable
+    pid: int
+    class_name: str
+    minimized: bool
+
+
+def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]:
+    """(hwnd, title, pid, class, minimized) for every visible, titled
+    top-level window, excluding our own process and the desktop/taskbar
+    shell. Empty (never raises) without win32gui or if the walk fails."""
+    try:
+        import win32gui
+        import win32process  # GetWindowThreadProcessId lives here, not in win32gui
+    except ImportError:
+        return []
+    import ctypes
+
+    self_pid = ctypes.windll.kernel32.GetCurrentProcessId()  # noqa: PLW1508
+    out: list[tuple[int, str, int, str, bool]] = []
+
+    def _cb(hwnd, _extra):
+        try:
+            if not win32gui.IsWindowVisible(hwnd):
+                return
+            minimized = bool(win32gui.IsIconic(hwnd))
+            if minimized and not include_minimized:
+                return
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid == self_pid:
+                return
+            title = win32gui.GetWindowText(hwnd)
+            if not title:
+                return
+            cls = win32gui.GetClassName(hwnd)
+            if cls in _SHELL_CLASSES:
+                return
+            out.append((hwnd, title, pid, cls, minimized))
+        except Exception:
+            pass
+
+    try:
+        win32gui.EnumWindows(_cb, None)
+    except Exception:
+        return []
+    return out
 
 
 def enumerate_windows() -> list[tuple[str, tuple[int, int, int, int]]]:
@@ -16,38 +89,92 @@ def enumerate_windows() -> list[tuple[str, tuple[int, int, int, int]]]:
     have already gated on their own available() check."""
     try:
         import win32gui
-        import win32process  # GetWindowThreadProcessId lives here, not in win32gui
     except ImportError:
         return []
-    import ctypes
-
-    self_pid = ctypes.windll.kernel32.GetCurrentProcessId()  # noqa: PLW1508
     out: list[tuple[str, tuple[int, int, int, int]]] = []
-
-    def _cb(hwnd, _extra):
+    for hwnd, title, _pid, _cls, _min in _top_level(include_minimized=False):
         try:
-            if not win32gui.IsWindowVisible(hwnd):
-                return
-            if win32gui.IsIconic(hwnd):
-                return
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            if pid == self_pid:
-                return
-            title = win32gui.GetWindowText(hwnd)
-            if not title:
-                return
-            cls = win32gui.GetClassName(hwnd)
-            if cls in ("Progman", "Shell_TrayWnd", "WorkerW"):
-                return
             out.append((title, win32gui.GetWindowRect(hwnd)))
         except Exception:
-            pass
-
-    try:
-        win32gui.EnumWindows(_cb, None)
-    except Exception:
-        return []
+            pass  # closed between the walk and the rect read
     return out
+
+
+def _process_name(pid: int, cache: dict[int, str]) -> str:
+    if pid not in cache:
+        try:
+            import psutil
+
+            cache[pid] = psutil.Process(pid).name().lower()
+        except Exception:
+            cache[pid] = ""
+    return cache[pid]
+
+
+def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
+    """Every window enumerate_windows would see (plus minimized ones by
+    default), with handle and owning process, in z-order: topmost first."""
+    cache: dict[int, str] = {}
+    return [
+        WindowInfo(hwnd, title, _process_name(pid, cache), pid, cls, minimized)
+        for hwnd, title, pid, cls, minimized in _top_level(include_minimized)
+    ]
+
+
+def window_info(hwnd: int) -> WindowInfo | None:
+    """WindowInfo for one handle, or None once the window is gone. No
+    visibility filtering -- callers already chose this window."""
+    try:
+        import win32gui
+        import win32process
+    except ImportError:
+        return None
+    try:
+        if not win32gui.IsWindow(hwnd):
+            return None
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        return WindowInfo(
+            hwnd,
+            win32gui.GetWindowText(hwnd),
+            _process_name(pid, {}),
+            pid,
+            win32gui.GetClassName(hwnd),
+            bool(win32gui.IsIconic(hwnd)),
+        )
+    except Exception:
+        return None
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9+]+", text.lower()) if w]
+
+
+def find_windows(query: str) -> list[WindowInfo]:
+    """Windows matching a spoken app or window name, best first: the owning
+    process ("notepad" -> notepad.exe, "file explorer" -> explorer.exe)
+    beats the query as whole words of the title, which beats a plain title
+    substring. Ties keep z-order, so the window the user last had on top
+    wins. Empty for an empty query or no match."""
+    q = " ".join(_words(query))
+    if q.endswith((" window", " app")):
+        q = q.rsplit(" ", 1)[0]
+    if not q:
+        return []
+    proc = PROCESS_ALIASES.get(q, q.replace(" ", ""))
+    scored: list[tuple[int, int, WindowInfo]] = []
+    for order, win in enumerate(list_windows()):
+        stem = win.process.removesuffix(".exe")
+        title = " ".join(_words(win.title))
+        if stem == proc:
+            score = 3
+        elif f" {q} " in f" {title} ":
+            score = 2
+        elif q in win.title.lower():
+            score = 1
+        else:
+            continue
+        scored.append((-score, order, win))
+    return [win for _s, _o, win in sorted(scored)]
 
 
 def window_at_point(x: int, y: int) -> tuple[int, str] | None:

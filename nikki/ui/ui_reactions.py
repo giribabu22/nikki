@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
 
 from nikki.ai import character_brain, goals, memory, moods, relationship_memory, routine, social_awareness, threads
-from nikki.avatar import reactions, signature_behaviors, sprites
+from nikki.avatar import performance, reactions, signature_behaviors, sprites
 from nikki.companion import daily, music_sense, reminders
 from nikki.core import debug_log, guard, state_machine
 from nikki.interaction import tts
@@ -26,6 +26,11 @@ _DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish hold
 _SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds the REACTING tier
 _APP_REACTION_COOLDOWN_S = 60  # don't react to every alt-tab; focused-app quips are rare
 _PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
+_CURSOR_PLAY_PX = 140  # the area around her where waving the cursor reads as play
+# The tone the LLM tags its own reply with is a softer signal than what you
+# just did: it colours her mood when nothing stronger is live, but a happy-
+# toned "sleep well!" mustn't stomp the sleepiness "good night" caused.
+_REPLY_TONE_WEIGHT = 0.8
 # Character 2.0 Phase 12 gap-fill (apology): the previously-flagged
 # "behavior gap, not just an art gap" (ANIMATION_ART_SPEC.md) -- a grumpy
 # stretch that resolves within this window of a "teased" burst reads as an
@@ -69,8 +74,17 @@ class ReactionsMixin:
             return
         center = self.mapToGlobal(QPoint(self.width() // 2, self.height() // 2))
         cursor = QCursor.pos()
-        if math.hypot(cursor.x() - center.x(), cursor.y() - center.y()) < _PROXIMITY_PX:
+        distance = math.hypot(cursor.x() - center.x(), cursor.y() - center.y())
+        if distance < _PROXIMITY_PX:
             self.worker.bus.publish("proximity")
+        # Waving the cursor around her (not just passing by) is an
+        # invitation to play -- the emotion engine makes her playful and the
+        # brain answers with a chase (ui_emotion.py).
+        detector = getattr(self, "_cursor_play", None)
+        if detector is not None and detector.feed(
+            time.monotonic(), cursor.x(), cursor.y(), distance < _CURSOR_PLAY_PX
+        ):
+            self.worker.bus.publish("cursor_play")
 
     def _publish_music(self) -> None:
         """Publishes the music event whenever audio is actually playing; the
@@ -318,6 +332,7 @@ class ReactionsMixin:
         )
         if new_goal is None:
             return
+        self._adopt_activity_mood(new_goal)
         if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):
             return
         if new_goal == goals.GET_ATTENTION:
@@ -496,6 +511,7 @@ class ReactionsMixin:
         frame"): this needs no camera and reacts to keyboard/mouse
         inactivity, which is what "idle" actually means for a desktop pet."""
         if idle:
+            self._idle_since = time.monotonic()
             if not self._ambient_gate_open() or self._forced_action is not None:
                 return  # don't nap mid-conversation, mid-drag, or over a menu-forced pose
             self._os_idle_napping = True
@@ -507,8 +523,7 @@ class ReactionsMixin:
         else:
             if not self._os_idle_napping:
                 return
-            self._os_idle_napping = False
-            self._set_action("idle", sprites.IDLE)
+            self._wake_up()  # a stretch first -- never straight from asleep to bouncing
             self.worker.bus.publish("welcomed_back")
 
     def _on_weather_state(self, condition: str | None = None, **_ignored) -> None:
@@ -631,8 +646,23 @@ class ReactionsMixin:
         free), plus the same happy-hop flourish already used elsewhere for a
         handful of high-energy tags. Deliberately not a reactions.py table row
         -- an emotion tag is a continuous mood nudge, not a discrete line-pool
-        event."""
+        event.
+
+        With the emotion engine it's a reaction caused by the conversation,
+        decaying like any other -- and it can't stomp a stronger live one
+        (the reply to "good night" stays sleepy even when tagged happy)."""
         if not emotion or emotion not in moods.MOODS:
+            return
+        engine = self._emotion_engine()
+        if engine is not None:
+            landed = engine.express(
+                emotion,
+                performance.intensity_for(emotion) * _REPLY_TONE_WEIGHT,
+                cause="conversation",
+                reason=f"her reply felt {emotion}",
+            )
+            if landed is not None and emotion in ("excited", "shocked", "proud"):
+                self._bounce_start = time.monotonic()
             return
         before = self.mood
         self.mood = emotion

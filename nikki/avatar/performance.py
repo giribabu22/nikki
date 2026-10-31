@@ -212,3 +212,29 @@ def revealed_text(performance: NikkiPerformance, elapsed_s: float) -> str:
     if elapsed_s >= performance.duration_s:
         return performance.text
     return " ".join(w.word for w in performance.words if w.start_s <= elapsed_s)
+
+
+# The mouth closes for this share of each word's slice at either end, so
+# word boundaries read as distinct shapes rather than one long open "o".
+_WORD_EDGE = 0.12
+_LETTERS_PER_SYLLABLE = 3
+
+
+def mouth_open(performance: NikkiPerformance, elapsed_s: float) -> bool:
+    """Whether her mouth is open `elapsed_s` into the line, on the same
+    estimated word clock that reveals the bubble text: shut at each word's
+    edges, and flapping inside a word at roughly one open-close per
+    syllable (~3 letters). Closed outside the line or with no timings --
+    an estimate, like the word timings themselves, not phoneme alignment."""
+    if not performance.words or elapsed_s < 0.0 or elapsed_s >= performance.duration_s:
+        return False
+    for word in performance.words:
+        if word.start_s <= elapsed_s < word.end_s:
+            position = (elapsed_s - word.start_s) / max(word.end_s - word.start_s, 1e-6)
+            if position < _WORD_EDGE or position > 1.0 - _WORD_EDGE:
+                return False
+            letters = sum(ch.isalpha() for ch in word.word)
+            syllables = max(1, round(letters / _LETTERS_PER_SYLLABLE))
+            inner = (position - _WORD_EDGE) / (1.0 - 2 * _WORD_EDGE)
+            return int(inner * syllables * 2) % 2 == 0
+    return False

@@ -59,3 +59,9 @@ playwright==1.49.0
 opencv-contrib-python==4.10.0.84
 mediapipe==0.10.18
 pyautogui==0.9.54
+
+# Reading and using the controls inside app windows (Notepad, File Explorer,
+# VS Code) through Windows UI Automation -- off unless NIKKI_UI_AUTOMATION=true;
+# see docs/NIKKI_UI_AUTOMATION_PLAN.md. Builds on comtypes (already pulled in by
+# pycaw); nikki/automation/ui_automation.py imports it lazily.
+uiautomation==2.0.29

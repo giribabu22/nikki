@@ -134,6 +134,69 @@ def _notify_said(text: str, mood: str | None, priority: str | None) -> None:
         except Exception as exc:  # a broken listener must never cost the line itself
             print(f"Nikki: speech listener failed ({type(exc).__name__}: {exc})", flush=True)
 
+
+# Interruption is a turn-level state, not a one-line one: a streamed reply
+# is several say() calls, and cutting off the sentence that happens to be
+# playing used to leave the rest of the reply queued up behind it -- she'd
+# stop, then carry straight on. Set by stop_speaking(); while set, say()
+# drops new lines and the worker skips anything it already synthesized.
+# BrowserWorker clears it at each job boundary (clear_interrupt), so it
+# only ever silences the turn that was interrupted.
+_interrupted = threading.Event()
+# Called as fn(source) -- "tap" or "voice" -- when the user cuts Nikki off.
+_interrupt_listeners: list = []
+# say() calls currently queued, synthesizing or playing: "is she in the
+# middle of saying something", including the gap while the next sentence
+# of a reply is still being generated (is_speaking() is False there).
+_in_flight = 0
+_in_flight_lock = threading.Lock()
+
+
+def add_interrupt_listener(fn) -> None:
+    if fn not in _interrupt_listeners:
+        _interrupt_listeners.append(fn)
+
+
+def remove_interrupt_listener(fn) -> None:
+    if fn in _interrupt_listeners:
+        _interrupt_listeners.remove(fn)
+
+
+def interrupted() -> bool:
+    return _interrupted.is_set()
+
+
+def clear_interrupt() -> None:
+    _interrupted.clear()
+
+
+class _Done(threading.Event):
+    """One say()'s completion, set once its line has played or been
+    dropped. Setting it releases the line's in-flight count, so a line
+    queued without waiting (say(wait=False)) still counts until it's over.
+    `said` is (shown text, recorded text, mood, priority), announced when
+    the line starts playing (_announce_said)."""
+
+    def __init__(self, said: tuple | None = None) -> None:
+        super().__init__()
+        self.said = said
+
+    def set(self) -> None:
+        global _in_flight
+        if not self.is_set():
+            with _in_flight_lock:
+                _in_flight -= 1
+        super().set()
+
+
+def in_flight() -> bool:
+    return _in_flight > 0
+
+def is_busy() -> bool:
+    """True while any say() is in flight -- queued, being synthesized, or
+    playing."""
+    return _in_flight > 0
+
 # Nikki performance timeline (nikki/performance.py): set right before
 # sd.play() (real playback start), not before generation -- generation
 # (GPU diffusion) can take real time, and anchoring here is what lets
@@ -204,7 +267,6 @@ def _load_or_bootstrap_voice(model: OmniVoice) -> VoiceClonePrompt:
 
 
 def _worker() -> None:
-    global current_performance, playback_started_at, _playback_generation
     model = _load_model()
     voice_prompt = _load_or_bootstrap_voice(model)
     # Opt-in (NIKKI_VOICE_INTERRUPT): one listener instance, its input
@@ -217,9 +279,14 @@ def _worker() -> None:
     # captured generation of its own -- see stop_speaking()'s docstring for
     # why the generation check matters at all.
     def _on_voice_interrupt() -> None:
-        stop_speaking(interrupt_listener.generation if interrupt_listener is not None else None)
+        stop_speaking(interrupt_listener.generation if interrupt_listener is not None else None, source="voice")
 
     interrupt_listener = voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt) if voice_interrupt.enabled() else None
+    # Synthesis runs on this thread and playback on its own, so the next
+    # line of a reply is generated while this one plays instead of in a
+    # silent gap after it. One synthesized line waits at most.
+    playback: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
+    threading.Thread(target=_play_loop, args=(playback, interrupt_listener), name="nikki-tts-play", daemon=True).start()
     while True:
         text, speed, gain, mood, body, priority, intensity, done = _queue.get()
         print(f"Nikki: {text}", flush=True)
@@ -237,7 +304,9 @@ def _worker() -> None:
         # on an event that would never come (worse than losing one line: a
         # dead worker silently swallows every future say() call queued
         # behind it too, since _ensure_worker() only restarts a thread that
-        # has actually exited, not one hung mid-item).
+        # has actually exited, not one hung mid-item). Once the line is
+        # handed to the playback thread, setting done is its job.
+        handed_off = False
         try:
             try:
                 audio = model.generate(
@@ -263,6 +332,10 @@ def _worker() -> None:
                     )
                 else:
                     raise
+            if _interrupted.is_set():
+                # Cut off while this line was still being synthesized.
+                debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                continue
             samples = audio[0] * gain if gain != 1.0 else audio[0]
             duration_s = len(audio[0]) / _SAMPLE_RATE
             debug_log.log(
@@ -273,6 +346,42 @@ def _worker() -> None:
                 audio_duration_s=round(duration_s, 3),
                 synth_duration_s=round(time.monotonic() - synth_started, 3),
             )
+            playback.put((text, samples, duration_s, mood, body, priority, intensity, done))
+            handed_off = True
+        except Exception as exc:
+            # Synthesis failed outright (both the primary and instruct-less
+            # retry raised) -- log and move on to the next queued line
+            # rather than taking the whole worker down with it.
+            debug_log.log("tts", action="synthesize", status="error", error=type(exc).__name__)
+            print(f"Nikki: speech synthesis failed ({type(exc).__name__}) for {text!r}", flush=True)
+        finally:
+            if not handed_off:
+                done.set()
+
+
+def _announce_said(done) -> None:
+    """The line behind `done` has started playing: it's what Nikki last
+    said, and the said-listeners hear about it now."""
+    global last_said
+    said = getattr(done, "said", None)
+    if said is not None:
+        done.said = None  # once, even if playback fails after starting
+        shown, recorded, mood, priority = said
+        last_said = shown
+        _notify_said(recorded, mood, priority)
+
+
+def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
+    """Plays synthesized lines in order. Same never-die, always-set-done
+    contract as _worker(): a failed playback costs that line, nothing else."""
+    global current_performance, playback_started_at, _playback_generation
+    while True:
+        text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
+        try:
+            if _interrupted.is_set():
+                # Cut off while this line was waiting its turn.
+                debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                continue
             current_performance = performance.build_performance(text, duration_s, mood, body, priority, intensity)
             playback_started_at = time.monotonic()
             with _generation_lock:
@@ -282,24 +391,26 @@ def _worker() -> None:
                 interrupt_listener.start(my_generation)
             try:
                 sd.play(samples, _SAMPLE_RATE)
+                # After play() returns the audio is already running, so a
+                # listener's disk write (the conversation history) can't
+                # delay it.
+                _announce_said(done)
                 sd.wait()
             except Exception as exc:
                 # No speaker/audio device, driver error mid-playback, etc --
                 # the line just doesn't get heard, same "degrade, don't
                 # crash" treatment as every other hardware-absence case
                 # (camera.py's open_camera() returning None, stt.py's
-                # OSError-on-no-microphone).
+                # OSError-on-no-microphone). The bubble still showed it, so
+                # it still counts as said.
                 debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
                 print(f"Nikki: audio playback failed ({type(exc).__name__}) -- speaker unavailable?", flush=True)
+                _announce_said(done)
             finally:
                 if interrupt_listener is not None:
                     interrupt_listener.stop()
         except Exception as exc:
-            # Synthesis failed outright (both the primary and instruct-less
-            # retry raised) -- log and move on to the next queued line
-            # rather than taking the whole worker down with it.
-            debug_log.log("tts", action="synthesize", status="error", error=type(exc).__name__)
-            print(f"Nikki: speech synthesis failed ({type(exc).__name__}) for {text!r}", flush=True)
+            debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
         finally:
             playback_started_at = None
             done.set()
@@ -320,8 +431,17 @@ def say(
     body: str | None = None,
     priority: str | None = None,
     intensity: float = 1.0,
-) -> None:
-    """Speaks `text` through Nikki's one saved voice. `mood`/`traits`
+    record_as: str | None = None,
+    wait: bool = True,
+) -> threading.Event | None:
+    """Speaks `text` through Nikki's one saved voice. Blocks until the line
+    has played, unless `wait=False`: then it returns as soon as the line is
+    queued, with an Event that's set once it has played or been dropped
+    (None when nothing was queued) -- how a streamed reply gets its next
+    sentence synthesizing while this one plays. `record_as`, when set,
+    is what the said-listeners (conversation history -> the AI model, the
+    session journal) receive instead of `text` -- for a line that reads
+    private content aloud, e.g. a Notepad field (M9). `mood`/`traits`
     (Character 2.0 Phase 10 + pitch work) shift *delivery* only -- speed,
     playback gain, and a subtle per-mood pitch instruct -- never which
     voice is used; omitted (the default, and every pre-Phase-10 call site)
@@ -335,25 +455,34 @@ def say(
     mood for delivery/pacing ONLY (e.g. the interview's "curious" pacing)
     simply omits them -- the timeline then has no body, which is the
     point: the plan is explicit, never inferred."""
-    global last_said
+    global last_said, _in_flight
+    if _interrupted.is_set():
+        debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))
+        return None
     if not _HAS_OMNIVOICE:
         print(f"Nikki: TTS unavailable ({_OMNIVOICE_MISSING}) -- skipping speech", flush=True)
         cleaned = _clean_for_speech(text)
         if cleaned:
             last_said = cleaned
-            _notify_said(cleaned, mood, priority)
-        return
+            _notify_said(cleaned if record_as is None else record_as, mood, priority)
+        return None
     cleaned = _clean_for_speech(text)
     if not cleaned:
-        return  # nothing left to say once decoration/symbols are stripped
-    last_said = cleaned
-    _notify_said(cleaned, mood, priority)
+        return None  # nothing left to say once decoration/symbols are stripped
     _ensure_worker()
     speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits, intensity)
     gain = voice_delivery.gain_multiplier(mood, traits, intensity)
-    done = threading.Event()
+    # Recorded (last_said, said-listeners) when it starts playing, not here:
+    # a line dropped by an interruption, or one that fails to synthesize,
+    # was never heard and mustn't enter the conversation history.
+    done = _Done(said=(cleaned, cleaned if record_as is None else record_as, mood, priority))
+    with _in_flight_lock:
+        _in_flight += 1
     _queue.put((cleaned, speed, gain, mood, body, priority, intensity, done))
+    if not wait:
+        return done
     done.wait()
+    return None
 
 
 def perform(
@@ -363,7 +492,8 @@ def perform(
     priority: str | None = None,
     intensity: float | None = None,
     traits: dict[str, float] | None = None,
-) -> None:
+    wait: bool = True,
+) -> threading.Event | None:
     """Speak `text` as ONE full performance in `emotion` -- the Nikki
     Performance Controller's single-call form, and the one place the
     mood/body/priority/intensity resolution lives. The emotion selects
@@ -379,16 +509,19 @@ def perform(
     only (e.g. the interview's "curious" questions) keep calling say()
     directly for precisely that reason: a mood alone must not imply a
     body action."""
+    # Only a non-blocking call passes `wait`, so the ordinary call reaches
+    # say() exactly as it always has.
+    extra = {} if wait else {"wait": False}
     if emotion is None:
-        say(text, traits=traits)
-        return
-    say(
+        return say(text, traits=traits, **extra)
+    return say(
         text,
         mood=emotion,
         traits=traits,
         body=performance.body_for(emotion) if body is None else body,
         priority=performance.priority_for(emotion) if priority is None else priority,
         intensity=performance.intensity_for(emotion) if intensity is None else intensity,
+        **extra,
     )
 
 
@@ -405,7 +538,7 @@ def is_speaking() -> bool:
     return (time.monotonic() - playback_started_at) < current_performance.duration_s
 
 
-def stop_speaking(generation: int | None = None) -> None:
+def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
     """Cuts off in-progress audio immediately (sd.stop() halts the active
     stream; the worker's sd.wait() returns as soon as playback stops,
     finished or not, so the normal done.set() cleanup still runs). A no-op
@@ -417,11 +550,23 @@ def stop_speaking(generation: int | None = None) -> None:
     must match the line currently playing or the call is dropped as stale --
     see _playback_generation's docstring for the race this guards against.
     A direct call with no generation (e.g. tap-to-interrupt) always acts,
-    same as before."""
+    same as before.
+
+    It also marks the turn interrupted (see _interrupted), so the rest of a
+    multi-sentence reply is dropped rather than spoken after the cut, and
+    tells the interrupt listeners -- BrowserWorker turns that into the
+    "user_interrupted" event and, for a voice interrupt, a listen."""
     global playback_started_at
     if generation is not None:
         with _generation_lock:
             if generation != _playback_generation:
                 return
+    _interrupted.set()
     sd.stop()
     playback_started_at = None
+    debug_log.log("tts", action="interrupt", source=source)
+    for fn in list(_interrupt_listeners):
+        try:
+            fn(source)
+        except Exception as exc:
+            print(f"Nikki: interrupt listener failed ({type(exc).__name__}: {exc})", flush=True)

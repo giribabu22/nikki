@@ -2,7 +2,7 @@
 patterns as the rest of the pet -- pure logic separated from I/O (games.py's
 listen_fn/say_fn injection), JSON persistence via save.py's atomic helpers
 (reminders.py/memory.py's pattern), and an LLM path that is *optional*: with
-no NIKKI_LLM_API_KEY configured, sessions still run end-to-end off a small
+no AI brain (no local brain, no NIKKI_LLM_API_KEY), sessions still run end-to-end off a small
 built-in question bank and a heuristic evaluator -- same "inert without a
 key, never a hard requirement" contract llm.py already established for the
 unmatched-input fallback.
@@ -282,7 +282,7 @@ def _concept_summary(config: InterviewConfig, transcript: list[dict]) -> dict:
     suggestions = []
     if weak_areas:
         suggestions.append(f"Review core concepts in {config.topic}, especially {', '.join(weak_areas)}.")
-    suggestions.append("Set NIKKI_LLM_API_KEY for dynamic conversational follow-ups.")
+    suggestions.append("Set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for dynamic conversational follow-ups.")
 
     return {
         "overall_score": overall_score,
@@ -322,7 +322,7 @@ def _heuristic_summary(config: InterviewConfig, answers: list[str]) -> dict:
         "strengths": [],
         "weak_areas": [],
         "missed_concepts": [],
-        "suggestions": ["Set NIKKI_LLM_API_KEY for real scored feedback based on what you actually said."],
+        "suggestions": ["Set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real scored feedback based on what you actually said."],
     }
 
 
@@ -629,9 +629,9 @@ _CLOSING_SCORED_TEMPLATES = (
 )
 
 _CLOSING_UNSCORED_TEMPLATES = (
-    "That's a wrap, {name} -- I can't give you an honest score without an LLM key set up, but you got through all {n} questions. Set NIKKI_LLM_API_KEY for real evaluation next time.",
-    "Okay, that's the interview done. No real score to give you without an LLM key configured, {name}, but you made it through all {n} questions -- set NIKKI_LLM_API_KEY next time for honest feedback.",
-    "That's everything, {n} questions down. I won't fake a score without an LLM key, {name}, so set NIKKI_LLM_API_KEY if you want real evaluation next time.",
+    "That's a wrap, {name} -- I can't give you an honest score without my AI brain switched on, but you got through all {n} questions. Set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real evaluation next time.",
+    "Okay, that's the interview done. No real score to give you without my AI brain switched on, {name}, but you made it through all {n} questions -- set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY next time for honest feedback.",
+    "That's everything, {n} questions down. I won't fake a score without my AI brain, {name}, so set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY if you want real evaluation next time.",
 )
 
 
@@ -823,7 +823,7 @@ def describe_stats(store: InterviewStore) -> str:
     if stats["scored_total"] == 0:
         return (
             f"You've done {stats['total']} interview{'s' if stats['total'] != 1 else ''} with me, "
-            f"but none were scored -- set NIKKI_LLM_API_KEY for real evaluation. "
+            f"but none were scored -- set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real evaluation. "
             f"Topics practiced: {topics}."
         )
     scored_note = (

@@ -110,17 +110,24 @@ def say_top_processes() -> None:
     tts.say(f"Top processes by CPU: {items}.")
 
 
-def say_uptime() -> None:
-    """Report how long the system has been running since last boot."""
-    boot_ts = psutil.boot_time()
-    elapsed = timedelta(seconds=int(time.time() - boot_ts))
+def say_uptime(state=None) -> None:
+    """Report how long the system has been running since the screen was last unlocked."""
+    from nikki.companion import session_watch
+
+    unlocked_ts = session_watch.get_last_unlocked_time(fallback_fn=lambda: psutil.boot_time())
+    elapsed = timedelta(seconds=int(max(0.0, time.time() - unlocked_ts)))
     hours, remainder = divmod(int(elapsed.total_seconds()), 3600)
     minutes = remainder // 60
     if hours > 0:
-        uptime_str = f"{hours} hour{'s' if hours != 1 else ''} and {minutes} minute{'s' if minutes != 1 else ''}"
-    else:
+        if minutes > 0:
+            uptime_str = f"{hours} hour{'s' if hours != 1 else ''} and {minutes} minute{'s' if minutes != 1 else ''}"
+        else:
+            uptime_str = f"{hours} hour{'s' if hours != 1 else ''}"
+    elif minutes > 0:
         uptime_str = f"{minutes} minute{'s' if minutes != 1 else ''}"
-    tts.say(f"Your system has been running for {uptime_str}.")
+    else:
+        uptime_str = "less than a minute"
+    tts.say(f"Your laptop has been running for {uptime_str} since last unlock.")
 
 
 def say_full_status() -> None:

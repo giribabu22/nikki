@@ -7,13 +7,13 @@ import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from nikki.ai import dialogue_quality, goals, social_awareness
-from nikki.avatar import micro_behaviors, performance, sprites
-from nikki.companion import activities, jokes
+from nikki.ai import character_brain, dialogue_quality, goals, social_awareness
+from nikki.avatar import performance, sprites
+from nikki.companion import activities, jokes, session_watch
 from nikki.core import debug_log
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_BODY_ACTIONS
@@ -26,10 +26,12 @@ _SPEECH_DISPLAY_MAX_S = 12.0  # ceiling -- a very long reply doesn't hold the bu
 _SPEECH_DISPLAY_PAD_S = 0.6  # a little extra beyond the raw speaking time so reading isn't a race
 _SPEECH_MAX_WIDTH = 220
 _SPEECH_PADDING = 10
+_SPEECH_TAIL = 9  # the little point toward her, so the words come *from* her
+_SPEECH_SHADOW = 3
+_HEAD_TOP_3D = 0.09  # her hair's top, as a fraction of the 3D window's height (measured)
 
 _QUIP_MS = (480_000, 1_200_000)  # 8-20 min between unprompted remarks
-_FIDGET_MS = (12_000, 30_000)  # 12-30s between silent idle "glance" flourishes
-_FIDGET_CHANCE = 0.4  # most fidget ticks just reschedule quietly; this one actually plays
+_QUIP_TYPING_RETRY_MS = 4_000  # a remark held while you type: try again this soon
 
 # Occasional idle antics -- stretch/yawn/hum -- text + audio only, no new
 # art needed. Mixed into the mood-quip pool at ~30% so the pet's idle
@@ -77,14 +79,18 @@ class SpeechBubble(QWidget):
         metrics = QFontMetrics(self._font)
         bounds = metrics.boundingRect(0, 0, _SPEECH_MAX_WIDTH, 1000, int(Qt.TextWordWrap), text)
         header_height = 14
-        self.resize(max(80, bounds.width() + _SPEECH_PADDING * 2), bounds.height() + _SPEECH_PADDING * 2 + header_height)
+        self.resize(
+            max(80, bounds.width() + _SPEECH_PADDING * 2) + _SPEECH_SHADOW,
+            bounds.height() + _SPEECH_PADDING * 2 + header_height + _SPEECH_TAIL + _SPEECH_SHADOW,
+        )
         self.reposition(anchor_global_x, anchor_global_y)
         self.show()
         self.raise_()
         self.update()
 
     def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
-        self.move(anchor_global_x - self.width() // 2, anchor_global_y - self.height() - 12)
+        # The tail's tip lands just above her head.
+        self.move(anchor_global_x - self.width() // 2, anchor_global_y - self.height() + 4)
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
         painter = QPainter(self)
@@ -104,9 +110,25 @@ class SpeechBubble(QWidget):
             text_color = QColor(30, 41, 59)
             speaker_tag = "Nikki"
 
+        # One outline: the rounded balloon plus a tail pointing down at her.
+        body = QRectF(1, 1, self.width() - 2 - _SPEECH_SHADOW, self.height() - 2 - _SPEECH_SHADOW - _SPEECH_TAIL)
+        cx = body.center().x()
+        balloon = QPainterPath()
+        balloon.addRoundedRect(body, 10, 10)
+        tail = QPainterPath()
+        tail.moveTo(cx - 7, body.bottom() - 1)
+        tail.lineTo(cx, body.bottom() + _SPEECH_TAIL)
+        tail.lineTo(cx + 7, body.bottom() - 1)
+        tail.closeSubpath()
+        balloon = balloon.united(tail)
+        # A soft shadow underneath lifts it off the desktop.
+        painter.setPen(Qt.NoPen)
+        for i, alpha in enumerate((28, 18, 10)):
+            painter.setBrush(QColor(15, 23, 42, alpha))
+            painter.drawPath(balloon.translated(i + 1, i + 1.5))
         painter.setBrush(QBrush(bg_color))
         painter.setPen(QPen(border_color, 1.2))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -2, -2), 9, 9)
+        painter.drawPath(balloon)
 
         # Header speaker label
         painter.setFont(self._header_font)
@@ -116,7 +138,10 @@ class SpeechBubble(QWidget):
         # Body text
         painter.setFont(self._font)
         painter.setPen(text_color)
-        text_rect = self.rect().adjusted(_SPEECH_PADDING, _SPEECH_PADDING + 14, -_SPEECH_PADDING, -_SPEECH_PADDING)
+        text_rect = self.rect().adjusted(
+            _SPEECH_PADDING, _SPEECH_PADDING + 14,
+            -_SPEECH_PADDING - _SPEECH_SHADOW, -_SPEECH_PADDING - _SPEECH_TAIL - _SPEECH_SHADOW,
+        )
         painter.drawText(text_rect, int(Qt.TextWordWrap), self._text)
 
 
@@ -151,8 +176,14 @@ class SpeechMixin:
             self.worker.context.music_playing
             or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
             or self._playing_dead()
+            or (self._director is not None and not self._director.may_quip())  # e.g. napping, being held
         ):
             self._quip_timer.start(self._next_quip_delay_ms())
+            return
+        quiet_s = session_watch.idle_seconds()
+        if quiet_s is not None and quiet_s < character_brain.TYPING_PAUSE_S:
+            # You're mid-sentence: wait for a lull, the way a person would.
+            self._quip_timer.start(_QUIP_TYPING_RETRY_MS)
             return
         if self.status == "idle" and self._drag_offset is None and self.isVisible():
             # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
@@ -192,7 +223,12 @@ class SpeechMixin:
             # generic bow-after-quip flourish every other line gets.
             one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
             one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
-            if one_shot_clip and not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS:
+            if (
+                one_shot_clip
+                and not self._is_wandering
+                and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+                and self._admit_beat(one_shot_action)  # only when a flourish fits right now
+            ):
                 was_sitting = self._sitting
 
                 def _after_one_shot() -> None:
@@ -220,48 +256,29 @@ class SpeechMixin:
         return int(base)
 
     def _maybe_fidget(self) -> None:
-        """A brief idle flourish on a 12-30s timer -- "aliveness" between the
-        much longer quip/wander timers, without any new art or speech. Most
-        ticks are silent (_FIDGET_CHANCE) so it reads as an occasional tic,
-        not a twitch. Character 2.0 Phase 7: which flourish plays is now a
-        mood/personality-weighted pick among a small registry (nikki/
-        micro_behaviors.py) instead of always the same "turn" glance --
-        still zero new art, just varied selection among existing
-        mechanisms (the turn clip, the same bounce/hop reactions.py's
-        click/petted entries use)."""
-        self._fidget_timer.start(random.randint(*_FIDGET_MS))
+        """Polled every second: a brief wordless flourish -- "aliveness"
+        between the much longer quip/wander timers -- whenever the Behavior
+        Director (nikki/avatar/director.py) says one is due. How often, and
+        which (a glance, a look around, turning to you, a hop, a stretch),
+        come from her mode, mood and personality rather than a coin flip:
+        a resting Nikki glances now and then, a playful one hops about,
+        and right after a walk she looks over at you. The user's
+        interaction-frequency preference scales the rhythm (ui_director.py)."""
         if (
-            self.status != "idle"
+            self._director is None
+            or self.status != "idle"
             or self._drag_offset is not None
             or not self.isVisible()
             or self._is_wandering
-            or self._sitting
-            or not sprites.TURN
             or self._action in _ONE_SHOT_GESTURE_ACTIONS
             or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
             or self._playing_dead()
             or time.monotonic() < self._dancing_until
         ):
             return
-        # Character 2.0 Phase 13: the user's own interaction-frequency
-        # preference further scales how often a fidget tick actually does
-        # something, clamped so it can never exceed a sure thing.
-        fidget_chance = min(1.0, _FIDGET_CHANCE * self.worker.state.user_controls.fidget_chance_factor())
-        if random.random() >= fidget_chance:
-            return
-        now = time.monotonic()
-        picked = micro_behaviors.pick_micro_behavior(
-            self.mood, self._personality.traits(), self._last_micro_behavior, now
-        )
-        if picked is None:
-            return
-        self._last_micro_behavior[picked.name] = now
-        if picked.name == micro_behaviors.HOP:
-            self._bounce_start = now
-        elif picked.name == micro_behaviors.LOOK_AROUND:
-            self._set_action("turn", sprites.TURN, on_done=lambda: self._set_action("turn", sprites.TURN, on_done=lambda: None))
-        else:  # GLANCE
-            self._set_action("turn", sprites.TURN, on_done=lambda: None)
+        fidget = self._director.fidget_due(self.mood, time.monotonic(), self._personality.traits())
+        if fidget is not None:
+            self._do_fidget(fidget)
 
     # -- Speech bubble / cursor-proximity reaction ---------------------------
 
@@ -343,6 +360,7 @@ class SpeechMixin:
         mid-play -- a line spoken over any of those just keeps the existing
         pose, exactly as before."""
         if body == "jump":
+            self._admit_beat("hop", reactive=True)
             self._bounce_start = time.monotonic()
             # The line's intensity scales the hop (see _bounce_offset); a
             # plain click/petted reaction that never went through a
@@ -361,6 +379,8 @@ class SpeechMixin:
         clip = getattr(sprites, self._BODY_CLIP_ATTR[body], None) if body in self._BODY_CLIP_ATTR else None
         if not clip:
             return
+        if not self._admit_beat(body, reactive=True):  # recorded; seated, a nod instead
+            return
         was_sitting = self._sitting
         self._sitting = False  # gesture clips use the standing pose regardless of prior state
 
@@ -377,8 +397,8 @@ class SpeechMixin:
         Nikki heard and transcribed their input."""
         if not text or not self.isVisible():
             return
-        top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="user")
+        anchor = self._speech_anchor()
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="user")
         self._speech_hide_timer.start(4000)
 
     def _update_speech_text(self, text: str) -> None:
@@ -389,17 +409,24 @@ class SpeechMixin:
         if text == self._speech._text and self._speech.isVisible() and getattr(self._speech, "_speaker", None) == "nikki":
             self._reposition_speech()
             return
-        top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="nikki")
+        anchor = self._speech_anchor()
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
 
     def _show_speech(self, text: str) -> None:
-        top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.show_text(text, top_left.x() + self.width() // 2, top_left.y(), speaker="nikki")
+        anchor = self._speech_anchor()
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
         self._speech_hide_timer.start(int(_speech_display_seconds(text) * 1000))
 
     def _reposition_speech(self) -> None:
-        top_left = self.mapToGlobal(QPoint(0, 0))
-        self._speech.reposition(top_left.x() + self.width() // 2, top_left.y())
+        anchor = self._speech_anchor()
+        self._speech.reposition(anchor.x(), anchor.y())
+
+    def _speech_anchor(self) -> QPoint:
+        """Just above her head. The sprite's head is at the top of its
+        frame; the 3D window keeps headroom above her for raised arms, so
+        there the bubble comes down to where her hair is."""
+        drop = int(self.height() * _HEAD_TOP_3D) if getattr(self, "_avatar_3d", None) is not None else 0
+        return self.mapToGlobal(QPoint(self.width() // 2, drop))
 
     def _quip_pool(self) -> str:
         """Which mood's quip pool an idle remark draws from: what she's

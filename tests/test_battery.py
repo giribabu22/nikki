@@ -123,3 +123,20 @@ def test_full_charge_warning_resets_after_unplug_replug(monkeypatch):
     monkeypatch.setattr(battery.psutil, "sensors_battery", lambda: _battery(100, True))
     monitor.check()
     assert any("fully charged" in s for s in said)
+
+
+def test_full_charge_waits_for_a_lull_in_her_talking(monkeypatch):
+    """Routine news doesn't get tacked onto the end of a reply: while she's
+    talking (or just spoke) it waits for a later tick."""
+    said = []
+    monkeypatch.setattr(battery.tts, "say", lambda text: said.append(text))
+    monitor = battery.BatteryMonitor()
+    monkeypatch.setattr(battery.psutil, "sensors_battery", lambda: _battery(90, True))
+    monitor.check()  # seed
+    monkeypatch.setattr(battery.psutil, "sensors_battery", lambda: _battery(100, True))
+    monkeypatch.setattr(battery.tts, "last_said_at", battery.time.monotonic())  # she just spoke
+    monitor.check()
+    assert said == []
+    monkeypatch.setattr(battery.tts, "last_said_at", battery.time.monotonic() - battery._LULL_S - 1)
+    monitor.check()
+    assert len(said) == 1 and "fully charged" in said[0]

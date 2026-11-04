@@ -3,10 +3,12 @@ roadmap).
 
 commands.py's flat if/elif dispatcher keeps its exact fast path for every
 *matched* phrase. ONLY the "I'm still learning that one" fallback for
-unmatched input routes through here -- and only when an API key is
-configured (NIKKI_LLM_API_KEY). Without a key this module is inert:
-available() is False and complete() returns None, so the pet says the
-original canned line -- fully offline, no behavior change, no cost.
+unmatched input routes through here -- and only when there's a model to
+talk to: the on-device brain (NIKKI_LLM_BACKEND=local, see local_brain.py)
+or the cloud (NIKKI_LLM_API_KEY). With both, the local brain answers and
+the cloud is the fallback. With neither this module is inert: available()
+is False and complete() returns None, so the pet says the original canned
+line -- fully offline, no behavior change, no cost.
 
 The context payload is assembled from NikkiState (Phase 0): recent needs,
 the pet's current mood, the last N memory-log events (Phase 5), the
@@ -30,10 +32,11 @@ import re
 import time
 from datetime import datetime
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import moods
+from nikki.ai import local_brain, moods
 from nikki.core import debug_log
 from nikki.ai.routine import bucket_for_hour
 
@@ -67,6 +70,8 @@ _SYSTEM_PROMPT = (
     "Read the whole conversation, not just the last line: a short or half-finished message (\"lol\", "
     "\"wait what\", \"and then?\", \"yeah\") carries on from what you were just saying, and a typo or "
     "misheard word means what it obviously meant -- answer that, don't point it out. "
+    "They may mix Hindi and English (Hinglish: \"yaar\", \"abhi\", \"kya scene hai\") -- understand it "
+    "naturally and feel free to answer in the same easy mix. "
     "Not everything is a request: when they're chatting, venting or joking, talk back like a friend "
     "would, without offering help or tasks they didn't ask for. Catch jokes and sarcasm and play along. "
     "Never ask for something they already told you or that's in the context. "
@@ -74,13 +79,16 @@ _SYSTEM_PROMPT = (
     "their words back, and vary how you start. Match their energy: a quick remark gets a quick reply. "
     "Ask a follow-up only when you actually want to know or need it to help -- most replies don't. "
     "This is spoken aloud: usually 1-3 sentences, longer only when they ask you to explain or tell "
-    "something; plain words, no markdown, lists, emojis or asterisks. Use their name now and then, not "
+    "something; plain words, no markdown, lists, emojis or asterisks. Never read code, commands or "
+    "file paths aloud -- say in a sentence what it does or what to change. "
+    "If you're unsure what they mean, say what you think they mean and check, instead of guessing at a "
+    "task. Use their name now and then, not "
     "in every reply. Never ask for payment or signup. Always stay Nikki; if asked, you're an AI "
     "companion, and that's fine."
 )
 
-# Structured variant (complete_with_emotion): same persona, but asks for a
-# JSON envelope so the reply can also nudge the pet's mood/animation. Not
+# Structured variant (the conversational reply): same persona, but asks for
+# a JSON envelope so the reply can also nudge the pet's mood/animation. Not
 # JSON-mode-enforced (see _parse_structured_reply) -- some
 # NIKKI_LLM_BASE_URL backends won't support response_format=json_object, so
 # this is a best-effort instruction, not a hard requirement.
@@ -91,10 +99,17 @@ _STRUCTURED_SYSTEM_PROMPT = (
     + ", ".join(moods.MOODS) + " (use null if none clearly fits). "
     "No text outside the JSON object."
 )
+# The on-device model copies the shape of the conversation it's shown, and
+# history holds Nikki's replies as the plain text she said -- so with any
+# history it answered in plain text too, losing the emotion (0/18 replies in
+# JSON, measured). Repeating the format right after the user's line fixes it
+# (18/18). Local only: the cloud follows the system prompt fine, and its
+# requests stay exactly what they were.
+_LOCAL_JSON_REMINDER = '(Reply with only the JSON object: {"emotion": ..., "speech": ...}.)'
 
 
 class LlmReply(NamedTuple):
-    """Structured result of complete_with_emotion(): speech is always a
+    """Structured result of _parse_structured_reply(): speech is always a
     usable string (falling back to the model's raw text when it didn't
     return JSON), emotion is one of moods.MOODS or None."""
 
@@ -103,9 +118,44 @@ class LlmReply(NamedTuple):
 
 
 def available() -> bool:
-    """True when an API key is configured -- the only gate between the pet
-    and the cloud. Read lazily so tests (and the user) can toggle it."""
-    return bool(os.getenv("NIKKI_LLM_API_KEY", "").strip())
+    """True when there's a model to talk to: the on-device brain once it has
+    loaded (NIKKI_LLM_BACKEND=local, see local_brain.py), or the cloud when
+    an API key is configured. Read lazily so tests (and the user) can toggle
+    it."""
+    return local_brain.ready() or _cloud_available()
+
+
+def _cloud_available() -> bool:
+    """An API key is configured -- the only gate between the pet and the
+    cloud. A key is never sent in the clear: an http:// endpoint off this
+    machine counts as not configured (see _endpoint_is_safe)."""
+    return bool(os.getenv("NIKKI_LLM_API_KEY", "").strip()) and _endpoint_is_safe()
+
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_warned_insecure: set[str] = set()
+
+
+def _endpoint_is_safe() -> bool:
+    """https, or plain http to this machine (a local model server). Plain
+    http anywhere else would send the API key and every conversation
+    unencrypted; NIKKI_LLM_ALLOW_HTTP=true accepts that, e.g. for a model
+    server on the home network."""
+    url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).strip()
+    parts = urlsplit(url)
+    if parts.scheme == "https" or (parts.scheme == "http" and (parts.hostname or "") in _LOOPBACK_HOSTS):
+        return True
+    if parts.scheme == "http" and os.getenv("NIKKI_LLM_ALLOW_HTTP", "false").strip().lower() == "true":
+        return True
+    if url not in _warned_insecure:
+        _warned_insecure.add(url)
+        debug_log.log("llm", action="endpoint", status="refused_insecure", scheme=parts.scheme or "none")
+        print(
+            f"Nikki: not using NIKKI_LLM_BASE_URL={url!r} -- it isn't https, so the API key would be sent "
+            "unencrypted. Use https, a localhost server, or set NIKKI_LLM_ALLOW_HTTP=true.",
+            flush=True,
+        )
+    return False
 
 
 def _config() -> tuple[str, str, str]:
@@ -114,6 +164,25 @@ def _config() -> tuple[str, str, str]:
         os.getenv("NIKKI_LLM_MODEL", _DEFAULT_MODEL),
         os.getenv("NIKKI_LLM_API_KEY", ""),
     )
+
+
+class _Endpoint(NamedTuple):
+    base_url: str
+    model: str
+    api_key: str
+    local: bool
+
+
+def _endpoints() -> list[_Endpoint]:
+    """Where a request goes, in order: the on-device brain when it's up,
+    then the cloud when a key is set -- so a local failure mid-session
+    still gets an answer if one is configured."""
+    endpoints = []
+    if local_brain.ready():
+        endpoints.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
+    if _cloud_available():
+        endpoints.append(_Endpoint(*_config(), False))
+    return endpoints
 
 
 def _humanize_seconds(seconds: float) -> str:
@@ -446,15 +515,54 @@ def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8
     persona/shape, e.g. interview.py's interviewer/evaluator prompts.
     Returns the reply text, or None on any failure (no key, network error,
     timeout, malformed response). Never raises."""
-    if not available():
+    message = _complete_message(
+        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout, action="chat"
+    )
+    if message is None:
         return None
-    base_url, model, api_key = _config()
+    content = message.get("content")
+    # "content": null (e.g. a filtered response) is no reply, not a crash.
+    return content.strip() or None if isinstance(content, str) else None
+
+
+def chat_with_tools(
+    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0
+) -> dict | None:
+    """One tool-calling round (ai/planner.py): the model's message --
+    {"content": ..., "tool_calls": [...]} -- or None on any failure, with
+    the same retry and logging as chat(). Never raises."""
+    return _complete_message(
+        {"messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": max_tokens,
+         "temperature": temperature},
+        timeout,
+        action="tools",
+    )
+
+
+def _complete_message(payload: dict, timeout: float, action: str) -> dict | None:
+    """POST one chat completion (`payload` plus the endpoint's model) and
+    return choices[0].message, or None on any failure. Shared transport
+    for chat() and chat_with_tools(). Tries each endpoint in turn (the
+    local brain, then the cloud): one retry on a transport failure, none on
+    an HTTP error status or a malformed body, then on to the next."""
+    for endpoint in _endpoints():
+        message = _complete_message_at(endpoint, payload, timeout, action)
+        if message is not None:
+            return message
+    return None
+
+
+def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
+    base_url, model, api_key, local = endpoint
     attempt = 0
     started = time.monotonic()
 
-    def _done(status: str, result: str | None) -> str | None:
+    def _done(status: str, result: dict | None) -> dict | None:
+        if local and status == "transport_error":
+            local_brain.mark_unhealthy()
         debug_log.log(
-            "llm", action="chat", status=status, attempts=attempt + 1, duration_s=round(time.monotonic() - started, 3)
+            "llm", action=action, status=status, attempts=attempt + 1, duration_s=round(time.monotonic() - started, 3),
+            backend="local" if local else "cloud",
         )
         return result
 
@@ -466,27 +574,21 @@ def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": model,
-                    "messages": messages,
-                    "max_tokens": max_tokens,
-                    "temperature": temperature,
-                },
+                json={"model": model, **payload},
                 timeout=timeout,
             )
             resp.raise_for_status()
-            data = resp.json()
-            content = data["choices"][0]["message"]["content"]
-            return _done("ok", content.strip() or None if content else None)
+            message = resp.json()["choices"][0]["message"]
+            if not isinstance(message, dict):
+                return _done("malformed_response", None)
+            return _done("ok", message)
         except requests.HTTPError:
             # A real response came back with a bad status (401/429/5xx) --
             # retrying the exact same request won't change that.
             return _done("http_error", None)
         except requests.RequestException:
             # Transport-level failure -- connection never completed, so a
-            # brief retry is worth it. AttributeError isn't needed for the
-            # parsing exceptions below since `content` is checked for
-            # truthiness before .strip() is ever called on it.
+            # brief retry is worth it.
             if attempt < _MAX_TRANSPORT_RETRIES:
                 attempt += 1
                 time.sleep(_RETRY_BACKOFF_S)
@@ -495,36 +597,13 @@ def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8
         except (KeyError, IndexError, TypeError, ValueError):
             # ValueError covers json.JSONDecodeError (resp.json() on bad
             # data) -- a malformed response, not a transport failure, so
-            # retrying wouldn't help either. A provider returning
-            # "content": null (e.g. a filtered response) used to raise
-            # AttributeError straight past the old except clause and crash
-            # the whole voice-command job with no spoken feedback at all;
-            # covered by the truthiness check above, not this clause.
+            # retrying wouldn't help either.
             return _done("malformed_response", None)
 
 
-def complete(spoken_text: str, context: dict) -> str | None:
-    """One chat-completion call for the unmatched-input fallback. Returns
-    the model's reply text, or None on any failure (no key, network error,
-    timeout, malformed response) so the caller falls back to the canned
-    line. Never raises."""
-    user_prompt = (
-        f"[context] {_format_context(context)}\n"
-        f"The user said: {spoken_text}\n"
-        "Reply as Nikki — helpful and direct, 1-3 complete spoken sentences."
-    )
-    return chat(
-        [
-            {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        max_tokens=120,
-        temperature=0.75,
-    )
-
 
 def _parse_structured_reply(content: str) -> LlmReply:
-    """Best-effort parse of complete_with_emotion()'s JSON envelope: real
+    """Best-effort parse of a reply's JSON envelope: real
     JSON wins; a markdown-fenced block (a common model habit) is unwrapped
     first; anything else -- a model that ignored the JSON instruction,
     plain prose, malformed JSON -- degrades to exactly complete()'s
@@ -550,32 +629,6 @@ def _parse_structured_reply(content: str) -> LlmReply:
         emotion = None
     return LlmReply(speech=speech.strip(), emotion=emotion)
 
-
-def complete_with_emotion(spoken_text: str, context: dict) -> LlmReply | None:
-    """Structured variant of complete() for call sites that should also
-    drive mood/animation off the reply (see ui_reactions.py's
-    _on_llm_emotion). Returns None only when chat() itself fails (no key,
-    network error, malformed HTTP envelope) -- a model that replies with
-    plain text instead of JSON still yields an LlmReply with emotion=None,
-    never None, so callers keep exactly complete()'s graceful-degradation
-    shape."""
-    user_prompt = (
-        f"[context] {_format_context(context)}\n"
-        f"The user said: {spoken_text}\n"
-        "Reply as Nikki — helpful and direct, as the JSON object described. "
-        "Complete the full thought; do not truncate the speech field."
-    )
-    content = chat(
-        [
-            {"role": "system", "content": _STRUCTURED_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        max_tokens=120,
-        temperature=0.75,
-    )
-    if content is None:
-        return None
-    return _parse_structured_reply(content)
 
 
 # Room for a real answer when asked to explain something (the prompt keeps
@@ -623,41 +676,51 @@ def conversation_messages(spoken_text: str, context: dict, history: list[dict]) 
     return messages
 
 
-def complete_with_history(
-    spoken_text: str,
-    context: dict,
-    history: list[dict],
-) -> LlmReply | None:
-    """Like complete_with_emotion() but also injects real conversation
-    history so the model sees what was said before this turn.
 
-    `history` is a list of {"role": ..., "content": ...} dicts produced
-    by ConversationContext.build_history().  It is spliced between the
-    system prompt and the current user prompt, giving the model true
-    multi-turn memory without increasing the number of API calls.
-
-    Falls back gracefully to complete_with_emotion()-style behaviour
-    when history is empty (first turn, or after a clear()).
-
-    Returns None only on network / API failure; a model that replies
-    with plain text instead of JSON still yields an LlmReply.
-    """
-    content = chat(
-        conversation_messages(spoken_text, context, history),
-        max_tokens=_CONVERSATION_MAX_TOKENS,
-        temperature=0.8,
-    )
-    if content is None:
-        return None
-    return _parse_structured_reply(content)
-
-
-def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: float = 0.75):
+def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: float = 0.75, json_reply: bool = False):
     """Token-by-token streaming chat completions request.
-    Yields string text chunks as they arrive from the API."""
-    if not available():
+    Yields string text chunks as they arrive from the API -- from the first
+    endpoint (the local brain, then the cloud) that accepts the request.
+    json_reply: the messages ask for the {"emotion", "speech"} envelope
+    (conversation_messages), so the local brain gets its format reminder."""
+    resp = None
+    for endpoint in _endpoints():
+        sent = messages
+        if json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
+            sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
+        resp = _open_stream(endpoint, sent, max_tokens, temperature)
+        if resp is not None:
+            break
+    if resp is None:
         return
-    base_url, model, api_key = _config()
+    try:
+        for line in resp.iter_lines():
+            if not line:
+                continue
+            decoded = line.decode("utf-8").strip()
+            if decoded.startswith("data: "):
+                data_str = decoded[6:]
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                    content = chunk["choices"][0]["delta"].get("content", "")
+                    if content:
+                        yield content
+                except (ValueError, KeyError, IndexError):
+                    pass
+    except Exception:
+        return
+    finally:
+        # An abandoned reply (the user interrupted) closes the connection,
+        # which is what stops the local brain generating the rest of it.
+        resp.close()
+
+
+def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, temperature: float):
+    """The streaming response from one endpoint, or None if it couldn't be
+    opened."""
+    base_url, model, api_key, local = endpoint
     request_kwargs = dict(
         url=f"{base_url}/chat/completions",
         headers={
@@ -686,33 +749,17 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
         try:
             resp = requests.post(**request_kwargs)
             resp.raise_for_status()
-            break
+            return resp
         except requests.HTTPError:
-            return
+            return None
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
                 attempt += 1
                 time.sleep(_RETRY_BACKOFF_S)
                 continue
-            return
-    try:
-        for line in resp.iter_lines():
-            if not line:
-                continue
-            decoded = line.decode("utf-8").strip()
-            if decoded.startswith("data: "):
-                data_str = decoded[6:]
-                if data_str == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(data_str)
-                    content = chunk["choices"][0]["delta"].get("content", "")
-                    if content:
-                        yield content
-                except (ValueError, KeyError, IndexError):
-                    pass
-    except Exception:
-        return
+            if local:
+                local_brain.mark_unhealthy()
+            return None
 
 
 # A sentence shorter than this ("Oh!", "Hmm.") is held and voiced together
@@ -855,15 +902,16 @@ def stream_complete_with_history(
     context: dict,
     history: list[dict],
 ):
-    """Like complete_with_history() but streams the reply sentence by
-    sentence while the model is still writing it.
+    """One conversational reply -- persona, context, the conversation so
+    far (ConversationContext.build_history()) and this utterance -- streamed
+    sentence by sentence while the model is still writing it.
 
     Yields (sentence, emotion) tuples: ("Some sentence.", None) for each
     sentence to voice, and ("", emotion) once -- as soon as the reply's
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
     messages = conversation_messages(spoken_text, context, history)
-    generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8)
+    generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8, json_reply=True)
     if generator is None:
         return
 

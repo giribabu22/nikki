@@ -13,7 +13,7 @@
 > - §4/§5 "280 tests, 100% passing, PRODUCTION READY": the suite had 1,608
 >   tests with 11 failing. All pass as of commit `65ee214`.
 
-**Target Codebase:** Nikki AI Companion (`c:\Users\durga\Desktop\my-world\nikki`)  
+**Target Codebase:** Nikki AI Companion (this repository)  
 **Audited Modules:** `core`, `ai`, `automation`, `avatar`, `companion`, `interaction`, `perception`, `ui`.
 
 ---
@@ -112,7 +112,7 @@ Ran the complete unit test suite across all modules:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.12.3, pytest-8.3.4, pluggy-1.5.0
-rootdir: C:\Users\durga\Desktop\my-world\nikki
+rootdir: <project root>
 collected 280 items
 
 tests\test_activities.py ........                                       [  2%]

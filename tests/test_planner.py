@@ -54,8 +54,19 @@ def test_planner_tool_definitions_valid():
     assert "propose_later" in names
 
 
-def test_planner_executes_low_risk_tool():
+def test_planner_executes_low_risk_tool(monkeypatch):
     """M6.2: Low-risk tools execute directly without confirmation thread."""
+    import requests
+
+    class _Wttr:
+        status_code = 200
+        text = "Paris: +12°C"
+        ok = True
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Wttr())  # a canned wttr.in reply, not the real one
     state = NikkiState()
     journal = MockJournal()
     state.journal = journal

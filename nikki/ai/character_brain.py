@@ -163,6 +163,7 @@ class AgentSignals:
     chatter_ok: bool = True  # social_awareness.allows_chatter -- False while you work
     muted: bool = False  # "mute" / focus mode / a menu sleep pose
     question_pending: bool = False  # Nikki asked something moments ago that's still unanswered
+    input_quiet_s: float | None = None  # since your last keystroke/mouse input; None = unknown
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,9 @@ class Delivery:
 _MIN_BEAT_GAP_S = 20.0
 # Fullscreen games/video: as quiet as a meeting.
 _QUIET_FOCUS_MODES = ("fullscreen", "video")
+# Mid-typing or mid-click: she waits for a lull this long before speaking up
+# on her own, the way a person waits for you to finish your sentence.
+TYPING_PAUSE_S = 2.5
 
 
 def hold_reason(proposal, signals: AgentSignals) -> str | None:
@@ -202,6 +206,8 @@ def hold_reason(proposal, signals: AgentSignals) -> str | None:
         return "fullscreen"
     if signals.goal == goals.SUPPORT_FOCUS and proposal.urgency < URGENT:
         return "user_focused"
+    if proposal.urgency < URGENT and signals.input_quiet_s is not None and signals.input_quiet_s < TYPING_PAUSE_S:
+        return "mid_typing"
     if signals.since_unprompted_s < _MIN_BEAT_GAP_S:
         return "spacing"
     if proposal.thread is not None and signals.question_pending:

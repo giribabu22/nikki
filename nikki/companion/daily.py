@@ -361,13 +361,13 @@ class DailyAnnouncer:
 
 
 class LaptopUptimeWatcher:
-    """Watches how long the LAPTOP itself has been on (psutil.boot_time()),
+    """Watches how long the LAPTOP screen has been unlocked and active,
     distinct from SessionTracker's app-level tick count. Fires
     "long_session" (payload: hours) once past config.LONG_SESSION_HOURS --
-    once per boot, not once per tick: a persisted marker keyed by the boot
-    time itself means a Nikki restart on the same boot won't re-nag, but an
-    actual reboot resets it. check() is meant for the same 60s background
-    tick everything else in this module uses -- no second timer."""
+    once per unlocked session, not once per tick: a persisted marker keyed by the
+    unlocked time means a Nikki restart on the same unlocked session won't re-nag,
+    but locking the screen or an actual reboot resets it. check() is meant for
+    the same 60s background tick everything else in this module uses -- no second timer."""
 
     def __init__(
         self,
@@ -375,26 +375,40 @@ class LaptopUptimeWatcher:
         path=LONG_SESSION_FILE,
         boot_time_fn=None,
         threshold_hours: float | None = None,
+        uptime_fn=None,
     ) -> None:
         self._bus = bus
         self._path = path
-        self._boot_time_fn = boot_time_fn or psutil.boot_time
         self._threshold = LONG_SESSION_HOURS if threshold_hours is None else threshold_hours
+        if uptime_fn is not None:
+            self._uptime_fn = uptime_fn
+        elif boot_time_fn is not None:
+            self._uptime_fn = boot_time_fn
+        else:
+            from nikki.companion import session_watch
+
+            self._uptime_fn = session_watch.get_last_unlocked_time
         data = load_json(path, {})
-        self._alerted_boot = data.get("alerted_boot") if isinstance(data, dict) else None
+        self._alerted_session = data.get("alerted_session") or data.get("alerted_boot") if isinstance(data, dict) else None
 
     def subscribe_to(self, bus) -> None:
         self._bus = bus
 
     def check(self) -> None:
-        boot_time = self._boot_time_fn()
-        hours = max(0.0, (time.time() - boot_time) / 3600.0)
+        from nikki.companion import session_watch
+
+        if session_watch.is_screen_locked():
+            return
+        uptime_ts = self._uptime_fn()
+        if uptime_ts is None:
+            return
+        hours = max(0.0, (time.time() - uptime_ts) / 3600.0)
         if hours < self._threshold:
             return
-        boot_key = repr(boot_time)
-        if self._alerted_boot == boot_key:
+        session_key = repr(uptime_ts)
+        if self._alerted_session == session_key:
             return
-        self._alerted_boot = boot_key
-        save_json_atomic(self._path, {"alerted_boot": boot_key})
+        self._alerted_session = session_key
+        save_json_atomic(self._path, {"alerted_session": session_key, "alerted_boot": session_key})
         if self._bus is not None:
             self._bus.publish("long_session", hours=hours)

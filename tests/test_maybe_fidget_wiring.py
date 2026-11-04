@@ -1,35 +1,41 @@
-"""Regression test: nikki/ui_speech.py's _maybe_fidget now picks among
-nikki/micro_behaviors.py's registry instead of always playing the same
-"turn" glance (Character 2.0 Phase 7). Pins that the existing guard
-conditions are unchanged and that each picked behavior dispatches to the
-right existing mechanism (bounce for HOP, the turn clip for GLANCE/
-LOOK_AROUND).
-
+"""Tests for ui_speech.py's _maybe_fidget and ui_director.py's _do_fidget:
+the Behavior Director (nikki/avatar/director.py) decides when a fidget is
+due and which; the Bubble only checks her body is free and executes it.
 Same "construct via __new__, no real Qt widgets" approach as the other
-ui_speech.py/ui_reactions.py regression tests."""
+ui_*.py wiring tests."""
 from types import SimpleNamespace
 
-from nikki.avatar import micro_behaviors, sprites
+from nikki.avatar import director, sprites
 from nikki.ui import bubble as ui
+from nikki.ui import ui_director
 
 
-def _bare_bubble(**overrides):
+def _bare_bubble(due=None, **overrides):
     b = ui.Bubble.__new__(ui.Bubble)
     b.status = "idle"
     b.mood = "content"
     b._drag_offset = None
     b._is_wandering = False
     b._sitting = False
+    b._facing = 1
     b._action = "idle"
     b._focus_mode = "normal"
     b._dancing_until = 0.0
     b._bounce_start = None
-    b._last_micro_behavior = {}
     b._personality = SimpleNamespace(traits=lambda: {})
     b._playing_dead = lambda: False
-    b._fidget_timer = SimpleNamespace(start=lambda *_a: None)
     b.isVisible = lambda: True
-    b.worker = SimpleNamespace(state=SimpleNamespace(user_controls=SimpleNamespace(fidget_chance_factor=lambda: 1.0)))
+    asked = []
+
+    def fidget_due(mood, now, traits):
+        asked.append(mood)
+        return due
+
+    b._director = SimpleNamespace(fidget_due=fidget_due)
+    b._asked = asked
+    faced = []
+    b._face_cursor = lambda: faced.append(True)
+    b._faced = faced
     set_action_calls = []
     b._set_action = lambda name, clip, on_done=None: set_action_calls.append(name)
     b._set_action_calls = set_action_calls
@@ -38,71 +44,74 @@ def _bare_bubble(**overrides):
     return b
 
 
-def test_fidget_glance_calls_set_action_turn(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always pass the fidget-chance roll
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: micro_behaviors.behavior_for(micro_behaviors.GLANCE))
-    b = _bare_bubble()
+def test_glance_plays_the_turn_clip():
+    b = _bare_bubble(director.GLANCE)
     b._maybe_fidget()
     assert b._set_action_calls == ["turn"]
 
 
-def test_fidget_hop_sets_bounce_start_not_set_action(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: micro_behaviors.behavior_for(micro_behaviors.HOP))
-    b = _bare_bubble()
+def test_hop_bounces_without_a_clip():
+    b = _bare_bubble(director.HOP)
     b._maybe_fidget()
     assert b._bounce_start is not None
     assert b._set_action_calls == []
 
 
-def test_fidget_look_around_calls_set_action_turn_twice_chained(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: micro_behaviors.behavior_for(micro_behaviors.LOOK_AROUND))
-    b = _bare_bubble()
+def test_look_around_chains_two_turns():
+    b = _bare_bubble(director.LOOK_AROUND)
     b._maybe_fidget()
-    assert b._set_action_calls == ["turn"]  # the second "turn" is chained via on_done, not called synchronously
+    assert b._set_action_calls == ["turn"]  # the second "turn" is chained via on_done
 
 
-def test_fidget_records_cooldown_timestamp(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: micro_behaviors.behavior_for(micro_behaviors.HOP))
-    b = _bare_bubble()
+def test_look_at_user_turns_to_the_cursor():
+    b = _bare_bubble(director.LOOK_AT_USER)
     b._maybe_fidget()
-    assert micro_behaviors.HOP in b._last_micro_behavior
+    assert b._faced == [True]
+    assert b._set_action_calls == []
 
 
-def test_fidget_none_picked_is_a_noop(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: None)
-    b = _bare_bubble()
+def test_stretch_plays_the_stretch_clip(monkeypatch):
+    monkeypatch.setattr(sprites, "STRETCH", ["s1.png"])
+    b = _bare_bubble(director.STRETCH)
+    b._maybe_fidget()
+    assert b._set_action_calls == ["stretch"]
+
+
+def test_nothing_due_is_a_noop():
+    b = _bare_bubble(None)
     b._maybe_fidget()
     assert b._set_action_calls == []
     assert b._bounce_start is None
+    assert b._asked == ["content"]  # it did ask, with her mood
 
 
-def test_fidget_skips_while_sitting(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    called = []
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: called.append(True))
-    b = _bare_bubble(_sitting=True)
+def test_seated_glance_turns_her_without_standing_up(monkeypatch):
+    timers = []
+    monkeypatch.setattr(ui_director.QTimer, "singleShot", staticmethod(lambda ms, fn: timers.append(fn)))
+    b = _bare_bubble(director.GLANCE, _sitting=True)
     b._maybe_fidget()
-    assert called == []  # guard returned before ever consulting the registry
+    assert b._set_action_calls == []  # no standing turn clip
+    assert b._facing == -1
+    timers[0]()  # ...and looks back
+    assert b._facing == 1
 
 
-def test_fidget_skips_above_fidget_chance_roll(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.999)  # fails _FIDGET_CHANCE (0.4)
-    called = []
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: called.append(True))
-    b = _bare_bubble()
+def test_seated_hop_and_stretch_are_skipped(monkeypatch):
+    monkeypatch.setattr(sprites, "STRETCH", ["s1.png"])
+    for fidget in (director.HOP, director.STRETCH):
+        b = _bare_bubble(fidget, _sitting=True)
+        b._maybe_fidget()
+        assert b._set_action_calls == [] and b._bounce_start is None
+
+
+def test_a_busy_body_never_asks():
+    for overrides in ({"_is_wandering": True}, {"_drag_offset": object()}, {"status": "listening"}, {"_action": "bow"}):
+        b = _bare_bubble(director.HOP, **overrides)
+        b._maybe_fidget()
+        assert b._asked == [], overrides
+
+
+def test_without_a_director_nothing_happens():
+    b = _bare_bubble(director.HOP, _director=None)
     b._maybe_fidget()
-    assert called == []
-
-
-def test_fidget_skips_without_turn_sprites(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)
-    monkeypatch.setattr(sprites, "TURN", [])
-    called = []
-    monkeypatch.setattr(micro_behaviors, "pick_micro_behavior", lambda *a, **k: called.append(True))
-    b = _bare_bubble()
-    b._maybe_fidget()
-    assert called == []
+    assert b._bounce_start is None

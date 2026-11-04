@@ -22,3 +22,23 @@ _verify_dispatch.py
 _cleanup_procs.py
 preview.png
 _verify_reauth.py
+
+# 3D models and art kept out of the public repo for licensing (see
+# THIRD_PARTY_NOTICES.md). If they're present locally they work as normal;
+# a fresh clone just doesn't offer them (avatar_3d.installed_models()).
+nikki/assets/3d/clonex/
+nikki/assets/3d/clonex_animset.glb
+nikki/assets/3d/mira/
+nikki/assets/3d/mira.glb
+nikki/assets/3d/mira-preview.png
+nikki/assets/3d/kakeruze.glb
+nikki/assets/3d/Avatar3DScene.qml
+nikki/assets/3d/Nikki_model.qml
+nikki/assets/3d/meshes/
+nikki/assets/sprites/nikki-model.glb
+nikki/assets/art/
+
+# Debug renders / scratch output at the top level
+/*.png
+/*.gif
+/*.wav

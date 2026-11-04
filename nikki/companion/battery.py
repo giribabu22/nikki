@@ -3,6 +3,7 @@ cross-platform and had nothing to do with Selenium."""
 from __future__ import annotations
 
 import random
+import time
 
 import psutil
 
@@ -21,8 +22,11 @@ _LOW = [
     "I'm in need of a charger, my battery is critically low.",
 ]
 _FULL = [
-    "my battery is fully charged, you can unplug the charger now.",
+    "By the way, the battery's fully charged -- you can unplug the charger whenever.",
 ]
+# The full-charge note is routine: it waits until she hasn't spoken for this
+# long, instead of tacking itself onto the end of whatever she just said.
+_LULL_S = 30.0
 
 
 class BatteryMonitor:
@@ -53,6 +57,11 @@ class BatteryMonitor:
 
         # Say it once per charging cycle -- before this dedupe, a laptop
         # parked at 100% got reminded every 60s background tick, all day.
-        if battery.power_plugged and percent >= 100 and not self._full_warned:
+        if battery.power_plugged and percent >= 100 and not self._full_warned and self._lull():
             tts.say(random.choice(_FULL))
             self._full_warned = True
+
+    @staticmethod
+    def _lull() -> bool:
+        """Nothing being said and nothing said lately (the next 60s tick retries)."""
+        return not tts.is_busy() and time.monotonic() - tts.last_said_at >= _LULL_S

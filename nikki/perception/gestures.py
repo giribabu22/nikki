@@ -97,7 +97,7 @@ import cv2
 import mediapipe as mp
 import pyautogui
 
-from nikki.core import debug_log
+from nikki.core import debug_log, power
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
 from nikki.perception import fusion
 from nikki.perception.fusion import GazeMemory
@@ -1689,6 +1689,10 @@ class GestureController:
         return None
 
     def _run(self) -> None:
+        with power.full_speed():
+            self._run_camera()
+
+    def _run_camera(self) -> None:
         hands = _make_hands()
         face_mesh = _make_face_mesh()
         cam = self._open_camera()

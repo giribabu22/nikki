@@ -65,3 +65,9 @@ pyautogui==0.9.54
 # see docs/NIKKI_UI_AUTOMATION_PLAN.md. Builds on comtypes (already pulled in by
 # pycaw); nikki/automation/ui_automation.py imports it lazily.
 uiautomation==2.0.29
+
+# On-device brain (NIKKI_LLM_BACKEND=local): Gemma through LiteRT-LM, run in
+# its own process by nikki/ai/local_llm_server.py -- Nikki's own process only
+# checks it's installed, so cloud-only setups never load it. See .env.example
+# for the model import.
+litert-lm-api==0.19.0

@@ -90,7 +90,7 @@ import cv2
 import mediapipe as mp
 import pyautogui
 
-from nikki.core import debug_log
+from nikki.core import debug_log, power
 from nikki.perception import vision_games
 from nikki.perception.camera import open_camera
 from nikki.perception.gestures import (
@@ -100,6 +100,7 @@ from nikki.perception.gestures import (
     _FRAME_CACHE_EVERY,
     _IDLE_HAND_FRAMES,
     _IDLE_SKIP_EVERY,
+    _READ_RETRY_S,
     _SCREEN_H,
     _SCREEN_W,
     _OneEuroFilter,
@@ -589,6 +590,10 @@ class HandPlayController:
             self.bus.publish(name, **payload)
 
     def _run(self) -> None:
+        with power.full_speed():
+            self._run_camera()
+
+    def _run_camera(self) -> None:
         max_hands = 2 if self._session.mode == "scale" else 1
         hands = _make_hands(max_hands)
         cam = open_camera()
@@ -620,6 +625,9 @@ class HandPlayController:
                 try:
                     ok, frame = cam.read()
                     if not ok:
+                        # A camera that stopped delivering returns at once:
+                        # without a pause this spun a CPU core at 100%.
+                        time.sleep(_READ_RETRY_S)
                         continue
                     frame = cv2.flip(frame, 1)
                     frame_count += 1

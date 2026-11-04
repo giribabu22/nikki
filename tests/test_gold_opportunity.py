@@ -3,7 +3,17 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
+from nikki.companion import gold_opportunity
 from nikki.companion.gold_opportunity import GoldWatcher, analyze_gold_opportunity, calculate_smart_buy_score, evaluate_gold_notifications, fetch_gold_price_history, get_daily_price_drops, get_drop_from_peaks, get_moving_average_signals, get_suggested_action, get_time_based_lows, gold_opportunity_summary_text, run_hourly_gold_check
+
+
+@pytest.fixture(autouse=True)
+def _no_live_price(monkeypatch):
+    """History is built around the module's 8450 baseline, not today's
+    scraped goodreturns.in rate -- offline, and the same numbers every run."""
+    monkeypatch.setattr(gold_opportunity, "fetch_live_hyderabad_gold_price", lambda **_k: None)
 
 
 class TestGoldOpportunity(unittest.TestCase):

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import sys
 import difflib
+import random
+import time
 import re
 import shutil
 import subprocess
@@ -859,6 +861,10 @@ _MUTE_RE = re.compile(
     r"^(?:(?:ok(?:ay)?|hey|nikki|niki|please|just|now|you can|can you|could you)[ ,]+)*"
     r"(?:mute|go to sleep)(?:[ ,]+(?:now|nikki|niki|please|yourself|for a (?:bit|while)))*[ .!]*$"
 )
+# What wakes her while muted. Muting tells the user "call my name to wake
+# me", so her name has to -- it used to take "unmute" or "wake up", and
+# "hey nikki, why aren't you answering" went unanswered with no hint why.
+_WAKE_RE = re.compile(r"\b(?:unmute|wake up|nikki|niki|nicki|nicky|nikky)\b")
 
 _AI_DID_YOU_MEAN_CUTOFF = 0.8
 
@@ -954,11 +960,14 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     # --- Mute / Unmute (highest priority) ------------------------------
     if state.muted:
-        if "unmute" in text or "wake up" in text:
+        if _WAKE_RE.search(text):
             state.muted = False
             state.focus_until = None
             _say(state, "I'm back, Boss.", "happy")
             _action_done(state, "unmute")
+        elif _muted_reminder_due():
+            # Talked to while muted: silence would read as ignoring you.
+            tts.say(_MUTED_REMINDER)
         return
 
     if _MUTE_RE.match(text):
@@ -1006,7 +1015,45 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     if ai and _ai_reply(state, spoken_text, conv):
         return
 
-    tts.say("I'm still learning that one.")
+    tts.say(_cant_answer_line(ai))
+
+
+# Talked to while muted: one gentle reminder, then quiet again for a while.
+_MUTED_REMINDER = "I'm on mute right now -- say \"unmute\" or my name and I'm back."
+_MUTED_REMINDER_GAP_S = 60.0
+_last_muted_reminder = float("-inf")
+
+
+def _muted_reminder_due() -> bool:
+    global _last_muted_reminder
+    now = time.monotonic()
+    if now - _last_muted_reminder < _MUTED_REMINDER_GAP_S:
+        return False
+    _last_muted_reminder = now
+    return True
+
+
+# Nothing understood it. With the AI configured that means the model
+# couldn't be reached (still loading, offline) -- say so honestly instead of
+# "I'm still learning that one", which reads as not knowing the answer.
+# Varied, never the same line twice running.
+_AI_DOWN_LINES = (
+    "Sorry, my thinking brain isn't answering right now -- give me a moment and ask me again?",
+    "Hmm, I can't think that one through right now. Try me again in a bit?",
+    "My head's a little foggy at the moment -- ask me that again in a minute?",
+)
+_NO_AI_LINES = (
+    "I'm still learning that one.",
+    "I don't know how to do that yet -- say \"help\" to see what I can do.",
+)
+_last_cant_answer: str | None = None
+
+
+def _cant_answer_line(ai: bool) -> str:
+    global _last_cant_answer
+    pool = [line for line in (_AI_DOWN_LINES if ai else _NO_AI_LINES) if line != _last_cant_answer]
+    _last_cant_answer = random.choice(pool)
+    return _last_cant_answer
 
 
 # Register all intents into REGISTRY at import time

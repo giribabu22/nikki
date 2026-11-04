@@ -30,6 +30,10 @@ import sys
 import threading
 import time
 
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
 import sounddevice as sd
 
 try:
@@ -58,6 +62,10 @@ from nikki.core.config import DATA_DIR
 # deleted outright -- deleting them would merge the words on either side
 # into one mispronounced run-together word instead.
 _SEPARATOR_RE = re.compile(r"[_/|\\]")
+# A stage direction -- "*peeks up at you*", "*yawn*" -- is something she
+# does, not something she says: dropped whole (her body plays it), instead
+# of losing only the asterisks and reading "peeks up at you" aloud.
+_STAGE_DIRECTION_RE = re.compile(r"\*[^*\n]{1,60}\*")
 _SYMBOL_RE = re.compile(r"[*~^`#@<>{}\[\]+=]")
 # Emoji/pictograph ranges, plus the variation-selector block (the invisible
 # modifier that turns a base glyph into its emoji-colored form, e.g. the
@@ -73,7 +81,11 @@ _EMOJI_RE = re.compile(
 
 
 def _clean_for_speech(text: str) -> str:
-    cleaned = _EMOJI_RE.sub("", text)
+    cleaned = _STAGE_DIRECTION_RE.sub(" ", text)
+    # A curly apostrophe mangled somewhere upstream ("I\ufffdm") reads as
+    # noise; it was almost always an apostrophe.
+    cleaned = cleaned.replace("\ufffd", "'")
+    cleaned = _EMOJI_RE.sub("", cleaned)
     cleaned = _SEPARATOR_RE.sub(" ", cleaned)
     cleaned = _SYMBOL_RE.sub("", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
@@ -108,6 +120,9 @@ _lock = threading.Lock()
 # Plain string assignment/read is atomic under the GIL, so this needs no
 # lock of its own -- used by the "repeat that" voice command.
 last_said: str | None = None
+# time.monotonic() when her last line started playing -- for routine notices
+# that should wait for a lull instead of landing right after a reply.
+last_said_at = 0.0
 
 # Called as fn(text, mood, priority) for every line say() accepts, on the
 # caller's thread, before playback. This is the one place every spoken line
@@ -224,6 +239,65 @@ _SPEECH_SPEED = 1.0  # natural default pace -- the high pitch already adds energ
 _BOOTSTRAP_LINE = "Hi, I'm Nikki! It's so nice to meet you, teehee!"
 _VOICE_PROMPT_FILE = DATA_DIR / "nikki_voice_prompt.pt"
 
+
+@dataclass(frozen=True)
+class Voice:
+    """One character voice: designed once from `instruct` (OmniVoice's fixed
+    vocabulary -- gender, age, pitch, accent), then cloned from the saved
+    `prompt_file` on every line after, so it never drifts. `effect` is a
+    post-processing color the vocabulary can't express (a robot's metal)."""
+
+    instruct: str
+    prompt_file: Path
+    effect: str | None = None
+
+
+# Her voice follows the avatar she's wearing (ui_avatar_3d.py calls
+# set_voice): "nikki" is the original saved voice -- the 2D skins and the
+# anime 3D Nikki keep it -- and each other 3D model gets a voice that suits
+# it, designed the first time it's needed.
+DEFAULT_VOICE = "nikki"
+VOICES: dict[str, Voice] = {
+    DEFAULT_VOICE: Voice(_VOICE_INSTRUCT, _VOICE_PROMPT_FILE),
+    # Michelle: a realistic young woman -- a natural adult voice. (Adding an
+    # accent made voice design fail 2 times in 3 -- a drone, not speech.)
+    "michelle": Voice("female, young adult, moderate pitch", DATA_DIR / "voice_prompt_michelle.pt"),
+    # CloneX: sleek and composed -- a calm, lower voice.
+    "clonex": Voice("female, young adult, low pitch", DATA_DIR / "voice_prompt_clonex.pt"),
+    # The robot: a bright little voice with a metallic ring.
+    "robot": Voice("female, child, high pitch", DATA_DIR / "voice_prompt_robot.pt", effect="robot"),
+}
+_voice_name = DEFAULT_VOICE
+
+_ROBOT_RING_HZ = 55.0  # ring modulation: the metallic buzz
+_ROBOT_COMB_S = 0.006  # a short comb echo: the tinny "inside a can" resonance
+
+
+def set_voice(name: str | None) -> str:
+    """Which voice the next lines are spoken in (unknown names: the
+    original). Takes effect from the next line synthesized."""
+    global _voice_name
+    _voice_name = name if name in VOICES else DEFAULT_VOICE
+    return _voice_name
+
+
+def current_voice() -> str:
+    return _voice_name
+
+
+def _robotize(samples: "np.ndarray") -> "np.ndarray":
+    """A robot's voice from a human one: part ring-modulated (metallic
+    buzz) plus a short comb echo (tinny resonance), at the same peak level."""
+    if len(samples) == 0:
+        return samples
+    t = np.arange(len(samples)) / _SAMPLE_RATE
+    mixed = 0.55 * samples + 0.45 * samples * np.sin(2 * np.pi * _ROBOT_RING_HZ * t)
+    delay = int(_ROBOT_COMB_S * _SAMPLE_RATE)
+    out = mixed.copy()
+    out[delay:] += 0.35 * mixed[:-delay]
+    peak = float(np.abs(out).max()) or 1.0
+    return (out * (float(np.abs(samples).max()) / peak)).astype(samples.dtype)
+
 # _SPEECH_RATE is no longer a real synthesizer setting (OmniVoice has no
 # words-per-minute knob) -- it's kept as a words/minute estimate purely for
 # ui.py's speech-bubble display-duration math (see ui_speech.py), which
@@ -245,30 +319,61 @@ def _load_model() -> OmniVoice:
     return OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map=_DEVICE, dtype=_DTYPE)
 
 
-def _load_or_bootstrap_voice(model: OmniVoice) -> VoiceClonePrompt:
-    """Returns the saved voice-clone prompt if one exists; otherwise
+def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> VoiceClonePrompt:
+    """Returns the voice's saved voice-clone prompt if one exists; otherwise
     generates one line via Voice Design (instruct), clones a reusable voice
-    from that audio, and saves it so this only ever happens once."""
-    if _VOICE_PROMPT_FILE.exists():
-        return VoiceClonePrompt.load(str(_VOICE_PROMPT_FILE))
-    print("Nikki: no saved voice yet -- picking one now...", flush=True)
-    audio = model.generate(
-        text=_BOOTSTRAP_LINE,
-        instruct=_VOICE_INSTRUCT,
-        speed=_SPEECH_SPEED,
-        num_step=_NUM_DIFFUSION_STEPS,
-    )
+    from that audio, and saves it so this only ever happens once per voice.
+    The original voice's first line is played aloud (her very first words);
+    a later voice is designed silently, since a line may be playing."""
+    voice = voice or VOICES[DEFAULT_VOICE]
+    if voice.prompt_file.exists():
+        return VoiceClonePrompt.load(str(voice.prompt_file))
+    print(f"Nikki: no saved voice yet for {voice.prompt_file.stem} -- picking one now...", flush=True)
+    # Voice design is a random draw and occasionally yields a drone instead
+    # of speech; that voice would be saved and used forever, so re-draw.
+    for _attempt in range(_DESIGN_ATTEMPTS):
+        audio = model.generate(
+            text=_BOOTSTRAP_LINE,
+            instruct=voice.instruct,
+            speed=_SPEECH_SPEED,
+            num_step=_NUM_DIFFUSION_STEPS,
+        )
+        if _sounds_like_speech(audio[0]):
+            break
+        print("Nikki: that voice came out wrong -- trying again...", flush=True)
     ref_audio = (torch.from_numpy(audio[0]), _SAMPLE_RATE)
     prompt = model.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=_BOOTSTRAP_LINE)
-    prompt.save(str(_VOICE_PROMPT_FILE))
-    sd.play(audio[0], _SAMPLE_RATE)
-    sd.wait()
+    prompt.save(str(voice.prompt_file))
+    if voice is VOICES[DEFAULT_VOICE]:
+        sd.play(audio[0], _SAMPLE_RATE)
+        sd.wait()
     return prompt
+
+
+_DESIGN_ATTEMPTS = 4
+# Speech crosses zero ~3-30% of samples; a designed voice that came out as a
+# hum or drone sits far below (measured: 0.000-0.018 vs 0.06-0.18 for speech).
+_SPEECH_ZERO_CROSSING = (0.03, 0.35)
+
+
+def _sounds_like_speech(samples) -> bool:
+    if len(samples) < _SAMPLE_RATE // 2:
+        return False
+    rate = float(np.mean(np.abs(np.diff(np.sign(samples))) > 0))
+    return _SPEECH_ZERO_CROSSING[0] <= rate <= _SPEECH_ZERO_CROSSING[1]
+
+
+def _prompt_for(model: OmniVoice, name: str, cache: dict) -> VoiceClonePrompt:
+    """The clone prompt for voice `name`, loaded (or designed) once."""
+    if name not in cache:
+        cache[name] = _load_or_bootstrap_voice(model) if name == DEFAULT_VOICE else _load_or_bootstrap_voice(model, VOICES[name])
+    return cache[name]
 
 
 def _worker() -> None:
     model = _load_model()
-    voice_prompt = _load_or_bootstrap_voice(model)
+    prompts: dict = {}
+    _prompt_for(model, DEFAULT_VOICE, prompts)  # her own voice is ready before the first line
     # Opt-in (NIKKI_VOICE_INTERRUPT): one listener instance, its input
     # stream started/stopped around each line's playback so the mic is
     # only ever hot while Nikki is actually speaking -- checked once here,
@@ -291,6 +396,7 @@ def _worker() -> None:
         text, speed, gain, mood, body, priority, intensity, done = _queue.get()
         print(f"Nikki: {text}", flush=True)
         synth_started = time.monotonic()
+        voice_name = _voice_name  # the avatar she's wearing as this line is made
         # Voice delivery's third knob: a per-mood pitch instruct ("high
         # pitch"/"low pitch") passed ALONGSIDE the clone prompt, so the
         # tone shifts without replacing the voice identity. None (most
@@ -308,6 +414,7 @@ def _worker() -> None:
         # handed to the playback thread, setting done is its job.
         handed_off = False
         try:
+            voice_prompt = _prompt_for(model, voice_name, prompts)
             try:
                 audio = model.generate(
                     text=text,
@@ -337,6 +444,8 @@ def _worker() -> None:
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 continue
             samples = audio[0] * gain if gain != 1.0 else audio[0]
+            if VOICES[voice_name].effect == "robot":
+                samples = _robotize(samples)
             duration_s = len(audio[0]) / _SAMPLE_RATE
             debug_log.log(
                 "tts",
@@ -362,12 +471,13 @@ def _worker() -> None:
 def _announce_said(done) -> None:
     """The line behind `done` has started playing: it's what Nikki last
     said, and the said-listeners hear about it now."""
-    global last_said
+    global last_said, last_said_at
     said = getattr(done, "said", None)
     if said is not None:
         done.said = None  # once, even if playback fails after starting
         shown, recorded, mood, priority = said
         last_said = shown
+        last_said_at = time.monotonic()
         _notify_said(recorded, mood, priority)
 
 

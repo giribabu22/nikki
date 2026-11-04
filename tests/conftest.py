@@ -38,6 +38,37 @@ def _no_real_voice(monkeypatch):
     tts.clear_interrupt()
 
 
+# nikki.core.config runs load_dotenv() at import, so without this every test
+# inherits the user's real .env -- and any test that didn't stub the model
+# sent its prompts to their real LLM provider, with their key.
+_LLM_ENV = (
+    "NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_ALLOW_HTTP",
+    "NIKKI_LLM_BACKEND", "NIKKI_LOCAL_LLM_MODEL", "NIKKI_LOCAL_LLM_DEVICE", "NIKKI_LOCAL_LLM_PORT",
+)
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    """No test reaches a real server: the AI starts unconfigured (a test
+    that wants it sets a fake key), and a real HTTP request fails like a
+    dropped connection -- then fails the test, so a new leak is caught
+    rather than silently degrading to an offline fallback. Tests that fake
+    requests.post/get themselves are unaffected; their fake sits above this."""
+    import requests
+
+    for name in _LLM_ENV:
+        monkeypatch.delenv(name, raising=False)
+    attempts = []
+
+    def _blocked(self, method, url, *args, **kwargs):
+        attempts.append(f"{method} {url}")
+        raise requests.ConnectionError(f"tests are offline: {method} {url}")
+
+    monkeypatch.setattr(requests.Session, "request", _blocked)
+    yield
+    assert not attempts, f"test made real HTTP requests: {attempts}"
+
+
 @pytest.fixture(autouse=True)
 def _no_ai_tool_planner(monkeypatch):
     """Tests that force llm.available() exercise the plain conversational
@@ -46,3 +77,33 @@ def _no_ai_tool_planner(monkeypatch):
     from nikki.automation import commands
 
     monkeypatch.setattr(commands, "AI_TOOLS", False)
+
+
+@pytest.fixture(autouse=True)
+def _clean_session_watch():
+    from nikki.companion import session_watch
+
+    session_watch.reset_screen_session_for_tests()
+    try:
+        session_watch.SCREEN_SESSION_FILE.unlink(missing_ok=True)
+    except Exception:
+        pass
+    yield
+    session_watch.reset_screen_session_for_tests()
+    try:
+        session_watch.SCREEN_SESSION_FILE.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+
+@pytest.fixture(autouse=True)
+def _no_real_input_idle(monkeypatch):
+    """Nikki holds unprompted remarks while you're typing
+    (session_watch.idle_seconds, read by ui_speech/ui_agenda) -- tests must
+    not depend on whether someone is moving the real mouse while they run.
+    None = unknown, which never holds anything; tests that exercise the
+    typing pause pass input_quiet_s / patch it themselves."""
+    from nikki.companion import session_watch
+
+    monkeypatch.setattr(session_watch, "idle_seconds", lambda: None)

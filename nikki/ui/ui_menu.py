@@ -24,7 +24,7 @@ from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
 from nikki.ai.context import app_awareness_enabled
 from nikki.ui import ui_setup
 from nikki.ui.ui_help import HelpDialog
-from nikki.ui.ui_shared import _COLORS, _SIZE, _SPRITE_H, _SPRITE_W, _make_dot_icon
+from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
 _FORCED_POSE_DURATION_S = (300.0, 600.0)  # 5-10 min: menu-picked "hold this pose" commands
 _FORCED_POSE_LINES = {
@@ -284,7 +284,7 @@ class MenuMixin:
             ("Presence / room scan", presence.enabled(), "NIKKI_PRESENCE_SCAN"),
             ("App awareness (music/video/coding modes, window-sit)", app_awareness_enabled(), "NIKKI_APP_AWARENESS"),
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
-            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_API_KEY"),
+            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local (on-device) or NIKKI_LLM_API_KEY"),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
             ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),
@@ -395,6 +395,7 @@ class MenuMixin:
             f"State: {self.status.upper()}",
             f"Mood: {self.mood.capitalize()}",
             self._feeling_hud_line(),
+            *self._director_hud_lines(),
             "",
             "Performance:",
             f"  Emotion: {emotion_str}   Intensity: {intensity_str}",
@@ -472,14 +473,23 @@ class MenuMixin:
         # (make_avatar.py). sprites.set_skin() reloads the clip constants and
         # clears the pixmap cache, so the new look takes effect on the very
         # next animation tick -- no restart needed.
+        # The 3D models (avatar_3d.py, ui_avatar_3d.py) come first and share
+        # one exclusive group with the 2D sheets: she wears exactly one.
         avatar_menu = menu.addMenu("Avatar")
         avatar_group = QActionGroup(self)
         avatar_group.setExclusive(True)
+        wearing_3d = self._avatar_3d is not None
+        for model, label in self._avatar_3d_models():
+            action = avatar_menu.addAction(label, lambda m=model: self._set_avatar_3d(m))
+            action.setCheckable(True)
+            action.setChecked(wearing_3d and appearance.avatar_3d_model == model)
+            avatar_group.addAction(action)
+        avatar_menu.addSeparator()
         for name in sprites.available_skins():
             label = "Nikki (classic)" if name == sprites.BUILTIN_SKIN else name.title()
             action = avatar_menu.addAction(label, lambda n=name: self._set_skin(n))
             action.setCheckable(True)
-            action.setChecked(appearance.skin_name == name)
+            action.setChecked(not wearing_3d and appearance.skin_name == name)
             avatar_group.addAction(action)
 
         outfit_menu = menu.addMenu("Outfit")
@@ -509,6 +519,22 @@ class MenuMixin:
             action.setChecked(appearance.speed_name == value)
             speed_group.addAction(action)
 
+        menu.addSeparator()
+        menu.addAction("Open 3D Nikki Companion...", self._open_3d_companion_window)
+
+    def _open_3d_companion_window(self) -> None:
+        """Launch or focus the interactive 3D Nikki Companion."""
+        try:
+            from scripts.preview_3d import PreviewWindow
+            if not hasattr(self, "_preview_3d_win") or self._preview_3d_win is None or not self._preview_3d_win.isVisible():
+                self._preview_3d_win = PreviewWindow()
+                self._preview_3d_win.show()
+            else:
+                self._preview_3d_win.raise_()
+                self._preview_3d_win.activateWindow()
+        except Exception as e:
+            debug_log.log(f"Failed to open 3D companion: {e}")
+
     _BEHAVIOR_PRESET_LABELS = (
         ("Quiet Nikki", "quiet"),
         ("Balanced Nikki", "balanced"),
@@ -537,29 +563,26 @@ class MenuMixin:
     def _set_behavior_preset(self, name: str) -> None:
         self.worker.state.user_controls.apply_preset(name)
 
+    @staticmethod
+    def _avatar_3d_models() -> tuple[tuple[str, str], ...]:
+        try:
+            from nikki.avatar.avatar_3d import MODELS, installed_models
+        except ImportError:  # PySide6 built without QtQuick3D
+            return ()
+        installed = installed_models()
+        return tuple((key, label) for key, label in MODELS if key in installed)
+
     def _set_skin(self, name: str) -> None:
-        """Avatar menu pick: swap the sprite sheet live (sprites.set_skin
-        replaces the module-level clip lists with the new skin's frames) and
-        persist the choice. Because set_skin() hands out NEW list objects,
-        the identity guard in _set_action treats the next same-named call as
-        a change and restarts the clip with the new frames -- so just nudge
-        the current action back to idle (when nothing mid-animation would be
-        stranded) and the pet is wearing the new look immediately."""
-        if not sprites.set_skin(name):
+        """Avatar menu pick of a 2D sheet: persist it and switch to it live
+        (ui_avatar_3d.py's _apply_avatar_mode swaps the sprite sheet, takes
+        off the 3D model if she was wearing one, and nudges her back to idle
+        so the new look shows immediately)."""
+        if name not in sprites.available_skins():
             return
-        self.worker.state.appearance.set_skin(name)
-        # If the pet started without sprite art (built-in assets missing, so
-        # _use_sprites was snapshotted False and it wore the fallback drawn
-        # face), a successful switch means real sprites exist now -- adopt
-        # the sprite frame size and show the new look immediately instead of
-        # silently staying on the fallback face.
-        if not self._use_sprites:
-            self._use_sprites = True
-            scale = self.worker.state.appearance.size_scale
-            self.resize(int(_SPRITE_W * scale), int(_SPRITE_H * scale))
-        if self.status == "idle" and self._on_action_done is None:
-            self._set_action("idle", sprites.IDLE)
-        self.update()
+        appearance = self.worker.state.appearance
+        appearance.set_skin(name)
+        appearance.set_avatar_mode("2d")
+        self._apply_avatar_mode()
 
     def _set_outfit(self, accessory: str | None) -> None:
         self.worker.state.appearance.set_accessory(accessory)
@@ -567,12 +590,7 @@ class MenuMixin:
 
     def _set_size(self, size: str) -> None:
         self.worker.state.appearance.set_size(size)
-        scale = self.worker.state.appearance.size_scale
-        if self._use_sprites:
-            self.resize(int(_SPRITE_W * scale), int(_SPRITE_H * scale))
-        else:
-            self.resize(int(_SIZE * scale), int(_SIZE * scale))
-        self.update()
+        self._resize_keeping_feet(self.worker.state.appearance.size_scale)
 
     def _set_speed(self, speed: str) -> None:
         self.worker.state.appearance.set_speed(speed)
@@ -627,7 +645,8 @@ class MenuMixin:
         context = mood_weighting.context_summary(self.worker.state.recent_events)
         if context:
             parts = f"{parts} · {context}"
-        return f"Nikki ({self.mood}) — {parts}"
+        doing = f", {self._director.profile.label}" if self._director is not None else ""
+        return f"Nikki ({self.mood}{doing}) — {parts}"
 
     def _refresh_tray_tooltip(self, **_ignored) -> None:
         self.tray.setToolTip(self._tooltip_text())

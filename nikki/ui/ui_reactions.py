@@ -133,9 +133,17 @@ class ReactionsMixin:
             "text": payload.get("text"),
         }
         entry = reactions.response_for(event, ctx)
+        # proximity/music are published every anim tick (~30/s) while they
+        # hold, and nearly always gated out: logging each refusal flushed
+        # debug_log's 200-entry ring (the HUD's "why") in under 7 seconds.
+        # A refusal is logged once, until the event is next selected.
+        refused = self.__dict__.setdefault("_refused_reactions", set())
         if entry is None:
-            debug_log.log("reaction", event=event, selected=False)
+            if event not in refused:
+                refused.add(event)
+                debug_log.log("reaction", event=event, selected=False)
             return
+        refused.discard(event)
         debug_log.log("reaction", event=event, selected=True, animation=entry.get("animation"), action=entry.get("action"))
         self._last_reaction[event] = now
         self._execute_reaction(entry, payload)
@@ -187,9 +195,15 @@ class ReactionsMixin:
             # Any animation this skin can actually show -- clip-based ones
             # only when the skin has the clip, so it's never just a hop
             # wearing a different name.
-            animation = random.choice(
-                [a for a in _RANDOM_ANIMATIONS if a not in _CLIP_ANIMATIONS or self._reaction_clip(a)]
-            )
+            # "Do a trick": the one she's done least lately (director.py),
+            # so asking twice gets two different tricks.
+            options = [a for a in _RANDOM_ANIMATIONS if a not in _CLIP_ANIMATIONS or self._reaction_clip(a)]
+            animation = self._director.least_recent(options) if self._director is not None else random.choice(options)
+        if animation and not self._admit_beat(animation, reactive=True):
+            # Every table animation answers an event and is recorded so
+            # ambient flourishes give it room -- but seated, a small one is
+            # a nod rather than getting up for it (ui_director.py).
+            animation = None
         if animation == "dance":
             self._dancing_until = now + 4.0
             # Generated skins have a real dance clip; the built-in sheet
@@ -560,6 +574,7 @@ class ReactionsMixin:
             and self._ambient_gate_open()
             and not self._is_wandering
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+            and self._admit_beat("thank_you", reactive=True)
         ):
             self._set_action("thank_you", sprites.THANK_YOU)
 
@@ -576,6 +591,7 @@ class ReactionsMixin:
             sprites.TEASE
             and random.random() < 0.3 + 0.4 * mischievous
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+            and self._admit_beat("tease", reactive=True)
         ):
             self._set_action("tease", sprites.TEASE)
 
@@ -598,7 +614,12 @@ class ReactionsMixin:
         self._last_teased_at = 0.0
         if not recent_enough or not self._chatter_allowed():
             return
-        if sprites.APOLOGY and not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS:
+        if (
+            sprites.APOLOGY
+            and not self._is_wandering
+            and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+            and self._admit_beat("apology", reactive=True)
+        ):
             self._set_action("apology", sprites.APOLOGY)
         self._say_ambient(random.choice(APOLOGY_LINES))
 
@@ -639,11 +660,12 @@ class ReactionsMixin:
         self.update()
 
     def _on_llm_emotion(self, emotion: str | None = None, **_ignored) -> None:
-        """An LLM-sourced reply (commands.py's llm.complete_with_emotion call
-        sites) tagged its own emotion -- nudge mood the same way ui_wander.py's
-        periodic drift does (self.mood + worker.state.mood, so moods.py's
-        existing BASE_CLIP/GLOW/FACE_MOUTH/WALK_SPEED_PX tables pick it up for
-        free), plus the same happy-hop flourish already used elsewhere for a
+        """An LLM-sourced reply (commands.py's _stream_ai_reply, which
+        publishes it before the first sentence) tagged its own emotion --
+        nudge mood the same way ui_wander.py's periodic drift does
+        (self.mood + worker.state.mood, so moods.py's existing
+        BASE_CLIP/GLOW/FACE_MOUTH/WALK_SPEED_PX tables pick it up for free),
+        plus the same happy-hop flourish already used elsewhere for a
         handful of high-energy tags. Deliberately not a reactions.py table row
         -- an emotion tag is a continuous mood nudge, not a discrete line-pool
         event.

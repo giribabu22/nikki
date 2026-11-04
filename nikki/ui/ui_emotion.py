@@ -100,7 +100,10 @@ class EmotionMixin:
         )
         if decision is not None:
             self._last_gesture_at[decision.animation_hint] = now
-            self._play_gesture(decision.animation_hint)
+            # A gesture answering something you did always plays; an
+            # ambient-tier one (a build passing, being ignored) has to fit
+            # her mode right now (director.py).
+            self._play_gesture(decision.animation_hint, reactive=decision.priority != state_machine.AMBIENT)
         self.update()
 
     def _gesture_clip_ok(self) -> bool:
@@ -113,9 +116,11 @@ class EmotionMixin:
         else:
             self._bounce_start = time.monotonic()
 
-    def _play_gesture(self, gesture: str) -> None:
+    def _play_gesture(self, gesture: str, reactive: bool = True) -> None:
         """Executes one gesture with what the skin has, degrading to the
-        hop every sheet can show."""
+        hop every sheet can show -- once the Behavior Director admits it."""
+        if not self._admit_beat(gesture, reactive=reactive):
+            return
         now = time.monotonic()
         if gesture == "wave":
             self._play_clip_or_hop("wave", sprites.WAVE)

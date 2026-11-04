@@ -133,13 +133,9 @@ class TestLlmUpgrades:
         assert 'pet' not in llm._SYSTEM_PROMPT.lower()
     def test_system_prompt_is_assistant(self):
         assert 'assistant' in llm._SYSTEM_PROMPT.lower() or 'intelligent' in llm._SYSTEM_PROMPT.lower()
-    def test_max_tokens_120(self, monkeypatch):
-        captured = {}
-        def _fake_chat(messages, *, max_tokens=0, temperature=0): captured['t'] = max_tokens; return None
-        monkeypatch.setenv('NIKKI_LLM_API_KEY', 'sk-test')
-        monkeypatch.setattr(llm, 'chat', _fake_chat)
-        llm.complete('hi', {})
-        assert captured.get('t', 0) >= 120
+    def test_max_tokens_120(self):
+        # Room for a full spoken reply (plus its JSON envelope).
+        assert llm._CONVERSATION_MAX_TOKENS >= 120
     def test_format_context_filters_mid_needs(self):
         ctx = {'hour':None,'time_of_day':None,'mood':None,
                'needs':{'energy':90,'stress':50,'curiosity':20},

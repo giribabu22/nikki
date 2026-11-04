@@ -27,6 +27,10 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     # ── Core Multimodal Intents (M4) ─────────────────────────────────────────
 
+    # A spoken yes/no never finds a thread here (commands.handle took it
+    # already); these branches are for the gesture -> intent map
+    # (intents.GESTURE_TO_INTENT), where a nod or shake calls the handler
+    # directly and answers the pending question as a spoken one would.
     def _handle_confirm(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
         if active and active.expects in ("yes_no", "confirm", "done_or_later"):
@@ -88,12 +92,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not ask_question:
             tts.say("Ask me anything! Say 'ask nikki' and then your question.")
         elif not llm.available():
-            tts.say("I'd love to think that one through, but my AI brain isn't switched on. Set NIKKI_LLM_API_KEY and I'll answer!")
+            tts.say("I'd love to think that one through, but my AI brain isn't switched on. Set NIKKI_LLM_BACKEND=local, or NIKKI_LLM_API_KEY, and I'll answer!")
         else:
             conv = getattr(state, "conversation", None)
             history_msgs = conv.build_history() if conv is not None else []
             if not cmd_mod._stream_ai_reply(state, ask_question, history_msgs):
-                tts.say("I'm still learning that one.")
+                tts.say(cmd_mod._cant_answer_line(True))  # the model didn't answer: say so honestly
         return ActionResult(intent="ASK_NIKKI")
 
     REGISTRY.register(Intent(
@@ -144,6 +148,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         system_control.say_uptime()
         return ActionResult(intent="SYSTEM_UPTIME")
 
+    def _wants_lock(t):
+        # Whole words: it runs on voice without asking first, and plain
+        # substrings matched "clock", "block", "unlock", "screenshot" and
+        # "upcoming" (pc) -- "set an alarm clock on my computer" locked the PC.
+        return bool(re.search(r"\block\b", t) and re.search(r"\b(?:screen|computer|pc|laptop)\b", t))
+
     def _handle_lock(state, text, **_kw):
         system_control.lock_screen()
         return ActionResult(intent="SYSTEM_LOCK", is_action=False, detail="screen")
@@ -192,7 +202,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_NETWORK", description="Network connection status", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: ("network" in t and any(w in t for w in ("status", "check", "connection"))) or "am i online" in t or "are we online" in t, handler=_handle_network))
     REGISTRY.register(Intent(name="SYSTEM_PROCESSES", description="Running processes", risk=Risk.LOW, priority=60, category="System", matcher=["what's running", "top processes", "running processes", "what processes"], handler=_handle_processes))
     REGISTRY.register(Intent(name="SYSTEM_UPTIME", description="Computer uptime", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: (("uptime" in t or ("how long" in t and any(w in t for w in ("computer", "pc", "system", "laptop")))) and "been on" in t) or ("uptime" in t and "how long" not in t), handler=_handle_uptime))
-    REGISTRY.register(Intent(name="SYSTEM_LOCK", description="Lock the computer screen", risk=Risk.MEDIUM, priority=60, category="System", matcher=lambda t: "lock" in t and any(w in t for w in ("screen", "computer", "pc")), handler=_handle_lock))
+    REGISTRY.register(Intent(name="SYSTEM_LOCK", description="Lock the computer screen", risk=Risk.MEDIUM, priority=60, category="System", matcher=_wants_lock, handler=_handle_lock))
     REGISTRY.register(Intent(name="SYSTEM_SCREENSHOT", description="Take a screenshot", risk=Risk.LOW, priority=60, category="System", matcher=["screenshot"], handler=_handle_screenshot))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_UP", description="Turn volume up", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("up", "increase", "louder")), handler=_handle_volume_up))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_DOWN", description="Turn volume down", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("down", "decrease", "lower", "quieter")), handler=_handle_volume_down))

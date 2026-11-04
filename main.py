@@ -11,6 +11,7 @@ import os
 # Suppress Qt's benign Windows DPI context warning when Win32/OpenCV initialized first
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
+from nikki.ai import local_brain
 from nikki.core import single_instance
 from nikki.interaction import face_auth, stt, tts
 from nikki.core.config import AUTH_REQUIRED
@@ -19,6 +20,9 @@ from nikki.ui.bubble import run
 
 def main() -> None:
     single_instance.acquire_or_exit()
+    # First, so the model loads (a few seconds, in its own process) while
+    # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.
+    local_brain.start()
 
     if AUTH_REQUIRED:
         stt.calibrate()  # before the passphrase fallback's listen -- see stt.calibrate

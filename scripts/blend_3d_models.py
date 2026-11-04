@@ -1,0 +1,260 @@
+"""Give each 3D model smooth, human-looking transitions between its actions.
+
+The balsam-generated model QML (Michelle.qml, Clonex.qml, ...) switches
+clips by enabling one Timeline at a time, so a new action snaps the whole
+skeleton into its first frame. This writes a <Model>Blend.qml beside each one
+(the original stays the untouched source) where every action timeline is a
+QtQuick.Timeline.BlendTrees node instead, mixed by one BlendAnimationNode:
+on a new currentAction the outgoing clip keeps playing while the incoming one
+fades in over FADE_MS, like a person shifting their weight into the next move.
+
+Same `currentAction` property and same action names as the source model, so
+the desktop scenes and AvatarDriver only change which file they load.
+Timelines not tied to an action (Clonex's always-on blink, clips no action
+uses) are left exactly as they were.
+
+Run:  python scripts/blend_3d_models.py   (retarget_michelle_clips.py runs it for Michelle)
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent.parent / "nikki" / "assets" / "3d"
+MODELS = {  # source model -> (the action it rests in, the head joint's id)
+    ASSETS / "michelle" / "Michelle.qml": ("idle", "mixamorig_Head"),
+    ASSETS / "clonex" / "Clonex.qml": ("idle", "head"),
+    ASSETS / "mira" / "Mira.qml": ("Idle", "head"),
+    ASSETS / "robot" / "RobotExpressive.qml": ("Idle", "head"),
+}
+FADE_MS = 300
+
+# How a clip ends, where the source model has it wrong. The balsam export
+# loops everything, so the robot sat down (and stood up) every 0.4 s and
+# waved forever; the anime Nikki's SitDown ended by going back to Idle --
+# standing her straight back up before sitting again. HOLD plays once and
+# stays on the last frame (seated, fallen); a name plays once, then that.
+HOLD = "hold"
+ENDINGS: dict[str, dict[str, str]] = {
+    "RobotExpressive.qml": {
+        "Sitting": HOLD, "Death": HOLD, "Standing": "Idle",
+        "Jump": "Idle", "Yes": "Idle", "No": "Idle", "Wave": "Idle",
+        "Punch": "Idle", "ThumbsUp": "Idle", "WalkJump": "Idle",
+    },
+    "Mira.qml": {"SitDown": "SitIdle", "BenchSitDown": "BenchSitIdle"},
+    "Clonex.qml": {"jump": "idle", "turn": "idle"},
+}
+
+_TIMELINE = re.compile(r"^    Timeline \{\n.*?^    \}\n", re.M | re.S)
+_QUAT = re.compile(r"rotation: Qt\.quaternion\(([^)]*)\)")
+_VEC = re.compile(r"position: Qt\.vector3d\(([^)]*)\)")
+
+
+def blended_path(source: Path) -> Path:
+    return source.with_name(source.stem + "Blend.qml")
+
+
+# -- quaternions (w, x, y, z) -----------------------------------------------------
+
+def _qmul(a, b):
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw)
+
+
+def _rotate(q, v):
+    """v rotated by unit quaternion q."""
+    w, x, y, z = _qmul(_qmul(q, (0.0, *v)), (q[0], -q[1], -q[2], -q[3]))
+    return (x, y, z)
+
+
+def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, float, float]]]:
+    """Puts a look pivot around the head joint, so the head can turn toward
+    something on top of whatever clip is playing (the clips keep driving the
+    head itself). Returns the new text and the model-space look axes
+    (up / right / forward) expressed in the pivot's own frame -- every rig
+    orients its bones differently, so "turn toward screen-right" has to be
+    worked out per model.
+
+    Two nested nodes: the outer sits at the head joint and rotates, the inner
+    undoes that offset, so the head turns about its own joint (and the
+    clips' animated head position still lands where it always did)."""
+    start = re.search(rf"^( *)Node \{{\n\s*id: {head_id}\n", text, re.M)
+    if start is None:
+        raise ValueError(f"no head joint {head_id!r}")
+    indent = start.group(1)
+    # Walk the hierarchy above the head: its ancestors' rest rotations give
+    # the frame the pivot lives in.
+    stack: list[dict] = []
+    for line in text[:start.start()].splitlines():
+        s = line.strip()
+        opens, closes = s.count("{"), s.count("}")
+        for _ in range(closes - opens if closes > opens else 0):
+            stack.pop()
+        if opens > closes:
+            stack.append({"rot": (1.0, 0.0, 0.0, 0.0)})
+        elif stack and (m := _QUAT.match(s)):
+            stack[-1]["rot"] = tuple(float(v) for v in m.group(1).split(","))
+    frame = (1.0, 0.0, 0.0, 0.0)
+    for entry in stack[1:]:  # stack[0] is the model root, whose frame *is* model space
+        frame = _qmul(frame, entry["rot"])
+    inverse = (frame[0], -frame[1], -frame[2], -frame[3])
+    axes = {name: _rotate(inverse, v) for name, v in (("up", (0, 1, 0)), ("right", (1, 0, 0)), ("forward", (0, 0, 1)))}
+
+    # The head block: from its "Node {" to the matching close.
+    depth, i = 0, text.index("{", start.start())
+    while True:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        i += 1
+    end = text.index("\n", i) + 1
+    head = text[start.start():end]
+    own = head[head.index("\n") + 1:]  # the head's own properties: up to its first child node
+    child = own.find("Node {")
+    pos = _VEC.search(own if child < 0 else own[:child])
+    p = tuple(float(v) for v in pos.group(1).split(",")) if pos else (0.0, 0.0, 0.0)
+    neg = ", ".join(f"{-v:g}" for v in p)
+    inner = "".join(f"        {line}" if line.strip() else line for line in head.splitlines(keepends=True))
+    wrapped = (f"{indent}Node {{  // look pivot at the head joint (scripts/blend_3d_models.py)\n"
+               f"{indent}    position: Qt.vector3d({', '.join(f'{v:g}' for v in p)})\n"
+               f"{indent}    rotation: node._lookRotation\n"
+               f"{indent}    Node {{\n"
+               f"{indent}        position: Qt.vector3d({neg})\n"
+               f"{inner}"
+               f"{indent}    }}\n"
+               f"{indent}}}\n")
+    return text[:start.start()] + wrapped + text[end:], axes
+
+
+def convert(source: Path, rest_action: str | None = None, head_id: str | None = None) -> Path:
+    default_rest, default_head = MODELS.get(source.resolve(), ("idle", None))
+    rest_action, head_id = rest_action or default_rest, head_id or default_head
+    text = source.read_text(encoding="utf-8")
+    clips: dict[str, str] = {}  # action -> blend node id
+    rest_node = None
+
+    def rewrite(match: re.Match) -> str:
+        nonlocal rest_node
+        block = match.group(0)
+        enabled = re.search(r"^        enabled: (.+)$", block, re.M)
+        actions = re.findall(r'currentAction === "(\w+)"', enabled.group(1)) if enabled else []
+        if not actions:
+            return block  # blink, or a clip no action plays: untouched
+        timeline_id = re.search(r"^        id: (\w+)$", block, re.M).group(1)
+        node_id = f"clip_{timeline_id}"
+        for action in actions:
+            clips.setdefault(action, node_id)
+        is_rest = rest_action in actions
+        if is_rest:
+            rest_node = node_id
+        block = block.replace(enabled.group(0), "        enabled: false  // sampled by the blend tree below instead")
+        # The animation moves out of the timeline's own list: a
+        # TimelineAnimationNode only advances an animation it owns.
+        anim = re.search(r"^        animations: TimelineAnimation \{\n(.*?)^        \}\n", block, re.M | re.S)
+        block = block.replace(anim.group(0), "")
+        body = "".join(line[4:] if line.startswith("    ") else line for line in anim.group(1).splitlines(keepends=True))
+        # The mixer starts and stops the animations itself (see _play below).
+        body = re.sub(r"^(\s*)running: .+$", rf"\1running: {'true' if is_rest else 'false'}", body, count=1, flags=re.M)
+        # Her mood sets the pace (node.tempo: >1 livelier, <1 slower).
+        body = re.sub(r"^(\s*)duration: (\d+)", r"\1duration: \2 / node.tempo", body, count=1, flags=re.M)
+        ending = next((ENDINGS[source.name][a] for a in actions if a in ENDINGS.get(source.name, {})), None)
+        if ending is not None:
+            # Play once instead of looping, then hold or move on (ENDINGS).
+            body = re.sub(r"^(\s*)loops: .+$", r"\1loops: 1", body, count=1, flags=re.M)
+            body = re.sub(r"^\s*onFinished: \{.*?^        \}\n|^\s*onFinished: .+\n", "", body, count=1, flags=re.M | re.S)
+            if ending != HOLD:
+                body += f"        onFinished: if (node._to === {node_id}) node.currentAction = \"{ending}\"\n"
+        return (block
+                + f"    TimelineAnimation {{\n        id: {timeline_id}_anim\n{body}    }}\n"
+                + f"    TimelineAnimationNode {{ id: {node_id}; timeline: {timeline_id}; animation: {timeline_id}_anim }}\n")
+
+    text = _TIMELINE.sub(rewrite, text)
+    if rest_node is None:
+        raise ValueError(f"{source.name}: no timeline plays the rest action {rest_action!r}")
+    text, axes = _wrap_head(text, head_id)
+
+    def vec(v):
+        return "Qt.vector3d(" + ", ".join(f"{c:.5f}" for c in v) + ")"
+
+    up, right, forward = axes["up"], axes["right"], axes["forward"]
+    down = tuple(-c for c in right)  # +pitch looks up: about model-space -X
+    text = text.replace("import QtQuick.Timeline\n", "import QtQuick.Timeline\nimport QtQuick.Timeline.BlendTrees\n", 1)
+    table = ",\n".join(f'        "{a}": {n}' for a, n in sorted(clips.items()))
+    controller = f"""
+    // -- Head look and pace, on top of whatever clip plays (generated) --
+    property real lookYaw: 0    // degrees, + toward screen-right
+    property real lookPitch: 0  // degrees, + up
+    property real lookRoll: 0   // degrees, + tilts toward screen-right
+    property real tempo: 1.0    // clip speed: her mood's pace
+    readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
+        {vec(up)}, lookYaw, {vec(down)}, lookPitch, {vec(forward)}, -lookRoll)
+
+    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
+    readonly property var _clips: ({{
+{table}
+    }})
+    property var _from: null
+    property var _to: {rest_node}
+    property real _mix: 1.0
+
+    BlendAnimationNode {{
+        source1: node._from ? node._from : node._to
+        source2: node._to
+        weight: node._mix
+        outputEnabled: true
+    }}
+    NumberAnimation {{
+        id: _fade
+        target: node
+        property: "_mix"
+        from: 0
+        to: 1
+        duration: {FADE_MS}
+        easing.type: Easing.InOutQuad
+        onFinished: {{
+            if (node._from && node._from !== node._to)
+                node._from.animation.stop();
+            node._from = null;
+        }}
+    }}
+    onCurrentActionChanged: _play(currentAction)
+
+    function _play(action) {{
+        var next = _clips[action] || _clips["{rest_action}"];
+        if (next === _to)
+            return;
+        if (_from && _from !== next)
+            _from.animation.stop();  // a third action mid-fade: drop the oldest
+        _from = _to;
+        _to = next;
+        if (!next.animation.running)
+            next.animation.restart();
+        _mix = 0;
+        _fade.restart();
+    }}
+}}
+"""
+    body = text.rstrip()
+    if not body.endswith("}"):
+        raise ValueError(f"{source.name}: unexpected end of file")
+    out = blended_path(source)
+    out.write_text(body[:-1].rstrip() + "\n" + controller, encoding="utf-8")
+    print(f"{out.name}: {len(set(clips.values()))} clips, {len(clips)} actions, rests in {rest_action!r}")
+    return out
+
+
+def main(argv: list[str]) -> int:
+    targets = [Path(a).resolve() for a in argv] or list(MODELS)
+    for source in targets:
+        convert(source)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -171,6 +171,73 @@ declarative table for now -- migrating a dozen already-tested paths at once
 is exactly the regression risk Phase 0 exists to catch; more `decide_*`
 functions land as later phases identify the ad hoc logic they replace.
 
+## Behavior Director — one engine for her body ([nikki/avatar/director.py](../nikki/avatar/director.py), [nikki/ui/ui_director.py](../nikki/ui/ui_director.py))
+
+Her body used to be set from ~70 call sites (wander, the reaction table,
+emotion gestures, idle quips, fidgets, hand play), each with its own dice
+and its own copy of "is a gesture OK now?" -- none knew what the others had
+just done, so her actions read as random and unconnected. The Director is
+the one picture of what she's doing that all of them now answer to:
+
+```text
+pet state every tick (status, voice, held?, walking?, sitting?, focus, daily-life goal, mood)
+  -> mode          talking with you > in your hands > in the middle of a moment > napping
+                   > paying attention to you > quiet while you focus > playing > exploring
+                   > resting > hanging out       (first that holds wins)
+  -> profile       which flourishes fit, fidget pace + kinds, may wander?, may quip?, faces you?
+  -> every flourish asks _admit_beat(beat, reactive=...) -- one shared memory of beats
+```
+
+- **Reactive** beats answer something that just happened (praise, a game
+  ending, a reaction-table event, the gesture a spoken line carries) and
+  always play; they're recorded so ambient ones give them room.
+- **Ambient** beats (fidgets, the flourish after an idle remark, ambient-tier
+  emotion gestures) must fit the mode, wait out a newly entered mode
+  (`SETTLE_S`), keep `BEAT_GAP_S` from any other beat, and not repeat within
+  `REPEAT_S`.
+- **Fidgets** come from the mode (a resting Nikki glances now and then, a
+  playful one hops), leaned by mood and personality, never the same twice
+  running -- `_maybe_fidget` polls every second and the Director decides.
+- **Human touches**: after you talk to her or put her down she stays
+  *attentive* for `ATTENTIVE_S` -- facing you, not wandering off -- before
+  going back to her day; arriving somewhere, she looks over at you first;
+  "do a trick" picks the one she's done least lately.
+
+The mode shows in the debug HUD (with her last few beats, `!` = reactive)
+and the tray tooltip, and is published as `behavior_mode`. In 3D, actions
+crossfade instead of snapping (`scripts/blend_3d_models.py`, BlendTrees) and
+a glance turns her whole body.
+
+**Body language (3D, [nikki/avatar/avatar_3d.py](../nikki/avatar/avatar_3d.py)).**
+Each model has a look pivot at the head joint, so her head moves on top of
+whatever clip plays. Each mode names where she looks (`ModeProfile.look`):
+eye contact while you talk or hold her and for the attentive moment after --
+with a brief glance aside every few seconds, since unbroken staring reads as
+uncanny -- your pointer while playing, the pointer when it's near her while
+resting or hanging out, the clip's own head while walking. Thinking, she
+looks up and away, then back. Listening, she nods when you pause after
+talking (mic level, `audio_level.py`). Speaking, her head lifts a little with
+each syllable (`performance.mouth_open`). Her mood sets her posture and pace
+(`MOOD_POSTURE`: sleepy droops and slows, excited lifts her chin and speeds
+up, curious tilts her head) and tints her glow. She turns to you while a line
+is still being generated, so she's looking at you before the first word.
+
+**Sitting and standing happen once.** The 3D clips play once where they
+should (`ENDINGS` in `scripts/blend_3d_models.py` -- the robot used to sit
+down every 0.4 s and wave forever; the anime Nikki's SitDown stood her back
+up). A sit lasts 1-2.5 minutes with one stand-up time (settling back in moves
+it, never stacks timers), she doesn't casually sit again for 4 minutes after
+getting up, and while seated a small gesture is a nod instead of standing up
+for it (`_STANDING_BEATS`, ui_director.py) -- big moments still get her up.
+
+**Manners.** Unprompted remarks (agenda lines, idle quips) wait for a lull
+in your typing (`TYPING_PAUSE_S`; urgent ones like your reminders don't).
+Routine notices like the full battery wait until she hasn't spoken for a
+while instead of landing on the end of a reply. Talked to while muted, she
+says once that she's on mute instead of seeming to ignore you. When her AI
+brain can't be reached she says so, rather than "I'm still learning that
+one". Stage directions ("*stretches*") are acted, not read aloud.
+
 ## Daily life / autonomous goals ([nikki/ai/goals.py](../nikki/ai/goals.py), [nikki/ai/daily_life.py](../nikki/ai/daily_life.py))
 
 Character 2.0 Phase 3. A small registry of possible autonomous goals --
@@ -369,6 +436,11 @@ question is open, or within 90 seconds of the last exchange, a tap skips
 the greeting -- she doesn't say hello again mid-conversation.
 
 ## Micro behaviors ([nikki/avatar/micro_behaviors.py](../nikki/avatar/micro_behaviors.py))
+
+**Superseded by the Behavior Director** (below): `_maybe_fidget` now asks
+`director.fidget_due`, which picks from the current mode's fidgets with the
+same mood/trait leaning. The registry is kept (and tested) but no longer
+called. What follows is how it worked.
 
 Character 2.0 Phase 7. A small registry of brief idle flourishes -- GLANCE
 (the existing "turn" clip), HOP (the same bounce flourish reactions.py's
@@ -743,8 +815,11 @@ one each time.
 
 Only reached for unmatched voice input or the explicit "ask nikki ..."
 intent — every matched command stays on its local, deterministic fast path.
-Fully offline and behavior-unchanged unless `NIKKI_LLM_API_KEY` is set.
-`complete_with_emotion()` asks the model for `{"speech": "...", "emotion":
+Fully offline and behavior-unchanged unless there's a model to talk to: the
+on-device brain (`NIKKI_LLM_BACKEND=local`, below) or a cloud key
+(`NIKKI_LLM_API_KEY`). With both, the local brain answers and the cloud is
+the fallback.
+The reply asks the model for `{"emotion": "...", "speech":
 "..."}` (emotion drawn from the same 12-mood vocabulary above); a reply's
 emotion tag nudges Nikki's mood/animation via
 [nikki/ui/ui_reactions.py](../nikki/ui/ui_reactions.py)'s `_on_llm_emotion`, but the
@@ -777,17 +852,60 @@ utterance -> commands.handle
 - **Pipelined voice**: `tts.say(..., wait=False)` queues a line and returns
   an event. Synthesis (`_worker`) and playback (`_play_loop`) run on
   separate threads, so the next sentence is generated while this one plays.
-  The reply stays at most one sentence ahead, which bounds what an
-  interruption leaves recorded in the history.
+  The reply stays at most one sentence ahead. A line reaches the
+  conversation history and `last_said` when it starts playing, so a
+  sentence an interruption dropped, or one that failed to synthesize, was
+  never "said".
 - **Memory relevance** (`build_context(state, query=...)`): each reply gets
   the newest 6 facts, 5 journal items and 2 topics, plus older ones that
   share words with what's being said now or was said just before. "What do
   you know about me" gets everything. History is capped at 8000 characters,
   keeping the newest turns.
+- **One transport**: the tool planner calls `llm.chat_with_tools`, sharing
+  `chat()`'s retry, timing log and null-content handling.
+- **Key never in the clear**: `available()` is False for a plain `http://`
+  endpoint off this machine unless `NIKKI_LLM_ALLOW_HTTP=true`.
 - **No verbal tics**: when two of her last four replies opened with the
   same word ("Oh..."), the next request tells the model to start differently.
 
-Tests: [tests/test_natural_conversation.py](../tests/test_natural_conversation.py).
+Tests: [tests/test_natural_conversation.py](../tests/test_natural_conversation.py),
+[tests/test_pipeline_hardening.py](../tests/test_pipeline_hardening.py).
+
+### The on-device brain ([nikki/ai/local_llm_server.py](../nikki/ai/local_llm_server.py), [nikki/ai/local_brain.py](../nikki/ai/local_brain.py))
+
+Gemma 4 E2B on the GPU through LiteRT-LM, behind a small OpenAI-style
+`/v1/chat/completions` server of Nikki's own, so `llm.py` reaches it exactly
+as it reaches the cloud: the same chat, tool-calling and streaming shapes,
+one transport.
+
+- **Its own process**: `local_brain.start()` (first thing in `main()`)
+  spawns the server, which loads the model in the background. A watcher
+  thread polls its health, so `available()` stays a flag read and never
+  blocks the UI. Until the model is ready, and after any transport failure,
+  requests skip the local brain. The server exits by itself when Nikki
+  does, even after a crash. A healthy server already on the port is reused.
+- **Local first, cloud second**: `_endpoints()` lists the local brain while
+  it's up, then the cloud while a key is set. Each gets the existing retry
+  rule (one retry on a transport failure, none on an HTTP status).
+- **Why not `litert-lm serve`**: measured, it added ~1.6 s before every reply
+  (it enables constrained decoding per conversation), decoded greedily so a
+  line always got the same answer (sampling needs `top_k` and a seed, which
+  the cloud API rejects, so `llm.py` can't send them), and ignored
+  `max_tokens`. Nikki's server fixes all three server-side.
+- **Format reminder**: history holds Nikki's replies as the plain text she
+  said, and the small model copied that, dropping the `{"emotion",
+  "speech"}` envelope and with it the emotion (0/18 history replies in
+  JSON). A one-line reminder after the user's turn, sent to the local brain
+  only, restored it (30/30 in the comparison run).
+- **Interruptions**: an abandoned stream closes its connection, and the
+  server cancels the generation, so the next request isn't left waiting.
+- **Measured** (RTX 4060 laptop, alongside OmniVoice): ~0.45 s to the first
+  spoken sentence, ~0.6 s per tool round, 14/14 tool choices correct,
+  ~1.4 GB of VRAM. Small-model habits that remain: most replies end in a
+  question, and she sometimes fills in small details (a pet's gender).
+
+Tests: [tests/test_local_llm_server.py](../tests/test_local_llm_server.py),
+[tests/test_local_brain.py](../tests/test_local_brain.py).
 
 ## Appearance ([nikki/avatar/sprites.py](../nikki/avatar/sprites.py), [nikki/avatar/make_avatar.py](../nikki/avatar/make_avatar.py))
 
@@ -817,6 +935,16 @@ knows you.
   index+middle together moving vertically = scroll, open palm = pause.
   pyautogui's corner fail-safe stays active (yank the cursor into a corner
   to kill it instantly).
+- **Frame cost** (measured on an i7-13650HX, per 640×480 frame): MediaPipe
+  Hands is the expensive half (~17 ms), FaceMesh is cheap (~2.5 ms). Windows
+  power-throttles a process it thinks is in the background onto efficiency
+  cores, which made both 1.6-3.5× slower (Hands 24-34 ms, FaceMesh 7-11 ms)
+  and pushed a tracked-hand frame past the camera's 33 ms budget. While
+  gesture control or hand play runs, [nikki/core/power.py](../nikki/core/power.py)
+  opts the process out of that throttling and hands it back when the last
+  loop stops (`NIKKI_CAMERA_FULL_SPEED=false` keeps Windows' default). Not
+  worth it, measured: the lite hand model (~23% faster, less precise pinches),
+  a half-size frame (no faster), `max_num_faces=1` (no faster with one face).
 - **Face gate + greet-by-name** ([nikki/interaction/face_auth.py](../nikki/interaction/face_auth.py))
   — LBPH (not `dlib`, for an easier Windows install), multiple people share
   one retrained model. Explicitly **not** strong security (a printed photo

@@ -6,8 +6,8 @@ import math
 import random
 import time
 
-from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QCursor, QPainter, QPen, QPolygon
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QCursor, QPainter, QPen, QPolygon, QRadialGradient
 
 from nikki.ai import goals, mood_bias, moods
 from nikki.avatar import sprites
@@ -66,6 +66,9 @@ _MOOD_NEUTRAL_ACTIONS = {"idle", "walk", "run", "sitting"}
 _FACE_EYE_Y_FRAC = 0.60
 _FACE_MOUTH_Y_FRAC = 0.685
 _HEAD_TOP_Y_FRAC = 0.20
+# The same, for the 3D model in its compact framing (measured on Michelle).
+_HEAD_TOP_3D_FRAC = 0.09
+_FACE_3D_Y_FRAC = 0.17
 
 _BLINK_MS = (2_000, 6_000)  # (min, max) delay between blinks
 _BLINK_DURATION_MS = 150
@@ -111,6 +114,8 @@ class AnimationMixin:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         self._paint_hand_play_marker(painter)  # under her feet, so drawn first
+        if self._avatar_3d is not None and self._drag_offset is None and not self._falling:
+            self._paint_ground_shadow(painter)  # under the 3D model (drawn on top of this widget)
 
         if self.status in ("listening", "thinking"):
             # The pet itself carries these states -- no red/yellow bubble.
@@ -118,6 +123,10 @@ class AnimationMixin:
             # whether or not sprite art is available (the drawn face gets
             # the matching expressions), so the signal never gets weaker.
             self._paint_active(painter)
+        elif self._avatar_3d is not None:
+            # The 3D scene (ui_avatar_3d.py) draws her, on top of this.
+            if self._celebrating():
+                self._draw_confetti(painter)
         elif self._use_sprites and self._action_frames:
             tilt = 90 if self._playing_dead() else (18 * self._facing if self._falling else 0)
             self._paint_sprite(painter, tilt=tilt, offset_y=self._bounce_offset())
@@ -135,6 +144,26 @@ class AnimationMixin:
             painter.drawEllipse(2, 2, _SIZE - 4, _SIZE - 4)
             self._paint_face(painter)
             painter.restore()
+
+    def _paint_ground_shadow(self, painter: QPainter) -> None:
+        """A soft contact shadow where her feet meet the taskbar, so she
+        stands *on* the desktop instead of floating over it -- smaller and
+        fainter while she's up in the air on a hop."""
+        lift = min(abs(self._bounce_offset()) / 30.0, 0.6)
+        rx = self.width() * 0.30 * (1.0 - 0.5 * lift)
+        ry = max(3.0, self.height() * 0.022)
+        cx, cy = self.width() / 2, self.height() - ry - 1
+        gradient = QRadialGradient(0.0, 0.0, rx)
+        gradient.setColorAt(0.0, QColor(10, 10, 20, int(95 * (1.0 - lift))))
+        gradient.setColorAt(0.55, QColor(10, 10, 20, int(45 * (1.0 - lift))))
+        gradient.setColorAt(1.0, QColor(10, 10, 20, 0))
+        painter.save()
+        painter.translate(cx, cy)
+        painter.scale(1.0, ry / rx)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(gradient))
+        painter.drawEllipse(QPointF(0.0, 0.0), rx, rx)
+        painter.restore()
 
     def _bounce_offset(self) -> int:
         """Vertical hop while the happy 'just answered' bounce is playing;
@@ -467,13 +496,20 @@ class AnimationMixin:
             accent = QColor(*base, 60)
         else:
             accent = QColor(255, 205, 110, 60)
-        painter.setBrush(QBrush(accent))
+        # A soft glow that fades out at its edge, like light -- not a flat disc.
+        gradient = QRadialGradient(self.width() / 2, self.height() / 2, glow_r)
+        gradient.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 80))
+        gradient.setColorAt(0.6, QColor(accent.red(), accent.green(), accent.blue(), 40))
+        gradient.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+        painter.setBrush(QBrush(gradient))
         painter.setPen(Qt.NoPen)
         painter.drawEllipse(
             int(self.width() / 2 - glow_r), int(self.height() / 2 - glow_r),
             int(glow_r * 2), int(glow_r * 2),
         )
-        if self._use_sprites and self._action_frames:
+        if self._avatar_3d is not None:
+            pass  # drawn (and leaned/glowing) by the 3D scene, on top of this
+        elif self._use_sprites and self._action_frames:
             if listening:
                 # Lean slightly toward whoever it's listening to.
                 self._paint_sprite(painter, tilt=3.0 * self._facing)
@@ -495,7 +531,8 @@ class AnimationMixin:
         level = self.worker.level_meter.level
         side = 1 if self._facing > 0 else -1
         cx = self.width() / 2 + side * 15
-        cy = self.height() / 2 - 8
+        # From her head: mid-frame on the sprite, up at her face on the 3D model.
+        cy = self.height() * _FACE_3D_Y_FRAC if self._avatar_3d is not None else self.height() / 2 - 8
         base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW["happy"])
         painter.setPen(QPen(QColor(*base, 170), 2))
         painter.setBrush(Qt.NoBrush)
@@ -514,7 +551,8 @@ class AnimationMixin:
         classic 'thinking...' cue."""
         bw, bh = 22, 14
         bx = 2 if self._facing > 0 else self.width() - 2 - bw
-        by = 2
+        # Beside her head: the 3D window keeps headroom above her hair.
+        by = int(self.height() * _HEAD_TOP_3D_FRAC) if self._avatar_3d is not None else 2
         painter.setBrush(QBrush(QColor(255, 255, 255, 235)))
         painter.setPen(QPen(QColor(160, 160, 170, 200), 1))
         painter.drawRoundedRect(bx, by, bw, bh, 7, 7)
@@ -550,6 +588,8 @@ class AnimationMixin:
             self._sync_action()
             self._advance_animation()
         self._poll_speech()
+        self._director_tick()  # her mode, from this tick's state (voice included)
+        self._sync_avatar_3d()  # after _poll_speech: a line's body action is already set
         self._emotion_tick()
         self._poll_debug_hud()
         self._publish_proximity()

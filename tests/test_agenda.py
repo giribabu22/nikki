@@ -230,3 +230,20 @@ def test_a_second_question_waits_until_the_first_is_answered(agenda):
     delivery, held = decide_next(_signals(question_pending=True), agenda.pending(T0))
     assert delivery.proposals[0].source == "milestone"  # plain lines still go
     assert held == {checkin.pid: "question_pending"}
+
+
+def test_she_waits_for_a_lull_in_your_typing():
+    from nikki.ai.character_brain import TYPING_PAUSE_S, hold_reason
+    agenda = Agenda()
+    agenda.propose("quip", "Hey, want to take a break?", 0.3, 600.0, now=T0)
+    proposal = agenda.pending(T0)[0]
+    assert hold_reason(proposal, _signals(input_quiet_s=0.4)) == "mid_typing"
+    assert hold_reason(proposal, _signals(input_quiet_s=TYPING_PAUSE_S + 0.1)) is None
+    assert hold_reason(proposal, _signals(input_quiet_s=None)) is None  # unknown: no hold
+
+
+def test_urgent_lines_do_not_wait_for_typing():
+    from nikki.ai.character_brain import URGENT, hold_reason
+    agenda = Agenda()
+    agenda.propose("reminder", "Your meeting starts now.", URGENT, 600.0, now=T0)
+    assert hold_reason(agenda.pending(T0)[0], _signals(input_quiet_s=0.1)) is None

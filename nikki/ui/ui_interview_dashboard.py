@@ -100,7 +100,7 @@ class DashboardModel:
         score = record.get("score")
         if score is None:
             self.summary = (
-                "Unscored practice session -- set NIKKI_LLM_API_KEY for real "
+                "Unscored practice session -- set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real "
                 "scored feedback based on what you actually said."
             )
             return

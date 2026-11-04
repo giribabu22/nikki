@@ -21,12 +21,14 @@ from datetime import datetime
 from PySide6.QtCore import QTimer
 
 from nikki.ai import character_brain, session_journal, social_awareness, threads
+from nikki.companion import session_watch
 from nikki.core import debug_log
 
 # A beat that held something only to space lines out looks again after
 # this long, rather than leaving it for the next 60s tick.
 _RETRY_BEAT_MS = 21_000
 _RETRY_REASONS = ("spacing", "next_beat", "question_pending")
+_TYPING_RETRY_MS = 3_000  # held only until you pause typing: look again soon
 # A question Nikki asked this recently and that's still open blocks the
 # next question-carrying line (character_brain's "question_pending").
 _QUESTION_GRACE_S = 120.0
@@ -69,6 +71,7 @@ class AgendaMixin:
             chatter_ok=social_awareness.allows_chatter(focus_mode, datetime.now().hour),
             muted=state.muted,
             question_pending=open_question is not None and now - open_question.opened_at < _QUESTION_GRACE_S,
+            input_quiet_s=session_watch.idle_seconds(),
         )
 
     def _run_agenda(self, **_ignored) -> None:
@@ -79,7 +82,9 @@ class AgendaMixin:
             return
         delivery, held = character_brain.decide_next(self._agenda_signals(), proposals)
         agenda.note_holds(held)
-        if any(reason in _RETRY_REASONS for reason in held.values()) and not self._agenda_retry.isActive():
+        if "mid_typing" in held.values():
+            self._agenda_retry.start(_TYPING_RETRY_MS)
+        elif any(reason in _RETRY_REASONS for reason in held.values()) and not self._agenda_retry.isActive():
             self._agenda_retry.start(_RETRY_BEAT_MS)
         if delivery is None:
             return

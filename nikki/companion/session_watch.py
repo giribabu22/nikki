@@ -33,9 +33,17 @@ import os
 import threading
 import time
 
+from nikki.core.config import DATA_DIR
+from nikki.core.save import load_json, save_json_atomic
+
 _POLL_S = 2.0
 _SLEEP_GAP_FACTOR = 3.0  # a poll gap this many times the interval counts as "the PC was asleep"
 _LOCK_PROCESSES = ("logonui.exe", "lockapp.exe")
+
+SCREEN_SESSION_FILE = DATA_DIR / "screen_session.json"
+
+_last_unlocked_at: float | None = None
+_is_locked: bool | None = None
 
 
 def available() -> bool:
@@ -95,9 +103,96 @@ def _idle_seconds() -> float | None:
         return None
 
 
+idle_seconds = _idle_seconds  # the public name: ui_agenda.py waits for a lull in your typing
+
+
 def is_locked(process_name: str | None) -> bool:
     """Pure classification so tests can drive it directly without win32."""
     return (process_name or "").lower() in _LOCK_PROCESSES
+
+
+def record_unlock(ts: float | None = None) -> None:
+    """Record that the screen was unlocked at timestamp `ts` (default: now)."""
+    global _last_unlocked_at, _is_locked
+    now = time.time() if ts is None else float(ts)
+    _last_unlocked_at = now
+    _is_locked = False
+    save_json_atomic(SCREEN_SESSION_FILE, {"unlocked_at": now, "locked": False})
+
+
+def record_lock(ts: float | None = None) -> None:
+    """Record that the screen was locked."""
+    global _last_unlocked_at, _is_locked
+    _is_locked = True
+    _last_unlocked_at = None
+    save_json_atomic(SCREEN_SESSION_FILE, {"unlocked_at": None, "locked": True})
+
+
+def is_screen_locked() -> bool:
+    """True if the screen is currently locked."""
+    global _is_locked
+    if _is_locked is not None:
+        return _is_locked
+    proc = _foreground_process_name()
+    if proc is not None:
+        return is_locked(proc)
+    return False
+
+
+def get_last_unlocked_time(fallback_fn=None) -> float:
+    """Return the timestamp (time.time()) when the screen was last unlocked.
+    Falls back to `fallback_fn()` or psutil.boot_time() if no unlock has been recorded."""
+    global _last_unlocked_at, _is_locked
+    if _last_unlocked_at is not None:
+        return _last_unlocked_at
+
+    data = load_json(SCREEN_SESSION_FILE, {})
+    if isinstance(data, dict):
+        if data.get("locked"):
+            _is_locked = True
+        else:
+            saved_ts = data.get("unlocked_at")
+            if isinstance(saved_ts, (int, float)):
+                boot_ts = None
+                try:
+                    fn = fallback_fn
+                    if fn is None:
+                        import psutil
+
+                        fn = psutil.boot_time
+                    boot_ts = fn()
+                except Exception:
+                    pass
+                if boot_ts is None or saved_ts >= boot_ts:
+                    _last_unlocked_at = float(saved_ts)
+                    _is_locked = False
+                    return _last_unlocked_at
+
+    if fallback_fn is not None:
+        try:
+            return float(fallback_fn())
+        except Exception:
+            pass
+    try:
+        import psutil
+
+        return float(psutil.boot_time())
+    except Exception:
+        return time.time()
+
+
+def set_last_unlocked_time(ts: float | None) -> None:
+    """Set the last unlocked timestamp (useful for testing or overrides)."""
+    global _last_unlocked_at, _is_locked
+    _last_unlocked_at = ts
+    _is_locked = False if ts is not None else True
+
+
+def reset_screen_session_for_tests() -> None:
+    """Reset module-level unlock tracking state for tests."""
+    global _last_unlocked_at, _is_locked
+    _last_unlocked_at = None
+    _is_locked = None
 
 
 class SessionWatcher:
@@ -112,12 +207,14 @@ class SessionWatcher:
         process_fn=_foreground_process_name,
         idle_fn=_idle_seconds,
         clock=time.monotonic,
+        wall_clock=time.time,
     ):
         self._bus = bus
         self._poll_s = poll_s
         self._process_fn = process_fn
         self._idle_fn = idle_fn
         self._clock = clock
+        self._wall_clock = wall_clock
         self._locked: bool | None = None
         self._idle: bool | None = None
         self._last_poll: float | None = None
@@ -146,18 +243,37 @@ class SessionWatcher:
         locked/idle start as None, so the first real reading never counts
         as a "changed" transition and never fires a startup event."""
         now = self._clock()
+        gap_detected = False
         if self._last_poll is not None:
             gap = now - self._last_poll
-            if gap > self._poll_s * _SLEEP_GAP_FACTOR and self._bus is not None:
-                self._bus.publish("session_woke")
+            if gap > self._poll_s * _SLEEP_GAP_FACTOR:
+                gap_detected = True
+                if self._bus is not None:
+                    self._bus.publish("session_woke")
         self._last_poll = now
 
         locked = is_locked(self._process_fn())
         if locked != self._locked:
             seeded = self._locked is not None
             self._locked = locked
-            if seeded and self._bus is not None:
-                self._bus.publish("session_locked", locked=locked)
+            if not seeded:
+                if locked:
+                    record_lock(self._wall_clock())
+                else:
+                    if _last_unlocked_at is None:
+                        data = load_json(SCREEN_SESSION_FILE, {})
+                        saved = data.get("unlocked_at") if isinstance(data, dict) else None
+                        if not saved:
+                            record_unlock(self._wall_clock())
+            else:
+                if locked:
+                    record_lock(self._wall_clock())
+                else:
+                    record_unlock(self._wall_clock())
+                if self._bus is not None:
+                    self._bus.publish("session_locked", locked=locked)
+        elif not locked and gap_detected:
+            record_unlock(self._wall_clock())
 
         idle_s = self._idle_fn()
         if idle_s is not None:

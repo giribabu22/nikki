@@ -1,0 +1,268 @@
+"""Unified Interactive 3D Companion for Nikki (Robot and Human 3D Preview).
+
+Features:
+- Full 3D model switcher:
+  * 3D Robot Companion (RobotExpressive with breakdance, jump, wave, thumbs-up)
+  * 3D Anime Human Model (Nikki / Mira with school uniform, silver hair, expressions)
+  * 3D Realistic Human Model (Michelle with samba dance, walking, waving poses)
+- Looping locomotion: Walk, Run, SitIdle, Idle
+- Dynamic gestures: Wave, Cheer, Dance, Jump, Expressions (Happy, Shy, Surprise)
+- Interactive aura states: Reactive Listen glow, Turn toggle, and mouse drag.
+- Seamless transparent desktop window.
+"""
+from __future__ import annotations
+
+import signal
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from nikki.avatar.avatar_3d import Avatar3DView
+
+_window = None
+
+from nikki.avatar.avatar_3d import installed_models  # noqa: E402
+
+# Only the models installed here (some aren't in the public repo).
+MODELS = [
+    (label, key) for label, key in (
+        ("💃 3D Realistic Human (Michelle)", "michelle"),
+        ("🤖 3D Robot Companion", "robot"),
+        ("👩 3D Realistic Human (CloneX Mocap)", "human"),
+        ("👧 3D Anime Human (Nikki)", "girl"),
+    ) if key in installed_models()
+]
+
+ACTIONS = [
+    # (Button text, Status label, {model_type: action_name})
+    ("Idle 🌸", "Idle (Looping)", {"girl": "Idle", "robot": "Idle", "human": "idle", "michelle": "idle"}),
+    ("Walk 🚶", "Walk (Looping)", {"girl": "Walk", "robot": "Walking", "human": "walk", "michelle": "walk"}),
+    ("Run 🏃", "Run (Looping)", {"girl": "Run", "robot": "Running", "human": "run", "michelle": "run"}),
+    ("Dance 💃", "Dance (One-shot)", {"girl": "Cheer", "robot": "Dance", "human": "dance", "michelle": "dance"}),
+    ("Wave 👋", "Wave (One-shot)", {"girl": "Wave", "robot": "Wave", "human": "wave", "michelle": "wave"}),
+    ("Cheer ✨", "Cheer / Jump", {"girl": "Cheer", "robot": "Jump", "human": "cheer", "michelle": "cheer"}),
+    ("Sit 🪑", "Sit / Pose", {"girl": "SitIdle", "robot": "Sitting", "human": "sit", "michelle": "pose"}),
+    ("Stand 🧍", "Stand Up", {"girl": "StandUp", "robot": "Standing", "human": "idle", "michelle": "idle"}),
+    ("Happy 😊", "Happy / Yes", {"girl": "Expression_happy", "robot": "Yes", "human": "turn", "michelle": "happy"}),
+    ("Shy 🥺", "Shy / Head Shake", {"girl": "Expression_shy", "robot": "No", "human": "idle", "michelle": "shy"}),
+    ("Surprise 😲", "Surprise / Flair", {"girl": "Expression_surprised", "robot": "ThumbsUp", "human": "jump", "michelle": "surprise"}),
+]
+
+
+class PreviewWindow(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Nikki 3D Companion Preview")
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.resize(360, 560)
+
+        self._drag_pos = QPoint()
+        self._current_facing = 1
+        self._current_model_key = MODELS[0][1]
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
+
+        # 3D Viewport - Defaults to Robot Companion
+        self.view3d = Avatar3DView(self, model_type=self._current_model_key)
+        self.view3d.resize(340, 370)
+        layout.addWidget(self.view3d)
+
+        # Floating control panel
+        panel = QWidget(self)
+        panel.setStyleSheet("""
+            QWidget {
+                background: rgba(20, 22, 33, 238);
+                border-radius: 14px;
+                padding: 4px;
+            }
+            QLabel {
+                color: #e2e8f0;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            QComboBox {
+                background: rgba(255, 255, 255, 28);
+                color: #ffffff;
+                border: 1px solid rgba(255, 255, 255, 45);
+                border-radius: 6px;
+                padding: 3px 8px;
+                font-size: 11px;
+                font-weight: 500;
+            }
+            QComboBox QAbstractItemView {
+                background: #181a28;
+                color: #ffffff;
+                selection-background-color: #ec4899;
+            }
+            QPushButton {
+                background: rgba(255, 255, 255, 22);
+                color: #f8fafc;
+                border: 1px solid rgba(255, 255, 255, 28);
+                border-radius: 6px;
+                padding: 6px 4px;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background: rgba(255, 255, 255, 55);
+                border-color: rgba(236, 72, 153, 140);
+            }
+            QPushButton:pressed {
+                background: rgba(236, 72, 153, 190);
+                color: #ffffff;
+            }
+        """)
+
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(8, 8, 8, 8)
+        panel_layout.setSpacing(5)
+
+        # Top bar: Model selector + Turn + Close
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(2, 2, 2, 2)
+        top_bar.setSpacing(6)
+        top_bar.addWidget(QLabel("Model:"))
+
+        self.combo_model = QComboBox()
+        for label, _ in MODELS:
+            self.combo_model.addItem(label)
+        self.combo_model.currentIndexChanged.connect(self._on_model_changed)
+        top_bar.addWidget(self.combo_model, stretch=1)
+
+        btn_turn = QPushButton("Turn ⮂")
+        btn_turn.setToolTip("Flip character facing direction")
+        btn_turn.clicked.connect(self._toggle_facing)
+        top_bar.addWidget(btn_turn)
+
+        btn_close = QPushButton("✕")
+        btn_close.setFixedWidth(26)
+        btn_close.setToolTip("Close Preview")
+        btn_close.clicked.connect(self._on_close)
+        top_bar.addWidget(btn_close)
+        panel_layout.addLayout(top_bar)
+
+        # Active action indicator
+        self.lbl_status = QLabel("Action: Idle (Looping)")
+        self.lbl_status.setAlignment(Qt.AlignCenter)
+        self.lbl_status.setStyleSheet("color: #ec4899; font-size: 11px; font-weight: bold; padding: 2px;")
+        panel_layout.addWidget(self.lbl_status)
+
+        # Action Grid: 3 rows x 4 columns
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 2, 0, 0)
+        grid.setSpacing(4)
+
+        for idx, (btn_name, status_desc, mapping) in enumerate(ACTIONS):
+            r = idx // 4
+            c = idx % 4
+            btn = QPushButton(btn_name)
+            btn.clicked.connect(self._make_action_handler(mapping, status_desc))
+            grid.addWidget(btn, r, c)
+
+        # 12th button (Row 2, Column 3): Listen (Microphone Aura)
+        btn_listen = QPushButton("Listen 🎙")
+        btn_listen.setToolTip("Trigger reactive listening glow")
+        btn_listen.clicked.connect(self._on_listen)
+        grid.addWidget(btn_listen, 2, 3)
+
+        panel_layout.addLayout(grid)
+        layout.addWidget(panel)
+
+        # Poll QML action to update indicator label if one-shot finishes
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(300)
+        self._poll_timer.timeout.connect(self._sync_action_label)
+        self._poll_timer.start()
+
+    def _make_action_handler(self, mapping: dict[str, str], status_desc: str):
+        def handler() -> None:
+            self.lbl_status.setText(f"Action: {status_desc}")
+            action_name = mapping.get(self._current_model_key, "Idle")
+            self.view3d.set_action(action_name)
+        return handler
+
+    def _sync_action_label(self) -> None:
+        try:
+            root = self.view3d._root()
+            if root is not None:
+                current = root.property("action")
+                if current in ("Idle", "idle") and "One-shot" in self.lbl_status.text():
+                    self.lbl_status.setText("Action: Idle (Looping)")
+        except Exception:
+            pass
+
+    def _on_close(self) -> None:
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._poll_timer and self._poll_timer.isActive():
+            self._poll_timer.stop()
+        event.accept()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _on_listen(self) -> None:
+        self.lbl_status.setText("Action: Listening (Aura Active)")
+        self.view3d.set_status("listening")
+        QTimer.singleShot(3000, lambda: self.view3d.set_status("idle"))
+
+    def _on_model_changed(self, idx: int) -> None:
+        if 0 <= idx < len(MODELS):
+            _, model_key = MODELS[idx]
+            self._current_model_key = model_key
+            self.view3d.set_model(model_key)
+            self.view3d.set_facing(self._current_facing)
+            default_idle = "idle" if model_key in ("human", "michelle") else "Idle"
+            self.view3d.set_action(default_idle)
+            self.lbl_status.setText("Action: Idle (Looping)")
+
+    def _toggle_facing(self) -> None:
+        self._current_facing *= -1
+        self.view3d.set_facing(self._current_facing)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
+            event.accept()
+
+
+def main() -> None:
+    global _window
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if not MODELS:
+        sys.exit("No 3D models are installed under nikki/assets/3d -- see README, '3D avatar'.")
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    _window = PreviewWindow()
+    _window.show()
+    code = app.exec()
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

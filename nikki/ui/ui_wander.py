@@ -39,7 +39,11 @@ _CURSOR_MODE_WEIGHTS = {"follow": 0.55, "chase": 0.25, "run_away": 0.20}
 _CHASE_SPEED_MULT = 1.6  # chase closes distance faster than a plain follow
 _SIT_BESIDE_DISTANCE = 90  # px: close enough to the cursor to stop and settle instead of overshooting
 _MOOD_CHANGE_MS = (300_000, 600_000)  # 5-10 min between mood shifts
-_SIT_DURATION_S = (18.0, 28.0)  # a sit holds noticeably longer than a wander pause, not a quick blip
+# A sit is a real sit: she settles in for a while, not a quick blip -- and
+# having just got up, she doesn't plop straight back down after the next walk
+# (sitting and standing every minute read as a loop, not a person).
+_SIT_DURATION_S = (60.0, 150.0)
+_SIT_AGAIN_AFTER_S = 240.0
 _ACTIVITY_RECHECK_MS = 15_000  # while an activity holds her still, how often to check it's still on
 _NEAR_USER_SPREAD = 160  # px either side of the cursor a "stay near you" walk aims for
 
@@ -169,6 +173,11 @@ class WanderMixin:
         if self._os_idle_napping:
             self._wander_timer.start(2_000)  # napping from OS-level idle -- check back later
             return
+        if self._director is not None and not self._director.may_wander():
+            # Her mode says stay -- e.g. still with you after you talked to
+            # her (director.ATTENTIVE) -- so check back shortly.
+            self._wander_timer.start(3_000)
+            return
         style = self._activity_style()
         if style.stay:
             # Resting/napping/keeping you company while you focus: stay put
@@ -180,6 +189,7 @@ class WanderMixin:
         if self._sitting and sprites.SIT:
             def _after_stand_up() -> None:
                 self._sitting = False
+                self._stood_up_at = time.monotonic()
                 self._begin_walk_to_new_target()
 
             self._set_action("stand_up", list(reversed(sprites.SIT)), on_done=_after_stand_up)
@@ -471,6 +481,8 @@ class WanderMixin:
         self._reversed = False
         self._reverse_roll = None
         self._wander_target = None
+        if self._director is not None:
+            self._director.arrived(time.monotonic())  # first thing on arriving: a look over at you
         if self._action in ("walk", "run"):
             self._set_action("idle", sprites.IDLE)
         # Phase 12: arrived at the desktop-icon peek target -- a tiny hop
@@ -511,7 +523,8 @@ class WanderMixin:
                 return
         base_sit = style.sit if style.sit is not None else _SIT_CHANCE.get(self.mood, 0.2)
         sit_chance = min(1.0, base_sit * self._personality.sit_chance_factor())
-        if sprites.SIT and random.random() < sit_chance:
+        rested_lately = time.monotonic() - self._stood_up_at < _SIT_AGAIN_AFTER_S
+        if sprites.SIT and not rested_lately and random.random() < sit_chance:
             self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
         else:
             self._sitting = False
@@ -524,7 +537,11 @@ class WanderMixin:
         # just hold the sitting pose for the entire wander pause. Stands
         # back up into the normal idle/mood pose on its own after a lap
         # around _SIT_DURATION_S, independent of when the next wander fires.
-        QTimer.singleShot(int(random.uniform(*_SIT_DURATION_S) * 1000), self._maybe_stand_up_from_idle_sit)
+        # Settling back in (after a seated gesture) moves the one stand-up
+        # time rather than stacking another timer that would get her up early.
+        delay = random.uniform(*_SIT_DURATION_S)
+        self._stand_up_at = time.monotonic() + delay
+        QTimer.singleShot(int(delay * 1000) + 50, self._maybe_stand_up_from_idle_sit)
 
     def _settle_sitting_on_window(self) -> None:
         """Sitting on the active window is a much longer stay than a normal
@@ -625,6 +642,8 @@ class WanderMixin:
     def _maybe_stand_up_from_idle_sit(self) -> None:
         if not self._sitting:
             return  # already stood up some other way (e.g. a wander began)
+        if time.monotonic() < self._stand_up_at - 0.5:
+            return  # she settled back in since this timer was set; a later one owns the stand-up
         if not self._is_idle_tier():
             QTimer.singleShot(2_000, self._maybe_stand_up_from_idle_sit)  # try again shortly
             return
@@ -637,6 +656,7 @@ class WanderMixin:
 
         def _done_standing() -> None:
             self._sitting = False
+            self._stood_up_at = time.monotonic()
 
         self._set_action("stand_up", list(reversed(sprites.SIT)), on_done=_done_standing)
 

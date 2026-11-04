@@ -370,3 +370,14 @@ def test_help_section_phrases_map_to_intents(phrase, expected_intent):
     assert matched is not None, f"Phrase '{phrase}' did not match any intent"
     intent, _info = matched
     assert intent.name == expected_intent, f"Phrase '{phrase}' matched {intent.name}, expected {expected_intent}"
+
+
+def test_screen_lock_needs_the_whole_words():
+    # It runs on voice without asking first, so "clock", "unlock",
+    # "screenshot" or "upcoming" must never lock the PC.
+    lock = REGISTRY.get("SYSTEM_LOCK")
+    for text in ("lock the screen", "lock my pc", "please lock my computer", "lock the laptop"):
+        assert lock.matcher(text), text
+    for text in ("set an alarm clock on my computer", "unlock my screen", "take a screenshot and lock it",
+                 "my upcoming block of meetings", "what's on my calendar at 5 o'clock, upcoming"):
+        assert not lock.matcher(text), text

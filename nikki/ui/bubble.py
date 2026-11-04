@@ -93,18 +93,20 @@ from nikki.core.state import NikkiState
 
 from nikki.avatar.ui_animation import AnimationMixin
 from nikki.ui.ui_agenda import AgendaMixin
+from nikki.ui.ui_avatar_3d import Avatar3DMixin
 from nikki.ui.ui_drag import DragMixin
 from nikki.ui.ui_emotion import EmotionMixin
 from nikki.ui.ui_hand_play import HandPlayMixin
 from nikki.ui.ui_menu import MenuMixin
 from nikki.ui.ui_reactions import ReactionsMixin
-from nikki.ui.ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
+from nikki.ui.ui_shared import _ANIM_TICK_MS
 from nikki.ui.ui_debug_hud import DebugHUD
+from nikki.ui.ui_director import DirectorMixin
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
 from nikki.ui import ui_setup
 from nikki.ui.ui_interview_dashboard import InterviewDashboard
 from nikki.ui.ui_chat_bar import QuickChatBar
-from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _FIDGET_MS, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
+from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
 
 _REAUTH_INTERVAL_S = 600  # re-check identity if it's been this long since last confirmed
@@ -268,7 +270,7 @@ class BrowserWorker:
         # is talking to Nikki yet -- instead of at the start of every listen,
         # where it swallowed prompt answers (see stt.py's module docstring).
         stt.calibrate()
-        tts.say("Ready. Tap the Nikki to talk to me.")
+        tts.say("Hi! I'm here -- tap me whenever you want to talk.")
 
         while True:
             kind, *rest = self._jobs.get()
@@ -614,7 +616,7 @@ class BrowserWorker:
             web_actions.reset_music_session()
 
 
-class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, QWidget):
+class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
     # Emitted from the talk hotkey's own thread (talk_hotkey.py); Qt queues
     # it onto the UI thread, where _on_talk_hotkey runs.
     talk_hotkey_pressed = Signal()
@@ -739,9 +741,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # comment (weather_rain/weather_snow/weather_sunny) goes through
         # the declarative reaction table below like everything else.
         worker.bus.subscribe("weather_state", self._on_weather_state)
-        # An LLM-sourced reply (commands.py's llm.complete_with_emotion call
-        # sites) tags its own emotion -- nudge mood the same way periodic
-        # drift does (see ui_reactions.py's _on_llm_emotion).
+        # An LLM-sourced reply (commands.py's _stream_ai_reply, which
+        # publishes it before the first sentence) tags its own emotion --
+        # nudge mood the same way periodic drift does (see ui_reactions.py's
+        # _on_llm_emotion).
         worker.bus.subscribe("llm_emotion", self._on_llm_emotion)
         # Every emotion-engine update (BrowserWorker republishes it): the
         # gesture it earns, the apology when a teasing sulk resolves.
@@ -840,9 +843,6 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # (proximity/music/presence/notification/drag/teased/click/double_click/
         # meeting_started). The old per-reaction fields live here now.
         self._last_reaction: dict[str, float] = {}
-        # Character 2.0 Phase 7: per-micro-behavior cooldown ledger (see
-        # nikki/micro_behaviors.py) -- same shape as _last_reaction above.
-        self._last_micro_behavior: dict[str, float] = {}
         # A second, global gate on top of each reaction's own cooldown above
         # -- several different UNRELATED ambient events could each be
         # individually "off cooldown" within the same minute and end up
@@ -865,10 +865,16 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._frame_elapsed_ms = 0.0
         self._on_action_done: "Callable[[], None] | None" = None
         self._sitting = False  # settled into the SIT pose during a wander pause
+        self._stand_up_at = 0.0  # when the current sit ends (ui_wander.py's _settle_sitting)
+        self._stood_up_at = float("-inf")  # when she last got up -- she doesn't sit again right away
         self._forced_action: str | None = None  # menu-picked "hold this pose" (sit/dance/sleep/bow)
         self._muted_by_pose = False  # True while a forced Sit/Sleep pose is the reason muted=True (see _start_forced_pose)
         self._forced_until = 0.0  # monotonic time the current forced pose runs until
         self._init_hand_play()
+        # The one engine behind everything her body does (director.py via
+        # ui_director.py): her mode, and the gate every flourish asks.
+        self._init_director()
+        worker.bus.subscribe("behavior_mode", self._refresh_tray_tooltip)
 
         # Speech bubble, driven by polling tts's performance timeline
         # (Character 2.0 speech-sync work): progressively revealed in step
@@ -928,12 +934,9 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # itself is resized, not just what's drawn -- every other size-aware
         # calculation (wander bounds, edge zones, window-sit clamping...)
         # already reads self.width()/height() dynamically, so a bigger/
-        # smaller pet just falls out of that math for free.
-        size_scale = self.worker.state.appearance.size_scale
-        if self._use_sprites:
-            self.resize(int(_SPRITE_W * size_scale), int(_SPRITE_H * size_scale))
-        else:
-            self.resize(int(_SIZE * size_scale), int(_SIZE * size_scale))
+        # smaller pet just falls out of that math for free. Also puts on the
+        # 3D model when that's her look (ui_avatar_3d.py), which sizes her.
+        self._apply_avatar_mode()
         self._snap_to_corner()
 
         self._menu = self._build_menu()
@@ -973,14 +976,12 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._quip_timer.timeout.connect(self._maybe_quip)
         self._quip_timer.start(self._next_quip_delay_ms())
 
-        # Silent sub-minute "aliveness" between quips/wanders (which run on
-        # 8-20min / seconds-to-minutes timers respectively) -- a quick,
-        # wordless glance using the existing turn clip, same one-shot
-        # chain pattern as the quip's bow flourish. No new art, no speech.
+        # Silent sub-minute "aliveness" between quips/wanders: a quick
+        # wordless glance, look around, hop or stretch. Polled every second;
+        # the Behavior Director decides when one is due and which.
         self._fidget_timer = QTimer(self)
-        self._fidget_timer.setSingleShot(True)
         self._fidget_timer.timeout.connect(self._maybe_fidget)
-        self._fidget_timer.start(random.randint(*_FIDGET_MS))
+        self._fidget_timer.start(1_000)
 
         # Phase 4: the context poll cadence (the "one poll interval" the
         # manual test refers to) -- DesktopContext republishes sensor state

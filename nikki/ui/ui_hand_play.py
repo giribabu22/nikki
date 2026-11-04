@@ -22,7 +22,7 @@ from nikki.avatar.appearance import CUSTOM_SCALE_RANGE
 from nikki.interaction import tts
 from nikki.perception import hand_play
 from nikki.perception.gestures import _SCREEN_W
-from nikki.ui.ui_shared import _ANIM_TICK_MS, _SIZE, _SPRITE_H, _SPRITE_W
+from nikki.ui.ui_shared import _ANIM_TICK_MS
 
 _HAND_POSE_HOLD_S = 600.0  # an animate-mode pose holds this long, or until she's picked up / hand play stops
 _GRAB_ASSIST_PX = 40  # a pinch this close to her (logical px) still counts as on her
@@ -191,7 +191,7 @@ class HandPlayMixin:
     def _resize_keeping_feet(self, scale: float) -> None:
         """Resizes around her bottom-center, so she grows up from where
         she's standing instead of out from her top-left corner."""
-        base_w, base_h = (_SPRITE_W, _SPRITE_H) if self._use_sprites else (_SIZE, _SIZE)
+        base_w, base_h = self._base_frame_size()
         width, height = int(base_w * scale), int(base_h * scale)
         old_w, old_h = self.width(), self.height()
         if (width, height) == (old_w, old_h):

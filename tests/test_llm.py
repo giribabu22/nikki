@@ -152,12 +152,12 @@ class _FakeResponse:
         return self._payload
 
 
-def test_complete_returns_none_without_key(monkeypatch):
+def test_chat_returns_none_without_key(monkeypatch):
     _clear_env(monkeypatch)
-    assert llm.complete("hello", {"needs": {}}) is None
+    assert llm.chat([{"role": "user", "content": "hello"}]) is None
 
 
-def test_complete_success(monkeypatch):
+def test_chat_sends_the_conversation_with_its_context(monkeypatch):
     _clear_env(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
     captured = {}
@@ -169,7 +169,7 @@ def test_complete_success(monkeypatch):
         return _FakeResponse({"choices": [{"message": {"content": "  Hi there!  "}}]})
 
     monkeypatch.setattr(requests, "post", _fake_post)
-    reply = llm.complete(
+    messages = llm.conversation_messages(
         "tell me a story",
         {
             "mood": "playful",
@@ -178,20 +178,23 @@ def test_complete_success(monkeypatch):
             "recent_app": "vs code",
             "last_interaction_s": 120,
         },
+        [],
     )
+    reply = llm.chat(messages)
     assert reply == "Hi there!"
     assert captured["url"].endswith("/chat/completions")
     assert captured["headers"]["Authorization"] == "Bearer sk-test"
-    # The user phrase and the context (including the new fields) both reach
-    # the model, humanized.
-    assert "tell me a story" in captured["json"]["messages"][1]["content"]
-    assert "playful" in captured["json"]["messages"][1]["content"]
+    # The user phrase reaches the model as the last turn, and the context
+    # (including the new fields) rides in the system prompt, humanized.
+    sent = captured["json"]["messages"]
+    assert sent[-1] == {"role": "user", "content": "tell me a story"}
+    assert "playful" in sent[0]["content"]
     # _format_context now uses "active app:" and "last talked:" labels
-    assert "active app: vs code" in captured["json"]["messages"][1]["content"]
-    assert "last talked: about 2 minutes ago" in captured["json"]["messages"][1]["content"]
+    assert "active app: vs code" in sent[0]["content"]
+    assert "last talked: about 2 minutes ago" in sent[0]["content"]
 
 
-def test_complete_network_error_returns_none(monkeypatch):
+def test_chat_network_error_returns_none(monkeypatch):
     _clear_env(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
     monkeypatch.setattr(llm.time, "sleep", lambda *_a: None)  # skip the real backoff delay
@@ -200,7 +203,7 @@ def test_complete_network_error_returns_none(monkeypatch):
         raise requests.RequestException("offline")
 
     monkeypatch.setattr(requests, "post", _boom)
-    assert llm.complete("hi", {}) is None
+    assert llm.chat([{"role": "user", "content": "hi"}]) is None
 
 
 # -- chat()'s transport-failure retry ---------------------------------------
@@ -261,23 +264,23 @@ def test_chat_does_not_retry_an_http_error_status(monkeypatch):
     assert len(calls) == 1  # no retry on an HTTP error status
 
 
-def test_complete_malformed_response_returns_none(monkeypatch):
+def test_chat_malformed_response_returns_none(monkeypatch):
     _clear_env(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
     monkeypatch.setattr(requests, "post", lambda *a, **k: _FakeResponse({"unexpected": True}))
-    assert llm.complete("hi", {}) is None
+    assert llm.chat([{"role": "user", "content": "hi"}]) is None
 
 
-def test_complete_empty_reply_returns_none(monkeypatch):
+def test_chat_empty_reply_returns_none(monkeypatch):
     _clear_env(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
     monkeypatch.setattr(
         requests, "post", lambda *a, **k: _FakeResponse({"choices": [{"message": {"content": "   "}}]})
     )
-    assert llm.complete("hi", {}) is None
+    assert llm.chat([{"role": "user", "content": "hi"}]) is None
 
 
-def test_complete_null_content_returns_none_instead_of_raising(monkeypatch):
+def test_chat_null_content_returns_none_instead_of_raising(monkeypatch):
     """Regression: some OpenAI-compatible providers return
     "content": null (e.g. a filtered/refused response) instead of omitting
     the key entirely. .strip() on that null used to raise AttributeError
@@ -290,7 +293,7 @@ def test_complete_null_content_returns_none_instead_of_raising(monkeypatch):
     monkeypatch.setattr(
         requests, "post", lambda *a, **k: _FakeResponse({"choices": [{"message": {"content": None}}]})
     )
-    assert llm.complete("hi", {}) is None
+    assert llm.chat([{"role": "user", "content": "hi"}]) is None
 
 
 # -- structured (emotion-tagged) variant ------------------------------------
@@ -330,57 +333,12 @@ def test_parse_structured_reply_json_array_degrades():
     assert reply == llm.LlmReply('["not", "a", "dict"]', None)
 
 
-def test_complete_with_emotion_returns_none_without_key(monkeypatch):
-    _clear_env(monkeypatch)
-    assert llm.complete_with_emotion("hello", {"needs": {}}) is None
-
-
-def test_complete_with_emotion_success(monkeypatch):
-    _clear_env(monkeypatch)
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
-    monkeypatch.setattr(
-        requests,
-        "post",
-        lambda *a, **k: _FakeResponse(
-            {"choices": [{"message": {"content": '{"speech": "Hi there!", "emotion": "excited"}'}}]}
-        ),
-    )
-    reply = llm.complete_with_emotion("tell me a story", {"needs": {}})
-    assert reply == llm.LlmReply("Hi there!", "excited")
-
-
-def test_complete_with_emotion_network_error_returns_none(monkeypatch):
-    _clear_env(monkeypatch)
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
-
-    def _boom(*args, **kwargs):
-        raise requests.RequestException("offline")
-
-    monkeypatch.setattr(requests, "post", _boom)
-    assert llm.complete_with_emotion("hi", {}) is None
-
-
-def test_complete_with_emotion_non_json_reply_still_yields_reply_not_none(monkeypatch):
-    """A model that ignores the JSON instruction must degrade to a usable
-    LlmReply (speech=raw text, emotion=None), never None -- None is reserved
-    for actual chat() failures so callers can keep exactly complete()'s
-    graceful-degradation behavior."""
-    _clear_env(monkeypatch)
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
-    monkeypatch.setattr(
-        requests, "post", lambda *a, **k: _FakeResponse({"choices": [{"message": {"content": "Just plain text."}}]})
-    )
-    reply = llm.complete_with_emotion("hi", {})
-    assert reply == llm.LlmReply("Just plain text.", None)
-
-
 # -- regression guard: matched commands never reach the LLM ----------------
 
 def _run_handle(monkeypatch, phrase, state=None):
     """Drive commands.handle() with tts.say and both llm completion paths
     patched; return (tts_calls, llm_calls).
-    llm_calls captures calls to stream_complete_with_history (the unmatched fallback)
-    and complete_with_emotion."""
+    llm_calls captures calls to stream_complete_with_history (the AI reply)."""
     tts_calls = []
     llm_calls = []
 
@@ -390,10 +348,6 @@ def _run_handle(monkeypatch, phrase, state=None):
     def _fake_perform(text, *a, **kw):
         tts_calls.append(text)
 
-    def _fake_complete_with_emotion(text, ctx):
-        llm_calls.append((text, ctx))
-        return llm.LlmReply(speech="AI reply", emotion=None)
-
     def _fake_stream_complete_with_history(text, ctx, history):
         llm_calls.append((text, ctx))
         # Yield sentence-by-sentence to match the generator contract
@@ -401,7 +355,6 @@ def _run_handle(monkeypatch, phrase, state=None):
 
     monkeypatch.setattr(commands.tts, "say", _fake_say)
     monkeypatch.setattr(commands.tts, "perform", _fake_perform)
-    monkeypatch.setattr(commands.llm, "complete_with_emotion", _fake_complete_with_emotion)
     monkeypatch.setattr(commands.llm, "stream_complete_with_history", _fake_stream_complete_with_history)
     monkeypatch.setattr(commands.llm, "available", lambda: True)
     commands.handle(phrase, None, state or FakeState())
@@ -427,7 +380,7 @@ def test_matched_game_never_reaches_llm(monkeypatch):
 def test_unmatched_fallback_reaches_llm_and_speaks_reply(monkeypatch):
     _clear_env(monkeypatch)
     tts_calls, llm_calls = _run_handle(monkeypatch, "I'm feeling tired today")
-    # The unmatched path now calls complete_with_history; verify 1 call was made.
+    # The unmatched path streams one AI reply.
     assert len(llm_calls) == 1
     assert llm_calls[0][0] == "I'm feeling tired today"
     assert "mood" in llm_calls[0][1]  # context payload rides along
@@ -441,7 +394,7 @@ def test_unmatched_fallback_keeps_canned_line_when_llm_silent(monkeypatch):
     # Re-run with a silent (None-returning) LLM stream.
     monkeypatch.setattr(commands.llm, "stream_complete_with_history", lambda *a, **k: None)
     commands.handle("blah blah unknown", None, FakeState())
-    assert tts_calls[-1] == "I'm still learning that one."
+    assert tts_calls[-1] in commands._AI_DOWN_LINES + commands._NO_AI_LINES
 
 
 # -- explicit "ask nikki <anything>" intent -------------------------------
@@ -487,12 +440,12 @@ def test_explicit_ask_without_key_explains_gracefully(monkeypatch):
         # not what these tests assert on, so ignore it.
         tts_calls.append(text)
 
-    def _fake_complete_with_emotion(text, ctx):
+    def _fake_stream(text, ctx, history):
         llm_calls.append((text, ctx))
-        return llm.LlmReply(speech="AI reply", emotion=None)
+        yield "AI reply", None
 
     monkeypatch.setattr(commands.tts, "say", _fake_say)
-    monkeypatch.setattr(commands.llm, "complete_with_emotion", _fake_complete_with_emotion)
+    monkeypatch.setattr(commands.llm, "stream_complete_with_history", _fake_stream)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
     commands.handle("ask nikki what is the meaning of life", None, FakeState())
     assert llm_calls == []
@@ -503,7 +456,7 @@ def test_explicit_ask_does_not_match_name_like_nikita(monkeypatch):
     _clear_env(monkeypatch)
     tts_calls, llm_calls = _run_handle(monkeypatch, "ask nikita about the weather")
     # The intent did NOT claim the phrase; unmatched path fires
-    # complete_with_history with the full text.
+    # the AI reply with the full text.
     assert len(llm_calls) == 1
     assert llm_calls[0][0] == "ask nikita about the weather"
 
@@ -519,7 +472,7 @@ def test_explicit_ask_silent_model_falls_back_to_canned(monkeypatch):
     # Mock silent stream completion
     monkeypatch.setattr(commands.llm, "stream_complete_with_history", lambda *a, **k: None)
     commands.handle("ask nikki something deep", None, FakeState())
-    assert tts_calls[-1] == "I'm still learning that one."
+    assert tts_calls[-1] in commands._AI_DOWN_LINES  # the model didn't answer: said honestly
 
 
 # -- streaming completions tests ------------------------------------------
@@ -532,7 +485,7 @@ def test_unmatched_fallback_keeps_canned_when_llm_unavailable(monkeypatch):
     tts_calls = []
     monkeypatch.setattr(commands.tts, "say", lambda t, **k: tts_calls.append(t))
     commands.handle("random non command", None, FakeState())
-    assert "I'm still learning that one." in tts_calls
+    assert tts_calls[-1] in commands._NO_AI_LINES
 
 
 def test_stream_complete_with_history_plain_text(monkeypatch):

@@ -1336,7 +1336,7 @@ def test_run_source_catches_failsafeexception_around_the_frame_body():
     # thread with a traceback and silently leaving state.gestures.running
     # False. Can't drive a live failsafe in a test, so this pins the source
     # shape instead.
-    source = inspect.getsource(gestures.GestureController._run)
+    source = inspect.getsource(gestures.GestureController._run_camera)  # the loop body; _run adds full_speed()
     assert "except pyautogui.FailSafeException" in source
     assert "self._release_all(" in source.split("except pyautogui.FailSafeException")[1]
 
@@ -1354,7 +1354,7 @@ def test_gesture_control_still_owns_exactly_one_facemesh_session():
     # G001/G002: eye/iris perception must never spin up a second FaceMesh
     # session -- pin that the module constructs exactly one, once per run.
     assert inspect.getsource(gestures).count("mp.solutions.face_mesh.FaceMesh(") == 1
-    assert inspect.getsource(gestures.GestureController._run).count("_make_face_mesh()") == 1
+    assert inspect.getsource(gestures.GestureController._run_camera).count("_make_face_mesh()") == 1
 
 
 def test_a_scroll_ends_when_the_two_finger_shape_does():

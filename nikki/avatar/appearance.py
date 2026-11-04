@@ -35,13 +35,17 @@ APPEARANCE_FILE = DATA_DIR / "appearance.json"
 ACCESSORIES = (None, "hat", "bowtie")
 SIZE_SCALES = {"small": 0.75, "normal": 1.0, "large": 1.35}
 SPEED_SCALES = {"slow": 0.7, "normal": 1.0, "fast": 1.5}
+AVATAR_MODES = ("3d", "2d")
+# Keys of avatar_3d.MODELS -- repeated here (a test keeps them in step) so
+# loading preferences never imports QtQuick.
+AVATAR_3D_MODELS = ("michelle", "human", "girl", "robot")
 # Hand play's two-hand pinch resize (ui_hand_play.py) lands on any size in
 # this range, not just a menu preset -- stored as size "custom" plus the
 # exact scale.
 CUSTOM_SIZE = "custom"
 CUSTOM_SCALE_RANGE = (0.5, 2.0)
 
-_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0}
+_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0, "avatar_mode": "3d", "avatar_3d_model": AVATAR_3D_MODELS[0]}
 
 
 class Appearance:
@@ -78,6 +82,10 @@ class Appearance:
             self._data["size"] = "normal"
         if self._data.get("speed") not in SPEED_SCALES:
             self._data["speed"] = "normal"
+        if self._data.get("avatar_mode") not in AVATAR_MODES:
+            self._data["avatar_mode"] = "3d"
+        if self._data.get("avatar_3d_model") not in AVATAR_3D_MODELS:
+            self._data["avatar_3d_model"] = AVATAR_3D_MODELS[0]
         if self._data.get("skin") not in sprites.available_skins():
             self._data["skin"] = DEFAULT_SKIN if DEFAULT_SKIN in sprites.available_skins() else sprites.BUILTIN_SKIN
 
@@ -136,6 +144,26 @@ class Appearance:
         if skin not in sprites.available_skins():
             return
         self._data["skin"] = skin
+        self._save()
+
+    @property
+    def avatar_mode(self) -> str:
+        return self._data.get("avatar_mode", "3d")
+
+    def set_avatar_mode(self, mode: str) -> None:
+        if mode not in AVATAR_MODES:
+            return
+        self._data["avatar_mode"] = mode
+        self._save()
+
+    @property
+    def avatar_3d_model(self) -> str:
+        return self._data["avatar_3d_model"]
+
+    def set_avatar_3d_model(self, model: str) -> None:
+        if model not in AVATAR_3D_MODELS:
+            return
+        self._data["avatar_3d_model"] = model
         self._save()
 
     def _save(self) -> None:

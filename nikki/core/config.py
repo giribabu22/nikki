@@ -67,6 +67,12 @@ CAMERA_WIDTH = int(os.getenv("NIKKI_CAMERA_WIDTH", "640"))
 CAMERA_HEIGHT = int(os.getenv("NIKKI_CAMERA_HEIGHT", "480"))
 CAMERA_FPS = int(os.getenv("NIKKI_CAMERA_FPS", "30"))
 
+# While gesture control or hand play is running, opt out of Windows power
+# throttling so MediaPipe runs at full CPU speed (see nikki/core/power.py:
+# ~2x faster frames on a hybrid-core laptop). false keeps Windows' default,
+# e.g. to save battery at the cost of a laggier cursor.
+CAMERA_FULL_SPEED = os.getenv("NIKKI_CAMERA_FULL_SPEED", "true").strip().lower() != "false"
+
 # Feel of gesture control's head-steered cursor (gestures.py). SPEED scales
 # its top speed (1.0 = default, 0.5 = half as fast). DEADZONE is how far, in
 # degrees, the head can sit off-center before the cursor moves at all --

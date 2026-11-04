@@ -318,3 +318,31 @@ def test_took_a_break_resets_session_and_boosts_needs(monkeypatch, tmp_path):
     commands.handle("I took a break", None, state)
     assert reset_calls == [True]
     assert state.needs.get("stress") < 80.0
+
+
+def test_her_name_wakes_her_from_mute_as_the_mute_line_promises(monkeypatch, tmp_path):
+    # Muting says "call my name to wake me" -- "hey nikki ..." must, not
+    # only "unmute" / "wake up".
+    _patch_common(monkeypatch, tmp_path)
+    state = _state(tmp_path)
+    state.muted = True
+    commands.handle("hey nikki why are you not answering", None, state)
+    assert state.muted is False
+    # Speech recognition spells her name several ways.
+    for name in ("nicki", "nicky", "niki"):
+        state.muted = True
+        commands.handle(f"{name} are you there", None, state)
+        assert state.muted is False, name
+
+
+def test_other_speech_while_muted_gets_one_reminder_then_quiet(monkeypatch, tmp_path):
+    """Talked to while muted, she says once that she's on mute (silence read
+    as ignoring you) -- then stays quiet, and nothing wakes or runs."""
+    said = _patch_common(monkeypatch, tmp_path)
+    monkeypatch.setattr(commands, "_last_muted_reminder", float("-inf"))
+    state = _state(tmp_path)
+    state.muted = True
+    for text in ("what are you doing", "my code is unmuted now", "nickel prices"):
+        commands.handle(text, None, state)
+    assert state.muted is True
+    assert said.lines == [commands._MUTED_REMINDER]

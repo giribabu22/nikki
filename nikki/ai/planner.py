@@ -428,7 +428,6 @@ class AIPlanner:
             # Inert without API key
             return result
 
-        base_url, model, api_key = llm._config()
         context_payload = llm.build_context(self.state, query=user_prompt)
         system_instruction = (
             f"{llm._SYSTEM_PROMPT} "
@@ -444,34 +443,15 @@ class AIPlanner:
         if not last or last.get("role") != "user" or not last.get("content", "").endswith(user_prompt):
             messages.append({"role": "user", "content": user_prompt})
 
-        import requests
-
         for step_idx in range(_MAX_PLANNER_STEPS):
+            # Room for a real answer, and a temperature that still picks
+            # tools reliably without sounding flat. Transport, retry and
+            # logging are llm's (chat_with_tools).
+            message = llm.chat_with_tools(messages, tool_definitions(), max_tokens=300, temperature=0.6)
+            if message is None:
+                result.ok = False
+                break
             try:
-                resp = requests.post(
-                    f"{base_url}/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": model,
-                        "messages": messages,
-                        "tools": tool_definitions(),
-                        "tool_choice": "auto",
-                        # Most turns here are conversation, not tool calls:
-                        # room for a real answer, and a temperature that
-                        # still picks tools reliably without sounding flat.
-                        "max_tokens": 300,
-                        "temperature": 0.6,
-                    },
-                    timeout=15,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                choice = data["choices"][0]
-                message = choice["message"]
-
                 # If model requested tool calls
                 tool_calls = message.get("tool_calls")
                 if tool_calls:
@@ -493,9 +473,8 @@ class AIPlanner:
                             "content": json.dumps(tool_result_content(action_res)),
                         })
                 else:
-                    # Final assistant speech
-                    content = message.get("content", "").strip()
-                    result.final_speech = content
+                    # Final assistant speech ("content": null is no speech).
+                    result.final_speech = (message.get("content") or "").strip()
                     break
             except Exception as exc:
                 debug_log.log("planner", action="error", error=str(exc))

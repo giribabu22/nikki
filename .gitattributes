@@ -1,0 +1,10 @@
+# Binary assets: never line-ending-convert or diff these (a converted .qad
+# keyframe file or .mesh would be corrupt).
+*.qad   binary
+*.mesh  binary
+*.glb   binary
+*.pt    binary
+*.png   binary
+*.jpg   binary
+*.gif   binary
+*.wav   binary

@@ -1,0 +1,41 @@
+{
+  "_comment": "Copy to data/profile.json and fill in. Everything is optional; delete what you don't want Nikki to know. It never leaves your machine except as part of the context sent to the AI model you configured (NIKKI_LLM_*), same as the rest of her memory.",
+  "name": "Alex",
+  "full_name": "Alex Example",
+  "title": "Backend Engineer",
+  "years_experience": 3,
+  "location": "Pune, India",
+  "summary": "One or two sentences on what you do and care about, the way you'd say it in an interview.",
+  "experience": [
+    {
+      "title": "Software Engineer",
+      "company": "Acme",
+      "period": "2023 - present",
+      "highlights": [
+        "Own the payments service (Node.js, PostgreSQL) end to end.",
+        "Moved deploys to GitHub Actions and Docker."
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Ledger",
+      "role": "Backend owner",
+      "stack": ["Node.js", "PostgreSQL", "Redis"],
+      "summary": "Double-entry ledger service behind the payments API; idempotent writes, nightly reconciliation."
+    }
+  ],
+  "skills": {
+    "backend": ["Node.js", "REST APIs", "PostgreSQL"],
+    "cloud": ["AWS", "Docker"],
+    "frontend": ["React"]
+  },
+  "achievements": [
+    "Employee of the quarter, Q2 2024."
+  ],
+  "interview": {
+    "default_level": "intermediate",
+    "target_roles": ["Senior Backend Engineer"],
+    "focus_topics": ["node.js", "postgresql", "system design"]
+  }
+}

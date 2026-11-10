@@ -533,6 +533,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(interview.describe_stats(state.interviews))
         return ActionResult(intent="INTERVIEW_STATS")
 
+    def _handle_interview_topics(state, text, **_kw):
+        tts.say(interview.topics_line())
+        return ActionResult(intent="INTERVIEW_TOPICS")
+
     def _handle_practice_weak(state, text, **_kw):
         topic = state.interviews.weakest_topic()
         if topic is None:
@@ -575,6 +579,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="STOP_INTERVIEW", description="Stop or cancel active interview", risk=Risk.LOW, priority=80, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("cancel", "stop", "end", "exit")), handler=_handle_stop_interview))
     REGISTRY.register(Intent(name="INTERVIEW_STATS", description="Interview preparation progress and scores", risk=Risk.LOW, priority=75, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("stats", "progress", "how am i doing")), handler=_handle_interview_stats))
+    REGISTRY.register(Intent(name="INTERVIEW_TOPICS", description="List the interview topics, levels and types Nikki can run", risk=Risk.LOW, priority=78, category="Interview Buddy", matcher=lambda t: "interview" in t and "topic" in t and any(w in t for w in ("what", "which", "list", "can i")) and "weak" not in t, handler=_handle_interview_topics))
     REGISTRY.register(Intent(name="PRACTICE_WEAK_TOPIC", description="Practice questions on your weakest topic", risk=Risk.MEDIUM, priority=75, category="Interview Buddy", matcher=["weak topic", "weakest topic"], handler=_handle_practice_weak))
     REGISTRY.register(Intent(name="REVISE_LAST_INTERVIEW", description="Quick 5-minute refresher on last topic", risk=Risk.MEDIUM, priority=75, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("revise", "review")) and any(w in t for w in ("last", "previous")), handler=_handle_revise_interview))
     REGISTRY.register(Intent(name="START_INTERVIEW", description="Start a mock technical interview", risk=Risk.MEDIUM, priority=70, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("start", "mock", "practice", "interview me")), handler=_handle_start_interview))

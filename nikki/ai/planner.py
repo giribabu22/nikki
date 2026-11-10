@@ -105,11 +105,11 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "start_interview",
-            "description": "Start a technical mock interview session on a topic (or user's weakest topic).",
+            "description": "Start a mock interview session (technical, system design, behavioral or HR) on a topic, or on the user's weakest topic.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "topic": {"type": "string", "description": "Interview topic such as 'dsa', 'python', 'system design', or 'weakest'"},
+                    "topic": {"type": "string", "description": "Interview topic: node.js, nestjs, typescript, react, system design, aws, serverless, postgresql, redis, docker, devops, java, python, leadership, hr, communication, general, or 'weakest'. May include a level (beginner/intermediate/senior/lead) and duration, e.g. 'senior system design 30 minutes'."},
                 },
             },
         },

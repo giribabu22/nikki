@@ -322,6 +322,19 @@ def build_context(state, query: str | None = None) -> dict:
             semantic_facts = _pick_relevant(
                 [f for f in semantic_facts if not f.startswith("name: ")], focus, _RECENT_FACTS, _RELEVANT_FACTS
             )
+    # Who they are, from data/profile.json (nikki/core/profile.py): role,
+    # projects, skills. Standing knowledge, so it isn't filtered by focus --
+    # it's the ground every reply stands on, the way knowing a friend's job
+    # is. Facts they *told* her still come first (semantic memory above).
+    profile_lines: list[str] = []
+    try:
+        from nikki.core import profile as _profile
+        prof = _profile.load()
+        profile_lines = prof.context_lines()
+        if user_name is None and prof.name:
+            user_name = prof.name
+    except Exception:
+        pass
     if user_name is None:
         from nikki.core.config import OWNER_NAME
         user_name = OWNER_NAME
@@ -394,6 +407,7 @@ def build_context(state, query: str | None = None) -> dict:
         "character_name": character_name,
         "core_values": core_values,
         "user_name": user_name,
+        "profile": profile_lines,
         "semantic_facts": semantic_facts,
         "journal_recent": journal_recent,
         "talked_about": talked_about,
@@ -474,6 +488,8 @@ def _format_context(context: dict) -> str:
         parts.append(f"relationship tier: {context['affection']}")
     if context.get("user_name"):
         parts.append(f"the user's name: {context['user_name']}")
+    if context.get("profile"):
+        parts.append(f"who they are: {'; '.join(context['profile'])}")
     if context.get("semantic_facts"):
         facts_str = "; ".join(context["semantic_facts"])
         parts.append(f"what you know about them: {facts_str}")

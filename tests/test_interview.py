@@ -568,3 +568,123 @@ def test_llm_question_first_question_has_no_prior_transcript(monkeypatch):
     interview._llm_question(config, [])
 
     assert "first question" in captured["messages"][1]["content"].lower()
+
+
+# -- newer topics, type inference, repeat guard, stats trend --------------
+
+
+def test_parse_config_new_topics_and_implied_types():
+    assert interview.parse_config("start a nest js interview").topic == "nestjs"
+    assert interview.parse_config("interview me on serverless").topic == "serverless"
+    assert interview.parse_config("mock lambda interview").topic == "serverless"
+    assert interview.parse_config("start a redis interview").topic == "redis"
+    assert interview.parse_config("practice a docker interview").topic == "docker"
+    assert interview.parse_config("start a typescript interview").topic == "typescript"
+    config = interview.parse_config("start a leadership interview")
+    assert config.topic == "leadership" and config.itype == "behavioral"
+    config = interview.parse_config("start a devops interview")
+    assert config.topic == "devops" and config.itype == "technical"
+    # "lead" alone is still the LEVEL, not the leadership topic
+    config = interview.parse_config("start a lead node js interview")
+    assert config.level == "lead" and config.topic == "node.js"
+
+
+def test_every_topic_has_a_bank_and_concepts():
+    for topic in interview.TOPICS:
+        if topic == "general":
+            continue
+        assert topic in interview._QUESTION_BANK, topic
+        assert topic in interview._TOPIC_CONCEPTS, topic
+        assert topic in interview._TOPIC_ALIASES.values(), topic
+
+
+def test_senior_sessions_lead_with_harder_questions():
+    rng = random.Random(3)
+    pool = interview._bank_questions("node.js", 2, rng=rng, level="senior")
+    harder = set(interview._SENIOR_BANK["node.js"])
+    assert any(q in harder for q in pool)
+    # a beginner session that fits in the base bank never sees them (a
+    # longer one borrows them only after the base and general pools run out)
+    beginner = interview._bank_questions("node.js", 4, rng=random.Random(3), level="beginner")
+    assert not any(q in harder for q in beginner)
+
+
+def test_is_repeat_catches_the_same_question_again():
+    transcript = [{"question": "How does the event loop handle I/O in Node.js?", "answer": "x"}]
+    assert interview._is_repeat("How does the event loop handle I/O in Node.js?", transcript)
+    assert interview._is_repeat("Fair enough. How does the event loop handle I/O in Node.js?", transcript)
+    assert not interview._is_repeat("What's the difference between nextTick and setImmediate?", transcript)
+    assert interview._is_repeat("", transcript)
+
+
+def test_llm_question_retries_once_on_a_repeat(monkeypatch):
+    replies = iter(["Same question again?", "A brand new question about streams?"])
+    calls = []
+
+    def fake_chat(messages, **_kw):
+        calls.append(messages)
+        return next(replies)
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    transcript = [{"question": "Same question again?", "answer": "yes"}]
+    got = interview._llm_question(interview.InterviewConfig(topic="node.js"), transcript)
+    assert got == "A brand new question about streams?"
+    assert len(calls) == 2
+    assert "already asked" in calls[1][-1]["content"]
+
+
+def test_llm_question_gives_up_after_two_repeats(monkeypatch):
+    monkeypatch.setattr(llm, "chat", lambda messages, **_kw: "Same question again?")
+    transcript = [{"question": "Same question again?", "answer": "yes"}]
+    assert interview._llm_question(interview.InterviewConfig(), transcript) is None
+
+
+def test_offline_loop_never_asks_the_same_question_twice(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    config = interview.InterviewConfig(topic="redis", duration_min=60)  # 15 questions, 4 in the bank
+    record = interview.run_interview(config, Scripted([]), lambda _t: None, store, rng=random.Random(0))
+    assert len(record["questions"]) == 15
+    assert len(set(record["questions"])) == 15
+
+
+def test_trend_and_best_topic(tmp_path):
+    store = interview.InterviewStore(tmp_path / "i.json")
+    assert store.trend() is None
+    store._sessions = [
+        {"topic": "redis", "score": 30}, {"topic": "redis", "score": 35}, {"topic": "aws", "score": 40},
+        {"topic": "aws", "score": 70}, {"topic": "aws", "score": 75}, {"topic": "redis", "score": 80},
+    ]
+    assert store.trend() == "improving"
+    assert store.best_topic() in ("aws", "redis")
+    assert store.weakest_topic() != store.best_topic()
+    store._sessions = [{"topic": "x", "score": 80}, {"topic": "x", "score": 40}]
+    assert store.trend() == "slipping"
+    store._sessions = [{"topic": "x", "score": 50}, {"topic": "x", "score": 52}]
+    assert store.trend() == "steady"
+
+
+def test_describe_stats_mentions_trend_and_topics(tmp_path):
+    store = interview.InterviewStore(tmp_path / "i.json")
+    store._sessions = [
+        {"topic": "redis", "score": 30}, {"topic": "aws", "score": 40},
+        {"topic": "aws", "score": 75}, {"topic": "aws", "score": 80},
+    ]
+    line = interview.describe_stats(store)
+    assert "trending up" in line
+    assert "Strongest topic: aws" in line and "work on: redis" in line
+
+
+def test_recall_line_mentions_a_strength_when_there_is_one(tmp_path):
+    store = interview.InterviewStore(tmp_path / "i.json")
+    store._sessions = [{"topic": "aws", "score": 60, "strengths": ["IAM"], "weak_areas": ["autoscaling"]}]
+    line = store.recall_line("aws")
+    assert "IAM" in line and "autoscaling" in line
+
+
+def test_topics_line_lists_every_topic():
+    line = interview.topics_line()
+    for topic in interview.TOPICS:
+        if topic != "general":
+            assert topic in line
+    assert "senior" in line

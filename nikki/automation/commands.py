@@ -46,8 +46,9 @@ _ASK_MARKERS = ("ask nikki", "ask niki")
 # early, this just gives you a heads-up.
 HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Interview Buddy", [
-        "start interview <topic>",
+        "start interview <topic>  (e.g. 'start a 30 minute senior system design interview')",
         "mock interview / practice interview",
+        "what interview topics can I practice",
         "practice my weak topic",
         "revise my last interview",
         "interview stats / my interview progress",

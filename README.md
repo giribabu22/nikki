@@ -108,6 +108,46 @@ shows both.
 - "mute" / "unmute" (kept from the original; with tap-to-talk this mostly
   matters if you want Nikki to ignore everything except "unmute" for a while)
 
+### Tell her who you are
+
+Copy [`profile.example.json`](profile.example.json) to `data/profile.json`
+and fill in your role, experience, projects, skills and the roles you're
+interviewing for (it's git-ignored, like the rest of `data/`). With it,
+every AI reply knows what you do -- "how's the migration going" lands on
+the right project -- and Interview Buddy stops being a quiz app: see below.
+Delete anything you'd rather she didn't know; a missing file changes
+nothing. `nikki/core/profile.py` reads it.
+
+### Interview Buddy
+
+A voice-driven mock interview: she asks, you answer out loud, she reacts,
+and at the end you get a score with strengths, weak areas and concrete
+next steps, saved to `data/interviews.json` so the next session on that
+topic opens with what needed work last time.
+
+- **Topics:** node.js, nestjs, typescript, react, system design, aws,
+  serverless, postgresql, redis, docker, devops, java, python, leadership,
+  hr, communication -- or ask "what interview topics can I practice".
+- **Say it in one sentence:** "start a 30 minute senior system design
+  interview". Level (beginner / intermediate / senior / lead), type
+  (technical / behavioral / system design / coding / HR / mixed) and length
+  (5 / 15 / 30 / 60 min) are all optional. With a profile, the level
+  defaults to the one in its `interview.default_level`.
+- **With a profile** she interviews *you*: questions are pitched at your
+  level and stack, behavioral and HR rounds ask about your own projects
+  ("walk me through ALMS -- what was the hardest call?"), and the AI
+  interviewer has your CV in front of it, so follow-ups build on what you
+  actually built. Senior/lead sessions start with harder, production-shaped
+  questions.
+- **Offline too:** without the AI brain she runs from a built-in question
+  bank and scores concept coverage honestly (or says plainly that she
+  can't score). With `NIKKI_LLM_BACKEND=local` or `NIKKI_LLM_API_KEY` the
+  questions, reactions and the final evaluation come from the model.
+- "practice my weak topic", "revise my last interview" and "interview
+  stats" (average, trend, strongest and weakest topic) use the saved history.
+  The right-click **Interview Buddy** menu and **Interview Dashboard** do
+  the same without speaking.
+
 ## Avatars
 
 Right-click Nikki and pick **Appearance > Avatar**. The 3D models come
@@ -234,10 +274,11 @@ The same lists the in-app **Help** window shows (right-click > Help).
 
 Tap her (or press **Ctrl+Alt+N**) and say any of these.
 
-<details><summary><b>Interview Buddy</b> (5)</summary>
+<details><summary><b>Interview Buddy</b> (6)</summary>
 
-- "start interview <topic>"
+- "start interview <topic>  (e.g. 'start a 30 minute senior system design interview')"
 - "mock interview / practice interview"
+- "what interview topics can I practice"
 - "practice my weak topic"
 - "revise my last interview"
 - "interview stats / my interview progress"
@@ -549,8 +590,10 @@ is no other entry point anymore.
   detects whether a face is there. It never recognizes anyone and never
   stores a frame.
 - **Your data stays local.** What she remembers (facts, conversations,
-  journal, affection, appearance, her voice) lives in `data/` on your
-  machine, and is git-ignored.
+  journal, affection, appearance, her voice) and your optional profile
+  (`data/profile.json`) live in `data/` on your machine, and are
+  git-ignored. The profile is sent to the AI model you configured as part
+  of her reply context, like the rest of her memory -- and nowhere else.
 - **The AI brain is optional.** Turn on the on-device model
   (`NIKKI_LLM_BACKEND=local`) or a cloud API key (`NIKKI_LLM_API_KEY`).
   Without either, she runs on a local rule engine. Matched commands never
@@ -680,7 +723,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/core/</b> (12 modules)</summary>
+<details><summary><b>nikki/core/</b> (13 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -692,6 +735,7 @@ docs/            design notes, plans, audits, changelog
 | [`guard.py`](nikki/core/guard.py) | EMO-style guard/watch mode. |
 | [`intents.py`](nikki/core/intents.py) | One intent language |
 | [`power.py`](nikki/core/power.py) | Full CPU speed for the camera loops, despite Windows power throttling. |
+| [`profile.py`](nikki/core/profile.py) | Who the user is |
 | [`save.py`](nikki/core/save.py) | Unified save helpers. |
 | [`single_instance.py`](nikki/core/single_instance.py) | Single-instance guard. |
 | [`state.py`](nikki/core/state.py) | Unified pet state. |

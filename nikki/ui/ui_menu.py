@@ -130,9 +130,11 @@ class MenuMixin:
     # normal voice-command path takes over" pattern as _build_games_menu --
     # interview.parse_config() reads the topic back out of this phrase.
     _INTERVIEW_TOPICS_MENU = [
-        ("Node.js", "node.js"), ("React", "react"), ("System Design", "system design"),
-        ("AWS", "aws"), ("PostgreSQL", "postgresql"), ("Java", "java"), ("Python", "python"),
-        ("DevOps", "devops"), ("HR", "hr"), ("Communication", "communication"),
+        ("Node.js", "node.js"), ("NestJS", "nestjs"), ("TypeScript", "typescript"), ("React", "react"),
+        ("System Design", "system design"), ("AWS", "aws"), ("Serverless (Lambda/DynamoDB)", "serverless"),
+        ("PostgreSQL", "postgresql"), ("Redis", "redis"), ("Docker", "docker"), ("DevOps", "devops"),
+        ("Java", "java"), ("Python", "python"),
+        ("Leadership", "leadership"), ("HR", "hr"), ("Communication", "communication"),
     ]
     _INTERVIEW_LEVELS_MENU = [
         ("Beginner", "beginner"), ("Intermediate", "intermediate"), ("Senior", "senior"), ("Lead", "lead"),

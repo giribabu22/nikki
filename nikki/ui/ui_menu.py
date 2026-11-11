@@ -17,7 +17,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import debug_log
+from nikki.core import debug_log, latency
 from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -404,6 +404,7 @@ class MenuMixin:
             f"  Body: {body_str}   Tier: {tier_str}",
             f"  Sprite: {getattr(self, '_action', 'idle')}",
             f"  Line: {line_str}",
+            f"  Latency: {latency.describe()}",
             "",
             f"Energy: {needs_v.get('energy', 0):.0f}",
             f"Curiosity: {needs_v.get('curiosity', 0):.0f}",

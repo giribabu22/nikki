@@ -48,7 +48,7 @@ except ImportError as _err:
     _OMNIVOICE_MISSING = _err
 
 from nikki.avatar import performance
-from nikki.core import debug_log
+from nikki.core import debug_log, latency
 from nikki.interaction import voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
 
@@ -455,6 +455,7 @@ def _worker() -> None:
                 audio_duration_s=round(duration_s, 3),
                 synth_duration_s=round(time.monotonic() - synth_started, 3),
             )
+            latency.record("tts", time.monotonic() - synth_started)
             playback.put((text, samples, duration_s, mood, body, priority, intensity, done))
             handed_off = True
         except Exception as exc:
@@ -494,6 +495,7 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 continue
             current_performance = performance.build_performance(text, duration_s, mood, body, priority, intensity)
             playback_started_at = time.monotonic()
+            latency.playing(playback_started_at)
             with _generation_lock:
                 _playback_generation += 1
                 my_generation = _playback_generation
@@ -575,6 +577,7 @@ def say(
         if cleaned:
             last_said = cleaned
             _notify_said(cleaned if record_as is None else record_as, mood, priority)
+            latency.playing()  # printing the line is this mode's "started talking"
         return None
     cleaned = _clean_for_speech(text)
     if not cleaned:

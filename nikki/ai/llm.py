@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 import requests
 
 from nikki.ai import local_brain, moods
-from nikki.core import debug_log
+from nikki.core import debug_log, latency
 from nikki.ai.routine import bucket_for_hour
 
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -699,6 +699,8 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     endpoint (the local brain, then the cloud) that accepts the request.
     json_reply: the messages ask for the {"emotion", "speech"} envelope
     (conversation_messages), so the local brain gets its format reminder."""
+    started = time.monotonic()
+    first_token = True
     resp = None
     for endpoint in _endpoints():
         sent = messages
@@ -722,6 +724,9 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
                     chunk = json.loads(data_str)
                     content = chunk["choices"][0]["delta"].get("content", "")
                     if content:
+                        if first_token:
+                            latency.record("llm", time.monotonic() - started)
+                            first_token = False
                         yield content
                 except (ValueError, KeyError, IndexError):
                     pass

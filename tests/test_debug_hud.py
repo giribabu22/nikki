@@ -132,3 +132,17 @@ def test_poll_debug_hud_refreshes_an_enabled_hud():
     b._poll_debug_hud()
     assert len(shown) == 1
     assert shown[0][0] == "NIKKI DEBUG"
+
+
+def test_debug_hud_lines_show_the_turn_latencies():
+    from nikki.core import latency
+
+    _clear()
+    latency.reset()
+    try:
+        latency.record("stt", 0.42)
+        latency.record("tts", 1.26)
+        lines = _bare_bubble()._debug_hud_lines()
+        assert "  Latency: stt 0.4s/0.4s  llm --  tts 1.3s/1.3s  turn --" in lines
+    finally:
+        latency.reset()

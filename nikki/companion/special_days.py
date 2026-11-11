@@ -119,18 +119,21 @@ def mark_celebrated(today: date) -> None:
 
 
 
-def greet_if_special(today: date | None = None) -> bool:
+def greet_if_special(today: date | None = None, say=None) -> bool:
     """Says the day's celebration line if today is special and it hasn't
-    already been said today. Returns whether anything was said. Thread-safe
-    enough for the background tick (single writer, small file)."""
+    already been said today. Returns whether anything was said. `say`
+    receives the line; the default speaks it on the spot, the background
+    tick hands it to the agenda so it never talks over a live conversation.
+    Thread-safe enough for the background tick (single writer, small file)."""
+    say = say or tts.say
     today = today or date.today()
     special = celebration_for(today)
     if special is None or was_celebrated(today):
         return False
     if special == "birthday":
-        tts.say(f"Happy birthday, {OWNER_NAME}! Hope today's a great one.")
+        say(f"Happy birthday, {OWNER_NAME}! Hope today's a great one.")
     else:
         line = _HOLIDAY_LINES.get(special) or _MOVABLE_LINES.get(special) or f"Happy {special}!"
-        tts.say(line)
+        say(line)
     mark_celebrated(today)
     return True

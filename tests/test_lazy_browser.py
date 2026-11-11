@@ -120,6 +120,6 @@ def test_other_job_errors_stay_silent_and_contained(monkeypatch):
     def broken_tick(_browser):
         raise ValueError("unrelated bug")
 
-    worker._background_tick = broken_tick
+    worker._browser_tick = broken_tick
     worker._run_job(LazyBrowser(), "tick", [])  # must not raise
     assert said == []

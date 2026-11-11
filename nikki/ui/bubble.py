@@ -73,7 +73,7 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 
-from nikki.ai import mood_weighting
+from nikki.ai import agenda, mood_weighting
 from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
@@ -115,6 +115,8 @@ _REAUTH_INTERVAL_S = 600  # re-check identity if it's been this long since last 
 # thirty seconds in.
 _GREETING_QUIET_S = 90.0
 _BACKGROUND_TICK_MS = 60_000
+_FOCUS_END_TTL_S = 600.0  # "I'm back" is stale after ten minutes
+_SPECIAL_DAY_TTL_S = 6 * 3600.0  # a birthday line can wait for a lull, but not past the day
 # What a tap says when its listen came back empty (keyed by stt.last_status)
 # -- silence used to look exactly like being ignored, whether the mic heard
 # nothing at all or heard words it couldn't make out. A network failure is
@@ -232,6 +234,7 @@ class BrowserWorker:
         # When the last listen->respond cycle finished (monotonic); see
         # _should_greet.
         self._last_exchange_at = float("-inf")
+        self._light_tick_lock = threading.Lock()
 
     def start(self) -> None:
         self._thread.start()
@@ -248,7 +251,22 @@ class BrowserWorker:
         self._jobs.put(("command", phrase))
 
     def submit_tick(self) -> None:
+        """The 60 s timer. The browser steps queue like any job, but everything
+        else runs now on its own thread: while a conversation, game or
+        interview holds the worker, reminders and housekeeping must not wait."""
         self._jobs.put(("tick",))
+        if not self._light_tick_lock.acquire(blocking=False):
+            return  # the last one is still running; skip rather than pile up
+
+        def run() -> None:
+            try:
+                self._lightweight_tick()
+            except Exception as exc:  # one bad tick must not stop the next
+                print(f"Nikki: background tick failed ({type(exc).__name__}: {exc})", flush=True)
+            finally:
+                self._light_tick_lock.release()
+
+        threading.Thread(target=run, name="nikki-tick", daemon=True).start()
 
     def submit_quit(self) -> None:
         self._jobs.put(("quit",))
@@ -327,7 +345,7 @@ class BrowserWorker:
             if kind == "tap":
                 self._listen_and_respond(browser)
             elif kind == "tick":
-                self._background_tick(browser)
+                self._browser_tick(browser)
             elif kind == "command":
                 self._run_command(browser, rest[0])
             elif kind == "answer":
@@ -535,8 +553,12 @@ class BrowserWorker:
             self._in_conversation = False
             self.bus.publish("state_changed", status="idle")
 
-    def _background_tick(self, browser: Browser) -> None:
-        # Phase 0: every 60s worker tick is announced on the bus so later
+    def _lightweight_tick(self) -> None:
+        """The part of the 60 s tick that needs no browser, so it runs off the
+        worker thread (see submit_tick). It must never speak directly: it can
+        now fire mid-conversation, so lines go through the agenda, which
+        waits for a lull."""
+        # Phase 0: every 60s tick is announced on the bus so later
         # phases (e.g. the Needs vector) can hook the same timer instead of
         # adding a second one. "ignored" fires when the affection decay
         # actually applies (pet has been ignored past the grace period) so
@@ -554,8 +576,10 @@ class BrowserWorker:
         if self.state.focus_until is not None and datetime.now() >= self.state.focus_until:
             self.state.muted = False
             self.state.focus_until = None
-            tts.say("Focus time's up, I'm back!")
-        if special_days.greet_if_special():
+            self.state.agenda.propose("focus_end", "Focus time's up, I'm back!", agenda.IMPORTANT, _FOCUS_END_TTL_S)
+        if special_days.greet_if_special(
+            say=lambda line: self.state.agenda.propose("special_day", line, agenda.IMPORTANT, _SPECIAL_DAY_TTL_S)
+        ):
             from datetime import date
 
             event = "birthday" if special_days.celebration_for(date.today()) == "birthday" else "holiday"
@@ -584,6 +608,10 @@ class BrowserWorker:
         # EMO-style: the laptop itself (not just this app) has been on a
         # long time -- fires "long_session" at most once per boot.
         self.state.uptime_watcher.check()
+
+    def _browser_tick(self, browser: Browser) -> None:
+        """The part of the tick that touches Playwright, which is bound to the
+        worker thread -- so it stays a queued job."""
         # Phase 9: if a scheduled meeting just started, publish it so the
         # reaction table can switch the pet into quiet mode.
         self._track_meeting(check_and_join_due(browser))

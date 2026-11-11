@@ -688,9 +688,6 @@ docs/            design notes, plans, audits, changelog
 | [`avatar_3d.py`](nikki/avatar/avatar_3d.py) | Real-time 3D avatar view for Nikki using QtQuick3D and QQuickWidget. |
 | [`director.py`](nikki/avatar/director.py) | Behavior Director |
 | [`make_avatar.py`](nikki/avatar/make_avatar.py) | Procedural avatar generator -- draws brand-new pet characters as full sprite sheets matching the format sprites.py loads (individual 96x104 PNG frames, one per cell, plus a manifest.json with the same fields as the built-in sheet). |
-| [`make_spider.py`](nikki/avatar/make_spider.py) | Procedural generator for an ORIGINAL human-shaped chibi spider-hero desktop-pet animation library (inspired by classic masked-hero costumes, not any particular licensed character). |
-| [`make_spider_human_sample.py`](nikki/avatar/make_spider_human_sample.py) | A/B sample |
-| [`make_spider_samples.py`](nikki/avatar/make_spider_samples.py) | Kawaii spider-hero CONCEPT SAMPLES -- a small set of candidate designs so you can pick a favorite look before the full SpiderPet pack is generated. |
 | [`micro_behaviors.py`](nikki/avatar/micro_behaviors.py) | Micro-behavior library |
 | [`performance.py`](nikki/avatar/performance.py) | Nikki Performance Controller |
 | [`reactions.py`](nikki/avatar/reactions.py) | Generalized reaction registry. |

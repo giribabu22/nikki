@@ -273,10 +273,27 @@ class _Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
         return host not in ("", "127.0.0.1", "localhost", "::1")
 
+    _DRAIN_CAP = 1 << 20
+
+    def _refuse(self) -> None:
+        # Read the body before answering: closing a socket with unread request
+        # bytes makes Windows reset it, and the client then sees a connection
+        # error instead of the 403. Capped so a huge body can't tie us up.
+        try:
+            length = min(int(self.headers.get("Content-Length") or 0), self._DRAIN_CAP)
+        except ValueError:
+            length = 0
+        while length > 0:
+            chunk = self.rfile.read(min(length, 65536))
+            if not chunk:
+                break
+            length -= len(chunk)
+        self.close_connection = True
+        self._error(403, "forbidden")
+
     def do_GET(self) -> None:  # noqa: N802 -- the stdlib's name
         if self._from_a_browser_or_foreign_host():
-            self.close_connection = True
-            return self._error(403, "forbidden")
+            return self._refuse()
         brain = self.server.brain
         if self.path.rstrip("/") not in ("/v1/models", "/models"):
             return self._error(404, "not found")
@@ -288,8 +305,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 -- the stdlib's name
         if self._from_a_browser_or_foreign_host():
-            self.close_connection = True
-            return self._error(403, "forbidden")
+            return self._refuse()
         brain = self.server.brain
         if self.path.rstrip("/") not in ("/v1/chat/completions", "/chat/completions"):
             return self._error(404, "not found")

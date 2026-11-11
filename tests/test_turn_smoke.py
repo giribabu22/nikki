@@ -10,6 +10,7 @@ import pytest
 import speech_recognition as sr
 from PySide6.QtCore import QCoreApplication
 
+from nikki.core.orchestrator import Trace
 from nikki.ai.conversation import ConversationContext
 from nikki.ai.session_journal import SessionJournal
 from nikki.ai.threads import ThreadStore
@@ -71,6 +72,7 @@ def turn(state, monkeypatch):
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
     worker._needs_reauth = lambda: False
+    worker.orchestrator = SimpleNamespace(trace=Trace())
     yield worker
     latency.reset()
 

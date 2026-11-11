@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+from nikki.core.orchestrator import Trace
 from nikki.ai.agenda import Agenda
 from nikki.companion import special_days
 from nikki.ui import bubble
@@ -52,6 +53,7 @@ def _worker(state=None):
     worker.state = state or _tick_state()
     worker.bus = worker.state.bus
     worker.context = SimpleNamespace(poll_battery=_noop)
+    worker.orchestrator = SimpleNamespace(trace=Trace())
     return worker
 
 

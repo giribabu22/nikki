@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication
 
+from nikki.core.orchestrator import Trace
 from nikki.ai import threads
 from nikki.ai.conversation import ConversationContext
 from nikki.ai.session_journal import SessionJournal
@@ -74,6 +75,7 @@ def _worker(state, monkeypatch, heard):
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
     worker._needs_reauth = lambda: False
+    worker.orchestrator = SimpleNamespace(trace=Trace())
     monkeypatch.setattr(bubble.stt, "listen", lambda **_k: heard.pop(0))
     return worker
 

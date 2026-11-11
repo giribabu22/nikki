@@ -1,0 +1,104 @@
+"""Phase 1: the Companion Orchestrator's trace -- every job the worker runs
+becomes a turn, every spoken line is attributed to the open turn (or kept as
+an unprompted line), and the HUD gets one line saying what just happened."""
+import threading
+
+import pytest
+
+from nikki.core import debug_log, orchestrator
+from nikki.core.orchestrator import CompanionOrchestrator, Trace
+from nikki.interaction import tts
+
+
+def test_a_turn_collects_what_was_heard_and_said():
+    trace = Trace()
+    turn = trace.begin("tap")
+    trace.heard("what time is it", "heard")
+    trace.note("greeted")
+    trace.said("It's 3 PM.")
+    ended = trace.end()
+
+    assert ended is turn
+    assert turn.heard == ["what time is it"] and turn.said == ["It's 3 PM."] and turn.notes == ["greeted"]
+    assert turn.outcome == "replied" and turn.seconds is not None and turn.seconds >= 0
+    assert trace.current is None
+    assert trace.describe_last().startswith('#1 tap "what time is it" -> replied (')
+
+
+@pytest.mark.parametrize("status, outcome", [("silence", "silence"), ("unclear", "unclear"), (None, "quiet")])
+def test_a_turn_with_nothing_heard_reports_why(status, outcome):
+    trace = Trace()
+    trace.begin("tap")
+    trace.heard(None, status)
+    assert trace.end().outcome == outcome
+
+
+def test_a_failed_turn_is_an_error_even_if_something_was_said():
+    trace = Trace()
+    trace.begin("command")
+    trace.said("Opening Chrome")
+    trace.failed(RuntimeError("boom"))
+    turn = trace.end()
+    assert turn.outcome == "error" and turn.error == "RuntimeError: boom"
+
+
+def test_a_line_with_no_open_turn_is_kept_as_unprompted():
+    trace = Trace()
+    trace.said("Reminder: call the dentist.", "calm")
+    assert trace.recent() == []
+    assert [text for _ts, text, _mood in trace.unprompted()] == ["Reminder: call the dentist."]
+    assert trace.describe_last() == "(no turn yet)"
+    assert trace.end() is None  # nothing open: harmless
+
+
+def test_the_trace_keeps_only_the_newest_turns():
+    trace = Trace(keep=3)
+    for i in range(5):
+        trace.begin(f"t{i}")
+        trace.end()
+    assert [t.trigger for t in trace.recent()] == ["t2", "t3", "t4"]
+
+
+def test_turns_are_announced_on_the_debug_log():
+    debug_log.recent.clear()
+    trace = Trace()
+    trace.begin("tap")
+    trace.said("hi")
+    trace.end()
+    events = [e for e in debug_log.recent if e["category"] == "turn"]
+    assert [e["event"] for e in events] == ["begin", "end"]
+    assert events[-1]["outcome"] == "replied" and events[-1]["said"] == 1
+
+
+def test_the_orchestrator_hears_every_spoken_line_through_the_said_listener(monkeypatch):
+    monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
+    monkeypatch.setattr(tts, "_said_listeners", [])
+    tts.clear_interrupt()
+    orch = CompanionOrchestrator(state=None, bus=None)
+    try:
+        orch.trace.begin("tap")
+        tts.say("Inside the turn")
+        orch.trace.end()
+        tts.say("Between turns")
+    finally:
+        orch.close()
+    assert orch.trace.recent()[-1].said == ["Inside the turn"]
+    assert [t for _ts, t, _m in orch.trace.unprompted()] == ["Between turns"]
+    assert tts._said_listeners == []  # close() unhooked it
+
+
+def test_recording_from_several_threads_loses_nothing():
+    trace = Trace()
+    trace.begin("tap")
+
+    def talk(n):
+        for i in range(200):
+            trace.said(f"{n}-{i}")
+
+    threads = [threading.Thread(target=talk, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(trace.end().said) == 800

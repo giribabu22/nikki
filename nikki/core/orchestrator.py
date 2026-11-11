@@ -1,0 +1,146 @@
+"""The Companion Orchestrator: the thin layer that coordinates the engines
+Nikki already has. It owns four things and no engine: the turn (listen,
+understand, act, respond), the behavioural schedule (the 60 s tick), the
+door spoken lines go through, and the trace of why she did what she did.
+
+It is introduced strangler-fig style: BrowserWorker (nikki/ui/bubble.py)
+keeps its thread and job queue and hands each concern over here one at a
+time, with behaviour unchanged at every step. This module starts with the
+trace; the others follow.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+
+from nikki.core import debug_log
+from nikki.interaction import tts
+
+
+@dataclass
+class Turn:
+    """One job the worker ran -- a tap, a menu command, an answer listen or
+    a tick -- and what happened in it."""
+
+    id: int
+    trigger: str
+    started: float
+    heard: list[str] = field(default_factory=list)
+    said: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    status: str | None = None  # the last listen's stt.last_status
+    error: str | None = None
+    ended: float | None = None
+
+    @property
+    def outcome(self) -> str:
+        if self.error:
+            return "error"
+        if self.said:
+            return "replied"
+        if self.heard:
+            return "heard"
+        return self.status or "quiet"
+
+    @property
+    def seconds(self) -> float | None:
+        return None if self.ended is None else self.ended - self.started
+
+
+class Trace:
+    """Why she did what she did: a ring buffer of turns, plus the lines she
+    spoke on her own (an agenda beat, a reaction) between them. Every spoken
+    line reaches it through tts's said-listener, so no call site has to
+    report; a line played while a turn is open belongs to that turn.
+    Recorded from the worker, Qt and playback threads alike."""
+
+    def __init__(self, keep: int = 50) -> None:
+        self._turns: deque[Turn] = deque(maxlen=keep)
+        self._unprompted: deque[tuple[float, str, str | None]] = deque(maxlen=keep)
+        self._current: Turn | None = None
+        self._next_id = 1
+        self._lock = threading.Lock()
+
+    @property
+    def current(self) -> Turn | None:
+        return self._current
+
+    def begin(self, trigger: str) -> Turn:
+        with self._lock:
+            turn = Turn(self._next_id, trigger, time.monotonic())
+            self._next_id += 1
+            self._current = turn
+            self._turns.append(turn)
+        debug_log.log("turn", event="begin", id=turn.id, trigger=trigger)
+        return turn
+
+    def heard(self, text: str | None, status: str | None) -> None:
+        with self._lock:
+            if self._current is None:
+                return
+            self._current.status = status
+            if text:
+                self._current.heard.append(text)
+
+    def note(self, what: str) -> None:
+        with self._lock:
+            if self._current is not None:
+                self._current.notes.append(what)
+
+    def said(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
+        with self._lock:
+            if self._current is not None:
+                self._current.said.append(text)
+            else:
+                self._unprompted.append((time.monotonic(), text, mood))
+
+    def failed(self, exc: BaseException) -> None:
+        with self._lock:
+            if self._current is not None:
+                self._current.error = f"{type(exc).__name__}: {exc}"
+
+    def end(self) -> Turn | None:
+        with self._lock:
+            turn, self._current = self._current, None
+            if turn is None:
+                return None
+            turn.ended = time.monotonic()
+        debug_log.log(
+            "turn", event="end", id=turn.id, trigger=turn.trigger, outcome=turn.outcome,
+            heard=len(turn.heard), said=len(turn.said), seconds=round(turn.seconds or 0.0, 2),
+        )
+        return turn
+
+    def recent(self, limit: int = 10) -> list[Turn]:
+        with self._lock:
+            return list(self._turns)[-limit:]
+
+    def unprompted(self, limit: int = 10) -> list[tuple[float, str, str | None]]:
+        with self._lock:
+            return list(self._unprompted)[-limit:]
+
+    def describe_last(self) -> str:
+        """One HUD line for the most recent finished turn."""
+        with self._lock:
+            finished = [t for t in self._turns if t.ended is not None]
+            if not finished:
+                return "(no turn yet)"
+            turn = finished[-1]
+            heard = f' "{turn.heard[-1][:40]}"' if turn.heard else ""
+            return f"#{turn.id} {turn.trigger}{heard} -> {turn.outcome} ({turn.seconds:.1f}s)"
+
+
+class CompanionOrchestrator:
+    def __init__(self, state, bus) -> None:
+        self.state = state
+        self.bus = bus
+        self.trace = Trace()
+        tts.add_said_listener(self._on_said)
+
+    def close(self) -> None:
+        tts.remove_said_listener(self._on_said)
+
+    def _on_said(self, text: str, mood: str | None, priority: str | None) -> None:
+        self.trace.said(text, mood, priority)

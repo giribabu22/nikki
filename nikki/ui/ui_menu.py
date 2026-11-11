@@ -405,6 +405,7 @@ class MenuMixin:
             f"  Sprite: {getattr(self, '_action', 'idle')}",
             f"  Line: {line_str}",
             f"  Latency: {latency.describe()}",
+            f"  Turn: {self.worker.orchestrator.trace.describe_last()}",
             "",
             f"Energy: {needs_v.get('energy', 0):.0f}",
             f"Curiosity: {needs_v.get('curiosity', 0):.0f}",

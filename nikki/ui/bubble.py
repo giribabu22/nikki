@@ -88,6 +88,7 @@ from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext
+from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
 
@@ -143,6 +144,7 @@ class BrowserWorker:
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
         self.state = NikkiState()
         self.state.bus = bus
+        self.orchestrator = CompanionOrchestrator(self.state, bus)
         # Keep listening after she answers (follow_up.py); the menu toggles it.
         self.conversation_mode = follow_up.enabled_by_default()
         self._in_conversation = False
@@ -311,6 +313,7 @@ class BrowserWorker:
         self.dev_watch.stop()
         self.weather_watch.stop()
         browser.close()
+        self.orchestrator.close()
         tts.remove_said_listener(self.state.record_spoken)
         tts.remove_interrupt_listener(self._on_interrupted)
 
@@ -346,6 +349,8 @@ class BrowserWorker:
     def _run_job(self, browser: LazyBrowser, kind: str, rest: list) -> None:
         # An interrupt silences only the turn it cut off.
         tts.clear_interrupt()
+        trace = self.orchestrator.trace
+        trace.begin(kind)
         try:
             if kind == "tap":
                 self._listen_and_respond(browser)
@@ -356,11 +361,14 @@ class BrowserWorker:
             elif kind == "answer":
                 self._listen_for_answer(browser)
         except BrowserUnavailable as exc:  # only this job needed the browser; say so, keep going
+            trace.failed(exc)
             print(f"Nikki: couldn't start the browser ({exc})", flush=True)
             tts.say("Sorry, I couldn't open the browser for that one.")
         except Exception as exc:  # one bad job must not kill the worker thread
+            trace.failed(exc)
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
         finally:
+            trace.end()
             tts.clear_interrupt()
 
     def _track_meeting(self, joined: str | None) -> None:
@@ -525,9 +533,11 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="listening")
         self.level_meter.start()
         try:
-            return stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
+            spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
         finally:
             self.level_meter.stop()
+        self.orchestrator.trace.heard(spoken, stt.last_status)
+        return spoken
 
     def _respond(self, spoken: str, browser: Browser) -> None:
         handle(spoken, browser, self.state)

@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication, QPoint
 
+from nikki.core.orchestrator import Trace
 from nikki.automation import commands
 from nikki.avatar import reactions, sprites
 from nikki.core import state as state_module
@@ -58,6 +59,7 @@ class Harness:
         worker.bus, worker.state, worker._jobs = self.bus, self.state, queue.Queue()
         worker._last_exchange_at = time.monotonic()
         worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
+        worker.orchestrator = SimpleNamespace(trace=Trace())
         worker._wire_emotion()
         self.state.availability.subscribe_to(self.bus)
         self.worker = worker

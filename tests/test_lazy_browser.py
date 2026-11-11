@@ -3,7 +3,9 @@
 on first real use, never at startup or on a routine background tick, and a
 failed launch costs one job, not the whole worker."""
 import pytest
+from types import SimpleNamespace
 
+from nikki.core.orchestrator import Trace
 from nikki.automation import web_actions
 from nikki.automation.browser import BrowserUnavailable, LazyBrowser
 from nikki.companion import meetings
@@ -96,7 +98,9 @@ def test_background_tick_paths_do_not_launch_the_browser(monkeypatch):
 
 
 def _bare_worker():
-    return bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker.orchestrator = SimpleNamespace(trace=Trace())
+    return worker
 
 
 def test_browser_failure_is_spoken_and_the_worker_carries_on(monkeypatch):

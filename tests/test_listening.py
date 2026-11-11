@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from nikki.core.orchestrator import Trace
 from nikki.interaction import follow_up, talk_hotkey, tts
 from nikki.ui import bubble as ui
 from nikki.ui.ui_menu import MenuMixin
@@ -61,6 +62,7 @@ def worker(monkeypatch):
     w._should_greet = lambda: False
     w.conversation_mode = True
     w._in_conversation = False
+    w.orchestrator = SimpleNamespace(trace=Trace())
     heard = []
 
     def fake_listen(phrase_time_limit=4, timeout=5, pause_threshold=None):

@@ -7,6 +7,7 @@ consistent with the rest of the suite treating nikki.ui as import-safe but
 not Qt-display-tested."""
 from types import SimpleNamespace
 
+from nikki.core.orchestrator import Trace
 from nikki.avatar import performance
 from nikki.core import debug_log
 from nikki.interaction import tts
@@ -19,6 +20,7 @@ def _bare_bubble():
     b.mood = "content"
     b.worker = SimpleNamespace(
         context=SimpleNamespace(focus_mode="normal"),
+        orchestrator=SimpleNamespace(trace=Trace()),
         state=SimpleNamespace(
             needs=SimpleNamespace(
                 snapshot=lambda: {"energy": 67.0, "curiosity": 82.0, "stress": 18.0},

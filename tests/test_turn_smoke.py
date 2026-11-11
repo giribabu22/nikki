@@ -1,0 +1,100 @@
+"""P0-T10: one whole turn end to end. A tap opens the mic, the phrase is
+captured and recognized (real stt.listen), the command runs (real
+commands.handle), the reply is spoken (real tts, voiceless) and lands in the
+conversation history and journal -- with only the microphone, the speech
+model and the voice model replaced. Pins that the pieces still fit together,
+and that a turn with those three mocked is quick."""
+from types import SimpleNamespace
+
+import pytest
+import speech_recognition as sr
+from PySide6.QtCore import QCoreApplication
+
+from nikki.ai.conversation import ConversationContext
+from nikki.ai.session_journal import SessionJournal
+from nikki.ai.threads import ThreadStore
+from nikki.automation import commands
+from nikki.core import latency
+from nikki.core.bus import EventBus
+from nikki.core.state import NikkiState
+from nikki.interaction import stt, tts
+from nikki.ui import bubble
+
+MOCKED_TURN_BUDGET_S = 0.5
+
+
+class _OpenMic:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+@pytest.fixture
+def state(tmp_path):
+    QCoreApplication.instance() or QCoreApplication([])
+    bus = EventBus()
+    s = SimpleNamespace(
+        muted=False,
+        bus=bus,
+        level_meter=None,
+        conversation=ConversationContext(),
+        journal=SessionJournal(tmp_path / "journal"),
+        threads=ThreadStore(),
+        needs=SimpleNamespace(applied=[], apply_event=lambda e: s.needs.applied.append(e)),
+        session=SimpleNamespace(reset=lambda: None),
+        affection=SimpleNamespace(nickname=lambda: None, greeting=lambda: "Hi!", record=lambda *_a, **_k: None),
+        relationship_memory=SimpleNamespace(mark=lambda *_a: None, note_conversation=lambda: None),
+        personality=SimpleNamespace(traits=lambda: {}),
+    )
+    s.journal.subscribe_to(bus)
+    s.threads.attach_bus(bus)
+    return s
+
+
+@pytest.fixture
+def turn(state, monkeypatch):
+    """Everything real except the mic (a synthetic phrase), the speech model
+    (the stubbed Google path) and the voice (voiceless tts)."""
+    monkeypatch.setattr(stt, "_microphone", lambda: _OpenMic())
+    monkeypatch.setattr(stt._recognizer, "listen", lambda source, **_k: sr.AudioData(b"\0\0" * 16_000, 16_000, 2))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "what time is it")
+    monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
+    monkeypatch.setattr(tts, "_said_listeners", [lambda text, mood, priority: NikkiState.record_spoken(state, text, mood, priority)])
+    monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.system_control, "say_current_time", lambda: tts.say("It's 3 PM."))
+    latency.reset()
+    worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
+    worker.state, worker.bus = state, state.bus
+    worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
+    worker._last_exchange_at = float("-inf")
+    worker._needs_reauth = lambda: False
+    yield worker
+    latency.reset()
+
+
+def test_a_tap_hears_the_phrase_runs_the_command_and_speaks_the_reply(state, turn):
+    statuses = []
+    state.bus.subscribe("state_changed", lambda status="", **_k: statuses.append(status))
+
+    turn._listen_and_respond(browser=None)
+
+    assert stt.last_status == "heard"
+    assert tts.last_said == "It's 3 PM."
+    history = state.conversation.build_history()
+    assert {"role": "user", "content": "what time is it"} in history
+    assert any(m["role"] == "assistant" and "It's 3 PM." in m["content"] for m in history)
+    journal = [(e.kind, e.summary) for e in state.journal.recent(50)]
+    assert ("user_said", "what time is it") in journal and ("nikki_said", "It's 3 PM.") in journal
+    assert statuses[-1] == "idle"
+
+
+def test_a_mocked_turn_is_measured_and_quick(state, turn):
+    turn._listen_and_respond(browser=None)
+
+    measured = latency.summary()
+    assert measured["stt"] is not None
+    assert measured["turn"] is not None, "the phrase end was never tied to the reply starting"
+    assert measured["turn"][0] < MOCKED_TURN_BUDGET_S

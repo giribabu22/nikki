@@ -102,3 +102,68 @@ def test_recording_from_several_threads_loses_nothing():
     for t in threads:
         t.join()
     assert len(trace.end().said) == 800
+
+
+# -- the schedule (the 60 s tick) ----------------------------------------------------
+
+
+from PySide6.QtCore import QCoreApplication  # noqa: E402
+
+from nikki.core.orchestrator import ScheduleCoordinator  # noqa: E402
+
+
+@pytest.fixture
+def qapp():
+    return QCoreApplication.instance() or QCoreApplication([])
+
+
+def test_schedule_fires_submit_tick_on_its_interval(qapp):
+    calls = []
+    sched = ScheduleCoordinator(lambda: calls.append(1), interval_ms=10_000)
+    assert sched.running is False
+
+    sched.start()
+    try:
+        assert sched.running is True
+        assert sched._timer.interval() == 10_000
+        sched._timer.timeout.emit()  # simulate the interval elapsing
+        assert len(calls) == 1
+    finally:
+        sched.stop()
+    assert sched.running is False
+
+
+def test_starting_twice_keeps_the_first_timer(qapp):
+    sched = ScheduleCoordinator(lambda: None, interval_ms=10_000)
+    sched.start()
+    first = sched._timer
+    sched.start()
+    assert sched._timer is first
+    sched.stop()
+
+
+def test_stopping_before_starting_is_harmless():
+    ScheduleCoordinator(lambda: None).stop()  # must not raise
+
+
+def test_the_orchestrator_only_has_a_schedule_when_given_a_submit_tick():
+    from nikki.core.orchestrator import CompanionOrchestrator
+
+    with_tick = CompanionOrchestrator(state=None, bus=None, submit_tick=lambda: None)
+    without = CompanionOrchestrator(state=None, bus=None)
+    try:
+        assert isinstance(with_tick.schedule, ScheduleCoordinator)
+        assert without.schedule is None
+    finally:
+        with_tick.close()
+        without.close()
+
+
+def test_closing_the_orchestrator_stops_its_schedule(qapp):
+    from nikki.core.orchestrator import CompanionOrchestrator
+
+    orch = CompanionOrchestrator(state=None, bus=None, submit_tick=lambda: None)
+    orch.schedule.start()
+    assert orch.schedule.running is True
+    orch.close()
+    assert orch.schedule.running is False

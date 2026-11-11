@@ -15,8 +15,17 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from PySide6.QtCore import QTimer
+
 from nikki.core import debug_log
 from nikki.interaction import tts
+
+# The 60 s behavioural tick (see BrowserWorker.submit_tick). The other ten
+# timers bubble.py creates for itself -- animation, blink, wander, mood,
+# gesture polling, window follow -- are tied deeply into Bubble's own
+# painting and physics state; folding those into the schedule too is a
+# separate, larger migration, not attempted here.
+TICK_MS = 60_000
 
 
 @dataclass
@@ -132,15 +141,46 @@ class Trace:
             return f"#{turn.id} {turn.trigger}{heard} -> {turn.outcome} ({turn.seconds:.1f}s)"
 
 
+class ScheduleCoordinator:
+    """Owns the one timer that drives Nikki's behaviour independent of the
+    UI: the 60 s tick (reminders, affection decay, habit analysis, ...).
+    Constructed any time; the QTimer itself is only created once Qt's event
+    loop is running (start()), same as the raw timer this replaces."""
+
+    def __init__(self, submit_tick, interval_ms: int = TICK_MS) -> None:
+        self._submit_tick = submit_tick
+        self._interval_ms = interval_ms
+        self._timer: QTimer | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._timer is not None
+
+    def start(self) -> None:
+        if self._timer is not None:
+            return
+        self._timer = QTimer()
+        self._timer.timeout.connect(self._submit_tick)
+        self._timer.start(self._interval_ms)
+
+    def stop(self) -> None:
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer = None
+
+
 class CompanionOrchestrator:
-    def __init__(self, state, bus) -> None:
+    def __init__(self, state, bus, submit_tick=None) -> None:
         self.state = state
         self.bus = bus
         self.trace = Trace()
+        self.schedule = ScheduleCoordinator(submit_tick) if submit_tick is not None else None
         tts.add_said_listener(self._on_said)
 
     def close(self) -> None:
         tts.remove_said_listener(self._on_said)
+        if self.schedule is not None:
+            self.schedule.stop()
 
     def _on_said(self, text: str, mood: str | None, priority: str | None) -> None:
         self.trace.said(text, mood, priority)

@@ -88,6 +88,7 @@ from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext
+from nikki.core.orchestrator import TICK_MS as _BACKGROUND_TICK_MS
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
@@ -115,7 +116,6 @@ _REAUTH_INTERVAL_S = 600  # re-check identity if it's been this long since last 
 # no fresh greeting, the same way a person doesn't say hello again
 # thirty seconds in.
 _GREETING_QUIET_S = 90.0
-_BACKGROUND_TICK_MS = 60_000
 _FOCUS_END_TTL_S = 600.0  # "I'm back" is stale after ten minutes
 _SPECIAL_DAY_TTL_S = 6 * 3600.0  # a birthday line can wait for a lull, but not past the day
 # What a tap says when its listen came back empty (keyed by stt.last_status)
@@ -144,7 +144,7 @@ class BrowserWorker:
         self._jobs: "queue.Queue[tuple]" = queue.Queue()
         self.state = NikkiState()
         self.state.bus = bus
-        self.orchestrator = CompanionOrchestrator(self.state, bus)
+        self.orchestrator = CompanionOrchestrator(self.state, bus, submit_tick=self.submit_tick)
         # Keep listening after she answers (follow_up.py); the menu toggles it.
         self.conversation_mode = follow_up.enabled_by_default()
         self._in_conversation = False
@@ -1124,9 +1124,7 @@ def run() -> None:
     # instead of leaving the default handler in place.
     signal.signal(signal.SIGINT, lambda *_args: bubble.request_quit())
 
-    timer = QTimer()
-    timer.timeout.connect(worker.submit_tick)
-    timer.start(_BACKGROUND_TICK_MS)
+    worker.orchestrator.schedule.start()
 
     app.aboutToQuit.connect(worker.submit_quit)
     app.exec()

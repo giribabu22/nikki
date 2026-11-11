@@ -99,7 +99,6 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertIn("moving_averages", result)
 
         summary = gold_opportunity_summary_text()
-        self.assertIn("Current Gold Price in", summary)
         self.assertIn("Smart Buy Score is", summary)
 
 
@@ -112,6 +111,37 @@ class TestGoldOpportunity(unittest.TestCase):
         res = watcher.check_now()
         self.assertIn("smart_buy_score", res)
         watcher.stop()
+
+
+# -- honesty about what is live and what is simulated ------------------------------
+
+
+def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeypatch):
+    monkeypatch.setattr(gold_opportunity, "fetch_live_hyderabad_gold_price", lambda **_k: 8123.0)
+    analysis = analyze_gold_opportunity()
+    summary = gold_opportunity_summary_text()
+
+    assert analysis["price_is_live"] is True and analysis["history_is_simulated"] is True
+    assert analysis["current_price"] == 8123.0
+    assert "Current Gold Price in Hyderabad (24K) is" in summary
+    assert gold_opportunity.SIMULATION_NOTE in summary
+
+
+def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price():
+    analysis = analyze_gold_opportunity()  # the autouse fixture makes the live fetch fail
+    summary = gold_opportunity_summary_text()
+
+    assert analysis["price_is_live"] is False
+    assert "couldn't fetch today's live rate" in summary and "placeholder" in summary
+    assert "Current Gold Price in" not in summary
+    assert gold_opportunity.SIMULATION_NOTE in summary
+
+
+def test_the_dashboard_says_it_is_a_simulation():
+    from pathlib import Path
+
+    html = (Path(gold_opportunity.__file__).resolve().parents[2] / "gold_dashboard.html").read_text(encoding="utf-8")
+    assert "Simulated data" in html and "Real-Time Price Analytics" not in html
 
 
 if __name__ == "__main__":

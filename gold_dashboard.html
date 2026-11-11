@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gold Buying Opportunity Dashboard | Hyderabad India</title>
+  <title>Gold Dashboard (simulated demo) | Hyderabad India</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -448,18 +448,22 @@
 <body>
 
   <div class="container">
+    <div role="note" style="background:#fbbf24;color:#1f2937;padding:10px 16px;border-radius:8px;margin-bottom:16px;font-weight:600;">
+      Simulated data. The prices, history and score on this page are generated for demonstration and are not
+      live market data. Ask Nikki for the gold price to get the real current rate.
+    </div>
     <!-- Header -->
     <header>
       <div class="brand">
         <div class="brand-icon">🏆</div>
         <div class="brand-title">
           <h1>Gold Buying Opportunity Bot</h1>
-          <p>Real-Time Price Analytics & Smart Score Evaluator</p>
+          <p>Demo with simulated prices -- not live data and not buying advice</p>
         </div>
       </div>
       <div class="header-actions">
         <div class="location-badge">📍 Hyderabad, India (24K Gold)</div>
-        <button class="btn btn-primary" onclick="loadGoldData()">🔄 Refresh Rates</button>
+        <button class="btn btn-primary" onclick="loadGoldData()">🔄 Re-run simulation</button>
       </div>
     </header>
 
@@ -469,7 +473,7 @@
       <!-- Hero Price Card -->
       <div class="card col-hero">
         <div>
-          <div style="color: var(--text-muted); font-size: 0.9rem; font-weight: 500;">CURRENT GOLD RATE (PER GRAM)</div>
+          <div style="color: var(--text-muted); font-size: 0.9rem; font-weight: 500;">SIMULATED GOLD RATE (PER GRAM)</div>
           <div class="price-display">
             <span class="price-value" id="currentPrice">₹14,989</span>
             <span class="price-unit">/ gram</span>

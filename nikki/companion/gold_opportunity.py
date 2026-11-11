@@ -113,6 +113,17 @@ def fetch_live_hyderabad_gold_price(carat: str = "24k", location: str = "Hyderab
     return None
 
 
+# Used as "today's price" when the live fetch fails; callers must say so.
+BASELINE_PRICE = 8450.0
+
+# Only the latest price can come from the web; every earlier day is generated
+# (generate_mock_gold_history), so the lows, averages and score are simulated.
+SIMULATION_NOTE = (
+    "Only the price itself is live; the history behind the trend and score is simulated, "
+    "so this isn't real buying advice."
+)
+
+
 def fetch_gold_price_history(
     days: int = 365,
     force_fresh: bool = False,
@@ -129,7 +140,7 @@ def fetch_gold_price_history(
         base_price = float(override_current_price)
     else:
         live_price = fetch_live_hyderabad_gold_price(carat=carat, location=location)
-        base_price = live_price if live_price is not None else 8450.0
+        base_price = live_price if live_price is not None else BASELINE_PRICE
 
     history = generate_mock_gold_history(current_price=base_price, days=days)
     
@@ -564,6 +575,11 @@ def analyze_gold_opportunity(
     unit: str = "INR",
 ) -> Dict[str, Any]:
     """Master function that runs all 7 gold buying opportunity analyses and returns a consolidated summary dict."""
+    price_is_live = False
+    if override_current_price is None:
+        live_price = fetch_live_hyderabad_gold_price(carat=carat, location=location)
+        price_is_live = live_price is not None
+        override_current_price = live_price if price_is_live else BASELINE_PRICE
     history = fetch_gold_price_history(
         override_current_price=override_current_price,
         location=location,
@@ -589,6 +605,8 @@ def analyze_gold_opportunity(
         "currency_symbol": currency_symbol,
         "currency_suffix": currency_suffix,
         "current_price": history[-1]["price"],
+        "price_is_live": price_is_live,
+        "history_is_simulated": True,
         "target_price": target_price,
         "time_based_lows": time_lows,
         "daily_drops": daily_drops,
@@ -617,7 +635,12 @@ def gold_opportunity_summary_text(
     low_30d = analysis["time_based_lows"]["low_30d"]["price"]
     drop_pct = analysis["daily_drops"]["drop_pct"]
 
-    text = f"Current Gold Price in {location} ({carat.upper()}) is {sym}{p}{suf}. "
+    if analysis["price_is_live"]:
+        text = f"Current Gold Price in {location} ({carat.upper()}) is {sym}{p}{suf}. "
+    else:
+        text = (
+            f"I couldn't fetch today's live rate in {location}, so {sym}{p}{suf} is only a placeholder. "
+        )
     if drop_pct > 0:
         text += f"It dropped {drop_pct}% in the last 24 hours. "
     text += f"30-day low is {sym}{low_30d}{suf}. "
@@ -626,7 +649,7 @@ def gold_opportunity_summary_text(
     if analysis["notifications"]:
         text += f" You have {len(analysis['notifications'])} active buying alerts."
 
-    return text
+    return f"{text} {SIMULATION_NOTE}"
 
 
 

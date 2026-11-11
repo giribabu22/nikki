@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout
 
+from nikki.core import keystore
 from nikki.core.config import DATA_DIR, PROJECT_ROOT
 from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
@@ -32,7 +33,7 @@ def mark_done(marker: Path = SETUP_MARKER) -> None:
 
 
 def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = ENV_TEMPLATE,
-               marker: Path = SETUP_MARKER) -> str:
+               marker: Path = SETUP_MARKER, secrets_path: Path | None = None) -> str:
     """Writes the form to .env, teaches semantic memory the name and city,
     marks setup done, and returns what Nikki should say."""
     name = (values.get("name") or "").strip()
@@ -54,21 +55,23 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
         if memory is not None:
             memory.remember("lives_in", city)
     if key:  # blank keeps whatever key is already there
-        updates["NIKKI_LLM_API_KEY"] = key
+        # Encrypted store first; the plaintext .env is only the fallback
+        # for when encryption isn't available.
+        updates["NIKKI_LLM_API_KEY"] = "" if keystore.set_secret(keystore.API_KEY, key, secrets_path) else key
     update_env(env_path, updates, template)
     mark_done(marker)
     greeting = f"Thanks, {name}!" if name else "Thanks!"
     return f"{greeting} Saved. The AI key and privacy switches take effect next time I start."
 
 
-def prefill(current: dict[str, str]) -> dict:
+def prefill(current: dict[str, str], key_in_store: bool = False) -> dict:
     """What the form starts with, from the current .env. The key itself is
-    never shown -- only whether one is set."""
+    never shown -- only whether one is set (in .env or the encrypted store)."""
     name = current.get("NIKKI_OWNER_NAME", "")
     return {
         "name": "" if name == _DEFAULT_NAME else name,
         "city": current.get("NIKKI_HOME_LOCATION", ""),
-        "key_is_set": bool(current.get("NIKKI_LLM_API_KEY")),
+        "key_is_set": bool(current.get("NIKKI_LLM_API_KEY")) or key_in_store,
         "app_awareness": current.get("NIKKI_APP_AWARENESS", "false").lower() == "true",
         "presence_scan": current.get("NIKKI_PRESENCE_SCAN", "false").lower() == "true",
         "learn_from_talk": current.get("NIKKI_PASSIVE_MEMORY", "false").lower() == "true",
@@ -80,7 +83,7 @@ class SetupDialog(QDialog):
     def __init__(self, env_path: Path = ENV_PATH) -> None:
         super().__init__()
         self.setWindowTitle("Set up Nikki")
-        start = prefill(read_env(env_path))
+        start = prefill(read_env(env_path), key_in_store=bool(keystore.get_secret(keystore.API_KEY)))
         self._name = QLineEdit(start["name"])
         self._name.setPlaceholderText("What should I call you?")
         self._city = QLineEdit(start["city"])

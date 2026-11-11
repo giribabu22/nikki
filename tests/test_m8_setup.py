@@ -74,11 +74,27 @@ def test_save_setup_writes_env_teaches_memory_and_marks_done(tmp_path):
     assert line.startswith("Thanks, Giri!")
 
 
-def test_a_new_key_replaces_the_old_one(tmp_path):
+def test_a_new_key_goes_to_the_encrypted_store_not_env(tmp_path, monkeypatch):
+    stored = {}
+    monkeypatch.setattr(ui_setup.keystore, "set_secret", lambda name, value, path=None: stored.update({name: value}) or True)
+    env = tmp_path / ".env"
+    env.write_text(ENV, encoding="utf-8")
+    ui_setup.save_setup({"api_key": "sk-new"}, _setup_state(tmp_path), env_path=env, marker=tmp_path / "m.json")
+    assert stored == {"NIKKI_LLM_API_KEY": "sk-new"}
+    assert read_env(env)["NIKKI_LLM_API_KEY"] == ""  # the old plaintext key is gone too
+
+
+def test_a_new_key_falls_back_to_env_when_encryption_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_setup.keystore, "set_secret", lambda *_a, **_k: False)
     env = tmp_path / ".env"
     env.write_text(ENV, encoding="utf-8")
     ui_setup.save_setup({"api_key": "sk-new"}, _setup_state(tmp_path), env_path=env, marker=tmp_path / "m.json")
     assert read_env(env)["NIKKI_LLM_API_KEY"] == "sk-new"
+
+
+def test_prefill_reports_a_key_held_only_in_the_store():
+    assert ui_setup.prefill({})["key_is_set"] is False
+    assert ui_setup.prefill({}, key_in_store=True)["key_is_set"] is True
 
 
 def test_form_prefill_never_shows_the_key(tmp_path):

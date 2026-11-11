@@ -20,7 +20,7 @@ def _bare_bubble():
     b.mood = "content"
     b.worker = SimpleNamespace(
         context=SimpleNamespace(focus_mode="normal"),
-        orchestrator=SimpleNamespace(trace=Trace()),
+        orchestrator=SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw))),
         state=SimpleNamespace(
             needs=SimpleNamespace(
                 snapshot=lambda: {"energy": 67.0, "curiosity": 82.0, "stress": 18.0},

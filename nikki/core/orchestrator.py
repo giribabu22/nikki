@@ -184,3 +184,19 @@ class CompanionOrchestrator:
 
     def _on_said(self, text: str, mood: str | None, priority: str | None) -> None:
         self.trace.said(text, mood, priority)
+
+    def say(self, text: str, mood: str | None = None, **kwargs):
+        """The one door spoken lines pass through -- today a direct,
+        behaviour-preserving forward to tts.say/perform (every call already
+        reaches the trace through the said-listener hook regardless of which
+        door it came in by). The point of having ONE door is so the speak-
+        or-not gate merge (Phase 2's consolidation of the eight overlapping
+        gates: state_machine tiers, reactions cooldowns, the ambient gap,
+        social_awareness, character_brain.hold_reason, agenda TTLs,
+        dialogue_quality, the Behavior Director) adds its check here, once,
+        instead of at each of the ~20 remaining direct-tts call sites.
+        Callers migrate one at a time, as the plan calls for -- this is not
+        a mass rewrite of command_intents.py."""
+        if mood is not None:
+            return tts.perform(text, mood, **kwargs)
+        return tts.say(text, **kwargs)

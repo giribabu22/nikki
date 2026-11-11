@@ -295,7 +295,7 @@ class BrowserWorker:
         # is talking to Nikki yet -- instead of at the start of every listen,
         # where it swallowed prompt answers (see stt.py's module docstring).
         stt.calibrate()
-        tts.say("Hi! I'm here -- tap me whenever you want to talk.")
+        self.orchestrator.say("Hi! I'm here -- tap me whenever you want to talk.")
 
         while True:
             kind, *rest = self._jobs.get()
@@ -363,7 +363,7 @@ class BrowserWorker:
         except BrowserUnavailable as exc:  # only this job needed the browser; say so, keep going
             trace.failed(exc)
             print(f"Nikki: couldn't start the browser ({exc})", flush=True)
-            tts.say("Sorry, I couldn't open the browser for that one.")
+            self.orchestrator.say("Sorry, I couldn't open the browser for that one.")
         except Exception as exc:  # one bad job must not kill the worker thread
             trace.failed(exc)
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
@@ -403,19 +403,19 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="thinking")
         name = face_auth.identify_or_passphrase(stt.listen)
         if not name:
-            tts.say("I don't recognize you, so I can't help with that right now.")
+            self.orchestrator.say("I don't recognize you, so I can't help with that right now.")
             return False
         self._last_auth_time = time.monotonic()
         # Nikki Performance Controller: a re-greeting is one happy
         # performance (voice + hop), not flat delivery.
-        tts.perform(f"Welcome back, {name}.", "happy")
+        self.orchestrator.say(f"Welcome back, {name}.", "happy")
         return True
 
     def _listen_and_respond(self, browser: Browser) -> None:
         if not stt.ready():
             # The very first run downloads the speech model; a tap meanwhile
             # gets an answer rather than a mic that never opens.
-            tts.say(_STILL_LOADING_LINE)
+            self.orchestrator.say(_STILL_LOADING_LINE)
             self.bus.publish("state_changed", status="idle")
             return
         reverified = False
@@ -448,7 +448,7 @@ class BrowserWorker:
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 if (line := _NOTHING_HEARD_LINES.get(stt.last_status)) is not None:
-                    tts.say(line)
+                    self.orchestrator.say(line)
                 return
             self._converse(spoken, browser)
         finally:
@@ -470,7 +470,7 @@ class BrowserWorker:
             if not spoken:
                 return
             if follow_up.is_quiet_closer(spoken):
-                tts.say("Okay.")
+                self.orchestrator.say("Okay.")
                 return
             self._respond(spoken, browser)
 
@@ -505,7 +505,7 @@ class BrowserWorker:
             if not spoken:
                 return
             if follow_up.is_quiet_closer(spoken):
-                tts.say("Okay.")
+                self.orchestrator.say("Okay.")
                 return
             self._converse(spoken, browser)
         finally:

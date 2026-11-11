@@ -563,6 +563,13 @@ class ReactionsMixin:
         line = f"{prefix} Guard alert -- someone's here!" if prefix else "Guard alert -- someone's here!"
         threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
+    def _on_greeted(self, **_ignored) -> None:
+        """A tap just opened the mic: a silent happy hop instead of a spoken
+        greeting, so the user can start talking immediately."""
+        if not self._is_wandering and self._admit_beat("hop", reactive=True):
+            self._bounce_start = time.monotonic()
+            self._bounce_intensity = 0.6
+
     def _on_praise(self, **_ignored) -> None:
         """Character 2.0 Phase 12 gap-fill (thank_you): a grateful gesture
         alongside the mood bias emotion_rules.py's "praise" rule already

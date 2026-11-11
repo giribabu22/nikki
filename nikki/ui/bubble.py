@@ -75,7 +75,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from nikki.ai import mood_weighting
 from nikki.automation import web_actions
-from nikki.avatar import reactions, signature_behaviors, sprites
+from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
 from nikki.interaction import face_auth, follow_up, stt, talk_hotkey, tts
@@ -395,31 +395,13 @@ class BrowserWorker:
                 self.bus.publish("state_changed", status="idle")
                 raise
 
-        # Phase 6: the tap flow greets the user with a relationship-tier
-        # line -- Affection.greeting() existed but had no call site, and at
-        # Best Friend it calls you by a nickname (also Best-Friend-only).
-        # Spoken on the worker thread *before* the mic opens, so Nikki's own
-        # voice never lands in the transcript -- kept to ONE short line
-        # (previously greeting + a second "Oh, it's my {nick}!" sentence)
-        # since every extra word here is a delay before you can start
-        # talking, not just flavor.
+        # The greeting is a silent happy hop, not a spoken line: speaking it
+        # kept the mic closed for the whole line, and opening the mic during
+        # it would transcribe Nikki's own voice as the user's.
         if not reverified and self._should_greet():
-            affection = self.state.affection
-            nick = affection.nickname()
-            if nick:
+            if self.state.affection.nickname():
                 self.state.relationship_memory.mark("first_nickname")
-                greeting = f"Hey, {nick}!"
-            else:
-                # Character 2.0 Phase 9: occasionally (personality-weighted)
-                # greets with one of Nikki's own signature phrases instead
-                # of the tier-based line -- affection.greeting() is always
-                # the fallback, never replaced outright.
-                greeting = signature_behaviors.maybe_signature_line(
-                    "greeting", self.state.personality.traits()
-                ) or affection.greeting()
-            # Nikki Performance Controller: greetings are one happy
-            # performance (voice + hop), not flat delivery.
-            tts.perform(greeting, "happy")
+            self.bus.publish("greeted")
 
         # From here until idle, a question she asks is answered inside this
         # conversation, not by a separate answer-listen (_on_thread_opened).
@@ -722,6 +704,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # GOTCHA_LINES + jump bounce) -- these only add the sprite
         # flourish (thank_you / an occasional tease wink), never replace
         # the table-driven response.
+        worker.bus.subscribe("greeted", self._on_greeted)
         worker.bus.subscribe("praise", self._on_praise)
         worker.bus.subscribe("chase_caught", self._on_chase_caught)
         worker.bus.subscribe("teased", self._on_teased)

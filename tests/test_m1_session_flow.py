@@ -74,7 +74,6 @@ def _worker(state, monkeypatch, heard):
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
     worker._needs_reauth = lambda: False
-    monkeypatch.setattr(bubble.signature_behaviors, "maybe_signature_line", lambda *_a, **_k: None)
     monkeypatch.setattr(bubble.stt, "listen", lambda **_k: heard.pop(0))
     return worker
 
@@ -124,14 +123,30 @@ def test_command_and_ambient_lines_reach_journal_and_llm_history(state, voice, m
 def test_no_greeting_within_90_seconds_of_the_last_exchange(state, voice, monkeypatch):
     worker = _worker(state, monkeypatch, heard=["hello", "hello again", "hello once more"])
     monkeypatch.setattr(bubble, "handle", lambda *_a, **_k: None)
+    greetings = []
+    state.bus.subscribe("greeted", lambda **_k: greetings.append(1))
 
     worker._listen_and_respond(browser=None)  # first tap: greeted
     worker._listen_and_respond(browser=None)  # seconds later: straight to listening
-    assert _spoken(state) == ["Hi there!"]
+    assert len(greetings) == 1
 
     worker._last_exchange_at -= bubble._GREETING_QUIET_S + 1  # a while later
     worker._listen_and_respond(browser=None)
-    assert _spoken(state) == ["Hi there!", "Hi there!"]
+    assert len(greetings) == 2
+
+
+def test_greeting_is_silent_and_never_delays_the_mic(state, voice, monkeypatch):
+    worker = _worker(state, monkeypatch, heard=["hello"])
+    monkeypatch.setattr(bubble, "handle", lambda *_a, **_k: None)
+    order = []
+    monkeypatch.setattr(bubble.tts, "perform", lambda *a, **k: order.append("perform"))
+    monkeypatch.setattr(bubble.stt, "listen", lambda **_k: order.append("listen") or "hello")
+
+    worker._listen_and_respond(browser=None)
+
+    assert order[0] == "listen"
+    assert "perform" not in order
+    assert not [s for s in _spoken(state) if s.startswith(("Hi", "Hey"))]
 
 
 def test_should_greet_is_off_while_a_question_is_open(state, monkeypatch):
@@ -139,3 +154,15 @@ def test_should_greet_is_off_while_a_question_is_open(state, monkeypatch):
     assert worker._should_greet() is True
     state.threads.open(threads.PLAN_TODAY, "What are we starting with?")
     assert worker._should_greet() is False
+
+
+def test_silent_greeting_still_marks_the_first_nickname_milestone(state, voice, monkeypatch):
+    worker = _worker(state, monkeypatch, heard=["hello"])
+    monkeypatch.setattr(bubble, "handle", lambda *_a, **_k: None)
+    monkeypatch.setattr(state.affection, "nickname", lambda: "Boss")
+    marked = []
+    monkeypatch.setattr(state.relationship_memory, "mark", lambda key, *a, **k: marked.append(key))
+
+    worker._listen_and_respond(browser=None)
+
+    assert marked == ["first_nickname"]

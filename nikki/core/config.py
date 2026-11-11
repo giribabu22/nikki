@@ -47,6 +47,13 @@ CAMERA_INDEX = int(os.getenv("NIKKI_CAMERA_INDEX", "0"))
 # you're talking to the laptop.
 MIC_DEVICE = os.getenv("NIKKI_MIC", "").strip()
 
+# Speech recognition runs on this PC (faster-whisper, stt.py) unless set to
+# "google", the old Google Web Speech endpoint. NIKKI_STT_MODEL is the local
+# model: small.en by default (a one-time ~480 MB download), base.en or
+# tiny.en for a slower machine, medium.en for the best accuracy.
+STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower() or "whisper"
+STT_MODEL = os.getenv("NIKKI_STT_MODEL", "small.en").strip() or "small.en"
+
 # Force a specific OpenCV capture backend. Empty = OpenCV's default (usually
 # fine). Set to "dshow" on Windows if an external/USB webcam opens (right
 # index) but shows a blank/frozen/wrong feed -- some external cams only

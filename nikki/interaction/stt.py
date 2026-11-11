@@ -1,6 +1,9 @@
-"""Speech-to-text via the SpeechRecognition package (Google Web Speech backend,
-same as before). No changes needed here for the Selenium swap -- this part of
-the original project never touched a browser.
+"""Speech-to-text. The SpeechRecognition package captures the phrase from the
+microphone (energy-based start and stop, with the calibrated threshold
+below); faster-whisper then turns it into text on this PC, so nothing you say
+leaves the machine. NIKKI_STT_BACKEND=google keeps the old Google Web Speech
+path, which is also what listen() falls back to if the local model can't be
+loaded at all.
 
 How loud counts as speech (the recognizer's energy threshold) is calibrated
 ONCE, by calibrate() at startup while the room is quiet, then kept current
@@ -15,12 +18,13 @@ above the speaker's own voice, so it was never heard at all: in games
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import debug_log
-from nikki.core.config import MIC_DEVICE, OWNER_NAME
+from nikki.core import debug_log, latency
+from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_MODEL
 from nikki.interaction import tts
 
 # The energy threshold (16-bit RMS) is kept within these bounds however it's
@@ -65,6 +69,113 @@ last_status: str | None = None
 
 _device_index: int | None = None
 _device_resolved = False
+
+# -- local transcription ----------------------------------------------------------
+
+# Whisper invents words for breath and silence ("Thank you.", "you"). With
+# its VAD filter on little gets through; a segment the model itself doubts
+# was speech is dropped as well.
+_NO_SPEECH_PROB = 0.6
+
+_whisper_model = None
+_whisper_failed: str | None = None  # why the local model is unavailable, once known
+_whisper_lock = threading.Lock()
+_preload_started = False
+# How long the last transcription took, for the latency readout.
+last_transcribe_s: float | None = None
+
+
+def _load_whisper():
+    """The local model, loaded on first use: on the GPU if CTranslate2 can
+    drive it, else on the CPU in int8. None if it can't be loaded at all,
+    with the reason in _whisper_failed (then Google Web Speech is used)."""
+    global _whisper_model, _whisper_failed
+    with _whisper_lock:
+        if _whisper_model is not None or _whisper_failed is not None:
+            return _whisper_model
+        try:
+            try:
+                import torch  # noqa: F401 -- puts its cuDNN/cuBLAS DLLs where CTranslate2 looks for them
+            except ImportError:
+                pass
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            _whisper_failed = f"faster-whisper isn't installed ({exc})"
+            print(f"Nikki: {_whisper_failed} -- using Google Web Speech instead", flush=True)
+            return None
+        started = time.monotonic()
+        reason = ""
+        for device, compute_type in (("cuda", "float16"), ("cpu", "int8")):
+            try:
+                model = WhisperModel(STT_MODEL, device=device, compute_type=compute_type)
+                # A GPU whose libraries are missing fails here, not at load.
+                list(model.transcribe(np.zeros(8000, dtype=np.float32), language="en")[0])
+            except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the next device may work
+                reason = f"{type(exc).__name__}: {exc}"
+                continue
+            _whisper_model = model
+            seconds = round(time.monotonic() - started, 1)
+            debug_log.log("stt", action="load_model", model=STT_MODEL, device=device, seconds=seconds)
+            print(f"Nikki: speech recognition is local ({STT_MODEL} on {device}, loaded in {seconds}s)", flush=True)
+            return model
+        _whisper_failed = reason
+        print(f"Nikki: couldn't load the speech model {STT_MODEL!r} ({reason}) -- using Google Web Speech instead", flush=True)
+        return None
+
+
+def preload() -> None:
+    """Start loading the local model in the background now, so the first
+    listen doesn't pay for it (on the very first run that is a download)."""
+    global _preload_started
+    if _preload_started or STT_BACKEND == "google":
+        return
+    _preload_started = True
+    threading.Thread(target=_load_whisper, name="nikki-stt-load", daemon=True).start()
+
+
+def ready() -> bool:
+    """Whether listen() can answer without first waiting for the model, so a
+    tap during the first-run download can be told so instead of hanging."""
+    if STT_BACKEND == "google" or _whisper_model is not None or _whisper_failed is not None:
+        return True
+    preload()
+    return False
+
+
+def _transcribe_whisper(audio: sr.AudioData, model) -> str:
+    raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    segments, _info = model.transcribe(samples, language="en", vad_filter=True, condition_on_previous_text=False)
+    return " ".join(s.text.strip() for s in segments if s.no_speech_prob < _NO_SPEECH_PROB and s.text.strip())
+
+
+def _transcribe(audio: sr.AudioData) -> str | None:
+    """Text for a captured phrase, or None with last_status saying why."""
+    global last_status, last_transcribe_s
+    started = time.monotonic()
+    model = _load_whisper() if STT_BACKEND != "google" else None
+    if model is not None:
+        text = _transcribe_whisper(audio, model)
+        last_transcribe_s = time.monotonic() - started
+        latency.record("stt", last_transcribe_s)
+        debug_log.log("stt", action="transcribe", backend="whisper", seconds=round(last_transcribe_s, 2), heard=bool(text))
+        if not text:
+            last_status = "unclear"
+            return None
+        return text
+    try:
+        text = _recognizer.recognize_google(audio)
+    except sr.UnknownValueError:
+        last_status = "unclear"
+        return None
+    except sr.RequestError:
+        last_status = "network"
+        tts.say(f"{OWNER_NAME}, network error, check your wifi")
+        return None
+    last_transcribe_s = time.monotonic() - started
+    latency.record("stt", last_transcribe_s)
+    debug_log.log("stt", action="transcribe", backend="google", seconds=round(last_transcribe_s, 2), heard=True)
+    return text
 
 
 def _resolve_device() -> int | None:
@@ -137,6 +248,7 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     Nikki's first line. Returns the measured ambient energy (None if no
     microphone could be opened), and warns when the mic delivers digital
     silence, which no threshold can fix."""
+    preload()
     with _mic_lock:
         try:
             with _microphone() as source:
@@ -207,15 +319,11 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 return None
         finally:
             _recognizer.pause_threshold = previous_pause_threshold
-    try:
-        text = _recognizer.recognize_google(audio)
-    except sr.UnknownValueError:
-        last_status = "unclear"
+    phrase_ended = time.monotonic()  # the mic just closed: the user stopped talking
+    text = _transcribe(audio)
+    if text is None:
         return None
-    except sr.RequestError:
-        last_status = "network"
-        tts.say(f"{OWNER_NAME}, network error, check your wifi")
-        return None
+    latency.heard(phrase_ended)
     last_status = "heard"
     print(f"You: {text}", flush=True)
     return text

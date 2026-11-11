@@ -126,6 +126,11 @@ _NOTHING_HEARD_LINES = {
     "unclear": "Sorry, I didn't catch that.",
     "no_mic": "I can't find a working microphone.",
 }
+_STILL_LOADING_LINE = "Give me a moment, I'm still loading my ears."
+# How long one tapped sentence may run. Recognition is local now, so the old
+# 6 s cap (which cut longer sentences off mid-word) can go; the phrase still
+# ends on the first real pause, so short commands stay as quick as before.
+_TAP_PHRASE_S = 15.0
 
 
 class BrowserWorker:
@@ -399,6 +404,12 @@ class BrowserWorker:
         return True
 
     def _listen_and_respond(self, browser: Browser) -> None:
+        if not stt.ready():
+            # The very first run downloads the speech model; a tap meanwhile
+            # gets an answer rather than a mic that never opens.
+            tts.say(_STILL_LOADING_LINE)
+            self.bus.publish("state_changed", status="idle")
+            return
         reverified = False
         if self._needs_reauth():
             try:
@@ -514,7 +525,7 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="listening")
         self.level_meter.start()
         try:
-            return stt.listen(phrase_time_limit=6, timeout=timeout)
+            return stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
         finally:
             self.level_meter.stop()
 

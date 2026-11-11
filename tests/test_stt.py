@@ -53,6 +53,13 @@ def _isolated_recognizer(monkeypatch):
     monkeypatch.setattr(stt, "_device_index", None)
     monkeypatch.setattr(stt, "_device_resolved", False)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", stt._recognizer.energy_threshold)
+    # The Google path (stubbed) unless a test installs a fake local model;
+    # preload() is a no-op so nothing can start loading the real one.
+    monkeypatch.setattr(stt, "STT_BACKEND", "google")
+    monkeypatch.setattr(stt, "_whisper_model", None)
+    monkeypatch.setattr(stt, "_whisper_failed", None)
+    monkeypatch.setattr(stt, "_preload_started", True)
+    monkeypatch.setattr(stt, "last_transcribe_s", None)
 
 
 class _FakeMic(sr.AudioSource):
@@ -216,3 +223,127 @@ def test_a_configured_mic_is_the_one_opened(monkeypatch):
     monkeypatch.setattr(sr, "Microphone", lambda **kwargs: opened.append(kwargs) or _NoDeviceOnEnter())
     stt.listen()
     assert opened == [{"device_index": 2}]
+
+
+# -- local recognition (faster-whisper), with a fake model --------------------------
+
+import sys  # noqa: E402
+import threading  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+
+class _FakeWhisper:
+    def __init__(self, segments):
+        self.segments = segments
+        self.calls = []
+
+    def transcribe(self, samples, **kwargs):
+        self.calls.append((samples, kwargs))
+        return iter(self.segments), None
+
+
+def _seg(text, no_speech_prob=0.05):
+    return SimpleNamespace(text=text, no_speech_prob=no_speech_prob)
+
+
+def _local(monkeypatch, segments):
+    model = _FakeWhisper(segments)
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "_whisper_model", model)
+    monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: pytest.fail("went to Google"))
+    return model
+
+
+def test_the_local_model_hears_the_phrase_as_16k_float_audio(monkeypatch):
+    model = _local(monkeypatch, [_seg(" open"), _seg(" chrome ")])
+    assert stt.listen(phrase_time_limit=6, timeout=5) == "open chrome"
+    assert stt.last_status == "heard"
+    samples, kwargs = model.calls[0]
+    assert samples.dtype == np.float32 and float(np.abs(samples).max()) <= 1.0
+    assert 0.5 * _RATE < len(samples) < 4 * _RATE  # the captured phrase, not the whole 12 s
+    assert kwargs["language"] == "en" and kwargs["vad_filter"] is True
+    assert stt.last_transcribe_s is not None and stt.last_transcribe_s >= 0
+
+
+def test_a_segment_the_model_doubts_was_speech_is_dropped(monkeypatch):
+    _local(monkeypatch, [_seg(" Thank you.", no_speech_prob=0.9)])
+    assert stt.listen() is None
+    assert stt.last_status == "unclear"
+
+
+def test_nothing_recognized_locally_is_unclear(monkeypatch):
+    _local(monkeypatch, [])
+    assert stt.listen() is None
+    assert stt.last_status == "unclear"
+
+
+def test_when_the_local_model_cannot_load_google_is_used(monkeypatch):
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "_whisper_failed", "RuntimeError: no model")
+    monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "mars")
+    assert stt.listen() == "mars"
+    assert stt.ready() is True  # nothing left to wait for
+
+
+def test_a_missing_package_is_reported_once_and_remembered(monkeypatch, capsys):
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)  # `from faster_whisper import` raises ImportError
+    monkeypatch.setitem(sys.modules, "torch", None)
+    assert stt._load_whisper() is None
+    assert "isn't installed" in stt._whisper_failed
+    assert stt._load_whisper() is None
+    assert capsys.readouterr().out.count("Google Web Speech") == 1
+
+
+def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys):
+    tried = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            tried.append((name, device, compute_type))
+            self.device = device
+
+        def transcribe(self, samples, **kwargs):
+            if self.device == "cuda":
+                raise RuntimeError("cudnn_ops64_9.dll missing")  # the real failure comes at first use
+            return iter(()), None
+
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setitem(sys.modules, "torch", None)
+    model = stt._load_whisper()
+    assert model.device == "cpu"
+    assert tried == [("tiny.en", "cuda", "float16"), ("tiny.en", "cpu", "int8")]
+    assert "tiny.en on cpu" in capsys.readouterr().out
+    assert stt._whisper_model is model and stt.ready() is True
+
+
+def test_ready_starts_the_load_once_and_reports_when_it_is_usable(monkeypatch):
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "_preload_started", False)
+    loads = []
+    done = threading.Event()
+    monkeypatch.setattr(stt, "_load_whisper", lambda: (loads.append(1), done.set()))
+
+    assert stt.ready() is False
+    assert stt.ready() is False  # a second tap doesn't start a second load
+    assert done.wait(2) and loads == [1]
+
+    monkeypatch.setattr(stt, "_whisper_model", object())
+    assert stt.ready() is True
+
+
+def test_ready_is_immediate_on_the_google_backend():
+    assert stt.ready() is True
+
+
+def test_calibrate_kicks_off_the_model_load(monkeypatch):
+    started = []
+    monkeypatch.setattr(stt, "preload", lambda: started.append(1))
+    monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(noise_rms=100.0))
+    monkeypatch.setattr(stt, "microphone_name", lambda: "Test Mic")
+    stt.calibrate()
+    assert started == [1]

@@ -746,7 +746,7 @@ docs/            design notes, plans, audits, changelog
 |---|---|
 | [`face_auth.py`](nikki/interaction/face_auth.py) | Face-based access gate -- and now, face-based identification. |
 | [`follow_up.py`](nikki/interaction/follow_up.py) | Keep the conversation going |
-| [`stt.py`](nikki/interaction/stt.py) | Speech-to-text via the SpeechRecognition package (Google Web Speech backend, same as before). |
+| [`stt.py`](nikki/interaction/stt.py) | Speech-to-text: SpeechRecognition captures the phrase from the mic, faster-whisper recognizes it on this PC (Google Web Speech as the opt-in or fallback backend). |
 | [`system_control.py`](nikki/interaction/system_control.py) | OS-level utility commands |
 | [`talk_hotkey.py`](nikki/interaction/talk_hotkey.py) | Talk from anywhere |
 | [`tts.py`](nikki/interaction/tts.py) | Text-to-speech. |
@@ -841,9 +841,12 @@ The test setup stubs them, so they're fast and deterministic.
   so these two can silently start returning nothing. They're small,
   isolated functions in [nikki/companion/info.py](nikki/companion/info.py) if you want to swap
   in a proper API later.
-- Speech recognition uses `SpeechRecognition`'s free Google Web Speech API
-  backend (same as the original) -- it needs network access and has informal
-  rate limits; it's not meant for heavy use.
+- Speech recognition runs on your PC (`faster-whisper`; `small.en` by default,
+  a one-time download of about 480 MB on first start -- Nikki says "still
+  loading my ears" if you tap before it's done). `NIKKI_STT_BACKEND=google`
+  switches back to `SpeechRecognition`'s free Google Web Speech API, which
+  needs network access and has informal rate limits; Nikki also falls back to
+  it if the local model can't be loaded.
 
 ## License and credits
 

@@ -1,6 +1,9 @@
-# Core voice I/O
+# Core voice I/O: SpeechRecognition captures the phrase from the mic;
+# faster-whisper recognizes it on this PC (GPU through CTranslate2 when the
+# torch wheel's CUDA libraries are present, CPU int8 otherwise).
 SpeechRecognition==3.10.4
 PyAudio==0.2.14
+faster-whisper==1.2.1
 
 # Text-to-speech: OmniVoice, a local GPU-backed diffusion TTS model
 # (replaces the old pyttsx3 backend). Install torch FIRST with the wheel

@@ -166,3 +166,15 @@ def test_silent_greeting_still_marks_the_first_nickname_milestone(state, voice, 
     worker._listen_and_respond(browser=None)
 
     assert marked == ["first_nickname"]
+
+
+def test_a_tap_while_the_speech_model_is_still_loading_says_so_instead_of_hanging(state, voice, monkeypatch):
+    worker = _worker(state, monkeypatch, heard=[])  # any listen would pop from an empty list and fail
+    monkeypatch.setattr(bubble.stt, "ready", lambda: False)
+    statuses = []
+    state.bus.subscribe("state_changed", lambda status="", **_k: statuses.append(status))
+
+    worker._listen_and_respond(browser=None)
+
+    assert _spoken(state) == [bubble._STILL_LOADING_LINE]
+    assert statuses[-1] == "idle"

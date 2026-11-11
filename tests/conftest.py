@@ -15,6 +15,10 @@ import tempfile
 
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
+# Speech recognition would otherwise load (on a first run, download) the local
+# model the moment a test touches stt. Tests use the Google path, which they
+# stub, unless they install a fake model themselves.
+os.environ["NIKKI_STT_BACKEND"] = "google"
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
 
 

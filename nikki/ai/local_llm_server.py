@@ -263,7 +263,20 @@ class _Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str) -> None:
         self._json(status, {"error": {"message": message}})
 
+    def _from_a_browser_or_foreign_host(self) -> bool:
+        """The server is loopback-only but has no credentials, so any web page
+        could still POST to it from the user's own browser. Browsers always
+        attach `Origin` to cross-site requests and DNS rebinding arrives with
+        a foreign `Host`; Nikki's own clients send neither."""
+        if self.headers.get("Origin") is not None:
+            return True
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        return host not in ("", "127.0.0.1", "localhost", "::1")
+
     def do_GET(self) -> None:  # noqa: N802 -- the stdlib's name
+        if self._from_a_browser_or_foreign_host():
+            self.close_connection = True
+            return self._error(403, "forbidden")
         brain = self.server.brain
         if self.path.rstrip("/") not in ("/v1/models", "/models"):
             return self._error(404, "not found")
@@ -274,6 +287,9 @@ class _Handler(BaseHTTPRequestHandler):
         self._json(200, {"object": "list", "data": [{"id": brain.model_id, "object": "model", "owned_by": "nikki"}]})
 
     def do_POST(self) -> None:  # noqa: N802 -- the stdlib's name
+        if self._from_a_browser_or_foreign_host():
+            self.close_connection = True
+            return self._error(403, "forbidden")
         brain = self.server.brain
         if self.path.rstrip("/") not in ("/v1/chat/completions", "/chat/completions"):
             return self._error(404, "not found")

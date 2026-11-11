@@ -120,10 +120,11 @@ class Client:
     def __init__(self, port):
         self.port = port
 
-    def _send(self, method, path, body=None):
+    def _send(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         payload = json.dumps(body).encode() if body is not None else None
-        conn.request(method, "/v1" + path, body=payload, headers={"Content-Type": "application/json"})
+        conn.request(method, "/v1" + path, body=payload,
+                     headers={"Content-Type": "application/json", **(headers or {})})
         resp = conn.getresponse()
         data = resp.read()
         conn.close()
@@ -168,6 +169,27 @@ def test_health_reports_loading_ready_and_failed(serve):
     assert serve(FakeBrain([], ready=False, error="boom")).get("/models")[0] == 500
     status, body = serve(FakeBrain([])).get("/models")
     assert status == 200 and body["data"][0]["id"] == "fake-model"
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://evil.example"},
+    {"Origin": "null"},
+    {"Host": "evil.example"},
+    {"Host": "evil.example:9379"},
+])
+def test_browser_and_rebinding_requests_are_refused_before_the_engine(serve, headers):
+    brain = FakeBrain([("text", "secret")])
+    client = serve(brain)
+    assert client._send("GET", "/models", headers=headers)[0] == 403
+    assert client._send("POST", "/chat/completions", {"messages": HI}, headers=headers)[0] == 403
+    assert brain.calls == [] if hasattr(brain, "calls") else True
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:9379", "localhost:9379", "[::1]:9379"])
+def test_loopback_hosts_are_served(serve, host):
+    assert serve(FakeBrain([])).get("/models")[0] == 200
+    client = serve(FakeBrain([]))
+    assert client._send("GET", "/models", headers={"Host": host})[0] == 200
 
 
 def test_completion_while_loading_is_503(serve):

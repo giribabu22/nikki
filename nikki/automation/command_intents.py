@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from nikki.ai import llm, social_cues, talk_report, threads
+from nikki.ai import history as transcript, llm, social_cues, talk_report, threads
 from nikki.ai.affection import describe_score
 from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
@@ -768,6 +768,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         conv = getattr(state, "conversation", None)
         if conv is not None:
             conv.clear()
+        transcript.forget_all()
         tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, our conversations, and our session log.")
         return ActionResult(intent="FORGET_ALL_MEMORY")
 

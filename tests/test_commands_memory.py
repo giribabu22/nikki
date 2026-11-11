@@ -149,6 +149,21 @@ def test_clear_all_nikki_memory_clears_every_store(tmp_path, monkeypatch):
     assert said.lines
 
 
+def test_clear_all_nikki_memory_also_erases_the_transcript(tmp_path, monkeypatch):
+    from nikki.ai import history
+
+    _patch_common(monkeypatch)
+    monkeypatch.setattr(history, "HISTORY_FILE", tmp_path / "history.txt")
+    monkeypatch.setattr(history, "WORD_FREQ_FILE", tmp_path / "word_frequency.json")
+    (tmp_path / "history.txt").write_text("something private", encoding="utf-8")
+    (tmp_path / "word_frequency.json").write_text('{"private": 1}', encoding="utf-8")
+
+    commands.handle("clear all Nikki memory", None, _state(tmp_path))
+
+    assert not (tmp_path / "history.txt").exists()
+    assert not (tmp_path / "word_frequency.json").exists()
+
+
 def test_remember_without_recognized_verb_still_stores_a_note(tmp_path, monkeypatch):
     _patch_common(monkeypatch)
     state = _state(tmp_path)

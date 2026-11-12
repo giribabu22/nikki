@@ -162,7 +162,10 @@ def project_roots() -> tuple[str, ...]:
         pass
     saved = load_json(config.PROJECTS_FILE, [])
     if isinstance(saved, list):
-        names.update(str(n) for n in saved if isinstance(n, str) and n.strip())
+        for entry in saved:
+            name = entry.get("name") if isinstance(entry, dict) else entry
+            if isinstance(name, str) and name.strip():
+                names.add(name.strip())
     _roots_cache = (now, tuple(sorted(names)))
     return _roots_cache[1]
 

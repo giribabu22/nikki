@@ -46,6 +46,7 @@ from nikki.ai.threads import ThreadStore
 from nikki.mind.beliefs import BeliefStore
 from nikki.mind.day_plan import PlanStore
 from nikki.mind.digests import DigestStore
+from nikki.mind.projects import ProjectRegistry
 from nikki.mind.user_goals import GoalStore
 from nikki.interaction.user_controls import UserControls
 
@@ -113,6 +114,8 @@ class NikkiState:
         # P6: week / month / long-term goals the user stated.
         self.goals = GoalStore()
         self.plan_store = PlanStore()
+        # P5: projects the user asked her to follow (git signals, next steps).
+        self.projects = ProjectRegistry()
         self.situation = None
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).

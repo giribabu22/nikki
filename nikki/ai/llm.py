@@ -358,6 +358,14 @@ def build_context(state, query: str | None = None) -> dict:
         except Exception:
             pass
 
+    situation_lines: dict = {}
+    try:
+        from nikki.mind import situation as _situation
+
+        situation_lines = _situation.model_lines(getattr(state, "situation", None))
+    except Exception:
+        pass
+
     talked_about: list[str] = []
     episodic = getattr(state, "episodic_memory", None)
     if episodic is not None and hasattr(episodic, "entries_since"):
@@ -415,6 +423,7 @@ def build_context(state, query: str | None = None) -> dict:
         "open_thread": open_thread_q,
         "current_goal": current_goal,
         "pending_reminders": pending_reminders,
+        "situation": situation_lines,
     }
 
 
@@ -499,6 +508,15 @@ def _format_context(context: dict) -> str:
         parts.append(f"what you did together lately: {'; '.join(context['journal_recent'])}")
     if context.get("plan_today"):
         parts.append(f"today's plan: {context['plan_today']}")
+    sit = context.get("situation") or {}
+    if sit.get("observed"):
+        parts.append(f"observed right now: {'; '.join(sit['observed'])}")
+    if sit.get("guess"):
+        parts.append(f"inferred (may be wrong, don't state as fact): {sit['guess']}")
+    if sit.get("confirmed"):
+        parts.append(f"the user confirmed: {'; '.join(sit['confirmed'])}")
+    if sit.get("focus_state"):
+        parts.append(f"focus: {sit['focus_state']}")
     if context.get("open_thread"):
         parts.append(f"waiting on question: '{context['open_thread']}'")
     if context.get("current_goal"):

@@ -982,6 +982,24 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(line)
         return ActionResult(intent="WHAT_DID_I_DO")
 
+    def _handle_what_am_i_doing(state, text, **_kw):
+        from nikki.ai import context as context_module
+        from nikki.mind import situation
+
+        journal = getattr(state, "journal", None)
+        if journal is None or not context_module.activity_insights_enabled():
+            tts.say("I only look at what you're working on if you turn on app awareness and the daily activity summary in Setup.")
+            return ActionResult(intent="WHAT_AM_I_DOING")
+        availability = getattr(state, "availability", None)
+        current = situation.assess(
+            journal.since(7200.0), time.time(),
+            away=bool(availability and availability.away), idle=bool(availability and availability.idle),
+            beliefs=getattr(state, "beliefs", None),
+        )
+        tts.say(situation.describe(current))
+        return ActionResult(intent="WHAT_AM_I_DOING")
+
+    REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
     REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))
     REGISTRY.register(Intent(name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH, priority=85, category="Memory", matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"], handler=_handle_forget_all))

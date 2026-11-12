@@ -148,6 +148,22 @@ def describe(s: Situation) -> str:
     return " ".join(parts) or "I don't have enough to say what you're working on yet."
 
 
+def model_lines(s: Situation | None) -> dict:
+    """The situation as three labelled groups for the model's context -- the
+    labels are the point: the model is told which part is only a guess."""
+    if s is None:
+        return {}
+    guess = None
+    if s.guess is not None and s.guess.confidence >= beliefs_mod.SPEAK_FLOOR:
+        guess = f"{s.guess.claim} (guess, {round(s.guess.confidence * 100)}% sure)"
+    return {
+        "observed": list(s.observed),
+        "guess": guess,
+        "confirmed": [b.claim for b in s.confirmed],
+        "focus_state": s.focus_state if s.focus_state != "unknown" else None,
+    }
+
+
 def refresh(state, now: float | None = None) -> Situation | None:
     """Tick hook: rebuild state.situation from the journal and, at most once a
     day per guess, queue one yes/no question about it. Never asks in the

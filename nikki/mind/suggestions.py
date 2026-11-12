@@ -40,7 +40,7 @@ _H = 3600.0
 # kind -> minimum seconds between two suggestions of that kind
 MIN_GAP_S = {
     "break_offer": 1 * _H, "long_session": 6 * _H, "focus_offer": 4 * _H, "debug_offer": 12 * _H,
-    "reschedule_offer": 24 * _H, "milestone_nudge": 24 * _H, "meeting_prep": 0.0,
+    "reschedule_offer": 24 * _H, "milestone_nudge": 24 * _H, "learning_next": 20 * _H, "meeting_prep": 0.0,
 }
 
 _OUTCOME_OF_ANSWER = {

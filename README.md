@@ -646,6 +646,11 @@ is no other entry point anymore.
   times and she waits three. "Stop suggesting that", "stop all suggestions"
   (or `NIKKI_SUGGESTIONS=false`) turn them off; "why did you suggest that"
   tells you why; "clear all Nikki memory" deletes the record.
+- **Learning.** Topics exist only when you say "I'm learning X". She keeps the
+  topic, which subtopics you marked covered and when, in `data/learning.json`,
+  and your own roadmap steps in `data/roadmaps.json`. Interview scores are
+  shown as gaps and never become topics by themselves. "Clear all Nikki memory"
+  deletes it.
 - **Your data stays local.** What she remembers (facts, conversations,
   journal, affection, appearance, her voice) and your optional profile
   (`data/profile.json`) live in `data/` on your machine, and are

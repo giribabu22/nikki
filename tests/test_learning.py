@@ -174,3 +174,46 @@ def test_forget_everything_clears_learning(run):
     run.state.semantic_memory = SimpleNamespace(forget_all=lambda: 0)
     run("clear all nikki memory")
     assert run.state.learning.topics() == []
+
+
+def test_learning_next_is_built_from_the_learning_store_and_blocked_by_open_plan(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from nikki.mind import day_plan, triggers, work_prefs
+    from nikki.mind.day_plan import PlanStore
+
+    monkeypatch.setattr(work_prefs, "load", lambda path=None: work_prefs.WorkPrefs(9.0, 18.0))
+    monkeypatch.setattr("nikki.companion.meetings.all_today_agenda", lambda now=None: [])
+    store = LearningStore(tmp_path / "l.json")
+    store.start("numpy", now=1.0)
+    store.start("python", now=2.0)
+    store.cover("numpy", "array creation", now=time.time() - 3 * 86400)
+    notes, plans = NotesStore(tmp_path / "n.json"), PlanStore(tmp_path / "p.json")
+    state = SimpleNamespace(learning=store, notes=notes, plan_store=plans, goals=None, projects=None, digests=None, situation=None)
+    now = datetime.now().replace(hour=15, minute=0, second=0, microsecond=0)
+    ctx = triggers.build_context(state, now)
+    assert ctx.learning_topic == "python" and ctx.free_minutes_now == 90 and ctx.learning_covered_today is False
+    item = notes.add_todo("write report")
+    midnight = datetime.combine(now.date(), datetime.min.time())
+    plans.save(day_plan.DayPlan(now.date(), (day_plan.Block(midnight, midnight, "task", "write report", item["id"]),), (), 0))
+    assert triggers.build_context(state, now).free_minutes_now == 0  # planned work is still open: no learning nudge
+
+
+def test_weekly_review_has_a_career_and_a_learning_line(tmp_path):
+    from datetime import datetime
+
+    from nikki.mind import insights
+    from nikki.mind.digests import DigestStore
+
+    notes, goals = NotesStore(tmp_path / "n.json"), GoalStore(tmp_path / "g.json")
+    goals.set("week", "finish the numpy basics")
+    goals.set("long", "become a staff engineer")
+    store = LearningStore(tmp_path / "l.json")
+    store.start("numpy")
+    store.cover("numpy", "array creation")
+    store.cover("numpy", "indexing and slicing")
+    summary = insights.weekly(DigestStore(tmp_path / "d"), notes, goals, datetime.now(), store)
+    text = insights.describe_weekly(summary)
+    assert "Goals: finish the numpy basics." in text and "Long term: become a staff engineer." in text
+    assert text.endswith("You covered 2 subtopics of numpy this week.")
+    assert "covered" not in insights.describe_weekly(insights.weekly(DigestStore(tmp_path / "d"), notes, goals, datetime.now()))

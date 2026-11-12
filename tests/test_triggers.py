@@ -96,3 +96,25 @@ def test_pick_skips_what_the_log_blocks(tmp_path):
     log.set_muted_all(True)
     assert pick([a, b], log, now) is None
     assert pick([], log, now) is None
+
+
+def test_learning_next_needs_a_topic_free_time_and_nothing_practised_today():
+    ctx = _ctx(now=datetime(2026, 11, 12, 16, 0), learning_topic="numpy", free_minutes_now=45, work_start=9.0, work_end=18.0)
+    s = triggers.learning_next(ctx)
+    assert s.kind == "learning_next" and s.text == "You have about 45 free minutes. Want a numpy exercise?"
+    assert dict(s.extra) == {"topic": "numpy", "minutes": "45"} and "haven't practised today" in s.why
+    assert triggers.command_for("learning_next", dict(s.extra)) == "give me an exercise on numpy for 45 minutes"
+    assert triggers.learning_next(_ctx(now=ctx.now, learning_topic=None, free_minutes_now=45)) is None
+    assert triggers.learning_next(_ctx(now=ctx.now, learning_topic="numpy", free_minutes_now=20)) is None
+    assert triggers.learning_next(_ctx(now=ctx.now, learning_topic="numpy", free_minutes_now=45, learning_covered_today=True)) is None
+    late = _ctx(now=datetime(2026, 11, 12, 22, 0), learning_topic="numpy", free_minutes_now=45, work_start=9.0)
+    assert triggers.learning_next(late) is None
+    assert dict(triggers.learning_next(_ctx(now=ctx.now, learning_topic="numpy", free_minutes_now=90)).extra)["minutes"] == "60"
+
+
+def test_free_minutes_run_to_the_next_meeting_and_are_capped():
+    now = datetime(2026, 11, 12, 14, 0)
+    assert triggers._free_minutes(now, [{"name": "m", "start": "14:40", "end": "15:00"}], 18.0) == 40
+    assert triggers._free_minutes(now, [], 18.0) == 90  # capped
+    assert triggers._free_minutes(now, [{"name": "past", "start": "09:00", "end": "10:00"}], 14.5) == 30  # ends with the work day
+    assert triggers._free_minutes(datetime(2026, 11, 12, 19, 0), [], 18.0) == 0

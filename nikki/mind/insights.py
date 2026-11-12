@@ -21,7 +21,7 @@ def week_key(now: datetime) -> str:
     return f"{year}-W{week:02d}"
 
 
-def weekly(digests, notes, goals, now: datetime) -> dict:
+def weekly(digests, notes, goals, now: datetime, learning=None) -> dict:
     """The last seven days (today included) as plain numbers and names."""
     since = (now - timedelta(days=6)).date()
     days = [d for d in (digests.days() if digests is not None else []) if since <= d <= now.date()]
@@ -53,6 +53,7 @@ def weekly(digests, notes, goals, now: datetime) -> dict:
         "tasks_carried": sum(1 for i in open_items if int(i.get("carried_over") or 0) > 0),
         "goals": goal_rows,
         "accomplishments": accomplishments,
+        "learning": learning.covered_this_week(now.timestamp()) if learning is not None else {},
     }
 
 
@@ -70,11 +71,19 @@ def describe_weekly(s: dict) -> str:
         top = sorted(s["project_minutes"].items(), key=lambda kv: -kv[1])[:2]
         parts.append("most time went to " + " and ".join(f"{name} ({describe_minutes(m)})" for name, m in top))
     text = "This week, " + "; ".join(parts) + "." if parts else "I don't have much recorded for this week yet."
-    rows = [(t, h, p) for t, h, p in s["goals"]]
-    if rows:
-        bits = [f"{t}" + (f" at {round(p * 100)}%" if p is not None else "") for t, _h, p in rows[:3]]
-        text += " Goals: " + "; ".join(bits) + "."
-    return text
+    def _bit(t, p):
+        return f"{t}" + (f" at {round(p * 100)}%" if p is not None else "")
+
+    near = [_bit(t, p) for t, h, p in s["goals"] if h == "week"]
+    career = [_bit(t, p) for t, h, p in s["goals"] if h == "long"]
+    if near:
+        text += " Goals: " + "; ".join(near[:3]) + "."
+    if career:
+        text += " Long term: " + "; ".join(career[:2]) + "."
+    from nikki.mind import learning as learning_mod
+
+    line = learning_mod.week_line(s.get("learning") or {})
+    return f"{text} {line}" if line else text
 
 
 def weekly_due(now: datetime, marker=WEEKLY_MARKER) -> bool:

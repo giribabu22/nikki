@@ -596,7 +596,7 @@ class BrowserWorker:
         if not insights_module.weekly_due(now):
             return
         state = self.state
-        summary = insights_module.weekly(state.digests, state.notes, state.goals, now)
+        summary = insights_module.weekly(state.digests, state.notes, state.goals, now, state.learning)
         text = insights_module.describe_weekly(summary)
         question = None
         if any(h == "week" for _t, h, _p in summary["goals"]):

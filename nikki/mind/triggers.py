@@ -13,7 +13,7 @@ while activity insights are on.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from nikki.mind.suggestions import Suggestion, SuggestionLog
 
@@ -21,6 +21,8 @@ _MEETING_LEAD_MIN = 10
 _RESCHEDULE_AFTER = 0.7  # share of the working day gone
 _RESCHEDULE_MIN_TASKS = 2
 _MILESTONE_QUIET_DAYS = 3
+_LEARNING_MIN_FREE = 30
+_LEARNING_LATEST_HOUR = 21.0
 
 
 @dataclass
@@ -35,6 +37,9 @@ class SuggestionContext:
     tracked_projects: list[str] = field(default_factory=list)
     horizon_goals: list[str] = field(default_factory=list)  # active week/month goal texts
     project_last_active: dict[str, date] = field(default_factory=dict)
+    learning_topic: str | None = None  # the topic practised least recently, if the user is learning anything
+    learning_covered_today: bool = False
+    free_minutes_now: int = 0  # until the next meeting (capped), 0 while planned tasks are still open
 
 
 def _words(text: str) -> set[str]:
@@ -118,7 +123,21 @@ def milestone_nudge(ctx: SuggestionContext) -> Suggestion | None:
     return None
 
 
-_TRIGGERS = (debug_offer, meeting_prep, reschedule_offer, focus_offer, milestone_nudge)
+def learning_next(ctx: SuggestionContext) -> Suggestion | None:
+    hour = ctx.now.hour + ctx.now.minute / 60.0
+    if not ctx.learning_topic or ctx.learning_covered_today or ctx.free_minutes_now < _LEARNING_MIN_FREE:
+        return None
+    if not ctx.work_start <= hour < _LEARNING_LATEST_HOUR:
+        return None
+    minutes = min(ctx.free_minutes_now, 60)
+    return Suggestion(
+        "learning_next", f"You have about {ctx.free_minutes_now} free minutes. Want a {ctx.learning_topic} exercise?", 0.35,
+        (f"you're learning {ctx.learning_topic}, haven't practised today and have {ctx.free_minutes_now} free minutes",),
+        extra=(("topic", ctx.learning_topic), ("minutes", str(minutes))),
+    )
+
+
+_TRIGGERS = (debug_offer, meeting_prep, reschedule_offer, focus_offer, milestone_nudge, learning_next)
 
 
 def consider(ctx: SuggestionContext) -> list[Suggestion]:
@@ -157,6 +176,8 @@ def command_for(kind: str, context: dict) -> str | None:
         return "focus mode"
     if kind == "milestone_nudge" and project:
         return f"where is {project} at"
+    if kind == "learning_next" and context.get("topic"):
+        return f"give me an exercise on {context['topic']} for {context.get('minutes') or 30} minutes"
     return None
 
 
@@ -189,6 +210,21 @@ def prep_text(state, meeting: str, project: str | None) -> str:
     return " ".join(parts)
 
 
+def _free_minutes(now: datetime, meetings: list[dict], work_end: float) -> int:
+    """Minutes until the next meeting today, or until the end of the working
+    day, capped at 90."""
+    limit = datetime.combine(now.date(), datetime.min.time()) + timedelta(hours=work_end)
+    for m in sorted((m for m in meetings if not m.get("all_day") and m.get("start")), key=lambda m: m["start"]):
+        try:
+            start = datetime.combine(now.date(), datetime.strptime(m["start"], "%H:%M").time())
+        except ValueError:
+            continue
+        if start > now:
+            limit = min(limit, start)
+            break
+    return max(0, min(90, int((limit - now).total_seconds() // 60)))
+
+
 def build_context(state, now: datetime) -> SuggestionContext:
     """Gather today's picture from the stores. Missing stores just mean fewer triggers."""
     from nikki.companion import meetings as meetings_mod
@@ -214,9 +250,19 @@ def build_context(state, now: datetime) -> SuggestionContext:
         agenda = meetings_mod.all_today_agenda(now)
     except Exception:
         agenda = []
+    planned_open = [i["text"] for i in open_items if i["id"] in planned]
+    learning_store = getattr(state, "learning", None)
+    topic, done_today = None, False
+    if learning_store is not None:
+        active = learning_store.topics(active_only=True)
+        if active:
+            topic = min(active, key=lambda t: max((c["at"] for c in t.covered), default=t.started_at)).name
+        done_today = learning_store.covered_today(now.timestamp())
     return SuggestionContext(
         now=now, situation=getattr(state, "situation", None), meetings=agenda,
-        planned_unfinished=[i["text"] for i in open_items if i["id"] in planned],
+        planned_unfinished=planned_open,
+        learning_topic=topic, learning_covered_today=done_today,
+        free_minutes_now=0 if planned_open else _free_minutes(now, agenda, prefs.work_end),
         work_start=prefs.work_start, work_end=prefs.work_end, open_task_texts=[i["text"] for i in open_items],
         tracked_projects=tracked, horizon_goals=horizon, project_last_active=last_active,
     )

@@ -138,7 +138,7 @@ def register(cmd_mod: Any) -> None:
         return ActionResult(intent="MOVE_TASK")
 
     def _handle_weekly_review(state, text, **_kw):
-        summary = insights.weekly(getattr(state, "digests", None), getattr(state, "notes", None), _goals(state), datetime.now())
+        summary = insights.weekly(getattr(state, "digests", None), getattr(state, "notes", None), _goals(state), datetime.now(), getattr(state, "learning", None))
         tts.say(insights.describe_weekly(summary))
         return ActionResult(intent="WEEKLY_REVIEW")
 

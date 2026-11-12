@@ -157,3 +157,46 @@ def test_what_are_you_doing_is_small_talk_not_who_are_you():
         assert not _asks_about_nikki(chatty)
     for about in ("what are you", "who are you", "tell me about yourself", "who made you"):
         assert _asks_about_nikki(about)
+
+
+# -- "follow me" / "sit on my window" through the real turn path ----------------------
+
+
+def _heard(monkeypatch, text):
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: text)
+    monkeypatch.setattr(commands.llm, "available", lambda: False)
+
+
+@pytest.mark.parametrize("said, mode", [
+    ("follow me", "follow"),
+    ("come here", "follow"),
+    ("stay here", "stop"),
+    ("stop following me", "stop"),
+    ("get down", "get_down"),
+])
+def test_voice_commands_ask_the_pet_where_to_go(state, turn, monkeypatch, said, mode):
+    requests = []
+    state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
+    _heard(monkeypatch, said)
+    turn._listen_and_respond(browser=None)
+    assert requests == [mode]
+    assert tts.last_said  # she answered out loud
+
+
+def test_sit_on_my_window_needs_a_window_she_can_see(state, turn, monkeypatch):
+    requests = []
+    state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
+    _heard(monkeypatch, "sit on my window")
+    turn._listen_and_respond(browser=None)
+    assert requests == [] and "app awareness" in tts.last_said  # says why, instead of silently doing nothing
+    state.context = SimpleNamespace(current_window_rect=(100, 300, 1200, 900))
+    turn._listen_and_respond(browser=None)
+    assert requests == ["sit_window"]
+
+
+def test_a_request_with_more_in_it_is_not_taken_for_follow_me(state, turn, monkeypatch):
+    requests = []
+    state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
+    _heard(monkeypatch, "come here and tell me a joke")
+    turn._listen_and_respond(browser=None)
+    assert requests == []

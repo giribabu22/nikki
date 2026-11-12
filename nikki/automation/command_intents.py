@@ -39,6 +39,35 @@ def _asks_about_nikki(text: str) -> bool:
 # "rock paper scissor", "stone paper scissors" (the Indian name), "rps".
 _RPS_RE = re.compile(r"\b(?:rock|stone)[\s,-]*paper[\s,-]*scissors?\b|\brps\b", re.IGNORECASE)
 
+# Where she goes and where she stays (handled by the pet on the Qt thread via
+# the "companion_request" bus event; see ui_wander.py / ui_perch.py).
+# Each is the whole short command ("come here and tell me a joke" is a joke
+# request, not a follow request), with an optional polite lead-in and tail.
+_LEAD = r"^(?:(?:hey|ok|okay|please|nikki|can you|could you|will you|would you|you can|just)[, ]+)*"
+_TAIL = r"(?: please| now| for a (?:bit|while|second)| around| everywhere| here| there)*[ .!?]*$"
+_FOLLOW_ME_RE = re.compile(
+    _LEAD + r"(?:follow me|follow my (?:cursor|mouse|pointer)|follow the (?:cursor|mouse|pointer)|"
+    r"come (?:here|with me|to me|over here|along|over)|stay with me|walk with me)" + _TAIL,
+    re.IGNORECASE,
+)
+_STOP_FOLLOW_RE = re.compile(
+    _LEAD + r"(?:stop following(?: me)?|(?:do not|don'?t) follow me|no more following|stay (?:here|there|put)|stay where you are)" + _TAIL,
+    re.IGNORECASE,
+)
+_SIT_WINDOW_RE = re.compile(
+    _LEAD + r"(?:(?:come |go )?(?:sit|perch|hop|jump|climb)(?: up)? (?:on|onto|on top of|atop) (?:my |the |this |that )?(?:active |current )?window)" + _TAIL,
+    re.IGNORECASE,
+)
+_GET_DOWN_RE = re.compile(
+    _LEAD + r"(?:(?:get|come|jump|hop|climb) (?:down|off)(?: from)?(?: the| my| this)?(?: window)?|get off (?:my|the|this) window)" + _TAIL,
+    re.IGNORECASE,
+)
+
+_FOLLOW_LINES = ("Okay, I'm right behind you.", "Lead the way!", "On my way. I'll stick with you.")
+_STAY_LINES = ("Okay, I'll stay right here.", "Got it, staying put.")
+_SIT_LINES = ("Sure, hopping up!", "Up I go!")
+_DOWN_LINES = ("Okay, coming down.", "Down I go!")
+
 _LEARN_FACE_RE = re.compile(
     r"\b(?:learn|remember|retrain|relearn|update|rescan|scan)\s+my\s+face(?:\s+(?:again\s+)?as\s+(?P<name>[a-z][a-z ]{0,30}))?",
     re.IGNORECASE,
@@ -99,7 +128,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         cleaned = t.strip().lower()
         if len(cleaned.split()) > 3:
             return False
-        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music")):
+        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "follow", "window")):
             return False
         return threads.is_cancel(cleaned) or threads.parse_yes_no(cleaned) is False or cleaned in ("cancel", "stop", "abort", "no", "nope")
 
@@ -1526,6 +1555,30 @@ def register_all_intents(cmd_mod: Any) -> None:
                     "so I should know you better now.", "happy")
         return ActionResult(intent="FACE_LEARN", is_action=True, detail=label)
 
+    def _handle_follow_me(state, text, **_kw):
+        tts.say(random.choice(_FOLLOW_LINES))
+        state.bus.publish("companion_request", mode="follow")
+        return ActionResult(intent="PET_FOLLOW_ME", is_action=True, detail="follow")
+
+    def _handle_stop_follow(state, text, **_kw):
+        tts.say(random.choice(_STAY_LINES))
+        state.bus.publish("companion_request", mode="stop")
+        return ActionResult(intent="PET_STOP_FOLLOW", is_action=True, detail="stop")
+
+    def _handle_sit_on_window(state, text, **_kw):
+        context = getattr(state, "context", None)
+        if getattr(context, "current_window_rect", None) is None:
+            tts.say("I can't see a window to sit on. Turn on app awareness in Setup, then try again.")
+            return ActionResult(intent="PET_SIT_ON_WINDOW", ok=False)
+        tts.say(random.choice(_SIT_LINES))
+        state.bus.publish("companion_request", mode="sit_window")
+        return ActionResult(intent="PET_SIT_ON_WINDOW", is_action=True, detail="window")
+
+    def _handle_get_down(state, text, **_kw):
+        tts.say(random.choice(_DOWN_LINES))
+        state.bus.publish("companion_request", mode="get_down")
+        return ActionResult(intent="PET_GET_DOWN", is_action=True, detail="down")
+
     def _handle_user_name(state, text, **_kw):
         tts.say(f"You're {cmd_mod._user_name(state)}.")
         return ActionResult(intent="USER_NAME_TELL")
@@ -1576,6 +1629,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="QUIT")
 
     REGISTRY.register(Intent(name="NAME_TELL", description="Tell Nikki's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is your name", "your name"], handler=_handle_name))
+    REGISTRY.register(Intent(name="PET_FOLLOW_ME", description="Ask Nikki to follow your cursor", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _FOLLOW_ME_RE.search(t) is not None, handler=_handle_follow_me))
+    REGISTRY.register(Intent(name="PET_STOP_FOLLOW", description="Ask Nikki to stop following and stay where she is", risk=Risk.LOW, priority=77, category="Pet", matcher=lambda t: _STOP_FOLLOW_RE.search(t) is not None, handler=_handle_stop_follow))
+    REGISTRY.register(Intent(name="PET_SIT_ON_WINDOW", description="Ask Nikki to sit on top of your window", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _SIT_WINDOW_RE.search(t) is not None, handler=_handle_sit_on_window))
+    REGISTRY.register(Intent(name="PET_GET_DOWN", description="Ask Nikki to get down from the window", risk=Risk.LOW, priority=77, category="Pet", matcher=lambda t: _GET_DOWN_RE.search(t) is not None, handler=_handle_get_down))
     REGISTRY.register(Intent(name="FACE_LEARN", description="Take new photos to recognize the user's face better", risk=Risk.LOW, priority=75, category="General", matcher=lambda t: _LEARN_FACE_RE.search(t) is not None, handler=_handle_learn_face))
     REGISTRY.register(Intent(name="USER_NAME_TELL", description="Tell the user's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is my name", "what's my name", "who am i"], handler=_handle_user_name))
     def _match_hello(t: str) -> bool:

@@ -13,7 +13,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from nikki.ai import goals, mood_weighting
-from nikki.avatar import sprites
+from nikki.avatar import motion, sprites
 from nikki.core import state_machine
 from nikki.perception import icon_targets, window_avoid
 from nikki.ai.moods import REVERSAL_CHANCE as _REVERSAL_CHANCE, SIT_CHANCE as _SIT_CHANCE, WALK_SPEED_PX as _WALK_SPEED_PX, WANDER_PAUSE_MS as _WANDER_PAUSE_MS
@@ -37,7 +37,11 @@ _FOLLOW_BAND_HEIGHT = 140  # follow the cursor within this band above the screen
 # personality in _pick_cursor_mode.
 _CURSOR_MODE_WEIGHTS = {"follow": 0.55, "chase": 0.25, "run_away": 0.20}
 _CHASE_SPEED_MULT = 1.6  # chase closes distance faster than a plain follow
-_SIT_BESIDE_DISTANCE = 90  # px: close enough to the cursor to stop and settle instead of overshooting
+# "Follow me" / "come here": she stays with your cursor until told to stop, or
+# until the cursor has been still this long (renewed whenever it moves).
+_COMPANION_DURATION_S = 15 * 60.0
+_COMPANION_IDLE_S = 5 * 60.0
+_COMPANION_RECHECK_MS = 600  # while waiting beside the cursor, how often she checks it moved off
 _MOOD_CHANGE_MS = (300_000, 600_000)  # 5-10 min between mood shifts
 # A sit is a real sit: she settles in for a while, not a quick blip -- and
 # having just got up, she doesn't plop straight back down after the next walk
@@ -49,6 +53,15 @@ _NEAR_USER_SPREAD = 160  # px either side of the cursor a "stay near you" walk a
 
 
 class WanderMixin:
+    # Class-level defaults: bare Bubbles built via __new__ in tests, and every
+    # session until the first follow, read these.
+    _follow_speed_now = 0.0  # px per tick she is moving at right now (eased, see motion.ramp)
+    _follow_side = 0  # -1/+1: which side of the cursor she stands on while following
+    _gait = "walk"  # "walk" or "run" while following (motion.gait_for)
+    _companion_until = 0.0  # monotonic time "follow me" mode ends; 0 = off
+    _companion_cursor: tuple[int, int] | None = None  # where the cursor was when last checked
+    _companion_waiting = False  # arrived beside the cursor and holding there
+
     def _is_idle_tier(self) -> bool:
         """True if the pet is clear to act as IDLE-tier (wander/sit/stand)
         right now -- folds in dragging via state_machine.effective_tier so
@@ -162,7 +175,10 @@ class WanderMixin:
         if mode == "fullscreen":
             self._wander_timer.start(5_000)  # frozen -- check back once the fullscreen app loses focus
             return
-        if mode in ("music", "video"):
+        # You asked her to follow you: that outranks resting, a quiet sit and
+        # staying attentive after a chat (but never a fullscreen app, above).
+        companion = self._companion_active()
+        if mode in ("music", "video") and not companion:
             if not self._sitting_quiet:
                 self._enter_quiet_sit_mode(mode)
             self._wander_timer.start(15_000)  # settled (or retrying) -- avoid unnecessary movement
@@ -176,13 +192,13 @@ class WanderMixin:
         if self._os_idle_napping:
             self._wander_timer.start(2_000)  # napping from OS-level idle -- check back later
             return
-        if self._director is not None and not self._director.may_wander():
+        if self._director is not None and not companion and not self._director.may_wander():
             # Her mode says stay -- e.g. still with you after you talked to
             # her (director.ATTENTIVE) -- so check back shortly.
             self._wander_timer.start(3_000)
             return
         style = self._activity_style()
-        if style.stay:
+        if style.stay and not companion:
             # Resting/napping/keeping you company while you focus: stay put
             # (sitting, if the activity sits) until the activity ends.
             if style.sit and sprites.SIT and not self._sitting:
@@ -210,6 +226,9 @@ class WanderMixin:
         # curiosity-flavored targets instead of a plain wander -- consumed
         # here so it never leaks into the wander cycle after this one.
         goal_bias, self._pending_goal_bias = self._pending_goal_bias, None
+        if self._companion_active():
+            self._companion_step()  # "follow me": walk to the cursor, or wait beside it
+            return
         # The current activity keeps steering every walk while it lasts,
         # not just the first one after it started.
         style = self._activity_style()
@@ -402,16 +421,23 @@ class WanderMixin:
         pet for a follow/chase, closer than a single walk step -- and the
         caller picks a normal target instead."""
         self._cursor_mode = forced_mode or self._pick_cursor_mode()
+        self._follow_speed_now = 0.0  # she gets going over about half a second
+        self._follow_side = 0  # starts on the side she is already on
+        self._gait = "walk"
         self._update_follow_target()
         speed = _WALK_SPEED_PX.get(self.mood, 3.0)
         if (
             self._cursor_mode != "run_away"
-            and math.hypot(self._wander_target.x() - self.x(), self._wander_target.y() - self.y()) <= speed
+            and math.hypot(self._wander_target.x() - self.x(), self._wander_target.y() - self.y())
+            <= max(speed, motion.ARRIVE_TOL_PX)
         ):
             self._cursor_mode = None
             return False
         self._following = True
-        self._follow_until = time.monotonic() + random.uniform(*_FOLLOW_DURATION_S)
+        # An ordinary session is a few seconds of shadowing; "follow me" lasts
+        # until told to stop (the step loop keeps renewing this).
+        session_s = 20.0 if self._companion_active() else random.uniform(*_FOLLOW_DURATION_S)
+        self._follow_until = time.monotonic() + session_s
         self._patrol_facing = None
         new_facing = 1 if self._wander_target.x() >= self.x() else -1
         self._begin_walk(new_facing, allow_reverse=False)
@@ -460,24 +486,101 @@ class WanderMixin:
             y = max(band_top, min(self.y(), band_bottom))
             self._wander_target = QPoint(x, y)
             return
-        if self._cursor_mode == "chase":
-            x = max(zones["origin_x"], min(cursor.x(), zones["max_x"]))
-            y = max(band_top, min(cursor.y(), band_bottom))
-            self._wander_target = QPoint(x, y)
-            return
-        if cursor.x() < zones["origin_x"] + zones["screen_width"] / 2:
-            x = min(cursor.x(), zones["left_zone"][1])
-        else:
-            x = max(cursor.x(), zones["right_zone"][0])
-        x = max(zones["origin_x"], min(x, zones["max_x"]))
+        # Follow and chase aim for a point beside the cursor, on the side she
+        # came from -- not onto it, and not clamped into the screen-edge zones
+        # (which kept her away from a cursor in the middle of the screen, so
+        # she never arrived). A chase closes to pouncing range; a follow keeps
+        # a comfortable stand-off.
+        half = self.width() / 2
+        standoff = motion.CATCH_PX if self._cursor_mode == "chase" else motion.STANDOFF_PX
+        target_cx, self._follow_side = motion.standoff_target(
+            cursor.x(), self.x() + half, self._follow_side,
+            zones["origin_x"] + half, zones["max_x"] + half, standoff,
+        )
         y = max(band_top, min(cursor.y(), band_bottom))
-        self._wander_target = QPoint(x, y)
+        self._wander_target = QPoint(int(target_cx - half), y)
 
     def _finish_follow(self) -> None:
         """Follow session over -- settle back into the normal wander cycle."""
         self._following = False
         self._follow_until = 0.0
+        self._follow_speed_now = 0.0
+        self._gait = "walk"
         self._finish_wander()
+
+    # -- "follow me": stay with the cursor until told to stop ----------------------
+
+    def _on_companion_request(self, mode: str = "", **_ignored) -> None:
+        """A voice command about where she goes (published by the intents in
+        command_intents.py; runs on the Qt thread via the bus)."""
+        if mode == "follow":
+            self.start_companion()
+        elif mode == "stop":
+            self.stop_companion()
+        elif mode == "sit_window" and hasattr(self, "perch_on_window"):
+            self.perch_on_window()
+        elif mode == "get_down" and hasattr(self, "get_down_from_window"):
+            self.get_down_from_window()
+
+    def _companion_active(self) -> bool:
+        return time.monotonic() < self._companion_until
+
+    def start_companion(self) -> None:
+        """"Follow me" / "come here": she walks to your cursor and keeps
+        coming along as it moves, for up to _COMPANION_DURATION_S (renewed
+        while the cursor moves; it ends quietly once the cursor has been still
+        for _COMPANION_IDLE_S). Stands up from a seat or a window first."""
+        now = time.monotonic()
+        self._companion_until = now + _COMPANION_DURATION_S
+        self._companion_cursor = None
+        self._companion_waiting = False
+        if self._sitting_on_window:
+            self._leave_window_seat()
+        self._pending_window_sit = self._pending_window_peek = self._pending_quiet_sit = False
+        self._sitting_quiet = False
+        self._cancel_forced_pose()
+        if self._following and self._cursor_mode == "run_away":
+            self._finish_follow()
+        self._wander_timer.start(200)  # set off right away
+
+    def stop_companion(self) -> None:
+        """"Stop following" / "stay here": ends follow-me mode where she is."""
+        was_on = self._companion_until > 0.0
+        self._companion_until = 0.0
+        self._companion_waiting = False
+        if self._following:
+            self._finish_follow()
+        elif was_on:
+            self._wander_timer.start(_COMPANION_RECHECK_MS)
+
+    def _companion_step(self) -> None:
+        """One "follow me" decision (the wander timer): walk to the cursor if
+        it is clearly away, otherwise keep waiting beside it, facing it. Ends
+        the mode once the cursor has been still for _COMPANION_IDLE_S."""
+        now = time.monotonic()
+        cursor = QCursor.pos()
+        here = (cursor.x(), cursor.y())
+        if self._companion_cursor is None or here != self._companion_cursor:
+            self._companion_cursor = here
+            self._companion_until = max(self._companion_until, now + _COMPANION_IDLE_S)
+        me_cx = self.x() + self.width() / 2
+        if motion.should_move_again(me_cx, cursor.x()) or not self._companion_waiting:
+            if self._try_start_follow(forced_mode="follow"):
+                self._companion_waiting = False
+                return
+        # Close enough: wait beside the cursor, turned toward it.
+        self._companion_waiting = True
+        self._facing = motion.facing_toward(me_cx, cursor.x(), self._facing)
+        self._wander_timer.start(_COMPANION_RECHECK_MS)
+
+    def _companion_arrive(self) -> None:
+        """Reached her spot beside the cursor in follow-me mode: stop and wait
+        there (no sitting down), facing it."""
+        self._companion_waiting = True
+        cursor = QCursor.pos()
+        self._facing = motion.facing_toward(self.x() + self.width() / 2, cursor.x(), self._facing)
+        self._cursor_mode = None
+        self._finish_follow()
 
     def _finish_wander(self) -> None:
         self._is_wandering = False
@@ -509,6 +612,10 @@ class WanderMixin:
         style = self._activity_style()
         pause_factor = self._personality.wander_pause_factor() * style.pause
         low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])
+        if self._companion_active():
+            self._wander_timer.start(_COMPANION_RECHECK_MS)  # "follow me": keep checking where you went
+            self._sitting = False
+            return
         self._wander_timer.start(random.randint(int(low * pause_factor), int(high * pause_factor)))
 
         # Arrived at a window-sit target: always sits (not the usual dice
@@ -675,30 +782,52 @@ class WanderMixin:
             return  # freeze in place mid-conversation instead of walking off
         if self._turning:
             return  # a mid-walk turn clip is playing; walking resumes when it finishes
+        speed = _WALK_SPEED_PX.get(self.mood, 3.0) * self.worker.state.appearance.speed_scale
         if self._following:
-            # Cursor-shadowing session: keep re-pointing the target at the
-            # cursor (clamped to the bottom strip + edge zones) until the
-            # timer runs out or it catches up to a parked cursor.
-            if time.monotonic() >= self._follow_until:
+            # Cursor-shadowing session: keep re-pointing the target at a spot
+            # beside the cursor until the timer runs out, she arrives, or (a
+            # "follow me" session) she is told to stop.
+            now = time.monotonic()
+            if self._companion_active():
+                self._follow_until = max(self._follow_until, now + 20.0)
+            if now >= self._follow_until:
                 self._finish_follow()
                 return
             self._update_follow_target()
             if self._cursor_mode in ("chase", "follow"):
-                cursor = QCursor.pos()
-                if math.hypot(cursor.x() - self.x(), cursor.y() - self.y()) < _SIT_BESIDE_DISTANCE:
-                    self._settle_beside_cursor()
+                half = self.width() / 2
+                me_cx = self.x() + half
+                target_cx = self._wander_target.x() + half
+                if motion.arrived(me_cx, target_cx):
+                    if self._cursor_mode == "follow" and self._companion_active():
+                        self._companion_arrive()
+                    else:
+                        self._settle_beside_cursor()
                     return
+                # Speed follows the distance still to go: eased as she
+                # arrives, hurrying (and breaking into a run) when you are far
+                # away, and built up over the first half second instead of
+                # starting at full pace.
+                remaining = abs(target_cx - me_cx)
+                if self._cursor_mode == "follow":
+                    self._gait = motion.gait_for(remaining, self._gait)
+                gait = self._gait if self._cursor_mode == "follow" else "walk"
+                wanted = motion.approach_speed(remaining, speed, gait)
+                if self._cursor_mode == "chase":
+                    wanted *= _CHASE_SPEED_MULT
+                self._follow_speed_now = motion.ramp(self._follow_speed_now, wanted)
+                speed = max(self._follow_speed_now, 0.6)
         current = self.pos()
         dx = self._wander_target.x() - current.x()
         dy = self._wander_target.y() - current.y()
         distance = math.hypot(dx, dy)
-        speed = _WALK_SPEED_PX.get(self.mood, 3.0) * self.worker.state.appearance.speed_scale
-        if self._following and self._cursor_mode == "chase":
-            speed *= _CHASE_SPEED_MULT
         if distance <= speed:
             self.move(self._wander_target)
             if self._following:
-                self._finish_follow()  # caught up to the cursor -- chase over
+                if self._cursor_mode == "follow" and self._companion_active():
+                    self._companion_arrive()
+                else:
+                    self._finish_follow()  # caught up to the cursor -- chase over
             else:
                 self._finish_wander()
             return

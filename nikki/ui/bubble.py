@@ -812,6 +812,8 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # Phase 4: react to the aggregated context events (a toast arrived,
         # the focused app changed) instead of polling each sensor itself.
         worker.bus.subscribe("app_focused", self._on_app_focused)
+        # "follow me", "stay here", "sit on my window", "get down" (voice commands).
+        worker.bus.subscribe("companion_request", self._on_companion_request)
         # Phase 5: a learned routine recurred -- say its line.
         worker.bus.subscribe("habit_detected", self._on_habit_detected)
         # Character 2.0 Phase 5: a relationship milestone was reached for

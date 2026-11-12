@@ -689,7 +689,7 @@ class AnimationMixin:
             # cycled at "run"'s faster _ACTION_FRAME_MS, so the legs
             # visibly keep pace with the higher ground speed instead of
             # looking like a slide.
-            if self._following and self._cursor_mode == "chase":
+            if self._following and (self._cursor_mode == "chase" or getattr(self, "_gait", "walk") == "run"):
                 self._set_action("run", self._walk_clip())
             else:
                 self._set_action("walk", self._walk_clip())

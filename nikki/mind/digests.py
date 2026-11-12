@@ -1,0 +1,106 @@
+"""Daily digests (P2.5 of docs/NIKKI_INTELLIGENCE_PLAN.md): one small summary
+per day that outlives the 14-day raw journal, so weekly and monthly views
+never need longer raw retention.
+
+A digest holds counts and names only -- minutes per app and project, how
+often focus switched, meetings, interviews, reminders done, the plan the user
+gave -- the same facts summarize_day already derives. Written on the tick
+while NIKKI_ACTIVITY_INSIGHTS is on; kept until the user deletes it ("forget
+today" / "forget everything"); prune_old on the journal never touches it.
+"""
+from __future__ import annotations
+
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from nikki.core.config import DATA_DIR
+from nikki.core.save import load_json, save_json_atomic
+from nikki.ai.session_journal import day_summary, _entries_for_day
+from nikki.mind import activity
+
+DIGEST_DIR = DATA_DIR / "digests"
+
+
+def build_digest(journal, day: date, now: float | None = None) -> dict | None:
+    """The digest for `day` from the journal, or None when the journal holds
+    nothing for it (no empty files)."""
+    now = time.time() if now is None else now
+    entries = _entries_for_day(journal, day)
+    if not entries:
+        return None
+    until = now if day == datetime.fromtimestamp(now).date() else None
+    summary = day_summary(journal, day, now)
+    segments = activity.segments_from_journal(entries, until=until)
+    switches = sum(1 for a, b in zip(segments, segments[1:]) if a.app != b.app)
+    return {
+        "day": day.isoformat(),
+        "app_minutes": {k: round(v, 1) for k, v in summary["app_minutes"].items()},
+        "project_minutes": {k: round(v, 1) for k, v in activity.minutes_by(segments, "project").items()},
+        "coding_minutes": summary["coding_minutes"],
+        "segments": len(segments),
+        "switches": switches,
+        "exchanges": summary["exchanges"],
+        "meetings": list(summary["meetings"]),
+        "interviews": list(summary["interviews"]),
+        "reminders_done": list(summary["reminders_done"]),
+        "breaks": summary["breaks"],
+        "plan": summary["plan"],
+        "accomplishments": [],
+    }
+
+
+class DigestStore:
+    def __init__(self, directory: Path = DIGEST_DIR) -> None:
+        self._dir = Path(directory)
+
+    def _path(self, day: date) -> Path:
+        return self._dir / f"{day.isoformat()}.json"
+
+    def load(self, day: date) -> dict | None:
+        data = load_json(self._path(day), None)
+        return data if isinstance(data, dict) else None
+
+    def save(self, digest: dict) -> None:
+        self._dir.mkdir(parents=True, exist_ok=True)
+        save_json_atomic(self._path(date.fromisoformat(digest["day"])), digest)
+
+    def days(self) -> list[date]:
+        found = []
+        for path in self._dir.glob("*.json"):
+            try:
+                found.append(date.fromisoformat(path.stem))
+            except ValueError:
+                continue
+        return sorted(found)
+
+    def refresh(self, journal, now: float | None = None) -> None:
+        """Rewrite today's digest and finalise yesterday's if it is missing
+        (the first tick after midnight). Accomplishments the user confirmed
+        are kept across a rewrite."""
+        now = time.time() if now is None else now
+        today = datetime.fromtimestamp(now).date()
+        for day in (today - timedelta(days=1), today):
+            if day != today and self.load(day) is not None:
+                continue
+            digest = build_digest(journal, day, now)
+            if digest is None:
+                continue
+            previous = self.load(day)
+            if previous:
+                digest["accomplishments"] = previous.get("accomplishments", [])
+            self.save(digest)
+
+    def forget_today(self, now: float | None = None) -> int:
+        today = datetime.fromtimestamp(time.time() if now is None else now).date()
+        path = self._path(today)
+        existed = path.exists()
+        path.unlink(missing_ok=True)
+        return int(existed)
+
+    def forget_all(self) -> int:
+        removed = 0
+        for path in self._dir.glob("*.json"):
+            path.unlink(missing_ok=True)
+            removed += 1
+        return removed

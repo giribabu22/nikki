@@ -904,6 +904,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         journal = getattr(state, "journal", None)
         if journal is not None:
             journal.forget_all()
+        digests = getattr(state, "digests", None)
+        if digests is not None:
+            digests.forget_all()
         conv = getattr(state, "conversation", None)
         if conv is not None:
             conv.clear()
@@ -923,6 +926,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         removed = state.episodic_memory.forget_today()
         journal = getattr(state, "journal", None)
         logged = journal.forget_today() if journal is not None else 0
+        digests = getattr(state, "digests", None)
+        if digests is not None:
+            digests.forget_today()
         conv = getattr(state, "conversation", None)
         logged += conv.forget_today() if conv is not None else 0
         if removed:

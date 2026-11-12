@@ -87,7 +87,7 @@ from nikki.automation.browser import Browser, BrowserUnavailable, LazyBrowser
 from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
-from nikki.ai.context import DesktopContext
+from nikki.ai.context import DesktopContext, activity_insights_enabled
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
@@ -626,6 +626,8 @@ class BrowserWorker:
         self.state.semantic_memory.prune_stale()
         self.state.episodic_memory.prune_old()
         self.state.journal.prune_old()
+        if activity_insights_enabled():
+            self.state.digests.refresh(self.state.journal)
         # Phase 7: cross the daily routine bucket if the hour changed --
         # publishes routine_transition exactly once per boundary (see
         # RoutineScheduler.check), which Bubble speaks a wake/sleep quip for.

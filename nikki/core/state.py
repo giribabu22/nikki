@@ -43,6 +43,7 @@ from nikki.ai.routine import RoutineScheduler
 from nikki.ai.semantic_memory import SemanticMemoryStore
 from nikki.ai.session_journal import SessionJournal
 from nikki.ai.threads import ThreadStore
+from nikki.mind.digests import DigestStore
 from nikki.interaction.user_controls import UserControls
 
 if TYPE_CHECKING:
@@ -100,6 +101,9 @@ class NikkiState:
         # of every exchange, what Nikki did, and the context around it, fed
         # from the bus (see nikki/ai/session_journal.py).
         self.journal = SessionJournal()
+        # P2.5: permanent per-day summaries of that journal (consent-gated,
+        # see nikki/mind/digests.py).
+        self.digests = DigestStore()
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).
         self.threads = ThreadStore()

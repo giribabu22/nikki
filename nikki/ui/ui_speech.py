@@ -316,7 +316,11 @@ class SpeechMixin:
         started = tts.playback_started_at
         # The body and mouth follow the voice: live only while audio plays.
         self._voice_live = perf is not None and started is not None
-        self._mouth_open = self._voice_live and performance.mouth_open(perf, time.monotonic() - started)
+        # The mouth follows what you hear: the speaker's buffering delays
+        # the sound a little behind the moment playback started.
+        heard_s = time.monotonic() - started - tts.output_latency_s if self._voice_live else 0.0
+        self._mouth_level = performance.mouth_level(perf, heard_s) if self._voice_live else 0.0
+        self._mouth_open = self._voice_live and performance.mouth_open(perf, heard_s)
         if perf is not None and started is None:
             # Playback for the current line finished (or was cut off by
             # stop_speaking) -- the performance's transient emotion is no

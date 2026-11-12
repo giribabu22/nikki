@@ -829,6 +829,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # the body and mouth follow the voice.
         self._voice_live = False
         self._mouth_open = False
+        self._mouth_level = 0.0
         self._phase = 0.0
         worker.bus.subscribe("state_changed", self._apply_status)
         worker.bus.subscribe("user_said", lambda text="": self._show_user_speech(text))

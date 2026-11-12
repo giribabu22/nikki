@@ -164,6 +164,7 @@ class Avatar3DMixin:
             hop=-self._bounce_offset() / _SPRITE_H,
             voice_live=self._voice_live,
             mouth_open=self._mouth_open,
+            mouth_level=getattr(self, "_mouth_level", None),
             playing=self._avatar_3d.playing_action(),
             look=look,
             cursor=(float(cursor.x() - head.x()), float(cursor.y() - head.y())),

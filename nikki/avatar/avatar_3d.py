@@ -241,6 +241,7 @@ class AvatarDriver:
         now: float = 0.0,
         expression: str | None = None,
         perched: bool = False,
+        mouth_level: float | None = None,
     ) -> dict[str, object]:
         """`playing` is the scene's current action, read back each tick: a
         self-ending one-shot (a 2s wave) outlasts the pet's sprite timing for
@@ -250,7 +251,9 @@ class AvatarDriver:
         the feeling her face shows when it differs from `mood` -- the
         transient emotion of the line she is speaking (expressions.py).
         `perched` is true while she sits on a window's edge: a seated action
-        then plays the model's perch pose, when it has one."""
+        then plays the model's perch pose, when it has one. `mouth_level`
+        (0-1) is how loud her voice is right now (performance.mouth_level);
+        with it the glow and the head lift follow the real audio."""
         target = self.action_for(action)
         if perched and action in ("sitting", "sit_down") and self.model in PERCH_ACTION:
             target = PERCH_ACTION[self.model]
@@ -271,6 +274,15 @@ class AvatarDriver:
         yaw, pitch = self._look(look, status, cursor, body_yaw, body_facing, now)
         self._listening_nod(status, mic_level, now)
         mood_pitch, mood_tilt, tempo = MOOD_POSTURE.get(mood, (0.0, 0.0, 1.0))
+        if voice_live and mouth_level is not None:
+            # Quantized to tenths so a steady voice doesn't resend the scene
+            # every tick (the QML eases between values anyway).
+            level = round(min(max(float(mouth_level), 0.0), 1.0), 1)
+            voice_level = round(0.25 + 0.75 * level, 2)
+            talk_bob = round(TALK_BOB * level, 2)
+        else:
+            voice_level = 1.0 if mouth_open else (0.4 if voice_live else 0.0)
+            talk_bob = TALK_BOB if mouth_open else 0.0
         wanted = {
             "compact": True,  # the pet's tight framing: feet on the window's bottom edge
             "action": target,
@@ -279,11 +291,11 @@ class AvatarDriver:
             "travelling": travelling,
             "tiltAngle": round(float(tilt), 2),
             "hop": round(float(hop), 3),
-            "voiceLevel": 1.0 if mouth_open else (0.4 if voice_live else 0.0),
+            "voiceLevel": voice_level,
             "lookYaw": round(yaw, 1),
             "lookPitch": round(pitch + mood_pitch, 1),
             "lookRoll": round(mood_tilt * body_facing, 1),  # tilts toward the side she's facing
-            "talkBob": TALK_BOB if mouth_open else 0.0,
+            "talkBob": talk_bob,
             "nodCount": self._nods,
             "tempo": tempo,
             "mood": mood,

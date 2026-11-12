@@ -154,6 +154,10 @@ class NikkiPerformance:
     body: str | None = None
     priority: str | None = None
     intensity: float | None = None
+    # Loudness of the real synthesized audio, ENVELOPE_HZ values per second
+    # (0-1, see speech_envelope). Empty when only the text is known; the
+    # mouth then falls back to the estimated word clock.
+    envelope: tuple[float, ...] = ()
 
 
 def estimate_word_timings(text: str, duration_s: float) -> list[WordTiming]:
@@ -183,6 +187,7 @@ def build_performance(
     body: str | None = None,
     priority: str | None = None,
     intensity: float | None = None,
+    envelope: tuple[float, ...] = (),
 ) -> NikkiPerformance:
     words = tuple(estimate_word_timings(text, duration_s))
     return NikkiPerformance(
@@ -193,7 +198,60 @@ def build_performance(
         body=body,
         priority=priority,
         intensity=intensity,
+        envelope=tuple(envelope),
     )
+
+
+# -- lip sync from the real audio ---------------------------------------------
+# The mouth follows how loud her voice actually is, frame by frame, instead
+# of guessing syllables from letter counts: pauses, commas and stressed
+# words all show up because they are in the audio.
+ENVELOPE_HZ = 50  # one mouth value per 20 ms, faster than the UI tick
+# Quieter than this share of the line's loud parts counts as a closed mouth
+# (breaths, the tail of a word).
+_ENVELOPE_GATE = 0.12
+# Lips close a little slower than they open: each frame keeps this share of
+# the previous level when the voice drops, so the mouth doesn't flicker.
+_ENVELOPE_RELEASE = 0.55
+# The 2D face's open/closed mouth flips at this level.
+MOUTH_OPEN_LEVEL = 0.3
+
+
+def speech_envelope(samples, sample_rate: int, hz: int = ENVELOPE_HZ) -> tuple[float, ...]:
+    """The loudness of `samples` (mono audio) as ENVELOPE_HZ values per
+    second between 0 and 1, normalized to the line's own loud parts so a
+    quiet whisper and a cheer both move the mouth fully."""
+    import numpy as np
+
+    data = np.asarray(samples, dtype=np.float32).reshape(-1)
+    hop = max(1, int(sample_rate // hz))
+    count = len(data) // hop
+    if count == 0:
+        return ()
+    rms = np.sqrt(np.mean(data[: count * hop].reshape(count, hop) ** 2, axis=1))
+    loud = float(np.percentile(rms, 95))
+    if loud <= 1e-6:
+        return (0.0,) * count
+    levels = np.clip(rms / loud, 0.0, 1.0)
+    levels[levels < _ENVELOPE_GATE] = 0.0
+    out: list[float] = []
+    previous = 0.0
+    for value in levels.tolist():
+        previous = value if value >= previous else max(value, previous * _ENVELOPE_RELEASE)
+        out.append(round(previous, 3))
+    return tuple(out)
+
+
+def mouth_level(performance: NikkiPerformance, elapsed_s: float) -> float:
+    """How open her mouth is (0-1) `elapsed_s` into the line: the real
+    audio's loudness when it is known, else the estimated syllable clock
+    (mouth_viseme_level)."""
+    if performance.envelope:
+        index = int(elapsed_s * ENVELOPE_HZ)
+        if 0 <= index < len(performance.envelope) and elapsed_s >= 0.0:
+            return performance.envelope[index]
+        return 0.0
+    return mouth_viseme_level(performance, elapsed_s)
 
 
 def revealed_text(performance: NikkiPerformance, elapsed_s: float) -> str:
@@ -226,7 +284,10 @@ def mouth_open(performance: NikkiPerformance, elapsed_s: float) -> bool:
     estimated word clock that reveals the bubble text: shut at each word's
     edges, and flapping inside a word at roughly one open-close per
     syllable (~3 letters). Closed outside the line or with no timings --
-    an estimate, like the word timings themselves, not phoneme alignment."""
+    an estimate, like the word timings themselves, not phoneme alignment.
+    With the real audio's envelope, open whenever her voice is loud enough."""
+    if performance.envelope:
+        return mouth_level(performance, elapsed_s) >= MOUTH_OPEN_LEVEL
     if not performance.words or elapsed_s < 0.0 or elapsed_s >= performance.duration_s:
         return False
     for word in performance.words:

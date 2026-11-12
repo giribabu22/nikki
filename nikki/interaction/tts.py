@@ -217,6 +217,10 @@ def is_busy() -> bool:
 # lock-needed reasoning as last_said above.
 current_performance: "performance.NikkiPerformance | None" = None
 playback_started_at: float | None = None
+# How long after sd.play() the sound actually leaves the speaker (the output
+# stream's buffering). The mouth runs this far behind playback_started_at
+# so it moves with what you hear, not with what was queued.
+output_latency_s: float = 0.0
 
 # Bumped each time a new line starts playing; a voice-interrupt trigger
 # captures the generation at listen-start time and stop_speaking() checks
@@ -479,10 +483,20 @@ def _announce_said(done) -> None:
         _notify_said(recorded, mood, priority)
 
 
+def _stream_latency() -> float:
+    """The running output stream's latency in seconds (0 if unknown)."""
+    try:
+        value = sd.get_stream().latency
+        value = value[1] if isinstance(value, (tuple, list)) else value
+        return min(max(float(value), 0.0), 0.5)
+    except Exception:
+        return 0.0
+
+
 def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
     """Plays synthesized lines in order. Same never-die, always-set-done
     contract as _worker(): a failed playback costs that line, nothing else."""
-    global current_performance, playback_started_at, _playback_generation
+    global current_performance, playback_started_at, _playback_generation, output_latency_s
     while True:
         text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
         try:
@@ -490,7 +504,13 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 # Cut off while this line was waiting its turn.
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 continue
-            current_performance = performance.build_performance(text, duration_s, mood, body, priority, intensity)
+            try:
+                envelope = performance.speech_envelope(samples, _SAMPLE_RATE)
+            except Exception:  # lip sync is a nicety; the line still plays
+                envelope = ()
+            current_performance = performance.build_performance(
+                text, duration_s, mood, body, priority, intensity, envelope=envelope
+            )
             playback_started_at = time.monotonic()
             latency.playing(playback_started_at)
             with _generation_lock:
@@ -500,6 +520,7 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 interrupt_listener.start(my_generation)
             try:
                 sd.play(samples, _SAMPLE_RATE)
+                output_latency_s = _stream_latency()
                 # After play() returns the audio is already running, so a
                 # listener's disk write (the conversation history) can't
                 # delay it.

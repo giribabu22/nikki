@@ -481,6 +481,12 @@ class AnimationMixin:
                 elif is_speaking_open and face_mood == "shocked":
                     painter.setPen(Qt.NoPen)
                     painter.drawEllipse(int(cx - 3), int(cy + 5), 6, 7)
+                elif is_speaking_open:
+                    # As wide as her voice is loud (performance.mouth_level).
+                    level = float(getattr(self, "_mouth_level", 1.0) or 0.0)
+                    height = 3 + round(4 * min(max(level, 0.0), 1.0))
+                    painter.setPen(Qt.NoPen)
+                    painter.drawEllipse(int(cx - 2), int(cy + 6), 4, height)
                 else:
                     painter.setPen(Qt.NoPen)
                     painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)

@@ -15,6 +15,7 @@ from nikki.companion import meetings
 from nikki.ai import context as context_module
 from nikki.mind import activity, day_plan, decide, digests as digests_mod, insights, recall, tasks, user_goals, work_prefs
 from nikki.mind import projects as projects_mod
+from nikki.mind import suggestions as suggestions_mod
 
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
@@ -240,6 +241,35 @@ def register(cmd_mod: Any) -> None:
         name = match.group("name").strip()
         return {"name": name} if name in known else None
 
+    def _handle_stop_suggesting(state, text, **_kw):
+        log = getattr(state, "suggestions", None)
+        kind = log.last_shown_kind() if log is not None else None
+        if kind is None:
+            tts.say("I haven't suggested anything yet that I could stop.")
+            return ActionResult(intent="STOP_SUGGESTING", ok=False)
+        log.mute_kind(kind)
+        tts.say(f"Okay, no more {kind.replace('_', ' ')} suggestions for a week.")
+        return ActionResult(intent="STOP_SUGGESTING")
+
+    def _handle_stop_all(state, text, **_kw):
+        log = getattr(state, "suggestions", None)
+        if log is not None:
+            log.set_muted_all(True)
+        tts.say("Okay, I'll stop making suggestions until you say resume suggestions.")
+        return ActionResult(intent="STOP_ALL_SUGGESTIONS")
+
+    def _handle_resume(state, text, **_kw):
+        log = getattr(state, "suggestions", None)
+        if log is not None:
+            log.set_muted_all(False)
+        tts.say("Okay, I'll make suggestions again, and I'll still back off when you turn them down.")
+        return ActionResult(intent="RESUME_SUGGESTIONS")
+
+    def _handle_helpfulness(state, text, **_kw):
+        log = getattr(state, "suggestions", None)
+        tts.say(suggestions_mod.describe_report(log.report(30)) if log is not None else "I haven't made any suggestions yet.")
+        return ActionResult(intent="SUGGESTION_REPORT")
+
     def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
         REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
                                  category="Planning", matcher=matcher, handler=handler))
@@ -267,5 +297,11 @@ def register(cmd_mod: Any) -> None:
         ["what tasks did you pick up", "show suggested tasks", "review suggested tasks"], _handle_suggested_tasks)
     reg("ACCEPT_SUGGESTED_TASKS", "Add the suggested tasks", ["add the suggested tasks", "accept suggested tasks", "accept the suggested tasks"], _handle_accept_tasks)
     reg("CLEAR_SUGGESTED_TASKS", "Dismiss the suggested tasks", ["clear suggested tasks", "dismiss suggested tasks", "clear the suggested tasks"], _handle_clear_tasks)
+    reg("STOP_SUGGESTING", "Stop the kind of suggestion I just made",
+        ["stop suggesting that", "don't suggest that again", "do not suggest that again", "stop offering that"], _handle_stop_suggesting, priority=80)
+    reg("STOP_ALL_SUGGESTIONS", "Stop all suggestions", ["stop all suggestions", "stop making suggestions", "no more suggestions"], _handle_stop_all, priority=80)
+    reg("RESUME_SUGGESTIONS", "Resume suggestions", ["resume suggestions", "start making suggestions again"], _handle_resume, priority=80)
+    reg("SUGGESTION_REPORT", "Say how my suggestions have gone",
+        ["how helpful are your suggestions", "how are your suggestions going", "were your suggestions helpful"], _handle_helpfulness)
     reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
     reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

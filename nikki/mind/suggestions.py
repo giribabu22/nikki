@@ -245,3 +245,21 @@ class SuggestionLog:
         self._state = {}
         self._save_state()
         return removed
+
+
+def describe_report(report: dict[str, dict[str, int]]) -> str:
+    """"Focus offers: 4 made, 3 taken, 1 declined." -- the 30 day record, in
+    words, so the user can judge whether the suggestions earn their place."""
+    if not report:
+        return "I haven't made any suggestions in the last month."
+    parts = []
+    for kind, c in sorted(report.items(), key=lambda kv: -kv[1]["shown"]):
+        said = [f"{c['accepted']} taken"] if c["accepted"] else []
+        if c["dismissed"]:
+            said.append(f"{c['dismissed']} declined")
+        if c["snoozed"]:
+            said.append(f"{c['snoozed']} put off")
+        if c["ignored"]:
+            said.append(f"{c['ignored']} ignored")
+        parts.append(f"{kind.replace('_', ' ')}: {c['shown']} made" + (", " + ", ".join(said) if said else ""))
+    return "In the last month, " + "; ".join(parts) + "."

@@ -1201,7 +1201,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WHY_SAID_THAT", speech=answer)
 
     _WHY_SAID_RE = re.compile(
-        r"\b(why (?:did|would|were) you (?:just )?(?:say|speak|talk|mention)|"
+        r"\b(why (?:did|would|were) you (?:just )?(?:say|speak|talk|mention|suggest|offer)|"
         r"why'd you (?:just )?(?:say|speak|mention)|"
         r"what made you (?:say|speak|mention)|"
         r"why are you talking)\b"

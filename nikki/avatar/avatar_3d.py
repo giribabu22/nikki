@@ -47,11 +47,11 @@ _ACTIONS = {
         "sit_down": "sit", "sitting": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
         "sad": "pose", "apology": "pose", "grumpy": "pose", "dead": "pose",
         "bow": "happy", "thank_you": "happy", "talk": "happy",
-        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "tease": "shy", "shocked": "surprise",
+        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "tease": "shy", "shocked": "surprise", "happy": "happy", "proud": "cheer", "listen": "listen", "agree": "agree", "disagree": "headShake",
     },
     "human": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
-        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn",
+        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
     },
     "girl": {
         "idle": "Idle", "walk": "Walk", "run": "Run", "dance": "Cheer",
@@ -59,13 +59,13 @@ _ACTIONS = {
         "bow": "Expression_happy", "thank_you": "Expression_happy", "talk": "Expression_happy",
         "cheer": "Cheer", "stretch": "Cheer", "wave": "Wave", "tease": "Expression_shy",
         "sad": "Expression_sad", "apology": "Expression_sad", "grumpy": "Expression_angry",
-        "shocked": "Expression_surprised", "dead": "SitIdle",
+        "shocked": "Expression_surprised", "dead": "SitIdle", "happy": "Expression_happy", "proud": "Cheer",
     },
     "robot": {
         "idle": "Idle", "walk": "Walking", "run": "Running", "dance": "Dance",
         "sleepy": "Sitting", "sit_down": "Sitting", "sitting": "Sitting", "stand_up": "Standing",
         "bow": "Yes", "thank_you": "Yes", "cheer": "Jump", "stretch": "Jump", "wave": "Wave",
-        "tease": "No", "sad": "No", "apology": "No", "dead": "Death",
+        "tease": "No", "sad": "No", "apology": "No", "dead": "Death", "happy": "Yes", "proud": "ThumbsUp", "shocked": "Jump",
     },
 }
 
@@ -80,9 +80,9 @@ PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py rend
 # Model actions that hand back to idle by themselves when their clip ends (the
 # model QML's onFinished). The others loop until told otherwise.
 _SELF_ENDING = {
-    "michelle": {"wave", "cheer", "happy", "shy", "surprise"},
+    "michelle": {"wave", "cheer", "happy", "shy", "surprise", "agree", "headShake"},
     # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)
-    "human": {"jump", "cheer", "dance", "turn", "wave", "happy"},
+    "human": {"jump", "cheer", "dance", "turn", "wave", "happy", "shy", "surprise"},
     "girl": {"Cheer", "Wave", "SitDown", "StandUp", "Expression_happy", "Expression_shy", "Expression_sad",
              "Expression_angry", "Expression_surprised"},
     "robot": {"Standing", "Jump", "Yes", "No", "Wave", "Punch", "ThumbsUp", "WalkJump"},
@@ -256,7 +256,9 @@ class AvatarDriver:
             target = PERCH_ACTION[self.model]
         # Her voice starting on an otherwise idle body: a small nod into the line.
         if voice_live and not self._voice_was_live and target == self.idle:
-            target = self._actions.get("talk", target)
+            target = (self._actions.get(expression) if expression else None) or self._actions.get("talk", target)
+        elif status == "listening" and target == self.idle and "listen" in self._actions:
+            target = self._actions["listen"]
         self._voice_was_live = voice_live
         sent = self._sent.get("action")
         if target == sent or (target == self.idle and sent in self._self_ending and playing == sent):

@@ -114,6 +114,12 @@ class QuickChatBar(QWidget):
     def _submit(self) -> None:
         text = self._input.text().strip()
         if text:
+            try:
+                from nikki.interaction import tts
+                if tts.is_speaking() or tts.is_busy():
+                    tts.stop_speaking()
+            except Exception:
+                pass
             self._input.clear()
             self.hide()
             self._on_submit(text)

@@ -48,6 +48,12 @@ _MAX_EVENTS = 5
 _MAX_FACTS = 20
 _MAX_TASKS = 25
 _MAX_TOPICS = 8
+# Open to-dos and goals handed to the model: enough to know what they're in
+# the middle of, few enough not to crowd the conversation.
+_MAX_ONGOING = 5
+# How they sounded (social_cues.py) colors replies for this long; an hour
+# later "you sounded stressed" is stale.
+USER_TONE_TTL_S = 15 * 60.0
 
 # Who Nikki is when she talks. Written as a character, not a rule list: a
 # rules-first "be useful first, warm second" prompt is what made her sound
@@ -60,8 +66,9 @@ _SYSTEM_PROMPT = (
     "You're warm, sharp, curious and a little mischievous. You have your own tastes and opinions -- you "
     "love games, music and discovering new things -- and you share them honestly instead of staying "
     "neutral. You know a lot, so when they ask something, actually answer it. "
-    "You notice how they're feeling; if they sound tired, stressed or excited, respond to that first. "
-    "You remember: the context lists what you know about them, what you've done together recently and "
+    "You notice how they're feeling; if they sound tired, stressed, sad, happy, or frustrated, connect with their emotional tone first with authentic empathy before jumping to solutions. Be an active, attuned listener. "
+    "Keep the thread across follow-up questions and ongoing tasks: build on what was just said, and never fall back on stock phrases or canned answers. "
+    "You remember: the context lists what you know about them, their active projects and ongoing tasks, what you've done together recently and "
     "what you've talked about before. Bring it up naturally when it fits (\"did the interview go "
     "okay?\"), never recite it, and never claim a memory that isn't there. Your own mood (and what "
     "caused it) and energy are in the context too; let them color how you talk, without reporting them "
@@ -442,6 +449,38 @@ def build_context(state, query: str | None = None) -> dict:
 
     mood_strength, mood_cause = _mood_cause(state)
 
+    # What they're in the middle of: their open to-dos (most urgent first)
+    # and the goals they set. Suggested tasks they haven't accepted yet
+    # (state.proposed_tasks) are not theirs, so they stay out.
+    ongoing_tasks: list[str] = []
+    notes = getattr(state, "notes", None)
+    if notes is not None and hasattr(notes, "pending_todos"):
+        try:
+            from nikki.mind import tasks as _tasks
+
+            today = datetime.now().date()
+            open_tasks = sorted(_tasks.pending(notes), key=lambda t: _tasks.score(t, today), reverse=True)
+            ongoing_tasks = [t.text for t in open_tasks if t.text][:_MAX_ONGOING]
+        except Exception:
+            pass
+    active_goals: list[str] = []
+    goals_store = getattr(state, "goals", None)
+    if goals_store is not None and hasattr(goals_store, "active"):
+        try:
+            active_goals = [f"{g.text} ({g.horizon})" for g in goals_store.active()][:_MAX_ONGOING]
+        except Exception:
+            pass
+
+    active_projects: list[str] = []
+    projects = getattr(state, "projects", None)
+    if projects is not None and hasattr(projects, "tracked"):
+        try:
+            active_projects = [p.name for p in projects.tracked()][:4]
+        except Exception:
+            pass
+
+    user_tone = recent_user_tone(state)
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
@@ -469,6 +508,10 @@ def build_context(state, query: str | None = None) -> dict:
         "open_thread": open_thread_q,
         "current_goal": current_goal,
         "pending_reminders": pending_reminders,
+        "ongoing_tasks": ongoing_tasks,
+        "active_goals": active_goals,
+        "active_projects": active_projects,
+        "user_tone": user_tone,
         "situation": situation_lines,
         "recalled": recalled,
     }
@@ -476,6 +519,23 @@ def build_context(state, query: str | None = None) -> dict:
 
 # Rule explanations (emotion_rules.py) talk to the user ("you praised
 # her"); in the model's context Nikki is "her" and the user is "the user".
+
+def recent_user_tone(state, now: float | None = None) -> str | None:
+    """The social cue of something they said in the last USER_TONE_TTL_S
+    (commands._feel_social_cue stores it), else None."""
+    cue = getattr(state, "last_user_cue", None)
+    at = getattr(state, "last_user_cue_at", None)
+    if not cue or at is None:
+        return None
+    now = time.monotonic() if now is None else now
+    return cue if now - at <= USER_TONE_TTL_S else None
+
+
+def describe_tone(cue: str) -> str:
+    """"user_expressed_tired" -> "expressed tired"."""
+    return cue.removeprefix("user_").replace("_", " ")
+
+
 _SECOND_PERSON = ((re.compile(r"\byour\b"), "the user's"), (re.compile(r"\byou\b"), "the user"))
 _SETTLING_PREFIX = "settling down after: "
 
@@ -571,6 +631,14 @@ def _format_context(context: dict) -> str:
         parts.append(f"waiting on question: '{context['open_thread']}'")
     if context.get("current_goal"):
         parts.append(f"current goal: {context['current_goal']}")
+    if context.get("user_tone"):
+        parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
+    if context.get("ongoing_tasks"):
+        parts.append(f"their open to-dos: {'; '.join(context['ongoing_tasks'])}")
+    if context.get("active_goals"):
+        parts.append(f"their goals: {'; '.join(context['active_goals'])}")
+    if context.get("active_projects"):
+        parts.append(f"active projects: {', '.join(context['active_projects'])}")
     if context.get("pending_reminders"):
         rem_str = ", ".join(context["pending_reminders"][:3])
         parts.append(f"pending reminders: {rem_str}")

@@ -82,6 +82,47 @@ _rule(
     r"\b(?:sit (?:there|here|with me)|stay (?:there|here)|just sit)\b",
     "Okay, I'll just sit here with you.",
 )
+_rule(
+    r"\b(?:stressed|rough day|bad day|tough day|anxious|overwhelmed)\b",
+    "Take a deep breath. You're doing your best, and I'm right here with you.",
+    "That sounds like a lot. I'm right here if you want to talk it through.",
+)
+_rule(
+    r"\b(?:i (?:finally )?(?:did it|passed|aced it|fixed it|finished it)|finally (?:finished|done)"
+    r"|it(?:'s| is) (?:finally )?working(?: now)?|it works now)\b",
+    "Yes! Huge win! So proud of you!",
+    "Awesome work! You totally crushed that.",
+)
+_rule(
+    r"\b(?:who are you|who r u|what are you|what's your story|tell me about yourself)\b",
+    "I'm Nikki! Your companion on this desktop -- here to help, chat, play, and keep you company.",
+    "I'm Nikki, your desktop partner! Ready for work, games, music, or just a good chat.",
+)
+_rule(
+    r"\b(?:love you|you're cute|you are cute|so sweet|best friend|i like you)\b",
+    "Aww, thank you! You're pretty awesome yourself.",
+    "That just made my whole {part}! Right back at you.",
+)
+_rule(
+    r"\b(?:talk to me|can we talk|let's chat|want to chat|tell me something)\b",
+    "I'm all ears! What's on your mind this {part}?",
+    "Always! Tell me what you're thinking about.",
+)
+_rule(
+    r"\b(?:are you there|can you hear me|are you listening|you listening)\b|^(?:testing|mic check)\b",
+    "Loud and clear! I'm right here.",
+    "Yep, hearing you perfectly! What's up?",
+)
+_rule(
+    r"\b(?:good morning|morning nikki)\b",
+    "Good morning! Hope your day gets off to a great start.",
+    "Morning! Ready when you are.",
+)
+_rule(
+    r"\b(?:good night|going to sleep|sweet dreams|off to bed)\b",
+    "Good night! Rest well and have sweet dreams.",
+    "Sleep well! I'll keep an eye on things while you rest.",
+)
 
 
 def _part_of_day(hour: int) -> str:
@@ -107,7 +148,7 @@ def _clean_thing(raw: str) -> str:
     return thing[:1].upper() + thing[1:] if thing else ""
 
 
-def reply(text: str, hour: int, rng: random.Random | None = None) -> str | None:
+def reply(text: str, hour: int, rng: random.Random | None = None, history=None) -> str | None:
     """A friendly answer to an everyday line, or None when it isn't small
     talk she can answer without thinking."""
     said = (text or "").strip()
@@ -121,5 +162,9 @@ def reply(text: str, hour: int, rng: random.Random | None = None) -> str | None:
         thing = _clean_thing(match.groupdict().get("thing") or "")
         if "{thing}" in replies[0] and not thing:
             continue
-        return rng.choice(replies).format(thing=thing, part=_part_of_day(hour))
+        if history is not None and hasattr(history, "pick_fresh"):
+            chosen = history.pick_fresh(list(replies), rng=rng)
+        else:
+            chosen = rng.choice(replies)
+        return chosen.format(thing=thing, part=_part_of_day(hour))
     return None

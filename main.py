@@ -7,14 +7,25 @@ means the mic only opens for the few seconds after you click the bubble.
 from __future__ import annotations
 
 import os
+import sys
+
+def _reexec_venv_if_needed() -> None:
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        venv_py = os.path.join(base_dir, ".venv", "Scripts", "python.exe")
+        if os.path.isfile(venv_py) and os.path.normcase(sys.executable) != os.path.normcase(venv_py):
+            import subprocess
+            sys.exit(subprocess.call([venv_py] + sys.argv))
+
+_reexec_venv_if_needed()
 
 # Suppress Qt's benign Windows DPI context warning when Win32/OpenCV initialized first
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 from nikki.ai import local_brain
 from nikki.core import crash_reporter, keystore, single_instance
-from nikki.interaction import face_auth, stt, tts
-from nikki.core.config import AUTH_REQUIRED
 from nikki.ui.bubble import run
 
 
@@ -27,14 +38,15 @@ def main() -> None:
     # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.
     local_brain.start()
 
-    if AUTH_REQUIRED:
-        stt.calibrate()  # before the passphrase fallback's listen -- see stt.calibrate
-        tts.say("Let me see who's there.")
-        name = face_auth.identify_or_passphrase(stt.listen)
-        if not name:
-            tts.say("I couldn't recognize you, and no passphrase matched. Shutting down.")
-            return
-        tts.say(f"Hello, {name}! Good to see you.")
+    # Pre-warm STT (Whisper) and TTS (OmniVoice) in parallel background threads
+    # so weights are loaded concurrently while Qt and 3D assets initialize.
+    try:
+        from nikki.interaction import stt, tts
+        stt.preload()
+        tts._ensure_worker()
+    except Exception:
+        pass
+
     run()
 
 

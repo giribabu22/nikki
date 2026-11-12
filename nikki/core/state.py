@@ -125,6 +125,10 @@ class NikkiState:
         # P8: what the user is learning and how far (nikki/mind/learning.py).
         self.learning = LearningStore()
         self.situation = None
+        # How the user last sounded (a social_cues.py cue) and when
+        # (monotonic): colors the next replies for a while (llm.recent_user_tone).
+        self.last_user_cue: str | None = None
+        self.last_user_cue_at: float | None = None
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).
         self.threads = ThreadStore()

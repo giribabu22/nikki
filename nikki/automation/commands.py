@@ -1066,9 +1066,15 @@ def _keyword_overreach(text: str) -> bool:
 
 def _is_conversation(text: str) -> bool:
     """With an AI key: should this go to Nikki herself rather than the
-    canned handler it happens to match?"""
+    canned handler it happens to match?
+
+    A feeling with no command and no request in it ("I'm so bored", "you're
+    sweet") is talk, so it skips the tool planner. "I'm bored, let's play
+    rock paper scissors" still reaches the game: a matched command wins."""
     matched = REGISTRY.match(text)
-    return matched is not None and (matched[0].name in _CHAT_INTENTS or _keyword_overreach(text))
+    if matched is None:
+        return social_cues.classify(text) is not None and not _wants_action(text)
+    return matched[0].name in _CHAT_INTENTS or _keyword_overreach(text)
 
 
 def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True) -> bool:
@@ -1092,6 +1098,9 @@ def _feel_social_cue(spoken_text: str, state: NikkiState) -> None:
     engine, which weighs it against context and the relationship."""
     engine = getattr(state, "emotion", None)
     cue = social_cues.classify(spoken_text)
+    if cue:
+        state.last_user_cue = cue
+        state.last_user_cue_at = time.monotonic()
     if cue and engine is not None:
         engine.feel(cue)
 
@@ -1162,7 +1171,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     # rust" ~ "what do you remember about me", 0.67) is someone talking to
     # her, not a command she misheard.
     suggestion = _closest_command(text, cutoff=_AI_DID_YOU_MEAN_CUTOFF if ai else 0.65)
-    if suggestion is not None:
+    if suggestion is not None and not social_cues.classify(text):
         _say(
             state,
             f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.',
@@ -1178,7 +1187,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     # Everyday chat ("what are you doing", "I'm bored") still gets a real
     # answer when the brain is unreachable or absent.
-    casual = smalltalk.reply(spoken_text, datetime.now().hour)
+    casual = smalltalk.reply(spoken_text, datetime.now().hour, history=getattr(state, "dialogue_history", None))
     if casual is not None:
         _say(state, casual, reason=f"I answered {speech_arbiter.quote_snippet(spoken_text)} myself because my AI brain couldn't be reached.")
         return

@@ -75,6 +75,21 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("user_expressed_happy", re.compile(
         r"\b(i'?m (so |really )?(happy|excited|glad|thrilled|pumped)|feeling (great|wonderful|fantastic|amazing))\b"
     )),
+    ("user_expressed_bored", re.compile(
+        r"\b(i'?m (so |really )?bored|boredom|nothing to do|so boring|entertain me)\b"
+    )),
+    ("user_asked_chat", re.compile(
+        r"\b(can we talk|let'?s talk|talk to me|let'?s chat|want to chat|tell me something|tell me a story)\b"
+    )),
+    ("user_curious_about_nikki", re.compile(
+        r"\b(who are you|what can you do|what'?s your story|tell me about yourself|how are you feeling|what do you think)\b"
+    )),
+    ("user_affectionate", re.compile(
+        r"\b(you'?re (so |really )?(cute|sweet|pretty|lovely)|i like you|love you nikki|best friend)\b"
+    )),
+    ("user_expressed_frustrated", re.compile(
+        r"\b(i'?m (so |really )?(frustrated|annoyed|irritated|mad)|this is frustrating|it'?s not working|ugh+)\b"
+    )),
 )
 
 _PUNCTUATION = re.compile(r"[^\w\s']")

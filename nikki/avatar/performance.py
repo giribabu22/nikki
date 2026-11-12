@@ -33,6 +33,7 @@ Pure, Qt/torch-free -- easy to unit test with fixed durations.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 # -- emotion -> performance matrix ------------------------------------------
@@ -238,3 +239,25 @@ def mouth_open(performance: NikkiPerformance, elapsed_s: float) -> bool:
             inner = (position - _WORD_EDGE) / (1.0 - 2 * _WORD_EDGE)
             return int(inner * syllables * 2) % 2 == 0
     return False
+
+
+def mouth_viseme_level(performance: NikkiPerformance, elapsed_s: float) -> float:
+    """Continuous mouth aperture level (0.0 to 1.0) at `elapsed_s`.
+    Smoothly models resonant syllable peaks and inter-word closures for
+    natural lip movement and audio-visual synchronization."""
+    if not performance.words or elapsed_s < 0.0 or elapsed_s >= performance.duration_s:
+        return 0.0
+    for word in performance.words:
+        if word.start_s <= elapsed_s < word.end_s:
+            position = (elapsed_s - word.start_s) / max(word.end_s - word.start_s, 1e-6)
+            if position < _WORD_EDGE or position > 1.0 - _WORD_EDGE:
+                return 0.0
+            letters = sum(ch.isalpha() for ch in word.word)
+            syllables = max(1, round(letters / _LETTERS_PER_SYLLABLE))
+            inner = (position - _WORD_EDGE) / (1.0 - 2 * _WORD_EDGE)
+            # Cycle through syllables with smooth sine peak
+            phase = (inner * syllables * 2) % 2
+            if 0.0 <= phase <= 1.0:
+                return round(float(math.sin(phase * math.pi)), 3)
+            return 0.0
+    return 0.0

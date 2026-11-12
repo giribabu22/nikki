@@ -462,7 +462,8 @@ class AnimationMixin:
             painter.setBrush(QBrush(QColor(20, 20, 20)))
             painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
         else:
-            mouth = "o" if getattr(self, "_mouth_open", False) else FACE_MOUTH.get(face_mood, "neutral")
+            is_speaking_open = getattr(self, "_mouth_open", False)
+            mouth = "o" if is_speaking_open else FACE_MOUTH.get(face_mood, "neutral")
             if mouth == "smile":
                 pen = QPen(QColor(20, 20, 20), 2)
                 painter.setPen(pen)
@@ -473,7 +474,16 @@ class AnimationMixin:
                 painter.drawArc(int(cx - 8), int(cy + 6), 16, 8, 20 * 16, 140 * 16)
             elif mouth == "o":
                 painter.setBrush(QBrush(QColor(20, 20, 20)))
-                painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
+                if is_speaking_open and FACE_MOUTH.get(face_mood) == "smile":
+                    pen = QPen(QColor(20, 20, 20), 1.5)
+                    painter.setPen(pen)
+                    painter.drawChord(int(cx - 5), int(cy + 5), 10, 6, 180 * 16, 180 * 16)
+                elif is_speaking_open and face_mood == "shocked":
+                    painter.setPen(Qt.NoPen)
+                    painter.drawEllipse(int(cx - 3), int(cy + 5), 6, 7)
+                else:
+                    painter.setPen(Qt.NoPen)
+                    painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
 
     def _paint_active(self, painter: QPainter) -> None:
         """Listening/thinking render as the pet itself with expressive

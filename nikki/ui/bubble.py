@@ -316,7 +316,36 @@ class BrowserWorker:
         # where it swallowed prompt answers (see stt.py's module docstring).
         audio_duck.restore_leftovers()  # volumes a crash mid-listen left lowered
         stt.calibrate()
-        self.orchestrator.say("Hi! I'm here -- tap me whenever you want to talk.")
+
+        if AUTH_REQUIRED:
+            self.bus.publish("state_changed", status="thinking")
+            self.orchestrator.perform(
+                "Let me see who's there.",
+                "curious",
+                reason="I said that because face authentication needed to check who was there.",
+                source="auth",
+            )
+            name = face_auth.identify_or_passphrase(stt.listen)
+            if not name:
+                self.orchestrator.perform(
+                    "I couldn't recognize you, and no passphrase matched. Shutting down.",
+                    "sad",
+                    reason="I said that because face verification could not confirm who was there.",
+                    source="auth",
+                )
+                self.bus.publish("quit_requested")
+                return
+            self._last_auth_time = time.monotonic()
+            self._away_since_auth = False
+            self.orchestrator.perform(
+                f"Hello, {name}! Good to see you.",
+                "happy",
+                reason=f"I greeted you because face recognition verified {name}.",
+                source="auth",
+            )
+            self.bus.publish("state_changed", status="idle")
+        else:
+            self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
 
         while True:
             kind, *rest = self._jobs.get()
@@ -620,14 +649,13 @@ class BrowserWorker:
                 self.bus.publish("state_changed", status="idle")
                 raise
         self.bus.publish("state_changed", status="thinking")
-        # Typed or menu-picked: a question this raises ("Should I click
-        # Save?") is answered by typing too, so no answer-listen opens.
+        # Typed, menu-picked or a nod: a question this raises ("Should I
+        # click Save?") is answered the same way, so no mic opens. Typed and
+        # spoken turns share one conversation history, so tapping her next
+        # carries straight on from what was typed.
         self._in_conversation = True
         try:
-            handle(phrase, browser, self.state)
-            self._last_exchange_at = time.monotonic()
-            self.state.affection.record("conversation")
-            self.state.relationship_memory.note_conversation()
+            self._respond(phrase, browser)
         finally:
             self._in_conversation = False
             self.bus.publish("state_changed", status="idle")
@@ -1202,6 +1230,8 @@ def run() -> None:
 
     bubble = Bubble(worker)
     bubble.show()
+    bubble.raise_()
+    bubble.activateWindow()
     # Talk from any app (talk_hotkey.py): same as tapping her.
     bubble.talk_hotkey_pressed.connect(bubble._on_talk_hotkey)
     bubble._talk_hotkey = talk_hotkey.TalkHotkey(bubble.talk_hotkey_pressed.emit, talk_hotkey.spec_from_env())

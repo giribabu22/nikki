@@ -283,6 +283,25 @@ class SemanticMemoryStore:
                 self._save()
         return removed
 
+    def correct_last(self, new_value: str, subject: str = "user") -> tuple[str, str] | None:
+        """Replace the value of the most recently added fact ("that's wrong,
+        it's X"), keeping its predicate. Returns (predicate, old value)."""
+        new_value = new_value.strip()
+        if not new_value:
+            return None
+        with self._lock:
+            for i in range(len(self._facts) - 1, -1, -1):
+                fact = self._facts[i]
+                if fact["subject"] == subject:
+                    old = fact["value"]
+                    fact["value"] = new_value
+                    fact["content"] = f"{subject} {fact['predicate']} {new_value}"
+                    fact["last_used_at"] = time.time()
+                    self._index = self._build_index()
+                    self._save()
+                    return fact["predicate"], old
+        return None
+
     def forget_matching(self, term: str, subject: str = "user") -> int:
         """Removes every fact whose predicate or value mentions `term`
         (case-insensitive) -- "forget everything about X"."""

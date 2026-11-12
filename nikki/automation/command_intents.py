@@ -1007,6 +1007,9 @@ def register_all_intents(cmd_mod: Any) -> None:
 
         now = time.time()
         tts.say(recall.describe_continuation(recall.continue_from(state, now), datetime.fromtimestamp(now).date()))
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_day_view")  # the plan and open to-dos, next to what she just said
         return ActionResult(intent="CONTINUE_FROM_YESTERDAY")
 
     def _handle_recall_about(state, text, match_info=None, **_kw):
@@ -1015,6 +1018,17 @@ def register_all_intents(cmd_mod: Any) -> None:
         topic = _topic(match_info or {})
         tts.say(recall.describe_recollections(topic, recall.recall(state, topic, limit=20)) if topic else "About what?")
         return ActionResult(intent="RECALL_ABOUT")
+
+    def _handle_correct_last(state, text, match_info=None, **_kw):
+        # The matcher saw lowercased text; take the value from the original so names keep their case.
+        said = re.search(r"(?:it's|it is|i meant|wrong|correction)[,:]?\s+(?:it's |it is |i meant )?(?P<v>.+)$", text, re.I)
+        value = re.sub(r"[^\w' .,-]+", "", said.group("v") if said else "").strip(" .")[:80]
+        fixed = state.semantic_memory.correct_last(value) if value else None
+        if fixed is None:
+            tts.say("I don't have anything recent to correct.")
+        else:
+            tts.say(f"Fixed. I had {fixed[0].replace('_', ' ')} {fixed[1]}; now it's {value}.")
+        return ActionResult(intent="CORRECT_LAST_FACT")
 
     def _handle_forget_about(state, text, match_info=None, **_kw):
         from nikki.mind import recall
@@ -1038,6 +1052,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))
     REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=re.compile(r"\bwhat do you (?:remember|know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_recall_about))
+    REGISTRY.register(Intent(name="CORRECT_LAST_FACT", description="Correct the last thing I remembered", risk=Risk.MEDIUM, priority=72, category="Memory", matcher=re.compile(r"^(?:no,? )?(?:that's wrong|that is wrong|correction)[,:]? (?:it's |it is |i meant )?(?P<value>.+)$"), handler=_handle_correct_last))
     REGISTRY.register(Intent(name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71, category="Memory", matcher=re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_forget_about))
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
     REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been"], handler=_handle_what_did_i_do))

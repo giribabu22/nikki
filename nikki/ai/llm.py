@@ -358,6 +358,20 @@ def build_context(state, query: str | None = None) -> dict:
         except Exception:
             pass
 
+    recalled: list[str] = []
+    if query:
+        try:
+            from nikki.mind import recall as _recall
+
+            # Facts are already in the context above; bring in what only the
+            # other stores know (days, memories, guesses, to-dos).
+            recalled = [
+                f"{r.text} ({r.store})"
+                for r in _recall.recall(state, query, limit=3, stores=("episode", "digest", "belief", "task", "note"))
+            ]
+        except Exception:
+            pass
+
     situation_lines: dict = {}
     try:
         from nikki.mind import situation as _situation
@@ -424,6 +438,7 @@ def build_context(state, query: str | None = None) -> dict:
         "current_goal": current_goal,
         "pending_reminders": pending_reminders,
         "situation": situation_lines,
+        "recalled": recalled,
     }
 
 
@@ -508,6 +523,8 @@ def _format_context(context: dict) -> str:
         parts.append(f"what you did together lately: {'; '.join(context['journal_recent'])}")
     if context.get("plan_today"):
         parts.append(f"today's plan: {context['plan_today']}")
+    if context.get("recalled"):
+        parts.append(f"relevant from memory: {'; '.join(context['recalled'])}")
     sit = context.get("situation") or {}
     if sit.get("observed"):
         parts.append(f"observed right now: {'; '.join(sit['observed'])}")

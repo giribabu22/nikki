@@ -153,7 +153,7 @@ def describe(s: Situation) -> str:
     if s.observed:
         parts.append("I can see " + "; ".join(s.observed) + ".")
     if s.guess is not None and s.guess.confidence >= beliefs_mod.SPEAK_FLOOR:
-        parts.append(f"{beliefs_mod.phrase(s.guess).capitalize()}, but that's a guess.")
+        parts.append(f"{beliefs_mod.sentence_case(beliefs_mod.phrase(s.guess))}, but that's a guess.")
     for b in s.confirmed:
         parts.append(f"You told me {b.claim}.")
     return " ".join(parts) or "I don't have enough to say what you're working on yet."
@@ -205,7 +205,7 @@ def refresh(state, now: float | None = None) -> Situation | None:
         return current
     candidate = store.ask_candidate(now)
     if candidate is not None:
-        text = f"{beliefs_mod.phrase(candidate).capitalize()}. Is that right?"
+        text = f"{beliefs_mod.sentence_case(beliefs_mod.phrase(candidate))}. Is that right?"
         queue.propose(
             "situation", text, 0.4, 20 * 60.0, now=now,
             thread=(threads.CONFIRM_SITUATION, {"belief": candidate.id}),

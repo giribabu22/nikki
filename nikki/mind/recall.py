@@ -19,7 +19,8 @@ from datetime import date, datetime, timedelta
 from nikki.ai.session_journal import describe_minutes
 from nikki.mind import embed
 
-_JOURNAL_KINDS = ("action", "episode", "goal", "event", "user_said")
+# Not "user_said": it would hand the user's own commands back to them as "memories".
+_JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
 _FUZZY_FLOOR = 0.3  # cosine a near-miss needs to be admitted when fuzzy recall is on
 

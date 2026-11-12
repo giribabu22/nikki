@@ -85,3 +85,11 @@ def test_low_confidence_guess_is_not_spoken():
     s = situation.assess([_ctx(0, "vs code", "nikki")], _now(6))
     assert s.guess is not None and s.guess.confidence < beliefs.SPEAK_FLOOR
     assert "guess" not in situation.describe(s)
+
+
+def test_project_names_keep_their_capitals_when_spoken(tmp_path):
+    store = BeliefStore(tmp_path / "b.jsonl")
+    s = situation.assess([_ctx(0, "vs code", "Nexus")], _now(40), beliefs=store)
+    assert "working on Nexus" in situation.describe(s) and "nexus" not in situation.describe(s)
+    assert beliefs.sentence_case("it looks like you're on Nexus") == "It looks like you're on Nexus"
+    assert beliefs.sentence_case("") == ""

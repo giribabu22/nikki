@@ -70,6 +70,12 @@ class Belief:
             return None
 
 
+def sentence_case(text: str) -> str:
+    """Upper-case the first letter only. str.capitalize() would lower-case the
+    rest and turn a project called Nexus into "nexus"."""
+    return text[:1].upper() + text[1:]
+
+
 def phrase(belief: Belief) -> str:
     """How a belief may be worded aloud: a confirmed one is a fact you told
     her, an inference is always hedged with how sure she is."""

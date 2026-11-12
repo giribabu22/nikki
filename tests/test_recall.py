@@ -119,3 +119,11 @@ def test_forget_matching_removes_from_facts_episodes_and_beliefs_only(tmp_path):
     assert recall.recall(state, "nikki", now=NOON, stores=("fact", "episode", "belief")) == []
     assert recall.forget_matching(state, "  ") == {"facts": 0, "memories": 0, "guesses": 0}
     assert state.digests.load(datetime.fromtimestamp(DAY).date()) is not None  # digests are left to "forget today/everything"
+
+
+def test_the_users_own_commands_are_not_recalled_as_memories(tmp_path):
+    state = _state(tmp_path)
+    state.journal.record("user_said", "track project nexus", {}, now=NOON - 600)
+    state.journal.record("action", "planner open_app: nexus", {}, now=NOON - 500)
+    found = recall.recall(state, "nexus", now=NOON)
+    assert [r.text for r in found] == ["planner open_app: nexus"]

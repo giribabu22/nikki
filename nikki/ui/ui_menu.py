@@ -21,7 +21,7 @@ from nikki.core import crash_reporter, debug_log, latency, updater, version
 from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
-from nikki.ai.context import app_awareness_enabled
+from nikki.ai.context import activity_insights_enabled, app_awareness_enabled
 from nikki.ui import ui_setup
 from nikki.ui.ui_help import HelpDialog
 from nikki.ui.ui_shared import _COLORS, _make_dot_icon
@@ -391,6 +391,8 @@ class MenuMixin:
         rows = [
             ("Presence / room scan", presence.enabled(), "NIKKI_PRESENCE_SCAN"),
             ("App awareness (music/video/coding modes, window-sit)", app_awareness_enabled(), "NIKKI_APP_AWARENESS"),
+            ("Daily activity summary (apps and projects, minutes only)", activity_insights_enabled(),
+             "NIKKI_ACTIVITY_INSIGHTS=true (needs NIKKI_APP_AWARENESS)"),
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
             ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local (on-device) or NIKKI_LLM_API_KEY"),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),

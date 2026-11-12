@@ -628,6 +628,12 @@ is no other entry point anymore.
   face gate, the presence scan and the vision games. The presence scan only
   detects whether a face is there. It never recognizes anyone and never
   stores a frame.
+- **Daily activity summary.** Opt-in (`NIKKI_ACTIVITY_INSIGHTS`, needs app
+  awareness). She keeps, per day, minutes per app and per project (a project
+  is a folder name under `NIKKI_PROJECTS_DIR`), how often your focus switched
+  and your build results. Window titles are read only to match a project name
+  and are never stored or sent; file names and contents are never read.
+  "Forget today" and "clear all Nikki memory" delete it.
 - **Your data stays local.** What she remembers (facts, conversations,
   journal, affection, appearance, her voice) and your optional profile
   (`data/profile.json`) live in `data/` on your machine, and are

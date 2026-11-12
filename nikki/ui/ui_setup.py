@@ -43,6 +43,7 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
         "NIKKI_APP_AWARENESS": "true" if values.get("app_awareness") else "false",
         "NIKKI_PRESENCE_SCAN": "true" if values.get("presence_scan") else "false",
         "NIKKI_PASSIVE_MEMORY": "true" if values.get("learn_from_talk") else "false",
+        "NIKKI_ACTIVITY_INSIGHTS": "true" if values.get("activity_insights") else "false",
         "NIKKI_UI_AUTOMATION": "true" if values.get("work_inside_apps") else "false",
 
     }
@@ -83,6 +84,7 @@ def prefill(current: dict[str, str], key_in_store: bool = False) -> dict:
         "app_awareness": current.get("NIKKI_APP_AWARENESS", "false").lower() == "true",
         "presence_scan": current.get("NIKKI_PRESENCE_SCAN", "false").lower() == "true",
         "learn_from_talk": current.get("NIKKI_PASSIVE_MEMORY", "false").lower() == "true",
+        "activity_insights": current.get("NIKKI_ACTIVITY_INSIGHTS", "false").lower() == "true",
         "work_inside_apps": current.get("NIKKI_UI_AUTOMATION", "false").lower() == "true",
     }
 
@@ -113,6 +115,11 @@ class SetupDialog(QDialog):
             "\"clear all Nikki memory\" wipes it)"
         )
         self._learn.setChecked(start["learn_from_talk"])
+        self._insights = QCheckBox(
+            "Keep a daily summary of which apps and projects you work in (needs the app option above; "
+            "names and minutes only, never window titles or contents)"
+        )
+        self._insights.setChecked(start["activity_insights"])
         self._inside_apps = QCheckBox("Work inside Notepad, File Explorer and VS Code (I always ask first)")
         self._inside_apps.setToolTip(
             'Lets you say "click save in notepad" or "type hello into notepad". I ask before every '
@@ -137,6 +144,7 @@ class SetupDialog(QDialog):
         layout.addWidget(self._apps)
         layout.addWidget(self._presence)
         layout.addWidget(self._learn)
+        layout.addWidget(self._insights)
         layout.addWidget(self._inside_apps)
         layout.addWidget(self._crash_opt_in)
         layout.addWidget(buttons)
@@ -150,6 +158,7 @@ class SetupDialog(QDialog):
             "app_awareness": self._apps.isChecked(),
             "presence_scan": self._presence.isChecked(),
             "learn_from_talk": self._learn.isChecked(),
+            "activity_insights": self._insights.isChecked(),
             "work_inside_apps": self._inside_apps.isChecked(),
             "crash_opt_in": self._crash_opt_in.isChecked(),
         }

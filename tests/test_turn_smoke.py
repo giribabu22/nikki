@@ -100,3 +100,60 @@ def test_a_mocked_turn_is_measured_and_quick(state, turn):
     assert measured["stt"] is not None
     assert measured["turn"] is not None, "the phrase end was never tied to the reply starting"
     assert measured["turn"][0] < MOCKED_TURN_BUDGET_S
+
+
+# -- the 2026-11-12 upgrades, through the same real wiring -------------------
+
+
+@pytest.mark.parametrize("said, expect", [
+    ("nothing yaar I am feeling boring", "Bored"),
+    ("what are you doing bro", "ou?"),  # "...What about you?" / "...You?"
+    ("yeah I am just planning to watch Naruto", "Naruto"),
+])
+def test_everyday_talk_gets_a_real_answer_when_no_model_answers(state, turn, monkeypatch, said, expect):
+    # Live logs: a code model, then "My head's a little foggy" for exactly these lines.
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: said)
+    monkeypatch.setattr(commands.llm, "available", lambda: False)
+    turn._listen_and_respond(browser=None)
+    assert expect in tts.last_said
+    assert "foggy" not in tts.last_said and "learning that one" not in tts.last_said
+
+
+def test_a_silent_tap_gets_one_nudge_then_a_second_chance(state, turn, monkeypatch):
+    listens = []
+
+    def fake_listen(source, phrase_time_limit=None, timeout=None):
+        listens.append(timeout)
+        if len(listens) == 1:
+            raise sr.WaitTimeoutError()
+        return sr.AudioData(b"\0\0" * 16_000, 16_000, 2)
+
+    monkeypatch.setattr(stt._recognizer, "listen", fake_listen)
+    monkeypatch.setattr(commands.llm, "available", lambda: False)
+    turn._listen_and_respond(browser=None)
+    assert listens[:2] == [bubble._TAP_LISTEN_S, bubble._TAP_RETRY_S]
+    assert tts.last_said == "It's 3 PM."  # the second attempt was heard and answered
+    said = [e.summary for e in state.journal.recent(50) if e.kind == "nikki_said"]
+    assert "I'm listening." in said and "I didn't hear anything." not in said
+
+
+def test_the_conversation_history_the_model_sees_drops_her_old_replies(state, turn):
+    state.conversation.add_user("hey what are you doing")
+    state.conversation.add_assistant("Okay! Let's update sutradhara. Here's the code.")
+    for t in state.conversation._turns:
+        t.at -= 7 * 86400  # a week ago
+    turn._listen_and_respond(browser=None)
+    history = state.conversation.build_history()
+    assert not any("sutradhara" in m["content"] for m in history)
+    assert any(m["role"] == "user" and "hey what are you doing" in m["content"] for m in history)
+
+
+def test_what_are_you_doing_is_small_talk_not_who_are_you():
+    # Offline, "what are you doing bro" got her self-introduction ("I'm Nikki!
+    # Your animated desktop pet...") from the about-me intent.
+    from nikki.automation.command_intents import _asks_about_nikki
+
+    for chatty in ("what are you doing bro", "what are you up to", "what are you watching"):
+        assert not _asks_about_nikki(chatty)
+    for about in ("what are you", "who are you", "tell me about yourself", "who made you"):
+        assert _asks_about_nikki(about)

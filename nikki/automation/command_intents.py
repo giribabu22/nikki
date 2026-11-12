@@ -25,6 +25,17 @@ from nikki.perception import gesture_tuning, hand_play, presence, vision_games, 
 from nikki.perception.camera import camera_turn
 
 
+# "what are you doing / up to / thinking" is small talk, not "what are you?".
+_SMALLTALK_WHAT_ARE_YOU = re.compile(r"\bwhat(?:'s| is| are)? (?:you|u) (?:doing|up to|thinking|working on|watching|listening)\b", re.IGNORECASE)
+
+
+def _asks_about_nikki(text: str) -> bool:
+    lowered = text.lower()
+    if _SMALLTALK_WHAT_ARE_YOU.search(lowered):
+        return False
+    return any(p in lowered for p in ("who are you", "what are you", "tell me about yourself", "who made you", "who created you"))
+
+
 # "rock paper scissor", "stone paper scissors" (the Indian name), "rps".
 _RPS_RE = re.compile(r"\b(?:rock|stone)[\s,-]*paper[\s,-]*scissors?\b|\brps\b", re.IGNORECASE)
 
@@ -1584,7 +1595,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="THANK_YOU", description="Respond to user's thanks with warm appreciation", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("thank you", "thanks", "thank u", "thx", "appreciate it", "appreciate you")), handler=_handle_thank_you))
     REGISTRY.register(Intent(name="APOLOGY", description="Respond to user's apology with kindness", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("sorry", "my bad", "i apologize", "excuse me", "pardon me")), handler=_handle_apology))
     REGISTRY.register(Intent(name="USER_EMPATHY", description="Support the user when they share how they are feeling", risk=Risk.LOW, priority=64, category="Companion", matcher=_match_empathy, handler=_handle_user_empathy))
-    REGISTRY.register(Intent(name="ABOUT_NIKKI", description="Tell the user who Nikki is and what she can do", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("who are you", "what are you", "tell me about yourself", "who made you", "who created you")), handler=_handle_about_nikki))
+    REGISTRY.register(Intent(name="ABOUT_NIKKI", description="Tell the user who Nikki is and what she can do", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: _asks_about_nikki(t), handler=_handle_about_nikki))
     REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities conversationally", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("what can you do", "what are your skills", "how can you help", "what do you do", "what else can you do")), handler=_handle_what_can_you_do))
     REGISTRY.register(Intent(name="FUN_FACT", description="Share a curious or interesting fun fact", risk=Risk.LOW, priority=60, category="Companion", matcher=["tell me a fact", "fun fact", "tell me something interesting", "random fact", "interesting fact"], handler=_handle_fun_fact))
     REGISTRY.register(Intent(name="HOW_IS_YOUR_DAY", description="Check in on Nikki's day and activities", risk=Risk.LOW, priority=61, category="Companion", matcher=["how is your day", "how's your day", "how has your day been", "how was your day", "how's it going", "how are things"], handler=_handle_how_is_your_day))

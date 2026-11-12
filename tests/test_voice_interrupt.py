@@ -23,8 +23,10 @@ def _frames(rms: float, n: int = 160) -> np.ndarray:
 # -- enabled() ----------------------------------------------------------
 
 
-def test_enabled_false_by_default(monkeypatch):
+def test_enabled_by_default_since_it_became_echo_aware(monkeypatch):
     monkeypatch.delenv("NIKKI_VOICE_INTERRUPT", raising=False)
+    assert voice_interrupt.enabled() is True
+    monkeypatch.setenv("NIKKI_VOICE_INTERRUPT", "false")
     assert voice_interrupt.enabled() is False
 
 

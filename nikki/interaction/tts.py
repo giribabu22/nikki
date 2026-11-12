@@ -435,7 +435,10 @@ def _worker() -> None:
     def _on_voice_interrupt() -> None:
         stop_speaking(interrupt_listener.generation if interrupt_listener is not None else None, source="voice")
 
-    interrupt_listener = voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt) if voice_interrupt.enabled() else None
+    interrupt_listener = (
+        voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt, reference=voice_level_now)
+        if voice_interrupt.enabled() else None
+    )
     # Synthesis runs on this thread and playback on its own, so the next
     # line of a reply is generated while this one plays instead of in a
     # silent gap after it. One synthesized line waits at most.
@@ -531,6 +534,16 @@ def _announce_said(done) -> None:
         last_said_at = time.monotonic()
         if recorded:  # record_as="": heard, but not part of the conversation
             _notify_said(recorded, mood, priority)
+
+
+def voice_level_now() -> float:
+    """How loud her voice is coming out of the speaker right now (0-1),
+    from the playing line's audio envelope -- what the barge-in listener
+    expects to hear of her in the mic."""
+    perf, started = current_performance, playback_started_at
+    if perf is None or started is None:
+        return 0.0
+    return performance.mouth_level(perf, time.monotonic() - started - output_latency_s)
 
 
 def _stream_latency() -> float:

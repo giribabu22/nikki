@@ -21,14 +21,25 @@ around Nikki's own steady bleed level while she's talking) and only fires
 on a sustained SPIKE above that baseline -- approximating "someone
 started talking on top of whatever's already there" rather than "any
 sound above silence." It's still an approximation, not real echo
-cancellation, which is why this stays opt-in with a documented headset
-caveat (.env.example) rather than defaulting on.
+cancellation.
+
+Echo-aware mode (the default since 2026-11-13): tts passes a `reference`,
+how loud her own voice is at this moment (the audio envelope it is
+playing, see performance.speech_envelope). The listener learns how much of
+her voice leaks into the mic (`coupling`) and the room's own level
+(`noise`), and only fires when the mic is louder than her voice plus the
+room can explain, for MIN_SPIKE_S -- someone talking over her, whether she
+is mid-word or between words. It stays quiet until it has heard her for
+CALIBRATION_S, so a cold start can't mistake her for you. With no
+reference (other callers, older behavior) it falls back to the rolling
+baseline above. NIKKI_VOICE_INTERRUPT=false turns it off.
 """
 from __future__ import annotations
 
 import os
 import threading
 import time
+from collections import deque
 
 import numpy as np
 import sounddevice as sd
@@ -40,14 +51,30 @@ _MIN_SPIKE_S = 0.35  # sustained above-baseline duration before it counts as "so
 _BASELINE_ALPHA = 0.05  # exponential-moving-average smoothing for the adaptive baseline
 _MIN_ABS_RMS = 0.01  # floor so near-silence rounding noise can never itself count as a spike
 
+# -- echo-aware mode (a reference signal is given) --------------------------
+BLOCK_S = 0.02  # 20 ms input blocks: steady timing for the sustain check
+# Over this long, sustained, beyond what her voice + the room explain = you.
+MIN_SPIKE_S = 0.2
+# How far above what her voice and the room explain the mic must be. Tuned
+# by simulation (her bleed 0.02-0.2 RMS, +-35% jitter, 20-40 ms echo delay):
+# no self-triggers, ~0.26 s average to catch someone talking over her.
+ECHO_MARGIN = 1.8
+NOISE_MARGIN = 2.0
+# Her gaps between words briefly read as "not over"; the sustain timer only
+# drains at this share of real time there instead of resetting.
+_SUSTAIN_LEAK = 0.25
+# Her voice heard this long (while clearly speaking) before it may fire.
+CALIBRATION_S = 0.6
+_LEARN_ALPHA = 0.08  # EMA weight for noise/coupling updates
+_REVERB_BLOCKS = 2  # expected bleed uses her loudest level of the last 40 ms
+_SPEAKING_REF = 0.3  # reference above this: she's clearly mid-word (learn coupling)
+_QUIET_REF = 0.05  # reference below this: she's silent (learn the room)
+
 
 def enabled() -> bool:
-    """Opt-in gate (same NIKKI_*=true, default-OFF pattern as
-    NIKKI_APP_AWARENESS/NIKKI_PRESENCE_SCAN/NIKKI_PASSIVE_MEMORY). Off by
-    default: false interrupts from Nikki's own voice bleeding into the mic
-    are a real, not just theoretical, risk on a typical laptop without a
-    headset -- see the module docstring."""
-    return os.getenv(_ENV, "false").strip().lower() == "true"
+    """On by default: talking over her stops her, like a tap (echo-aware,
+    see the module docstring). NIKKI_VOICE_INTERRUPT=false turns it off."""
+    return os.getenv(_ENV, "true").strip().lower() != "false"
 
 
 class VoiceInterruptListener:
@@ -64,10 +91,19 @@ class VoiceInterruptListener:
         on_trigger,
         spike_multiplier: float = _SPIKE_MULTIPLIER,
         min_spike_s: float = _MIN_SPIKE_S,
+        reference=None,
     ) -> None:
         self._on_trigger = on_trigger
         self._spike_multiplier = spike_multiplier
         self._min_spike_s = min_spike_s
+        # Echo-aware mode: reference() is her own voice level now (0-1).
+        # What it learns survives from line to line (same room, same mic).
+        self._reference = reference
+        self._noise: float | None = None
+        self._coupling = 0.0
+        self._calibrated_s = 0.0
+        self._recent_ref: deque = deque(maxlen=_REVERB_BLOCKS)
+        self._over_s = 0.0
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
         self._baseline = 0.0
@@ -77,6 +113,9 @@ class VoiceInterruptListener:
 
     def _callback(self, indata, frames, time_info, status) -> None:  # noqa: ARG002 (sounddevice callback signature)
         rms = float(np.sqrt(np.mean(np.square(indata))))
+        if self._reference is not None:
+            self._echo_aware(rms, frames / _SAMPLE_RATE)
+            return
         should_fire = False
         with self._lock:
             if self._triggered:
@@ -95,6 +134,45 @@ class VoiceInterruptListener:
                     should_fire = True
             else:
                 self._spike_started_at = None
+        if should_fire:
+            threading.Thread(target=self._on_trigger, daemon=True).start()
+
+    def _echo_aware(self, rms: float, block_s: float) -> None:
+        """One block in echo-aware mode: compare the mic with what her voice
+        and the room explain, learn from blocks that aren't you, and fire
+        after MIN_SPIKE_S of sustained excess."""
+        try:
+            ref = min(max(float(self._reference()), 0.0), 1.0)
+        except Exception:
+            ref = 0.0
+        should_fire = False
+        with self._lock:
+            if self._triggered:
+                return
+            self._recent_ref.append(ref)
+            loudest = max(self._recent_ref)
+            if self._noise is None:
+                self._noise = rms
+            threshold = max(_MIN_ABS_RMS, NOISE_MARGIN * self._noise + ECHO_MARGIN * self._coupling * loudest)
+            over = self._calibrated_s >= CALIBRATION_S and rms > threshold
+            if over:
+                self._over_s += block_s
+                if self._over_s >= MIN_SPIKE_S - 1e-9:
+                    self._triggered = True
+                    should_fire = True
+            else:
+                self._over_s = max(0.0, self._over_s - block_s * _SUSTAIN_LEAK)
+            if not over and self._over_s == 0.0:
+                # Nobody talking over her: learn from it.
+                if loudest < _QUIET_REF:
+                    self._noise += _LEARN_ALPHA * (rms - self._noise)
+                elif ref > _SPEAKING_REF:
+                    sample = max(rms - self._noise, 0.0) / ref
+                    if self._calibrated_s == 0.0:
+                        self._coupling = sample
+                    else:
+                        self._coupling += _LEARN_ALPHA * (sample - self._coupling)
+                    self._calibrated_s += block_s
         if should_fire:
             threading.Thread(target=self._on_trigger, daemon=True).start()
 
@@ -121,8 +199,11 @@ class VoiceInterruptListener:
             self._spike_started_at = None
             self._triggered = False
             self._generation = generation
+            self._over_s = 0.0
+            self._recent_ref.clear()
         try:
-            self._stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, callback=self._callback)
+            blocksize = int(BLOCK_S * _SAMPLE_RATE) if self._reference is not None else 0
+            self._stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, blocksize=blocksize, callback=self._callback)
             self._stream.start()
         except Exception:
             # No input device, device busy in exclusive mode, etc -- the

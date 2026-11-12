@@ -420,3 +420,48 @@ built the architectural spine and the state that later phases consume; v6
 - Details, safety rules and test results:
   [docs/NIKKI_UI_AUTOMATION_PLAN.md](docs/NIKKI_UI_AUTOMATION_PLAN.md) and
   [docs/NIKKI_UI_AUTOMATION_AUDIT.md](docs/NIKKI_UI_AUTOMATION_AUDIT.md).
+
+## 2026-11-12: a behaviour pass from the real session journal, then six upgrades
+
+The first real day of use (`data/journal/<date>.jsonl`) showed what felt wrong.
+Each item below was found there and fixed with a test.
+
+**Behaviour fixes**
+- App remarks no longer name her own window or Windows surfaces ("Oh, python!",
+  "lockapp"); she only names apps she has a friendly name for, doesn't comment
+  on an app you were in within two hours, and waits ten minutes between remarks.
+- A screen lock under 30 seconds publishes nothing (it used to read as "stepped
+  away", then "welcome back"), still records the unlock, and a poll stall under
+  a minute is not "woke from sleep".
+- Short drops land quietly; dragging her no longer reads as playing with the
+  cursor.
+- The break nudge counts only from the last time you unlocked the laptop. If you
+  unlocked or woke it while Nikki was closed, she reads that from Windows' event
+  log at startup instead of counting the whole night.
+- Battery lines only when the charge matters; "fully charged" only after a
+  charge she saw.
+- Re-checks your identity only after you went idle, locked or slept; a Windows
+  unlock counts. A failed face check says why (camera busy / no face seen / no
+  match) and `NIKKI_FACE_THRESHOLD` loosens the match.
+- Activities carry on instead of changing on a timer, and dance, tag and
+  attention-seeking stay off while a coding app is in front.
+
+**Six upgrades**
+1. *Conversation brain.* Earlier conversations keep only your lines in the
+   model's history (her old replies were being copied back word for word);
+   `NIKKI_LLM_MODEL` takes a comma-separated list, skipping a rate-limited model
+   for a minute; everyday small talk is answered locally when no model answers;
+   the model is told the weekday and date.
+2. *Hearing.* A tap waits 8 s, nudges once ("I'm listening."), waits 6 s more;
+   other apps' sound is turned down while the mic is open; each listen starts
+   from the calibrated quiet-room threshold.
+3. *3D sit.* Michelle's real seated pose and head-down sleep, built from her own
+   skeleton (`scripts/make_michelle_sit.py`); the camera aims lower while she
+   sits; seated clips fade over 0.9 s on every model.
+4. *Recognizing you.* One camera user at a time; "learn my face"; names said
+   properly.
+5. *Games.* Rock paper scissors is a best-of-three with a countdown, a spoken
+   fallback, and any phrasing ("stone paper scissors", "rps").
+6. *Replaying real days.* `scripts/replay_day.py` checks a journal day and
+   replays its inputs through today's code.
+

@@ -29,6 +29,10 @@ MODELS = {  # source model -> (the action it rests in, the head joint's id)
     ASSETS / "robot" / "RobotExpressive.qml": ("Idle", "head"),
 }
 FADE_MS = 300
+# Sitting down and getting up are whole-body moves: a 300 ms crossfade made
+# her drop to the ground. Fades into or out of these actions take longer.
+SEATED_ACTIONS = frozenset({"sit", "sit_sleep", "sitting", "SitIdle", "Sitting", "BenchSitIdle"})
+SEATED_FADE_MS = 900
 
 # How a clip ends, where the source model has it wrong. The balsam export
 # loops everything, so the robot sat down (and stood up) every 0.4 s and
@@ -186,6 +190,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
     down = tuple(-c for c in right)  # +pitch looks up: about model-space -X
     text = text.replace("import QtQuick.Timeline\n", "import QtQuick.Timeline\nimport QtQuick.Timeline.BlendTrees\n", 1)
     table = ",\n".join(f'        "{a}": {n}' for a, n in sorted(clips.items()))
+    seated = ", ".join(sorted({n for a, n in clips.items() if a in SEATED_ACTIONS and n != rest_node}))
     controller = f"""
     // -- Head look and pace, on top of whatever clip plays (generated) --
     property real lookYaw: 0    // degrees, + toward screen-right
@@ -199,6 +204,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
     readonly property var _clips: ({{
 {table}
     }})
+    readonly property var _seatedClips: [{seated}]
     property var _from: null
     property var _to: {rest_node}
     property real _mix: 1.0
@@ -235,6 +241,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
         _to = next;
         if (!next.animation.running)
             next.animation.restart();
+        _fade.duration = (_seatedClips.indexOf(_from) >= 0 || _seatedClips.indexOf(next) >= 0) ? {SEATED_FADE_MS} : {FADE_MS};
         _mix = 0;
         _fade.restart();
     }}

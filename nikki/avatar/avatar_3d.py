@@ -42,8 +42,10 @@ DEFAULT_MODEL = "michelle"
 _ACTIONS = {
     "michelle": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
-        "sleepy": "pose", "sit_down": "pose", "sitting": "pose", "sad": "pose", "apology": "pose", "grumpy": "pose",
-        "dead": "pose",
+        # Seated clips built from her own skeleton (scripts/make_michelle_sit.py);
+        # "pose" is her sad, head-down standing clip.
+        "sit_down": "sit", "sitting": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
+        "sad": "pose", "apology": "pose", "grumpy": "pose", "dead": "pose",
         "bow": "happy", "thank_you": "happy", "talk": "happy",
         "cheer": "cheer", "stretch": "cheer", "wave": "wave", "tease": "shy", "shocked": "surprise",
     },

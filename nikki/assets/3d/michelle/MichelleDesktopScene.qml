@@ -16,7 +16,11 @@ Item {
     property real hop: 0.0           // the happy hop, as a fraction of body height
     property real voiceLevel: 0.0    // 0-1 while her voice plays: the glow pulses with it
     property bool compact: false     // the desktop pet's tight framing (see the camera)
-    property real compactCenterY: 0.84  // measured: feet just above the bottom edge, headroom for raised arms
+    // Seated (scripts/make_michelle_sit.py): her feet come forward, nearer the
+    // camera, so it aims lower to keep them on the window's bottom edge.
+    readonly property bool seated: action === "sit" || action === "sitting" || action === "SitIdle" || action === "sit_sleep"
+    property real compactCenterY: seated ? 0.58 : 0.84  // measured: feet just above the bottom edge, headroom for raised arms
+    Behavior on compactCenterY { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
     property real compactDistance: 1.76
 
     // Body language, from the pet's AvatarDriver (nikki/avatar/avatar_3d.py):

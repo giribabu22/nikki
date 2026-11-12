@@ -2225,6 +2225,7 @@ Node {
         "Wave": clip_wave_timeline,
         "Yes": clip_yes_timeline
     })
+    readonly property var _seatedClips: [clip_sitting_timeline]
     property var _from: null
     property var _to: clip_idle_timeline
     property real _mix: 1.0
@@ -2261,6 +2262,7 @@ Node {
         _to = next;
         if (!next.animation.running)
             next.animation.restart();
+        _fade.duration = (_seatedClips.indexOf(_from) >= 0 || _seatedClips.indexOf(next) >= 0) ? 900 : 300;
         _mix = 0;
         _fade.restart();
     }

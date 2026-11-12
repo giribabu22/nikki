@@ -302,3 +302,30 @@ def test_robot_scene_and_model_wire_expression_morph_targets():
             assert f"property real {prop}: 0.0" in text
             assert f"clipWeight + node.{prop}" in text
         assert 'property: "clipWeight"' in text
+
+
+def test_michelle_really_sits_instead_of_playing_her_sad_pose():
+    # Michelle has no sit clip of her own; "sit" used to play "pose" (sad,
+    # standing, head down). scripts/make_michelle_sit.py builds real ones.
+    d = avatar_3d.AvatarDriver("michelle")
+    assert _frame(d, action="sit_down")["action"] == "sit"
+    assert "action" not in _frame(d, action="sitting", playing="sit")  # same pose: no re-sit
+    assert _frame(d, action="sleepy")["action"] == "sit_sleep"
+    assert _frame(d, action="sad")["action"] == "pose"
+
+
+def test_michelle_seated_clips_breathe_and_the_scene_frames_them():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import retarget_michelle_clips as R
+
+    anim = avatar_3d.SCENE_DIR / "michelle" / "animations"
+    for clip in ("sit", "sitSleep"):
+        _mtype, keys = R.read_qad(anim / f"mixamorig_Spine1_rotation_{clip}.qad")
+        assert len(keys) == 3 and keys[0][2] != keys[1][2]  # out, in, out: a breath
+        _mtype, hips = R.read_qad(anim / f"mixamorig_Hips_position_{clip}.qad")
+        assert abs(hips[0][2][2]) < 30  # hips down near the ground (standing: ~102)
+    scene = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
+    assert "seated ? 0.58 : 0.84" in scene

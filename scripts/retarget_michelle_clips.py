@@ -51,7 +51,10 @@ TIMELINES = [
     ("idle", [("idle", ["idle", "stand", "listen"], "loop", None, None)]),
     ("walk", [("walk", ["walk"], "loop", None, None)]),
     ("run", [("run", ["run"], "loop", None, None)]),
-    ("sad", [("pose", ["pose", "sad_pose", "SitIdle", "sit"], "hold", None, None)]),
+    ("sad", [("pose", ["pose", "sad_pose"], "hold", None, None)]),
+    # Built from her own skeleton by scripts/make_michelle_sit.py (no source clip).
+    ("sit", [("sit", ["sit", "SitIdle", "sitting"], "loop", None, None)]),
+    ("sitSleep", [("sit_sleep", ["sit_sleep"], "loop", None, None)]),
     ("agree", [("happy", ["happy", "agree"], "once", None, None)]),
     ("headShake", [("shy", ["shy", "headShake"], "once", None, None)]),
     ("sneak", [("surprise", ["surprise", "sneak_pose"], "once", None, None)]),

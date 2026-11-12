@@ -203,7 +203,7 @@ EMOTION_RULES: dict[str, EmotionRule] = {
     ),
     "fell": EmotionRule(
         mood_bias={"shocked": 0.03},
-        cooldown_s=5.0,
+        cooldown_s=60.0,  # the second drop in a minute isn't a fresh shock
         explain="she was dropped and fell",
         reaction="shocked",
         intensity=0.7,

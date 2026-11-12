@@ -17,6 +17,11 @@ _DRAG_WINDOW_S = 45  # rolling window for counting how often it's been picked up
 _DRAG_ANNOY_THRESHOLD = 4  # picks-up within the window that counts as "being teased"
 _FALL_GRAVITY_PX = 2.2  # per-tick downward acceleration while falling back to the toolbar band
 _FALL_MAX_SPEED_PX = 30.0  # terminal velocity for the drop
+# Only a real drop gets the startled "Whoaaa!": set down just above the
+# taskbar band, she lands quietly. Each drop is measured from where she was let go.
+_STARTLING_FALL_PX = 200
+# After you let go, cursor movement near her is you moving on, not playing.
+_HANDLED_QUIET_S = 3.0
 
 
 class DragMixin:
@@ -32,6 +37,9 @@ class DragMixin:
             self._press_pos = pos
             self._falling = False  # picking it up mid-fall cancels the drop
             self._fall_vel = 0.0
+            detector = getattr(self, "_cursor_play", None)
+            if detector is not None:
+                detector.reset()  # aiming at her to grab her isn't play either
             # _halt_activity wakes her; a tap (not a drag) stretches awake.
             self._napped_at_press = getattr(self, "_os_idle_napping", False)
             self._halt_activity()
@@ -119,6 +127,7 @@ class DragMixin:
         self._pet_timer.stop()
         moved = (event.globalPosition().toPoint() - self._press_pos).manhattanLength()
         self._drag_offset = None
+        self._handled_until = time.monotonic() + _HANDLED_QUIET_S
         zones = self._screen_zones()
         band_top, _band_bottom = zones["bottom_band"]
         if self.y() < band_top:
@@ -146,6 +155,7 @@ class DragMixin:
         self._falling = True
         self._fall_vel = 0.0
         self._fall_target_y = zones["max_y"]
+        self._fall_from_y = self.y()
 
     def _step_fall(self) -> None:
         if not self._falling:
@@ -156,10 +166,14 @@ class DragMixin:
             self.move(self.x(), self._fall_target_y)
             self._falling = False
             self._fall_vel = 0.0
+            self._handled_until = time.monotonic() + _HANDLED_QUIET_S
             # Routes through the normal reaction dispatcher (line + landing
             # bounce), same as every other physical reaction, instead of
-            # setting the bounce flourish directly.
-            self.worker.bus.publish("fell")
+            # setting the bounce flourish directly. A short drop is just
+            # being set down: no startle.
+            height = self._fall_target_y - getattr(self, "_fall_from_y", self._fall_target_y - _STARTLING_FALL_PX)
+            if height >= _STARTLING_FALL_PX:
+                self.worker.bus.publish("fell")
             self._pause_before_wandering()
             return
         self.move(self.x(), int(new_y))

@@ -218,7 +218,9 @@ REACTIONS = {
         {"lines": DRAG_ANNOYED_LINES, "condition": "always", "mood": "grumpy"},
     ],
     "fell": [
-        {"lines": FALL_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "shocked"},
+        # At most once a minute (line and bounce together): moving her
+        # around repeatedly doesn't replay "Gravity wins again!".
+        {"lines": FALL_LINES, "cooldown_s": 60, "condition": "always", "animation": "jump", "mood": "shocked"},
     ],
     "click": [
         {"lines": CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},

@@ -84,10 +84,19 @@ class ReactionsMixin:
         # invitation to play -- the emotion engine makes her playful and the
         # brain answers with a chase (ui_emotion.py).
         detector = getattr(self, "_cursor_play", None)
-        if detector is not None and detector.feed(
+        if detector is not None and self._cursor_busy_with_her():
+            # Carrying her, watching her fall, or letting go a moment ago:
+            # that cursor movement is moving her, not playing with her.
+            detector.reset()
+        elif detector is not None and detector.feed(
             time.monotonic(), cursor.x(), cursor.y(), distance < _CURSOR_PLAY_PX
         ):
             self.worker.bus.publish("cursor_play")
+
+    def _cursor_busy_with_her(self) -> bool:
+        if getattr(self, "_falling", False):
+            return True
+        return time.monotonic() < getattr(self, "_handled_until", 0.0)
 
     def _publish_music(self) -> None:
         """Publishes the music event whenever audio is actually playing; the

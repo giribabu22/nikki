@@ -210,11 +210,34 @@ def test_step_fall_accelerates_until_landing():
     assert positions == sorted(positions)  # monotonically fell downward
 
 
-def test_step_fall_publishes_fell_on_landing():
-    b = _bare_bubble()
-    b._start_fall(_zones(max_y=101))  # lands within a couple of ticks
-    for _ in range(20):
+def _land(b):
+    for _ in range(100):
         if not b._falling:
             break
         b._step_fall()
+
+
+def test_step_fall_publishes_fell_after_a_real_drop():
+    b = _bare_bubble()
+    b._start_fall(_zones(max_y=400))  # dropped 300 px above the band
+    _land(b)
     assert any(name == "fell" for name, _ in b._published)
+
+
+def test_short_drop_lands_quietly():
+    # Live log: four "she was dropped and fell" shocks in 15 s at startup
+    # while the user was just moving her along the taskbar.
+    b = _bare_bubble()
+    b._start_fall(_zones(max_y=150))  # set down 50 px above the band
+    _land(b)
+    assert not any(name == "fell" for name, _ in b._published)
+
+
+def test_cursor_movement_right_after_a_drop_is_not_play():
+    b = _bare_bubble()
+    b._start_fall(_zones(max_y=400))
+    assert b._cursor_busy_with_her()  # falling
+    _land(b)
+    assert b._cursor_busy_with_her()  # just landed: you're moving on
+    b._handled_until = 0.0
+    assert not b._cursor_busy_with_her()

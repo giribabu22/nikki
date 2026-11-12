@@ -23,6 +23,11 @@ class CursorPlayDetector:
         self._samples: deque[tuple[float, float, float]] = deque()  # (t, x, y) while near
         self._last_fired = float("-inf")
 
+    def reset(self) -> None:
+        """Forget the movement so far (the cursor was busy carrying her,
+        not playing) without touching the cooldown."""
+        self._samples.clear()
+
     def feed(self, now: float, x: float, y: float, near: bool) -> bool:
         """One cursor sample. True exactly when an invitation to play is
         recognized."""

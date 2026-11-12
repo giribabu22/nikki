@@ -191,3 +191,53 @@ def test_beat_marks_a_delivered_suggestion_shown(env):
     b._run_agenda()
     assert b.spoken == ["Want focus?"] and env.log.get(sid)["shown_at"] is not None
     assert b.worker.state.threads.active().context["suggestion"] == sid
+
+
+def _reactions_bubble(env):
+    from nikki.ui import bubble as ui
+
+    b = ui.Bubble.__new__(ui.Bubble)
+    b.worker = SimpleNamespace(state=env.state)
+    return b
+
+
+def test_break_offer_is_logged_with_evidence_and_still_asks_the_break_question(env):
+    b = _reactions_bubble(env)
+    b._on_break_suggested(minutes=180)
+    (proposal,) = env.state.agenda.pending()
+    assert proposal.source == "break_offer" and proposal.thread[0] == threads.BREAK_OFFER
+    sid = proposal.thread[1]["suggestion"]
+    assert proposal.data["evidence"] == "you have been working for about 3.0 hours without a break"
+    assert speech_arbiter.agenda_cause([proposal], 1.0) == "I suggested that because you have been working for about 3.0 hours without a break."
+    env.state.agenda.delivered([proposal])
+    env.log.mark_shown(sid)
+    thread = env.state.threads.open(*proposal.thread[:1], "q", proposal.thread[1])
+    env.state.threads.finish(env.state.threads.take(), "yes")
+    assert env.log.get(sid)["outcome"] == "accepted"
+
+
+def test_break_offers_back_off_after_two_declines_and_respect_mutes(env):
+    b = _reactions_bubble(env)
+    for _ in range(2):
+        b._on_break_suggested(minutes=90)
+        proposal = env.state.agenda.pending()[0]
+        env.state.agenda.delivered([proposal])
+        sid = proposal.thread[1]["suggestion"]
+        env.log.mark_shown(sid, time.time() - 2 * 3600)
+        env.log.record_outcome(sid, "dismissed")
+        env.log._find(sid)["proposed_at"] = time.time() - 3 * 3600  # past the 1 h gap; only restraint is left
+    b._on_break_suggested(minutes=90)
+    assert env.state.agenda.pending() == [] and env.log.blocked("break_offer") == "restraint"
+    env.log.set_muted_all(False)
+
+
+def test_long_session_keeps_its_approach_gesture_and_a_plain_state_still_works(env):
+    b = _reactions_bubble(env)
+    b._on_long_session(hours=6)
+    (proposal,) = env.state.agenda.pending()
+    assert proposal.gesture == "approach" and proposal.data["kind"] == "long_session"
+    plain = SimpleNamespace(agenda=Agenda())  # no suggestion log: exactly the old behaviour
+    assert triggers.propose_logged(plain, "break_offer", "Want a break?", 0.6, 1200.0, "x", threads.BREAK_OFFER) is True
+    only = plain.agenda.pending()[0]
+    assert only.data == {} and only.thread == (threads.BREAK_OFFER, {})
+    assert triggers.propose_logged(SimpleNamespace(), "break_offer", "t", 0.6, 1.0, "x", threads.BREAK_OFFER) is False

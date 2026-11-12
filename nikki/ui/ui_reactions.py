@@ -20,6 +20,7 @@ from nikki.core import debug_log, guard, speech_arbiter, state_machine
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
 from nikki.ai.context import reaction_for
+from nikki.mind import triggers as suggestions_module
 from nikki.ui.ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
 _DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish holds before reviving
@@ -513,9 +514,9 @@ class ReactionsMixin:
         # M2: still walks over (the delivery's "approach" gesture), but waits
         # out a meeting or fullscreen game; "Maybe take a break?" is a real
         # question -- a yes takes the break.
-        self.worker.state.agenda.propose(
-            "long_session", f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",
-            0.6, 3600.0, gesture="approach", thread=(threads.BREAK_OFFER, {}),
+        suggestions_module.propose_logged(
+            self.worker.state, "long_session", f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",
+            0.6, 3600.0, f"your laptop has been on for {hours_i}+ hours", threads.BREAK_OFFER, gesture="approach",
         )
 
     def _on_session_locked(self, locked: bool = False, **_ignored) -> None:
@@ -667,7 +668,10 @@ class ReactionsMixin:
         line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
         # A real question: the next tap's yes/no is the answer
         # (commands.py's _answer_break_offer), asked when it's actually said.
-        self.worker.state.agenda.propose("break_offer", line, 0.6, 1200.0, thread=(threads.BREAK_OFFER, {}))
+        suggestions_module.propose_logged(
+            self.worker.state, "break_offer", line, 0.6, 1200.0,
+            f"you have been working for about {hours} hours without a break", threads.BREAK_OFFER,
+        )
 
     def _on_hide_and_seek_start(self, **_ignored) -> None:
         """The pet actually disappears from the desktop for the game's

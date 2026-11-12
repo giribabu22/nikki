@@ -639,6 +639,13 @@ is no other entry point anymore.
   how many files changed, the last commit time and subject, and how many
   commits since the docs changed. She never reads diffs, file names or file
   contents. "Stop tracking X" or "clear all Nikki memory" ends it.
+- **Suggestions.** She may offer help (a break, a re-plan, meeting prep, a
+  stuck-build task, a focus session). For each she keeps only the kind, the
+  time, one line of why, and whether you took it, declined it or ignored it,
+  in `data/suggestions.jsonl`. Decline a kind twice and she waits a day, three
+  times and she waits three. "Stop suggesting that", "stop all suggestions"
+  (or `NIKKI_SUGGESTIONS=false`) turn them off; "why did you suggest that"
+  tells you why; "clear all Nikki memory" deletes the record.
 - **Your data stays local.** What she remembers (facts, conversations,
   journal, affection, appearance, her voice) and your optional profile
   (`data/profile.json`) live in `data/` on your machine, and are

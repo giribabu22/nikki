@@ -246,3 +246,31 @@ def run_tick(state, now: datetime | None = None) -> Suggestion | None:
         thread=(threads.SUGGESTION, {"suggestion": sid, "kind": chosen.kind, **dict(chosen.extra)}),
     )
     return chosen
+
+
+def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, evidence: str,
+                   thread_kind: str, gesture: str | None = None, now: float | None = None) -> bool:
+    """For offers that already have their own cadence (the break timer, the
+    long-session watcher): keep that cadence, but record the outcome and honour
+    restraint and the mutes. Falls back to a plain proposal when there is no
+    log. Returns whether it was queued."""
+    import time
+
+    queue = getattr(state, "agenda", None)
+    if queue is None:
+        return False
+    log = getattr(state, "suggestions", None)
+    stamp = time.time() if now is None else now
+    data: dict = {}
+    context: dict = {}
+    if log is not None:
+        controls = getattr(state, "user_controls", None)
+        factor = controls.quip_interval_factor() if controls is not None else 1.0
+        reason = log.blocked(kind, stamp, None, factor)
+        if reason not in (None, "global_gap"):  # their own timer already spaces them
+            return False
+        sid = log.record_proposed(Suggestion(kind, text, urgency, (evidence,), ttl_s=ttl_s), stamp)
+        data = {"suggestion": sid, "evidence": evidence, "kind": kind}
+        context = {"suggestion": sid, "kind": kind}
+    queue.propose(kind, text, urgency, ttl_s, now=stamp, thread=(thread_kind, context), data=data, gesture=gesture)
+    return True

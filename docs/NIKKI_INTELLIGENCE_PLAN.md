@@ -23,7 +23,7 @@ built twice.
 | P4 Memory & recall | One recall API over every store, "continue from yesterday", inspect/correct/forget | M | P2 | **Done** 2026-11-12 (`32963b1`..`511fb38`); 4.5 is an offline lexical matcher with a plug-in point for a real model; not yet run live |
 | P5 Project intelligence | Project registry, read-only git signals, error loops, next steps | L | P3, P4 | **Done** 2026-11-12 (`d1ad0b5`..HEAD); "same file reopened" skipped (needs window titles); not yet run live |
 | P6 Planning & tasks | Task model, realistic daily plan, carry-over, weekly review | L | P4 | **Done** 2026-11-12 (`636961f`..`e5509f7`); habit-seeded work prefs and the wizard step were not done; not yet run live |
-| P7 Proactive assistance & feedback | Suggestions with outcomes, learned restraint, new triggers | M | P3, P6 | open |
+| P7 Proactive assistance & feedback | Suggestions with outcomes, learned restraint, new triggers | M | P3, P6 | **Done** 2026-11-12 (`4bc3770`..HEAD); no bubble dismiss button, no end-of-day "mark what you finished" (P9.3); not yet run live |
 | P8 Learning & career | Learning topics, roadmap, next exercise, interview tie-in | M | P4, P6 | open |
 | P9 Analytics & reflection | Weekly/monthly roll-ups, outcome-based, a dashboard window | M | P2, P6 | open |
 | P10 Advanced autonomy | Multi-step help inside projects, under the same safety tiers | L | all | later |

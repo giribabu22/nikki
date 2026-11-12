@@ -1,0 +1,101 @@
+"""Voice commands for planning (P6 of docs/NIKKI_INTELLIGENCE_PLAN.md): goals,
+work preferences, the day plan, weekly review and recommendations. Kept apart
+from command_intents.py so that module stops growing; registered from
+commands.py the same way.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
+from nikki.interaction import tts
+from nikki.mind import user_goals, work_prefs
+
+_SET_GOAL_RE = re.compile(
+    r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
+    r"|my goal (?:for |this |for this |for the )?(?P<h2>week|month) is) (?:to )?(?P<goal>.+)$"
+)
+_SET_GOAL_ORIGINAL_RE = re.compile(r"\bgoal (?:for |this |for this |for the )?(?:week |month )?is (?:to )?(?P<goal>.+)$", re.I)
+_ACHIEVE_GOAL_RE = re.compile(r"^(?:i )?(?:finished|achieved|completed|reached) my goal (?P<q>.+)$")
+_DROP_GOAL_RE = re.compile(r"^(?:drop|cancel|forget) my goal (?P<q>.+)$")
+
+
+def _goals(state):
+    return getattr(state, "goals", None)
+
+
+def register(cmd_mod: Any) -> None:
+    def _handle_set_goal(state, text, match_info=None, **_kw):
+        info = match_info or {}
+        horizon = user_goals.horizon_from(info.get("h1") or info.get("h2"))
+        said = _SET_GOAL_ORIGINAL_RE.search(text)
+        goal_text = (said.group("goal") if said else info.get("goal") or "").strip(" .")
+        store = _goals(state)
+        if store is None or not goal_text:
+            tts.say("What's the goal?")
+            return ActionResult(intent="SET_USER_GOAL", ok=False)
+        goal = store.set(horizon, goal_text)
+        label = {"week": "this week", "month": "this month", "long": "long term"}[goal.horizon]
+        tts.say(f"Got it. Your goal {label}: {goal.text}. I'll check in on it.")
+        cmd_mod._action_done(state, "set_goal", goal.text)
+        return ActionResult(intent="SET_USER_GOAL", detail=goal.text, is_action=False)
+
+    def _handle_goals_status(state, text, **_kw):
+        store = _goals(state)
+        tts.say(user_goals.describe_goals(store, getattr(state, "notes", None)) if store is not None else "I don't have any goals saved.")
+        return ActionResult(intent="USER_GOALS_STATUS")
+
+    def _handle_achieve_goal(state, text, match_info=None, **_kw):
+        store = _goals(state)
+        goal = store.achieve((match_info or {}).get("q", "")) if store is not None else None
+        if goal is None:
+            tts.say("I couldn't find that goal.")
+        else:
+            tts.perform(f"Goal achieved: {goal.text}. Well done!", "proud")
+        return ActionResult(intent="ACHIEVE_GOAL", ok=goal is not None)
+
+    def _handle_drop_goal(state, text, match_info=None, **_kw):
+        store = _goals(state)
+        goal = store.drop((match_info or {}).get("q", "")) if store is not None else None
+        tts.say(f"Okay, I've dropped the goal: {goal.text}." if goal else "I couldn't find that goal.")
+        return ActionResult(intent="DROP_GOAL", ok=goal is not None)
+
+    def _handle_set_hours(state, text, **_kw):
+        hours = work_prefs.parse_work_hours(text)
+        if hours is None:
+            tts.say("Which hours? For example, say my work hours are 9 to 5.")
+            return ActionResult(intent="SET_WORK_HOURS", ok=False)
+        prefs = work_prefs.load()
+        prefs.work_start, prefs.work_end = hours
+        work_prefs.save(prefs)
+        tts.say(f"Okay. {work_prefs.describe(prefs)}")
+        return ActionResult(intent="SET_WORK_HOURS")
+
+    def _handle_set_break(state, text, **_kw):
+        minutes = work_prefs.parse_break_every(text)
+        if minutes is None:
+            tts.say("Break how often? For example, say take a break every 60 minutes.")
+            return ActionResult(intent="SET_BREAK_EVERY", ok=False)
+        prefs = work_prefs.load()
+        prefs.break_every_min = minutes
+        work_prefs.save(prefs)
+        tts.say(f"Okay. {work_prefs.describe(prefs)}")
+        return ActionResult(intent="SET_BREAK_EVERY")
+
+    def _handle_work_prefs(state, text, **_kw):
+        tts.say(work_prefs.describe(work_prefs.load()))
+        return ActionResult(intent="WORK_PREFS")
+
+    def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
+        REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
+                                 category="Planning", matcher=matcher, handler=handler))
+
+    reg("SET_USER_GOAL", "Set a week, month or long-term goal", _SET_GOAL_RE, _handle_set_goal)
+    reg("USER_GOALS_STATUS", "Say your goals and progress",
+        ["how are my goals", "what are my goals", "goal progress", "how am i doing on my goals"], _handle_goals_status)
+    reg("ACHIEVE_GOAL", "Mark a goal achieved", _ACHIEVE_GOAL_RE, _handle_achieve_goal)
+    reg("DROP_GOAL", "Drop a goal", _DROP_GOAL_RE, _handle_drop_goal, priority=74)
+    reg("SET_WORK_HOURS", "Set your work hours", lambda t: work_prefs.parse_work_hours(t) is not None, _handle_set_hours)
+    reg("SET_BREAK_EVERY", "Set how often you take breaks", lambda t: work_prefs.parse_break_every(t) is not None, _handle_set_break)
+    reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

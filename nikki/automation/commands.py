@@ -30,7 +30,7 @@ from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command, passive_memory_enabled
 from nikki.core.state import NikkiState
 from nikki.core.intents import REGISTRY, ActionResult, respond, Risk
-from nikki.automation import command_intents
+from nikki.automation import command_intents, planning_intents
 
 # Phase 0: the pet's state lives in nikki/state.py now (one object holding
 # the existing stores). `State` is kept as an alias so any existing call
@@ -1156,3 +1156,4 @@ def _cant_answer_line(ai: bool) -> str:
 
 # Register all intents into REGISTRY at import time
 command_intents.register_all_intents(sys.modules[__name__])
+planning_intents.register(sys.modules[__name__])

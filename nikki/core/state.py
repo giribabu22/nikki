@@ -45,6 +45,7 @@ from nikki.ai.session_journal import SessionJournal
 from nikki.ai.threads import ThreadStore
 from nikki.mind.beliefs import BeliefStore
 from nikki.mind.digests import DigestStore
+from nikki.mind.user_goals import GoalStore
 from nikki.interaction.user_controls import UserControls
 
 if TYPE_CHECKING:
@@ -108,6 +109,8 @@ class NikkiState:
         # P3: what she thinks you're doing (inferred/confirmed beliefs) and
         # the latest situation built from the journal (nikki/mind/).
         self.beliefs = BeliefStore()
+        # P6: week / month / long-term goals the user stated.
+        self.goals = GoalStore()
         self.situation = None
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).

@@ -913,6 +913,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         beliefs = getattr(state, "beliefs", None)
         if beliefs is not None:
             beliefs.forget_all()
+        goals = getattr(state, "goals", None)
+        if goals is not None:
+            goals.forget_all()
         conv = getattr(state, "conversation", None)
         if conv is not None:
             conv.clear()

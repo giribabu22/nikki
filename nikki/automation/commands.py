@@ -14,7 +14,7 @@ import subprocess
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from nikki.ai import history, llm, social_cues, threads
+from nikki.ai import history, llm, smalltalk, social_cues, threads
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
 from nikki.core import debug_log, guard, speech_arbiter
@@ -1175,6 +1175,13 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
             if _ai_reply(state, spoken_text, conv):
                 return
+
+    # Everyday chat ("what are you doing", "I'm bored") still gets a real
+    # answer when the brain is unreachable or absent.
+    casual = smalltalk.reply(spoken_text, datetime.now().hour)
+    if casual is not None:
+        _say(state, casual, reason=f"I answered {speech_arbiter.quote_snippet(spoken_text)} myself because my AI brain couldn't be reached.")
+        return
 
     fallback_reason = (
         "I said that because my AI brain couldn't be reached right now."

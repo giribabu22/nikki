@@ -68,6 +68,12 @@ _MAX_HISTORY_CHARS = 8000
 # A yes/no this soon after Nikki asked something answers her question.
 _QUESTION_ANSWER_S = 120.0
 
+# A pause this long ends a conversation. Earlier conversations still reach
+# the model, but only the user's side: her own old replies, shown back to
+# her, got copied word for word ("Let's update sutradhara... here's the
+# code" answered "I'm bored" two days running, a week apart).
+_SESSION_GAP_S = 3 * 3600.0
+
 
 @dataclass
 class Turn:
@@ -219,6 +225,8 @@ class ConversationContext:
         A turn that follows a long pause -- or the oldest turn, when it's
         from a while ago -- is prefixed with how long ago / how much later
         it was, e.g. "[2 days ago] ...", so old exchanges read as old.
+        Turns before the current conversation (a _SESSION_GAP_S pause) keep
+        only what the user said, never Nikki's old replies.
         Empty assistant turns (Nikki said nothing) are skipped so the
         model doesn't see blank entries. Oldest turns are dropped once the
         text passes max_chars (the newest turn is always kept).
@@ -226,6 +234,14 @@ class ConversationContext:
         now = time.time() if now is None else now
         with self._lock:
             window = [t for t in self._turns[-max_turns:] if t.text.strip()]
+        # This conversation: back from now until a _SESSION_GAP_S pause.
+        session_start = len(window)
+        edge = now
+        for i in range(len(window) - 1, -1, -1):
+            if edge - window[i].at >= _SESSION_GAP_S:
+                break
+            session_start, edge = i, window[i].at
+        window = [t for i, t in enumerate(window) if i >= session_start or t.role == "user"]
         total = 0
         for keep_from in range(len(window) - 1, -1, -1):
             total += len(window[keep_from].text)

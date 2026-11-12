@@ -158,12 +158,32 @@ def _endpoint_is_safe() -> bool:
     return False
 
 
+def _cloud_models() -> list[str]:
+    """NIKKI_LLM_MODEL, which may list several models separated by commas:
+    tried in order, so a rate-limited free model hands over to the next."""
+    raw = os.getenv("NIKKI_LLM_MODEL", _DEFAULT_MODEL)
+    return [m.strip() for m in raw.split(",") if m.strip()] or [_DEFAULT_MODEL]
+
+
 def _config() -> tuple[str, str, str]:
     return (
         os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/"),
-        os.getenv("NIKKI_LLM_MODEL", _DEFAULT_MODEL),
+        _cloud_models()[0],
         os.getenv("NIKKI_LLM_API_KEY", ""),
     )
+
+
+# A model that answered "rate limited" / "unavailable" is skipped for this
+# long, so the next reply doesn't wait on a request that will fail again.
+_MODEL_COOLDOWN_S = 60.0
+_SKIP_STATUSES = frozenset({404, 408, 429, 500, 502, 503, 504})
+_model_cooling_until: dict[str, float] = {}
+
+
+def _note_http_error(endpoint, exc: requests.HTTPError) -> None:
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if not endpoint.local and status in _SKIP_STATUSES:
+        _model_cooling_until[endpoint.model] = time.monotonic() + _MODEL_COOLDOWN_S
 
 
 class _Endpoint(NamedTuple):
@@ -181,7 +201,13 @@ def _endpoints() -> list[_Endpoint]:
     if local_brain.ready():
         endpoints.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
     if _cloud_available():
-        endpoints.append(_Endpoint(*_config(), False))
+        base_url, _model, api_key = _config()
+        models = _cloud_models()
+        now = time.monotonic()
+        # Cooling models go last rather than away: one may have recovered.
+        ready = [m for m in models if _model_cooling_until.get(m, 0.0) <= now]
+        cooling = [m for m in models if m not in ready]
+        endpoints.extend(_Endpoint(base_url, m, api_key, False) for m in ready + cooling)
     return endpoints
 
 
@@ -633,9 +659,11 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
             if not isinstance(message, dict):
                 return _done("malformed_response", None)
             return _done("ok", message)
-        except requests.HTTPError:
+        except requests.HTTPError as exc:
             # A real response came back with a bad status (401/429/5xx) --
-            # retrying the exact same request won't change that.
+            # retrying the exact same request won't change that; the next
+            # model in the list might.
+            _note_http_error(endpoint, exc)
             return _done("http_error", None)
         except requests.RequestException:
             # Transport-level failure -- connection never completed, so a
@@ -806,7 +834,10 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             resp = requests.post(**request_kwargs)
             resp.raise_for_status()
             return resp
-        except requests.HTTPError:
+        except requests.HTTPError as exc:
+            _note_http_error(endpoint, exc)
+            debug_log.log("llm", action="stream", status="http_error", model=model,
+                          code=getattr(getattr(exc, "response", None), "status_code", None))
             return None
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:

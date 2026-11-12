@@ -37,7 +37,12 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import threading
+import time
+
+from nikki.core import config
+from nikki.core.save import load_json
 
 _APP_AWARENESS_ENV = "NIKKI_APP_AWARENESS"
 
@@ -114,6 +119,59 @@ def classify_focus(app: str | None, title: str | None, fullscreen: bool, music_p
     return "normal"
 
 
+_ACTIVITY_INSIGHTS_ENV = "NIKKI_ACTIVITY_INSIGHTS"
+_ROOTS_TTL_S = 60.0
+_roots_cache: tuple[float, tuple[str, ...]] = (0.0, ())
+_TITLE_SPLIT_RE = re.compile(r"\s+[-–—|]\s+")
+
+
+def activity_insights_enabled() -> bool:
+    """Opt-in gate for project keys, segments and digests (P2.6). Needs
+    foreground-app awareness too, since that is what feeds it."""
+    on = os.getenv(_ACTIVITY_INSIGHTS_ENV, "false").strip().lower() == "true"
+    return on and app_awareness_enabled()
+
+
+def project_roots() -> tuple[str, ...]:
+    """Names of the projects the user has put under their consent: folders
+    directly inside PROJECTS_DIR plus names in data/projects.json. Cached
+    for a minute -- the foreground poll runs every 2 s."""
+    global _roots_cache
+    now = time.monotonic()
+    if _roots_cache[1] and now - _roots_cache[0] < _ROOTS_TTL_S:
+        return _roots_cache[1]
+    names: set[str] = set()
+    try:
+        names.update(p.name for p in config.PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
+    except OSError:
+        pass
+    saved = load_json(config.PROJECTS_FILE, [])
+    if isinstance(saved, list):
+        names.update(str(n) for n in saved if isinstance(n, str) and n.strip())
+    _roots_cache = (now, tuple(sorted(names)))
+    return _roots_cache[1]
+
+
+def project_key_for(title: str | None, roots) -> str | None:
+    """Which consented project a window title belongs to, or None. Only the
+    project NAME ever leaves this function -- never the title -- and only
+    when a title segment equals a root's name ("util.py - nikki - Visual
+    Studio Code") or contains it as a whole word. Longest name wins."""
+    if not title or not roots:
+        return None
+    lowered = title.lower()
+    segments = {s.strip() for s in _TITLE_SPLIT_RE.split(lowered)}
+    best: str | None = None
+    for name in roots:
+        key = name.lower()
+        if len(key) < 3:
+            continue
+        if key in segments or re.search(rf"(?<![\w]){re.escape(key)}(?![\w])", lowered):
+            if best is None or len(name) > len(best):
+                best = name
+    return best
+
+
 def app_name_for(process_name: str, window_title: str) -> str | None:
     """Map (process name, window title) to a friendly app key for the
     reaction table, or None when the foreground window isn't meaningful
@@ -183,6 +241,16 @@ class AppFocusSensor:
     def current_title(self) -> str | None:
         with self._lock:
             return self._title
+
+    @property
+    def current_project(self) -> str | None:
+        """The consented project the focused window belongs to (see
+        project_key_for), or None -- always None while activity insights
+        are off. Derived from the title on read; the title itself is never
+        stored beyond the sensor."""
+        if not activity_insights_enabled():
+            return None
+        return project_key_for(self.current_title, project_roots())
 
     @property
     def current_fullscreen(self) -> bool:
@@ -392,8 +460,14 @@ class DesktopContext:
 
     def _poll_app(self) -> None:
         app = self._app.current_app
+        project = getattr(self._app, "current_project", None)
         if self._changed("app", app):
-            self._bus.publish("app_focused", app=app)
+            self._last["project"] = project
+            self._bus.publish("app_focused", app=app, **({"project": project} if project else {}))
+        elif self._changed("project", project) and app:
+            # Same app, another project (a new VS Code window): not a new
+            # habit event, but the journal needs it to cut a segment.
+            self._bus.publish("project_focused", app=app, project=project)
 
     def _poll_fullscreen(self) -> None:
         if self._changed("fullscreen", self.fullscreen):

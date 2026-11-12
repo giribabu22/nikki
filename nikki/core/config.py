@@ -57,6 +57,7 @@ WORD_FREQ_FILE = HISTORY_DIR / "word_frequency.json"
 
 OWNER_NAME = os.getenv("NIKKI_OWNER_NAME", "Boss")
 PROJECTS_DIR = Path(os.getenv("NIKKI_PROJECTS_DIR") or Path.home() / "Projects")
+PROJECTS_FILE = DATA_DIR / "projects.json"
 DEFAULT_MEET_LINK = os.getenv("NIKKI_DEFAULT_MEET_LINK", "")
 AUTH_REQUIRED = os.getenv("NIKKI_AUTH_REQUIRED", "false").strip().lower() == "true"
 

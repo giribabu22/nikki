@@ -114,6 +114,7 @@ _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dic
     "nikki_said": ("nikki_said", lambda p: p.get("text"), _scalars),
     "action_done": ("action", _action_summary, _scalars),
     "app_focused": ("context", lambda p: f"focused {p['app']}" if p.get("app") else None, _scalars),
+    "project_focused": ("context", lambda p: f"working on {p['project']}" if p.get("project") and p.get("app") else None, _scalars),
     "session_locked": ("segment", lambda p: "screen locked" if p.get("locked") else "screen unlocked", _scalars),
     "session_woke": ("segment", lambda p: "woke from sleep", _scalars),
     "idle_state": ("segment", lambda p: "went idle" if p.get("idle") else "back from idle", _scalars),

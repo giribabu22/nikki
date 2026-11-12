@@ -12,7 +12,9 @@ from typing import Any
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import tts
 from nikki.companion import meetings
-from nikki.mind import day_plan, decide, digests as digests_mod, insights, recall, tasks, user_goals, work_prefs
+from nikki.ai import context as context_module
+from nikki.mind import activity, day_plan, decide, digests as digests_mod, insights, recall, tasks, user_goals, work_prefs
+from nikki.mind import projects as projects_mod
 
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
@@ -21,7 +23,14 @@ _SET_GOAL_RE = re.compile(
 _SET_GOAL_ORIGINAL_RE = re.compile(r"\bgoal (?:for |this |for this |for the )?(?:week |month )?is (?:to )?(?P<goal>.+)$", re.I)
 _ACHIEVE_GOAL_RE = re.compile(r"^(?:i )?(?:finished|achieved|completed|reached) my goal (?P<q>.+)$")
 _DROP_GOAL_RE = re.compile(r"^(?:drop|cancel|forget) my goal (?P<q>.+)$")
-_MOVE_TASK_RE = re.compile(r"^(?:move|push|postpone|defer) (?:the )?(?P<q>.+?) to tomorrow$")
+_TRACK_RE = re.compile(r"^(?:track|follow) (?:the )?project (?P<name>.+)$|^start tracking (?:the )?(?:project )?(?P<name2>.+)$")
+_UNTRACK_RE = re.compile(r"^(?:stop tracking|untrack|stop following) (?:the )?(?:project )?(?P<name>.+)$")
+_PHASE_RE = re.compile(r"^(?:project )?(?P<name>[\w.-]+) is in (?:the )?(?P<phase>[\w .-]+?) phase$")
+_STATUS_RE = re.compile(
+    r"^(?:where is|how is|how's|project status for|status of|what should i do next (?:on|in|for)) "
+    r"(?:the )?(?:project )?(?P<name>[\w.-]+?)(?: at| going)?$"
+)
+_MOVE_TASK_RE =re.compile(r"^(?:move|push|postpone|defer) (?:the )?(?P<q>.+?) to tomorrow$")
 
 
 def _goals(state):
@@ -156,6 +165,81 @@ def register(cmd_mod: Any) -> None:
         tts.say(decide.time_check(today.get(pick) or {}, earlier) or "Nothing stands out. Your time looks spread about as usual.")
         return ActionResult(intent="TIME_CHECK")
 
+    def _handle_track(state, text, match_info=None, **_kw):
+        registry = getattr(state, "projects", None)
+        info = match_info or {}
+        name = (info.get("name") or info.get("name2") or "").strip()
+        project = registry.track(name) if registry is not None and name else None
+        if project is None:
+            tts.say(f"I couldn't find a folder called {name} in your projects folder.")
+            return ActionResult(intent="TRACK_PROJECT", ok=False)
+        tts.say(f"Okay, I'll follow {project.name}. I only look at its branch, how many files changed and the last commit, never your files.")
+        return ActionResult(intent="TRACK_PROJECT")
+
+    def _handle_untrack(state, text, match_info=None, **_kw):
+        registry = getattr(state, "projects", None)
+        name = ((match_info or {}).get("name") or "").strip()
+        ok = bool(registry is not None and registry.untrack(name))
+        tts.say(f"Okay, I've stopped following {name}." if ok else f"I wasn't following {name}.")
+        return ActionResult(intent="UNTRACK_PROJECT", ok=ok)
+
+    def _handle_set_phase(state, text, match_info=None, **_kw):
+        registry = getattr(state, "projects", None)
+        info = match_info or {}
+        ok = bool(registry is not None and registry.set_phase(info.get("name", ""), info.get("phase", "")))
+        tts.say(f"Got it, {info.get('name')} is in the {info.get('phase')} phase." if ok
+                else "I can only note a phase for a project I'm following. Say track project, then its name.")
+        return ActionResult(intent="SET_PROJECT_PHASE", ok=ok)
+
+    def _handle_project_status(state, text, match_info=None, **_kw):
+        name = ((match_info or {}).get("name") or "").strip()
+        registry = getattr(state, "projects", None)
+        tracked = registry.get(name) if registry is not None else None
+        folder_case = {n.lower(): n for n in context_module.project_roots()}
+        label = tracked.name if tracked else folder_case.get(name.lower(), name)
+        notes = getattr(state, "notes", None)
+        journal = getattr(state, "journal", None)
+        build_failing = False
+        if journal is not None:
+            build_failing = activity.last_build_failed(journal.since(6 * 3600.0))
+        git = projects_mod.signals_for(registry, label) if registry is not None else None
+        open_tasks = projects_mod.project_tasks(notes, label)
+        knowledge = projects_mod.project_knowledge(getattr(state, "semantic_memory", None), label)
+        goals = _goals(state)
+        words = goals.goal_words() if goals is not None else set()
+        linked = (lambda t: bool(recall._keywords(t.text) & words)) if words else None
+        steps = projects_mod.next_steps(label, open_tasks, git, build_failing, goal_linked=linked)
+        said = projects_mod.describe_project(label, tracked.phase if tracked else None, git, open_tasks, knowledge, steps, build_failing)
+        if tracked is None:
+            said += f" I'm not following its git state; say track project {label} if you want that."
+        tts.say(said)
+        return ActionResult(intent="PROJECT_STATUS")
+
+    def _handle_suggested_tasks(state, text, **_kw):
+        items = state.proposed_tasks.list() if getattr(state, "proposed_tasks", None) is not None else []
+        tts.say(("I picked up " + "; ".join(items[:5]) + ". Say add the suggested tasks to keep them, or clear them.")
+                if items else "I haven't picked up any tasks I'm unsure about.")
+        return ActionResult(intent="SUGGESTED_TASKS")
+
+    def _handle_accept_tasks(state, text, **_kw):
+        store, notes = getattr(state, "proposed_tasks", None), getattr(state, "notes", None)
+        n = store.accept_all(notes) if store is not None and notes is not None else 0
+        tts.say(f"Added {n} task{'s' if n != 1 else ''} to your to-do list." if n else "There's nothing suggested to add.")
+        return ActionResult(intent="ACCEPT_SUGGESTED_TASKS")
+
+    def _handle_clear_tasks(state, text, **_kw):
+        n = state.proposed_tasks.clear() if getattr(state, "proposed_tasks", None) is not None else 0
+        tts.say(f"Cleared {n} suggested task{'s' if n != 1 else ''}." if n else "There's nothing suggested to clear.")
+        return ActionResult(intent="CLEAR_SUGGESTED_TASKS")
+
+    def _status_matcher(text):
+        match = _STATUS_RE.match(text.strip().lower())
+        if not match:
+            return None
+        known = {n.lower() for n in context_module.project_roots()}
+        name = match.group("name").strip()
+        return {"name": name} if name in known else None
+
     def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
         REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
                                  category="Planning", matcher=matcher, handler=handler))
@@ -175,5 +259,13 @@ def register(cmd_mod: Any) -> None:
         _handle_recommend)
     reg("TIME_CHECK", "Say whether one thing is taking too much time",
         ["am i spending too much time", "have i spent too long", "too much time on this"], _handle_time_check)
+    reg("TRACK_PROJECT", "Follow a project's git state", _TRACK_RE, _handle_track)
+    reg("UNTRACK_PROJECT", "Stop following a project", _UNTRACK_RE, _handle_untrack)
+    reg("SET_PROJECT_PHASE", "Note which phase a project is in", _PHASE_RE, _handle_set_phase)
+    reg("PROJECT_STATUS", "Where a project stands and what to do next", _status_matcher, _handle_project_status, priority=75)
+    reg("SUGGESTED_TASKS", "Read the tasks I picked up from conversation",
+        ["what tasks did you pick up", "show suggested tasks", "review suggested tasks"], _handle_suggested_tasks)
+    reg("ACCEPT_SUGGESTED_TASKS", "Add the suggested tasks", ["add the suggested tasks", "accept suggested tasks", "accept the suggested tasks"], _handle_accept_tasks)
+    reg("CLEAR_SUGGESTED_TASKS", "Dismiss the suggested tasks", ["clear suggested tasks", "dismiss suggested tasks", "clear the suggested tasks"], _handle_clear_tasks)
     reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
     reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

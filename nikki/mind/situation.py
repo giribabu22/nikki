@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from nikki.ai.context import is_coding_app
 from nikki.ai.session_journal import JournalEntry, describe_minutes
 from nikki.mind import activity, beliefs as beliefs_mod
+from nikki.mind import projects as projects_mod
 from nikki.mind.beliefs import Belief, BeliefStore
 
 _LOOKBACK_S = 3600.0
@@ -30,6 +31,8 @@ _DEEP_MAX_SWITCH_RATE = 4.0
 _BUILD_LOOP_FAILURES = 3
 _BOUNCE_COUNT = 4
 _MIN_GUESS_MINUTES = 5.0
+_DIRTY_STUCK_FILES = 15
+_DIRTY_STUCK_S = 6 * 3600.0
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ def assess(
     away: bool = False,
     idle: bool = False,
     beliefs: BeliefStore | None = None,
+    git_lookup=None,
 ) -> Situation:
     entries = [e for e in entries if e.ts >= now - 2 * _LOOKBACK_S]
     app, project, since = _current(entries)
@@ -111,6 +115,13 @@ def assess(
     bounces = _bounces(segments, 20 * 60.0, now)
     if bounces >= _BOUNCE_COUNT:
         stuck.append(f"you went back and forth between code and other apps {bounces} times")
+    git = git_lookup(project) if git_lookup is not None and project else None
+    if git is not None:
+        age = None if git.last_commit_ts is None else max(0.0, now - git.last_commit_ts)
+        since = f", last commit {describe_minutes(age / 60)} ago" if age is not None else ""
+        observed.append(f"{git.changed_files} changed file{'s' if git.changed_files != 1 else ''} in {project}{since}")
+        if git.changed_files >= _DIRTY_STUCK_FILES and age is not None and age >= _DIRTY_STUCK_S:
+            stuck.append(f"{git.changed_files} files changed with no commit for {describe_minutes(age / 60)}")
     observed.extend(stuck)
 
     project_minutes = activity.minutes_by(recent, "project").get(project, 0.0) if project else 0.0
@@ -178,12 +189,14 @@ def refresh(state, now: float | None = None) -> Situation | None:
     now = time.time() if now is None else now
     availability = getattr(state, "availability", None)
     store = getattr(state, "beliefs", None)
+    registry = getattr(state, "projects", None)
     state.situation = current = assess(
         journal.since(2 * _LOOKBACK_S, now=now),
         now,
         away=bool(availability and availability.away),
         idle=bool(availability and availability.idle),
         beliefs=store,
+        git_lookup=(lambda name: projects_mod.signals_for(registry, name)) if registry is not None else None,
     )
     queue = getattr(state, "agenda", None)
     if store is None or queue is None or current.focus_state in ("away", "idle", "unknown"):

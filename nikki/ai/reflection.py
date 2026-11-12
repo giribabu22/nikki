@@ -38,7 +38,7 @@ _MAX_FACTS_PER_PASS = 4
 
 PREDICATES = (
     "name", "likes", "dislikes", "interest", "works_on", "job", "works_at",
-    "lives_in", "goal", "family", "pet_name", "birthday", "note", "decision", "lesson",
+    "lives_in", "goal", "family", "pet_name", "birthday", "note", "decision", "lesson", "task",
 )
 _LONG_KINDS = ("decision", "lesson")  # a choice and its reason, or a problem and its fix
 
@@ -54,7 +54,8 @@ _PROMPT = (
     "anything already in the known list. Also keep, as kind \"decision\", a choice the user made with "
     "its reason (e.g. \"use SQLite because it works offline\"), and, as kind \"lesson\", a problem and what "
     "fixed it (e.g. \"the build failed on a missing DLL; reinstalling fixed it\"); those may be a full "
-    "sentence. Usually there are none -- an empty list is fine. "
+    "sentence. Also kind \"task\": something the user said they need to do (e.g. \"send the invoice by Friday\"); "
+    "these are only suggestions the user will review. Usually there are none -- an empty list is fine. "
     "topic: one short sentence in the past tense, naming the user, about what you talked about and "
     "how they seemed (e.g. \"Prem was nervous about Friday's Python interview\"), or an empty string "
     "if it was only small talk or commands."
@@ -139,8 +140,14 @@ class ConversationReflector:
             temperature=0.2,
         )
         facts, topic = parse_reflection(content)
-        if semantic is not None:
-            for predicate, value in facts:
+        proposed = getattr(state, "proposed_tasks", None)
+        notes = getattr(state, "notes", None)
+        for predicate, value in facts:
+            if predicate == "task":
+                # Suggestions only: she never adds a to-do from a guess about what you said.
+                if proposed is not None and not (notes is not None and any(value.lower() == t["text"].lower() for t in notes.pending_todos())):
+                    proposed.add(value)
+            elif semantic is not None:
                 semantic.remember(predicate, value, source="conversation", confidence=0.7, importance=0.5)
         episodic = getattr(state, "episodic_memory", None)
         if topic and episodic is not None:

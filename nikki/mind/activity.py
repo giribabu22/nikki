@@ -87,6 +87,14 @@ def build_loop(entries: list[JournalEntry], window_min: float, now: float) -> in
     return failures
 
 
+def last_build_failed(entries: list[JournalEntry]) -> bool:
+    """Whether the most recent build result in the journal was a failure."""
+    for entry in sorted((e for e in entries if e.kind == "event"), key=lambda e: e.ts, reverse=True):
+        if entry.summary in ("build failed", "build passed"):
+            return entry.summary == "build failed"
+    return False
+
+
 def describe_day(segments: list[ActivitySegment], max_apps: int = 3) -> str:
     """A spoken account of the segments, from facts only: the biggest apps
     (the project named when one dominates it), then how often focus moved."""

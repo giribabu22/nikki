@@ -101,6 +101,16 @@ def _items(state, now: float) -> list[tuple[Recollection, float]]:
             weight = 0.9 if b.status == "confirmed" else 0.6 * b.confidence
             items.append((Recollection(f"{b.claim} ({b.status})", "belief", b.updated_at), weight))
 
+    registry = getattr(state, "projects", None)
+    if registry is not None:
+        notes_for_projects = getattr(state, "notes", None)
+        for p in registry.tracked():
+            from nikki.mind import projects as projects_mod
+
+            open_n = len(projects_mod.project_tasks(notes_for_projects, p.name))
+            phase = f", {p.phase} phase" if p.phase else ""
+            items.append((Recollection(f"project {p.name}{phase}, {open_n} open task{'s' if open_n != 1 else ''}", "project", 0.0), 0.7))
+
     notes = getattr(state, "notes", None)
     if notes is not None:
         for item in notes.list_items(include_done=False):
@@ -211,7 +221,7 @@ def describe_continuation(c: Continuation, today: date | None = None) -> str:
 
 _STORE_LABELS = {
     "fact": "something you told me", "episode": "a memory", "journal": "from our log", "digest": "from a daily summary",
-    "belief": "something I guessed", "task": "a to-do", "note": "a note",
+    "belief": "something I guessed", "task": "a to-do", "note": "a note", "project": "a project I follow",
 }
 
 

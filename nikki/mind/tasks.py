@@ -149,5 +149,52 @@ def describe(task: Task, today: date | None = None) -> str:
     return f"{task.text} ({', '.join(bits)})" if bits else task.text
 
 
+class ProposedTasks:
+    """Tasks Nikki picked up from conversation. They wait here for the user's
+    say-so: nothing becomes a to-do until they accept it."""
+
+    def __init__(self, path=None) -> None:
+        from nikki.core.config import DATA_DIR
+
+        self._path = path if path is not None else DATA_DIR / "proposed_tasks.json"
+
+    def _load(self) -> list[str]:
+        from nikki.core.save import load_json
+
+        data = load_json(self._path, [])
+        return [str(t) for t in data if isinstance(t, str)] if isinstance(data, list) else []
+
+    def _save(self, items: list[str]) -> None:
+        from nikki.core.save import save_json_atomic
+
+        save_json_atomic(self._path, items)
+
+    def add(self, text: str) -> bool:
+        text = " ".join(text.split()).strip()
+        items = self._load()
+        if not text or text.lower() in (i.lower() for i in items):
+            return False
+        self._save((items + [text])[-20:])
+        return True
+
+    def list(self) -> list[str]:
+        return self._load()
+
+    def accept_all(self, notes) -> int:
+        items = self._load()
+        for text in items:
+            clean, attrs = parse_attributes(text)
+            notes.add_todo(clean or text, **attrs)
+        self._save([])
+        return len(items)
+
+    def clear(self) -> int:
+        n = len(self._load())
+        self._save([])
+        return n
+
+    forget_all = clear
+
+
 def today_iso() -> str:
     return datetime.now().date().isoformat()

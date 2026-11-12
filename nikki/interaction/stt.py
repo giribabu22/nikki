@@ -278,6 +278,40 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     return ambient
 
 
+# Set by cancel_listen(): the listen in progress stops at its next chunk of
+# audio. Cleared when a listen starts, so it never cancels a later one.
+_cancel_requested = threading.Event()
+
+
+class _ListenCancelled(Exception):
+    pass
+
+
+class _CancellableStream:
+    """The microphone's stream, but a read() after cancel_listen() raises
+    instead of returning audio, which ends the recognizer's listen loop
+    within one chunk (~30 ms) instead of after the full timeout."""
+
+    def __init__(self, stream, cancel: threading.Event) -> None:
+        self._stream = stream
+        self._cancel = cancel
+
+    def read(self, size):
+        if self._cancel.is_set():
+            raise _ListenCancelled
+        return self._stream.read(size)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def cancel_listen() -> None:
+    """End the listen in progress now, with last_status "cancelled": the
+    user typed instead of talking (BrowserWorker.submit_typed). No-op when
+    the mic isn't open."""
+    _cancel_requested.set()
+
+
 def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None) -> str | None:
     """Listen on the configured microphone and return recognized text, or
     None (see last_status for why).
@@ -303,6 +337,7 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     """
     global last_status
     last_status = None
+    _cancel_requested.clear()
     with _mic_lock:
         previous_pause_threshold = _recognizer.pause_threshold
         if pause_threshold is not None:
@@ -314,9 +349,14 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 # Other apps' sound turned down while the mic is open, so
                 # music doesn't drown out (or out-threshold) your voice.
                 with audio_duck.ducked(), _microphone() as source:
+                    if getattr(source, "stream", None) is not None:
+                        source.stream = _CancellableStream(source.stream, _cancel_requested)
                     audio = _recognizer.listen(source, phrase_time_limit=phrase_time_limit, timeout=timeout)
             except sr.WaitTimeoutError:
                 last_status = "silence"
+                return None
+            except _ListenCancelled:
+                last_status = "cancelled"
                 return None
             except OSError as exc:
                 # No microphone connected/available -- sr.Microphone()'s constructor

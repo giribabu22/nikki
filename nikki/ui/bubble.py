@@ -143,6 +143,11 @@ _STILL_LISTENING_LINE = "I'm listening."
 _TAP_PHRASE_S = 15.0
 
 
+# Guards BrowserWorker._typed_waiting (the chat bar's Qt thread adds, the
+# worker thread takes away).
+_TYPED_LOCK = threading.Lock()
+
+
 class BrowserWorker:
     """Owns the one Playwright Browser instance and its OS thread. All
     browser-touching work goes through submit(); nothing else may call
@@ -268,6 +273,23 @@ class BrowserWorker:
 
     def submit_tap(self) -> None:
         self._jobs.put(("tap",))
+
+    def submit_typed(self, phrase: str) -> None:
+        """The chat bar: what they typed cuts in now. Her speech stops, an
+        open mic closes (stt.cancel_listen), no follow-up mic opens in the
+        meantime (_typed_pending), and the typed line runs next. Typed and
+        spoken turns share one conversation history, so switching between
+        them mid-conversation loses nothing."""
+        with _TYPED_LOCK:
+            self._typed_waiting = getattr(self, "_typed_waiting", 0) + 1
+        if tts.is_speaking() or tts.is_busy():
+            tts.stop_speaking(source="typed")
+        stt.cancel_listen()
+        self._jobs.put(("command", phrase, "typed"))
+
+    def _typed_pending(self) -> bool:
+        """A typed line is waiting: don't open the mic in front of it."""
+        return getattr(self, "_typed_waiting", 0) > 0
 
     def submit_command(self, phrase: str) -> None:
         """Menu-triggered command (e.g. the Games submenu) -- runs `phrase`
@@ -407,6 +429,9 @@ class BrowserWorker:
             elif kind == "tick":
                 self._browser_tick(browser)
             elif kind == "command":
+                if rest[1:] == ["typed"]:
+                    with _TYPED_LOCK:
+                        self._typed_waiting = max(0, getattr(self, "_typed_waiting", 0) - 1)
                 self._run_command(browser, rest[0])
             elif kind == "answer":
                 self._listen_for_answer(browser)
@@ -520,6 +545,8 @@ class BrowserWorker:
         # conversation, not by a separate answer-listen (_on_thread_opened).
         self._in_conversation = True
         try:
+            if self._typed_pending():
+                return  # they typed instead; that line runs next
             spoken = self._listen_once(timeout=_TAP_LISTEN_S)
             if not spoken and stt.last_status == "silence":
                 # A tap means "I want to say something": one gentle nudge
@@ -548,7 +575,7 @@ class BrowserWorker:
         self._respond(spoken, browser)
         for _ in range(follow_up.MAX_FOLLOW_UPS):
             if (not getattr(self, "conversation_mode", False) or self.state.muted
-                    or follow_up.ends_conversation(spoken)):
+                    or follow_up.ends_conversation(spoken) or self._typed_pending()):
                 return
             spoken = self._listen_once(timeout=follow_up.FOLLOW_UP_WAIT_S)
             self.bus.publish("state_changed", status="thinking")
@@ -585,6 +612,8 @@ class BrowserWorker:
             store = getattr(self.state, "threads", None)
             if store is None or store.active() is None:
                 return  # answered by a tap, or expired, while she was asking
+            if self._typed_pending():
+                return  # they're typing the answer
             listened = True
             spoken = self._listen_once(timeout=follow_up.FOLLOW_UP_WAIT_S)
             self.bus.publish("state_changed", status="thinking")
@@ -1032,7 +1061,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # (Character 2.0 speech-sync work): progressively revealed in step
         # with actual audio playback, not shown all at once.
         self._speech = SpeechBubble()
-        self._chat_bar = QuickChatBar(on_submit=self.worker.submit_command)
+        self._chat_bar = QuickChatBar(on_submit=self.worker.submit_typed)
         self._last_shown_speech: str | None = None
         self._performance_mood: str | None = None
         # Character 2.0 Phase 14: an always-visible, live-updating debug HUD

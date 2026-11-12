@@ -795,7 +795,25 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
     return None
 
 
+def _answer_confirm_situation(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    """"Is that right?" about a guess at what you're working on: a yes is the
+    only way an inference becomes a confirmed belief; a no retires it for good."""
+    store = getattr(state, "beliefs", None)
+    belief_id = thread.context.get("belief")
+    yes = threads.parse_yes_no(text)
+    if store is None or not belief_id or yes is None:
+        return None
+    if yes:
+        store.confirm(belief_id)
+        _say(state, "Good, I'll remember that.", reason="I said that because you confirmed my guess about what you're working on.")
+        return "yes"
+    store.retire(belief_id)
+    _say(state, "Okay, I won't assume that.", reason="I said that because you told me my guess about your work was wrong.")
+    return "no"
+
+
 _THREAD_ANSWERS = {
+    threads.CONFIRM_SITUATION: _answer_confirm_situation,
     threads.WEATHER_PLACE: _answer_weather_place,
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,

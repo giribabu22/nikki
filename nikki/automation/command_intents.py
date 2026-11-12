@@ -908,6 +908,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         digests = getattr(state, "digests", None)
         if digests is not None:
             digests.forget_all()
+        beliefs = getattr(state, "beliefs", None)
+        if beliefs is not None:
+            beliefs.forget_all()
         conv = getattr(state, "conversation", None)
         if conv is not None:
             conv.clear()
@@ -930,6 +933,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         digests = getattr(state, "digests", None)
         if digests is not None:
             digests.forget_today()
+        beliefs = getattr(state, "beliefs", None)
+        if beliefs is not None:
+            beliefs.forget_today()
         conv = getattr(state, "conversation", None)
         logged += conv.forget_today() if conv is not None else 0
         if removed:

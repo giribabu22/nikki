@@ -146,3 +146,41 @@ def describe(s: Situation) -> str:
     for b in s.confirmed:
         parts.append(f"You told me {b.claim}.")
     return " ".join(parts) or "I don't have enough to say what you're working on yet."
+
+
+def refresh(state, now: float | None = None) -> Situation | None:
+    """Tick hook: rebuild state.situation from the journal and, at most once a
+    day per guess, queue one yes/no question about it. Never asks in the
+    middle of deep focus unless you look stuck."""
+    import time
+
+    from nikki.ai import agenda, threads
+
+    journal = getattr(state, "journal", None)
+    if journal is None:
+        return None
+    now = time.time() if now is None else now
+    availability = getattr(state, "availability", None)
+    store = getattr(state, "beliefs", None)
+    state.situation = current = assess(
+        journal.since(2 * _LOOKBACK_S, now=now),
+        now,
+        away=bool(availability and availability.away),
+        idle=bool(availability and availability.idle),
+        beliefs=store,
+    )
+    queue = getattr(state, "agenda", None)
+    if store is None or queue is None or current.focus_state in ("away", "idle", "unknown"):
+        return current
+    if current.focus_state == "deep" and not current.stuck:
+        return current
+    candidate = store.ask_candidate(now)
+    if candidate is not None:
+        text = f"{beliefs_mod.phrase(candidate).capitalize()}. Is that right?"
+        queue.propose(
+            "situation", text, 0.4, 20 * 60.0, now=now,
+            thread=(threads.CONFIRM_SITUATION, {"belief": candidate.id}),
+            data={"belief": candidate.id},
+        )
+        store.mark_asked(candidate.id, now)
+    return current

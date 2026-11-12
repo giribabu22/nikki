@@ -18,6 +18,9 @@ from nikki.core.save import load_json, save_json_atomic
 
 NOTES_FILE = config.NOTES_FILE
 
+# Optional per-to-do fields a plan uses (see nikki/mind/tasks.py).
+TASK_FIELDS = ("priority", "estimate_min", "due", "project", "carried_over", "carried_day")
+
 _NOTE_PREFIX_RE = re.compile(
     r"^(?:please\s+)?(?:can you\s+|could you\s+)?"
     r"(?:note\s+(?:this|that)\s+down|take\s+a\s+note|make\s+a\s+note|"
@@ -101,10 +104,33 @@ class NotesStore:
     def add_note(self, text: str) -> dict:
         return self._add("note", text)
 
-    def add_todo(self, text: str) -> dict:
-        return self._add("todo", text)
+    def add_todo(self, text: str, **attrs) -> dict:
+        """A to-do, optionally with the task fields nikki/mind/tasks.py reads
+        (priority, estimate_min, due, project)."""
+        return self._add("todo", text, attrs)
 
-    def _add(self, kind: str, text: str) -> dict:
+    def update_todo(self, item_id: str, **fields) -> dict | None:
+        """Set task fields on an open or finished to-do; None values clear them."""
+        key = (item_id or "").strip()
+        with self._lock:
+            for item in self._items:
+                if item.get("kind") == "todo" and item.get("id") == key:
+                    for name, value in fields.items():
+                        if name not in TASK_FIELDS:
+                            continue
+                        if value is None:
+                            item.pop(name, None)
+                        else:
+                            item[name] = value
+                    self._save()
+                    snapshot = dict(item)
+                    break
+            else:
+                return None
+        self._publish("notes_updated", kind="todo", action="updated", id=key)
+        return snapshot
+
+    def _add(self, kind: str, text: str, attrs: dict | None = None) -> dict:
         cleaned = " ".join((text or "").split()).strip()
         if not cleaned:
             raise ValueError("Item text must not be empty")
@@ -116,6 +142,7 @@ class NotesStore:
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "done_at": None,
         }
+        entry.update({k: v for k, v in (attrs or {}).items() if k in TASK_FIELDS and v is not None})
         with self._lock:
             self._items.append(entry)
             self._save()

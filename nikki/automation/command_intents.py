@@ -20,6 +20,7 @@ from nikki.core import config, guard, updater, version
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import stt, system_control, tts
+from nikki.mind import tasks
 from nikki.perception import gesture_tuning, hand_play, presence, vision_games, win32_windows
 
 
@@ -817,8 +818,9 @@ def register_all_intents(cmd_mod: Any) -> None:
                 store.open(threads.TODO_CAPTURE, "What should I add to your to-do list?")
             tts.say("What should I add to your to-do list?")
             return ActionResult(intent="TODO_ADD", ok=True)
-        entry = state.notes.add_todo(body)
-        tts.say(f"Added to your to-do list: {entry['text']}.")
+        clean, attrs = tasks.parse_attributes(body)
+        entry = state.notes.add_todo(clean or body, **attrs)
+        tts.say(f"Added to your to-do list: {tasks.describe(tasks.Task.from_item(entry)) if attrs else entry['text']}.")
         cmd_mod._action_done(state, "add_todo", entry["text"])
         return ActionResult(intent="add_todo", detail=entry["text"], is_action=False)
 

@@ -766,8 +766,12 @@ def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState)
     body = spoken_text.strip(" .")
     if not body:
         return None
-    entry = state.notes.add_todo(body)
-    _say(state, f"Added to your to-do list: {entry['text']}.", reason="I added your to-do because you answered my prompt.")
+    from nikki.mind import tasks
+
+    clean, attrs = tasks.parse_attributes(body)
+    entry = state.notes.add_todo(clean or body, **attrs)
+    spoken = tasks.describe(tasks.Task.from_item(entry)) if attrs else entry["text"]
+    _say(state, f"Added to your to-do list: {spoken}.", reason="I added your to-do because you answered my prompt.")
     _action_done(state, "add_todo", entry["text"])
     return "captured"
 

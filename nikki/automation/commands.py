@@ -7,6 +7,7 @@ import contextlib
 import sys
 import difflib
 import random
+import threading
 import time
 import re
 import shutil
@@ -938,6 +939,33 @@ def _plan_with_tools(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     return bool(result.steps or result.final_speech)
 
 
+# A reply that hasn't started this long after the model was asked gets a
+# short thinking sound, so the silence doesn't read as "she didn't hear me".
+# NIKKI_THINKING_SOUNDS=false turns it off.
+_THINKING_AFTER_S = 2.5
+_THINKING_LINES = ("Hmm.", "Hmm, let me think.", "Okay, one sec.", "Let me think.", "Mm, good question.")
+_last_thinking_line: str | None = None
+
+
+def _thinking_sounds_on() -> bool:
+    import os
+
+    return os.getenv("NIKKI_THINKING_SOUNDS", "true").strip().lower() != "false"
+
+
+def _say_thinking() -> None:
+    """The slow-reply filler: never over something she's already saying,
+    never after an interruption, never the same one twice running, and
+    kept out of the conversation history (record_as="") so the model
+    doesn't learn to open every reply with it."""
+    global _last_thinking_line
+    if tts.interrupted() or tts.is_busy():
+        return
+    line = random.choice([l for l in _THINKING_LINES if l != _last_thinking_line])
+    _last_thinking_line = line
+    tts.say(line, record_as="", wait=False)
+
+
 def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
     """Stream an AI reply to the voice sentence by sentence.
 
@@ -954,13 +982,19 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     spoke = False
     reply_emotion = None
     queued: list = []
+    thinking = threading.Timer(_THINKING_AFTER_S, _say_thinking) if _thinking_sounds_on() else None
 
     try:
         generator = llm.stream_complete_with_history(prompt, llm.build_context(state, query=prompt), history_msgs)
         if generator is None:
             return False
 
+        if thinking is not None:
+            thinking.daemon = True
+            thinking.start()
         for sentence, emotion in generator:
+            if sentence and thinking is not None:
+                thinking.cancel()
             if tts.interrupted():
                 # Talked over or tapped: stop generating the rest of the
                 # reply instead of voicing it after the cut.
@@ -977,6 +1011,8 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     except Exception as exc:
         debug_log.log("llm", action="stream_reply", status="error", error=type(exc).__name__)
     finally:
+        if thinking is not None:
+            thinking.cancel()
         for done in queued:
             _wait_spoken(done)
 

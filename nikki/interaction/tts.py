@@ -529,7 +529,8 @@ def _announce_said(done) -> None:
         shown, recorded, mood, priority = said
         last_said = shown
         last_said_at = time.monotonic()
-        _notify_said(recorded, mood, priority)
+        if recorded:  # record_as="": heard, but not part of the conversation
+            _notify_said(recorded, mood, priority)
 
 
 def _stream_latency() -> float:
@@ -621,7 +622,8 @@ def say(
     sentence synthesizing while this one plays. `record_as`, when set,
     is what the said-listeners (conversation history -> the AI model, the
     session journal) receive instead of `text` -- for a line that reads
-    private content aloud, e.g. a Notepad field (M9). `mood`/`traits`
+    private content aloud, e.g. a Notepad field (M9); "" keeps the line out
+    of them entirely (a "Hmm, let me think" filler). `mood`/`traits`
     (Character 2.0 Phase 10 + pitch work) shift *delivery* only -- speed,
     playback gain, and a subtle per-mood pitch instruct -- never which
     voice is used; omitted (the default, and every pre-Phase-10 call site)
@@ -644,7 +646,8 @@ def say(
         cleaned = _clean_for_speech(text)
         if cleaned:
             last_said = cleaned
-            _notify_said(cleaned if record_as is None else record_as, mood, priority)
+            if record_as != "":
+                _notify_said(cleaned if record_as is None else record_as, mood, priority)
             latency.playing()  # printing the line is this mode's "started talking"
         return None
     cleaned = _clean_for_speech(text)

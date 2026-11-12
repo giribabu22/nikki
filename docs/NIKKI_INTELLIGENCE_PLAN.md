@@ -21,7 +21,7 @@ built twice.
 | P2 Activity & session history | Activity segments, switch rate, project key, permanent daily digests | M | P0 | **Done** 2026-11-12 (`0634c92`..`a956ab5`); not yet run live |
 | P3 User understanding | A situation model with observed/inferred/confirmed and confidence | M-L | P2 | **Done** 2026-11-12 (`d78c969`..HEAD); not yet run live |
 | P4 Memory & recall | One recall API over every store, "continue from yesterday", inspect/correct/forget | M | P2 | **Done** 2026-11-12 (`32963b1`..`511fb38`); 4.5 is an offline lexical matcher with a plug-in point for a real model; not yet run live |
-| P5 Project intelligence | Project registry, read-only git signals, error loops, next steps | L | P3, P4 | open |
+| P5 Project intelligence | Project registry, read-only git signals, error loops, next steps | L | P3, P4 | **Done** 2026-11-12 (`d1ad0b5`..HEAD); "same file reopened" skipped (needs window titles); not yet run live |
 | P6 Planning & tasks | Task model, realistic daily plan, carry-over, weekly review | L | P4 | **Done** 2026-11-12 (`636961f`..`e5509f7`); habit-seeded work prefs and the wizard step were not done; not yet run live |
 | P7 Proactive assistance & feedback | Suggestions with outcomes, learned restraint, new triggers | M | P3, P6 | open |
 | P8 Learning & career | Learning topics, roadmap, next exercise, interview tie-in | M | P4, P6 | open |

@@ -634,6 +634,11 @@ is no other entry point anymore.
   and your build results. Window titles are read only to match a project name
   and are never stored or sent; file names and contents are never read.
   "Forget today" and "clear all Nikki memory" delete it.
+- **Project tracking.** Only after you say "track project X" (a folder under
+  `NIKKI_PROJECTS_DIR`). For that folder she runs read-only git queries: branch,
+  how many files changed, the last commit time and subject, and how many
+  commits since the docs changed. She never reads diffs, file names or file
+  contents. "Stop tracking X" or "clear all Nikki memory" ends it.
 - **Your data stays local.** What she remembers (facts, conversations,
   journal, affection, appearance, her voice) and your optional profile
   (`data/profile.json`) live in `data/` on your machine, and are

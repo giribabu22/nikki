@@ -472,6 +472,11 @@ class DesktopContext:
         return bool(self.presence and getattr(self.presence, "present", False))
 
     @property
+    def current_app(self) -> str | None:
+        """The focused app's key (see app_name_for), or None."""
+        return getattr(self._app, "current_app", None)
+
+    @property
     def current_window_rect(self) -> tuple[int, int, int, int] | None:
         """Passthrough to the app-focus sensor's current_rect (see there) --
         None whenever app awareness is off/unavailable or there's no

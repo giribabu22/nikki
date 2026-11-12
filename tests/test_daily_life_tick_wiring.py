@@ -177,3 +177,23 @@ def test_daily_life_tick_peek_at_window_silent_while_coding(monkeypatch):
     b.worker.context.focus_mode = "coding"
     b._on_daily_life_tick()
     assert b._spoken == []
+
+
+def test_peek_line_names_the_window_she_is_peeking_at(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
+    b.worker.context.current_app = "chrome"
+    b._on_daily_life_tick()
+    assert b._spoken and "Chrome" in b._spoken[0]
+
+
+def test_curiosity_pool_has_no_reply_or_alarm_lines():
+    # Live log: "Interesting. Tell me more." / "I'm picking up something
+    # unusual." while nobody had said anything.
+    from nikki.ai import character
+    from nikki.avatar import reactions
+
+    pool = character.NIKKI.signature_phrases["curiosity"]
+    assert "Interesting. Tell me more." not in pool
+    assert "I'm picking up something unusual." not in pool
+    assert "Nope, not today!" not in reactions.RUN_AWAY_LINES

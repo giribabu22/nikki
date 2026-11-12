@@ -19,6 +19,7 @@ from nikki.companion import daily, music_sense, reminders
 from nikki.core import debug_log, guard, speech_arbiter, state_machine
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
+from nikki.ai import context as context_module
 from nikki.ai.context import reaction_for
 from nikki.mind import triggers as suggestions_module
 from nikki.ui.ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
@@ -28,6 +29,8 @@ _SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds th
 _APP_REACTION_COOLDOWN_S = 600  # don't react to every alt-tab; focused-app quips are rare
 # An app she saw focused within this long isn't new: no remark on the way back.
 _APP_NOVELTY_S = 2 * 3600.0
+# Said while she peeks at the window you're in, when she knows the app.
+_PEEK_LINES = ["Ooh, what's going on in {app}?", "Just peeking at {app}... don't mind me."]
 _PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
 _CURSOR_PLAY_PX = 140  # the area around her where waving the cursor reads as play
 # The tone the LLM tags its own reply with is a softer signal than what you
@@ -385,6 +388,11 @@ class ReactionsMixin:
             # this doesn't touch the wander system, just occasionally says
             # a curiosity line (nikki/signature_behaviors.py) on the goal.
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
+            # She's peeking at the focused window: when she knows the app,
+            # say so, so the line is about something you can see.
+            app_name = context_module.display_name(getattr(self.worker.context, "current_app", None))
+            if line and app_name:
+                line = random.choice(_PEEK_LINES).format(app=app_name)
             if line:
                 if hasattr(self, "_queue_ambient_cause"):
                     self._queue_ambient_cause("curiosity", "I said that out of curiosity while exploring your screen.")

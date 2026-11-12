@@ -97,8 +97,9 @@ NIKKI = CharacterIdentity(
             "Ooh, what's that?",
             "Wait, what's going on over there?",
             "I wonder what that is.",
-            "Interesting. Tell me more.",
-            "I'm picking up something unusual.",
+            # Not here: "Interesting. Tell me more." (sounds like a reply
+            # when nobody spoke) and "I'm picking up something unusual."
+            # (sounds like an alarm). Both turned up unprompted in a live run.
         ),
         "status": (
             "All systems normal.",

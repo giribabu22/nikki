@@ -96,7 +96,9 @@ PETTED_LINES = [
     "*leans into it*",
 ]
 
-RUN_AWAY_LINES = ["Catch me if you can!", "*bolts*", "Nope, not today!"]
+# A game invitation, never a refusal: "Nope, not today!" came out of
+# nowhere in a live run and sounded like she was turning you down.
+RUN_AWAY_LINES = ["Catch me if you can!", "*bolts*", "Can't catch me!"]
 
 # Cursor-relational play (ui.py's _try_start_follow/_settle_beside_cursor):
 # a chase session gets its own start line (mirrors run_away above, which

@@ -919,7 +919,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         plan_store = getattr(state, "plan_store", None)
         if plan_store is not None:
             plan_store.forget_all()
-        for attr in ("proposed_tasks", "projects"):
+        for attr in ("proposed_tasks", "projects", "suggestions"):
             store = getattr(state, attr, None)
             if store is not None:
                 store.forget_all()
@@ -948,6 +948,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         beliefs = getattr(state, "beliefs", None)
         if beliefs is not None:
             beliefs.forget_today()
+        suggestions = getattr(state, "suggestions", None)
+        if suggestions is not None:
+            suggestions.forget_today()
         conv = getattr(state, "conversation", None)
         logged += conv.forget_today() if conv is not None else 0
         if removed:

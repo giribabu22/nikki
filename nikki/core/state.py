@@ -47,6 +47,7 @@ from nikki.mind.beliefs import BeliefStore
 from nikki.mind.day_plan import PlanStore
 from nikki.mind.digests import DigestStore
 from nikki.mind.projects import ProjectRegistry
+from nikki.mind.suggestions import SuggestionLog
 from nikki.mind.tasks import ProposedTasks
 from nikki.mind.user_goals import GoalStore
 from nikki.interaction.user_controls import UserControls
@@ -118,6 +119,8 @@ class NikkiState:
         # P5: projects the user asked her to follow (git signals, next steps).
         self.projects = ProjectRegistry()
         self.proposed_tasks = ProposedTasks()
+        # P7: offers of help and how each turned out (nikki/mind/suggestions.py).
+        self.suggestions = SuggestionLog()
         self.situation = None
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).

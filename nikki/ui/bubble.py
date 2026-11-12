@@ -177,6 +177,7 @@ class BrowserWorker:
         self.state.relationship_memory.subscribe_to(bus)
         self.state.episodic_memory.subscribe_to(bus)
         self.state.journal.subscribe_to(bus)
+        self.state.suggestions.subscribe_to(bus)
         self.state.threads.attach_bus(bus)
         # M2: subscribed before Bubble's agenda beats, so availability is
         # already up to date when a lock/idle event triggers one.

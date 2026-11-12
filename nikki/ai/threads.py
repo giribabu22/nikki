@@ -38,6 +38,7 @@ NOTE_CAPTURE = "note_capture"
 TODO_CAPTURE = "todo_capture"
 CONFIRM_SITUATION = "confirm_situation"
 TASK_STRIKE = "task_strike"
+SUGGESTION = "suggestion"
 
 # kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
@@ -53,6 +54,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     TODO_CAPTURE: ("free", 180.0),
     CONFIRM_SITUATION: ("yes_no", 600.0),
     TASK_STRIKE: ("free", 4 * 3600.0),
+    SUGGESTION: ("yes_no", 15 * 60.0),
 }
 
 
@@ -103,7 +105,7 @@ class ThreadStore:
             expired = self._expire(now)
             current = self._threads[-1] if self._threads else None
         for thread in expired:
-            self._publish("thread_closed", thread=thread.kind, outcome="expired")
+            self._publish_closed(thread, "expired")
         return current
 
     def take(self, now: float | None = None) -> OpenThread | None:
@@ -114,11 +116,17 @@ class ThreadStore:
             expired = self._expire(now)
             current = self._threads.pop() if self._threads else None
         for thread in expired:
-            self._publish("thread_closed", thread=thread.kind, outcome="expired")
+            self._publish_closed(thread, "expired")
         return current
 
     def finish(self, thread: OpenThread, outcome: str) -> None:
-        self._publish("thread_closed", thread=thread.kind, outcome=outcome)
+        self._publish_closed(thread, outcome)
+
+    def _publish_closed(self, thread: OpenThread, outcome: str) -> None:
+        # The context rides along only when there is one (a suggestion's id),
+        # so every other thread's event is exactly what it always was.
+        extra = {"context": dict(thread.context)} if thread.context else {}
+        self._publish("thread_closed", thread=thread.kind, outcome=outcome, **extra)
 
     def clear(self) -> None:
         with self._lock:

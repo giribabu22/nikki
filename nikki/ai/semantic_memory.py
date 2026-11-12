@@ -53,6 +53,8 @@ _DEFAULT_MAX_UNUSED_S = 180 * 86400  # ~6 months
 # (keywords, predicate) -- first match wins; a phrase matching none of these
 # still becomes a "note" fact rather than being dropped.
 _VERB_PREDICATES = (
+    (("decided to", "decided on", "chose", "went with", "picked", "settled on"), "decision"),
+    (("learned that", "learned", "found out that"), "lesson"),
     (("dislike", "hate", "can't stand", "don't like"), "dislikes"),
     (("like", "love", "enjoy"), "likes"),
     (("work with", "work on", "use", "working with", "working on"), "works_with"),
@@ -112,6 +114,13 @@ _PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmy (?:dog|cat|pet)'s name is ([\w' -]{1,40})", re.I), "pet_name"),
     (re.compile(r"\bmy (?:dog|cat|pet) is named ([\w' -]{1,40})", re.I), "pet_name"),
 )
+# Decisions and lessons keep their reason ("... because it works offline"),
+# so they are cut at sentence punctuation only, not at clause words.
+_PASSIVE_REASONED: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"\b(?:i|we)(?:'ve)? decided to ([\w' ,-]{3,140})", re.I), "decision"),
+    (re.compile(r"\bi(?:'ll| will) go with ([\w' ,-]{3,140})", re.I), "decision"),
+    (re.compile(r"\b(?:i|we) learned (?:that )?([\w' ,-]{3,140})", re.I), "lesson"),
+)
 _CLAUSE_BREAKS = (" and ", " but ", " so ", " because ", " which ", " who ")
 
 
@@ -148,6 +157,12 @@ def extract_passive_facts(text: str) -> list[tuple[str, str]]:
         value = _clean_value(match.group(1))
         if value and value.lower() not in ("i", "me", "my"):
             found.append((predicate, value))
+    for pattern, predicate in _PASSIVE_REASONED:
+        match = pattern.search(text)
+        if match:
+            value = match.group(1).strip(" ,")
+            if value:
+                found.append((predicate, value))
     return found
 
 

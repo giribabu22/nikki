@@ -38,8 +38,9 @@ _MAX_FACTS_PER_PASS = 4
 
 PREDICATES = (
     "name", "likes", "dislikes", "interest", "works_on", "job", "works_at",
-    "lives_in", "goal", "family", "pet_name", "birthday", "note",
+    "lives_in", "goal", "family", "pet_name", "birthday", "note", "decision", "lesson",
 )
+_LONG_KINDS = ("decision", "lesson")  # a choice and its reason, or a problem and its fix
 
 _PROMPT = (
     "You maintain the long-term memory of Nikki, a desktop companion, about the user. "
@@ -50,7 +51,10 @@ _PROMPT = (
     + ", ".join(PREDICATES)
     + ". value is a short phrase (e.g. kind \"interest\", value \"cricket\"). Only include facts the "
     "user clearly stated about themselves; skip passing moods, guesses, anything about Nikki, and "
-    "anything already in the known list. Usually there are none -- an empty list is fine. "
+    "anything already in the known list. Also keep, as kind \"decision\", a choice the user made with "
+    "its reason (e.g. \"use SQLite because it works offline\"), and, as kind \"lesson\", a problem and what "
+    "fixed it (e.g. \"the build failed on a missing DLL; reinstalling fixed it\"); those may be a full "
+    "sentence. Usually there are none -- an empty list is fine. "
     "topic: one short sentence in the past tense, naming the user, about what you talked about and "
     "how they seemed (e.g. \"Prem was nervous about Friday's Python interview\"), or an empty string "
     "if it was only small talk or commands."
@@ -80,7 +84,7 @@ def parse_reflection(content: str | None) -> tuple[list[tuple[str, str]], str]:
             continue
         kind, value = item.get("kind"), item.get("value")
         if kind in PREDICATES and isinstance(value, str) and value.strip():
-            facts.append((kind, value.strip()[:80]))
+            facts.append((kind, value.strip()[:160 if kind in _LONG_KINDS else 80]))
     topic = data.get("topic")
     topic = topic.strip()[:200] if isinstance(topic, str) else ""
     return facts[:_MAX_FACTS_PER_PASS], topic

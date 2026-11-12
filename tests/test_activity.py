@@ -1,4 +1,5 @@
 """P2.1: activity segments and switch rate from seeded journal entries."""
+import time
 from nikki.ai.session_journal import JournalEntry, summarize_day
 from nikki.mind import activity
 
@@ -38,6 +39,37 @@ def test_minutes_match_summarize_day():
     mine = activity.minutes_by(activity.segments_from_journal(entries, until=until))
     theirs = summarize_day(entries, until=until)["app_minutes"]
     assert mine == theirs
+
+
+def _build(offset_min, ok):
+    return JournalEntry(T0 + offset_min * 60, "event", "build passed" if ok else "build failed", {})
+
+
+def test_build_loop_counts_failures_since_last_pass_in_window():
+    entries = [_build(0, False), _build(5, True), _build(10, False), _build(15, False), _build(20, False)]
+    assert activity.build_loop(entries, 30, T0 + 21 * 60) == 3
+    assert activity.build_loop(entries, 8, T0 + 21 * 60) == 2  # window cuts the older failure off
+    assert activity.build_loop(entries + [_build(21, True)], 30, T0 + 22 * 60) == 0
+
+
+def test_build_events_reach_the_journal_from_the_bus(tmp_path):
+    from nikki.ai.session_journal import SessionJournal
+    from nikki.core.bus import EventBus
+
+    bus, journal = EventBus(), SessionJournal(directory=tmp_path)
+    journal.subscribe_to(bus)
+    bus.publish("build_failure")
+    bus.publish("build_failure")
+    assert activity.build_loop(journal.recent(10), 5, time.time()) == 2
+
+
+def test_coding_list_is_shared_with_focus_classification():
+    from nikki.ai import context, session_journal
+
+    assert session_journal._CODING_APPS is context.CODING_APPS
+    for app in ("vs code", "windowsterminal", "pycharm64", "cursor"):
+        assert context.classify_focus(app, None, False, False) == "coding"
+    assert context.classify_focus("chrome", None, False, False) == "normal"
 
 
 def test_switch_rate_counts_app_changes_not_resumes():

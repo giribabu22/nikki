@@ -73,6 +73,20 @@ def switch_rate(segments: list[ActivitySegment], window_min: float, now: float) 
     return changes * 60.0 / window_min if window_min > 0 else 0.0
 
 
+def build_loop(entries: list[JournalEntry], window_min: float, now: float) -> int:
+    """Consecutive build failures in the last `window_min` minutes, counted
+    back from now and reset by any passing build -- the "stuck in a fix/run
+    loop" signal. Reads only the journal's own "build failed/passed" events."""
+    cutoff = now - window_min * 60.0
+    failures = 0
+    for entry in sorted((e for e in entries if e.kind == "event" and e.ts >= cutoff), key=lambda e: e.ts, reverse=True):
+        if entry.summary == "build passed":
+            break
+        if entry.summary == "build failed":
+            failures += 1
+    return failures
+
+
 def describe_day(segments: list[ActivitySegment], max_apps: int = 3) -> str:
     """A spoken account of the segments, from facts only: the biggest apps
     (the project named when one dominates it), then how often focus moved."""

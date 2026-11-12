@@ -99,6 +99,21 @@ def reaction_for(app: str | None) -> str | None:
 _VIDEO_TITLE_KEYWORDS = ("youtube", "netflix", "prime video", "twitch", "hulu", "disney+")
 
 
+CODING_APPS = (
+    "vs code", "vscode", "code", "cursor", "pycharm", "intellij",
+    "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
+    "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
+    "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
+)
+
+
+def is_coding_app(app: str | None) -> bool:
+    """One list for "this app is development work", shared by the focus
+    classifier and the day summary so they never disagree."""
+    app_l = (app or "").lower()
+    return bool(app_l) and any(c in app_l for c in CODING_APPS)
+
+
 def classify_focus(app: str | None, title: str | None, fullscreen: bool, music_playing: bool) -> str:
     """One of "fullscreen"/"music"/"video"/"coding"/"normal" -- the coarse
     activity bucket ui.py uses to decide whether to wander, sit quietly, or
@@ -114,7 +129,7 @@ def classify_focus(app: str | None, title: str | None, fullscreen: bool, music_p
     title_l = (title or "").lower()
     if any(keyword in title_l for keyword in _VIDEO_TITLE_KEYWORDS):
         return "video"
-    if app and "vs code" in app.lower():
+    if is_coding_app(app):
         return "coding"
     return "normal"
 

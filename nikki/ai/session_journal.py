@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from nikki.ai.context import CODING_APPS
 from nikki.core.config import DATA_DIR
 from nikki.core.save import append_jsonl, load_jsonl
 
@@ -128,6 +129,8 @@ _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dic
     "meeting_ended": ("event", lambda p: f"meeting ended: {p.get('text') or 'a meeting'}", _scalars),
     "thread_opened": ("thread", lambda p: f"asked: {p.get('question') or p.get('thread')}", _scalars),
     "thread_closed": ("thread", lambda p: f"{p.get('thread')}: {p.get('outcome')}", _scalars),
+    "build_failure": ("event", lambda p: "build failed", _scalars),
+    "build_success": ("event", lambda p: "build passed", _scalars),
     "emotion_update": ("feeling", _feeling_summary, lambda p: {"mood": p.get("new"), "cause": p.get("cause")}),
 }
 
@@ -233,12 +236,7 @@ class SessionJournal:
 _MAX_APP_STRETCH_S = 30 * 60.0
 _STRETCH_ENDERS = ("context", "segment")
 
-_CODING_APPS = (
-    "vs code", "vscode", "code", "cursor", "pycharm", "intellij",
-    "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
-    "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
-    "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
-)
+_CODING_APPS = CODING_APPS
 
 
 def summarize_day(entries: list[JournalEntry], until: float | None = None) -> dict:

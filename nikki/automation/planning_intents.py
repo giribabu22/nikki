@@ -6,11 +6,13 @@ commands.py the same way.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
 from typing import Any
 
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import tts
-from nikki.mind import user_goals, work_prefs
+from nikki.companion import meetings
+from nikki.mind import day_plan, recall, tasks, user_goals, work_prefs
 
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
@@ -19,6 +21,7 @@ _SET_GOAL_RE = re.compile(
 _SET_GOAL_ORIGINAL_RE = re.compile(r"\bgoal (?:for |this |for this |for the )?(?:week |month )?is (?:to )?(?P<goal>.+)$", re.I)
 _ACHIEVE_GOAL_RE = re.compile(r"^(?:i )?(?:finished|achieved|completed|reached) my goal (?P<q>.+)$")
 _DROP_GOAL_RE = re.compile(r"^(?:drop|cancel|forget) my goal (?P<q>.+)$")
+_MOVE_TASK_RE = re.compile(r"^(?:move|push|postpone|defer) (?:the )?(?P<q>.+?) to tomorrow$")
 
 
 def _goals(state):
@@ -87,6 +90,43 @@ def register(cmd_mod: Any) -> None:
         tts.say(work_prefs.describe(work_prefs.load()))
         return ActionResult(intent="WORK_PREFS")
 
+    def _handle_plan_today(state, text, **_kw):
+        now = datetime.now()
+        notes = getattr(state, "notes", None)
+        open_tasks = tasks.pending(notes) if notes is not None else []
+        goals = _goals(state)
+        words = goals.goal_words() if goals is not None else set()
+        linked = (lambda t: bool(recall._keywords(t.text) & words)) if words else None
+        plan = day_plan.build_plan(now, meetings.all_today_agenda(now), open_tasks, work_prefs.load(), linked)
+        store = getattr(state, "plan_store", None)
+        if store is not None:
+            store.save(plan)
+        tts.say(day_plan.describe_plan(plan, now))
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_day_view")
+        titles = "; ".join(b.title for b in plan.blocks if b.kind == "task")
+        if titles:
+            cmd_mod._action_done(state, "plan_today", titles[:200])
+        return ActionResult(intent="PLAN_TODAY_NOW")
+
+    def _handle_move_task(state, text, match_info=None, **_kw):
+        notes = getattr(state, "notes", None)
+        query = ((match_info or {}).get("q") or "").strip()
+        item = next(
+            (i for i in reversed(notes.pending_todos() if notes is not None else []) if query and query in i["text"].lower()),
+            None,
+        )
+        if item is None:
+            tts.say(f"I didn't find an open to-do matching {query}.")
+            return ActionResult(intent="MOVE_TASK", ok=False)
+        notes.update_todo(item["id"], due=(datetime.now().date() + timedelta(days=1)).isoformat())
+        store = getattr(state, "plan_store", None)
+        if store is not None:
+            store.discard(item["id"])
+        tts.say(f"Moved {item['text']} to tomorrow.")
+        return ActionResult(intent="MOVE_TASK")
+
     def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
         REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
                                  category="Planning", matcher=matcher, handler=handler))
@@ -98,4 +138,7 @@ def register(cmd_mod: Any) -> None:
     reg("DROP_GOAL", "Drop a goal", _DROP_GOAL_RE, _handle_drop_goal, priority=74)
     reg("SET_WORK_HOURS", "Set your work hours", lambda t: work_prefs.parse_work_hours(t) is not None, _handle_set_hours)
     reg("SET_BREAK_EVERY", "Set how often you take breaks", lambda t: work_prefs.parse_break_every(t) is not None, _handle_set_break)
+    reg("PLAN_TODAY_NOW", "Plan what is left of today",
+        ["help me plan today", "plan my day", "plan today", "plan my afternoon", "re plan my day", "replan my day"], _handle_plan_today, priority=74)
+    reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
     reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

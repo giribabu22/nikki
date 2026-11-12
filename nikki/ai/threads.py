@@ -37,6 +37,7 @@ AI_QUESTION = "ai_question"
 NOTE_CAPTURE = "note_capture"
 TODO_CAPTURE = "todo_capture"
 CONFIRM_SITUATION = "confirm_situation"
+TASK_STRIKE = "task_strike"
 
 # kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
@@ -51,6 +52,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     NOTE_CAPTURE: ("free", 180.0),
     TODO_CAPTURE: ("free", 180.0),
     CONFIRM_SITUATION: ("yes_no", 600.0),
+    TASK_STRIKE: ("free", 4 * 3600.0),
 }
 
 

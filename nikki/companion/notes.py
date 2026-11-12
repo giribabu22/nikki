@@ -19,7 +19,7 @@ from nikki.core.save import load_json, save_json_atomic
 NOTES_FILE = config.NOTES_FILE
 
 # Optional per-to-do fields a plan uses (see nikki/mind/tasks.py).
-TASK_FIELDS = ("priority", "estimate_min", "due", "project", "carried_over", "carried_day")
+TASK_FIELDS = ("priority", "estimate_min", "due", "project", "carried_over", "strike_day")
 
 _NOTE_PREFIX_RE = re.compile(
     r"^(?:please\s+)?(?:can you\s+|could you\s+)?"
@@ -41,7 +41,8 @@ _TODO_PREFIX_RE = re.compile(
 
 _DONE_RE = re.compile(
     r"^(?:please\s+)?(?:(?:mark|set)\s+(.+?)\s+(?:as\s+)?done|"
-    r"(?:complete|finish|check\s+off|tick\s+off)\s+(?:the\s+)?(?:to[\s-]?do\s+)?(.+?))[.!?]*$",
+    r"(?:complete|finish|check\s+off|tick\s+off)\s+(?:the\s+)?(?:to[\s-]?do\s+)?(.+?)|"
+    r"i(?:'m|\s+am)?\s+(?:just\s+)?(?:finished|completed|done\s+with)\s+(?:the\s+)?(.+?))[.!?]*$",
     re.IGNORECASE,
 )
 
@@ -74,7 +75,9 @@ def parse_complete_todo(text: str) -> str | None:
     m = _DONE_RE.match(cleaned)
     if not m:
         return None
-    target = (m.group(1) or m.group(2) or "").strip().strip('"').strip()
+    target = (m.group(1) or m.group(2) or m.group(3) or "").strip().strip('"').strip()
+    if target.lower().startswith("my goal"):
+        return None  # a goal, not a to-do
     return target or None
 
 

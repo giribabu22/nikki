@@ -114,6 +114,11 @@ def morning_briefing(state, now: datetime | None = None) -> str:
             else:
                 parts.append(f"You have {len(open_todos)} open to-dos, starting with {open_todos[0]['text']}.")
 
+    carried = [i for i in (notes_store.pending_todos() if notes_store is not None else []) if int(i.get("carried_over") or 0) > 0]
+    if carried:
+        names = ", ".join(i["text"] for i in carried[:2])
+        parts.append(f"{len(carried)} carried over from yesterday: {names}. I'll fit them in first.")
+
     # Weather (if configured)
     weather_line = _weather_line()
     if weather_line:

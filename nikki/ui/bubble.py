@@ -73,7 +73,7 @@ from datetime import datetime
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 
-from nikki.ai import agenda, mood_weighting
+from nikki.ai import agenda, mood_weighting, threads
 from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
@@ -88,6 +88,7 @@ from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext, activity_insights_enabled
+from nikki.mind import day_plan as day_plan_module
 from nikki.mind import situation as situation_module
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
@@ -630,6 +631,13 @@ class BrowserWorker:
         if activity_insights_enabled():
             self.state.digests.refresh(self.state.journal)
             situation_module.refresh(self.state)
+        # P6.5: count yesterday's plan slips; ask what to do with a task that
+        # has slipped three days running.
+        for slipped in day_plan_module.rollover(self.state):
+            self.state.agenda.propose(
+                "task_strike", day_plan_module.strike_question(slipped), 0.5, 4 * 3600.0,
+                thread=(threads.TASK_STRIKE, {"task": slipped.id}),
+            )
         # Phase 7: cross the daily routine bucket if the hour changed --
         # publishes routine_transition exactly once per boundary (see
         # RoutineScheduler.check), which Bubble speaks a wake/sleep quip for.

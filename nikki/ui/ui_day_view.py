@@ -35,6 +35,7 @@ class DayViewSnapshot:
     reminders: list[dict] = field(default_factory=list)
     notes: list[dict] = field(default_factory=list)
     noticed: list[str] = field(default_factory=list)
+    plan: list[str] = field(default_factory=list)
 
 
 class DayViewModel:
@@ -122,8 +123,12 @@ class DayViewModel:
         if not noticed:
             noticed.append("Nothing logged yet today.")
 
+        plan_store = getattr(state, "plan_store", None)
+        plan_lines = plan_store.lines(now.date()) if plan_store is not None else []
+
         return DayViewSnapshot(
             header=header,
+            plan=plan_lines,
             meetings=meeting_rows,
             todos=todos,
             reminders=reminder_rows,
@@ -164,6 +169,11 @@ class DayViewDialog(QDialog):
         self._meetings_list = QListWidget()
         self._meetings_list.setMaximumHeight(110)
         layout.addWidget(self._meetings_list)
+
+        layout.addWidget(QLabel("Today's Plan (say \"help me plan today\"):"))
+        self._plan_list = QListWidget()
+        self._plan_list.setMaximumHeight(130)
+        layout.addWidget(self._plan_list)
 
         layout.addWidget(QLabel("To-Do List & Pending Reminders:"))
         self._todos_list = QListWidget()
@@ -212,6 +222,10 @@ class DayViewDialog(QDialog):
             for m in snap.meetings:
                 tag = f" [{m['status']}]" if m["status"] in ("now", "done") else ""
                 self._meetings_list.addItem(f"{m['when']}  {m['name']}{tag}")
+
+        self._plan_list.clear()
+        for line in snap.plan or ["No plan yet. Say \"help me plan today\"."]:
+            self._plan_list.addItem(line)
 
         self._todos_list.clear()
         for t in snap.todos:

@@ -799,6 +799,28 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
     return None
 
 
+def _answer_task_strike(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    """A task slipped three days running: drop it, halve its estimate, or keep it."""
+    from nikki.mind import day_plan
+
+    notes, task_id = getattr(state, "notes", None), thread.context.get("task")
+    choice = day_plan.parse_strike_answer(text)
+    item = next((i for i in notes.list_items("todo", include_done=False) if i["id"] == task_id), None) if notes else None
+    if item is None or choice is None:
+        return None
+    if choice == "drop":
+        notes.remove(task_id)
+        _say(state, f"Okay, I dropped {item['text']}.", reason="I said that because you told me to drop the task that kept slipping.")
+    elif choice == "shrink":
+        smaller = max(15, int(item.get("estimate_min") or 30) // 2)
+        notes.update_todo(task_id, estimate_min=smaller, carried_over=0)
+        _say(state, f"Okay, I cut {item['text']} down to {smaller} minutes.", reason="I said that because you asked me to shrink the task that kept slipping.")
+    else:
+        notes.update_todo(task_id, carried_over=0)
+        _say(state, f"Okay, I'll keep {item['text']} and stop counting.", reason="I said that because you chose to keep the task that kept slipping.")
+    return choice
+
+
 def _answer_confirm_situation(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     """"Is that right?" about a guess at what you're working on: a yes is the
     only way an inference becomes a confirmed belief; a no retires it for good."""
@@ -818,6 +840,7 @@ def _answer_confirm_situation(spoken_text: str, text: str, thread, state: NikkiS
 
 _THREAD_ANSWERS = {
     threads.CONFIRM_SITUATION: _answer_confirm_situation,
+    threads.TASK_STRIKE: _answer_task_strike,
     threads.WEATHER_PLACE: _answer_weather_place,
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,

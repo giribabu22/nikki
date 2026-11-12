@@ -179,3 +179,114 @@ def describe_plan(plan: DayPlan, now: datetime, limit: int = 4) -> str:
         names = ", ".join(t.text for t in plan.overflow[:3])
         text += f" These don't fit today, so I'll move them to tomorrow: {names}."
     return text.strip() or "Your day is clear."
+
+
+# -- keeping the plan and carrying what slipped (P6.5) --------------------------
+
+import json
+from pathlib import Path
+
+from nikki.core.config import DATA_DIR
+from nikki.core.save import load_json, save_json_atomic
+
+PLAN_FILE = DATA_DIR / "day_plan.json"
+STRIKES = 3  # carried this many days in a row -> ask drop / shrink / keep
+
+
+def plan_lines(plan: DayPlan) -> list[str]:
+    lines = []
+    for b in plan.blocks:
+        if b.kind == "break":
+            continue
+        tag = "meeting: " if b.kind == "meeting" else ""
+        lines.append(f"{_clock(b.start)}-{_clock(b.end)}  {tag}{b.title}")
+    for t in plan.overflow:
+        lines.append(f"not today: {t.text}")
+    return lines
+
+
+class PlanStore:
+    """Today's plan as saved when it was made (the task ids it covered and the
+    lines the Day View shows), so the next morning can tell what slipped."""
+
+    def __init__(self, path: Path = PLAN_FILE) -> None:
+        self._path = Path(path)
+
+    def _load(self) -> dict:
+        data = load_json(self._path, {})
+        return data if isinstance(data, dict) else {}
+
+    def save(self, plan: DayPlan) -> None:
+        previous = self._load()
+        keep = previous.get("finalized") if previous.get("day") != plan.day.isoformat() else None
+        save_json_atomic(self._path, {
+            "day": plan.day.isoformat(),
+            "task_ids": sorted(plan.task_ids()),
+            "lines": plan_lines(plan),
+            "finalized": keep if keep else previous.get("finalized"),
+        })
+
+    def lines(self, day: date) -> list[str]:
+        data = self._load()
+        return list(data.get("lines", [])) if data.get("day") == day.isoformat() else []
+
+    def discard(self, task_id: str) -> None:
+        """A task moved to another day: it was not carried, so it must not be counted as slipped."""
+        data = self._load()
+        if task_id in data.get("task_ids", []):
+            data["task_ids"] = [t for t in data["task_ids"] if t != task_id]
+            save_json_atomic(self._path, data)
+
+    def finalize(self, notes, today: date) -> list[str]:
+        """The first time a later day starts: every task that was in the saved
+        plan and is still open slipped once. Returns the ids carried."""
+        data = self._load()
+        day = data.get("day")
+        if not day or day >= today.isoformat() or data.get("finalized") == day:
+            return []
+        carried = []
+        open_by_id = {i["id"]: i for i in notes.pending_todos()}
+        for task_id in data.get("task_ids", []):
+            item = open_by_id.get(task_id)
+            if item is not None:
+                notes.update_todo(task_id, carried_over=int(item.get("carried_over") or 0) + 1)
+                carried.append(task_id)
+        data["finalized"] = day
+        save_json_atomic(self._path, data)
+        return carried
+
+    def forget_all(self) -> None:
+        self._path.unlink(missing_ok=True)
+
+
+def rollover(state, today: date | None = None) -> list[Task]:
+    """Tick hook: finalise yesterday's plan (counting slips) and return open
+    tasks that have now slipped STRIKES times and have not been asked about
+    today -- the caller asks "drop, shrink or keep?" for each."""
+    today = today or date.today()
+    notes, store = getattr(state, "notes", None), getattr(state, "plan_store", None)
+    if notes is None:
+        return []
+    if store is not None:
+        store.finalize(notes, today)
+    ask = []
+    for item in notes.pending_todos():
+        if int(item.get("carried_over") or 0) >= STRIKES and item.get("strike_day") != today.isoformat():
+            notes.update_todo(item["id"], strike_day=today.isoformat())
+            ask.append(Task.from_item(item))
+    return ask
+
+
+def strike_question(task: Task) -> str:
+    return f"{task.text} has slipped {task.carried_over} days now. Should I drop it, shrink it, or keep it?"
+
+
+def parse_strike_answer(text: str) -> str | None:
+    low = text.lower()
+    if any(w in low for w in ("drop", "delete", "remove", "forget it", "scrap")):
+        return "drop"
+    if any(w in low for w in ("shrink", "smaller", "half", "split")):
+        return "shrink"
+    if any(w in low for w in ("keep", "still", "schedule")):
+        return "keep"
+    return None

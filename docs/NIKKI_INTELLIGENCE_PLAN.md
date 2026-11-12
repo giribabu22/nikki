@@ -20,7 +20,7 @@ built twice.
 | P1 Speech gateway + traces | One speech door, "why did you say that" | - | - | **Done** (`77d8a5c`) |
 | P2 Activity & session history | Activity segments, switch rate, project key, permanent daily digests | M | P0 | **Done** 2026-11-12 (`0634c92`..`a956ab5`); not yet run live |
 | P3 User understanding | A situation model with observed/inferred/confirmed and confidence | M-L | P2 | **Done** 2026-11-12 (`d78c969`..HEAD); not yet run live |
-| P4 Memory & recall | One recall API over every store, "continue from yesterday", inspect/correct/forget | M | P2 | open |
+| P4 Memory & recall | One recall API over every store, "continue from yesterday", inspect/correct/forget | M | P2 | **Done** 2026-11-12 (`32963b1`..`2295660`) except 4.5 embeddings (needs a model choice); not yet run live |
 | P5 Project intelligence | Project registry, read-only git signals, error loops, next steps | L | P3, P4 | open |
 | P6 Planning & tasks | Task model, realistic daily plan, carry-over, weekly review | L | P4 | open |
 | P7 Proactive assistance & feedback | Suggestions with outcomes, learned restraint, new triggers | M | P3, P6 | open |

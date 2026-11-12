@@ -268,6 +268,24 @@ class SemanticMemoryStore:
                 self._save()
         return removed
 
+    def forget_matching(self, term: str, subject: str = "user") -> int:
+        """Removes every fact whose predicate or value mentions `term`
+        (case-insensitive) -- "forget everything about X"."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            before = len(self._facts)
+            self._facts = [
+                f for f in self._facts
+                if not (f["subject"] == subject and needle in f"{f['predicate']} {f['value']}".lower())
+            ]
+            removed = before - len(self._facts)
+            if removed:
+                self._index = self._build_index()
+                self._save()
+        return removed
+
     def forget_last(self, subject: str = "user") -> str | None:
         """Removes the most recently added fact for `subject` -- "forget
         this" (Section 21 of the plan): a quick undo right after telling

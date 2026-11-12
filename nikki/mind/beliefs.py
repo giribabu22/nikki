@@ -160,6 +160,19 @@ class BeliefStore:
         ]
         return max(ready, key=lambda b: b.confidence, default=None)
 
+    def forget_matching(self, term: str) -> int:
+        """Deletes beliefs whose claim or subject mentions `term`."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            kept = [b for b in self._beliefs if needle not in f"{b.subject} {b.claim}".lower()]
+            removed = len(self._beliefs) - len(kept)
+            if removed:
+                self._beliefs = kept
+                self._save()
+        return removed
+
     def forget_all(self) -> int:
         with self._lock:
             removed = len(self._beliefs)

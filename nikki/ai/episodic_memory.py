@@ -143,6 +143,19 @@ class EpisodicMemoryStore:
                 self._save()
         return removed
 
+    def forget_matching(self, term: str) -> int:
+        """Removes episodes whose text mentions `term` (case-insensitive)."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            before = len(self._episodes)
+            self._episodes = [e for e in self._episodes if needle not in str(e.get("content", "")).lower()]
+            removed = before - len(self._episodes)
+            if removed:
+                self._save()
+        return removed
+
     def forget_all(self) -> int:
         """Clears every episode -- the episodic-memory half of "clear all
         Nikki memory" (Section 21)."""

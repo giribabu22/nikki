@@ -98,3 +98,52 @@ def test_train_or_update_can_introduce_a_brand_new_label_on_update():
     recognizer.read(str(face_auth.MODEL_FILE))
     predicted_label, _confidence = recognizer.predict(_face(20))
     assert predicted_label == 1
+
+
+# -- failure reasons (no real camera: open_camera / detection stubbed) -------
+
+
+class _FakeCam:
+    def __init__(self, frames=3):
+        self.frames = frames
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        return True, np.zeros((240, 320, 3), dtype=np.uint8)
+
+    def release(self):
+        pass
+
+
+def _enrolled():
+    face_auth.LABELS_FILE.write_text('{"me": 0}', encoding="utf-8")
+    face_auth._train_or_update([_face(1), _face(2)], [0, 0])
+
+
+def test_identify_detailed_reports_a_busy_camera(monkeypatch):
+    _enrolled()
+    monkeypatch.setattr(face_auth, "open_camera", lambda: None)
+    assert face_auth.identify_detailed(0.2) == (None, face_auth.NO_CAMERA)
+
+
+def test_identify_detailed_reports_no_face_when_none_is_detected(monkeypatch):
+    _enrolled()
+    monkeypatch.setattr(face_auth, "open_camera", lambda: _FakeCam())
+    monkeypatch.setattr(face_auth, "_detect_face", lambda gray: None)
+    assert face_auth.identify_detailed(0.2) == (None, face_auth.NO_FACE)
+
+
+def test_identify_detailed_reports_no_match_for_an_unknown_face(monkeypatch):
+    _enrolled()
+    monkeypatch.setattr(face_auth, "open_camera", lambda: _FakeCam())
+    monkeypatch.setattr(face_auth, "_detect_face", lambda gray: _face(99))
+    monkeypatch.setattr(face_auth, "_CONFIDENCE_THRESHOLD", -1.0)  # nothing can match
+    assert face_auth.identify_detailed(0.2) == (None, face_auth.NO_MATCH)
+
+
+def test_failure_lines_say_what_actually_went_wrong():
+    assert "camera" in face_auth.failure_line(face_auth.NO_CAMERA)
+    assert "see your face" in face_auth.failure_line(face_auth.NO_FACE)
+    assert "recognize" in face_auth.failure_line(face_auth.NO_MATCH)

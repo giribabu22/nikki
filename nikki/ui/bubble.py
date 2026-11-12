@@ -245,6 +245,13 @@ class BrowserWorker:
         # appeared -- count that as the first verification rather than
         # forcing an immediate second check on the very first tap.
         self._last_auth_time = time.monotonic()
+        # Whether you may have left the desk since the last verification
+        # (input idle, or a lock). A tap from someone who never left isn't
+        # re-checked, however long ago the last check was.
+        self._away_since_auth = False
+        bus.subscribe("idle_state", self._on_auth_idle)
+        bus.subscribe("session_locked", self._on_auth_lock)
+        bus.subscribe("session_woke", lambda **_: setattr(self, "_away_since_auth", True))
         # When the last listen->respond cycle finished (monotonic); see
         # _should_greet.
         self._last_exchange_at = float("-inf")
@@ -400,7 +407,28 @@ class BrowserWorker:
         return now - self._last_exchange_at >= _GREETING_QUIET_S
 
     def _needs_reauth(self) -> bool:
-        return AUTH_REQUIRED and (time.monotonic() - self._last_auth_time) > _REAUTH_INTERVAL_S
+        """Re-check identity only when someone else could be at the desk:
+        you went idle since the last check and it's been a while. A Windows
+        unlock already proved who you are (see _on_auth_lock)."""
+        if not AUTH_REQUIRED:
+            return False
+        if not getattr(self, "_away_since_auth", True):
+            return False
+        return (time.monotonic() - self._last_auth_time) > _REAUTH_INTERVAL_S
+
+    def _on_auth_idle(self, idle: bool = False, **_ignored) -> None:
+        if idle:
+            self._away_since_auth = True
+
+    def _on_auth_lock(self, locked: bool = False, **_ignored) -> None:
+        """Locking means you left; unlocking means Windows just signed you
+        back in, a stronger check than the camera match, so it counts as a
+        fresh verification."""
+        if locked:
+            self._away_since_auth = True
+        else:
+            self._away_since_auth = False
+            self._last_auth_time = time.monotonic()
 
     def _reverify(self) -> bool:
         """Runs a fresh face check (with the usual passphrase fallback)
@@ -414,6 +442,7 @@ class BrowserWorker:
             self.orchestrator.say("I don't recognize you, so I can't help with that right now.")
             return False
         self._last_auth_time = time.monotonic()
+        self._away_since_auth = False
         # Nikki Performance Controller: a re-greeting is one happy
         # performance (voice + hop), not flat delivery.
         self.orchestrator.trace.expect_reason(f"Welcome back, {name}.", f"I welcomed you back because face recognition verified {name}.", "auth")

@@ -53,8 +53,23 @@ LABELS_FILE = FACE_DIR / "labels.json"
 SAMPLE_COUNTS_FILE = FACE_DIR / "sample_counts.json"
 CASCADE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
 
-_CONFIDENCE_THRESHOLD = 70.0  # LBPH: lower distance = better match
+def _threshold_from_env() -> float:
+    try:
+        return float(os.getenv("NIKKI_FACE_THRESHOLD", "70"))
+    except ValueError:
+        return 70.0
+
+
+_CONFIDENCE_THRESHOLD = _threshold_from_env()  # LBPH: lower distance = better match
 _MIN_RECOMMENDED_SAMPLES = 5
+
+# Why a check didn't match, so she can say something true about it.
+MATCHED, NO_MODEL, NO_CAMERA, NO_FACE, NO_MATCH = "matched", "no_model", "no_camera", "no_face", "no_match"
+_FAILURE_LINES = {
+    NO_CAMERA: "I can't get the camera right now.",
+    NO_FACE: "I can't see your face. It might be too dark, or I'm looking the wrong way.",
+    NO_MATCH: "I couldn't recognize your face.",
+}
 
 
 def _detect_face_box(gray_frame) -> tuple[int, int, int, int] | None:
@@ -196,8 +211,16 @@ def identify(timeout_seconds: float = 8.0) -> str | None:
     timeout_seconds. Returns the matched name, or None on no match / any
     camera or model problem -- callers fall back to the passphrase rather
     than treating this as fatal."""
+    return identify_detailed(timeout_seconds)[0]
+
+
+def identify_detailed(timeout_seconds: float = 8.0) -> tuple[str | None, str]:
+    """identify(), plus why it failed: (name, MATCHED) or (None, one of
+    NO_MODEL/NO_CAMERA/NO_FACE/NO_MATCH). The closest distance seen goes to
+    the debug log, so a threshold that is too strict for your lighting
+    shows up there (NIKKI_FACE_THRESHOLD raises it)."""
     if not MODEL_FILE.exists() or not LABELS_FILE.exists():
-        return None
+        return None, NO_MODEL
 
     labels = _load_labels()
     id_to_name = {v: k for k, v in labels.items()}
@@ -207,10 +230,13 @@ def identify(timeout_seconds: float = 8.0) -> str | None:
 
     cam = open_camera()
     if cam is None or not cam.isOpened():
-        return None
+        _log_attempt(NO_CAMERA, None, 0)
+        return None, NO_CAMERA
 
     deadline = time.monotonic() + timeout_seconds
     matched_name: str | None = None
+    best: float | None = None
+    faces_seen = 0
     try:
         while time.monotonic() < deadline:
             ok, frame = cam.read()
@@ -220,13 +246,34 @@ def identify(timeout_seconds: float = 8.0) -> str | None:
             face = _detect_face(gray)
             if face is None:
                 continue
+            faces_seen += 1
             label_id, confidence = recognizer.predict(face)
+            best = confidence if best is None else min(best, confidence)
             if confidence <= _CONFIDENCE_THRESHOLD and label_id in id_to_name:
                 matched_name = id_to_name[label_id]
                 break
     finally:
         cam.release()
-    return matched_name
+    reason = MATCHED if matched_name else (NO_MATCH if faces_seen else NO_FACE)
+    _log_attempt(reason, best, faces_seen)
+    return matched_name, reason
+
+
+def _log_attempt(reason: str, best: float | None, faces_seen: int) -> None:
+    try:
+        from nikki.core import debug_log
+
+        debug_log.log(
+            "face_auth", reason=reason, faces_seen=faces_seen,
+            best_distance=None if best is None else round(best, 1), threshold=_CONFIDENCE_THRESHOLD,
+        )
+    except Exception:
+        pass
+
+
+def failure_line(reason: str) -> str:
+    """What she says when the camera check didn't let you in."""
+    return _FAILURE_LINES.get(reason, _FAILURE_LINES[NO_MATCH])
 
 
 def identify_or_passphrase(listen_fn) -> str | None:
@@ -242,10 +289,10 @@ def identify_or_passphrase(listen_fn) -> str | None:
         tts.say("No face is enrolled yet, so I can't check the camera.")
         print('Enroll one with: python -m nikki.face_auth "Your Name"')
     else:
-        name = identify()
+        name, reason = identify_detailed()
         if name:
             return name
-        tts.say("I couldn't recognize your face.")
+        tts.say(failure_line(reason))
 
     passphrase = os.getenv("NIKKI_FALLBACK_PASSPHRASE")
     if not passphrase:

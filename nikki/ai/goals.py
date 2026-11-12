@@ -67,6 +67,10 @@ class GoalSignals:
     # The situation model's verdict (nikki/mind/situation.py): long, steady
     # work in one app, whatever the app -- not only VS Code.
     deep_focus: bool = False
+    # You're working: a coding app is in front (whether or not music is
+    # playing -- focus_mode reports "music" then) or the situation model
+    # says deep focus. No dancing, tag or attention-seeking over your work.
+    working: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,9 @@ class Goal:
     # eligible, it's the pick. Reserved for goals about respecting the
     # user, where "usually" isn't good enough.
     dominant: bool = False
+    # A moment (a dance, a bid for attention, a peek, a game of tag) ends
+    # when its time is up instead of carrying on as the incumbent.
+    can_continue: bool = True
 
 
 def _busy(signals: GoalSignals) -> bool:
@@ -130,17 +137,19 @@ GOALS: tuple[Goal, ...] = (
         PLAY,
         priority=2.0,
         duration_s=(60.0, 150.0),
+        can_continue=False,
         cooldown_s=300.0,
-        eligible=lambda s: not _busy(s) and s.playfulness >= 60.0 and s.affection_level != "stranger",
+        eligible=lambda s: not _busy(s) and not s.working and s.playfulness >= 60.0 and s.affection_level != "stranger",
     ),
     Goal(
         GET_ATTENTION,
         priority=2.5,
         duration_s=(20.0, 45.0),
+        can_continue=False,
         cooldown_s=600.0,
         # idle_ticks is a 60s-tick counter (needs.py) -- 12+ means roughly
         # 12 minutes with no interaction at all.
-        eligible=lambda s: not _busy(s) and s.idle_ticks >= 12,
+        eligible=lambda s: not _busy(s) and not s.working and s.idle_ticks >= 12,
     ),
     Goal(
         STAY_NEAR_USER,
@@ -155,6 +164,7 @@ GOALS: tuple[Goal, ...] = (
         PEEK_AT_WINDOW,
         priority=1.4,
         duration_s=(30.0, 90.0),
+        can_continue=False,
         cooldown_s=180.0,
         eligible=lambda s: not _busy(s) and s.focus_mode in ("coding", "normal") and s.curiosity >= 45.0,
     ),
@@ -171,10 +181,17 @@ GOALS: tuple[Goal, ...] = (
         DANCE,
         priority=2.2,
         duration_s=(20.0, 60.0),
+        can_continue=False,
         cooldown_s=180.0,
-        eligible=lambda s: not _busy(s) and s.focus_mode == "music" and s.playfulness >= 40.0,
+        eligible=lambda s: not _busy(s) and not s.working and s.focus_mode == "music" and s.playfulness >= 40.0,
     ),
 )
+
+# When the current goal's time is up and it is still eligible, it competes
+# with this much extra weight to simply carry on (its own cooldown doesn't
+# apply: continuing isn't repeating). Without this, cooldowns longer than
+# durations forced a new activity every two to four minutes.
+INCUMBENT_BONUS = 5.0
 
 _BY_NAME: dict[str, Goal] = {g.name: g for g in GOALS}
 
@@ -264,18 +281,31 @@ def eligible_goals(signals: GoalSignals, last_fired: dict[str, float], now: floa
 
 
 def pick_goal(
-    signals: GoalSignals, last_fired: dict[str, float], now: float, rng: random.Random | None = None
+    signals: GoalSignals,
+    last_fired: dict[str, float],
+    now: float,
+    rng: random.Random | None = None,
+    incumbent: str | None = None,
 ) -> Goal | None:
     """A priority-weighted random pick among the eligible, off-cooldown
     goals, each weight shaped by the time of day (RHYTHM) -- or None while
     busy (dragging/mid-conversation/reacting), which the caller should
-    treat as "leave the current goal alone"."""
+    treat as "leave the current goal alone". `incumbent` (the goal now
+    running) may continue if still eligible, with INCUMBENT_BONUS weight."""
     if _busy(signals):
         return None
     candidates = eligible_goals(signals, last_fired, now)
+    current = _BY_NAME.get(incumbent or "")
+    if current is not None and not current.can_continue:
+        current = None
+    if current is not None and current not in candidates and current.eligible(signals):
+        candidates.append(current)
     if not candidates:
         return None
     candidates = [g for g in candidates if g.dominant] or candidates
     rng = rng or random
-    weights = [g.priority * rhythm_weight(g.name, signals.hour) for g in candidates]
+    weights = [
+        g.priority * rhythm_weight(g.name, signals.hour) * (INCUMBENT_BONUS if g is current else 1.0)
+        for g in candidates
+    ]
     return rng.choices(candidates, weights=weights, k=1)[0]

@@ -353,6 +353,8 @@ class ReactionsMixin:
         it's the fallback goal the passive wander cycle already runs by
         default, so there's nothing new to add."""
         needs_v = self.worker.state.needs.snapshot()
+        deep_focus = getattr(getattr(self.worker.state, "situation", None), "focus_state", None) == "deep"
+        current_app = getattr(self.worker.context, "current_app", None)
         signals = goals.GoalSignals(
             hour=datetime.now().hour,
             mood=self.mood,
@@ -366,7 +368,8 @@ class ReactionsMixin:
             status=self.status,
             dragging=self._drag_offset is not None,
             focus_minutes=(time.monotonic() - getattr(self, "_focus_mode_since", time.monotonic())) / 60.0,
-            deep_focus=getattr(getattr(self.worker.state, "situation", None), "focus_state", None) == "deep",
+            deep_focus=deep_focus,
+            working=deep_focus or context_module.is_coding_app(current_app),
         )
         new_goal = self.worker.state.daily_life.check(
             signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()

@@ -49,8 +49,13 @@ class DailyLifeScheduler:
         now = time.monotonic() if now is None else now
         if now - self._goal_started_at < self._current_duration:
             return None
-        picked = pick_goal(signals, self._last_fired, now, rng=self._rng)
-        if picked is None or picked.name == self._current_goal:
+        picked = pick_goal(signals, self._last_fired, now, rng=self._rng, incumbent=self._current_goal)
+        if picked is None:
+            return None
+        if picked.name == self._current_goal:
+            # Carrying on: a fresh stretch of the same activity, no change event.
+            self._goal_started_at = now
+            self._current_duration = self._rng.uniform(*picked.duration_s) * duration_factor
             return None
         old = self._current_goal
         self._current_goal = picked.name

@@ -53,6 +53,7 @@ def _isolated_recognizer(monkeypatch):
     monkeypatch.setattr(stt, "_device_index", None)
     monkeypatch.setattr(stt, "_device_resolved", False)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", stt._recognizer.energy_threshold)
+    monkeypatch.setattr(stt, "_baseline_threshold", None)
     # The Google path (stubbed) unless a test installs a fake local model;
     # preload() is a no-op so nothing can start loading the real one.
     monkeypatch.setattr(stt, "STT_BACKEND", "google")

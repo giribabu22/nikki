@@ -90,7 +90,7 @@ def _talk(ctx, *heard):
 def test_one_tap_carries_a_back_and_forth(worker):
     _talk(worker, "what time is it", "and the date", "should I take a break")
     assert worker.handled == ["what time is it", "and the date", "should I take a break"]
-    assert worker.listens == [5, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S]
+    assert worker.listens == [ui._TAP_LISTEN_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S]
     assert worker.said == []  # the closing silence is quiet: no "I didn't hear anything"
     assert worker.events[-1] == ("state_changed", "idle")
     assert worker.w._in_conversation is False
@@ -101,10 +101,18 @@ def test_answering_her_question_needs_no_second_tap(worker):
     assert worker.handled == ["click save in notepad", "yes"]
 
 
-def test_silence_on_the_first_listen_still_says_so(worker):
+def test_silence_after_a_tap_gets_one_nudge_then_ends_quietly(worker):
+    # Live logs: "I didn't hear anything." after 7 of ~22 taps, often from
+    # someone who just hadn't started talking within 5 s.
     _talk(worker)
-    assert worker.handled == [] and worker.said == ["I didn't hear anything."]
-    assert worker.listens == [5]
+    assert worker.handled == [] and worker.said == ["I'm listening."]
+    assert worker.listens == [ui._TAP_LISTEN_S, ui._TAP_RETRY_S]
+
+
+def test_speaking_after_the_nudge_is_heard(worker):
+    _talk(worker, None, "what's the weather")
+    assert worker.handled[0] == "what's the weather"
+    assert worker.said[0] == "I'm listening."
 
 
 def test_thats_all_ends_without_a_command(worker):

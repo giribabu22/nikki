@@ -78,7 +78,7 @@ from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
-from nikki.interaction import face_auth, follow_up, stt, talk_hotkey, tts
+from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts
 from nikki.perception import gestures, presence, vision_games, window_watch
 from nikki.perception.audio_level import LevelMeter
 from nikki.perception.cursor_play import CursorPlayDetector
@@ -131,6 +131,11 @@ _NOTHING_HEARD_LINES = {
     "no_mic": "I can't find a working microphone.",
 }
 _STILL_LOADING_LINE = "Give me a moment, I'm still loading my ears."
+# How long a tap waits for you to start talking (was 5 s: people pause to
+# think, or start while still turning to the mic), then one retry.
+_TAP_LISTEN_S = 8.0
+_TAP_RETRY_S = 6.0
+_STILL_LISTENING_LINE = "I'm listening."
 # How long one tapped sentence may run. Recognition is local now, so the old
 # 6 s cap (which cut longer sentences off mid-word) can go; the phrase still
 # ends on the first real pause, so short commands stay as quick as before.
@@ -308,6 +313,7 @@ class BrowserWorker:
         # Measure the room's background noise once, here -- a moment nobody
         # is talking to Nikki yet -- instead of at the start of every listen,
         # where it swallowed prompt answers (see stt.py's module docstring).
+        audio_duck.restore_leftovers()  # volumes a crash mid-listen left lowered
         stt.calibrate()
         self.orchestrator.say("Hi! I'm here -- tap me whenever you want to talk.")
 
@@ -483,7 +489,15 @@ class BrowserWorker:
         # conversation, not by a separate answer-listen (_on_thread_opened).
         self._in_conversation = True
         try:
-            spoken = self._listen_once(timeout=5)
+            spoken = self._listen_once(timeout=_TAP_LISTEN_S)
+            if not spoken and stt.last_status == "silence":
+                # A tap means "I want to say something": one gentle nudge
+                # and a second chance before giving up, and then quietly.
+                self.orchestrator.trace.expect_reason(_STILL_LISTENING_LINE, "I said that because you tapped me but hadn't started talking yet.", "tap")
+                self.orchestrator.say(_STILL_LISTENING_LINE)
+                spoken = self._listen_once(timeout=_TAP_RETRY_S)
+                if not spoken and stt.last_status == "silence":
+                    return
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 if (line := _NOTHING_HEARD_LINES.get(stt.last_status)) is not None:

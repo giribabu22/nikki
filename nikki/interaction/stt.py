@@ -25,7 +25,7 @@ import speech_recognition as sr
 
 from nikki.core import debug_log, latency
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_MODEL
-from nikki.interaction import tts
+from nikki.interaction import audio_duck, tts
 
 # The energy threshold (16-bit RMS) is kept within these bounds however it's
 # set -- by calibrate(), or by listen()'s own dynamic adjustment. Without a
@@ -58,6 +58,10 @@ class _Recognizer(sr.Recognizer):
 
 
 _recognizer = _Recognizer()
+# The quiet-room threshold calibrate() measured. Each listen starts from it:
+# the recognizer's own adjustment while waiting for speech can climb next
+# to loud music, and must not leave the next listen unable to hear you.
+_baseline_threshold: float | None = None
 # One mic user at a time: calibrate() and listen() must not interleave.
 _mic_lock = threading.Lock()
 
@@ -251,13 +255,17 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     preload()
     with _mic_lock:
         try:
-            with _microphone() as source:
+            # Measured with other apps' music turned down: the bar is for
+            # the quiet room, not for whatever was playing at startup.
+            with audio_duck.ducked(), _microphone() as source:
                 chunks = max(1, int(duration * source.SAMPLE_RATE / source.CHUNK))
                 ambient = float(np.mean([_energy(source.stream.read(source.CHUNK)) for _ in range(chunks)]))
         except OSError as exc:
             print(f"Nikki: no microphone available ({exc})", flush=True)
             return None
+    global _baseline_threshold
     _recognizer.energy_threshold = ambient * _recognizer.dynamic_energy_ratio
+    _baseline_threshold = _recognizer.energy_threshold
     name = microphone_name()
     debug_log.log("stt", action="calibrate", microphone=name, ambient=round(ambient, 1), threshold=round(_recognizer.energy_threshold, 1))
     print(f"Nikki: listening on {name!r} (background level {ambient:.1f}, speech threshold {_recognizer.energy_threshold:.0f})", flush=True)
@@ -299,9 +307,13 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
         previous_pause_threshold = _recognizer.pause_threshold
         if pause_threshold is not None:
             _recognizer.pause_threshold = pause_threshold
+        if _baseline_threshold is not None:
+            _recognizer.energy_threshold = _baseline_threshold
         try:
             try:
-                with _microphone() as source:
+                # Other apps' sound turned down while the mic is open, so
+                # music doesn't drown out (or out-threshold) your voice.
+                with audio_duck.ducked(), _microphone() as source:
                     audio = _recognizer.listen(source, phrase_time_limit=phrase_time_limit, timeout=timeout)
             except sr.WaitTimeoutError:
                 last_status = "silence"

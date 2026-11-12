@@ -89,6 +89,10 @@ def _clean_session_watch(monkeypatch):
 
     # The real event log would leak this machine's last wake into tests.
     monkeypatch.setattr(session_watch, "os_last_unlock_time", lambda: None)
+    # Never turn the real system's other apps down during a test listen.
+    from nikki.interaction import audio_duck
+
+    monkeypatch.setattr(audio_duck, "enabled", lambda: False)
     session_watch.reset_screen_session_for_tests()
     try:
         session_watch.SCREEN_SESSION_FILE.unlink(missing_ok=True)

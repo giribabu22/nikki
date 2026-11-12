@@ -651,6 +651,11 @@ is no other entry point anymore.
   and your own roadmap steps in `data/roadmaps.json`. Interview scores are
   shown as gaps and never become topics by themselves. "Clear all Nikki memory"
   deletes it.
+- **Reflection.** "Daily report", "how was my week", "monthly review" and the
+  Reflection Dashboard (menu, or "show my dashboard") sum up finished tasks,
+  things you told her you completed, goal progress and learning, with time spent
+  as context. Telling her "I finished X" with no matching to-do stores X in
+  that day's summary even when activity insights are off; "forget today" removes it.
 - **Your data stays local.** What she remembers (facts, conversations,
   journal, affection, appearance, her voice) and your optional profile
   (`data/profile.json`) live in `data/` on your machine, and are

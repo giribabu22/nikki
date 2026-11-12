@@ -65,6 +65,9 @@ def register(cmd_mod: Any) -> None:
         if goal is None:
             tts.say("I couldn't find that goal.")
         else:
+            digests = getattr(state, "digests", None)
+            if digests is not None:
+                digests.add_accomplishment(f"the goal {goal.text}")
             tts.perform(f"Goal achieved: {goal.text}. Well done!", "proud")
         return ActionResult(intent="ACHIEVE_GOAL", ok=goal is not None)
 
@@ -270,6 +273,26 @@ def register(cmd_mod: Any) -> None:
         tts.say(suggestions_mod.describe_report(log.report(30)) if log is not None else "I haven't made any suggestions yet.")
         return ActionResult(intent="SUGGESTION_REPORT")
 
+    def _report(state, builder):
+        summary = builder(getattr(state, "digests", None), getattr(state, "notes", None), _goals(state), datetime.now(),
+                          getattr(state, "learning", None))
+        tts.say(insights.describe(summary))
+
+    def _handle_daily_report(state, text, **_kw):
+        _report(state, insights.daily)
+        return ActionResult(intent="DAILY_REPORT")
+
+    def _handle_monthly_review(state, text, **_kw):
+        _report(state, insights.monthly)
+        return ActionResult(intent="MONTHLY_REVIEW")
+
+    def _handle_dashboard(state, text, **_kw):
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_dashboard")
+        tts.say("Here's your reflection window: today, this week and this month.")
+        return ActionResult(intent="SHOW_DASHBOARD")
+
     def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
         REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
                                  category="Planning", matcher=matcher, handler=handler))
@@ -303,5 +326,8 @@ def register(cmd_mod: Any) -> None:
     reg("RESUME_SUGGESTIONS", "Resume suggestions", ["resume suggestions", "start making suggestions again"], _handle_resume, priority=80)
     reg("SUGGESTION_REPORT", "Say how my suggestions have gone",
         ["how helpful are your suggestions", "how are your suggestions going", "were your suggestions helpful"], _handle_helpfulness)
+    reg("DAILY_REPORT", "Report on today so far", ["daily report", "how did today go", "my day so far", "today's report"], _handle_daily_report)
+    reg("MONTHLY_REVIEW", "Review the month", ["monthly review", "how was my month", "review my month"], _handle_monthly_review)
+    reg("SHOW_DASHBOARD", "Open the reflection dashboard", ["show my dashboard", "open my dashboard", "open the dashboard", "show the dashboard"], _handle_dashboard)
     reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
     reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

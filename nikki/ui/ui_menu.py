@@ -58,6 +58,7 @@ class MenuMixin:
         menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
         menu.addAction("Conversation History...", self._show_conversation_history)
         menu.addAction("Day View & Notes...", self._show_day_view)
+        menu.addAction("Reflection Dashboard...", self._show_dashboard)
         self._mute_action = menu.addAction("Mute", self._toggle_mute)
         self._mute_action.setCheckable(True)
         self._mute_action.setChecked(self.worker.state.muted)
@@ -352,6 +353,16 @@ class MenuMixin:
         self._day_view_dialog.show()
         self._day_view_dialog.raise_()
         self._day_view_dialog.activateWindow()
+
+    def _show_dashboard(self) -> None:
+        """Opens the read-only reflection window: today, this week, this month."""
+        if getattr(self, "_dashboard_dialog", None) is None:
+            from nikki.ui.ui_dashboard import DashboardDialog
+            self._dashboard_dialog = DashboardDialog(self.worker.state, self)
+        self._dashboard_dialog.refresh()
+        self._dashboard_dialog.show()
+        self._dashboard_dialog.raise_()
+        self._dashboard_dialog.activateWindow()
 
     def _refresh_day_view(self, **_ignored) -> None:
         dlg = getattr(self, "_day_view_dialog", None)

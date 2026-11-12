@@ -831,6 +831,13 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="TODO_DONE", ok=False)
         done = state.notes.complete_todo(target)
         if done is None:
+            digests = getattr(state, "digests", None)
+            claim = notes.parse_finished_claim(text)
+            if claim and digests is not None:
+                # "I finished X" with no matching to-do is still an outcome worth keeping.
+                digests.add_accomplishment(claim)
+                tts.perform(f"I didn't have a to-do for that, so I've noted that you finished {claim}. Well done.", "happy")
+                return ActionResult(intent="ACCOMPLISHMENT", detail=claim, is_action=False)
             tts.say(f"I didn't find an open to-do matching {target}.")
             return ActionResult(intent="TODO_DONE", ok=False)
         tts.perform(f"Checked off: {done['text']}.", "happy")

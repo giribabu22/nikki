@@ -970,6 +970,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._help_dialog = None
         self._day_view_dialog = None
         worker.bus.subscribe("open_day_view", lambda **_k: self._show_day_view())
+        worker.bus.subscribe("open_dashboard", lambda **_k: self._show_dashboard())
         worker.bus.subscribe("notes_updated", self._refresh_day_view)
         # Interview Dashboard: a normal (non-frameless) window, built once
         # and reused every session -- auto-opened on interview_started,

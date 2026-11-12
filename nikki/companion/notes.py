@@ -69,6 +69,13 @@ def parse_todo_text(text: str) -> str | None:
     return None
 
 
+def parse_finished_claim(text: str) -> str | None:
+    """The thing from "I finished X" / "I'm done with X" (not "mark X done"), or None."""
+    m = _DONE_RE.match((text or "").strip())
+    claim = (m.group(3) or "").strip().strip('"').strip() if m else ""
+    return None if not claim or claim.lower().startswith("my goal") else claim
+
+
 def parse_complete_todo(text: str) -> str | None:
     """Return target query to mark a to-do done, or None."""
     cleaned = (text or "").strip()

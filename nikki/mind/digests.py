@@ -91,6 +91,26 @@ class DigestStore:
                 digest["accomplishments"] = previous.get("accomplishments", [])
             self.save(digest)
 
+    def add_accomplishment(self, text: str, now: float | None = None) -> bool:
+        """Record something the user told her they finished, on today's digest
+        (creating a bare one if the activity digest is off). False if it is
+        already there."""
+        text = " ".join(text.split()).strip(" .")
+        if not text:
+            return False
+        today = datetime.fromtimestamp(time.time() if now is None else now).date()
+        digest = self.load(today) or {
+            "day": today.isoformat(), "app_minutes": {}, "project_minutes": {}, "coding_minutes": 0, "segments": 0,
+            "switches": 0, "exchanges": 0, "meetings": [], "interviews": [], "reminders_done": [], "breaks": 0,
+            "plan": None, "accomplishments": [],
+        }
+        items = digest.setdefault("accomplishments", [])
+        if text.lower() in (i.lower() for i in items):
+            return False
+        items.append(text)
+        self.save(digest)
+        return True
+
     def forget_today(self, now: float | None = None) -> int:
         today = datetime.fromtimestamp(time.time() if now is None else now).date()
         path = self._path(today)

@@ -231,10 +231,12 @@ class LearningStore:
     def last_offered(self) -> tuple[str, str] | None:
         return (self._last["topic"], self._last["sub"]) if self._last else None
 
-    def covered_this_week(self, now: float | None = None) -> dict[str, int]:
-        cutoff = (time.time() if now is None else now) - 7 * 86400
+    def covered_since(self, cutoff: float) -> dict[str, int]:
         with self._lock:
             return {t.name: n for t in self._topics if (n := sum(1 for c in t.covered if c["at"] >= cutoff))}
+
+    def covered_this_week(self, now: float | None = None) -> dict[str, int]:
+        return self.covered_since((time.time() if now is None else now) - 7 * 86400)
 
     def covered_today(self, now: float | None = None) -> bool:
         start = datetime.combine(datetime.fromtimestamp(time.time() if now is None else now).date(), datetime.min.time()).timestamp()
@@ -312,10 +314,10 @@ def describe_gaps(gaps: list[tuple[str, float, list[str]]], goal_texts: list[str
     return "From your interview practice, the gaps are " + "; ".join(parts) + "."
 
 
-def week_line(counts: dict[str, int]) -> str | None:
+def week_line(counts: dict[str, int], period: str = "this week") -> str | None:
     if not counts:
         return None
-    return "You covered " + ", ".join(f"{n} subtopic{'s' if n != 1 else ''} of {t}" for t, n in sorted(counts.items(), key=lambda kv: -kv[1])[:3]) + " this week."
+    return "You covered " + ", ".join(f"{n} subtopic{'s' if n != 1 else ''} of {t}" for t, n in sorted(counts.items(), key=lambda kv: -kv[1])[:3]) + f" {period}."
 
 
 def known_topics() -> set[str]:

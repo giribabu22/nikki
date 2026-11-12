@@ -43,6 +43,7 @@ import time
 
 from nikki.core import config
 from nikki.core.save import load_json
+from nikki.perception import dpi, win32_windows
 
 _APP_AWARENESS_ENV = "NIKKI_APP_AWARENESS"
 
@@ -285,6 +286,8 @@ class AppFocusSensor:
         self._rect: tuple[int, int, int, int] | None = None
         self._title: str | None = None
         self._fullscreen = False
+        self._hwnd: int | None = None
+        self._polled_hwnd: int | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -299,6 +302,13 @@ class AppFocusSensor:
     def current_app(self) -> str | None:
         with self._lock:
             return self._app
+
+    @property
+    def current_hwnd(self) -> int | None:
+        """The focused window's handle (set on the same poll as current_app),
+        so something can stay with THAT window when focus moves on."""
+        with self._lock:
+            return self._hwnd
 
     @property
     def current_rect(self) -> tuple[int, int, int, int] | None:
@@ -350,10 +360,13 @@ class AppFocusSensor:
 
     def _run(self) -> None:
         while not self._stop.wait(_APP_POLL_S):
+            self._polled_hwnd = None
             reading = self._poll_once()
             if reading is _KEEP:
                 continue
             self._set_current(*reading)
+            with self._lock:
+                self._hwnd = self._polled_hwnd
 
     def _set_current(
         self,
@@ -383,7 +396,8 @@ class AppFocusSensor:
                 return None, None, None, False
             _, pid = process.GetWindowThreadProcessId(hwnd)
             title = gui.GetWindowText(hwnd)
-            rect = gui.GetWindowRect(hwnd)
+            raw_rect = gui.GetWindowRect(hwnd)
+            rect = win32_windows.visible_rect(hwnd) or raw_rect  # the frame you see, not the invisible border
             name = ""
             parent_pid = None
             try:
@@ -396,7 +410,8 @@ class AppFocusSensor:
                 pass
             if keeps_previous_app(name, pid, os.getpid(), parent_pid):
                 return _KEEP
-            return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, rect)
+            self._polled_hwnd = hwnd
+            return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, raw_rect)
         except Exception:
             return None, None, None, False
 
@@ -478,10 +493,18 @@ class DesktopContext:
 
     @property
     def current_window_rect(self) -> tuple[int, int, int, int] | None:
-        """Passthrough to the app-focus sensor's current_rect (see there) --
+        """The focused window's visible frame in Qt's logical coordinates
+        (the sensor reads physical pixels; at 125% display scaling a window
+        at x=1000 is at x=800 to a Qt widget -- see perception/dpi.py) --
         None whenever app awareness is off/unavailable or there's no
         meaningful foreground window."""
-        return getattr(self._app, "current_rect", None)
+        rect = getattr(self._app, "current_rect", None)
+        return dpi.rect_to_logical(rect) if rect is not None else None
+
+    @property
+    def current_hwnd(self) -> int | None:
+        """Passthrough to the sensor's current_hwnd (None without one)."""
+        return getattr(self._app, "current_hwnd", None)
 
     @property
     def fullscreen(self) -> bool:

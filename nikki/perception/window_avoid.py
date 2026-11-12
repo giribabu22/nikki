@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import threading
 
-from nikki.perception import win32_windows
+from nikki.perception import dpi, win32_windows
 
 _lock = threading.Lock()
 _cache_rects: list[tuple[int, int, int, int]] | None = None
@@ -33,11 +33,12 @@ def _window_rects() -> list[tuple[int, int, int, int]]:
     if not available():
         return []
     rects: list[tuple[int, int, int, int]] = []
+    screens = dpi.screen_specs()
     for _title, rect in win32_windows.enumerate_windows():
         left, top, right, bottom = rect
         if right - left < 60 or bottom - top < 40:  # skip slivers/frames
             continue
-        rects.append(rect)
+        rects.append(dpi.rect_to_logical(rect, screens))  # the pet's coordinates are Qt's logical ones
     return rects
 
 

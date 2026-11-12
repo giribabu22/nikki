@@ -121,6 +121,75 @@ def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
     ]
 
 
+@dataclass(frozen=True)
+class WindowGeometry:
+    """Where one window is right now, in native (physical) pixels."""
+
+    rect: tuple[int, int, int, int]  # the visible frame: left, top, right, bottom
+    visible: bool
+    minimized: bool
+    maximized: bool
+
+
+def visible_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """A window's visible frame. GetWindowRect includes the invisible resize
+    border Windows 10/11 draws around a window (about 7 px at left, right and
+    bottom), so a pet sitting on "the top edge" of that rectangle floats or
+    sinks; DWM's extended frame bounds are what the eye sees. Falls back to
+    GetWindowRect."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        # DWMWA_EXTENDED_FRAME_BOUNDS = 9
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+            return rect.left, rect.top, rect.right, rect.bottom
+    except Exception:
+        pass
+    try:
+        import win32gui
+
+        return tuple(win32gui.GetWindowRect(hwnd))
+    except Exception:
+        return None
+
+
+def window_geometry(hwnd: int) -> WindowGeometry | None:
+    """WindowGeometry for one handle, or None once the window is gone."""
+    try:
+        import win32con
+        import win32gui
+    except ImportError:
+        return None
+    try:
+        if not hwnd or not win32gui.IsWindow(hwnd):
+            return None
+        rect = visible_rect(hwnd)
+        if rect is None:
+            return None
+        maximized = win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED
+        return WindowGeometry(
+            rect=rect,
+            visible=bool(win32gui.IsWindowVisible(hwnd)),
+            minimized=bool(win32gui.IsIconic(hwnd)),
+            maximized=maximized,
+        )
+    except Exception:
+        return None
+
+
+def root_window_at(x: int, y: int) -> int | None:
+    """The top-level window under a native screen point, or None."""
+    try:
+        import win32gui
+
+        child = win32gui.WindowFromPoint((int(x), int(y)))
+        return win32gui.GetAncestor(child, 2) if child else None  # GA_ROOT
+    except Exception:
+        return None
+
+
 def window_info(hwnd: int) -> WindowInfo | None:
     """WindowInfo for one handle, or None once the window is gone. No
     visibility filtering -- callers already chose this window."""

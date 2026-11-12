@@ -310,3 +310,26 @@ def test_app_awareness_opt_in_gate(monkeypatch):
     assert app_awareness_enabled() is True
     monkeypatch.delenv("NIKKI_APP_AWARENESS")
     assert app_awareness_enabled() is False
+
+
+# -- window rectangles reach the pet in Qt's logical coordinates ----------------------
+
+
+def test_the_focused_window_rect_is_converted_from_physical_pixels(monkeypatch):
+    # Windows says the window's top edge is at y=300; at 125% scaling a Qt
+    # widget needs 240. (Sitting on a window was 25% off before.)
+    from nikki.perception import dpi
+
+    monkeypatch.setattr(dpi, "screen_specs", lambda: [(0.0, 0.0, 1536.0, 864.0, 1.25)])
+    app = _FakeApp(app="chrome")
+    app.current_rect = (500, 300, 1500, 900)
+    app.current_hwnd = 4242
+    ctx = make_context(_FakeBus(), app=app)
+    assert ctx.current_window_rect == (400, 240, 1200, 720)
+    assert ctx.current_hwnd == 4242
+
+
+def test_no_focused_window_means_no_rect(monkeypatch):
+    app = _FakeApp(app=None)
+    app.current_rect = None
+    assert make_context(_FakeBus(), app=app).current_window_rect is None

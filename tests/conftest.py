@@ -84,9 +84,11 @@ def _no_ai_tool_planner(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _clean_session_watch():
+def _clean_session_watch(monkeypatch):
     from nikki.companion import session_watch
 
+    # The real event log would leak this machine's last wake into tests.
+    monkeypatch.setattr(session_watch, "os_last_unlock_time", lambda: None)
     session_watch.reset_screen_session_for_tests()
     try:
         session_watch.SCREEN_SESSION_FILE.unlink(missing_ok=True)

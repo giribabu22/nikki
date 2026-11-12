@@ -89,8 +89,7 @@ def test_brief_lock_and_unlock_publishes_nothing(monkeypatch, tmp_path):
     watcher._process_fn = lambda: "explorer.exe"
     clock.advance(2.0)
     watcher.check()
-    assert bus.events == []
-    assert session_watch.get_last_unlocked_time() == 1000.0  # the session clock kept running
+    assert bus.events == []  # no reaction to a two-second lock
     session_watch.reset_screen_session_for_tests()
 
 

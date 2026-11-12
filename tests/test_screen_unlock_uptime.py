@@ -145,66 +145,85 @@ class _Wall:
         return self.t
 
 
-def _seeded_watcher(wall, idle=lambda: 0.0):
+def _seeded_watcher(wall, idle=lambda: 0.0, os_time=None, process="explorer.exe"):
     mono = [0.0]
     watcher = session_watch.SessionWatcher(
-        bus=_FakeBus(), process_fn=lambda: "explorer.exe", idle_fn=idle, wall_clock=wall, clock=lambda: mono[0],
+        bus=_FakeBus(), process_fn=lambda: process, idle_fn=idle, wall_clock=wall, clock=lambda: mono[0],
     )
+    watcher._os_fn = lambda: os_time
     return watcher, mono
 
 
-def test_startup_after_an_unseen_gap_starts_a_fresh_session():
-    # Live log: unlocked at 02:32, laptop slept with Nikki closed, Nikki
-    # started at 17:33 -> "your laptop's been on for 15 hours" a minute later.
-    night = 1_000_000.0
-    session_watch.record_unlock(ts=night)  # also stamps seen_at=night
-    session_watch.reset_screen_session_for_tests()  # Nikki closed
-    wall = _Wall(night + 15 * 3600.0)
-    watcher, _ = _seeded_watcher(wall)
-    watcher.check()  # startup seed
-    assert session_watch.get_last_unlocked_time() == wall.t
-
-
-def test_quick_restart_keeps_the_running_session():
+def test_startup_uses_the_unlock_windows_saw_while_nikki_was_closed():
+    # Live log: Nikki saved an unlock at 02:32, the laptop slept, Windows
+    # woke it at 15:08, Nikki started at 17:33 -> "your laptop's been on
+    # for 15 hours". The last unlock was 15:08, not 02:32.
     now = time.time()
-    start = now - 3 * 3600.0 - 120.0  # after boot, so the saved unlock is believable
-    session_watch.record_unlock(ts=start)
-    session_watch.record_seen(now - 120.0)  # Nikki was watching until a moment ago
+    night = now - 15 * 3600.0
+    woke = now - 2.5 * 3600.0
+    session_watch.record_unlock(ts=night)
+    session_watch.reset_screen_session_for_tests()  # Nikki closed
+    watcher, _ = _seeded_watcher(_Wall(now), os_time=woke)
+    watcher.check()  # startup seed
+    assert session_watch.get_last_unlocked_time() == woke
+
+
+def test_startup_keeps_nikkis_unlock_when_it_is_the_latest():
+    now = time.time()
+    unlocked = now - 3600.0
+    session_watch.record_unlock(ts=unlocked)
     session_watch.reset_screen_session_for_tests()
-    wall = _Wall(now)  # restarted two minutes later
-    watcher, _ = _seeded_watcher(wall)
+    watcher, _ = _seeded_watcher(_Wall(now), os_time=now - 5 * 3600.0)  # an older wake
     watcher.check()
-    assert session_watch.get_last_unlocked_time() == start
+    assert session_watch.get_last_unlocked_time() == unlocked
 
 
-def test_a_long_idle_stretch_counts_as_a_break(monkeypatch):
-    monkeypatch.setenv("NIKKI_IDLE_MINUTES", "5")
-    start = 1_000_000.0
-    wall = _Wall(start)
-    idle_s = [0.0]
-    watcher, _ = _seeded_watcher(wall, idle=lambda: idle_s[0])
-    watcher.check()  # seed: fresh session at `start`
-    assert session_watch.get_last_unlocked_time() == start
-    wall.t += 2 * 3600.0 + 20 * 60.0
-    idle_s[0] = 20 * 60.0  # away from the keyboard for the last 20 minutes
+def test_startup_without_any_windows_record_keeps_the_saved_unlock():
+    now = time.time()
+    unlocked = now - 3600.0
+    session_watch.record_unlock(ts=unlocked)
+    session_watch.reset_screen_session_for_tests()
+    watcher, _ = _seeded_watcher(_Wall(now), os_time=None)
     watcher.check()
+    assert session_watch.get_last_unlocked_time() == unlocked
+
+
+def test_a_short_lock_still_counts_as_an_unlock():
+    # It's too short for a "welcome back", but it is the last unlock.
+    now = time.time()
+    session_watch.record_unlock(ts=now - 3 * 3600.0)
+    wall = _Wall(now)
+    bus = _FakeBus()
+    mono = [0.0]
+    procs = iter(["explorer.exe", "LockApp.exe", "explorer.exe"])
+    watcher = session_watch.SessionWatcher(
+        bus=bus, process_fn=lambda: next(procs), idle_fn=lambda: 0.0, wall_clock=wall, clock=lambda: mono[0],
+    )
+    watcher._os_fn = lambda: None
+    watcher.check()  # seed: unlocked
+    mono[0] += 2.0
     wall.t += 2.0
-    idle_s[0] = 0.0  # back
-    watcher.check()
+    watcher.check()  # lock screen up
+    mono[0] += 5.0
+    wall.t += 5.0
+    watcher.check()  # unlocked again after 5 s
     assert session_watch.get_last_unlocked_time() == wall.t
+    assert bus.published == []  # no "stepped away" / "welcome back"
 
 
-def test_a_short_idle_stretch_does_not_reset_the_session(monkeypatch):
+def test_going_idle_does_not_reset_the_clock(monkeypatch):
     monkeypatch.setenv("NIKKI_IDLE_MINUTES", "5")
-    start = 1_000_000.0
-    wall = _Wall(start)
+    now = time.time()
+    unlocked = now - 3600.0
+    session_watch.record_unlock(ts=unlocked)
+    wall = _Wall(now)
     idle_s = [0.0]
     watcher, _ = _seeded_watcher(wall, idle=lambda: idle_s[0])
     watcher.check()
-    wall.t += 3600.0
-    idle_s[0] = 6 * 60.0  # read something for six minutes
+    wall.t += 1800.0
+    idle_s[0] = 20 * 60.0  # away from the keyboard, screen not locked
     watcher.check()
     wall.t += 2.0
     idle_s[0] = 0.0
     watcher.check()
-    assert session_watch.get_last_unlocked_time() == start
+    assert session_watch.get_last_unlocked_time() == unlocked

@@ -14,6 +14,8 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 
+from nikki.avatar import expressions
+
 logger = logging.getLogger(__name__)
 
 SCENE_DIR = Path(__file__).resolve().parent.parent / "assets" / "3d"
@@ -227,12 +229,15 @@ class AvatarDriver:
         mood: str = "",
         mic_level: float = 0.0,
         now: float = 0.0,
+        expression: str | None = None,
     ) -> dict[str, object]:
         """`playing` is the scene's current action, read back each tick: a
         self-ending one-shot (a 2s wave) outlasts the pet's sprite timing for
         the same gesture, so it is let finish rather than cut back to idle.
         `look` is where her mode says to look, `cursor` the pointer's offset
-        from her head in screen pixels (+x right, +y down)."""
+        from her head in screen pixels (+x right, +y down). `expression` is
+        the feeling her face shows when it differs from `mood` -- the
+        transient emotion of the line she is speaking (expressions.py)."""
         target = self.action_for(action)
         # Her voice starting on an otherwise idle body: a small nod into the line.
         if voice_live and not self._voice_was_live and target == self.idle:
@@ -266,6 +271,10 @@ class AvatarDriver:
             "tempo": tempo,
             "mood": mood,
         }
+        if self.model in expressions.EXPRESSION_MODELS:
+            # Her face: the model's morph targets follow the feeling, on top
+            # of whatever the playing clip keyframes into them.
+            wanted.update(expressions.scene_properties(expression or mood))
         changed = {k: v for k, v in wanted.items() if self._sent.get(k, object()) != v}
         self._sent.update(changed)
         return changed
@@ -291,11 +300,6 @@ _BLENDED = {
 def installed_models() -> list[str]:
     """MODELS keys whose scene and blended model are present, in menu order."""
     return [key for key, _label in MODELS if _SCENES[key].is_file() and _BLENDED[key].is_file()]
-
-
-def is_3d_available() -> bool:
-    """True if at least one 3D model is installed and ready to render."""
-    return bool(installed_models())
 
 
 class Avatar3DView(QQuickWidget):

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from nikki.ai import context as context_module
 from nikki.ai import goals
 from nikki.ai.agenda import IMPORTANT, URGENT, compose
-from nikki.core import state_machine
+from nikki.core import speech_arbiter, state_machine
 from nikki.core.config import AMBIENT_SPEECH_GAP_S
 
 
@@ -178,47 +178,56 @@ class Delivery:
 
 # Two unprompted lines never start closer together than this, whatever
 # their urgency -- one thing at a time, with a breath in between.
-_MIN_BEAT_GAP_S = 20.0
+_MIN_BEAT_GAP_S = speech_arbiter.MIN_BEAT_GAP_S
 # Fullscreen games/video: as quiet as a meeting.
 _QUIET_FOCUS_MODES = ("fullscreen", "video")
 # Mid-typing or mid-click: she waits for a lull this long before speaking up
 # on her own, the way a person waits for you to finish your sentence.
-TYPING_PAUSE_S = 2.5
+TYPING_PAUSE_S = speech_arbiter.TYPING_PAUSE_S
+
+
+def to_speech_signals(signals: AgentSignals) -> speech_arbiter.SpeechSignals:
+    return speech_arbiter.SpeechSignals(
+        now=signals.now,
+        tier_ok=signals.tier_ok,
+        away=signals.away,
+        idle=signals.idle,
+        in_meeting=signals.in_meeting,
+        focus_mode=signals.focus_mode,
+        since_unprompted_s=signals.since_unprompted_s,
+        speech_factor=signals.speech_factor,
+        goal=signals.goal,
+        last_return_at=signals.last_return_at,
+        chatter_ok=signals.chatter_ok,
+        muted=signals.muted,
+        question_pending=signals.question_pending,
+        input_quiet_s=signals.input_quiet_s,
+        ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+        min_beat_gap_s=_MIN_BEAT_GAP_S,
+        typing_pause_s=TYPING_PAUSE_S,
+    )
+
+
+def proposal_request(proposal, text: str = "", cause: str = "") -> speech_arbiter.SpeechRequest:
+    return speech_arbiter.SpeechRequest(
+        kind="agenda",
+        text=text or getattr(proposal, "text", ""),
+        source=getattr(proposal, "source", "agenda"),
+        cause=cause,
+        urgency=getattr(proposal, "urgency", 0.0),
+        requires_presence=getattr(proposal, "requires_presence", True),
+        not_before=getattr(proposal, "not_before", 0.0),
+        created_at=getattr(proposal, "created_at", 0.0),
+        after_away=getattr(proposal, "after_away", False),
+        has_thread=getattr(proposal, "thread", None) is not None,
+    )
 
 
 def hold_reason(proposal, signals: AgentSignals) -> str | None:
-    """Why `proposal` can't be said right now, or None if it can. One named
-    gate per reason, so every held line is explainable (the HUD shows
-    them)."""
-    if proposal.not_before > signals.now:
-        return "scheduled"
-    if proposal.after_away and signals.last_return_at <= proposal.created_at:
-        return "waiting_for_return"
-    if proposal.requires_presence and signals.away:
-        return "away"
-    if proposal.requires_presence and signals.idle and proposal.urgency < URGENT:
-        return "idle"
-    if signals.in_meeting:
-        return "meeting"
-    if signals.muted and proposal.urgency < URGENT:
-        return "muted"  # "focus mode ... I'll stay quiet" -- but your own reminders still come through
-    if signals.focus_mode in _QUIET_FOCUS_MODES:
-        return "fullscreen"
-    if signals.goal == goals.SUPPORT_FOCUS and proposal.urgency < URGENT:
-        return "user_focused"
-    if proposal.urgency < URGENT and signals.input_quiet_s is not None and signals.input_quiet_s < TYPING_PAUSE_S:
-        return "mid_typing"
-    if signals.since_unprompted_s < _MIN_BEAT_GAP_S:
-        return "spacing"
-    if proposal.thread is not None and signals.question_pending:
-        # Never a second question before the first is answered -- the next
-        # tap answers the newest one, so the earlier would be misheard.
-        return "question_pending"
-    if proposal.urgency < IMPORTANT and not signals.chatter_ok:
-        return "user_working"
-    if proposal.urgency < IMPORTANT and signals.since_unprompted_s < AMBIENT_SPEECH_GAP_S * signals.speech_factor:
-        return "chatter_gap"
-    return None
+    """Why `proposal` can't be said right now, or None if it can. Delegates
+    to the unified speak-or-not arbiter (speech_arbiter.hold_reason)."""
+    held = speech_arbiter.hold_reason(proposal_request(proposal), to_speech_signals(signals))
+    return held[0] if held is not None else None
 
 
 def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict[int, str]]:

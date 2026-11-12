@@ -29,6 +29,9 @@ Item {
     property int nodCount: 0      // bumped to nod once (she's listening, you paused)
     property real tempo: 1.0      // clip pace: her mood's energy
     property string mood: ""
+    property real expressionAngry: 0.0
+    property real expressionSurprised: 0.0
+    property real expressionSad: 0.0
     property real _nod: 0
     readonly property color _moodTint: ({
         "happy": "#ffe0ea", "excited": "#ffd0a0", "playful": "#cdf5c8", "silly": "#fff0a8",
@@ -110,6 +113,9 @@ Item {
                 currentAction: root.action
                 mainColor: root.mainColor
                 accentColor: root.accentColor
+                expressionAngry: root.expressionAngry
+                expressionSurprised: root.expressionSurprised
+                expressionSad: root.expressionSad
             }
         }
     }

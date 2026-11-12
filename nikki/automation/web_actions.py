@@ -13,6 +13,7 @@ from urllib.parse import quote_plus
 
 from playwright.sync_api import TimeoutError as PWTimeoutError
 
+from nikki.perception import accessibility
 from nikki.interaction import tts
 from nikki.automation.browser import Browser
 from nikki.core.config import DEFAULT_MEET_LINK
@@ -36,6 +37,7 @@ _music_page = None
 _current_song: str | None = None
 _last_seen_title: str | None = None
 _songs_played = 0
+_browse_page = None
 
 
 def open_youtube_search(browser: Browser, query: str) -> None:
@@ -128,34 +130,98 @@ def reset_music_session() -> None:
     _songs_played = 0
 
 
+def _music_tab(browser: Browser):
+    """The YouTube Music tab Nikki drives, else any tab titled so."""
+    if _music_page is not None and not _music_page.is_closed():
+        return _music_page
+    return browser.page_with_title_containing("youtube music")
+
+
 def toggle_playback(browser: Browser) -> None:
-    page = _music_page if _music_page is not None and not _music_page.is_closed() else browser.page_with_title_containing("youtube music")
+    page = _music_tab(browser)
     if page is None:
         tts.say("No YouTube Music tab is open.")
         return
     page.bring_to_front()
-    page.keyboard.press("Space")
+    # Press the player's own button: the Space key types a space instead when
+    # the page's search box has focus (which it does right after a search).
+    try:
+        page.locator("#play-pause-button").click(timeout=2_000)
+    except PWTimeoutError:
+        page.keyboard.press("Space")
 
 
-def join_meet(browser: Browser, link: str | None = None) -> None:
-    link = link or DEFAULT_MEET_LINK
-    if not link:
-        tts.say("No meeting link is set.")
-        return
-    tts.say("Opening Google Meet")
-    page = browser.new_page(link if link.startswith("http") else f"https://meet.google.com/{link}")
-    for text in ("Dismiss",):
-        try:
-            page.get_by_text(text, exact=True).click(timeout=4_000)
-        except PWTimeoutError:
-            pass
+def skip_track(browser: Browser, direction: str = "next") -> bool:
+    """Next/previous track in the YouTube Music tab. False when there's no
+    such tab or its button can't be pressed -- the caller then falls back to
+    the system media key, which controls whichever app has media focus."""
+    # Only the tab Nikki already drives: searching other tabs by title would
+    # launch a lazily-started browser just to skip a track in another app.
+    page = _music_page
+    if page is None or page.is_closed():
+        return False
+    selector = ".previous-button" if direction == "previous" else ".next-button"
+    try:
+        page.locator(selector).first.click(timeout=2_000)
+    except PWTimeoutError:
+        return False
+    return True
+
+
+# The Meet tab Nikki last opened: a retry reloads it instead of stacking a
+# second tab on top of the first (the join button often just needs a reload
+# -- the lobby loads slowly or the page lands on a "check your devices" step).
+_meet_page = None
+_MEET_ATTEMPTS = 2  # tries inside one join_meet call (the second reloads the tab)
+
+
+def _click_join(page) -> bool:
+    """One pass over a Meet lobby: dismiss the popup, press the join button."""
+    try:
+        page.get_by_text("Dismiss", exact=True).click(timeout=4_000)
+    except PWTimeoutError:
+        pass
     for text in ("Ask to join", "Join now"):
         try:
             page.get_by_text(text, exact=True).click(timeout=6_000)
-            return
+            return True
         except PWTimeoutError:
             continue
-    tts.say("I couldn't find the join button -- you may need to join manually.")
+    return False
+
+
+def join_meet(browser: Browser, link: str | None = None, *, report_failure: bool = True) -> bool:
+    """Opens the meeting and presses its join button. Returns True once the
+    button was pressed, False when it couldn't be (a retry may succeed: the
+    scheduler in companion/meetings.py tries again on later ticks).
+    `report_failure=False` keeps the "couldn't join" line back until the
+    caller has run out of retries."""
+    global _meet_page
+    link = link or DEFAULT_MEET_LINK
+    if not link:
+        tts.say("No meeting link is set.")
+        return False
+    url = link if link.startswith("http") else f"https://meet.google.com/{link}"
+    reuse = _meet_page is not None and not _meet_page.is_closed()
+    if not reuse:
+        tts.say("Opening Google Meet")
+    try:
+        if reuse:
+            page = _meet_page
+            page.goto(url)
+        else:
+            page = _meet_page = browser.new_page(url)
+        for attempt in range(_MEET_ATTEMPTS):
+            if _click_join(page):
+                return True
+            if attempt + 1 < _MEET_ATTEMPTS:
+                page.reload()
+    except Exception as exc:  # a dead page/navigation error is a failed try, not a crash
+        print(f"Nikki: Google Meet join attempt failed: {exc}", flush=True)
+        _meet_page = None
+    if report_failure:
+        tts.say("I couldn't find the join button -- you may need to join manually.")
+    return False
 
 
 def open_book_search(browser: Browser, book: str) -> None:
@@ -166,3 +232,235 @@ def open_book_search(browser: Browser, book: str) -> None:
     except PWTimeoutError:
         pass
 
+
+
+# -- Phase 3: Hands-free browsing helpers for Accessibility Mode -------------
+
+_KNOWN_SITES = {
+    "google": "https://www.google.com",
+    "youtube": "https://www.youtube.com",
+    "wikipedia": "https://en.wikipedia.org",
+    "github": "https://github.com",
+    "reddit": "https://www.reddit.com",
+    "news": "https://news.ycombinator.com",
+}
+
+_ORDINALS = {
+    "first": 1, "1st": 1, "one": 1, "1": 1,
+    "second": 2, "2nd": 2, "two": 2, "2": 2,
+    "third": 3, "3rd": 3, "three": 3, "3": 3,
+    "fourth": 4, "4th": 4, "four": 4, "4": 4,
+    "fifth": 5, "5th": 5, "five": 5, "5": 5,
+}
+
+
+def _normalize_url(target: str) -> str:
+    cleaned = (target or "").strip().strip(".,!?")
+    low = cleaned.lower()
+    if low in _KNOWN_SITES:
+        return _KNOWN_SITES[low]
+    if low.startswith(("http://", "https://")):
+        return cleaned
+    if "." in cleaned and " " not in cleaned:
+        return f"https://{cleaned}"
+    return f"https://duckduckgo.com/?q={quote_plus(cleaned)}"
+
+
+def active_browse_page(browser: Browser | None = None, *, create: bool = True):
+    global _browse_page
+    if _browse_page is not None and not _browse_page.is_closed():
+        return _browse_page
+    if browser is None:
+        return None
+    pages = getattr(getattr(browser, "context", None), "pages", None) or []
+    if pages and not create:
+        _browse_page = pages[-1]
+        return _browse_page
+    if create:
+        _browse_page = browser.new_page()
+        return _browse_page
+    return None
+
+
+def apply_large_target_page(page) -> None:
+    if page is None:
+        return
+    try:
+        if hasattr(page, "add_style_tag"):
+            page.add_style_tag(content=accessibility.large_target_css())
+    except Exception:
+        pass
+
+
+def browse_open(browser: Browser, target: str, *, large_target: bool = False) -> str:
+    url = _normalize_url(target)
+    page = active_browse_page(browser, create=True)
+    page.goto(url)
+    if large_target:
+        apply_large_target_page(page)
+    try:
+        title = page.title() or url
+    except Exception:
+        title = url
+    tts.say(f"Opened {title}.")
+    return title
+
+
+def browse_search(browser: Browser, query: str, *, large_target: bool = False) -> str:
+    q = (query or "").strip()
+    if not q:
+        tts.say("Search for what?")
+        return ""
+    page = active_browse_page(browser, create=True)
+    page.goto(f"https://duckduckgo.com/?q={quote_plus(q)}")
+    if large_target:
+        apply_large_target_page(page)
+    try:
+        title = page.title() or q
+    except Exception:
+        title = q
+    tts.say(f"Showing results for {q}.")
+    return title
+
+
+def browse_scroll(browser: Browser | None, direction: str, amount: int = 500) -> bool:
+    page = active_browse_page(browser, create=False)
+    d = direction.lower()
+    if page is not None:
+        try:
+            if d == "top":
+                page.evaluate("window.scrollTo(0, 0)")
+            elif d == "bottom":
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            elif d == "up":
+                page.evaluate(f"window.scrollBy(0, -{abs(amount)})")
+            else:
+                page.evaluate(f"window.scrollBy(0, {abs(amount)})")
+            return True
+        except Exception:
+            pass
+    try:
+        import pyautogui
+        clicks = 5 if d in ("up", "top") else -5
+        pyautogui.scroll(clicks)
+        return True
+    except Exception:
+        return False
+
+
+def _collect_links(page, limit: int = 12) -> list[dict]:
+    try:
+        items = page.evaluate(
+            """(limit) => {
+                const els = Array.from(document.querySelectorAll('a, button, [role="link"], [role="button"]'));
+                const out = [];
+                for (const el of els) {
+                    const label = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ');
+                    if (!label) continue;
+                    out.push({label});
+                    if (out.length >= limit) break;
+                }
+                return out;
+            }""",
+            limit,
+        )
+        if isinstance(items, list):
+            return items
+    except Exception:
+        pass
+    return []
+
+
+def browse_links(browser: Browser | None, limit: int = 8) -> list[str]:
+    page = active_browse_page(browser, create=False)
+    if page is None:
+        return []
+    return [item["label"] for item in _collect_links(page, limit=limit) if item.get("label")]
+
+
+def browse_click(browser: Browser | None, target: str, *, large_target: bool = False) -> str | None:
+    page = active_browse_page(browser, create=False)
+    if page is None:
+        tts.say("No active browser page is open yet. Say 'browse to' and a site first.")
+        return None
+    cleaned = (target or "").strip().strip(".,!?")
+    low = cleaned.lower()
+    for prefix in ("link ", "result ", "button ", "the "):
+        if low.startswith(prefix):
+            cleaned = cleaned[len(prefix) :].strip()
+            low = cleaned.lower()
+    ordinal = _ORDINALS.get(low)
+    links = _collect_links(page, limit=25)
+    chosen_label = None
+    if ordinal is not None and 1 <= ordinal <= len(links):
+        chosen_label = links[ordinal - 1]["label"]
+    elif low:
+        for item in links:
+            if low in item["label"].lower():
+                chosen_label = item["label"]
+                break
+        if chosen_label is None:
+            chosen_label = cleaned
+    if not chosen_label:
+        tts.say("Which link should I click?")
+        return None
+    try:
+        page.get_by_text(chosen_label, exact=False).first.click(timeout=5_000)
+        if large_target:
+            apply_large_target_page(page)
+        tts.say(f"Clicked {chosen_label}.")
+        return chosen_label
+    except Exception:
+        tts.say(f"I couldn't find a link matching {chosen_label}.")
+        return None
+
+
+def browse_back(browser: Browser | None, *, large_target: bool = False) -> bool:
+    page = active_browse_page(browser, create=False)
+    if page is None:
+        tts.say("No browser page is open.")
+        return False
+    try:
+        page.go_back()
+        if large_target:
+            apply_large_target_page(page)
+        tts.say("Went back.")
+        return True
+    except Exception:
+        tts.say("I couldn't go back from this page.")
+        return False
+
+
+def browse_forward(browser: Browser | None, *, large_target: bool = False) -> bool:
+    page = active_browse_page(browser, create=False)
+    if page is None:
+        tts.say("No browser page is open.")
+        return False
+    try:
+        page.go_forward()
+        if large_target:
+            apply_large_target_page(page)
+        tts.say("Went forward.")
+        return True
+    except Exception:
+        tts.say("I couldn't go forward from this page.")
+        return False
+
+
+def browse_read(browser: Browser | None) -> str:
+    page = active_browse_page(browser, create=False)
+    if page is None:
+        line = "No browser page is open right now."
+        tts.say(line)
+        return line
+    try:
+        title = page.title() or "this page"
+    except Exception:
+        title = "this page"
+    links = browse_links(browser, limit=4)
+    if links:
+        line = f"You're on {title}. Links include: {', '.join(links)}."
+    else:
+        line = f"You're on {title}."
+    tts.say(line)
+    return line

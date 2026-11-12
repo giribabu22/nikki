@@ -7,8 +7,12 @@ import QtQuick.Timeline.BlendTrees
 Node {
     id: node
     property string currentAction: "Idle"
-    property real facialHappy: 0.0
-    property real facialAngry: 0.0
+    // Her face (nikki/avatar/expressions.py): added on top of whatever the
+    // playing clip keyframes into the same three morph targets, which are
+    // the source model's Angry, Surprised and Sad shapes, in that order.
+    property real expressionAngry: 0.0
+    property real expressionSurprised: 0.0
+    property real expressionSad: 0.0
     property color mainColor: "#ff8da1"
     property color accentColor: "#fff0f5"
 
@@ -40,14 +44,20 @@ Node {
     MorphTarget {
         id: morphTarget
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0  // what the playing clip keyframes
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionAngry))
     }
     MorphTarget {
         id: morphTarget22
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0  // what the playing clip keyframes
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised))
     }
     MorphTarget {
         id: morphTarget23
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0  // what the playing clip keyframes
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSad))
     }
     Skin {
         id: skin
@@ -877,17 +887,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_0.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_0.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_0.qad"
         }
     }
@@ -995,17 +1005,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_1.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_1.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_1.qad"
         }
     }
@@ -1058,17 +1068,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_2.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_2.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_2.qad"
         }
     }
@@ -1176,17 +1186,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_3.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_3.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_3.qad"
         }
     }
@@ -1240,17 +1250,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_4.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_4.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_4.qad"
         }
     }
@@ -1344,17 +1354,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_5.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_5.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_5.qad"
         }
     }
@@ -1463,17 +1473,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_6.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_6.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_6.qad"
         }
     }
@@ -1544,17 +1554,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_7.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_7.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_7.qad"
         }
     }
@@ -1625,17 +1635,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_8.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_8.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_8.qad"
         }
     }
@@ -1729,17 +1739,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_9.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_9.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_9.qad"
         }
     }
@@ -1864,17 +1874,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_10.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_10.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_10.qad"
         }
     }
@@ -1982,17 +1992,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_11.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_11.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_11.qad"
         }
     }
@@ -2101,17 +2111,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_12.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_12.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_12.qad"
         }
     }
@@ -2165,17 +2175,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_13.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_13.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_13.qad"
         }
     }

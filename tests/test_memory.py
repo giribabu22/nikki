@@ -256,3 +256,13 @@ def test_env_window_days(monkeypatch, tmp_path):
     assert mem._env_window_days() == _DEFAULT_WINDOW_DAYS
     assert _MIN_OCCURRENCES >= 2
     assert _MIN_DISTINCT_DAYS >= 2
+
+
+def test_music_starting_is_a_learnable_habit_but_stopping_is_not(tmp_path):
+    store = MemoryStore(path=tmp_path / "events.jsonl", habits_path=tmp_path / "habits.json")
+    store.record_event("music_state", {"playing": False})
+    assert store.events_since(0.0) == []
+    store.record_event("music_state", {"playing": True})
+    assert [(e, v) for e, v, _ in store.events_since(0.0)] == [("music_state", "music")]
+    assert habit_line("music_state", "music") == "Music time!"
+    assert habit_line("some_event", "") == "Looks like some event time!"  # no raw snake_case spoken aloud

@@ -75,7 +75,7 @@ def _worker(state, monkeypatch, heard):
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
     worker._needs_reauth = lambda: False
-    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (bubble.tts.perform(text, mood, **kw) if mood is not None else bubble.tts.say(text, **kw)))
+    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: bubble.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: bubble.tts.perform(text, emotion, **kw))
     monkeypatch.setattr(bubble.stt, "listen", lambda **_k: heard.pop(0))
     return worker
 

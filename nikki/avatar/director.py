@@ -60,6 +60,7 @@ LOOK_AROUND = "look_around"  # a slower look both ways
 LOOK_AT_USER = "look_at_user"  # turns to you
 HOP = "hop"
 STRETCH = "stretch"
+WAVE = "wave"  # a little wave at you -- the same clip her performances use
 
 BEAT_GAP_S = 5.0  # no two flourishes closer than this, from whichever systems
 SETTLE_S = 2.0  # a newly entered mode gets this long before any ambient flourish
@@ -69,8 +70,8 @@ ATTENTIVE_S = 20.0  # how long she stays with you after a chat / being handled
 ARRIVE_LOOK_S = (1.2, 2.2)  # after a walk ends, when she looks over at you
 
 _ALL_FLOURISHES = frozenset({
-    GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH,
-    "bow", "wave", "cheer", "celebrate", "thank_you", "tease", "sad", "apology", "spin", "huff", "dance",
+    GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE,
+    "bow", "cheer", "celebrate", "thank_you", "tease", "sad", "apology", "spin", "huff", "dance",
 })
 
 
@@ -96,14 +97,14 @@ PROFILES: dict[str, ModeProfile] = {
     ASLEEP: ModeProfile("napping", frozenset(), None, (), False, False, False, look="down"),
     ATTENTIVE: ModeProfile(
         "paying attention to you",
-        frozenset({GLANCE, LOOK_AT_USER, HOP, "wave", "thank_you", "bow"}),
-        (5.0, 10.0), (LOOK_AT_USER, GLANCE), False, False, True, look="user",
+        frozenset({GLANCE, LOOK_AT_USER, HOP, WAVE, "thank_you", "bow"}),
+        (5.0, 10.0), (LOOK_AT_USER, GLANCE, WAVE), False, False, True, look="user",
     ),
     FOCUS: ModeProfile("keeping quiet while you focus", frozenset({GLANCE, LOOK_AT_USER}), (60.0, 120.0), (GLANCE,), False, False, False, look="ahead"),
     PLAYING: ModeProfile(
         "playing",
-        frozenset({HOP, GLANCE, LOOK_AROUND, LOOK_AT_USER, "tease", "spin", "cheer", "celebrate", "wave", "dance"}),
-        (7.0, 14.0), (HOP, LOOK_AT_USER, LOOK_AROUND), True, True, False, look="cursor",
+        frozenset({HOP, GLANCE, LOOK_AROUND, LOOK_AT_USER, WAVE, "tease", "spin", "cheer", "celebrate", "dance"}),
+        (7.0, 14.0), (HOP, LOOK_AT_USER, LOOK_AROUND, WAVE), True, True, False, look="cursor",
     ),
     EXPLORING: ModeProfile("exploring", frozenset({HOP}), None, (), True, True, False, look="ahead"),
     RESTING: ModeProfile(
@@ -111,7 +112,7 @@ PROFILES: dict[str, ModeProfile] = {
         frozenset({GLANCE, LOOK_AT_USER, STRETCH, "sad", "apology", "thank_you", "bow", "wave"}),
         (25.0, 50.0), (GLANCE, STRETCH, LOOK_AT_USER), True, True, False,
     ),
-    PRESENT: ModeProfile("hanging out", _ALL_FLOURISHES, (14.0, 30.0), (GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH), True, True, False),
+    PRESENT: ModeProfile("hanging out", _ALL_FLOURISHES, (14.0, 30.0), (GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE), True, True, False),
 }
 
 # Highest priority first: her mode is the first one whose signals hold.
@@ -119,27 +120,28 @@ MODE_ORDER = (CONVERSING, HANDLED, PERFORMING, ASLEEP, ATTENTIVE, FOCUS, PLAYING
 
 # How a mood leans her fidgets (multiplier on the fidget's base weight).
 _MOOD_FIDGET_BIAS: dict[str, dict[str, float]] = {
-    "playful": {HOP: 3.0, LOOK_AROUND: 1.5},
-    "excited": {HOP: 3.0},
+    "playful": {HOP: 3.0, LOOK_AROUND: 1.5, WAVE: 1.5},
+    "excited": {HOP: 3.0, WAVE: 2.0},
     "silly": {HOP: 2.0, LOOK_AROUND: 1.5},
-    "happy": {HOP: 1.5, LOOK_AT_USER: 1.5},
+    "happy": {HOP: 1.5, LOOK_AT_USER: 1.5, WAVE: 2.0},
     "curious": {LOOK_AROUND: 3.0, GLANCE: 1.5},
-    "nervous": {GLANCE: 2.5, LOOK_AROUND: 1.5, HOP: 0.3},
-    "sleepy": {STRETCH: 3.0, HOP: 0.1, LOOK_AROUND: 0.3},
-    "content": {GLANCE: 1.5, STRETCH: 1.5, HOP: 0.5},
-    "grateful": {LOOK_AT_USER: 2.5},
+    "nervous": {GLANCE: 2.5, LOOK_AROUND: 1.5, HOP: 0.3, WAVE: 0.3},
+    "sleepy": {STRETCH: 3.0, HOP: 0.1, LOOK_AROUND: 0.3, WAVE: 0.1},
+    "content": {GLANCE: 1.5, STRETCH: 1.5, HOP: 0.5, WAVE: 0.6},
+    "grateful": {LOOK_AT_USER: 2.5, WAVE: 2.0},
     "proud": {LOOK_AROUND: 1.5},
-    "grumpy": {GLANCE: 1.5, HOP: 0.1, LOOK_AT_USER: 0.3},
+    "grumpy": {GLANCE: 1.5, HOP: 0.1, LOOK_AT_USER: 0.3, WAVE: 0.1},
 }
 
 # How her personality leans them (personality.py traits, 0-1): a trait that
-# boosts scales 1x-2x, one that reduces 1x-0.5x -- micro_behaviors.py's shape.
+# boosts scales 1x-2x, one that reduces 1x-0.5x.
 _TRAIT_FIDGET_BIAS: dict[str, dict[str, str]] = {
     GLANCE: {"curious": "boost"},
     LOOK_AROUND: {"curious": "boost", "explorer": "boost", "shy": "reduce"},
     LOOK_AT_USER: {"helpful": "boost", "talkative": "boost"},
     HOP: {"mischievous": "boost", "lazy": "reduce"},
     STRETCH: {"lazy": "boost"},
+    WAVE: {"talkative": "boost", "shy": "reduce"},
 }
 
 # Coding isn't here: she already stays off your window then (ui_wander.py),

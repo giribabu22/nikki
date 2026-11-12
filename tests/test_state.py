@@ -68,3 +68,24 @@ def test_commands_state_is_nikki_state_alias():
     # Phase 0 ported commands.State onto state.NikkiState; the alias must
     # stay in place so existing call sites importing State keep working.
     assert commands.State is NikkiState
+
+
+def test_a_turn_dropped_from_the_live_window_becomes_an_episodic_memory():
+    """Phase 2: the conversation.jsonl window is wired to episodic_memory,
+    so a topic that falls out of the 40-turn window still surfaces in
+    llm.py's build_context() talked_about, instead of vanishing with no
+    trace (see nikki/ai/conversation.py's on_turn_dropped)."""
+    from nikki.ai.conversation import _MAX_TURNS
+
+    state = NikkiState()
+    # A unique marker: episodic_memory.json's default path is shared across
+    # the whole test session (see tests/conftest.py), so this asserts on
+    # distinctive content rather than an exact count of everything in it.
+    marker = f"the gold dragon quest {id(state)}"
+    for i in range(_MAX_TURNS + 1):
+        state.conversation.add_user(f"{marker} turn {i}")
+
+    entries = state.episodic_memory.entries_since(86400)
+    conversation_entries = [e for e in entries if e["kind"] == "conversation" and marker in e["content"]]
+    assert len(conversation_entries) == 1
+    assert conversation_entries[0]["content"] == f"{marker} turn 0"

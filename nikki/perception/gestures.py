@@ -920,6 +920,8 @@ class GestureController:
         self._calibration_session: CalibrationSession | None = None
         self._gaze_memory = GazeMemory()  # M7: steady gaze + dwells, for fusion
         # M8: the user's saved cursor speed / still zone.
+        a11y = getattr(state, 'accessibility', None)
+        self._large_target = bool(getattr(a11y, 'large_target', False)) if a11y is not None else False
         self._tuning = GestureTuning()
         apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
         # M8: multiple-people guard (see _crowd_step) and live stats for the
@@ -934,6 +936,9 @@ class GestureController:
 
     def attach_state(self, state) -> None:
         self.state = state
+        a11y = getattr(state, "accessibility", None)
+        if a11y is not None:
+            self.set_large_target(bool(getattr(a11y, "large_target", False)))
 
     def _reset_tracking(self) -> None:
         """Fresh per-run hand/cursor state -- a previous run's pinch, drag
@@ -983,12 +988,22 @@ class GestureController:
         """Toggle precision cursor mode."""
         self._head_controller.set_precision(on)
 
+    @property
+    def large_target(self) -> bool:
+        return self._large_target
+
+    def set_large_target(self, on: bool) -> None:
+        """Scale cursor speed slightly steadier when Large-Target Mode is on."""
+        self._large_target = bool(on)
+        scale = 0.75 if self._large_target else 1.0
+        apply_tuning(self._tuning.speed_factor * scale, self._tuning.deadzone_deg)
+
     def tune(self, change: str) -> str:
         """M8: one sensitivity step ("faster", "slower", "steadier",
         "more_sensitive", "reset"), applied now and saved. Returns the line
         to say about it."""
         line = self._tuning.adjust(change)
-        apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
+        apply_tuning(self._tuning.speed_factor * (0.75 if self._large_target else 1.0), self._tuning.deadzone_deg)
         return line
 
     def recenter(self) -> None:
@@ -1025,6 +1040,7 @@ class GestureController:
         return {
             "head_offsets": self._head_controller.offsets,
             "face_tracked": self._no_face_streak == 0,
+            "large_target": self._large_target,
             "shape": shape,
             "pinch_ratios": ratios,
             "engaged": {

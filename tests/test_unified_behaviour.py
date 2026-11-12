@@ -59,7 +59,7 @@ class Harness:
         worker.bus, worker.state, worker._jobs = self.bus, self.state, queue.Queue()
         worker._last_exchange_at = time.monotonic()
         worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
-        worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw)))
+        worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: ui.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: ui.tts.perform(text, emotion, **kw))
         worker._wire_emotion()
         self.state.availability.subscribe_to(self.bus)
         self.worker = worker

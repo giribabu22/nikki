@@ -203,3 +203,26 @@ def test_planner_multi_step_execution(monkeypatch):
     assert len(result.steps) == 1
     assert result.steps[0].tool_name == "set_reminder"
     assert result.final_speech == "I've set your reminder and prepared your review session."
+
+
+def test_ask_user_speaks_through_the_orchestrator_when_state_has_one():
+    calls = []
+    state = NikkiState()
+    state.threads = threads.ThreadStore()
+    state.journal = MockJournal()
+    state.orchestrator = SimpleNamespace(say=lambda text, **kw: calls.append((text, kw)))
+
+    AIPlanner(state).execute_tool("ask_user", {"question": "What is your target score?"})
+
+    assert calls == [("What is your target score?", {})]
+
+
+def test_confirm_required_speaks_through_the_orchestrator_when_state_has_one():
+    calls = []
+    state = NikkiState()
+    state.threads = threads.ThreadStore()
+    state.orchestrator = SimpleNamespace(say=lambda text, **kw: calls.append((text, kw)))
+
+    AIPlanner(state).execute_tool("open_app", {"app_name": "notepad"})
+
+    assert len(calls) == 1 and ("notepad" in calls[0][0].lower() or "open" in calls[0][0].lower())

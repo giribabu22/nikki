@@ -28,7 +28,7 @@ from nikki.ai.context import reaction_for
 from nikki.core.save import load_json, save_json_atomic, save_jsonl_atomic
 
 # Bus events the pet logs (with a timestamp) as potential habits.
-_RECORDED_EVENTS = ("app_focused", "tap", "game_win")
+_RECORDED_EVENTS = ("app_focused", "tap", "game_win", "music_state")
 
 # A (event, value, hour) triple becomes a habit once it has happened this
 # many times across at least this many distinct days within the window -- so
@@ -72,9 +72,11 @@ def habit_line(event: str, value: str, friend: bool = False) -> str:
         return f"Looks like {value} time!" if value else "Looks like app time!"
     if event == "game_win":
         return "Winning time, buddy!" if friend else "Winning time!"
+    if event == "music_state":
+        return "Music time, buddy!" if friend else "Music time!"
     if event == "tap":
         return "Hello again, friend!" if friend else "Tap time!"
-    return f"Looks like {value or event} time!"
+    return f"Looks like {(value or event).replace('_', ' ')} time!"
 
 
 class MemoryStore:
@@ -114,6 +116,10 @@ class MemoryStore:
             value = str(payload.get("app") or payload.get("value") or "")
             if not value:
                 return  # desktop/shell focus isn't a habit
+        elif event == "music_state":
+            if not payload.get("playing"):
+                return  # only a song starting is a routine, not it stopping
+            value = "music"
         else:
             value = str(payload.get("value") or "")
         self._append(event, value, ts)

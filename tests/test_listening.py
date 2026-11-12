@@ -62,7 +62,7 @@ def worker(monkeypatch):
     w._should_greet = lambda: False
     w.conversation_mode = True
     w._in_conversation = False
-    w.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw)))
+    w.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: ui.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: ui.tts.perform(text, emotion, **kw))
     heard = []
 
     def fake_listen(phrase_time_limit=4, timeout=5, pause_threshold=None):

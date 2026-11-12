@@ -12,7 +12,7 @@ import os
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 from nikki.ai import local_brain
-from nikki.core import keystore, single_instance
+from nikki.core import crash_reporter, keystore, single_instance
 from nikki.interaction import face_auth, stt, tts
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ui.bubble import run
@@ -20,6 +20,7 @@ from nikki.ui.bubble import run
 
 def main() -> None:
     single_instance.acquire_or_exit()
+    crash_reporter.get_reporter().install()
     keystore.migrate_env_key()  # a plaintext key in .env moves to the encrypted store
     keystore.load_into_environ()
     # First, so the model loads (a few seconds, in its own process) while

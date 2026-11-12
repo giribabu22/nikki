@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout
 
-from nikki.core import keystore
+from nikki.core import crash_reporter, keystore
 from nikki.core.config import DATA_DIR, PROJECT_ROOT
 from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
@@ -44,6 +44,7 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
         "NIKKI_PRESENCE_SCAN": "true" if values.get("presence_scan") else "false",
         "NIKKI_PASSIVE_MEMORY": "true" if values.get("learn_from_talk") else "false",
         "NIKKI_UI_AUTOMATION": "true" if values.get("work_inside_apps") else "false",
+
     }
     memory = getattr(state, "semantic_memory", None)
     if name:
@@ -54,6 +55,12 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
         updates["NIKKI_HOME_LOCATION"] = city
         if memory is not None:
             memory.remember("lives_in", city)
+    if "calendar_ics" in values:
+        updates["NIKKI_CALENDAR_ICS"] = (values.get("calendar_ics") or "").strip()
+    if "crash_opt_in" in values:
+        opt = bool(values.get("crash_opt_in"))
+        updates["NIKKI_CRASH_REPORTS"] = "true" if opt else "false"
+        crash_reporter.get_reporter().set_opt_in(opt)
     if key:  # blank keeps whatever key is already there
         # Encrypted store first; the plaintext .env is only the fallback
         # for when encryption isn't available.
@@ -71,6 +78,7 @@ def prefill(current: dict[str, str], key_in_store: bool = False) -> dict:
     return {
         "name": "" if name == _DEFAULT_NAME else name,
         "city": current.get("NIKKI_HOME_LOCATION", ""),
+
         "key_is_set": bool(current.get("NIKKI_LLM_API_KEY")) or key_in_store,
         "app_awareness": current.get("NIKKI_APP_AWARENESS", "false").lower() == "true",
         "presence_scan": current.get("NIKKI_PRESENCE_SCAN", "false").lower() == "true",
@@ -83,11 +91,14 @@ class SetupDialog(QDialog):
     def __init__(self, env_path: Path = ENV_PATH) -> None:
         super().__init__()
         self.setWindowTitle("Set up Nikki")
-        start = prefill(read_env(env_path), key_in_store=bool(keystore.get_secret(keystore.API_KEY)))
+        env_values = read_env(env_path)
+        start = prefill(env_values, key_in_store=bool(keystore.get_secret(keystore.API_KEY)))
         self._name = QLineEdit(start["name"])
         self._name.setPlaceholderText("What should I call you?")
         self._city = QLineEdit(start["city"])
         self._city.setPlaceholderText("For weather and the morning briefing")
+        self._calendar = QLineEdit(env_values.get("NIKKI_CALENDAR_ICS", ""))
+        self._calendar.setPlaceholderText("Optional: path to .ics file or webcal/https feed")
         self._key = QLineEdit()
         self._key.setEchoMode(QLineEdit.Password)
         self._key.setPlaceholderText(
@@ -108,10 +119,13 @@ class SetupDialog(QDialog):
             "click or typing, never touch passwords, and never type over text unless you say replace."
         )
         self._inside_apps.setChecked(start["work_inside_apps"])
+        self._crash_opt_in = QCheckBox("Send anonymous crash reports to help fix bugs (opt-in; off by default)")
+        self._crash_opt_in.setChecked(crash_reporter.get_reporter().opt_in)
 
         form = QFormLayout()
         form.addRow("Your name", self._name)
         form.addRow("Home city", self._city)
+        form.addRow("Calendar (.ics)", self._calendar)
         form.addRow("AI key", self._key)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Cancel).setText("Skip")
@@ -124,15 +138,18 @@ class SetupDialog(QDialog):
         layout.addWidget(self._presence)
         layout.addWidget(self._learn)
         layout.addWidget(self._inside_apps)
+        layout.addWidget(self._crash_opt_in)
         layout.addWidget(buttons)
 
     def values(self) -> dict:
         return {
             "name": self._name.text(),
             "city": self._city.text(),
+            "calendar_ics": self._calendar.text(),
             "api_key": self._key.text(),
             "app_awareness": self._apps.isChecked(),
             "presence_scan": self._presence.isChecked(),
             "learn_from_talk": self._learn.isChecked(),
             "work_inside_apps": self._inside_apps.isChecked(),
+            "crash_opt_in": self._crash_opt_in.isChecked(),
         }

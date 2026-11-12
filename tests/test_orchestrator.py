@@ -183,18 +183,36 @@ def test_say_without_a_mood_forwards_to_plain_tts_say(monkeypatch):
         orch.say("Hello there")
     finally:
         orch.close()
-    assert calls == [("say", "Hello there", {})]
+    assert calls == [("say", "Hello there", {"mood": None})]
 
 
-def test_say_with_a_mood_forwards_to_perform(monkeypatch):
+def test_say_never_calls_perform_even_with_a_mood(monkeypatch):
+    """tts.say(text, mood=X) is delivery pacing only -- no body action. A
+    caller that wants the mood's body/priority/intensity resolved must call
+    perform(), not say(): collapsing the two into one branching method would
+    make a migrated call site silently gain a body flourish it never had."""
     from nikki.core.orchestrator import CompanionOrchestrator
 
     calls = []
     monkeypatch.setattr(tts, "say", lambda text, **kw: calls.append(("say", text, kw)))
-    monkeypatch.setattr(tts, "perform", lambda text, mood, **kw: calls.append(("perform", text, mood, kw)))
+    monkeypatch.setattr(tts, "perform", lambda *a, **kw: calls.append(("perform", a, kw)))
     orch = CompanionOrchestrator(state=None, bus=None)
     try:
-        orch.say("Welcome back, Giri.", "happy")
+        orch.say("Current time is 3 PM.", mood="curious")
+    finally:
+        orch.close()
+    assert calls == [("say", "Current time is 3 PM.", {"mood": "curious"})]
+
+
+def test_perform_forwards_to_tts_perform(monkeypatch):
+    from nikki.core.orchestrator import CompanionOrchestrator
+
+    calls = []
+    monkeypatch.setattr(tts, "say", lambda text, **kw: calls.append(("say", text, kw)))
+    monkeypatch.setattr(tts, "perform", lambda text, emotion, **kw: calls.append(("perform", text, emotion, kw)))
+    orch = CompanionOrchestrator(state=None, bus=None)
+    try:
+        orch.perform("Welcome back, Giri.", "happy")
     finally:
         orch.close()
     assert calls == [("perform", "Welcome back, Giri.", "happy", {})]
@@ -202,9 +220,10 @@ def test_say_with_a_mood_forwards_to_perform(monkeypatch):
 
 def test_bubbles_own_lines_go_through_the_gateway(monkeypatch):
     """BrowserWorker._reverify, _listen_and_respond etc. now call
-    self.orchestrator.say instead of tts directly -- every line it speaks
-    still reaches the trace exactly as before (the said-listener hook is
-    unchanged), confirming the migration changed the door, not the result."""
+    self.orchestrator.say/perform instead of tts directly -- every line it
+    speaks still reaches the trace exactly as before (the said-listener
+    hook is unchanged), confirming the migration changed the door, not the
+    result."""
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
     monkeypatch.setattr(tts, "_said_listeners", [])
@@ -215,7 +234,7 @@ def test_bubbles_own_lines_go_through_the_gateway(monkeypatch):
     try:
         orch.trace.begin("tap")
         orch.say("I don't recognize you, so I can't help with that right now.")
-        orch.say("Welcome back, Giri.", "happy")
+        orch.perform("Welcome back, Giri.", "happy")
         turn = orch.trace.end()
     finally:
         orch.close()

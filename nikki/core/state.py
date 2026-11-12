@@ -27,6 +27,7 @@ from nikki.ai.daily_life import DailyLifeScheduler
 from nikki.ai.dialogue_quality import DialogueHistory
 from nikki.ai.emotion_engine import EmotionContext, EmotionEngine
 from nikki.ai.episodic_memory import EpisodicMemoryStore
+from nikki.perception.accessibility import AccessibilitySettings
 from nikki.perception.gestures import GestureController
 from nikki.perception.hand_play import HandPlayController
 from nikki.companion.interview import InterviewStore
@@ -36,6 +37,7 @@ from nikki.ai.needs import Needs
 from nikki.ai.personality import Personality
 from nikki.ai.reflection import ConversationReflector
 from nikki.ai.relationship_memory import RelationshipMemory
+from nikki.companion.notes import NotesStore
 from nikki.companion.reminders import ReminderStore
 from nikki.ai.routine import RoutineScheduler
 from nikki.ai.semantic_memory import SemanticMemoryStore
@@ -50,12 +52,14 @@ if TYPE_CHECKING:
 class NikkiState:
     def __init__(self) -> None:
         self.muted = False
+        self.accessibility = AccessibilitySettings()
         self.gestures = GestureController(state=self)
         # Pinch gestures that move/turn/resize/pose Nikki herself rather
         # than the OS cursor -- never runs alongside gestures (one camera).
         self.hand_play = HandPlayController()
         self.affection = Affection()
         self.reminders = ReminderStore()
+        self.notes = NotesStore()
         self.needs = Needs()
         # Phase 2: the immutable birth chart -- traits multiply existing
         # behavior knobs (sit/wander/reversal/drag/follow) as a read-only
@@ -180,7 +184,15 @@ class NikkiState:
         # Nikki picks up where you left off after a restart; attached here
         # so every command handler can access it via state without needing
         # its own parameter.
-        self.conversation = ConversationContext(DATA_DIR / "conversation.jsonl")
+        # A turn the live window permanently drops still becomes a
+        # low-importance episodic memory (kind "conversation"), which is
+        # exactly what llm.py's build_context() reads back as talked_about
+        # -- so what was discussed survives past the 40-turn window instead
+        # of vanishing with no trace.
+        self.conversation = ConversationContext(
+            DATA_DIR / "conversation.jsonl",
+            on_turn_dropped=lambda turn: self.episodic_memory.record("conversation", turn.text, importance=0.3),
+        )
         # Learns what's worth keeping from those exchanges -- interests,
         # goals, what you talked about (nikki/ai/reflection.py).
         self.reflector = ConversationReflector(self)

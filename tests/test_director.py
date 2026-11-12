@@ -215,3 +215,20 @@ def test_recent_beats_are_kept_short():
     for i in range(30):
         director.admit("hop", float(i), reactive=True)
     assert len(director.recent) == 12 and director.recent[-1] == (29.0, "hop", True)
+
+
+def test_wave_fidget_is_mood_and_trait_weighted():
+    def wave_count(mood, traits):
+        count = 0
+        for seed in range(150):
+            director = _director(seed)
+            director.observe(DirectorSignals(), 0.0)
+            fidget, _ = _due(director, 0.0, mood, traits)
+            if fidget == d.WAVE:
+                count += 1
+        return count
+
+    assert wave_count("happy", {"talkative": 1.0}) > wave_count("grumpy", {"shy": 1.0})
+    for mode in (d.ATTENTIVE, d.PLAYING, d.PRESENT):
+        assert d.WAVE in d.PROFILES[mode].fidgets
+        assert d.WAVE in d.PROFILES[mode].flourishes

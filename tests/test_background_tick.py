@@ -53,7 +53,7 @@ def _worker(state=None):
     worker.state = state or _tick_state()
     worker.bus = worker.state.bus
     worker.context = SimpleNamespace(poll_battery=_noop)
-    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (bubble.tts.perform(text, mood, **kw) if mood is not None else bubble.tts.say(text, **kw)))
+    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: bubble.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: bubble.tts.perform(text, emotion, **kw))
     return worker
 
 

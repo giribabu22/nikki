@@ -204,9 +204,6 @@ class _Done(threading.Event):
         super().set()
 
 
-def in_flight() -> bool:
-    return _in_flight > 0
-
 def is_busy() -> bool:
     """True while any say() is in flight -- queued, being synthesized, or
     playing."""

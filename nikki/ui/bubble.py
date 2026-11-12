@@ -88,7 +88,6 @@ from nikki.core.bus import EventBus
 from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext
-from nikki.core.orchestrator import TICK_MS as _BACKGROUND_TICK_MS
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
@@ -145,6 +144,7 @@ class BrowserWorker:
         self.state = NikkiState()
         self.state.bus = bus
         self.orchestrator = CompanionOrchestrator(self.state, bus, submit_tick=self.submit_tick)
+        self.state.orchestrator = self.orchestrator
         # Keep listening after she answers (follow_up.py); the menu toggles it.
         self.conversation_mode = follow_up.enabled_by_default()
         self._in_conversation = False
@@ -178,6 +178,8 @@ class BrowserWorker:
         # M2: subscribed before Bubble's agenda beats, so availability is
         # already up to date when a lock/idle event triggers one.
         self.state.agenda.attach_bus(bus)
+        self.state.notes.attach_bus(bus)
+        self.state.accessibility.attach_bus(bus)
         self.state.availability.subscribe_to(bus)
         # Phase 5: the memory engine logs app_focused/tap/game_win events and
         # is analyzed on the 60s tick to learn routines (habit_detected
@@ -403,18 +405,21 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="thinking")
         name = face_auth.identify_or_passphrase(stt.listen)
         if not name:
+            self.orchestrator.trace.expect_reason("I don't recognize you, so I can't help with that right now.", "I said that because face verification could not confirm who was there.", "auth")
             self.orchestrator.say("I don't recognize you, so I can't help with that right now.")
             return False
         self._last_auth_time = time.monotonic()
         # Nikki Performance Controller: a re-greeting is one happy
         # performance (voice + hop), not flat delivery.
-        self.orchestrator.say(f"Welcome back, {name}.", "happy")
+        self.orchestrator.trace.expect_reason(f"Welcome back, {name}.", f"I welcomed you back because face recognition verified {name}.", "auth")
+        self.orchestrator.perform(f"Welcome back, {name}.", "happy")
         return True
 
     def _listen_and_respond(self, browser: Browser) -> None:
         if not stt.ready():
             # The very first run downloads the speech model; a tap meanwhile
             # gets an answer rather than a mic that never opens.
+            self.orchestrator.trace.expect_reason(_STILL_LOADING_LINE, "I said that because you tapped me while the speech model was still loading.", "tap")
             self.orchestrator.say(_STILL_LOADING_LINE)
             self.bus.publish("state_changed", status="idle")
             return
@@ -448,6 +453,7 @@ class BrowserWorker:
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 if (line := _NOTHING_HEARD_LINES.get(stt.last_status)) is not None:
+                    self.orchestrator.trace.expect_reason(line, "I said that because you tapped me to talk and I didn't catch clear speech.", "tap")
                     self.orchestrator.say(line)
                 return
             self._converse(spoken, browser)
@@ -470,6 +476,7 @@ class BrowserWorker:
             if not spoken:
                 return
             if follow_up.is_quiet_closer(spoken):
+                self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
             self._respond(spoken, browser)
@@ -505,6 +512,7 @@ class BrowserWorker:
             if not spoken:
                 return
             if follow_up.is_quiet_closer(spoken):
+                self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
             self._converse(spoken, browser)
@@ -925,6 +933,9 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         # static reference list, so there's nothing to lose by deferring
         # construction until someone actually asks for it.
         self._help_dialog = None
+        self._day_view_dialog = None
+        worker.bus.subscribe("open_day_view", lambda **_k: self._show_day_view())
+        worker.bus.subscribe("notes_updated", self._refresh_day_view)
         # Interview Dashboard: a normal (non-frameless) window, built once
         # and reused every session -- auto-opened on interview_started,
         # left open afterward so the closing summary stays readable. The
@@ -1033,6 +1044,10 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._gaze_overlay = GazeCalibrationOverlay()
         worker.bus.subscribe("gaze_calibration_target", self._gaze_overlay.show_target)
         worker.bus.subscribe("gaze_calibration_done", self._on_gaze_calibration_done)
+        worker.bus.subscribe("accessibility_changed", self._sync_accessibility_ui)
+        worker.bus.subscribe("open_accessibility_wizard", lambda **_k: self._show_accessibility_wizard())
+        worker.bus.subscribe("open_model_downloader", lambda **_k: self._show_model_downloader())
+        self._sync_accessibility_ui()
 
         # M8: first start -- offer the setup form once the pet is on screen.
         if ui_setup.needs_setup():

@@ -247,3 +247,58 @@ def test_every_mode_names_a_look_the_driver_knows():
     from nikki.avatar import director
     looks = {p.look for p in director.PROFILES.values()}
     assert looks <= {"user", "cursor", "near_cursor", "ahead", "down"}
+
+
+def test_robot_driver_emits_expression_weights_and_prefers_line_expression():
+    from nikki.avatar import expressions
+
+    robot = AvatarDriver("robot")
+    first = _frame(robot, mood="grumpy")
+    assert first["expressionAngry"] == pytest.approx(0.75)
+    assert first["expressionSurprised"] == 0.0
+    assert first["expressionSad"] == 0.0
+
+    # Transient spoken expression overrides baseline mood; happy maps to neutral face.
+    assert _frame(robot, mood="grumpy", expression="shocked") == {
+        "expressionAngry": 0.0,
+        "expressionSurprised": 1.0,
+    }
+    assert _frame(robot, mood="happy", expression="happy") == {
+        "lookPitch": 3.0,
+        "lookRoll": 4.0,
+        "tempo": 1.05,
+        "mood": "happy",
+        "expressionSurprised": 0.0,
+    }
+
+    # Michelle has no morph targets and never emits expression properties.
+    michelle = AvatarDriver("michelle")
+    first_m = _frame(michelle, mood="angry")
+    assert not any(k in first_m for k in expressions.PROPERTY_FOR.values())
+
+
+def test_expressions_weights_scale_and_clamp():
+    from nikki.avatar import expressions
+
+    assert expressions.weights_for("sad", intensity=0.5) == {"angry": 0.0, "surprised": 0.0, "sad": 0.45}
+    assert expressions.weights_for("angry", intensity=2.0) == {"angry": 1.0, "surprised": 0.0, "sad": 0.0}
+    assert expressions.weights_for("unknown") == {"angry": 0.0, "surprised": 0.0, "sad": 0.0}
+
+
+def test_robot_scene_and_model_wire_expression_morph_targets():
+    from nikki.avatar import expressions
+
+    scene = avatar_3d.ROBOT_SCENE_FILE.read_text(encoding="utf-8")
+    for prop in expressions.PROPERTY_FOR.values():
+        assert f"property real {prop}: 0.0" in scene
+        assert f"{prop}: root.{prop}" in scene
+
+    for qml_path in (
+        avatar_3d.SCENE_DIR / "robot" / "RobotExpressive.qml",
+        avatar_3d.SCENE_DIR / "robot" / "RobotExpressiveBlend.qml",
+    ):
+        text = qml_path.read_text(encoding="utf-8")
+        for prop in expressions.PROPERTY_FOR.values():
+            assert f"property real {prop}: 0.0" in text
+            assert f"clipWeight + node.{prop}" in text
+        assert 'property: "clipWeight"' in text

@@ -41,6 +41,34 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "add_note",
+            "description": "Save a note to the user's visible Notes list.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The note text to save"},
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_todo",
+            "description": "Add a task to the user's visible To-Do list.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "The to-do task text"},
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_reminders",
             "description": "List all active pending reminders.",
             "parameters": {"type": "object", "properties": {}},
@@ -283,6 +311,14 @@ class AIPlanner:
     def __init__(self, state: Any):
         self.state = state
 
+    def _say(self, text: str) -> None:
+        # Through the Orchestrator's speech gateway when the state carries
+        # one (BrowserWorker wires this); plain tts.say otherwise -- same
+        # fallback respond() uses (nikki/core/intents.py). Pacing-only, no
+        # mood: never perform(), these two lines never carried a body action.
+        orchestrator = getattr(self.state, "orchestrator", None)
+        (orchestrator.say if orchestrator is not None else tts.say)(text)
+
     def execute_tool(self, tool_name: str, args: dict[str, Any]) -> ActionResult:
         """Executes a single tool through the Intent Registry or agenda/thread subsystems."""
         now = time.time()
@@ -295,7 +331,7 @@ class AIPlanner:
                 self.state.threads.open(threads.AI_QUESTION, q, context={"source": "ai_planner"})
             if journal:
                 journal.record("action", f"ask_user: {q}", {"intent": "ask_user", "detail": q})
-            tts.say(q)  # the question has to be heard for the next tap to answer it
+            self._say(q)  # the question has to be heard for the next tap to answer it
             return ActionResult(intent="ASK_USER", ok=True, speech=q)
 
         if tool_name == "propose_later":
@@ -350,7 +386,7 @@ class AIPlanner:
                         self.state.threads.open(threads.CONFIRM, q, context={
                             "pending_intent": intent.name, "text": command_text, "source": "ai_planner",
                             "match_info": match_info})
-                    tts.say(q)
+                    self._say(q)
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
         # Dispatch execution
@@ -385,6 +421,10 @@ class AIPlanner:
             if topic == "weakest" or not topic:
                 return "practise weak topic"
             return f"interview on {topic}"
+        elif tool_name == "add_note":
+            return f"note this down {args.get('text', '')}"
+        elif tool_name == "add_todo":
+            return f"add {args.get('text', '')} to my to-do list"
         elif tool_name == "remember_fact":
             return f"remember that {args.get('fact', '')}"
         elif tool_name == "system_status":

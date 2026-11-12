@@ -560,3 +560,23 @@ def test_llm_reply_recorded_in_conversation_context(monkeypatch):
     assert user_msgs == ["tell me a story"]
     assert assistant_msgs == ["First sentence. Second sentence."]
 
+
+
+def test_a_dropped_conversation_turn_surfaces_as_talked_about():
+    """End to end: conversation.py's live window drops a turn ->
+    episodic_memory records it (kind "conversation") -> build_context()
+    reads it back as talked_about, so it isn't lost once the 40-turn
+    window moves past it."""
+    from nikki.ai.conversation import _MAX_TURNS
+    from nikki.core.state import NikkiState
+
+    state = NikkiState()
+    # A unique marker: episodic_memory.json's default path is shared across
+    # the whole test session (see tests/conftest.py), so other tests'
+    # entries may already be in there -- this only checks for its own.
+    marker = f"the gold dragon quest {id(state)}"
+    for i in range(_MAX_TURNS + 1):
+        state.conversation.add_user(f"{marker} turn {i}")
+
+    context = llm.build_context(state)
+    assert any(f"{marker} turn 0" in topic for topic in context["talked_about"])

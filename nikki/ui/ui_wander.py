@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 
 from PySide6.QtCore import QPoint, QTimer
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from nikki.ai import goals, mood_weighting
@@ -80,7 +80,7 @@ class WanderMixin:
         zones = self._screen_zones()
         self.move(zones["max_x"], zones["max_y"])
 
-    def _screen_zones(self) -> dict:
+    def _screen_zones(self, screen=None) -> dict:
         """Total screen size plus the bottom-band and left/right side-edge
         rects the pet is allowed to roam in, computed fresh each call (cheap
         -- a couple of arithmetic ops) so it always reflects the current
@@ -103,8 +103,11 @@ class WanderMixin:
         move()/randint() bounds without further adjustment. screen_width/
         screen_height stay local (0-based) since some callers (icon target
         selection) work in local coordinates and add the origin themselves.
+
+        `screen` overrides the pet's own screen -- cursor follow/chase pass
+        the monitor the cursor is on, so she can cross over to it.
         """
-        screen = self.screen() or QApplication.primaryScreen()
+        screen = screen or self.screen() or QApplication.primaryScreen()
         geo = screen.availableGeometry()
         ox, oy = geo.x(), geo.y()
         max_x = ox + max(geo.width() - self.width(), 0)
@@ -443,8 +446,13 @@ class WanderMixin:
         edge zone it's currently on; chase pursues it directly along the
         bottom strip (no edge-zone clamp, so it actually closes the gap);
         run_away heads for the far edge of the strip, away from the cursor."""
-        zones = self._screen_zones()
         cursor = QCursor.pos()
+        if self._cursor_mode == "run_away":
+            zones = self._screen_zones()  # she flees along the monitor she's on
+        else:
+            # Follow/chase aim at the monitor the cursor is on, so she walks
+            # across to it (the walk itself never clamps to a screen).
+            zones = self._screen_zones(QGuiApplication.screenAt(cursor))
         band_top, band_bottom = zones["follow_band"]
         if self._cursor_mode == "run_away":
             fleeing_right = self.x() < cursor.x()

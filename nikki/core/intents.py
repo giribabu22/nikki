@@ -27,10 +27,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
+import contextlib
 from typing import Any, Callable
 
 from nikki.ai import threads
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.perception.gesture_event import (
     GESTURE_CLICK,
@@ -122,11 +123,17 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
         # Delivery mood: the result's own emotion wins, else her current
         # mood (NikkiState.mood -- there is no "current_mood" attribute).
         mood = result.emotion or getattr(state, "mood", None)
+        # Through the Orchestrator's speech gateway when state carries one
+        # (BrowserWorker wires this); plain tts.say otherwise, exactly as
+        # before -- this is a pacing-only mood (tts.say, never perform: see
+        # Orchestrator.say's docstring), so no body action is implied here.
+        orchestrator = getattr(state, "orchestrator", None)
+        say = orchestrator.say if orchestrator is not None else tts.say
         try:
             if result.record_as is None:
-                tts.say(result.speech, mood=mood)
+                say(result.speech, mood=mood)
             else:
-                tts.say(result.speech, mood=mood, record_as=result.record_as)
+                say(result.speech, mood=mood, record_as=result.record_as)
         except Exception as exc:
             debug_log.log("intent", action="respond_failed", error=str(exc))
 
@@ -225,6 +232,8 @@ class IntentRegistry:
         q = None
         if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
             q = self.confirm_question(intent, text, match_info)
+        orchestrator = getattr(state, "orchestrator", None)
+        trace = getattr(orchestrator, "trace", None)
         if q is not None:
             thread_ctx = {
                 "pending_intent": intent.name,
@@ -239,21 +248,31 @@ class IntentRegistry:
                 emotion="curious",
                 follow_up=("confirm", q, thread_ctx),
             )
-            respond(state, res, source=source)
+            reason = f"I asked for confirmation because you requested {speech_arbiter.quote_snippet(text)}."
+            scope = trace.reason_scope(reason, source="confirm") if trace is not None else contextlib.nullcontext()
+            with scope:
+                respond(state, res, source=source)
             return res
 
         # Execute handler
         if intent.handler:
-            try:
-                res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
-                if res:
-                    respond(state, res, source=source)
-                return res
-            except Exception as exc:
-                debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
-                failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
-                respond(state, failed, source=source)  # never fail silently
-                return failed
+            if intent.name == "WHY_SAID_THAT":
+                reason = "I said that because you asked why I spoke earlier."
+            else:
+                desc = (intent.description or intent.name.replace("_", " ")).strip().rstrip(".").lower()
+                reason = f"I said that because you asked {speech_arbiter.quote_snippet(text)} and I handled {desc}."
+            scope = trace.reason_scope(reason, source=intent.name) if trace is not None else contextlib.nullcontext()
+            with scope:
+                try:
+                    res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
+                    if res:
+                        respond(state, res, source=source)
+                    return res
+                except Exception as exc:
+                    debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                    failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
+                    respond(state, failed, source=source)  # never fail silently
+                    return failed
 
         return None
 

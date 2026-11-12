@@ -14,8 +14,8 @@ from nikki.ai.mood_weighting import describe_context
 from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions
-from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
-from nikki.core import config, guard
+from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
+from nikki.core import config, guard, updater, version
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import stt, system_control, tts
@@ -174,12 +174,16 @@ def register_all_intents(cmd_mod: Any) -> None:
         system_control.volume_mute_toggle()
         return ActionResult(intent="SYSTEM_VOLUME_MUTE")
 
-    def _handle_media_next(state, text, **_kw):
-        system_control.media_next()
+    def _handle_media_next(state, text, browser=None, **_kw):
+        # The tracked YouTube Music tab first (its own button), else the
+        # system media key.
+        if browser is None or not web_actions.skip_track(browser, "next"):
+            system_control.media_next()
         return ActionResult(intent="MEDIA_NEXT")
 
-    def _handle_media_previous(state, text, **_kw):
-        system_control.media_previous()
+    def _handle_media_previous(state, text, browser=None, **_kw):
+        if browser is None or not web_actions.skip_track(browser, "previous"):
+            system_control.media_previous()
         return ActionResult(intent="MEDIA_PREVIOUS")
 
     def _handle_clipboard_read(state, text, **_kw):
@@ -408,14 +412,18 @@ def register_all_intents(cmd_mod: Any) -> None:
         info.gold_opportunity()
         return ActionResult(intent="GOLD_PRICE")
 
-    def _handle_open_website(state, text, **_kw):
+    def _handle_open_website(state, text, browser=None, **_kw):
         idx = text.lower().find("website")
         target = text[idx + 8 :].strip()
-        info.open_website(target)
+        a11y = getattr(state, "accessibility", None)
+        if browser is not None and a11y is not None and a11y.enabled:
+            web_actions.browse_open(browser, target, large_target=a11y.large_target)
+        else:
+            info.open_website(target)
         cmd_mod._action_done(state, "open_website", target)
         return ActionResult(intent="open_website", detail=target, is_action=False)
 
-    def _handle_web_search(state, text, **_kw):
+    def _handle_web_search(state, text, browser=None, **_kw):
         t_l = text.lower()
         idx = t_l.find("search")
         if idx != -1:
@@ -425,9 +433,66 @@ def register_all_intents(cmd_mod: Any) -> None:
         else:
             query = text
         query = query.removeprefix("for ").strip()
-        info.open_search(query)
+        a11y = getattr(state, "accessibility", None)
+        if browser is not None and a11y is not None and a11y.enabled:
+            web_actions.browse_search(browser, query, large_target=a11y.large_target)
+        else:
+            info.open_search(query)
         cmd_mod._action_done(state, "web_search", query)
         return ActionResult(intent="web_search", detail=query, is_action=False)
+
+    def _handle_browse_open(state, text, browser=None, **_kw):
+        low = text.lower()
+        target = text
+        for prefix in ("browse to ", "open page ", "go to website ", "browse "):
+            if prefix in low:
+                target = text[low.find(prefix) + len(prefix) :].strip()
+                break
+        if browser is None:
+            info.open_website(target)
+        else:
+            a11y = getattr(state, "accessibility", None)
+            web_actions.browse_open(browser, target, large_target=bool(getattr(a11y, "large_target", False)))
+        cmd_mod._action_done(state, "browse_open", target)
+        return ActionResult(intent="browse_open", detail=target, is_action=False)
+
+    def _handle_browse_scroll(state, text, browser=None, **_kw):
+        low = text.lower()
+        if "top" in low:
+            direction = "top"
+        elif "bottom" in low:
+            direction = "bottom"
+        elif "up" in low:
+            direction = "up"
+        else:
+            direction = "down"
+        web_actions.browse_scroll(browser, direction)
+        return ActionResult(intent="BROWSE_SCROLL", detail=direction)
+
+    def _handle_browse_click(state, text, browser=None, **_kw):
+        low = text.lower()
+        target = text
+        for prefix in ("click link ", "open link ", "click result ", "open result ", "click on ", "click ", "open "):
+            if low.startswith(prefix):
+                target = text[len(prefix) :].strip()
+                break
+        a11y = getattr(state, "accessibility", None)
+        clicked = web_actions.browse_click(browser, target, large_target=bool(getattr(a11y, "large_target", False)))
+        return ActionResult(intent="browse_click", detail=clicked or target, ok=clicked is not None)
+
+    def _handle_browse_back(state, text, browser=None, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        ok = web_actions.browse_back(browser, large_target=bool(getattr(a11y, "large_target", False)))
+        return ActionResult(intent="BROWSE_BACK", ok=ok)
+
+    def _handle_browse_forward(state, text, browser=None, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        ok = web_actions.browse_forward(browser, large_target=bool(getattr(a11y, "large_target", False)))
+        return ActionResult(intent="BROWSE_FORWARD", ok=ok)
+
+    def _handle_browse_read(state, text, browser=None, **_kw):
+        web_actions.browse_read(browser)
+        return ActionResult(intent="BROWSE_READ")
 
     def _handle_open_email(state, text, **_kw):
         if not app_launcher.open_app("outlook"):
@@ -453,6 +518,12 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="REPEAT_THAT", description="Repeat the last line Nikki spoke", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["repeat that", "say that again", "what did you say"], handler=_handle_repeat_that))
     REGISTRY.register(Intent(name="GOLD_DASHBOARD", description="Open gold buying dashboard", risk=Risk.LOW, priority=70, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("dashboard", "chart", "ui", "page")), handler=_handle_gold_dashboard))
     REGISTRY.register(Intent(name="GOLD_PRICE", description="Current gold price and buy signal", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("price", "buy", "opportunity", "score", "check", "rate")), handler=_handle_gold_price))
+    REGISTRY.register(Intent(name="BROWSE_OPEN", description="Open a site in Nikki's hands-free browser", risk=Risk.LOW, priority=72, category="Accessibility", matcher=lambda t: t.startswith(("browse to ", "browse ", "open page ", "go to website ")), handler=_handle_browse_open))
+    REGISTRY.register(Intent(name="BROWSE_SCROLL", description="Scroll the current page hands-free", risk=Risk.LOW, priority=78, category="Accessibility", matcher=lambda t: any(p in t for p in ("scroll down", "scroll up", "scroll to top", "scroll to bottom")), handler=_handle_browse_scroll))
+    REGISTRY.register(Intent(name="BROWSE_BACK", description="Go back to the previous web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go back", "browser back", "previous page"], handler=_handle_browse_back))
+    REGISTRY.register(Intent(name="BROWSE_FORWARD", description="Go forward to the next web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go forward", "browser forward", "next page"], handler=_handle_browse_forward))
+    REGISTRY.register(Intent(name="BROWSE_READ", description="Read the current page title and clickable links", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["read this page", "read the page", "read the links", "what's on this page", "list links"], handler=_handle_browse_read))
+    REGISTRY.register(Intent(name="BROWSE_CLICK", description="Click a link or result on the active browser page", risk=Risk.LOW, priority=74, category="Accessibility", matcher=lambda t: t.startswith(("click link ", "open link ", "click result ", "open result ")) or any(p in t for p in ("first link", "second link", "third link", "first result", "second result", "third result")), handler=_handle_browse_click))
     REGISTRY.register(Intent(name="OPEN_WEBSITE", description="Open a specific website", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "website" in t, handler=_handle_open_website))
     REGISTRY.register(Intent(name="WEB_SEARCH", description="Search Google or web", risk=Risk.LOW, priority=55, category="Info & Web", matcher=lambda t: "search" in t or "google" in t, handler=_handle_web_search))
     REGISTRY.register(Intent(name="OPEN_EMAIL", description="Open your email client", risk=Risk.MEDIUM, priority=65, category="Info & Web", matcher=lambda t: "open" in t and any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_email))
@@ -724,6 +795,74 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="JOKE")
 
     REGISTRY.register(Intent(name="LOG_WATER", description="Log a glass of water", risk=Risk.LOW, priority=60, category="Daily", matcher=["drank water", "log water", "had some water"], handler=_handle_log_water))
+    def _handle_note_add(state, text, **_kw):
+        body = notes.parse_note_text(text)
+        if not body:
+            store = getattr(state, "threads", None)
+            if store is not None:
+                store.open(threads.NOTE_CAPTURE, "What would you like me to note down?")
+            tts.say("What would you like me to note down?")
+            return ActionResult(intent="NOTE_ADD", ok=True)
+        entry = state.notes.add_note(body)
+        tts.say(f"Noted: {entry['text']}.")
+        cmd_mod._action_done(state, "add_note", entry["text"])
+        return ActionResult(intent="add_note", detail=entry["text"], is_action=False)
+
+    def _handle_todo_add(state, text, **_kw):
+        body = notes.parse_todo_text(text)
+        if not body:
+            store = getattr(state, "threads", None)
+            if store is not None:
+                store.open(threads.TODO_CAPTURE, "What should I add to your to-do list?")
+            tts.say("What should I add to your to-do list?")
+            return ActionResult(intent="TODO_ADD", ok=True)
+        entry = state.notes.add_todo(body)
+        tts.say(f"Added to your to-do list: {entry['text']}.")
+        cmd_mod._action_done(state, "add_todo", entry["text"])
+        return ActionResult(intent="add_todo", detail=entry["text"], is_action=False)
+
+    def _handle_todo_done(state, text, **_kw):
+        target = notes.parse_complete_todo(text)
+        if not target:
+            tts.say("Which to-do should I mark as done?")
+            return ActionResult(intent="TODO_DONE", ok=False)
+        done = state.notes.complete_todo(target)
+        if done is None:
+            tts.say(f"I didn't find an open to-do matching {target}.")
+            return ActionResult(intent="TODO_DONE", ok=False)
+        tts.perform(f"Checked off: {done['text']}.", "happy")
+        cmd_mod._action_done(state, "complete_todo", done["text"])
+        return ActionResult(intent="complete_todo", detail=done["text"], is_action=False)
+
+    def _handle_day_view(state, text, **_kw):
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_day_view")
+        pending = state.notes.pending_todos() if hasattr(state, "notes") else []
+        saved_notes = state.notes.notes() if hasattr(state, "notes") else []
+        agenda = meetings.today_agenda()
+        parts = []
+        if agenda:
+            parts.append(f"{len(agenda)} meeting{'s' if len(agenda) != 1 else ''} left today")
+        if pending:
+            top = ", ".join(t["text"] for t in pending[:3])
+            parts.append(f"{len(pending)} to-do{'s' if len(pending) != 1 else ''}: {top}")
+        if saved_notes:
+            parts.append(f"{len(saved_notes)} note{'s' if len(saved_notes) != 1 else ''} saved (latest: {saved_notes[-1]['text']})")
+        summary = ". ".join(parts) + "." if parts else "Your day view is open -- no meetings, to-dos, or notes yet."
+        tts.say(summary)
+        return ActionResult(intent="DAY_VIEW_SHOW")
+
+    _DAY_VIEW_PHRASES = (
+        "show my notes", "read my notes", "my notes",
+        "show my to-do list", "show my todo list", "to-do list", "todo list",
+        "what's on my list", "whats on my list",
+        "open day view", "show day view", "show my day",
+    )
+    REGISTRY.register(Intent(name="NOTE_ADD", description="Capture a quick note", risk=Risk.LOW, priority=76, category="Daily", matcher=lambda t: notes.parse_note_text(t) is not None, handler=_handle_note_add))
+    REGISTRY.register(Intent(name="TODO_ADD", description="Add an item to your to-do list", risk=Risk.LOW, priority=76, category="Daily", matcher=lambda t: notes.parse_todo_text(t) is not None, handler=_handle_todo_add))
+    REGISTRY.register(Intent(name="TODO_DONE", description="Mark a to-do item complete", risk=Risk.LOW, priority=76, category="Daily", matcher=lambda t: notes.parse_complete_todo(t) is not None, handler=_handle_todo_done))
+    REGISTRY.register(Intent(name="DAY_VIEW_SHOW", description="Open the Day View and list notes and to-dos", risk=Risk.LOW, priority=75, category="Daily", matcher=lambda t: any(p in t for p in _DAY_VIEW_PHRASES), handler=_handle_day_view))
     REGISTRY.register(Intent(name="MORNING_BRIEFING", description="Listen to morning briefing", risk=Risk.LOW, priority=60, category="Daily", matcher=["brief me", "morning briefing", "daily briefing"], handler=_handle_morning_briefing))
     REGISTRY.register(Intent(name="EVENING_RECAP", description="Listen to evening recap", risk=Risk.LOW, priority=60, category="Daily", matcher=["recap my day", "how was my day", "end of day", "end-of-day"], handler=_handle_evening_recap))
     REGISTRY.register(Intent(name="TOOK_BREAK", description="Tell Nikki you stepped away for a break", risk=Risk.LOW, priority=60, category="Daily", matcher=["took a break", "taking a break", "i stretched", "back from a break"], handler=_handle_took_break))
@@ -933,8 +1072,43 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(talk_report.describe(rows))
         return ActionResult(intent="TALK_REPORT")
 
+    def _handle_why_said_that(state, text, **_kw):
+        orchestrator = getattr(state, "orchestrator", None)
+        if orchestrator is not None and hasattr(orchestrator, "explain_last_utterance"):
+            answer = orchestrator.explain_last_utterance()
+        else:
+            answer = "I don't have a speech trace attached right now to check what I just said."
+        return ActionResult(intent="WHY_SAID_THAT", speech=answer)
+
+    _WHY_SAID_RE = re.compile(
+        r"\b(why (?:did|would|were) you (?:just )?(?:say|speak|talk|mention)|"
+        r"why'd you (?:just )?(?:say|speak|mention)|"
+        r"what made you (?:say|speak|mention)|"
+        r"why are you talking)\b"
+    )
     REGISTRY.register(Intent(name="GESTURE_TUNE", description="Adjust head-cursor speed or steadiness", risk=Risk.LOW, priority=77, category="Gesture Control", matcher=lambda t: gesture_tuning.change_for(t) is not None, handler=_handle_gesture_tune))
+    def _handle_check_updates(state, text, **_kw):
+        info_upd = updater.check_for_update()
+        if info_upd is None:
+            if not updater.UPDATE_URL:
+                tts.say(f"You're running Nikki {version.APP_VERSION}, and no automatic update feed is set.")
+            else:
+                tts.say(f"You're up to date on Nikki {version.APP_VERSION}.")
+            return ActionResult(intent="CHECK_UPDATES")
+        tts.say(f"Nikki {info_upd.version} is available. Open Check for Updates from my menu to install it.")
+        return ActionResult(intent="CHECK_UPDATES")
+
+    def _handle_download_models(state, text, **_kw):
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_model_downloader")
+        tts.say("Opening the voice and speech model downloader.")
+        return ActionResult(intent="DOWNLOAD_MODELS")
+
+    REGISTRY.register(Intent(name="CHECK_UPDATES", description="Check if a newer Nikki version is available", risk=Risk.LOW, priority=70, category="General", matcher=["check for updates", "check updates", "any updates"], handler=_handle_check_updates))
+    REGISTRY.register(Intent(name="DOWNLOAD_MODELS", description="Open the GUI model downloader", risk=Risk.LOW, priority=70, category="General", matcher=["download models", "download voice models", "model downloader"], handler=_handle_download_models))
     REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much")), handler=_handle_talk_report))
+    REGISTRY.register(Intent(name="WHY_SAID_THAT", description="Explain the true reason Nikki spoke her previous line", risk=Risk.LOW, priority=85, category="Just Talking", matcher=_WHY_SAID_RE, handler=_handle_why_said_that))
     # -- M7: voice + gaze ("click this", "switch to this window") ------------
 
     def _gaze_point_or_explain(state):
@@ -1001,6 +1175,58 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="GAZE_MOVE", description="Move the cursor to where you're looking", risk=Risk.LOW, priority=78, category="Eyes", matcher=_GAZE_MOVE, handler=_handle_gaze_move))
     REGISTRY.register(Intent(name="GAZE_FOCUS", description="Bring the window you're looking at to the front", risk=Risk.LOW, priority=78, category="Eyes", matcher=_GAZE_FOCUS, handler=_handle_gaze_focus))
     REGISTRY.register(Intent(name="GAZE_WHAT", description="Name the window you're looking at", risk=Risk.LOW, priority=78, category="Eyes", matcher=lambda t: any(p in t for p in ("what am i looking at", "what window is this", "what's this window")), handler=_handle_gaze_what))
+    def _handle_accessibility_on(state, text, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        if a11y is not None:
+            a11y.enable(large_target=True)
+        g = getattr(state, "gestures", None)
+        if g is not None:
+            g.set_large_target(True)
+        tts.say("Accessibility mode and large targets are on. Say 'calibration wizard' anytime to tune cursor or gaze.")
+        return ActionResult(intent="accessibility_mode", detail="on", is_action=False)
+
+    def _handle_accessibility_off(state, text, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        if a11y is not None:
+            a11y.disable()
+        g = getattr(state, "gestures", None)
+        if g is not None:
+            g.set_large_target(False)
+        tts.say("Accessibility mode is off.")
+        return ActionResult(intent="accessibility_mode", detail="off", is_action=False)
+
+    def _handle_large_target_on(state, text, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        if a11y is not None:
+            a11y.set_large_target(True)
+        g = getattr(state, "gestures", None)
+        if g is not None:
+            g.set_large_target(True)
+        tts.say("Large-target mode is on.")
+        return ActionResult(intent="large_target_mode", detail="on", is_action=False)
+
+    def _handle_large_target_off(state, text, **_kw):
+        a11y = getattr(state, "accessibility", None)
+        if a11y is not None:
+            a11y.set_large_target(False)
+        g = getattr(state, "gestures", None)
+        if g is not None:
+            g.set_large_target(False)
+        tts.say("Large-target mode is off.")
+        return ActionResult(intent="large_target_mode", detail="off", is_action=False)
+
+    def _handle_accessibility_wizard(state, text, **_kw):
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("open_accessibility_wizard")
+        tts.say("Opening the Accessibility Calibration Wizard.")
+        return ActionResult(intent="ACCESSIBILITY_WIZARD")
+
+    REGISTRY.register(Intent(name="ACCESSIBILITY_ON", description="Turn on Accessibility Mode and Large-Target Mode", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["accessibility mode on", "turn on accessibility mode", "enable accessibility mode", "accessibility on"], handler=_handle_accessibility_on))
+    REGISTRY.register(Intent(name="ACCESSIBILITY_OFF", description="Turn off Accessibility Mode", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["accessibility mode off", "turn off accessibility mode", "disable accessibility mode", "accessibility off"], handler=_handle_accessibility_off))
+    REGISTRY.register(Intent(name="LARGE_TARGET_ON", description="Turn on Large-Target Mode", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["large target mode on", "large targets on", "enable large targets", "turn on large targets"], handler=_handle_large_target_on))
+    REGISTRY.register(Intent(name="LARGE_TARGET_OFF", description="Turn off Large-Target Mode", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["large target mode off", "large targets off", "disable large targets", "turn off large targets"], handler=_handle_large_target_off))
+    REGISTRY.register(Intent(name="ACCESSIBILITY_WIZARD", description="Open the Accessibility Calibration Wizard", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["accessibility wizard", "calibration wizard", "start accessibility wizard", "accessibility setup"], handler=_handle_accessibility_wizard))
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
 

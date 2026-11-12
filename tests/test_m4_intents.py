@@ -381,3 +381,34 @@ def test_screen_lock_needs_the_whole_words():
     for text in ("set an alarm clock on my computer", "unlock my screen", "take a screenshot and lock it",
                  "my upcoming block of meetings", "what's on my calendar at 5 o'clock, upcoming"):
         assert not lock.matcher(text), text
+
+
+def test_respond_speaks_through_the_orchestrator_when_state_has_one():
+    """BrowserWorker attaches state.orchestrator (nikki/ui/bubble.py); once
+    it's there, respond() must use its say() gateway instead of calling
+    tts directly -- so Phase 2's speak-or-not gate (added to that one
+    method) covers every intent's reply, not just the ones still calling
+    tts by hand."""
+    calls = []
+    orchestrator = SimpleNamespace(say=lambda text, mood=None, **kw: calls.append((text, mood, kw)))
+    state = SimpleNamespace(bus=None, mood="playful", threads=ThreadStore(), orchestrator=orchestrator)
+
+    respond(state, ActionResult(intent="TEST_ACTION", speech="All done!", emotion="happy"))
+    respond(state, ActionResult(intent="TEST_PRIVATE", speech="hunter2", record_as="read a note aloud"))
+
+    assert calls == [
+        ("All done!", "happy", {}),
+        ("hunter2", "playful", {"record_as": "read a note aloud"}),  # no emotion override: falls back to state.mood
+    ]
+
+
+def test_respond_falls_back_to_plain_tts_without_an_orchestrator(monkeypatch):
+    from nikki.core import intents as intents_mod
+
+    spoken = []
+    monkeypatch.setattr(intents_mod.tts, "say", lambda text, **kw: spoken.append((text, kw)))
+    state = SimpleNamespace(bus=None, mood="playful", threads=ThreadStore())  # no .orchestrator
+
+    respond(state, ActionResult(intent="TEST_ACTION", speech="All done!", emotion="happy"))
+
+    assert spoken == [("All done!", {"mood": "happy"})]

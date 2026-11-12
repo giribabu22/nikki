@@ -8,6 +8,7 @@ every time Google changed a CSS class name.
 """
 from __future__ import annotations
 
+import time
 import os
 import random
 import webbrowser
@@ -38,16 +39,33 @@ def open_search(query: str) -> None:
     webbrowser.open(f"https://www.google.com/search?q={requests.utils.quote(query)}")
 
 
+_WEATHER_TTL_S = 600.0  # the briefing, "what's the weather" and the day view share one fetch
+_weather_cache: dict[str, tuple[float, str]] = {}
+
+
 def weather_line(place: str) -> str | None:
     """Same wttr.in fetch as weather() but silent -- returns the line instead
     of speaking it, so nikki/daily.py's morning briefing can fold it into a
-    longer spoken summary without a separate, overlapping utterance."""
+    longer spoken summary without a separate, overlapping utterance.
+
+    A reading under ten minutes old is reused rather than refetched. wttr.in
+    answers an unknown place (or an outage) with a 200 and an error page, so
+    HTML or a multi-line body is treated as a failed fetch instead of being
+    read out as the weather."""
+    key = place.strip().lower()
+    cached = _weather_cache.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _WEATHER_TTL_S:
+        return cached[1]
     try:
         resp = requests.get(f"https://wttr.in/{requests.utils.quote(place)}?format=3", timeout=8)
         resp.raise_for_status()
-        return resp.text.strip()
+        text = resp.text.strip()
     except requests.RequestException:
         return None
+    if not text or "<" in text or len(text.splitlines()) > 1 or text.lower().startswith("unknown location"):
+        return None
+    _weather_cache[key] = (time.monotonic(), text)
+    return text
 
 
 def weather(place: str) -> str | None:

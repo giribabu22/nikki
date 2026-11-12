@@ -3,6 +3,7 @@ service/alg.py's NikkiCondition. Same trigger phrases as the original where
 practical."""
 from __future__ import annotations
 
+import contextlib
 import sys
 import difflib
 import random
@@ -16,7 +17,7 @@ from urllib.parse import quote_plus
 from nikki.ai import history, llm, social_cues, threads
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
-from nikki.core import debug_log, guard
+from nikki.core import debug_log, guard, speech_arbiter
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play, presence, vision_games
 from nikki.ai.conversation import ConversationContext
@@ -70,6 +71,14 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "type hello into notepad",
         "replace the text in notepad with hello",
         "inside apps report",
+    ]),
+    ("Accessibility Mode", [
+        "accessibility mode on / off",
+        "large target mode on / off",
+        "calibration wizard / accessibility wizard",
+        "browse to <site> / search <query>",
+        "read this page / scroll down / scroll up",
+        "click link <name> / open first result / go back",
     ]),
     ("Gesture Control", [
         "start gesture control / stop gesture control",
@@ -133,6 +142,10 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ]),
     ("Daily Help", [
         "brief me (morning briefing)",
+        "note this down <text>",
+        "add <task> to my to-do list",
+        "mark <task> done",
+        "show my notes / show my to-do list / open day view",
         "recap my day (evening recap)",
         "took a break",
     ]),
@@ -157,6 +170,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Just Talking", [
         "how are you",
         "what is your name",
+        "why did you say that",
         "good morning / afternoon / evening",
         "repeat that",
         "that's all / stop listening",
@@ -184,7 +198,8 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "next sentence, so one tap carries a back-and-forth; stay quiet or say \"that's all\" to end it. "
         "When she asks you something herself (a reminder, a break), she listens for your answer too",
         "Help -- this window",
-        "Setup... -- your name, home city, AI key and the optional switches, including working inside apps",
+        "Day View & Notes... -- today's calendar meetings, to-dos, notes, and what Nikki noticed",
+        "Setup... -- your name, home city, calendar (.ics), AI key and the optional switches, including working inside apps",
         "Feature Status -- see which optional features are configured on",
     ]),
     ("Inside Apps", [
@@ -195,6 +210,10 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "Off by default -- turn it on with the \"Work inside ...\" box in Setup..., then restart Nikki",
         "Never: passwords, browsers, sign-in or admin prompts, a window's own Close button, "
         "typing over existing text (say \"replace\"), or Delete-type buttons you didn't name exactly",
+    ]),
+    ("Accessibility Mode", [
+        "Accessibility Mode submenu -- enable Accessibility Mode, toggle Large-Target Mode, or open Calibration Wizard...",
+        "Calibration Wizard... -- guided 4-step head-cursor recenter, sensitivity presets, large-target test, and eye calibration",
     ]),
     ("Camera & Gestures", [
         "Start/Stop gesture control -- turn your head to steer the cursor, pinch to click/drag, two fingers to scroll",
@@ -561,13 +580,31 @@ def _apply_passive_memory(spoken_text: str, state: NikkiState) -> None:
         state.semantic_memory.remember(predicate, value, source="inferred", confidence=0.7)
 
 
-def _say(state: NikkiState, text: str, emotion: str | None = None) -> None:
+def _trace_scope(state: NikkiState, reason: str, source: str = "command"):
+    orchestrator = getattr(state, "orchestrator", None)
+    trace = getattr(orchestrator, "trace", None)
+    return trace.reason_scope(reason, source=source) if trace is not None else contextlib.nullcontext()
+
+
+def _say(state: NikkiState, text: str, emotion: str | None = None, *, reason: str | None = None, source: str = "reply") -> None:
     """Speak a line. Recording it in the conversation history happens at
-    the voice layer (NikkiState.record_spoken), like every other line."""
-    if emotion:
-        tts.perform(text, emotion)
+    the voice layer (NikkiState.record_spoken), like every other line.
+    Through the Orchestrator's speech gateway when state carries one
+    (BrowserWorker wires this); plain tts otherwise, exactly as before."""
+    orchestrator = getattr(state, "orchestrator", None)
+    if orchestrator is not None:
+        trace = getattr(orchestrator, "trace", None)
+        if reason and trace is not None and hasattr(trace, "expect_reason"):
+            trace.expect_reason(text, reason, source)
+        if emotion:
+            orchestrator.perform(text, emotion)
+        else:
+            orchestrator.say(text)
     else:
-        tts.say(text)
+        if emotion:
+            tts.perform(text, emotion)
+        else:
+            tts.say(text)
 
 
 def _action_done(state: NikkiState, intent: str, detail: str = "", ok: bool = True) -> None:
@@ -711,6 +748,30 @@ def _answer_practice_offer(spoken_text: str, text: str, thread, state: NikkiStat
     return "yes"
 
 
+def _answer_note_capture(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if _looks_like_command(text):
+        return None
+    body = spoken_text.strip(" .")
+    if not body:
+        return None
+    entry = state.notes.add_note(body)
+    _say(state, f"Noted: {entry['text']}.", reason="I saved your note because you answered my prompt.")
+    _action_done(state, "add_note", entry["text"])
+    return "captured"
+
+
+def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if _looks_like_command(text):
+        return None
+    body = spoken_text.strip(" .")
+    if not body:
+        return None
+    entry = state.notes.add_todo(body)
+    _say(state, f"Added to your to-do list: {entry['text']}.", reason="I added your to-do because you answered my prompt.")
+    _action_done(state, "add_todo", entry["text"])
+    return "captured"
+
+
 def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     yes = threads.parse_yes_no(text)
     if yes is True:
@@ -741,6 +802,8 @@ _THREAD_ANSWERS = {
     threads.REMINDER_ACK: _answer_reminder_ack,
     threads.MEETING_CHECKIN: _answer_meeting_checkin,
     threads.PRACTICE_OFFER: _answer_practice_offer,
+    threads.NOTE_CAPTURE: _answer_note_capture,
+    threads.TODO_CAPTURE: _answer_todo_capture,
     threads.CONFIRM: _answer_confirm,
     # The planner's ask_user: the answer isn't a command of its own, so it
     # goes through normal dispatch -- an unmatched reply reaches the LLM with
@@ -761,9 +824,10 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
     text = spoken_text.lower().strip()
     if threads.is_cancel(text):
         store.finish(thread, "cancelled")
-        tts.say("Okay, never mind.")
+        _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True
-    outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
+    with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
+        outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
     store.finish(thread, outcome or "ignored")
     return outcome is not None
 
@@ -964,16 +1028,16 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         if _WAKE_RE.search(text):
             state.muted = False
             state.focus_until = None
-            _say(state, "I'm back, Boss.", "happy")
+            _say(state, "I'm back, Boss.", "happy", reason="I woke back up because you called my name while I was muted.")
             _action_done(state, "unmute")
         elif _muted_reminder_due():
             # Talked to while muted: silence would read as ignoring you.
-            tts.say(_MUTED_REMINDER)
+            _say(state, _MUTED_REMINDER, reason="I reminded you I was muted because you spoke without waking me first.")
         return
 
     if _MUTE_RE.match(text):
         state.muted = True
-        tts.say("Muted, call my name to wake me.")
+        _say(state, "Muted, call my name to wake me.", reason="I went on mute because you asked me to mute.")
         _action_done(state, "mute")
         return
 
@@ -991,10 +1055,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     # Straight to the streamed reply: nothing here needs a tool. If the
     # model can't be reached, the canned handler below still answers.
     ai = llm.available()
-    if ai and (_is_conversation(text) or _answers_her_question(text, conv)) and _ai_reply(
-        state, spoken_text, conv, tools=False
-    ):
-        return
+    if ai and (_is_conversation(text) or _answers_her_question(text, conv)):
+        with _trace_scope(state, f"I replied conversationally because you said {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
+            if _ai_reply(state, spoken_text, conv, tools=False):
+                return
 
     # --- Intent Registry dispatch (M4: One Intent Language) -----------
     if not _keyword_overreach(text):
@@ -1009,14 +1073,25 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     # her, not a command she misheard.
     suggestion = _closest_command(text, cutoff=_AI_DID_YOU_MEAN_CUTOFF if ai else 0.65)
     if suggestion is not None:
-        tts.say(f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.')
+        _say(
+            state,
+            f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.',
+            reason=f"I suggested '{suggestion}' because {speech_arbiter.quote_snippet(spoken_text)} sounded close to that command.",
+        )
         return
 
     # --- AI fallback: act through safe tools, else just converse --------
-    if ai and _ai_reply(state, spoken_text, conv):
-        return
+    if ai:
+        with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
+            if _ai_reply(state, spoken_text, conv):
+                return
 
-    tts.say(_cant_answer_line(ai))
+    fallback_reason = (
+        "I said that because my AI brain couldn't be reached right now."
+        if ai
+        else f"I said that because I didn't recognize a command for {speech_arbiter.quote_snippet(spoken_text)}."
+    )
+    _say(state, _cant_answer_line(ai), reason=fallback_reason)
 
 
 # Talked to while muted: one gentle reminder, then quiet again for a while.

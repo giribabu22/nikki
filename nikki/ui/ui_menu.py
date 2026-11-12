@@ -17,7 +17,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import debug_log, latency
+from nikki.core import crash_reporter, debug_log, latency, updater, version
 from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -57,6 +57,7 @@ class MenuMixin:
         menu.addAction("Show/Hide", lambda: self.setVisible(not self.isVisible()))
         menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
         menu.addAction("Conversation History...", self._show_conversation_history)
+        menu.addAction("Day View & Notes...", self._show_day_view)
         self._mute_action = menu.addAction("Mute", self._toggle_mute)
         self._mute_action.setCheckable(True)
         self._mute_action.setChecked(self.worker.state.muted)
@@ -65,6 +66,15 @@ class MenuMixin:
         self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
         self._gesture_action = menu.addAction("Start gesture control", self._toggle_gesture_control)
         self._gesture_action.setCheckable(True)
+        a11y_menu = menu.addMenu("Accessibility Mode")
+        a11y_state = getattr(self.worker.state, "accessibility", None)
+        self._a11y_action = a11y_menu.addAction("Enable Accessibility Mode", self._toggle_accessibility_mode)
+        self._a11y_action.setCheckable(True)
+        self._a11y_action.setChecked(bool(getattr(a11y_state, "enabled", False)))
+        self._large_target_action = a11y_menu.addAction("Large-Target Mode", self._toggle_large_target_mode)
+        self._large_target_action.setCheckable(True)
+        self._large_target_action.setChecked(bool(getattr(a11y_state, "large_target", False)))
+        a11y_menu.addAction("Calibration Wizard...", self._show_accessibility_wizard)
         self._build_hand_play_menu(menu)
         menu.addAction("Re-enroll face", self._reenroll_face)
         menu.addSeparator()
@@ -81,6 +91,11 @@ class MenuMixin:
         self._build_gold_menu(menu)
         menu.addAction("Help", self._show_help)
         menu.addAction("Setup...", self._show_setup)
+        menu.addAction("Download Voice Models...", self._show_model_downloader)
+        menu.addAction("Check for Updates...", self._check_for_updates)
+        self._crash_action = menu.addAction("Opt-in Crash Reports", self._toggle_crash_reports)
+        self._crash_action.setCheckable(True)
+        self._crash_action.setChecked(crash_reporter.get_reporter().opt_in)
         menu.addAction("Feature Status", self._show_feature_status)
         if debug_log.ENABLED:
             menu.addAction("Debug: Show Internal State", self._show_debug_state)
@@ -222,6 +237,81 @@ class MenuMixin:
         gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
 
 
+    def _toggle_accessibility_mode(self) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        if a11y.enabled:
+            a11y.disable()
+        else:
+            a11y.enable(large_target=True)
+        self._sync_accessibility_ui()
+
+    def _toggle_large_target_mode(self) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        a11y.set_large_target(not a11y.large_target)
+        self._sync_accessibility_ui()
+
+    def _sync_accessibility_ui(self, **_ignored) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        if hasattr(self, "_a11y_action") and self._a11y_action is not None:
+            self._a11y_action.setChecked(a11y.enabled)
+        if hasattr(self, "_large_target_action") and self._large_target_action is not None:
+            self._large_target_action.setChecked(a11y.large_target)
+        if hasattr(self, "_speech") and self._speech is not None and hasattr(self._speech, "set_large_target"):
+            self._speech.set_large_target(a11y.large_target)
+        if hasattr(self, "_gaze_overlay") and self._gaze_overlay is not None and hasattr(self._gaze_overlay, "set_large_target"):
+            self._gaze_overlay.set_large_target(a11y.large_target)
+        gestures = getattr(self.worker.state, "gestures", None)
+        if gestures is not None and hasattr(gestures, "set_large_target"):
+            gestures.set_large_target(a11y.large_target)
+
+    def _show_accessibility_wizard(self) -> None:
+        from nikki.ui.ui_accessibility_wizard import CalibrationWizardDialog
+        dlg = CalibrationWizardDialog(self.worker.state, self)
+        bus = getattr(self.worker, "bus", None)
+        if bus is not None:
+            bus.subscribe("gaze_calibration_done", dlg.model.on_gaze_calibration_done)
+        dlg.exec()
+        self._sync_accessibility_ui()
+
+    def _show_model_downloader(self) -> None:
+        from nikki.ui.ui_model_downloader import ModelDownloaderDialog
+        ModelDownloaderDialog(parent=self).exec()
+
+    def _check_for_updates(self) -> None:
+        info_upd = updater.check_for_update()
+        if info_upd is None:
+            QMessageBox.information(
+                self,
+                "Nikki -- Updates",
+                f"Nikki {version.APP_VERSION} is up to date"
+                + ("." if updater.UPDATE_URL else " (no update feed configured)."),
+            )
+            return
+        reply = QMessageBox.question(
+            self,
+            "Nikki -- Update Available",
+            f"Nikki {info_upd.version} is available (you have {version.APP_VERSION}).\n"
+            f"{info_upd.notes}\n\nDownload update now?",
+        )
+        if reply == QMessageBox.Yes:
+            try:
+                path = updater.download_update(info_upd)
+                QMessageBox.information(self, "Nikki -- Update Downloaded", f"Saved verified installer to:\n{path}")
+            except Exception as exc:
+                QMessageBox.warning(self, "Nikki -- Update Failed", f"Could not download update: {exc}")
+
+    def _toggle_crash_reports(self) -> None:
+        reporter = crash_reporter.get_reporter()
+        enabled = reporter.set_opt_in(not reporter.opt_in)
+        if hasattr(self, "_crash_action") and self._crash_action is not None:
+            self._crash_action.setChecked(enabled)
+
     def _show_setup(self) -> None:
         """M8: the first-run form (also reopened from the menu)."""
         dialog = ui_setup.SetupDialog()
@@ -251,6 +341,22 @@ class MenuMixin:
         self._help_dialog.show()
         self._help_dialog.raise_()
         self._help_dialog.activateWindow()
+
+    def _show_day_view(self) -> None:
+        """Opens the Day View & Notes window (today's meetings, to-dos, notes,
+        and what Nikki noticed today)."""
+        if not hasattr(self, "_day_view_dialog") or self._day_view_dialog is None:
+            from nikki.ui.ui_day_view import DayViewDialog
+            self._day_view_dialog = DayViewDialog(self.worker.state, self)
+        self._day_view_dialog.refresh()
+        self._day_view_dialog.show()
+        self._day_view_dialog.raise_()
+        self._day_view_dialog.activateWindow()
+
+    def _refresh_day_view(self, **_ignored) -> None:
+        dlg = getattr(self, "_day_view_dialog", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.refresh()
 
     def _show_conversation_history(self) -> None:
         """Opens the transcript dialog displaying recent exchanges between user and Nikki."""

@@ -27,7 +27,7 @@ MIT licensed (see [LICENSE](LICENSE)). Bundled 3D models keep their own terms
 [docs/INDEX.md](docs/INDEX.md). Version history: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 **Contents:** [Quick start](#quick-start) · [Using Nikki](#using-nikki) ·
-[Avatars](#avatars) · [Actions](#what-she-does-every-action) ·
+[Avatars](#avatars) · [Accessibility Mode](#accessibility-mode) · [Actions](#what-she-does-every-action) ·
 [Behavior modes](#how-she-decides-the-behavior-director) · [Voices](#her-voice) ·
 [Commands](#everything-you-can-say-and-click) · [Privacy](#privacy) ·
 [Modules](#project-layout-every-module) · [Development](#development) ·
@@ -72,6 +72,24 @@ Platform note: Nikki is built and tested on Windows. Several optional
 features (`pycaw` music sense, notifications, window avoidance, OS idle
 detection, the app launcher, inside-app automation) use Windows-only APIs and
 quietly turn themselves off elsewhere.
+
+### Standalone Packaging, Model Downloader, Auto-Update & Crash Reports
+
+- **PyInstaller / MSIX build:** [packaging/nikki.spec](packaging/nikki.spec) and
+  [packaging/Package.appxmanifest](packaging/Package.appxmanifest) package Nikki
+  for Windows (`python scripts/build_package.py --format check|pyinstaller|msix`).
+  Frozen builds automatically keep user data under `%LOCALAPPDATA%\Nikki`.
+- **Zero-terminal Model Downloader:** Right-click → **Download Voice Models...**
+  (or say *"download models"*) opens a GUI progress dialog
+  (`nikki/core/model_downloader.py`, `nikki/ui/ui_model_downloader.py`) to fetch
+  the local speech and voice models with no terminal.
+- **Auto-Update:** Right-click → **Check for Updates...** (or say
+  *"check for updates"*) checks `NIKKI_UPDATE_URL` and verifies SHA-256 checksums
+  before staging an installer (`nikki/core/updater.py`).
+- **Opt-in Crash Reports:** Off by default (`NIKKI_CRASH_REPORTS=false`).
+  Uncaught tracebacks are scrubbed of usernames/tokens locally under
+  `data/crashes/` and only uploaded if you opt in via Setup or the menu and
+  configure `NIKKI_CRASH_REPORT_URL` (`nikki/core/crash_reporter.py`).
 
 ## Using Nikki
 
@@ -147,6 +165,27 @@ topic opens with what needed work last time.
   stats" (average, trend, strongest and weakest topic) use the saved history.
   The right-click **Interview Buddy** menu and **Interview Dashboard** do
   the same without speaking.
+
+### Accessibility Mode
+
+**Accessibility Mode** is Nikki's named hands-free control and browsing suite
+(`nikki/perception/accessibility.py`, `nikki/ui/ui_accessibility_wizard.py`):
+
+- **Calibration Wizard:** Right-click Nikki → **Accessibility Mode > Calibration Wizard...**
+  (or say *"calibration wizard"* / *"accessibility wizard"*). Guides you through
+  enabling Accessibility Mode, recentering head-cursor steering, picking a steadiness
+  preset (`Steady` / `Balanced` / `Fast`), verifying a large-target hit, and
+  optionally running the 5-point eye-gaze calibration.
+- **Large-Target Mode:** Enlarges calibration dots, speech-bubble typography,
+  clickable web links/buttons (injected CSS hit padding and focus rings), and
+  steadies head-cursor steering (`large target mode on` / `off`).
+- **Hands-free browsing:** With Accessibility Mode on (or using *"browse to \<site\>"*),
+  a tester with no hands on the mouse can complete a browsing task by voice:
+  *"browse to wikipedia.org"* / *"open website wikipedia.org"*, *"search \<query\>"*,
+  *"scroll down"* / *"scroll up"*, *"read this page"*, *"click link \<name\>"* /
+  *"open first result"*, and *"go back"* / *"go forward"*.
+- Persists in `data/accessibility.json` (override with `NIKKI_ACCESSIBILITY_MODE=true`
+  and `NIKKI_LARGE_TARGET_MODE=true`).
 
 ## Avatars
 
@@ -688,7 +727,6 @@ docs/            design notes, plans, audits, changelog
 | [`avatar_3d.py`](nikki/avatar/avatar_3d.py) | Real-time 3D avatar view for Nikki using QtQuick3D and QQuickWidget. |
 | [`director.py`](nikki/avatar/director.py) | Behavior Director |
 | [`make_avatar.py`](nikki/avatar/make_avatar.py) | Procedural avatar generator -- draws brand-new pet characters as full sprite sheets matching the format sprites.py loads (individual 96x104 PNG frames, one per cell, plus a manifest.json with the same fields as the built-in sheet). |
-| [`micro_behaviors.py`](nikki/avatar/micro_behaviors.py) | Micro-behavior library |
 | [`performance.py`](nikki/avatar/performance.py) | Nikki Performance Controller |
 | [`reactions.py`](nikki/avatar/reactions.py) | Generalized reaction registry. |
 | [`signature_behaviors.py`](nikki/avatar/signature_behaviors.py) | Signature Character Behaviors |

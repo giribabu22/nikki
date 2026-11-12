@@ -6,7 +6,7 @@ the animation library be expanded." It's also explicit that the goal is
 "animations correspond to character decisions rather than being randomly
 selected decorations" -- which, after Phases 3/4/7/9, is already
 substantially true: goals (goals.py), the Character Brain
-(character_brain.py), micro behaviors (micro_behaviors.py), and signature
+(character_brain.py), the director (director.py), and signature
 behaviors (signature_behaviors.py) all reuse *existing* sprite clips tied
 to specific decisions, not random cosmetic picks.
 

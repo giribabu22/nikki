@@ -2,19 +2,44 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+def is_frozen() -> bool:
+    """True when running inside a packaged PyInstaller / MSIX bundle."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def bundle_root() -> Path:
+    """Read-only root containing bundled assets (supports PyInstaller _MEIPASS)."""
+    if is_frozen() and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def writable_root() -> Path:
+    """User-writable root for data/, .env, and browser state."""
+    if is_frozen():
+        local_app = os.getenv("LOCALAPPDATA")
+        if local_app:
+            return Path(local_app) / "Nikki"
+        return Path.home() / ".nikki"
+    return Path(__file__).resolve().parent.parent.parent
+
+
+PROJECT_ROOT = bundle_root()
+WRITABLE_ROOT = writable_root()
+load_dotenv(WRITABLE_ROOT / ".env" if is_frozen() else None)
+
 # NIKKI_DATA_DIR relocates all persistent state; tests/conftest.py points it
 # at a throwaway folder so a test run never touches the real data/.
-DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or PROJECT_ROOT / "data")
+DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or WRITABLE_ROOT / "data")
 HISTORY_DIR = DATA_DIR / "history"
 MEMORY_DIR = DATA_DIR / "memory"
-BROWSER_PROFILE_DIR = PROJECT_ROOT / ".browser_profile"
+BROWSER_PROFILE_DIR = WRITABLE_ROOT / ".browser_profile"
 
 for _dir in (DATA_DIR, HISTORY_DIR, MEMORY_DIR, BROWSER_PROFILE_DIR):
     _dir.mkdir(parents=True, exist_ok=True)
@@ -23,6 +48,9 @@ MEMORY_EVENTS_FILE = MEMORY_DIR / "events.jsonl"
 MEMORY_HABITS_FILE = MEMORY_DIR / "habits.json"
 
 MEETINGS_FILE = DATA_DIR / "meetings.json"
+CALENDAR_FILE = DATA_DIR / "calendar.ics"
+CALENDAR_ICS_SOURCE = os.getenv("NIKKI_CALENDAR_ICS", "").strip()
+NOTES_FILE = DATA_DIR / "notes.json"
 MEETING_STATE_FILE = DATA_DIR / "meeting_state.json"
 HISTORY_FILE = HISTORY_DIR / "history.txt"
 WORD_FREQ_FILE = HISTORY_DIR / "word_frequency.json"

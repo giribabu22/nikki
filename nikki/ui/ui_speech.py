@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QWidget
 from nikki.ai import character_brain, dialogue_quality, goals, social_awareness
 from nikki.avatar import performance, sprites
 from nikki.companion import activities, jokes, session_watch
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_BODY_ACTIONS
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
@@ -71,13 +71,19 @@ class SpeechBubble(QWidget):
         self._header_font = QFont()
         self._header_font.setPointSize(8)
         self._header_font.setBold(True)
+        self._max_width = _SPEECH_MAX_WIDTH
         self.hide()
+
+    def set_large_target(self, on: bool) -> None:
+        self._font.setPointSize(12 if on else 9)
+        self._header_font.setPointSize(10 if on else 8)
+        self._max_width = 300 if on else _SPEECH_MAX_WIDTH
 
     def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int, speaker: str = "nikki") -> None:
         self._text = text
         self._speaker = speaker
         metrics = QFontMetrics(self._font)
-        bounds = metrics.boundingRect(0, 0, _SPEECH_MAX_WIDTH, 1000, int(Qt.TextWordWrap), text)
+        bounds = metrics.boundingRect(0, 0, getattr(self, '_max_width', _SPEECH_MAX_WIDTH), 1000, int(Qt.TextWordWrap), text)
         header_height = 14
         self.resize(
             max(80, bounds.width() + _SPEECH_PADDING * 2) + _SPEECH_SHADOW,
@@ -172,72 +178,78 @@ class SpeechMixin:
         # policy) -- the reaction table's "long_listening"/quiet-mode
         # handling covers the occasional remark instead; this is only the
         # ambient chatter.
-        if (
-            self.worker.context.music_playing
-            or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
-            or self._playing_dead()
-            or (self._director is not None and not self._director.may_quip())  # e.g. napping, being held
-        ):
-            self._quip_timer.start(self._next_quip_delay_ms())
-            return
-        quiet_s = session_watch.idle_seconds()
-        if quiet_s is not None and quiet_s < character_brain.TYPING_PAUSE_S:
+        verdict = self._speech_arbiter().check(
+            speech_arbiter.SpeechRequest(kind="quip", text="(quip)", source="quip"),
+            self._speech_signals(),
+        )
+        if verdict.code == "mid_typing":
             # You're mid-sentence: wait for a lull, the way a person would.
             self._quip_timer.start(_QUIP_TYPING_RETRY_MS)
             return
-        if self.status == "idle" and self._drag_offset is None and self.isVisible():
-            # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
-            # Phase 8: the antic branch can also pick a weighted idle
-            # activity (reading / light exercise / drawing -- chosen by
-            # personality traits and needs), still through the same
-            # text+audio flourish mechanism; no new animation code.
-            if random.random() < 0.3:
-                # Character 2.0 Phase 11: an occasional personal callback
-                # (nikki/dialogue_quality.py) built from a known fact
-                # (semantic_memory.py, Phase 6) -- "prefer callbacks when
-                # memory supports them" -- before falling through to the
-                # existing joke/activity/idle-antic sources.
-                facts = self.worker.state.semantic_memory.facts()
-                callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
-                # Funny pets turn some of these moments into an actual joke
-                # instead of a stretch/yawn/activity line -- same text+audio
-                # flourish, just a different line source.
-                if callback:
-                    text = callback
-                    self.worker.state.dialogue_history.record(text)
-                elif random.random() < self._personality.funny_joke_chance():
-                    text = jokes.random_joke()
-                elif random.random() < 0.6:
-                    activity = activities.pick_activity(
-                        self._personality.traits(), self.worker.state.needs
-                    )
-                    text = self._pick_varied(activity["lines"])
-                else:
-                    text = self._pick_varied(_IDLE_ANTICS)
+        if not verdict.allow:
+            self._quip_timer.start(self._next_quip_delay_ms())
+            return
+        # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
+        # Phase 8: the antic branch can also pick a weighted idle
+        # activity (reading / light exercise / drawing -- chosen by
+        # personality traits and needs), still through the same
+        # text+audio flourish mechanism; no new animation code.
+        quip_source = "quip"
+        quip_cause = "I made a casual remark because we were hanging out with nothing else going on."
+        if random.random() < 0.3:
+            # Character 2.0 Phase 11: an occasional personal callback
+            # (nikki/dialogue_quality.py) built from a known fact
+            # (semantic_memory.py, Phase 6) -- "prefer callbacks when
+            # memory supports them" -- before falling through to the
+            # existing joke/activity/idle-antic sources.
+            facts = self.worker.state.semantic_memory.facts()
+            callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
+            # Funny pets turn some of these moments into an actual joke
+            # instead of a stretch/yawn/activity line -- same text+audio
+            # flourish, just a different line source.
+            if callback:
+                text = callback
+                quip_source = "callback"
+                quip_cause = "I brought that up as a callback to something you told me earlier."
+                self.worker.state.dialogue_history.record(text)
+            elif random.random() < self._personality.funny_joke_chance():
+                text = jokes.random_joke()
+                quip_source = "joke"
+                quip_cause = "I told a joke because I was hanging out idle and felt playful."
+            elif random.random() < 0.6:
+                activity = activities.pick_activity(
+                    self._personality.traits(), self.worker.state.needs
+                )
+                text = self._pick_varied(activity["lines"])
+                quip_source = "activity"
+                quip_cause = "I said that because I picked an idle activity while hanging out."
             else:
-                text = self._pick_varied(_QUIPS[self._quip_pool()])
-            self._last_quip_text = text
-            self._say_ambient(text)
-            # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
-            # its own real pose (generated skins only) instead of the
-            # generic bow-after-quip flourish every other line gets.
-            one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
-            one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
-            if (
-                one_shot_clip
-                and not self._is_wandering
-                and self._action not in _ONE_SHOT_GESTURE_ACTIONS
-                and self._admit_beat(one_shot_action)  # only when a flourish fits right now
-            ):
-                was_sitting = self._sitting
+                text = self._pick_varied(_IDLE_ANTICS)
+        else:
+            text = self._pick_varied(_QUIPS[self._quip_pool()])
+        self._last_quip_text = text
+        self._queue_ambient_cause(quip_source, quip_cause)
+        self._say_ambient(text)
+        # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
+        # its own real pose (generated skins only) instead of the
+        # generic bow-after-quip flourish every other line gets.
+        one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
+        one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
+        if (
+            one_shot_clip
+            and not self._is_wandering
+            and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+            and self._admit_beat(one_shot_action)  # only when a flourish fits right now
+        ):
+            was_sitting = self._sitting
 
-                def _after_one_shot() -> None:
-                    if was_sitting:
-                        self._settle_sitting()
-                    # otherwise leave it to _sync_action, which picks idle/sleepy next tick
+            def _after_one_shot() -> None:
+                if was_sitting:
+                    self._settle_sitting()
+                # otherwise leave it to _sync_action, which picks idle/sleepy next tick
 
-                self._sitting = False  # bow/stretch use the standing pose regardless of prior state
-                self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
+            self._sitting = False  # bow/stretch use the standing pose regardless of prior state
+            self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
         self._quip_timer.start(self._next_quip_delay_ms())
 
     def _next_quip_delay_ms(self) -> int:
@@ -442,36 +454,86 @@ class SpeechMixin:
             return "curious"
         return self.mood
 
-    def _say_ambient(self, text: str | None, mood: str | None = None) -> bool:
-        """Speaks `text` only if at least AMBIENT_SPEECH_GAP_S has passed
-        since the last ambient remark of ANY kind -- the shared gate that
-        keeps unrelated flavor events (a proximity greeting, a drag flourish,
-        an idle quip, a weather comment...) from queuing up and coming out
-        back-to-back just because each one's OWN per-event cooldown happened
-        to allow it around the same time. Too soon -> silently skipped, no
-        queueing/delaying (a missed "ooh, nice song!" is harmless; this is
-        never used for reminders/alerts/briefings, which stay direct
-        tts.say calls precisely so they're never silently dropped this way).
-        Returns whether it actually spoke, for callers that also drive an
-        animation off the same line.
+    def _speech_arbiter(self) -> speech_arbiter.SpeechArbiter:
+        orch = getattr(getattr(self, "worker", None), "orchestrator", None)
+        arbiter = getattr(orch, "arbiter", None)
+        if arbiter is not None:
+            return arbiter
+        fallback = getattr(self, "_fallback_speech_arbiter", None)
+        if fallback is None:
+            fallback = speech_arbiter.SpeechArbiter()
+            self._fallback_speech_arbiter = fallback
+        return fallback
 
-        `mood` (Nikki Performance Controller) overrides the ambient mood
-        for this ONE line -- a reaction's own emotion (reactions.py's
-        `mood` key), so voice delivery AND the emotion's body action come
-        from the same decision instead of the persistent mood. Omitted =
-        speak in the persistent mood, exactly as before."""
+    def _speech_signals(self) -> speech_arbiter.SpeechSignals:
+        worker = getattr(self, "worker", None)
+        state = getattr(worker, "state", None)
+        context = getattr(worker, "context", None)
+        availability = getattr(state, "availability", None)
+        now = time.time()
+        focus_mode = getattr(context, "focus_mode", None) or getattr(self, "_focus_mode", "normal")
+        if hasattr(self, "_ambient_gate_open") and hasattr(self, "_drag_offset"):
+            tier_ok = self._ambient_gate_open()
+        else:
+            tier_ok = getattr(self, "status", "idle") == "idle" and getattr(self, "_drag_offset", None) is None
+        last_ambient = getattr(self, "_last_ambient_speech_at", float("-inf"))
+        since_unprompted_s = time.monotonic() - last_ambient if last_ambient > 0 else float("inf")
+        director = getattr(self, "_director", None)
+        user_controls = getattr(state, "user_controls", None)
+        daily_life = getattr(state, "daily_life", None)
+        threads_store = getattr(state, "threads", None)
+        open_q = threads_store.active(now) if hasattr(threads_store, "active") else None
+        try:
+            performing = bool(self._playing_dead()) if hasattr(self, "_playing_dead") else False
+        except AttributeError:
+            performing = time.monotonic() < getattr(self, "_dying_until", 0.0)
+        try:
+            visible = bool(self.isVisible()) if hasattr(self, "isVisible") else True
+        except RuntimeError:
+            visible = True
+        return speech_arbiter.SpeechSignals(
+            now=now,
+            tier_ok=tier_ok,
+            performing=performing,
+            visible=visible,
+            away=bool(getattr(availability, "away", False)),
+            idle=bool(getattr(availability, "idle", False)),
+            in_meeting=bool(getattr(state, "meeting", None)),
+            focus_mode=focus_mode,
+            music_playing=bool(getattr(context, "music_playing", False)),
+            since_unprompted_s=since_unprompted_s,
+            speech_factor=float(user_controls.quip_interval_factor()) if hasattr(user_controls, "quip_interval_factor") else 1.0,
+            goal=getattr(daily_life, "current_goal", None),
+            last_return_at=float(getattr(availability, "last_return_at", 0.0)),
+            chatter_ok=social_awareness.allows_chatter(focus_mode, datetime.now().hour),
+            director_may_quip=bool(director.may_quip()) if director is not None else True,
+            muted=bool(getattr(state, "muted", False)),
+            question_pending=open_q is not None and (now - open_q.opened_at) < 120.0,
+            input_quiet_s=session_watch.idle_seconds(),
+        )
+
+    def _queue_ambient_cause(self, source: str, cause: str) -> None:
+        self._pending_ambient_cause = (source, cause)
+
+    def _pop_ambient_cause(self) -> tuple[str, str]:
+        pending = getattr(self, "_pending_ambient_cause", None)
+        self._pending_ambient_cause = None
+        return pending if pending is not None else ("ambient", "")
+
+    def _say_ambient(self, text: str | None, mood: str | None = None) -> bool:
+        """Speaks `text` through the unified speak-or-not arbiter. Returns
+        whether it actually spoke."""
+        source, cause = self._pop_ambient_cause()
         if not text:
             return False
-        if getattr(getattr(self.worker, "state", None), "meeting", None):
-            # M2: no ambient chatter into a meeting (lines that must wait
-            # for its end go through the agenda instead).
-            debug_log.log("speech", spoke=False, reason="meeting", text=text)
+        verdict = self._speech_arbiter().evaluate(
+            speech_arbiter.SpeechRequest(kind="ambient", text=text, source=source, cause=cause),
+            self._speech_signals(),
+        )
+        if not verdict.allow:
+            debug_log.log("speech", spoke=False, code=verdict.code, reason=verdict.reason, text=text)
             return False
-        now = time.monotonic()
-        if now - self._last_ambient_speech_at < AMBIENT_SPEECH_GAP_S:
-            debug_log.log("speech", spoke=False, reason="ambient_gap", text=text)
-            return False
-        self._speak_unprompted(text, mood)
+        self._speak_unprompted(text, mood, reason=verdict.reason)
         return True
 
     def _speak_unprompted(self, text: str, mood: str | None = None, reason: str = "ambient") -> None:

@@ -111,10 +111,6 @@ class DirectorMixin:
         if self._avatar_driver is not None:
             self._avatar_driver.nod(time.monotonic())
 
-    def _body_free(self) -> bool:
-        """Not walking and not in the middle of another one-shot."""
-        return not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS
-
     def _attend_user(self) -> None:
         """While her mode faces you, she keeps turned toward the cursor --
         with a dead zone, so she isn't flipping back and forth."""
@@ -151,6 +147,8 @@ class DirectorMixin:
             self._bounce_start = now
         elif fidget == director_module.STRETCH and not self._sitting and sprites.STRETCH:
             self._set_action("stretch", sprites.STRETCH, on_done=lambda: self._set_action("idle", sprites.IDLE))
+        elif fidget == director_module.WAVE and not self._sitting and sprites.WAVE:
+            self._set_action("wave", sprites.WAVE, on_done=lambda: self._set_action("idle", sprites.IDLE))
 
     def _face_back(self, facing: int) -> None:
         """End of a seated glance -- unless something has turned her since."""

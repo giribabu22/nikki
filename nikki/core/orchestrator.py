@@ -10,6 +10,7 @@ trace; the others follow.
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections import deque
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QTimer
 
 from nikki.core import debug_log
+from nikki.core.speech_arbiter import SpeechArbiter, one_sentence, quote_snippet
 from nikki.interaction import tts
 
 # The 60 s behavioural tick (see BrowserWorker.submit_tick). The other ten
@@ -40,6 +42,7 @@ class Turn:
     said: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     status: str | None = None  # the last listen's stt.last_status
+    reply_reason: str | None = None
     error: str | None = None
     ended: float | None = None
 
@@ -58,6 +61,17 @@ class Turn:
         return None if self.ended is None else self.ended - self.started
 
 
+@dataclass(frozen=True)
+class Utterance:
+    """One spoken line and the true reason Nikki said it."""
+
+    text: str
+    reason: str
+    mood: str | None = None
+    ts: float = 0.0
+    source: str = "direct"
+
+
 class Trace:
     """Why she did what she did: a ring buffer of turns, plus the lines she
     spoke on her own (an agenda beat, a reaction) between them. Every spoken
@@ -68,9 +82,12 @@ class Trace:
     def __init__(self, keep: int = 50) -> None:
         self._turns: deque[Turn] = deque(maxlen=keep)
         self._unprompted: deque[tuple[float, str, str | None]] = deque(maxlen=keep)
+        self._utterances: deque[Utterance] = deque(maxlen=keep)
+        self._expected_reasons: deque[tuple[str, str, str]] = deque(maxlen=32)
         self._current: Turn | None = None
         self._next_id = 1
         self._lock = threading.Lock()
+        self._thread_reason = threading.local()
 
     @property
     def current(self) -> Turn | None:
@@ -98,12 +115,65 @@ class Trace:
             if self._current is not None:
                 self._current.notes.append(what)
 
-    def said(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
+    def set_turn_reason(self, reason: str) -> None:
+        """Attach a one-sentence explanation to the active turn's reply."""
         with self._lock:
+            if self._current is not None:
+                self._current.reply_reason = one_sentence(reason)
+
+    @contextlib.contextmanager
+    def reason_scope(self, reason: str, source: str = "turn"):
+        """Attach a truthful default reason for any speech emitted on this
+        thread inside the block (even without an open Turn)."""
+        stack = getattr(self._thread_reason, "stack", None)
+        if stack is None:
+            stack = []
+            self._thread_reason.stack = stack
+        stack.append((one_sentence(reason), source))
+        try:
+            yield
+        finally:
+            stack.pop()
+
+    def expect_reason(self, text: str, reason: str, source: str = "arbiter") -> None:
+        """Register the true reason for `text` right before speaking it."""
+        if not text:
+            return
+        with self._lock:
+            self._expected_reasons.append((text, one_sentence(reason), source))
+
+    def _pop_expected_reason(self, text: str) -> tuple[str, str] | None:
+        for idx, (expected_text, reason, source) in enumerate(self._expected_reasons):
+            if expected_text == text:
+                del self._expected_reasons[idx]
+                return reason, source
+        return None
+
+    def said(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
+        now = time.monotonic()
+        with self._lock:
+            matched = self._pop_expected_reason(text)
+            if matched is not None:
+                reason, source = matched
+            elif getattr(self._thread_reason, "stack", None):
+                reason, source = self._thread_reason.stack[-1]
+            elif self._current is not None and self._current.reply_reason:
+                reason, source = self._current.reply_reason, self._current.trigger
+            elif self._current is not None and self._current.heard:
+                reason = one_sentence(f"I said that in reply to {quote_snippet(self._current.heard[-1])}")
+                source = self._current.trigger
+            elif self._current is not None:
+                reason = one_sentence(f"I said that while handling a {self._current.trigger} turn")
+                source = self._current.trigger
+            else:
+                reason = "I spoke that directly without going through the speech arbiter."
+                source = "direct"
+
+            self._utterances.append(Utterance(text=text, reason=reason, mood=mood, ts=now, source=source))
             if self._current is not None:
                 self._current.said.append(text)
             else:
-                self._unprompted.append((time.monotonic(), text, mood))
+                self._unprompted.append((now, text, mood))
 
     def failed(self, exc: BaseException) -> None:
         with self._lock:
@@ -129,6 +199,17 @@ class Trace:
     def unprompted(self, limit: int = 10) -> list[tuple[float, str, str | None]]:
         with self._lock:
             return list(self._unprompted)[-limit:]
+
+    def last_utterance(self) -> Utterance | None:
+        with self._lock:
+            return self._utterances[-1] if self._utterances else None
+
+    def explain_last_utterance(self) -> str:
+        """One-sentence true answer to 'Why did you say that?'."""
+        with self._lock:
+            if not self._utterances:
+                return "I haven't said anything yet in this session."
+            return one_sentence(self._utterances[-1].reason)
 
     def describe_last(self) -> str:
         """One HUD line for the most recent finished turn."""
@@ -174,6 +255,7 @@ class CompanionOrchestrator:
         self.state = state
         self.bus = bus
         self.trace = Trace()
+        self.arbiter = SpeechArbiter(trace=self.trace)
         self.schedule = ScheduleCoordinator(submit_tick) if submit_tick is not None else None
         tts.add_said_listener(self._on_said)
 
@@ -185,18 +267,36 @@ class CompanionOrchestrator:
     def _on_said(self, text: str, mood: str | None, priority: str | None) -> None:
         self.trace.said(text, mood, priority)
 
-    def say(self, text: str, mood: str | None = None, **kwargs):
-        """The one door spoken lines pass through -- today a direct,
-        behaviour-preserving forward to tts.say/perform (every call already
-        reaches the trace through the said-listener hook regardless of which
-        door it came in by). The point of having ONE door is so the speak-
-        or-not gate merge (Phase 2's consolidation of the eight overlapping
-        gates: state_machine tiers, reactions cooldowns, the ambient gap,
-        social_awareness, character_brain.hold_reason, agenda TTLs,
-        dialogue_quality, the Behavior Director) adds its check here, once,
-        instead of at each of the ~20 remaining direct-tts call sites.
-        Callers migrate one at a time, as the plan calls for -- this is not
-        a mass rewrite of command_intents.py."""
-        if mood is not None:
-            return tts.perform(text, mood, **kwargs)
-        return tts.say(text, **kwargs)
+    # The two doors spoken lines pass through -- today a direct,
+    # behaviour-preserving forward to tts.say/perform (every call already
+    # reaches the trace through the said-listener hook regardless of which
+    # door it came in by). Deliberately TWO methods, mirroring tts.say and
+    # tts.perform exactly, rather than one method that branches on whether a
+    # mood was given: tts.say(text, mood=X) is pacing/pitch ONLY, no body
+    # action, while tts.perform(text, emotion=X) resolves a body, priority
+    # and intensity FROM that emotion (see tts.py's module docstring --
+    # "a mood alone must not imply a body action"). Collapsing those into
+    # one method would make a migrated call site silently gain a body
+    # flourish it never had. A migration is a pure rename: `tts.say(...)` to
+    # `orchestrator.say(...)`, `tts.perform(...)` to `orchestrator.perform(...)`.
+    #
+    # The point of having these doors at all is so the speak-or-not gate
+    # merge (Phase 2's consolidation of the eight overlapping gates:
+    # state_machine tiers, reactions cooldowns, the ambient gap,
+    # social_awareness, character_brain.hold_reason, agenda TTLs,
+    # dialogue_quality, the Behavior Director) adds its check here, once,
+    # instead of at each remaining direct-tts call site. Callers migrate one
+    # at a time, as the plan calls for -- this is not a mass rewrite of
+    # command_intents.py.
+    def say(self, text: str, mood: str | None = None, *, reason: str | None = None, source: str = "reply", **kwargs):
+        if reason:
+            self.trace.expect_reason(text, reason, source)
+        return tts.say(text, mood=mood, **kwargs)
+
+    def perform(self, text: str, emotion: str | None = None, *, reason: str | None = None, source: str = "reply", **kwargs):
+        if reason:
+            self.trace.expect_reason(text, reason, source)
+        return tts.perform(text, emotion, **kwargs)
+
+    def explain_last_utterance(self) -> str:
+        return self.trace.explain_last_utterance()

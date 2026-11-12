@@ -195,3 +195,53 @@ class TestGapMarkers:
         ctx.add_user("hi")
         ctx.add_user("how are you")
         assert [m["content"] for m in ctx.build_history()] == ["hi", "how are you"]
+
+
+class TestTurnDroppedCallback:
+    """Phase 2: a turn _trim() permanently drops from the live window is
+    handed to on_turn_dropped -- NikkiState wires this to episodic_memory
+    (kind "conversation"), which is what llm.py's talked_about reads back,
+    so a dropped topic survives past the window instead of vanishing."""
+
+    def test_dropped_user_turns_are_reported_oldest_first(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")
+
+        assert [t.text for t in dropped] == ["msg 0", "msg 1", "msg 2"]
+        assert all(t.role == "user" for t in dropped)
+
+    def test_assistant_turns_are_never_reported(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"q{i}")
+            ctx.add_assistant(f"a{i}")
+
+        assert dropped and all(t.role == "user" for t in dropped)
+
+    def test_nothing_is_reported_before_the_cap_is_reached(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS):
+            ctx.add_user(f"msg {i}")
+        assert dropped == []
+
+    def test_a_raising_callback_does_not_break_trimming(self):
+        def boom(_turn):
+            raise RuntimeError("disk full")
+
+        ctx = ConversationContext(on_turn_dropped=boom)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")  # must not raise
+
+        history = ctx.build_history()
+        assert len(history) == _MAX_TURNS
+        assert history[-1]["content"] == f"msg {_MAX_TURNS + 2}"
+
+    def test_no_callback_configured_is_the_existing_behaviour(self):
+        ctx = ConversationContext()  # on_turn_dropped defaults to None
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")  # must not raise
+        assert len(ctx.build_history()) == _MAX_TURNS

@@ -8,6 +8,7 @@ reference material, or a historical record of work already finished.
 | Doc | What it's for |
 |---|---|
 | [NIKKI_MASTER_PLAN.md](NIKKI_MASTER_PLAN.md) | **Start here.** Milestones M0–M9, order, dependencies, status |
+| [NIKKI_INTELLIGENCE_PLAN.md](NIKKI_INTELLIGENCE_PLAN.md) | Nikki V2: understanding, memory, planning, project, proactive, learning and analytics engines (P0–P10) with the audit behind them |
 | [NIKKI_REMAINING_PLAN.md](NIKKI_REMAINING_PLAN.md) | Detailed tasks for every open milestone (M3–M8) and the small backlog |
 | [NIKKI_AGENT_PLAN.md](NIKKI_AGENT_PLAN.md) | Subsystem review and the agent design: session journal, open threads, one brain loop |
 | [NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) | Proposed M9: seeing and using controls inside apps (UI Automation), phases 0–9 |

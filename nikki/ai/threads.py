@@ -34,6 +34,8 @@ MEETING_CHECKIN = "meeting_checkin"
 PRACTICE_OFFER = "practice_offer"
 CONFIRM = "confirm"
 AI_QUESTION = "ai_question"
+NOTE_CAPTURE = "note_capture"
+TODO_CAPTURE = "todo_capture"
 
 # kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
@@ -45,6 +47,8 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     PRACTICE_OFFER: ("yes_no", 1800.0),
     CONFIRM: ("yes_no", INTENT_CONFIRM_TIMEOUT_S),
     AI_QUESTION: ("free", 600.0),
+    NOTE_CAPTURE: ("free", 180.0),
+    TODO_CAPTURE: ("free", 180.0),
 }
 
 

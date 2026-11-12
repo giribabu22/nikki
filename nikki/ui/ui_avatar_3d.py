@@ -160,6 +160,9 @@ class Avatar3DMixin:
             mood=self.mood,
             mic_level=self.worker.level_meter.level if self.status == "listening" else 0.0,
             now=now,
+            # While a line plays, her face wears that line's emotion (the
+            # performance's), as the drawn 2D face already does.
+            expression=getattr(self, "_performance_mood", None) or self.mood,
         )
         if props:
             self._avatar_3d.apply(props)

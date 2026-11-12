@@ -64,14 +64,6 @@ TALLY_FILE = DATA_DIR / "tally.json"
 LONG_SESSION_FILE = DATA_DIR / "long_session.json"
 
 
-def _battery_line() -> str | None:
-    battery = psutil.sensors_battery()
-    if battery is None:
-        return None
-    state = "plugged in" if battery.power_plugged else "on battery"
-    return f"battery's at {int(battery.percent)} percent, {state}"
-
-
 def _weather_line() -> str | None:
     if not HOME_LOCATION:
         return None
@@ -111,6 +103,16 @@ def morning_briefing(state, now: datetime | None = None) -> str:
             parts.append(first_text)
         else:
             parts.append(f"You have {len(pending)} reminders pending. {first_text}")
+
+    # Open to-dos (if any)
+    notes_store = getattr(state, "notes", None)
+    if notes_store is not None and hasattr(notes_store, "pending_todos"):
+        open_todos = notes_store.pending_todos()
+        if open_todos:
+            if len(open_todos) == 1:
+                parts.append(f"On your to-do list: {open_todos[0]['text']}.")
+            else:
+                parts.append(f"You have {len(open_todos)} open to-dos, starting with {open_todos[0]['text']}.")
 
     # Weather (if configured)
     weather_line = _weather_line()

@@ -16,7 +16,7 @@ from PySide6.QtGui import QCursor
 from nikki.ai import character_brain, goals, memory, moods, relationship_memory, routine, social_awareness, threads
 from nikki.avatar import performance, reactions, signature_behaviors, sprites
 from nikki.companion import daily, music_sense, reminders
-from nikki.core import debug_log, guard, state_machine
+from nikki.core import debug_log, guard, speech_arbiter, state_machine
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
 from nikki.ai.context import reaction_for
@@ -146,9 +146,9 @@ class ReactionsMixin:
         refused.discard(event)
         debug_log.log("reaction", event=event, selected=True, animation=entry.get("animation"), action=entry.get("action"))
         self._last_reaction[event] = now
-        self._execute_reaction(entry, payload)
+        self._execute_reaction(entry, payload, event=event)
 
-    def _execute_reaction(self, entry: dict, payload: dict) -> None:
+    def _execute_reaction(self, entry: dict, payload: dict, event: str = "reaction") -> None:
         """Runs a table entry: speaks the line (prefix + payload text, or a
         random line, with {text} formatting), plays the animation, and
         applies any action (e.g. quiet mode)."""
@@ -167,10 +167,21 @@ class ReactionsMixin:
         # celebrating cheer is spoken excitedly and a sulk speaks grumpy,
         # never in whatever the ambient mood happens to be.
         mood = entry.get("mood") or self.mood
+        cause = _reaction_cause(event, text)
         if entry.get("ambient", True):
+            if line and hasattr(self, "_queue_ambient_cause"):
+                self._queue_ambient_cause(event, cause)
             self._say_ambient(line, mood=entry.get("mood"))
         elif line:
-            debug_log.log("speech", spoke=True, reason="direct_reaction", text=line)
+            if hasattr(self, "_speech_arbiter"):
+                verdict = self._speech_arbiter().evaluate(
+                    speech_arbiter.SpeechRequest(kind="direct_reaction", text=line, source=event, cause=cause),
+                    self._speech_signals(),
+                )
+                reason = verdict.reason
+            else:
+                reason = cause
+            debug_log.log("speech", spoke=True, code="direct_reaction", reason=reason, text=line)
             # A handful of reactions are a DIRECT consequence of something
             # you just did (finishing a game), not idle flavor chatter --
             # entry["ambient"] = False opts them out of the shared
@@ -362,6 +373,8 @@ class ReactionsMixin:
             # a curiosity line (nikki/signature_behaviors.py) on the goal.
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
             if line:
+                if hasattr(self, "_queue_ambient_cause"):
+                    self._queue_ambient_cause("curiosity", "I said that out of curiosity while exploring your screen.")
                 self._say_ambient(line)
         elif new_goal in (goals.REST, goals.SUPPORT_FOCUS):
             # SUPPORT_FOCUS (M2): you're heads-down, so she settles down too.
@@ -436,6 +449,8 @@ class ReactionsMixin:
             return
         self._last_app_reaction = now
         if decision.speech_required:
+            if hasattr(self, "_queue_ambient_cause"):
+                self._queue_ambient_cause("app_focused", f"I commented on {app} because you switched to it while I was curious.")
             self._say_ambient(line)
 
     def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
@@ -461,11 +476,12 @@ class ReactionsMixin:
         self.worker.state.agenda.propose("routine", routine.transition_quip(to_bucket), 0.3, 1800.0)
 
     def _chatter_allowed(self) -> bool:
-        """Character 2.0 Phase 8: the interaction-policy check shared by the
-        purely-flavor ambient reactions (nikki/social_awareness.py) --
-        pulled out to one place so habit/routine commentary and
-        ui_speech.py's idle quip/fidget timers all read the same policy the
-        same way."""
+        """Consult the unified speech arbiter for flavor-chatter eligibility."""
+        if hasattr(self, "_speech_arbiter") and hasattr(self, "_speech_signals"):
+            return self._speech_arbiter().check(
+                speech_arbiter.SpeechRequest(kind="quip", text="(chatter)", source="chatter"),
+                self._speech_signals(),
+            ).allow
         return social_awareness.allows_chatter(self.worker.context.focus_mode, datetime.now().hour)
 
     def _on_morning_briefing_due(self) -> None:
@@ -561,6 +577,16 @@ class ReactionsMixin:
         guard.log_alert()
         prefix = signature_behaviors.maybe_signature_line("surprise", self._personality.traits())
         line = f"{prefix} Guard alert -- someone's here!" if prefix else "Guard alert -- someone's here!"
+        if hasattr(self, "_speech_arbiter"):
+            self._speech_arbiter().evaluate(
+                speech_arbiter.SpeechRequest(
+                    kind="direct_reaction",
+                    text=line,
+                    source="guard_alert",
+                    cause="I sounded an alert because guard mode detected someone at your desk.",
+                ),
+                self._speech_signals(),
+            )
         threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _on_greeted(self, **_ignored) -> None:
@@ -628,6 +654,8 @@ class ReactionsMixin:
             and self._admit_beat("apology", reactive=True)
         ):
             self._set_action("apology", sprites.APOLOGY)
+        if hasattr(self, "_queue_ambient_cause"):
+            self._queue_ambient_cause("apology", "I apologized because I had been grumpy after being teased earlier.")
         self._say_ambient(random.choice(APOLOGY_LINES))
 
     def _on_break_suggested(self, minutes: int | None = None) -> None:
@@ -726,3 +754,46 @@ class ReactionsMixin:
             self._bounce_start = time.monotonic()
         self.tray.setIcon(_make_dot_icon(_COLORS[status]))
         self.update()
+
+
+_REACTION_CAUSES = {
+    "proximity": "I greeted you because your cursor lingered right over me.",
+    "long_listening": "I commented on the music because you had been listening for several songs.",
+    "presence": "I greeted you because the camera noticed you sat down.",
+    "drag": "I spoke because you picked me up and moved me around.",
+    "teased": "I got grumpy because you kept dragging me around.",
+    "fell": "I cried out because I dropped back down to the taskbar.",
+    "double_click": "I reacted because you double-clicked me.",
+    "ignored": "I sulked because it felt like you had been ignoring me for a while.",
+    "petted": "I reacted happily because you were petting me.",
+    "run_away": "I teased you because I ran away from your cursor.",
+    "chase_start": "I spoke up because I started chasing your cursor.",
+    "chase_caught": "I cheered because I caught up to your cursor.",
+    "sit_beside": "I spoke because I settled down beside your cursor.",
+    "welcomed_back": "I welcomed you back because you just unlocked or returned to your PC.",
+    "build_success": "I cheered because your build succeeded.",
+    "build_failure": "I reacted with disappointment because your build failed.",
+    "weather_rain": "I mentioned the weather because it started raining.",
+    "weather_snow": "I mentioned the weather because it started snowing.",
+    "weather_sunny": "I mentioned the weather because it turned sunny.",
+    "quick_draw_hit": "I reacted dramatically because you hit me in Quick Draw.",
+    "game_win": "I celebrated because you just won the game.",
+    "game_loss": "I teased you because I won that round of the game.",
+    "gesture_fist": "I reacted because you held up a fist gesture.",
+    "gesture_point": "I reacted because you pointed at something on screen.",
+    "hand_play_wave": "I waved back because you waved at me.",
+    "hand_play_fist": "I reacted because you gave me a fist bump.",
+    "hand_play_thumbs_up": "I thanked you because you gave me a thumbs up.",
+    "hand_play_point": "I did a trick because you pointed during hand play.",
+}
+
+
+def _reaction_cause(event: str, payload_text: str = "") -> str:
+    if event == "notification":
+        return "I read that out because a new desktop notification arrived."
+    if event == "download_completed":
+        return "I spoke up because a file download just finished."
+    if event == "meeting_started":
+        name = f" ({speech_arbiter.quote_snippet(payload_text, 40)})" if payload_text else ""
+        return f"I let you know I was going quiet because your meeting{name} started."
+    return _REACTION_CAUSES.get(event, f"I spoke because a {event.replace('_', ' ')} reaction fired.")

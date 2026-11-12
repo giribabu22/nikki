@@ -314,3 +314,29 @@ def test_announcer_persists_across_restarts_same_day(tmp_path):
     bus2 = _FakeBus()
     daily.DailyAnnouncer(bus=bus2, path=path).check(datetime(2026, 8, 1, 8, 0, 0))
     assert bus2.published == []
+
+
+def test_weather_line_is_cached_and_rejects_error_pages(monkeypatch):
+    from nikki.companion import info
+
+    info._weather_cache.clear()
+    bodies = iter(["Pune: ☀️ +31°C", "<html>oops</html>"])
+    calls = []
+
+    class _Resp:
+        def __init__(self, text):
+            self.text = text
+
+        def raise_for_status(self):
+            pass
+
+    def fake_get(*a, **k):
+        calls.append(1)
+        return _Resp(next(bodies))
+
+    monkeypatch.setattr(info.requests, "get", fake_get)
+    assert info.weather_line("Pune") == "Pune: ☀️ +31°C"
+    assert info.weather_line("pune") == "Pune: ☀️ +31°C"  # cached: no second fetch
+    assert len(calls) == 1
+    assert info.weather_line("Nowhere") is None  # an HTML error page isn't a forecast
+    info._weather_cache.clear()

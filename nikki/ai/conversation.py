@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from nikki.core.save import load_jsonl, save_jsonl_atomic
 
@@ -105,12 +106,17 @@ class ConversationContext:
         # ready to splice into the chat API call.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, on_turn_dropped: Callable[[Turn], None] | None = None) -> None:
         self._path = Path(path) if path is not None else None
         self._lock = threading.Lock()
         # The latest unanswered ambient line, held back until the user
         # either answers it (it becomes a turn) or it goes stale.
         self._ambient: Turn | None = None
+        # Called (outside the lock) for each USER turn _trim() permanently
+        # drops past _MAX_TURNS -- NikkiState wires this to episodic_memory,
+        # so what was discussed survives past the live window (llm.py's
+        # talked_about reads it back; see state.py's construction).
+        self._on_turn_dropped = on_turn_dropped
         self._turns: list[Turn] = self._load()
 
     def _load(self) -> list[Turn]:
@@ -184,9 +190,20 @@ class ConversationContext:
             self._ambient = Turn(role="assistant", text=text, timestamp=now)
 
     def _trim(self) -> None:
-        """Keep at most _MAX_TURNS turns; drop oldest first."""
-        if len(self._turns) > _MAX_TURNS:
-            self._turns = self._turns[-_MAX_TURNS:]
+        """Keep at most _MAX_TURNS turns; drop oldest first -- each dropped
+        user turn goes to on_turn_dropped before it's gone for good (called
+        under self._lock, like _save(); the callback is a single cheap
+        record() call, not worth restructuring every caller to avoid)."""
+        if len(self._turns) <= _MAX_TURNS:
+            return
+        dropped, self._turns = self._turns[:-_MAX_TURNS], self._turns[-_MAX_TURNS:]
+        if self._on_turn_dropped is not None:
+            for turn in dropped:
+                if turn.role == "user":
+                    try:
+                        self._on_turn_dropped(turn)
+                    except Exception:  # a failed side-effect must not cost the trim itself
+                        pass
 
     # ------------------------------------------------------------------
     # LLM history building

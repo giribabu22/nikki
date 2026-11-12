@@ -75,3 +75,32 @@ def test_game_results_carry_the_game_name(setup, monkeypatch):
     commands.handle("word guess", None, state)
     assert bus.named("game_win") == [{"game": "trivia"}]
     assert bus.named("game_loss") == [{"game": "word guess"}]
+
+
+def test_say_speaks_through_the_orchestrator_when_state_has_one():
+    from types import SimpleNamespace
+
+    calls = []
+    state = SimpleNamespace(orchestrator=SimpleNamespace(
+        say=lambda text, **kw: calls.append(("say", text, kw)),
+        perform=lambda text, emotion, **kw: calls.append(("perform", text, emotion, kw)),
+    ))
+
+    commands._say(state, "Plain line")
+    commands._say(state, "I'm back, Boss.", "happy")
+
+    assert calls == [("say", "Plain line", {}), ("perform", "I'm back, Boss.", "happy", {})]
+
+
+def test_say_falls_back_to_plain_tts_without_an_orchestrator(monkeypatch):
+    from types import SimpleNamespace
+
+    said = []
+    monkeypatch.setattr(commands.tts, "say", lambda text: said.append(("say", text)))
+    monkeypatch.setattr(commands.tts, "perform", lambda text, emotion: said.append(("perform", text, emotion)))
+    state = SimpleNamespace()  # no .orchestrator
+
+    commands._say(state, "Plain line")
+    commands._say(state, "I'm back, Boss.", "happy")
+
+    assert said == [("say", "Plain line"), ("perform", "I'm back, Boss.", "happy")]

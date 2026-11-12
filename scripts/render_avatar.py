@@ -32,6 +32,7 @@ def main() -> int:
     ap.add_argument("--wait", type=float, default=2.5)
     ap.add_argument("--size", default="340x440")
     ap.add_argument("--compact", action="store_true", help="the pet's tight framing")
+    ap.add_argument("--scene", help="a scene .qml to load instead of the model's desktop scene (e.g. one on the unblended source model)")
     args = ap.parse_args()
 
     app = QGuiApplication(sys.argv)
@@ -42,7 +43,7 @@ def main() -> int:
     w, h = (int(v) for v in args.size.split("x"))
     view.resize(w, h)
     view.setResizeMode(QQuickView.SizeRootObjectToView)
-    view.setSource(QUrl.fromLocalFile(str(avatar_3d._SCENES[model])))
+    view.setSource(QUrl.fromLocalFile(str(Path(args.scene).resolve() if args.scene else avatar_3d._SCENES[model])))
     if view.status() == QQuickView.Error:
         print([e.toString() for e in view.errors()])
         return 1

@@ -264,7 +264,7 @@ Node {
                 Node {
                     id: foot_L
                     objectName: "Foot.L"
-                    position: Qt.vector3d(0.00636722, 0.000305792, 0.000570147)
+                    position: bone.mapPositionFromScene(lowerLeg_L_end.scenePosition)
                     rotation: Qt.quaternion(1.15626e-07, -1.08931e-08, 0.69555, 0.718478)
                     scale: Qt.vector3d(1, 1, 1)
                     Model {
@@ -755,7 +755,7 @@ Node {
                 Node {
                     id: foot_R
                     objectName: "Foot.R"
-                    position: Qt.vector3d(-0.00636881, 0.000305792, 0.00057014)
+                    position: bone.mapPositionFromScene(lowerLeg_R_end.scenePosition)
                     rotation: Qt.quaternion(6.13392e-07, 5.03264e-07, 0.69555, 0.718478)
                     scale: Qt.vector3d(1, 1, 1)
                     Model {
@@ -920,18 +920,8 @@ Node {
         enabled: false  // sampled by the blend tree below instead
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_1.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_1.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_1.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1106,18 +1096,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_3.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_3.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_3.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1344,11 +1324,6 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_5.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_5.qad"
         }
@@ -1393,18 +1368,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_6.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_6.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_6.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1786,18 +1751,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_10.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_10.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_10.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1912,18 +1867,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_11.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_11.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_11.qad"
         }
         KeyframeGroup {
             target: foot_L

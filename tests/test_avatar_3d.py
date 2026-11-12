@@ -329,3 +329,56 @@ def test_michelle_seated_clips_breathe_and_the_scene_frames_them():
         assert abs(hips[0][2][2]) < 30  # hips down near the ground (standing: ~102)
     scene = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
     assert "seated ? 0.58 : 0.84" in scene
+
+
+# -- the robot's feet stay joined to its legs ----------------------------------------
+
+
+def test_robot_feet_ride_the_ends_of_their_legs():
+    # Live report: "the robot's foot isn't connected to the leg when turning and
+    # walking or running". The feet are IK-target nodes beside the legs; a
+    # crossfade averaged their baked positions and the legs' rotations
+    # separately, so the feet floated loose mid-fade (every turn, every walk/run
+    # change). They now follow the lower legs' ends and keep only their rotation.
+    text = (avatar_3d.SCENE_DIR / "robot" / "RobotExpressiveBlend.qml").read_text(encoding="utf-8")
+    assert "position: bone.mapPositionFromScene(lowerLeg_L_end.scenePosition)" in text
+    assert "position: bone.mapPositionFromScene(lowerLeg_R_end.scenePosition)" in text
+    for foot in ("foot_L", "foot_R"):
+        assert f"target: {foot}\n            property: \"position\"" not in text
+        assert f"target: {foot}\n            property: \"rotation\"" in text  # still lies flat
+
+
+def test_blend_generator_attaches_followers_and_leaves_other_models_alone():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import blend_3d_models as blend
+
+    def foot(side):
+        return (
+            "    Node {\n"
+            f"        id: foot_{side}\n"
+            f"        objectName: \"Foot.{side}\"\n"
+            "        position: Qt.vector3d(1, 2, 3)\n"
+            "    }\n"
+            "    Timeline {\n"
+            "        KeyframeGroup {\n"
+            f"            target: foot_{side}\n"
+            "            property: \"position\"\n"
+            f"            keyframeSource: \"animations/foot_{side}_position_1.qad\"\n"
+            "        }\n"
+            "        KeyframeGroup {\n"
+            f"            target: foot_{side}\n"
+            "            property: \"rotation\"\n"
+            f"            keyframeSource: \"animations/foot_{side}_rotation_1.qad\"\n"
+            "        }\n"
+            "    }\n"
+        )
+
+    sample = foot("L") + foot("R")
+    out = blend._attach_followers(sample, "RobotExpressive.qml")
+    for side in ("L", "R"):
+        assert f"position: bone.mapPositionFromScene(lowerLeg_{side}_end.scenePosition)" in out
+        assert f"foot_{side}_position_1.qad" not in out and f"foot_{side}_rotation_1.qad" in out
+    assert blend._attach_followers(sample, "Michelle.qml") == sample

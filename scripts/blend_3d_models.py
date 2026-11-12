@@ -50,6 +50,22 @@ ENDINGS: dict[str, dict[str, str]] = {
     "Clonex.qml": {"jump": "idle", "turn": "idle"},
 }
 
+# Nodes that must stay joined to a limb however clips are mixed: model file ->
+# [(node id, the node it follows, that node's parent id)]. The robot's feet are
+# IK targets hanging off the root bone, not children of its legs: each clip
+# bakes the foot's position and the leg's rotations separately, which agree
+# while one clip plays, but a crossfade averages them independently, so every
+# turn or walk/run change pulled the feet loose from the legs (they floated
+# beside them mid-fade). Here the foot's own position track is dropped and the
+# foot rides the end of its lower leg instead -- it keeps its rotation track,
+# so it still lies flat on the ground.
+FOLLOW = {
+    "RobotExpressive.qml": [
+        ("foot_L", "lowerLeg_L_end", "bone"),
+        ("foot_R", "lowerLeg_R_end", "bone"),
+    ],
+}
+
 _TIMELINE = re.compile(r"^    Timeline \{\n.*?^    \}\n", re.M | re.S)
 _QUAT = re.compile(r"rotation: Qt\.quaternion\(([^)]*)\)")
 _VEC = re.compile(r"position: Qt\.vector3d\(([^)]*)\)")
@@ -136,6 +152,23 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
     return text[:start.start()] + wrapped + text[end:], axes
 
 
+def _attach_followers(text: str, model_file: str) -> str:
+    """Apply FOLLOW: remove each follower's position keyframes and bind its
+    position to the node it follows (see FOLLOW)."""
+    for node_id, leader, parent in FOLLOW.get(model_file, []):
+        group = re.compile(
+            r"^        KeyframeGroup \{\n            target: %s\n            property: \"position\"\n"
+            r"            keyframeSource: [^\n]+\n        \}\n" % re.escape(node_id), re.M)
+        text = group.sub("", text)
+        node = re.compile(r"(id: %s\n\s+objectName: \"[^\"]+\"\n(\s+))position: [^\n]+\n" % re.escape(node_id))
+        found = node.search(text)
+        if found is None:
+            raise ValueError(f"{model_file}: no position line for {node_id}")
+        text = node.sub(
+            lambda m: f"{m.group(1)}position: {parent}.mapPositionFromScene({leader}.scenePosition)\n", text, count=1)
+    return text
+
+
 def convert(source: Path, rest_action: str | None = None, head_id: str | None = None) -> Path:
     default_rest, default_head = MODELS.get(source.resolve(), ("idle", None))
     rest_action, head_id = rest_action or default_rest, head_id or default_head
@@ -179,6 +212,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
                 + f"    TimelineAnimationNode {{ id: {node_id}; timeline: {timeline_id}; animation: {timeline_id}_anim }}\n")
 
     text = _TIMELINE.sub(rewrite, text)
+    text = _attach_followers(text, source.name)
     if rest_node is None:
         raise ValueError(f"{source.name}: no timeline plays the rest action {rest_action!r}")
     text, axes = _wrap_head(text, head_id)

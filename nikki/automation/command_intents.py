@@ -999,6 +999,46 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(situation.describe(current))
         return ActionResult(intent="WHAT_AM_I_DOING")
 
+    def _topic(match_info: dict) -> str:
+        return re.sub(r"[^\w' -]+", "", (match_info.get("topic") or "")).strip()[:60]
+
+    def _handle_continue(state, text, **_kw):
+        from nikki.mind import recall
+
+        now = time.time()
+        tts.say(recall.describe_continuation(recall.continue_from(state, now), datetime.fromtimestamp(now).date()))
+        return ActionResult(intent="CONTINUE_FROM_YESTERDAY")
+
+    def _handle_recall_about(state, text, match_info=None, **_kw):
+        from nikki.mind import recall
+
+        topic = _topic(match_info or {})
+        tts.say(recall.describe_recollections(topic, recall.recall(state, topic, limit=20)) if topic else "About what?")
+        return ActionResult(intent="RECALL_ABOUT")
+
+    def _handle_forget_about(state, text, match_info=None, **_kw):
+        from nikki.mind import recall
+
+        topic = _topic(match_info or {})
+        if not topic:
+            tts.say("Forget what, exactly?")
+            return ActionResult(intent="FORGET_ABOUT")
+        counts = recall.forget_matching(state, topic)
+        total = sum(counts.values())
+        if total:
+            tts.say(
+                f"Done. I forgot {counts['facts']} fact{'s' if counts['facts'] != 1 else ''}, "
+                f"{counts['memories']} memor{'ies' if counts['memories'] != 1 else 'y'} and "
+                f"{counts['guesses']} guess{'es' if counts['guesses'] != 1 else ''} about {topic}. "
+                "My daily log and summaries may still mention it until you say forget today or forget everything."
+            )
+        else:
+            tts.say(f"I didn't have anything stored about {topic}.")
+        return ActionResult(intent="FORGET_ABOUT")
+
+    REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))
+    REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=re.compile(r"\bwhat do you (?:remember|know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_recall_about))
+    REGISTRY.register(Intent(name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71, category="Memory", matcher=re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_forget_about))
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
     REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))

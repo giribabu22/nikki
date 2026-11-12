@@ -180,6 +180,49 @@ TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "add_task",
+            "description": "Add a task to the to-do list with optional details. Put priority, a time estimate and a due date in the text, e.g. 'write the report, high priority, about an hour, by Friday'.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "The task and any priority, estimate or due date"}},
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "plan_today",
+            "description": "Build the plan for what is left of today from the calendar, open tasks and the user's working hours, and show it in the Day View.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_goal",
+            "description": "Record a goal the USER stated. Only call this when they actually said it as their goal.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "horizon": {"type": "string", "enum": ["week", "month", "long"], "description": "week, month or long (long-term)"},
+                    "goal": {"type": "string", "description": "The goal in the user's words"},
+                },
+                "required": ["horizon", "goal"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recommend",
+            "description": "Recommend what the user should work on next, with reasons, alternatives and how sure it is.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "ask_user",
             "description": "Ask the user a clarifying or free question (opens a conversation thread so their next input answers).",
             "parameters": {
@@ -427,6 +470,15 @@ class AIPlanner:
             return f"add {args.get('text', '')} to my to-do list"
         elif tool_name == "remember_fact":
             return f"remember that {args.get('fact', '')}"
+        elif tool_name == "add_task":
+            return f"add {args.get('text', '')} to my to-do list"
+        elif tool_name == "plan_today":
+            return "help me plan today"
+        elif tool_name == "set_goal":
+            horizon = {"week": "weekly", "month": "monthly"}.get(args.get("horizon"), "long term")
+            return f"my {horizon} goal is {args.get('goal', '')}"
+        elif tool_name == "recommend":
+            return "what should i work on next"
         elif tool_name == "system_status":
             return "system"
         elif tool_name == "focus_mode":

@@ -89,6 +89,7 @@ from nikki.automation.commands import handle
 from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext, activity_insights_enabled
 from nikki.mind import day_plan as day_plan_module
+from nikki.mind import insights as insights_module
 from nikki.mind import situation as situation_module
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
@@ -584,6 +585,24 @@ class BrowserWorker:
             self._in_conversation = False
             self.bus.publish("state_changed", status="idle")
 
+    def _propose_weekly_review(self) -> None:
+        """P6.7: once per ISO week, Sunday evening: what the week added up to,
+        and one question about this week's goals."""
+        from datetime import datetime as _dt
+
+        now = _dt.now()
+        if not insights_module.weekly_due(now):
+            return
+        state = self.state
+        summary = insights_module.weekly(state.digests, state.notes, state.goals, now)
+        text = insights_module.describe_weekly(summary)
+        question = None
+        if any(h == "week" for _t, h, _p in summary["goals"]):
+            text += " Do you want to keep, change or drop this week's goals?"
+            question = (threads.AI_QUESTION, {"source": "weekly_review"})
+        state.agenda.propose("weekly_review", text, 0.6, 6 * 3600.0, thread=question)
+        insights_module.mark_weekly(now)
+
     def _lightweight_tick(self) -> None:
         """The part of the 60 s tick that needs no browser, so it runs off the
         worker thread (see submit_tick). It must never speak directly: it can
@@ -638,6 +657,7 @@ class BrowserWorker:
                 "task_strike", day_plan_module.strike_question(slipped), 0.5, 4 * 3600.0,
                 thread=(threads.TASK_STRIKE, {"task": slipped.id}),
             )
+        self._propose_weekly_review()
         # Phase 7: cross the daily routine bucket if the hour changed --
         # publishes routine_transition exactly once per boundary (see
         # RoutineScheduler.check), which Bubble speaks a wake/sleep quip for.

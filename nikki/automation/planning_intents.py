@@ -12,7 +12,7 @@ from typing import Any
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import tts
 from nikki.companion import meetings
-from nikki.mind import day_plan, recall, tasks, user_goals, work_prefs
+from nikki.mind import day_plan, decide, digests as digests_mod, insights, recall, tasks, user_goals, work_prefs
 
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
@@ -127,6 +127,35 @@ def register(cmd_mod: Any) -> None:
         tts.say(f"Moved {item['text']} to tomorrow.")
         return ActionResult(intent="MOVE_TASK")
 
+    def _handle_weekly_review(state, text, **_kw):
+        summary = insights.weekly(getattr(state, "digests", None), getattr(state, "notes", None), _goals(state), datetime.now())
+        tts.say(insights.describe_weekly(summary))
+        return ActionResult(intent="WEEKLY_REVIEW")
+
+    def _handle_recommend(state, text, **_kw):
+        notes, goals = getattr(state, "notes", None), _goals(state)
+        words = goals.goal_words() if goals is not None else set()
+        linked = (lambda t: bool(recall._keywords(t.text) & words)) if words else None
+        rec = decide.recommend_next(tasks.pending(notes) if notes is not None else [], datetime.now().date(), linked)
+        tts.say(decide.describe_recommendation(rec))
+        return ActionResult(intent="RECOMMEND_NEXT")
+
+    def _handle_time_check(state, text, **_kw):
+        now = datetime.now()
+        store, journal = getattr(state, "digests", None), getattr(state, "journal", None)
+        today = digests_mod.build_digest(journal, now.date(), now.timestamp()) if journal is not None else None
+        if today is None:
+            tts.say("I don't have enough recorded today to say.")
+            return ActionResult(intent="TIME_CHECK")
+        pick = "project_minutes" if today.get("project_minutes") else "app_minutes"
+        earlier = []
+        for back in range(1, 8):
+            digest = store.load(now.date() - timedelta(days=back)) if store is not None else None
+            if digest:
+                earlier.append(digest.get(pick) or {})
+        tts.say(decide.time_check(today.get(pick) or {}, earlier) or "Nothing stands out. Your time looks spread about as usual.")
+        return ActionResult(intent="TIME_CHECK")
+
     def reg(name, description, matcher, handler, priority=73, risk=Risk.LOW):
         REGISTRY.register(Intent(name=name, description=description, risk=risk, priority=priority,
                                  category="Planning", matcher=matcher, handler=handler))
@@ -140,5 +169,11 @@ def register(cmd_mod: Any) -> None:
     reg("SET_BREAK_EVERY", "Set how often you take breaks", lambda t: work_prefs.parse_break_every(t) is not None, _handle_set_break)
     reg("PLAN_TODAY_NOW", "Plan what is left of today",
         ["help me plan today", "plan my day", "plan today", "plan my afternoon", "re plan my day", "replan my day"], _handle_plan_today, priority=74)
+    reg("WEEKLY_REVIEW", "Review the week", ["weekly review", "review my week", "how was my week", "how did my week go"], _handle_weekly_review)
+    reg("RECOMMEND_NEXT", "Recommend what to work on next",
+        ["what should i work on next", "what should i do next", "what should i prioritize", "what should i prioritise", "what should i focus on"],
+        _handle_recommend)
+    reg("TIME_CHECK", "Say whether one thing is taking too much time",
+        ["am i spending too much time", "have i spent too long", "too much time on this"], _handle_time_check)
     reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
     reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)

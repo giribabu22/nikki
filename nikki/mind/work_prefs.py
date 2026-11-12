@@ -29,7 +29,6 @@ class WorkPrefs:
     deep_block_min: int = 90
     break_every_min: int = 90
     break_min: int = 10
-    no_meeting_mornings: bool = False
 
 
 def load(path=PREFS_FILE) -> WorkPrefs:

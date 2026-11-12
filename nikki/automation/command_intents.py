@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 import re
+import time
 from datetime import datetime
 from typing import Any
 
@@ -957,6 +958,25 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="EPISODIC_SUMMARY")
 
     REGISTRY.register(Intent(name="REMEMBER_FACT", description="Explicitly store a fact about yourself", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["remember that"], handler=_handle_remember))
+    def _handle_what_did_i_do(state, text, **_kw):
+        from nikki.ai import session_journal
+        from nikki.mind import activity
+
+        journal = getattr(state, "journal", None)
+        now = time.time()
+        today = datetime.fromtimestamp(now).date()
+        segments = (
+            activity.segments_from_journal(session_journal._entries_for_day(journal, today), until=now)
+            if journal is not None else []
+        )
+        line = activity.describe_day(segments)
+        if not line:
+            line = ("I haven't seen any app activity today yet. "
+                    "Turn on app awareness and I can tell you how your day is going.")
+        tts.say(line)
+        return ActionResult(intent="WHAT_DID_I_DO")
+
+    REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))
     REGISTRY.register(Intent(name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH, priority=85, category="Memory", matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"], handler=_handle_forget_all))
     REGISTRY.register(Intent(name="FORGET_THIS", description="Forget the last remembered fact", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget this"], handler=_handle_forget_this))

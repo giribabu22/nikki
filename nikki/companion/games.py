@@ -186,6 +186,61 @@ def rock_paper_scissors_camera(capture_fn, say_fn, rng=None) -> bool:
     return False
 
 
+_RPS_BEATS = {"rock": "scissors", "scissors": "paper", "paper": "rock"}
+_RPS_WORDS = {"rock": "rock", "stone": "rock", "paper": "paper", "scissors": "scissors", "scissor": "scissors"}
+
+
+def parse_rps_move(text: str | None) -> str | None:
+    """rock / paper / scissors from a spoken answer ("stone" and "scissor"
+    count), or None."""
+    for word in re.findall(r"[a-z]+", (text or "").lower()):
+        if word in _RPS_WORDS:
+            return _RPS_WORDS[word]
+    return None
+
+
+def rock_paper_scissors_match(capture_fn, listen_fn, say_fn, rng=None, first_to: int = 2, max_rounds: int = 5) -> bool:
+    """A best-of-three match. Each round counts down ("Rock, paper,
+    scissors... shoot!") and only then reads your hand with capture_fn
+    (None without a camera): starting to watch the moment she asked used to
+    catch a hand resting in view as "paper" before you'd thrown anything.
+    If the camera can't see a clear shape, you can just say your move.
+    Returns True if you won the match."""
+    rng = rng or random
+    moves = ("rock", "paper", "scissors")
+    you = me = 0
+    say_fn(f"First to {first_to} wins. Get your hand ready!")
+    for _ in range(max_rounds):
+        say_fn("Rock, paper, scissors... shoot!")
+        choice = capture_fn() if capture_fn is not None else None
+        if choice not in moves:
+            say_fn("I couldn't see your hand. Just say it: rock, paper, or scissors?" if capture_fn is not None
+                   else "Rock, paper, or scissors?")
+            choice = parse_rps_move(listen_fn())
+        if choice is None:
+            say_fn("I missed that one, let's go again.")
+            continue
+        pet = rng.choice(moves)
+        if choice == pet:
+            say_fn(f"We both threw {choice}. Tie!")
+        elif _RPS_BEATS[choice] == pet:
+            you += 1
+            say_fn(f"Your {choice} beats my {pet}! That's {you} to {me}.")
+        else:
+            me += 1
+            say_fn(f"My {pet} beats your {choice}. That's {you} to {me}.")
+        if you >= first_to or me >= first_to:
+            break
+    if you > me:
+        say_fn(f"You win the match, {you} to {me}! Rematch any time.")
+        return True
+    if me > you:
+        say_fn(f"I win, {me} to {you}! Want a rematch?")
+        return False
+    say_fn(f"It's a draw, {you} all. Good game!")
+    return False
+
+
 # --- Phase 10 games (Close-Friend gate in commands.py) --------------------
 
 _NUMBER_NAMES = {value: name for name, value in _NUMBER_WORDS.items()}

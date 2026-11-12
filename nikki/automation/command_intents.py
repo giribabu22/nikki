@@ -22,7 +22,11 @@ from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import face_auth, stt, system_control, tts
 from nikki.mind import tasks
 from nikki.perception import gesture_tuning, hand_play, presence, vision_games, win32_windows
+from nikki.perception.camera import camera_turn
 
+
+# "rock paper scissor", "stone paper scissors" (the Indian name), "rps".
+_RPS_RE = re.compile(r"\b(?:rock|stone)[\s,-]*paper[\s,-]*scissors?\b|\brps\b", re.IGNORECASE)
 
 _LEARN_FACE_RE = re.compile(
     r"\b(?:learn|remember|retrain|relearn|update|rescan|scan)\s+my\s+face(?:\s+(?:again\s+)?as\s+(?P<name>[a-z][a-z ]{0,30}))?",
@@ -716,9 +720,15 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="GAME_GUESS_NUMBER")
 
     def _handle_rps(state, text, **_kw):
+        def _capture():
+            # Read right after "shoot!", briefly; wait for the presence
+            # peek to put the camera down rather than open another one.
+            with camera_turn(timeout=2.0) as free:
+                return vision_games.read_gesture(timeout_s=3.0) if free else None
+
         def _play():
             with cmd_mod._CameraPriority(state):
-                return games.rock_paper_scissors_camera(vision_games.read_gesture, tts.say)
+                return games.rock_paper_scissors_match(_capture, cmd_mod._game_listen(state), tts.say)
         cmd_mod._play_game(state, _play, "rock paper scissors")
         return ActionResult(intent="GAME_RPS")
 
@@ -735,7 +745,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="GAME_REACTION_TIME", description="Test your reaction speed", risk=Risk.LOW, priority=70, category="Games", matcher=["reaction time", "reaction game", "reaction test"], handler=_handle_reaction_time))
     REGISTRY.register(Intent(name="GAME_QUICK_DRAW", description="Point a finger-gun at camera to draw", risk=Risk.LOW, priority=70, category="Games", matcher=["quick draw", "target practice", "target shoot", "shooting game"], handler=_handle_quick_draw))
     REGISTRY.register(Intent(name="GAME_GUESS_NUMBER", description="Number guessing game", risk=Risk.LOW, priority=65, category="Games", matcher=lambda t: "guess the number" in t or "play a game" in t or ("game" in t and "play" in t), handler=_handle_guess_number))
-    REGISTRY.register(Intent(name="GAME_RPS", description="Play rock paper scissors using camera", risk=Risk.LOW, priority=65, category="Games", matcher=["rock paper scissors"], handler=_handle_rps))
+    REGISTRY.register(Intent(name="GAME_RPS", description="Play rock paper scissors using camera", risk=Risk.LOW, priority=65, category="Games", matcher=lambda t: _RPS_RE.search(t) is not None, handler=_handle_rps))
     REGISTRY.register(Intent(name="GAME_TRIVIA", description="Play trivia quiz", risk=Risk.LOW, priority=65, category="Games", matcher=["trivia"], handler=_handle_trivia))
     REGISTRY.register(Intent(name="GAME_WORD_GUESS", description="Word guess or hangman", risk=Risk.LOW, priority=65, category="Games", matcher=["word guess", "guess the word", "hangman"], handler=_handle_word_guess))
 

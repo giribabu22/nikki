@@ -132,3 +132,79 @@ def test_uptime_watcher_does_not_fire_while_screen_locked(monkeypatch, tmp_path)
     )
     watcher.check()
     assert bus.published == []
+
+
+# -- the session clock only counts time Nikki could see ----------------------
+
+
+class _Wall:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def _seeded_watcher(wall, idle=lambda: 0.0):
+    mono = [0.0]
+    watcher = session_watch.SessionWatcher(
+        bus=_FakeBus(), process_fn=lambda: "explorer.exe", idle_fn=idle, wall_clock=wall, clock=lambda: mono[0],
+    )
+    return watcher, mono
+
+
+def test_startup_after_an_unseen_gap_starts_a_fresh_session():
+    # Live log: unlocked at 02:32, laptop slept with Nikki closed, Nikki
+    # started at 17:33 -> "your laptop's been on for 15 hours" a minute later.
+    night = 1_000_000.0
+    session_watch.record_unlock(ts=night)  # also stamps seen_at=night
+    session_watch.reset_screen_session_for_tests()  # Nikki closed
+    wall = _Wall(night + 15 * 3600.0)
+    watcher, _ = _seeded_watcher(wall)
+    watcher.check()  # startup seed
+    assert session_watch.get_last_unlocked_time() == wall.t
+
+
+def test_quick_restart_keeps_the_running_session():
+    now = time.time()
+    start = now - 3 * 3600.0 - 120.0  # after boot, so the saved unlock is believable
+    session_watch.record_unlock(ts=start)
+    session_watch.record_seen(now - 120.0)  # Nikki was watching until a moment ago
+    session_watch.reset_screen_session_for_tests()
+    wall = _Wall(now)  # restarted two minutes later
+    watcher, _ = _seeded_watcher(wall)
+    watcher.check()
+    assert session_watch.get_last_unlocked_time() == start
+
+
+def test_a_long_idle_stretch_counts_as_a_break(monkeypatch):
+    monkeypatch.setenv("NIKKI_IDLE_MINUTES", "5")
+    start = 1_000_000.0
+    wall = _Wall(start)
+    idle_s = [0.0]
+    watcher, _ = _seeded_watcher(wall, idle=lambda: idle_s[0])
+    watcher.check()  # seed: fresh session at `start`
+    assert session_watch.get_last_unlocked_time() == start
+    wall.t += 2 * 3600.0 + 20 * 60.0
+    idle_s[0] = 20 * 60.0  # away from the keyboard for the last 20 minutes
+    watcher.check()
+    wall.t += 2.0
+    idle_s[0] = 0.0  # back
+    watcher.check()
+    assert session_watch.get_last_unlocked_time() == wall.t
+
+
+def test_a_short_idle_stretch_does_not_reset_the_session(monkeypatch):
+    monkeypatch.setenv("NIKKI_IDLE_MINUTES", "5")
+    start = 1_000_000.0
+    wall = _Wall(start)
+    idle_s = [0.0]
+    watcher, _ = _seeded_watcher(wall, idle=lambda: idle_s[0])
+    watcher.check()
+    wall.t += 3600.0
+    idle_s[0] = 6 * 60.0  # read something for six minutes
+    watcher.check()
+    wall.t += 2.0
+    idle_s[0] = 0.0
+    watcher.check()
+    assert session_watch.get_last_unlocked_time() == start

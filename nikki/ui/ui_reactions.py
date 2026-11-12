@@ -522,7 +522,8 @@ class ReactionsMixin:
         self.worker.state.agenda.propose("recap", daily.evening_recap(self.worker.state), 0.65, 3 * 3600.0)
 
     def _on_long_session(self, hours: float | None = None) -> None:
-        """EMO-style: the laptop's been on a long time. Proposed at
+        """EMO-style: you've been at the screen a long time with no real
+        break (no lock, sleep or 15-minute idle; see session_watch). Proposed at
         "important" urgency (M2), so it skips the chatter gap and interrupts
         ordinary work, but still waits out a conversation, a meeting or a
         fullscreen game. Delivered with the "approach" gesture: she walks to
@@ -533,8 +534,8 @@ class ReactionsMixin:
         # out a meeting or fullscreen game; "Maybe take a break?" is a real
         # question -- a yes takes the break.
         suggestions_module.propose_logged(
-            self.worker.state, "long_session", f"Hey, your laptop's been on for {hours_i}+ hours now. Maybe take a break?",
-            0.6, 3600.0, f"your laptop has been on for {hours_i}+ hours", threads.BREAK_OFFER, gesture="approach",
+            self.worker.state, "long_session", f"Hey, you've been at it for {hours_i}+ hours without a real break. Maybe take one?",
+            0.6, 3600.0, f"you have been at the screen for {hours_i}+ hours without a break", threads.BREAK_OFFER, gesture="approach",
         )
 
     def _on_session_locked(self, locked: bool = False, **_ignored) -> None:

@@ -35,8 +35,9 @@ any of it.
   another number to feel bad about.
 - LaptopUptimeWatcher: distinct from SessionTracker above -- that one only
   counts ticks since NIKKI ITSELF started, so restarting the app resets it.
-  This watches psutil.boot_time(), i.e. how long the LAPTOP has actually
-  been on, and fires "long_session" once past config.LONG_SESSION_HOURS
+  This watches session_watch's last-unlock time, i.e. how long you've been
+  at the screen with no real break (a lock of 30 s+, a sleep, a 15-minute
+  idle, or a gap Nikki didn't see), and fires "long_session" once past config.LONG_SESSION_HOURS
   (default 5). Deliberately NOT idle-gated in ui.py's handler and walks to
   the mouse cursor (reusing the existing cursor-follow wander behavior) --
   the whole point is to interrupt rather than wait politely. Fires once per

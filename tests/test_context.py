@@ -198,9 +198,49 @@ def test_reaction_for_known_apps():
     assert reaction_for("firefox") in browser_lines
 
 
-def test_reaction_for_unknown_app_falls_back():
-    line = reaction_for("spotify")
-    assert line and "spotify" in line
+def test_reaction_for_named_app_uses_its_friendly_name():
+    line = reaction_for("notepad")
+    assert line and "Notepad" in line
+
+
+def test_reaction_for_never_speaks_a_raw_process_name():
+    # Today's live log: "Oh, windowsterminal!", "Oh, python!", "Oh, lockapp!".
+    assert reaction_for("python") is None
+    assert reaction_for("shellexperiencehost") is None
+    assert reaction_for("lockapp") is None
+    terminal = reaction_for("windowsterminal")
+    assert terminal and "windowsterminal" not in terminal.lower()
+    opera = reaction_for("opera")
+    assert opera and "opera" not in opera.lower()  # a browser line, not "Oh, opera!"
+
+
+def test_antigravity_counts_as_coding():
+    assert classify_focus("antigravity", "x", fullscreen=False, music_playing=False) == "coding"
+
+
+def test_keeps_previous_app_for_own_window_and_transient_surfaces():
+    from nikki.ai.context import keeps_previous_app
+
+    assert keeps_previous_app("python.exe", pid=42, own_pid=42)  # clicking/dragging Nikki
+    assert keeps_previous_app("QtWebEngineProcess.exe", pid=43, own_pid=42, parent_pid=42)
+    for proc in ("LockApp.exe", "ShellExperienceHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe"):
+        assert keeps_previous_app(proc, pid=7, own_pid=42, parent_pid=1)
+    assert not keeps_previous_app("python.exe", pid=7, own_pid=42, parent_pid=1)  # someone else's python
+    assert not keeps_previous_app("Code.exe", pid=7, own_pid=42, parent_pid=1)
+
+
+def test_sensor_keeps_last_reading_when_nikki_herself_is_focused(monkeypatch):
+    from nikki.ai import context as ctx_mod
+
+    sensor = ctx_mod.AppFocusSensor()
+    sensor._set_current("vs code", (0, 0, 10, 10), "main.py - nikki", False)
+    readings = iter([ctx_mod._KEEP])
+    monkeypatch.setattr(sensor, "_poll_once", lambda: next(readings))
+    waits = iter([False, True])
+    monkeypatch.setattr(sensor._stop, "wait", lambda _s: next(waits))
+    sensor._run()
+    assert sensor.current_app == "vs code"
+    assert sensor.current_title == "main.py - nikki"
 
 
 def test_reaction_for_none_or_empty_is_silent():

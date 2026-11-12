@@ -70,26 +70,58 @@ def _win32():
 # -- Declarative app reaction table (seeded; Phase 9 grows this) ------------
 
 # (keywords, lines). The first group whose keyword appears in the normalized
-# app key wins; the generic fallback below covers every other named app.
+# app key wins; coding apps (is_coding_app) come next, then the generic
+# fallback for apps she knows a friendly name for. Anything else is silent.
 APP_REACTIONS = [
-    (("vs code",), ["Coding time!", "Ooh, writing some code?", "Nice, that's some code!"]),
-    (("chrome", "edge", "firefox"), ["Browsing, huh?", "What are we looking up?", "Searching for something?"]),
+    (("vs code",), ["Coding time!", "Ooh, writing some code?", "Back to the code, huh?"]),
+    (("chrome", "edge", "firefox", "opera", "brave"), ["Browsing, huh?", "What are we looking up?", "Searching for something?"]),
+    (("spotify",), ["Picking some music?", "Ooh, what are we listening to?"]),
+    (("slack", "teams", "discord", "whatsapp", "telegram"), ["Catching up on messages?", "Anyone interesting?"]),
 ]
 
+_CODING_LINES = ["Coding time!", "Back to the code, huh?"]
+
 _APP_FALLBACK_LINES = ["Oh, {app}!", "Working in {app} now?"]
+
+# The only app names she says out loud. A raw process name
+# ("windowsterminal", "shellexperiencehost") is never spoken: an app missing
+# from here gets no generic comment at all.
+_DISPLAY_NAMES = {
+    "vs code": "VS Code", "chrome": "Chrome", "edge": "Edge", "firefox": "Firefox",
+    "opera": "Opera", "brave": "Brave", "spotify": "Spotify", "notepad": "Notepad",
+    "windowsterminal": "the terminal", "cursor": "Cursor", "pycharm64": "PyCharm",
+    "antigravity": "Antigravity", "slack": "Slack", "teams": "Teams", "ms-teams": "Teams",
+    "discord": "Discord", "whatsapp": "WhatsApp", "telegram": "Telegram", "zoom": "Zoom",
+    "outlook": "Outlook", "olk": "Outlook", "winword": "Word", "excel": "Excel",
+    "powerpnt": "PowerPoint", "obsidian": "Obsidian", "notion": "Notion", "figma": "Figma",
+    "postman": "Postman", "vlc": "VLC",
+}
+
+
+def display_name(app: str | None) -> str | None:
+    """The friendly name for an app key ("windowsterminal" -> "the
+    terminal"), or None when she doesn't know one."""
+    if not app:
+        return None
+    return _DISPLAY_NAMES.get(app.strip().lower())
 
 
 def reaction_for(app: str | None) -> str | None:
     """A reaction line for the focused app (random pick), or None when the
-    foreground window isn't meaningful (desktop, no app). The generic
-    fallback covers any named app so the pipe always has something to say."""
+    foreground window isn't meaningful (desktop, no app) or she doesn't
+    know the app well enough to name it."""
     if not app:
         return None
     app_l = app.lower()
     for keywords, lines in APP_REACTIONS:
         if any(keyword in app_l for keyword in keywords):
             return random.choice(lines)
-    return random.choice(_APP_FALLBACK_LINES).format(app=app)
+    if is_coding_app(app_l):
+        return random.choice(_CODING_LINES)
+    name = display_name(app_l)
+    if name is None:
+        return None
+    return random.choice(_APP_FALLBACK_LINES).format(app=name)
 
 
 # Best-effort title keywords for "the user is watching a video" -- same
@@ -104,6 +136,7 @@ CODING_APPS = (
     "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
     "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
     "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
+    "antigravity", "windsurf",
 )
 
 
@@ -198,7 +231,7 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
     title = (window_title or "").lower()
     if not proc:
         return None
-    if proc in ("explorer.exe", "dwm.exe", "applicationframehost.exe", "searchapp.exe"):
+    if proc in ("explorer.exe", "dwm.exe", "applicationframehost.exe"):
         return None
     if "code" in proc:  # Code.exe -> VS Code
         return "vs code"
@@ -211,6 +244,29 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
     if not title:
         return None
     return proc[:-4] if proc.endswith(".exe") else proc
+
+
+# Windows surfaces that sit on top of your app for a moment (the lock
+# screen, Start, search, the touch keyboard, a UAC prompt). Focusing one is
+# not switching apps, so the sensor keeps reporting the app underneath.
+_TRANSIENT_PROCESSES = frozenset({
+    "lockapp.exe", "logonui.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
+    "searchhost.exe", "searchapp.exe", "searchui.exe", "textinputhost.exe",
+    "credentialuibroker.exe", "consent.exe",
+})
+
+
+def keeps_previous_app(process_name: str, pid: int, own_pid: int, parent_pid: int | None = None) -> bool:
+    """True when this foreground window shouldn't count as a new app: one
+    of Nikki's own windows (clicking or dragging her) or a transient
+    Windows surface. The sensor then keeps whatever it last reported."""
+    if pid and (pid == own_pid or parent_pid == own_pid):
+        return True
+    return (process_name or "").lower() in _TRANSIENT_PROCESSES
+
+
+# _poll_once's "nothing changed, keep the last reading" result.
+_KEEP = object()
 
 
 class AppFocusSensor:
@@ -294,8 +350,10 @@ class AppFocusSensor:
 
     def _run(self) -> None:
         while not self._stop.wait(_APP_POLL_S):
-            app, rect, title, fullscreen = self._poll_once()
-            self._set_current(app, rect, title, fullscreen)
+            reading = self._poll_once()
+            if reading is _KEEP:
+                continue
+            self._set_current(*reading)
 
     def _set_current(
         self,
@@ -310,11 +368,12 @@ class AppFocusSensor:
             self._title = title
             self._fullscreen = fullscreen
 
-    def _poll_once(self) -> tuple[str | None, tuple[int, int, int, int] | None, str | None, bool]:
-        """One foreground-window read; (None, None, None, False) on any
-        problem (a spurious None is harmless -- reaction_for(None) is
-        silent, and a missing rect just means no window-sit/peek target
-        this cycle)."""
+    def _poll_once(self):
+        """One foreground-window read: (app, rect, title, fullscreen), _KEEP
+        for Nikki's own window or a transient Windows surface (see
+        keeps_previous_app), or (None, None, None, False) on any problem (a
+        spurious None is harmless -- reaction_for(None) is silent, and a
+        missing rect just means no window-sit/peek target this cycle)."""
         try:
             gui, process = _win32()
             if gui is None:
@@ -326,12 +385,17 @@ class AppFocusSensor:
             title = gui.GetWindowText(hwnd)
             rect = gui.GetWindowRect(hwnd)
             name = ""
+            parent_pid = None
             try:
                 import psutil
 
-                name = psutil.Process(pid).name()
+                proc = psutil.Process(pid)
+                name = proc.name()
+                parent_pid = proc.ppid()
             except Exception:
                 pass
+            if keeps_previous_app(name, pid, os.getpid(), parent_pid):
+                return _KEEP
             return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, rect)
         except Exception:
             return None, None, None, False

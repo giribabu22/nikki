@@ -60,6 +60,20 @@ def test_on_app_focused_respects_cooldown_via_brain(monkeypatch):
     assert spoken == []  # still within cooldown
 
 
+def test_on_app_focused_skips_an_app_you_just_came_back_to(monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    spoken = []
+    b = _bare_bubble()
+    b._say_ambient = lambda text: spoken.append(text) or True
+    b._on_app_focused(app="vs code")
+    assert len(spoken) == 1
+    b._last_app_reaction = 0.0  # even with the cooldown long gone...
+    b._on_app_focused(app="chrome")  # ...the first visit to chrome speaks
+    b._last_app_reaction = 0.0
+    b._on_app_focused(app="vs code")  # ...but returning to vs code does not
+    assert len(spoken) == 2
+
+
 def test_on_app_focused_silent_in_fullscreen(monkeypatch):
     monkeypatch.setattr("random.random", lambda: 0.0)
     spoken = []

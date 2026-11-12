@@ -243,6 +243,11 @@ def test_habit_line_fallbacks():
     assert habit_line("unknown", "thing") == "Looks like thing time!"
 
 
+def test_app_habit_line_never_speaks_a_raw_process_name():
+    assert habit_line("app_focused", "shellexperiencehost") == "Right on schedule, huh?"
+    assert "windowsterminal" not in habit_line("app_focused", "windowsterminal").lower()
+
+
 # -- window env override ----------------------------------------------------
 
 

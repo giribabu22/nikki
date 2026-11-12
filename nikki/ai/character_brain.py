@@ -67,6 +67,9 @@ class BrainSignals:
     # before Phase 3 wiring existed / no goal system attached -- optional
     # and defaulted so every pre-Phase-3 caller/test keeps working.
     current_goal: str | None = None
+    # She already saw this app recently (you're bouncing between windows),
+    # so focusing it again isn't news worth a remark.
+    app_seen_recently: bool = False
 
 
 def _tier_ok(signals: BrainSignals) -> bool:
@@ -106,8 +109,11 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
         return None
     if signals.focus_mode == "fullscreen":
         return None
-    # 4. cooldown
+    # 4. cooldown, and novelty: switching back to an app you were just in
+    # is not worth a comment, however long ago the last comment was.
     if not _cooldown_ok(signals):
+        return None
+    if signals.app_seen_recently:
         return None
     # 5. emotional state: higher curiosity raises both the chance of
     # reacting at all and how "engaged" the reaction reads.

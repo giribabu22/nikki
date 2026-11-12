@@ -24,7 +24,7 @@ from datetime import date, datetime
 
 from nikki.core import debug_log
 from nikki.core.config import MEMORY_EVENTS_FILE, MEMORY_HABITS_FILE
-from nikki.ai.context import reaction_for
+from nikki.ai.context import display_name, reaction_for
 from nikki.core.save import load_json, save_json_atomic, save_jsonl_atomic
 
 # Bus events the pet logs (with a timestamp) as potential habits.
@@ -69,7 +69,9 @@ def habit_line(event: str, value: str, friend: bool = False) -> str:
         line = reaction_for(value)
         if line:
             return line
-        return f"Looks like {value} time!" if value else "Looks like app time!"
+        # Never a raw process name ("Looks like windowsterminal time!").
+        name = display_name(value)
+        return f"Looks like {name} time!" if name else "Right on schedule, huh?"
     if event == "game_win":
         return "Winning time, buddy!" if friend else "Winning time!"
     if event == "music_state":

@@ -93,6 +93,15 @@ def test_decide_app_focus_rejected_for_app_with_no_reaction_line():
     assert decision.target == "notepad"
 
 
+def test_decide_app_focus_rejected_for_app_seen_recently():
+    # Bouncing VS Code <-> browser: going back to an app isn't news.
+    assert character_brain.decide_app_focus(_signals(app_seen_recently=True)) is None
+
+
+def test_decide_app_focus_rejected_for_unnamed_app():
+    assert character_brain.decide_app_focus(_signals(app="shellexperiencehost")) is None
+
+
 def test_decide_app_focus_priority_is_ambient():
     decision = character_brain.decide_app_focus(_signals())
     assert decision.priority == state_machine.AMBIENT

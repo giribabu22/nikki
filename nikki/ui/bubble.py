@@ -913,6 +913,7 @@ class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin
         self._dying_until = 0.0  # monotonic time the Quick Draw "playing dead" flourish runs until
         self._celebrating_until = 0.0  # monotonic time the game_win confetti overlay runs until
         self._last_app_reaction = 0.0  # cooldown for focused-app quips (Phase 4)
+        self._app_seen_at: dict[str, float] = {}  # app -> when last focused (novelty gate)
         self._last_teased_at = 0.0  # Phase 12 gap-fill: monotonic time "teased" last fired, for the apology gesture
         # Phase 9: one cooldown ledger for every table-driven reaction event
         # (proximity/music/presence/notification/drag/teased/click/double_click/

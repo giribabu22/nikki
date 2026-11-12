@@ -25,7 +25,9 @@ from nikki.ui.ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
 _DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish holds before reviving
 _SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds the REACTING tier
-_APP_REACTION_COOLDOWN_S = 60  # don't react to every alt-tab; focused-app quips are rare
+_APP_REACTION_COOLDOWN_S = 600  # don't react to every alt-tab; focused-app quips are rare
+# An app she saw focused within this long isn't new: no remark on the way back.
+_APP_NOVELTY_S = 2 * 3600.0
 _PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
 _CURSOR_PLAY_PX = 140  # the area around her where waving the cursor reads as play
 # The tone the LLM tags its own reply with is a softer signal than what you
@@ -429,6 +431,12 @@ class ReactionsMixin:
             for what in self.worker.state.reminders.check_app_trigger(app):
                 reminders.propose(self.worker.state, what)
         now = time.monotonic()
+        seen = getattr(self, "_app_seen_at", None)
+        if seen is None:
+            seen = self._app_seen_at = {}
+        seen_recently = bool(app) and now - seen.get(app, float("-inf")) < _APP_NOVELTY_S
+        if app:
+            seen[app] = now
         signals = character_brain.BrainSignals(
             status=self.status,
             dragging=self._drag_offset is not None,
@@ -441,6 +449,7 @@ class ReactionsMixin:
             now=now,
             roll=random.random(),
             current_goal=self.worker.state.daily_life.current_goal,
+            app_seen_recently=seen_recently,
         )
         decision = character_brain.decide_app_focus(signals)
         debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))

@@ -379,6 +379,17 @@ class MenuMixin:
             if ok and text.strip():
                 self.worker.submit_command(text.strip())
 
+    def _situation_hud_lines(self) -> list[str]:
+        """One HUD line for what she thinks you're doing (P3): focus state and
+        the guess with its confidence, only while activity insights run."""
+        current = getattr(self.worker.state, "situation", None)
+        if current is None:
+            return []
+        guess = (
+            f"{current.guess.claim} ({round(current.guess.confidence * 100)}%)" if current.guess is not None else "no guess"
+        )
+        return [f"Situation: {current.focus_state}, {guess}"]
+
     def _show_feature_status(self) -> None:
         """Right-click menu Feature Status: several real features (presence
         scan, app awareness, OS notifications, weather visuals...) do
@@ -523,6 +534,7 @@ class MenuMixin:
             "",
             f"Context: {activity}",
             f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
+            *self._situation_hud_lines(),
             *self._agenda_hud_lines(),
             *self._camera_hud_lines(),
             "",

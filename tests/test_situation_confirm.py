@@ -79,3 +79,15 @@ def test_unclear_answer_changes_nothing(tmp_path, monkeypatch):
     situation.refresh(state, NOW)
     candidate, outcome = _answer(state, [], monkeypatch, "hmm what")
     assert outcome is None and state.beliefs.get(candidate.id).status == beliefs.INFERRED
+
+
+def test_deep_focus_makes_support_focus_eligible_in_any_app():
+    from nikki.ai import goals
+
+    base = dict(hour=10, mood="happy", energy=60.0, sleepiness=10.0, curiosity=50.0, playfulness=50.0,
+                affection_level="friend", idle_ticks=0, status="idle", dragging=False)
+    chrome = goals.GoalSignals(focus_mode="normal", **base)
+    assert goals.goal_for(goals.SUPPORT_FOCUS).eligible(chrome) is False
+    deep = goals.GoalSignals(focus_mode="normal", deep_focus=True, **base)
+    assert goals.goal_for(goals.SUPPORT_FOCUS).eligible(deep) is True
+    assert goals.pick_goal(deep, {}, 0.0).name == goals.SUPPORT_FOCUS

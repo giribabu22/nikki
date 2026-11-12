@@ -64,6 +64,9 @@ class GoalSignals:
     # Minutes the current focus_mode has held (M2) -- defaulted so callers
     # predating SUPPORT_FOCUS keep working.
     focus_minutes: float = 0.0
+    # The situation model's verdict (nikki/mind/situation.py): long, steady
+    # work in one app, whatever the app -- not only VS Code.
+    deep_focus: bool = False
 
 
 @dataclass(frozen=True)
@@ -160,7 +163,8 @@ GOALS: tuple[Goal, ...] = (
         priority=1.0,
         duration_s=(300.0, 600.0),
         cooldown_s=0.0,
-        eligible=lambda s: not _busy(s) and s.focus_mode == "coding" and s.focus_minutes >= _FOCUS_SETTLE_MINUTES,
+        eligible=lambda s: not _busy(s)
+        and (s.deep_focus or (s.focus_mode == "coding" and s.focus_minutes >= _FOCUS_SETTLE_MINUTES)),
         dominant=True,
     ),
     Goal(

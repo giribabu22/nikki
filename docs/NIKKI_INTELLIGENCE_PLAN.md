@@ -19,7 +19,7 @@ built twice.
 | P0 Land the current work | Phases 1-4 committed, app launched live once | S | - | **Committed** `2d27473` 2026-11-12; live run not done |
 | P1 Speech gateway + traces | One speech door, "why did you say that" | - | - | **Done** (`77d8a5c`) |
 | P2 Activity & session history | Activity segments, switch rate, project key, permanent daily digests | M | P0 | **Done** 2026-11-12 (`0634c92`..`a956ab5`); not yet run live |
-| P3 User understanding | A situation model with observed/inferred/confirmed and confidence | M-L | P2 | open |
+| P3 User understanding | A situation model with observed/inferred/confirmed and confidence | M-L | P2 | **Done** 2026-11-12 (`d78c969`..HEAD); not yet run live |
 | P4 Memory & recall | One recall API over every store, "continue from yesterday", inspect/correct/forget | M | P2 | open |
 | P5 Project intelligence | Project registry, read-only git signals, error loops, next steps | L | P3, P4 | open |
 | P6 Planning & tasks | Task model, realistic daily plan, carry-over, weekly review | L | P4 | open |

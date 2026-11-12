@@ -351,6 +351,7 @@ class ReactionsMixin:
             status=self.status,
             dragging=self._drag_offset is not None,
             focus_minutes=(time.monotonic() - getattr(self, "_focus_mode_since", time.monotonic())) / 60.0,
+            deep_focus=getattr(getattr(self.worker.state, "situation", None), "focus_state", None) == "deep",
         )
         new_goal = self.worker.state.daily_life.check(
             signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()

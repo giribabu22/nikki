@@ -171,6 +171,9 @@ class WanderMixin:
         if self._playing_dead():
             self._wander_timer.start(2_000)  # Quick Draw death flourish -- check back once it's over
             return
+        if self._hop is not None:
+            self._wander_timer.start(500)  # mid-hop onto or off a window
+            return
         mode = self.worker.context.focus_mode
         if mode == "fullscreen":
             self._wander_timer.start(5_000)  # frozen -- check back once the fullscreen app loses focus
@@ -291,15 +294,14 @@ class WanderMixin:
                 window_sit_chance = _WINDOW_SIT_CHANCE * observe_mult
                 window_peek_chance = _WINDOW_PEEK_CHANCE * observe_mult
                 roll = random.random()
-                if roll < window_sit_chance:
-                    x = random.randint(wleft, wright - self.width())
-                    y = max(0, wtop - self.height())
-                    self._pending_window_sit = True
-                    self._patrol_facing = None
-                    self._wander_target = QPoint(x, y)
-                    self._begin_walk(1 if x >= self.x() else -1)
-                    return
-                if roll < window_sit_chance + window_peek_chance:
+                hwnd = getattr(self.worker.context, "current_hwnd", None)
+                if roll < window_sit_chance and hwnd:
+                    # Attached to THIS window (by handle): she walks to the floor
+                    # under it and hops up (ui_perch.py).
+                    x_hint = random.randint(wleft, max(wleft, wright - self.width()))
+                    if self._try_perch(hwnd, window_rect, x_hint):
+                        return
+                elif window_sit_chance <= roll < window_sit_chance + window_peek_chance:
                     x = random.randint(wleft, wright - self.width())
                     y = max(0, wtop - self.height() // 2)  # a shallower peek, half-height over the edge
                     self._pending_window_peek = True
@@ -624,9 +626,7 @@ class WanderMixin:
         # short sit duration.
         if self._pending_window_sit:
             self._pending_window_sit = False
-            if sprites.SIT:
-                self._sitting_on_window = True
-                self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting_on_window)
+            if sprites.SIT and self._hop_onto_window():
                 return
         # Arrived at the quiet-sit spot (music/video focus_mode) -- always
         # sits, no dice roll, and stays until focus_mode moves on (see
@@ -657,22 +657,6 @@ class WanderMixin:
         delay = random.uniform(*_SIT_DURATION_S)
         self._stand_up_at = time.monotonic() + delay
         QTimer.singleShot(int(delay * 1000) + 50, self._maybe_stand_up_from_idle_sit)
-
-    def _settle_sitting_on_window(self) -> None:
-        """Sitting on the active window is a much longer stay than a normal
-        sit -- "keeps you company" while you work -- and ends either when
-        the window-follow timer notices there's no window to sit on anymore
-        (_reposition_on_window) or this safety timeout elapses, whichever
-        comes first."""
-        self._sitting = True
-        self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
-        QTimer.singleShot(int(random.uniform(*_WINDOW_SIT_DURATION_S) * 1000), self._leave_window_seat)
-
-    def _leave_window_seat(self) -> None:
-        if not self._sitting_on_window:
-            return  # already left some other way (picked up, window gone)
-        self._sitting_on_window = False
-        self._maybe_stand_up_from_idle_sit()
 
     def _settle_quiet_sit(self) -> None:
         self._sitting = True
@@ -732,27 +716,6 @@ class WanderMixin:
             self._exit_quiet_sit_mode()
         if old == "fullscreen" and new != "fullscreen":
             self._wander_timer.start(2_000)
-
-    def _reposition_on_window(self) -> None:
-        """Runs on a light timer while sitting on the active window: keeps
-        the pet anchored to the window's top edge as it moves/resizes
-        ("moves with the window when dragged"), and stands up once the
-        window sensor no longer has a meaningful rect (focus moved to
-        something without a real window, or app awareness got disabled)."""
-        if not self._sitting_on_window or self._drag_offset is not None:
-            return
-        rect = self.worker.context.current_window_rect
-        if rect is None:
-            self._leave_window_seat()
-            return
-        left, top, right, _bottom = rect
-        if right - left <= self.width():
-            self._leave_window_seat()
-            return
-        target_x = max(left, min(self.x(), right - self.width()))
-        target_y = max(0, top - self.height())
-        if abs(target_x - self.x()) > 2 or abs(target_y - self.y()) > 2:
-            self.move(int(target_x), int(target_y))
 
     def _maybe_stand_up_from_idle_sit(self) -> None:
         if not self._sitting:

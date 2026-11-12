@@ -69,6 +69,14 @@ _ACTIONS = {
     },
 }
 
+# Sitting on a ledge (a window's top edge): a model with a perch pose plays it
+# instead of its ground sit, and PERCH_DANGLE is the share of her height below
+# the seat line -- her dangling legs -- so the pet window can be placed with
+# the legs overlapping the window and the seat on its top edge (motion.
+# perch_position). Models without one sit on the edge as they do anywhere.
+PERCH_ACTION = {"michelle": "perch"}
+PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py renders against a drawn ledge
+
 # Model actions that hand back to idle by themselves when their clip ends (the
 # model QML's onFinished). The others loop until told otherwise.
 _SELF_ENDING = {
@@ -232,6 +240,7 @@ class AvatarDriver:
         mic_level: float = 0.0,
         now: float = 0.0,
         expression: str | None = None,
+        perched: bool = False,
     ) -> dict[str, object]:
         """`playing` is the scene's current action, read back each tick: a
         self-ending one-shot (a 2s wave) outlasts the pet's sprite timing for
@@ -239,8 +248,12 @@ class AvatarDriver:
         `look` is where her mode says to look, `cursor` the pointer's offset
         from her head in screen pixels (+x right, +y down). `expression` is
         the feeling her face shows when it differs from `mood` -- the
-        transient emotion of the line she is speaking (expressions.py)."""
+        transient emotion of the line she is speaking (expressions.py).
+        `perched` is true while she sits on a window's edge: a seated action
+        then plays the model's perch pose, when it has one."""
         target = self.action_for(action)
+        if perched and action in ("sitting", "sit_down") and self.model in PERCH_ACTION:
+            target = PERCH_ACTION[self.model]
         # Her voice starting on an otherwise idle body: a small nod into the line.
         if voice_live and not self._voice_was_live and target == self.idle:
             target = self._actions.get("talk", target)

@@ -36,6 +36,8 @@ def test_every_mapped_action_is_one_the_model_plays(model):
         pytest.skip(f"{path.name} not present")
     known = set(re.findall(r'currentAction === "(\w+)"', path.read_text(encoding="utf-8")))
     mapped = set(avatar_3d._ACTIONS[model].values()) | avatar_3d._SELF_ENDING[model]
+    if model in avatar_3d.PERCH_ACTION:
+        mapped.add(avatar_3d.PERCH_ACTION[model])
     assert mapped <= known, mapped - known
 
 
@@ -382,3 +384,20 @@ def test_blend_generator_attaches_followers_and_leaves_other_models_alone():
         assert f"position: bone.mapPositionFromScene(lowerLeg_{side}_end.scenePosition)" in out
         assert f"foot_{side}_position_1.qad" not in out and f"foot_{side}_rotation_1.qad" in out
     assert blend._attach_followers(sample, "Michelle.qml") == sample
+
+
+def test_sitting_on_a_window_edge_plays_the_perch_pose():
+    d = avatar_3d.AvatarDriver("michelle")
+    assert _frame(d, action="sitting")["action"] == "sit"  # on the ground: the ordinary sit
+    d = avatar_3d.AvatarDriver("michelle")
+    assert _frame(d, action="sitting", perched=True)["action"] == "perch"
+    assert _frame(d, action="idle", perched=True)["action"] == "idle"  # only a seated action perches
+    # Models without a perch pose sit on the edge as they sit anywhere.
+    robot = avatar_3d.AvatarDriver("robot")
+    assert _frame(robot, action="sitting", perched=True)["action"] == "Sitting"
+
+
+def test_the_perch_pose_is_in_michelles_model_and_has_a_seat_line():
+    text = (avatar_3d.SCENE_DIR / "michelle" / "MichelleBlend.qml").read_text(encoding="utf-8")
+    assert '"perch": clip_perch_timeline' in text
+    assert 0.0 < avatar_3d.PERCH_DANGLE["michelle"] < 0.6

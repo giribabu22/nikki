@@ -69,6 +69,10 @@ class DragMixin:
         self._pending_window_sit = False
         self._pending_window_peek = False
         self._sitting_on_window = False  # picking it up cancels a window-sit too
+        self._cancel_hop()
+        self._perch_hwnd = None
+        self._perch_token += 1  # a stay timer from the seat she was just lifted off must not fire
+        self._set_follow_rate(fast=False)
         self._pending_quiet_sit = False
         self._sitting_quiet = False  # picking it up cancels a quiet-sit too
         self._quiet_sit_reason = None

@@ -32,6 +32,7 @@ def main() -> int:
     ap.add_argument("--wait", type=float, default=2.5)
     ap.add_argument("--size", default="340x440")
     ap.add_argument("--compact", action="store_true", help="the pet's tight framing")
+    ap.add_argument("--prop", action="append", default=[], metavar="NAME=VALUE", help="set a scene property (numbers and true/false are converted), e.g. compactCenterY=0.9")
     ap.add_argument("--scene", help="a scene .qml to load instead of the model's desktop scene (e.g. one on the unblended source model)")
     args = ap.parse_args()
 
@@ -52,6 +53,15 @@ def main() -> int:
     root = view.rootObject()
     root.setProperty("facing", args.facing)
     root.setProperty("compact", args.compact)
+    for item in args.prop:
+        name, _, raw = item.partition("=")
+        value = {"true": True, "false": False}.get(raw.lower())
+        if value is None:
+            try:
+                value = float(raw)
+            except ValueError:
+                value = raw
+        root.setProperty(name, value)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     queue = list(args.actions)

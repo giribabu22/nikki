@@ -116,6 +116,16 @@ class Avatar3DMixin:
         self._avatar_3d = view
         self._avatar_driver = AvatarDriver(model)
 
+    def perch_dangle(self) -> float:
+        """The share of her height that hangs below the seat when she sits on
+        a ledge in her current 3D model (0 in 2D, or a model that just sits
+        on the edge)."""
+        if self._avatar_driver is None:
+            return 0.0
+        from nikki.avatar.avatar_3d import PERCH_DANGLE
+
+        return PERCH_DANGLE.get(self._avatar_driver.model, 0.0)
+
     def _hide_avatar_3d(self) -> None:
         if self._avatar_3d_view is not None:
             self._avatar_3d_view.hide()
@@ -163,6 +173,7 @@ class Avatar3DMixin:
             # While a line plays, her face wears that line's emotion (the
             # performance's), as the drawn 2D face already does.
             expression=getattr(self, "_performance_mood", None) or self.mood,
+            perched=bool(getattr(self, "_sitting_on_window", False)),
         )
         if props:
             self._avatar_3d.apply(props)

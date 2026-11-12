@@ -55,6 +55,7 @@ TIMELINES = [
     # Built from her own skeleton by scripts/make_michelle_sit.py (no source clip).
     ("sit", [("sit", ["sit", "SitIdle", "sitting"], "loop", None, None)]),
     ("sitSleep", [("sit_sleep", ["sit_sleep"], "loop", None, None)]),
+    ("perch", [("perch", ["perch"], "loop", None, None)]),
     ("agree", [("happy", ["happy", "agree"], "once", None, None)]),
     ("headShake", [("shy", ["shy", "headShake"], "once", None, None)]),
     ("sneak", [("surprise", ["surprise", "sneak_pose"], "once", None, None)]),

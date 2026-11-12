@@ -1,19 +1,20 @@
 """Give Michelle real seated clips: "sit" (on the ground, knees drawn up,
-forearms resting on them, breathing) and "sit_sleep" (arms folded over her
-knees, head down on them).
+forearms resting on them, breathing), "sit_sleep" (arms folded over her
+knees, head down on them) and "perch" (sitting on a ledge -- a window's top
+edge -- with her legs hanging down and swinging slowly, hands beside her).
 
 Michelle's rig came with no sitting animation, so every sit used to play her
 "sad" standing pose. These clips are built from her own skeleton: start from
 the first frame of her idle clip, aim each changed bone at a target direction
-in world space (Y up, +Z the way she faces, +X her left), lower the hips to
-the ground, and convert back to the rig's local rotations. A slow breath (a
-few degrees through the spine and arms) keeps the pose from looking frozen.
+in world space (Y up, +Z the way she faces, +X her left), place the hips, and
+convert back to the rig's local rotations. A slow breath (a few degrees
+through the spine and arms) or leg swing keeps the pose from looking frozen.
 
-Writes  nikki/assets/3d/michelle/animations/mixamorig_<Bone>_{rotation,position}_{sit,sitSleep}.qad
+Writes  nikki/assets/3d/michelle/animations/mixamorig_<Bone>_{rotation,position}_{sit,sitSleep,perch}.qad
 then regenerates Michelle.qml's timelines and MichelleBlend.qml.
 
 Run:  python scripts/make_michelle_sit.py
-Check by eye:  python scripts/render_avatar.py michelle sit --out <dir>
+Check by eye:  python scripts/render_avatar.py michelle perch --out <dir>
 """
 from __future__ import annotations
 
@@ -115,6 +116,38 @@ def build_pose(bones, order, root, base_local, targets, breath: float):
     return local
 
 
+PERCH_HIPS_Y = 62.0  # world height of the hips when sitting on a ledge, feet hanging below
+PERCH_HIPS_Z = -4.0
+PERCH_SWING_MS = 4800  # one slow swing of the legs, forward and back
+
+
+def _perch_targets(swing: float) -> dict[str, tuple]:
+    """Sitting on an edge: thighs forward along it, shins hanging straight
+    down (swinging `swing` forward on one leg, the same back on the other),
+    hands resting on the ledge beside her."""
+    return {
+        "LeftUpLeg": (0.16, -0.02, 1.0), "RightUpLeg": (-0.16, -0.02, 1.0),
+        "LeftLeg": (0.02, -1.0, 0.10 + swing), "RightLeg": (-0.02, -1.0, 0.10 - swing),
+        "LeftFoot": (0.0, -0.45, 0.89), "RightFoot": (0.0, -0.45, 0.89),
+        "LeftArm": (0.14, -0.94, 0.30), "RightArm": (-0.14, -0.94, 0.30),
+        "LeftForeArm": (0.02, -0.55, 0.83), "RightForeArm": (-0.02, -0.55, 0.83),
+        "Spine": (0, 0.98, 0.20), "Spine1": (0, 0.99, 0.14), "Neck": (0, 0.99, 0.12),
+    }
+
+
+def _clips():
+    """(name, hips world position, [(time ms, targets, breath)]) for each clip."""
+    sit_hips = (0.0, SIT_HIPS_Y, SIT_HIPS_Z)
+    for name, sleep in (("sit", False), ("sitSleep", True)):
+        targets = _pose_targets(sleep)
+        yield name, sit_hips, [(0.0, targets, 0.0), (BREATH_MS / 2, targets, 1.0), (float(BREATH_MS), targets, 0.0)]
+    swings = (-0.20, 0.0, 0.20, 0.0, -0.20)
+    step = PERCH_SWING_MS / (len(swings) - 1)
+    yield "perch", (0.0, PERCH_HIPS_Y, PERCH_HIPS_Z), [
+        (i * step, _perch_targets(swing), 0.0) for i, swing in enumerate(swings)
+    ]
+
+
 def main() -> int:
     bones = R.parse_skeleton(R.MICHELLE_QML)
     root = R.armature_rotation(R.MICHELLE_QML)
@@ -124,13 +157,11 @@ def main() -> int:
         path = R.MICHELLE_ANIM / f"mixamorig_{b}_rotation_idle.qad"
         if path.exists():
             base[b] = np.array(R.read_qad(path)[1][0][2])
-    hips_world = np.array([0.0, SIT_HIPS_Y, SIT_HIPS_Z])
-    hips_local = R.qrot(R.qinv(root), hips_world)
 
-    for name, sleep in (("sit", False), ("sitSleep", True)):
-        targets = _pose_targets(sleep)
-        times = [0.0, BREATH_MS / 2, float(BREATH_MS)]
-        poses = [build_pose(bones, order, root, base, targets, breath) for breath in (0.0, 1.0, 0.0)]
+    for name, hips, frames in _clips():
+        hips_local = R.qrot(R.qinv(root), np.array(hips, dtype=float))
+        times = [t for t, _targets, _breath in frames]
+        poses = [build_pose(bones, order, root, base, targets, breath) for _t, targets, breath in frames]
         for stale in R.MICHELLE_ANIM.glob(f"mixamorig_*_{name}.qad"):
             stale.unlink()
         prev: dict[str, np.ndarray] = {}
@@ -145,7 +176,7 @@ def main() -> int:
             R.write_qad(R.MICHELLE_ANIM / f"mixamorig_{b}_rotation_{name}.qad", R.QAD_QUAT, keys)
         R.write_qad(R.MICHELLE_ANIM / f"mixamorig_Hips_position_{name}.qad", R.QAD_VEC3,
                     [(t, list(hips_local)) for t in times])
-        print(f"{name:9s} {len(order)} bones, {BREATH_MS} ms breath")
+        print(f"{name:9s} {len(order)} bones, {len(times)} keys over {times[-1]:.0f} ms")
 
     R.write_timelines(list(bones))
     blend_3d_models.convert(R.MICHELLE_QML)

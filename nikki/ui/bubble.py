@@ -112,6 +112,7 @@ from nikki.ui import ui_setup
 from nikki.ui.ui_interview_dashboard import InterviewDashboard
 from nikki.ui.ui_chat_bar import QuickChatBar
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
+from nikki.ui.ui_perch import PerchMixin
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
 
 _REAUTH_INTERVAL_S = 600  # re-check identity if it's been this long since last confirmed
@@ -734,7 +735,7 @@ class BrowserWorker:
             web_actions.reset_music_session()
 
 
-class Bubble(DragMixin, WanderMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
+class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
     # Emitted from the talk hotkey's own thread (talk_hotkey.py); Qt queues
     # it onto the UI thread, where _on_talk_hotkey runs.
     talk_hotkey_pressed = Signal()

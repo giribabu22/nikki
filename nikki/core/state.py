@@ -46,6 +46,7 @@ from nikki.ai.threads import ThreadStore
 from nikki.mind.beliefs import BeliefStore
 from nikki.mind.day_plan import PlanStore
 from nikki.mind.digests import DigestStore
+from nikki.mind.learning import LearningStore
 from nikki.mind.projects import ProjectRegistry
 from nikki.mind.suggestions import SuggestionLog
 from nikki.mind.tasks import ProposedTasks
@@ -121,6 +122,8 @@ class NikkiState:
         self.proposed_tasks = ProposedTasks()
         # P7: offers of help and how each turned out (nikki/mind/suggestions.py).
         self.suggestions = SuggestionLog()
+        # P8: what the user is learning and how far (nikki/mind/learning.py).
+        self.learning = LearningStore()
         self.situation = None
         # M1: questions Nikki is waiting on an answer to -- the next tap is
         # heard as the answer (see nikki/ai/threads.py, commands.py).

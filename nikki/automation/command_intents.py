@@ -919,7 +919,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         plan_store = getattr(state, "plan_store", None)
         if plan_store is not None:
             plan_store.forget_all()
-        for attr in ("proposed_tasks", "projects", "suggestions"):
+        for attr in ("proposed_tasks", "projects", "suggestions", "learning"):
             store = getattr(state, attr, None)
             if store is not None:
                 store.forget_all()

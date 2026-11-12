@@ -799,6 +799,50 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
     return None
 
 
+def _run_suggested(state: NikkiState, command_text: str) -> None:
+    """Carry out what a suggestion offered, through the same registry and risk
+    tiers as any other command: low risk runs, medium asks first, high refuses."""
+    matched = REGISTRY.match(command_text)
+    if matched is None:
+        return
+    intent, info = matched
+    if intent.risk == Risk.HIGH:
+        _say(state, "I can't do that one myself.", reason="I said that because the suggested action is restricted.")
+        return
+    if intent.risk == Risk.MEDIUM and getattr(state, "threads", None) is not None:
+        question = REGISTRY.confirm_question(intent, command_text, info) or f"Should I {intent.description or intent.name.lower().replace('_', ' ')}?"
+        state.threads.open(threads.CONFIRM, question, context={
+            "pending_intent": intent.name, "text": command_text, "source": "suggestion", "match_info": info})
+        _say(state, question, reason="I asked first because that action needs your OK.")
+        return
+    REGISTRY.dispatch(state, command_text, source="suggestion")
+
+
+def _answer_suggestion(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    """yes runs the offer, "later" snoozes it (neutral for restraint), no declines it."""
+    from nikki.mind import triggers
+
+    if threads._has_any(text, threads._LATER):
+        _say(state, "Okay, I'll hold off.", reason="I said that because you put my suggestion off.")
+        return "later"
+    yes = threads.parse_yes_no(text)
+    if yes is None:
+        return None
+    if not yes:
+        _say(state, "Okay.", reason="I said that because you turned my suggestion down.")
+        return "no"
+    kind, context = thread.context.get("kind", ""), thread.context
+    with _trace_scope(state, f"I did that because you accepted my {kind.replace('_', ' ')} suggestion.", source=f"suggestion:{kind}"):
+        if kind == "meeting_prep":
+            _say(state, triggers.prep_text(state, context.get("meeting", "your meeting"), context.get("project") or None),
+                 reason="I said that because you wanted a prep for your meeting.")
+        else:
+            command = triggers.command_for(kind, context)
+            if command:
+                _run_suggested(state, command)
+    return "yes"
+
+
 def _answer_task_strike(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     """A task slipped three days running: drop it, halve its estimate, or keep it."""
     from nikki.mind import day_plan
@@ -841,6 +885,7 @@ def _answer_confirm_situation(spoken_text: str, text: str, thread, state: NikkiS
 _THREAD_ANSWERS = {
     threads.CONFIRM_SITUATION: _answer_confirm_situation,
     threads.TASK_STRIKE: _answer_task_strike,
+    threads.SUGGESTION: _answer_suggestion,
     threads.WEATHER_PLACE: _answer_weather_place,
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,

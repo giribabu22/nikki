@@ -149,6 +149,8 @@ def agenda_cause(proposals: list, now: float, returned_at: float = 0.0) -> str:
     first = proposals[0]
     source = getattr(first, "source", "") or "agenda"
     data = getattr(first, "data", {}) or {}
+    if data.get("suggestion") and data.get("evidence"):
+        return one_sentence(f"I suggested that because {data['evidence']}")
     if source == "reminder":
         whats = [getattr(p, "data", {}).get("what") or getattr(p, "text", "") for p in proposals]
         label = quote_snippet(whats[0]) if len(whats) == 1 else f"{len(whats)} reminders"

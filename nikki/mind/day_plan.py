@@ -226,6 +226,10 @@ class PlanStore:
             "finalized": keep if keep else previous.get("finalized"),
         })
 
+    def planned_ids(self, day: date) -> set[str]:
+        data = self._load()
+        return set(data.get("task_ids", [])) if data.get("day") == day.isoformat() else set()
+
     def lines(self, day: date) -> list[str]:
         data = self._load()
         return list(data.get("lines", [])) if data.get("day") == day.isoformat() else []

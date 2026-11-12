@@ -139,3 +139,110 @@ def pick(candidates: list[Suggestion], log: SuggestionLog, now: float, speech_fa
         if log.blocked(suggestion.kind, now, suggestion.key, speech_factor) is None:
             return suggestion
     return None
+
+
+# -- the tick: context in, one proposal out -------------------------------------
+
+
+def command_for(kind: str, context: dict) -> str | None:
+    """The ordinary command a "yes" runs, so every action passes through the
+    intent registry and its risk tiers. meeting_prep is read-only and is
+    spoken directly (see prep_text)."""
+    project = context.get("project") or ""
+    if kind == "debug_offer":
+        return f"add investigate the failing build{' in ' + project if project else ''} to my to-do list"
+    if kind == "reschedule_offer":
+        return "help me plan today"
+    if kind == "focus_offer":
+        return "focus mode"
+    if kind == "milestone_nudge" and project:
+        return f"where is {project} at"
+    return None
+
+
+def prep_text(state, meeting: str, project: str | None) -> str:
+    """What she knows that helps before a meeting: the open tasks that name it
+    (or its project), the project's latest decision and its git state."""
+    from nikki.mind import projects as projects_mod
+
+    notes = getattr(state, "notes", None)
+    if project:
+        tasks_ = [t["text"] for t in projects_mod.project_tasks(notes, project)]
+    else:
+        wanted = _words(meeting)
+        tasks_ = [t["text"] for t in (notes.pending_todos() if notes is not None else []) if _words(t["text"]) & wanted]
+    parts = [f"For {meeting}."]
+    if tasks_:
+        parts.append("Open tasks: " + "; ".join(tasks_[:3]) + ".")
+    if project:
+        know = projects_mod.project_knowledge(getattr(state, "semantic_memory", None), project)
+        if know["decision"]:
+            parts.append(f"Your last decision on {project}: {know['decision'][-1]}.")
+        if know["lesson"]:
+            parts.append(f"A lesson to remember: {know['lesson'][-1]}.")
+        registry = getattr(state, "projects", None)
+        git = projects_mod.signals_for(registry, project) if registry is not None else None
+        if git is not None and git.last_subject:
+            parts.append(f"Last commit: {git.last_subject}, with {git.changed_files} changed file{'s' if git.changed_files != 1 else ''}.")
+    if len(parts) == 1:
+        parts.append("I do not have any notes on it, so you are starting fresh.")
+    return " ".join(parts)
+
+
+def build_context(state, now: datetime) -> SuggestionContext:
+    """Gather today's picture from the stores. Missing stores just mean fewer triggers."""
+    from nikki.companion import meetings as meetings_mod
+    from nikki.mind import work_prefs
+
+    prefs = work_prefs.load()
+    notes = getattr(state, "notes", None)
+    open_items = notes.pending_todos() if notes is not None else []
+    plan_store = getattr(state, "plan_store", None)
+    planned = plan_store.planned_ids(now.date()) if plan_store is not None else set()
+    registry = getattr(state, "projects", None)
+    tracked = [p.name for p in registry.tracked()] if registry is not None else []
+    goals = getattr(state, "goals", None)
+    horizon = [g.text for g in goals.active() if g.horizon in ("week", "month")] if goals is not None else []
+    last_active: dict[str, date] = {}
+    digests = getattr(state, "digests", None)
+    if digests is not None and tracked:
+        for day in digests.days()[-30:]:
+            for name, minutes in ((digests.load(day) or {}).get("project_minutes") or {}).items():
+                if name in tracked and minutes > 0 and (name not in last_active or day > last_active[name]):
+                    last_active[name] = day
+    try:
+        agenda = meetings_mod.all_today_agenda(now)
+    except Exception:
+        agenda = []
+    return SuggestionContext(
+        now=now, situation=getattr(state, "situation", None), meetings=agenda,
+        planned_unfinished=[i["text"] for i in open_items if i["id"] in planned],
+        work_start=prefs.work_start, work_end=prefs.work_end, open_task_texts=[i["text"] for i in open_items],
+        tracked_projects=tracked, horizon_goals=horizon, project_last_active=last_active,
+    )
+
+
+def run_tick(state, now: datetime | None = None) -> Suggestion | None:
+    """The 60 s tick: sweep stale rows, work out what is due and queue the one
+    suggestion the log allows as a normal agenda proposal (so the speak-or-not
+    gate still decides when it is said)."""
+    from nikki.ai import threads
+
+    log, queue = getattr(state, "suggestions", None), getattr(state, "agenda", None)
+    if log is None or queue is None:
+        return None
+    now = now or datetime.now()
+    stamp = now.timestamp()
+    log.sweep(stamp)
+    controls = getattr(state, "user_controls", None)
+    factor = controls.quip_interval_factor() if controls is not None else 1.0
+    chosen = pick(consider(build_context(state, now)), log, stamp, factor)
+    if chosen is None:
+        return None
+    sid = log.record_proposed(chosen, stamp)
+    queue.propose(
+        chosen.kind, chosen.text, chosen.urgency, chosen.ttl_s, now=stamp,
+        data={"suggestion": sid, "evidence": chosen.why, "kind": chosen.kind},
+        thread=(threads.SUGGESTION, {"suggestion": sid, "kind": chosen.kind, **dict(chosen.extra)}),
+    )
+    return chosen

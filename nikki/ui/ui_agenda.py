@@ -104,6 +104,10 @@ class AgendaMixin:
         )
         debug_log.log("decision", event="agenda", reason=verdict.reason, detail=delivery.reason, text=delivery.text)
         agenda.delivered(delivery.proposals)
+        log = getattr(self.worker.state, "suggestions", None)
+        for proposal in delivery.proposals:
+            if log is not None and proposal.data.get("suggestion"):
+                log.mark_shown(proposal.data["suggestion"])
         if delivery.thread is not None:
             # Open before speaking, so even an instant tap finds the question.
             kind, context = delivery.thread

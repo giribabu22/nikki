@@ -90,6 +90,7 @@ from nikki.core.config import AUTH_REQUIRED
 from nikki.ai.context import DesktopContext, activity_insights_enabled
 from nikki.mind import day_plan as day_plan_module
 from nikki.mind import insights as insights_module
+from nikki.mind import triggers as suggestions_module
 from nikki.mind import situation as situation_module
 from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.companion.meetings import check_and_join_due, current_meeting
@@ -659,6 +660,7 @@ class BrowserWorker:
                 thread=(threads.TASK_STRIKE, {"task": slipped.id}),
             )
         self._propose_weekly_review()
+        suggestions_module.run_tick(self.state)
         # Phase 7: cross the daily routine bucket if the hour changed --
         # publishes routine_transition exactly once per boundary (see
         # RoutineScheduler.check), which Bubble speaks a wake/sleep quip for.

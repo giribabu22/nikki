@@ -91,6 +91,9 @@ _SYSTEM_PROMPT = (
     "Never act out something you aren't actually doing: don't narrate playing a game round, seeing their "
     "hand or screen, or opening something -- if they ask to play or do something, say you're on it in one "
     "short line and let it happen. "
+    "If the context says they cut you off, take it in stride: answer what they just said, don't "
+    "repeat yourself, and only pick your point back up if they ask (\"go on\") -- then carry on from "
+    "where you stopped instead of starting over. "
     "If you're unsure what they mean, say what you think they mean and check, instead of guessing at a "
     "task. Use their name now and then, not "
     "in every reply. Never ask for payment or signup. Always stay Nikki; if asked, you're an AI "
@@ -481,6 +484,14 @@ def build_context(state, query: str | None = None) -> dict:
 
     user_tone = recent_user_tone(state)
 
+    cut_off: list[str] = []
+    try:
+        from nikki.interaction import tts as _tts
+
+        cut_off = _tts.cut_off_lines()
+    except Exception:
+        pass
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
@@ -510,6 +521,7 @@ def build_context(state, query: str | None = None) -> dict:
         "pending_reminders": pending_reminders,
         "ongoing_tasks": ongoing_tasks,
         "active_goals": active_goals,
+        "cut_off": cut_off,
         "active_projects": active_projects,
         "user_tone": user_tone,
         "situation": situation_lines,
@@ -633,6 +645,10 @@ def _format_context(context: dict) -> str:
         parts.append(f"current goal: {context['current_goal']}")
     if context.get("user_tone"):
         parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
+    if context.get("cut_off"):
+        lines = context["cut_off"]
+        unsaid = f"; you hadn't said yet: '{' '.join(lines[1:])}'" if len(lines) > 1 else ""
+        parts.append(f"they cut you off a moment ago while you were saying: '{lines[0]}'{unsaid}")
     if context.get("ongoing_tasks"):
         parts.append(f"their open to-dos: {'; '.join(context['ongoing_tasks'])}")
     if context.get("active_goals"):

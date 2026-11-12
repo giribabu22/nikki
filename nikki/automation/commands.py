@@ -1021,6 +1021,33 @@ _MUTE_RE = re.compile(
 # "hey nikki, why aren't you answering" went unanswered with no hint why.
 _WAKE_RE = re.compile(r"\b(?:unmute|wake up|nikki|niki|nicki|nicky|nikky)\b")
 
+# Asking her to carry on after cutting her off ("sorry, go on", "you were
+# saying?"). Only means that while something is actually cut off.
+_RESUME_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|sorry|yeah|yes|right|haan|acha|nikki)[,.!]*\s+)*"
+    r"(?:go on|go ahead|continue|keep going|carry on|what were you saying|you were saying"
+    r"|finish what you were saying|finish your sentence|sorry,? go ahead)"
+    r"(?:[,\s]+(?:nikki|please|sorry))*[.!?]*$"
+)
+
+
+def _resume_cut_off(state: NikkiState, spoken_text: str, conv) -> bool:
+    """Carry on from where they cut her off. With the AI, the model gets
+    the cut-off line in its context and continues it; without, she says
+    the lines that never got played. False when nothing is cut off."""
+    lines, at = tts.cut_off_record()
+    if not lines:
+        return False
+    reason = "I picked my point back up because you asked me to go on after cutting me off."
+    if llm.available():
+        with _trace_scope(state, reason, source="llm"):
+            if _ai_reply(state, spoken_text, conv, tools=False):
+                tts.forget_cut_off(at)
+                return True
+    tts.forget_cut_off(at)
+    _say(state, "As I was saying: " + " ".join(lines), reason=reason)
+    return True
+
 _AI_DID_YOU_MEAN_CUTOFF = 0.8
 
 # Bare yes/no intents: with no question pending they answer on their own
@@ -1148,6 +1175,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     # --- Clarification & Thread resolution -----------------------------
     if _resolve_open_thread(spoken_text, state):
+        return
+
+    # --- "Go on": pick up the reply they cut off ---------------------------
+    if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
         return
 
     # --- Conversation goes to Nikki herself (AI key only) ---------------

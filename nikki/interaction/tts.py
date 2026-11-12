@@ -181,6 +181,54 @@ def interrupted() -> bool:
     return _interrupted.is_set()
 
 
+# -- What an interruption left unsaid ---------------------------------------
+# When she's cut off, the line she was in the middle of and every line
+# dropped unplayed after it are kept for a while, so "go on" can pick the
+# point back up (commands.py) and the model knows it was interrupted.
+RESUME_WINDOW_S = 180.0
+_cut_off: list[str] = []
+_cut_off_at: float | None = None
+_cut_lock = threading.Lock()
+
+
+def _start_cut_off(line: str | None, now: float) -> None:
+    global _cut_off, _cut_off_at
+    with _cut_lock:
+        _cut_off = [line] if line else []
+        _cut_off_at = now
+
+
+def _note_dropped(text: str) -> None:
+    """A line skipped because of the interrupt joins the unsaid record."""
+    with _cut_lock:
+        if _cut_off_at is not None and text and text not in _cut_off:
+            _cut_off.append(text)
+
+
+def cut_off_record(now: float | None = None) -> tuple[list[str], float | None]:
+    """(lines left unsaid by the last interruption, when it happened), or
+    ([], None) when nothing was cut off in the last RESUME_WINDOW_S. The
+    first line was partly heard; the rest were never played."""
+    now = time.monotonic() if now is None else now
+    with _cut_lock:
+        if _cut_off_at is None or not _cut_off or now - _cut_off_at > RESUME_WINDOW_S:
+            return [], None
+        return list(_cut_off), _cut_off_at
+
+
+def cut_off_lines(now: float | None = None) -> list[str]:
+    return cut_off_record(now)[0]
+
+
+def forget_cut_off(at: float | None = None) -> None:
+    """Drop the unsaid record -- only the one from `at`, when given, so a
+    fresh interruption during the resume itself survives."""
+    global _cut_off, _cut_off_at
+    with _cut_lock:
+        if at is None or at == _cut_off_at:
+            _cut_off, _cut_off_at = [], None
+
+
 def clear_interrupt() -> None:
     _interrupted.clear()
 
@@ -443,6 +491,7 @@ def _worker() -> None:
             if _interrupted.is_set():
                 # Cut off while this line was still being synthesized.
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                _note_dropped(text)
                 continue
             samples = audio[0] * gain if gain != 1.0 else audio[0]
             if VOICES[voice_name].effect == "robot":
@@ -503,6 +552,7 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
             if _interrupted.is_set():
                 # Cut off while this line was waiting its turn.
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                _note_dropped(text)
                 continue
             try:
                 envelope = performance.speech_envelope(samples, _SAMPLE_RATE)
@@ -692,6 +742,10 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
         with _generation_lock:
             if generation != _playback_generation:
                 return
+    if playback_started_at is not None or is_busy():
+        # Something was actually cut: remember it for "go on".
+        playing = current_performance.text if (playback_started_at is not None and current_performance is not None) else None
+        _start_cut_off(playing, time.monotonic())
     _interrupted.set()
     sd.stop()
     playback_started_at = None

@@ -314,6 +314,28 @@ Her mood changes how she delivers a line (pace, volume, pitch), never which
 voice she uses. Stage directions like `*stretches*` are acted out, not read
 aloud.
 
+### Talking with her
+
+- **Her mouth follows her real voice.** Each line's loudness, taken from the
+  audio she actually plays, opens the 2D mouth and drives the 3D head lift
+  and glow, so pauses and stressed words show. It runs behind playback by the
+  speaker's buffering, so it moves with what you hear.
+- **Talk or type, and switch whenever.** Typing in the chat bar stops her
+  speech and closes an open mic at once. Typed and spoken turns share one
+  conversation, so a tap after typing carries straight on.
+- **Cut her off, then say "go on".** What she was in the middle of saying is
+  kept for three minutes. "Go on", "sorry, go ahead" or "you were saying?"
+  picks the point back up instead of starting over.
+- **No dead air.** If the AI hasn't started answering after 2.5 s, she says a
+  short "Hmm, let me think." It never enters the conversation history.
+  `NIKKI_THINKING_SOUNDS=false` turns it off.
+- **She hears how you sound.** "I'm stressed", "I am so bored", "ugh, it's
+  not working" shape her mood and, for 15 minutes, her replies. A feeling
+  never swallows a command: "I'm bored, let's play rock paper scissors"
+  starts the game.
+
+How it all fits together: [docs/CONVERSATION_VOICE_AUDIT.md](docs/CONVERSATION_VOICE_AUDIT.md).
+
 ## Everything you can say and click
 
 The same lists the in-app **Help** window shows (right-click > Help).

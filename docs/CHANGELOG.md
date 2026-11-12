@@ -465,3 +465,20 @@ Each item below was found there and fixed with a test.
 6. *Replaying real days.* `scripts/replay_day.py` checks a journal day and
    replays its inputs through today's code.
 
+## 2026-11-13: conversation and voice
+
+Audit and details: [CONVERSATION_VOICE_AUDIT.md](CONVERSATION_VOICE_AUDIT.md).
+
+1. *Lip sync from the real audio.* Mouth, head lift and glow follow the
+   loudness of the line being played, on every avatar.
+2. *Typing cuts in.* The chat bar stops her speech and closes an open mic at
+   once; no follow-up mic opens in front of a typed line.
+3. *"Go on".* What an interruption left unsaid is kept for three minutes; the
+   model is told it was cut off and continues when asked.
+4. *Thinking sound.* "Hmm, let me think" when the model is slow to start
+   (`NIKKI_THINKING_SOUNDS`).
+5. *Context.* Open to-dos, goals, tracked projects and how you sounded reach
+   the model; "I am ..." feelings are recognized like "I'm ...".
+6. *Routing.* A feeling plus a command runs the command; small-talk lines no
+   longer fire inside ordinary sentences; typed and menu commands never open
+   the mic.

@@ -211,8 +211,9 @@ ENVELOPE_HZ = 50  # one mouth value per 20 ms, faster than the UI tick
 # (breaths, the tail of a word).
 _ENVELOPE_GATE = 0.12
 # Lips close a little slower than they open: each frame keeps this share of
-# the previous level when the voice drops, so the mouth doesn't flicker.
-_ENVELOPE_RELEASE = 0.55
+# the previous level when the voice drops, so the mouth doesn't flicker --
+# and still shuts within ~60 ms, inside an ordinary gap between words.
+_ENVELOPE_RELEASE = 0.45
 # The 2D face's open/closed mouth flips at this level.
 MOUTH_OPEN_LEVEL = 0.3
 
@@ -238,6 +239,8 @@ def speech_envelope(samples, sample_rate: int, hz: int = ENVELOPE_HZ) -> tuple[f
     previous = 0.0
     for value in levels.tolist():
         previous = value if value >= previous else max(value, previous * _ENVELOPE_RELEASE)
+        if previous < _ENVELOPE_GATE:
+            previous = 0.0
         out.append(round(previous, 3))
     return tuple(out)
 

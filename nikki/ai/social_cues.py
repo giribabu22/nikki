@@ -93,10 +93,22 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _PUNCTUATION = re.compile(r"[^\w\s']")
+# Speech recognition writes "I am" / "it is" as often as "I'm" / "it's"; the
+# patterns are written with contractions, so the long forms are folded in.
+_CONTRACTIONS = (
+    (re.compile(r"\bi am\b"), "i'm"),
+    (re.compile(r"\byou are\b"), "you're"),
+    (re.compile(r"\bit is\b"), "it's"),
+    (re.compile(r"\blet us\b"), "let's"),
+    (re.compile(r"\bthat is\b"), "that's"),
+)
 
 
 def normalize(text: str) -> str:
-    return " ".join(_PUNCTUATION.sub(" ", text.lower()).split())
+    clean = " ".join(_PUNCTUATION.sub(" ", text.lower()).split())
+    for pattern, contracted in _CONTRACTIONS:
+        clean = pattern.sub(contracted, clean)
+    return clean
 
 
 def classify(text: str | None) -> str | None:

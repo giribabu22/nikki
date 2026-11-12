@@ -128,3 +128,10 @@ def test_small_talk_uses_the_right_part_of_the_day():
 def test_real_questions_are_not_small_talk():
     assert smalltalk.reply("what is the capital of France", hour=12) is None
     assert smalltalk.reply("can you play rock paper scissors", hour=12) is None
+
+
+def test_the_model_is_told_the_weekday_and_date():
+    # A live test had a model say "Monday evening" on a Thursday.
+    text = llm._format_context({"hour": 18, "time_of_day": "evening", "date": "Thursday 12 November"})
+    assert "time: Thursday 12 November, 6pm (evening)" in text
+    assert "time: 6pm (evening)" in llm._format_context({"hour": 18, "time_of_day": "evening"})

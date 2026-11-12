@@ -450,6 +450,9 @@ def build_context(state, query: str | None = None) -> dict:
         "memory_events": recent,
         "affection": getattr(affection, "level", None),
         "hour": hour,
+        # The weekday and date: without them a model guesses ("Monday
+        # evening" on a Thursday).
+        "date": datetime.now().strftime("%A %d %B"),
         # Phase 7's routine bucket for the current hour (night/morning/
         # midday/evening/late_evening -- the same ones moods.py uses).
         "time_of_day": bucket_for_hour(hour),
@@ -512,7 +515,8 @@ def _format_context(context: dict) -> str:
     if context.get("time_of_day") and now_hour is not None:
         # Give the model a natural clock time + bucket rather than just a bucket name.
         hour_str = f"{now_hour % 12 or 12}{'am' if now_hour < 12 else 'pm'}"
-        parts.append(f"time: {hour_str} ({context['time_of_day']})")
+        today = f"{context['date']}, " if context.get("date") else ""
+        parts.append(f"time: {today}{hour_str} ({context['time_of_day']})")
     elif context.get("time_of_day"):
         parts.append(f"time of day: {context['time_of_day']}")
     if context.get("mood"):

@@ -67,6 +67,43 @@ def test_lock_transition_publishes_session_locked():
     watcher._process_fn = lambda: "LogonUI.exe"
     clock.advance(2.0)
     watcher.check()
+    assert bus.events == []  # not yet: a lock has to last the grace period
+    clock.advance(session_watch.LOCK_GRACE_S)
+    watcher.check()
+    assert ("session_locked", {"locked": True}) in bus.events
+
+
+def test_brief_lock_and_unlock_publishes_nothing(monkeypatch, tmp_path):
+    # Live log: locked 17:36:46, unlocked 17:36:48 -> "you stepped away"
+    # then "you came back". A two-second lock is not leaving the desk.
+    monkeypatch.setattr(session_watch, "SCREEN_SESSION_FILE", tmp_path / "s.json")
+    session_watch.reset_screen_session_for_tests()
+    session_watch.record_unlock(ts=1000.0)
+    bus = _FakeBus()
+    clock = _Clock()
+    watcher = _watcher(bus, process="explorer.exe", clock=clock)
+    watcher.check()  # seed: unlocked
+    watcher._process_fn = lambda: "LockApp.exe"
+    clock.advance(2.0)
+    watcher.check()
+    watcher._process_fn = lambda: "explorer.exe"
+    clock.advance(2.0)
+    watcher.check()
+    assert bus.events == []
+    assert session_watch.get_last_unlocked_time() == 1000.0  # the session clock kept running
+    session_watch.reset_screen_session_for_tests()
+
+
+def test_lock_that_spans_a_sleep_is_confirmed_after_wake():
+    bus = _FakeBus()
+    clock = _Clock()
+    watcher = _watcher(bus, process="explorer.exe", clock=clock)
+    watcher.check()
+    watcher._process_fn = lambda: "LogonUI.exe"
+    clock.advance(2.0)
+    watcher.check()
+    clock.advance(3600.0)  # slept on the lock screen
+    watcher.check()
     assert ("session_locked", {"locked": True}) in bus.events
 
 
@@ -120,9 +157,20 @@ def test_sleep_gap_publishes_session_woke():
     clock = _Clock()
     watcher = _watcher(bus, poll_s=2.0, clock=clock)
     watcher.check()  # seed
-    clock.advance(30.0)  # far more than poll_s * _SLEEP_GAP_FACTOR (6s)
+    clock.advance(120.0)  # past both poll_s * _SLEEP_GAP_FACTOR and the 60 s floor
     watcher.check()
     assert ("session_woke", {}) in bus.events
+
+
+def test_a_few_seconds_of_stall_is_not_a_sleep():
+    # A busy machine (voice synthesis, a build) can stall the poll thread.
+    bus = _FakeBus()
+    clock = _Clock()
+    watcher = _watcher(bus, poll_s=2.0, clock=clock)
+    watcher.check()
+    clock.advance(15.0)
+    watcher.check()
+    assert all(name != "session_woke" for name, _ in bus.events)
 
 
 def test_normal_poll_gap_does_not_publish_session_woke():

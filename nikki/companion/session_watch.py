@@ -12,9 +12,11 @@ this codebase):
   - locked/unlocked: the foreground window's owning process is
     LogonUI.exe/LockApp.exe while the lock screen is up -- a plain
     GetForegroundWindow + GetWindowThreadProcessId read, the same call
-    window_avoid.py and context.py already make.
+    window_avoid.py and context.py already make. A lock must last
+    LOCK_GRACE_S before it counts; a shorter one publishes nothing.
   - woke from sleep: the gap between two polls is much larger than the
-    configured poll interval -- while suspended, no thread runs, so the
+    configured poll interval (and at least _MIN_SLEEP_GAP_S) -- while
+    suspended, no thread runs, so the
     next poll after resume always sees an oversized gap. A cheap, reliable
     heuristic that needs no power-event registration.
   - idle time: GetLastInputInfo (user32), the standard "seconds since any
@@ -38,7 +40,14 @@ from nikki.core.save import load_json, save_json_atomic
 
 _POLL_S = 2.0
 _SLEEP_GAP_FACTOR = 3.0  # a poll gap this many times the interval counts as "the PC was asleep"
+# ...but never less than this: a busy machine can stall the poll thread for
+# several seconds (voice synthesis, a big build), which is not a sleep.
+_MIN_SLEEP_GAP_S = 60.0
 _LOCK_PROCESSES = ("logonui.exe", "lockapp.exe")
+# A lock only counts once it has lasted this long. Locking and unlocking
+# again within a few seconds (Win+L then a face unlock) is not leaving the
+# desk: nothing is published and the "since you unlocked" clock keeps running.
+LOCK_GRACE_S = 30.0
 
 SCREEN_SESSION_FILE = DATA_DIR / "screen_session.json"
 
@@ -216,6 +225,7 @@ class SessionWatcher:
         self._clock = clock
         self._wall_clock = wall_clock
         self._locked: bool | None = None
+        self._lock_seen_at: float | None = None  # when an unconfirmed lock was first seen
         self._idle: bool | None = None
         self._last_poll: float | None = None
         self._stop = threading.Event()
@@ -246,13 +256,13 @@ class SessionWatcher:
         gap_detected = False
         if self._last_poll is not None:
             gap = now - self._last_poll
-            if gap > self._poll_s * _SLEEP_GAP_FACTOR:
+            if gap > max(self._poll_s * _SLEEP_GAP_FACTOR, _MIN_SLEEP_GAP_S):
                 gap_detected = True
                 if self._bus is not None:
                     self._bus.publish("session_woke")
         self._last_poll = now
 
-        locked = is_locked(self._process_fn())
+        locked = self._debounced_lock(is_locked(self._process_fn()), now)
         if locked != self._locked:
             seeded = self._locked is not None
             self._locked = locked
@@ -283,6 +293,20 @@ class SessionWatcher:
                 self._idle = idle
                 if seeded and self._bus is not None:
                     self._bus.publish("idle_state", idle=idle)
+
+    def _debounced_lock(self, raw_locked: bool, now: float) -> bool:
+        """The lock state to act on: a lock seen on the very first poll is
+        taken as-is (Nikki started on the lock screen); a new lock only
+        counts once it has lasted LOCK_GRACE_S, and unlocking before then
+        cancels it as if it never happened."""
+        if not raw_locked:
+            self._lock_seen_at = None
+            return False
+        if self._locked is None or self._locked:
+            return True
+        if self._lock_seen_at is None:
+            self._lock_seen_at = now
+        return now - self._lock_seen_at >= LOCK_GRACE_S
 
     def _run(self) -> None:
         while not self._stop.wait(self._poll_s):

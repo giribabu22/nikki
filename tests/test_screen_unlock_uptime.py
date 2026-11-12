@@ -34,10 +34,12 @@ def test_record_lock_and_unlock():
 def test_session_watcher_tracks_unlock_and_lock_transitions():
     bus = _FakeBus()
     wall_ts = 2000.0
+    mono = [0.0]
     watcher = session_watch.SessionWatcher(
         bus=bus,
         process_fn=lambda: "LogonUI.exe",
         wall_clock=lambda: wall_ts,
+        clock=lambda: mono[0],
     )
     watcher.check()  # seed: locked
     assert session_watch.is_screen_locked() is True
@@ -49,9 +51,12 @@ def test_session_watcher_tracks_unlock_and_lock_transitions():
     assert session_watch.is_screen_locked() is False
     assert session_watch.get_last_unlocked_time() == 3000.0
 
-    # User locks screen again
+    # User locks screen again (and stays away past the grace period)
     watcher._process_fn = lambda: "LogonUI.exe"
     wall_ts = 4000.0
+    watcher.check()
+    assert session_watch.is_screen_locked() is False  # not yet confirmed
+    mono[0] += session_watch.LOCK_GRACE_S
     watcher.check()
     assert session_watch.is_screen_locked() is True
 

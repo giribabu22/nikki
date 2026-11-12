@@ -435,6 +435,7 @@ class BrowserWorker:
         else:
             self._away_since_auth = False
             self._last_auth_time = time.monotonic()
+            face_auth.mark_verified(None, "windows")
 
     def _reverify(self) -> bool:
         """Runs a fresh face check (with the usual passphrase fallback)

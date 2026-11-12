@@ -19,9 +19,30 @@ from nikki.companion import daily, games, info, interview, jokes, meetings, note
 from nikki.core import config, guard, updater, version
 from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
-from nikki.interaction import stt, system_control, tts
+from nikki.interaction import face_auth, stt, system_control, tts
 from nikki.mind import tasks
 from nikki.perception import gesture_tuning, hand_play, presence, vision_games, win32_windows
+
+
+_LEARN_FACE_RE = re.compile(
+    r"\b(?:learn|remember|retrain|relearn|update|rescan|scan)\s+my\s+face(?:\s+(?:again\s+)?as\s+(?P<name>[a-z][a-z ]{0,30}))?",
+    re.IGNORECASE,
+)
+
+
+def learn_face_label(text: str, last_verified, user_name: str | None, enrolled: list[str]) -> str:
+    """Whose enrollment "learn my face" adds to: a name they say ("learn
+    my face as Giribabu"), else whoever the camera just recognized, else
+    the name she calls them -- matched to an existing label ignoring case,
+    so "Giribabu" doesn't become a second person next to "giribabu"."""
+    match = _LEARN_FACE_RE.search(text or "")
+    wanted = (match.group("name") or "").strip() if match else ""
+    if not wanted and last_verified and last_verified[0] and last_verified[2] == "face":
+        wanted = last_verified[0]
+    if not wanted:
+        wanted = user_name or ""
+    by_lower = {name.lower(): name for name in enrolled}
+    return by_lower.get(wanted.lower(), wanted.lower() or "owner")
 
 
 def register_all_intents(cmd_mod: Any) -> None:
@@ -1465,6 +1486,25 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say("My name is Nikki.")
         return ActionResult(intent="NAME_TELL")
 
+    def _handle_learn_face(state, text, **_kw):
+        """"Learn my face": a few seconds of automatic photos added to your
+        enrollment, so the camera check keeps up with your lighting and
+        look. Only right after she has verified you (face, passphrase or a
+        Windows unlock), so nobody can teach her a stranger's face."""
+        if config.AUTH_REQUIRED and not face_auth.recently_verified():
+            tts.say("I can only learn your face right after I've checked it's you. "
+                    "Unlock the laptop, then ask me again.")
+            return ActionResult(intent="FACE_LEARN", ok=False)
+        label = learn_face_label(text, face_auth.last_verified, cmd_mod._user_name(state), face_auth.enrolled_names())
+        tts.say("Okay, look at me for a few seconds.")
+        added, reason = face_auth.learn_face(label)
+        if not added:
+            tts.say(face_auth.failure_line(reason))
+            return ActionResult(intent="FACE_LEARN", ok=False)
+        tts.perform(f"Got it, {face_auth.display_name(label)}. I took {added} new pictures, "
+                    "so I should know you better now.", "happy")
+        return ActionResult(intent="FACE_LEARN", is_action=True, detail=label)
+
     def _handle_user_name(state, text, **_kw):
         tts.say(f"You're {cmd_mod._user_name(state)}.")
         return ActionResult(intent="USER_NAME_TELL")
@@ -1515,6 +1555,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="QUIT")
 
     REGISTRY.register(Intent(name="NAME_TELL", description="Tell Nikki's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is your name", "your name"], handler=_handle_name))
+    REGISTRY.register(Intent(name="FACE_LEARN", description="Take new photos to recognize the user's face better", risk=Risk.LOW, priority=75, category="General", matcher=lambda t: _LEARN_FACE_RE.search(t) is not None, handler=_handle_learn_face))
     REGISTRY.register(Intent(name="USER_NAME_TELL", description="Tell the user's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is my name", "what's my name", "who am i"], handler=_handle_user_name))
     def _match_hello(t: str) -> bool:
         t_clean = t.strip().lower()

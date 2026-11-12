@@ -42,7 +42,7 @@ import time
 import cv2
 import numpy as np
 
-from nikki.perception.camera import open_camera
+from nikki.perception.camera import camera_turn, open_camera
 from nikki.core.config import DATA_DIR
 
 FACE_DIR = DATA_DIR / "face_auth"
@@ -188,22 +188,99 @@ def enroll(name: str, num_samples: int = 20) -> None:
         print("No photos captured, enrollment failed.")
         return
 
+    total = _add_samples(name, captured_faces)
+    if total < _MIN_RECOMMENDED_SAMPLES:
+        print(f"Only {total} total photo(s) for {name} -- recognition may be unreliable with this few. "
+              "Consider re-running to add more.")
+    print(f"Enrolled {name}. Model saved to {MODEL_FILE}")
+
+
+def _add_samples(name: str, faces: list[np.ndarray]) -> int:
+    """Teach the model `faces` as `name` (a new label if needed); returns
+    that person's running photo count."""
     labels = _load_labels()
     if name not in labels:
         labels[name] = max(labels.values(), default=-1) + 1
         with LABELS_FILE.open("w", encoding="utf-8") as f:
             json.dump(labels, f, indent=2)
-
     sample_counts = _load_sample_counts()
-    total = sample_counts.get(name, 0) + len(captured_faces)
+    total = sample_counts.get(name, 0) + len(faces)
     sample_counts[name] = total
     _save_sample_counts(sample_counts)
-    if total < _MIN_RECOMMENDED_SAMPLES:
-        print(f"Only {total} total photo(s) for {name} -- recognition may be unreliable with this few. "
-              "Consider re-running to add more.")
+    _train_or_update(faces, [labels[name]] * len(faces))
+    return total
 
-    _train_or_update(captured_faces, [labels[name]] * len(captured_faces))
-    print(f"Enrolled {name}. Model saved to {MODEL_FILE}")
+
+def enrolled_names() -> list[str]:
+    return sorted(_load_labels()) if LABELS_FILE.exists() else []
+
+
+def display_name(label: str | None) -> str | None:
+    """How to say an enrolled label out loud ("giribabu" -> "Giribabu")."""
+    if not label:
+        return label
+    return label if any(c.isupper() for c in label) else label.title()
+
+
+# The last time someone was verified, and how: (label or None, monotonic
+# time, "face" | "passphrase" | "windows"). "learn my face" is only allowed
+# right after a verification, so nobody can teach her a stranger's face.
+last_verified: tuple[str | None, float, str] | None = None
+_LEARN_WINDOW_S = 180.0
+
+
+def mark_verified(name: str | None, how: str, now: float | None = None) -> None:
+    global last_verified
+    last_verified = (name, time.monotonic() if now is None else now, how)
+
+
+def recently_verified(now: float | None = None, within_s: float = _LEARN_WINDOW_S) -> bool:
+    if last_verified is None:
+        return False
+    now = time.monotonic() if now is None else now
+    return now - last_verified[1] <= within_s
+
+
+_LEARN_SAMPLES = 15
+# How long a face check waits for the presence scan to put the camera down.
+_CAMERA_WAIT_S = 5.0
+_LEARN_SECONDS = 8.0
+_LEARN_GAP_S = 0.25  # between captured photos, so they differ a little
+
+
+def learn_face(name: str, seconds: float = _LEARN_SECONDS, wanted: int = _LEARN_SAMPLES) -> tuple[int, str]:
+    """Look at the camera for up to `seconds` and add up to `wanted` photos
+    of whoever is there to `name`'s enrollment -- automatic, no key presses
+    (the CLI enroll() asks for SPACE per photo). Returns (photos added,
+    MATCHED or why not: NO_CAMERA / NO_FACE)."""
+    faces: list[np.ndarray] = []
+    with camera_turn(timeout=_CAMERA_WAIT_S) as free:
+        if not free:
+            return 0, NO_CAMERA
+        cam = open_camera()
+        if cam is None or not cam.isOpened():
+            return 0, NO_CAMERA
+        deadline = time.monotonic() + seconds
+        last = float("-inf")
+        try:
+            while time.monotonic() < deadline and len(faces) < wanted:
+                ok, frame = cam.read()
+                if not ok:
+                    continue
+                now = time.monotonic()
+                if now - last < _LEARN_GAP_S:
+                    continue
+                face = _detect_face(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
+                if face is not None:
+                    faces.append(face)
+                    last = now
+        finally:
+            cam.release()
+    if not faces:
+        return 0, NO_FACE
+    _add_samples(name, faces)
+    _log_attempt("learned", None, len(faces))
+    return len(faces), MATCHED
 
 
 def identify(timeout_seconds: float = 8.0) -> str | None:
@@ -228,32 +305,34 @@ def identify_detailed(timeout_seconds: float = 8.0) -> tuple[str | None, str]:
     recognizer = cv2.face.LBPHFaceRecognizer_create()
     recognizer.read(str(MODEL_FILE))
 
-    cam = open_camera()
-    if cam is None or not cam.isOpened():
-        _log_attempt(NO_CAMERA, None, 0)
-        return None, NO_CAMERA
-
-    deadline = time.monotonic() + timeout_seconds
     matched_name: str | None = None
     best: float | None = None
     faces_seen = 0
-    try:
-        while time.monotonic() < deadline:
-            ok, frame = cam.read()
-            if not ok:
-                continue
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            face = _detect_face(gray)
-            if face is None:
-                continue
-            faces_seen += 1
-            label_id, confidence = recognizer.predict(face)
-            best = confidence if best is None else min(best, confidence)
-            if confidence <= _CONFIDENCE_THRESHOLD and label_id in id_to_name:
-                matched_name = id_to_name[label_id]
-                break
-    finally:
-        cam.release()
+    # Waits for the presence scan to finish a peek, instead of open_camera()
+    # skipping the busy camera for the next index (an IR camera, often).
+    with camera_turn(timeout=_CAMERA_WAIT_S) as free:
+        cam = open_camera() if free else None
+        if cam is None or not cam.isOpened():
+            _log_attempt(NO_CAMERA, None, 0)
+            return None, NO_CAMERA
+        deadline = time.monotonic() + timeout_seconds
+        try:
+            while time.monotonic() < deadline:
+                ok, frame = cam.read()
+                if not ok:
+                    continue
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                face = _detect_face(gray)
+                if face is None:
+                    continue
+                faces_seen += 1
+                label_id, confidence = recognizer.predict(face)
+                best = confidence if best is None else min(best, confidence)
+                if confidence <= _CONFIDENCE_THRESHOLD and label_id in id_to_name:
+                    matched_name = id_to_name[label_id]
+                    break
+        finally:
+            cam.release()
     reason = MATCHED if matched_name else (NO_MATCH if faces_seen else NO_FACE)
     _log_attempt(reason, best, faces_seen)
     return matched_name, reason
@@ -291,7 +370,8 @@ def identify_or_passphrase(listen_fn) -> str | None:
     else:
         name, reason = identify_detailed()
         if name:
-            return name
+            mark_verified(name, "face")
+            return display_name(name)
         tts.say(failure_line(reason))
 
     passphrase = os.getenv("NIKKI_FALLBACK_PASSPHRASE")
@@ -308,7 +388,8 @@ def identify_or_passphrase(listen_fn) -> str | None:
     tts.say("What's the passphrase?")
     spoken = listen_fn(phrase_time_limit=5)
     if spoken and passphrase.lower() in spoken.lower():
-        return OWNER_NAME
+        mark_verified(None, "passphrase")
+        return display_name(OWNER_NAME)
     return None
 
 

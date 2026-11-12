@@ -25,7 +25,7 @@ import os
 import threading
 import time
 
-from nikki.perception.camera import open_camera
+from nikki.perception.camera import camera_turn, open_camera
 
 _SCAN_INTERVAL_S = 60.0  # how often to peek at the camera (slow on purpose)
 _SCAN_FRAMES = 5  # frames read per peek (released right after)
@@ -64,30 +64,33 @@ def _detect_face_once(gestures=None) -> bool:
         faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
         return len(faces) > 0
 
-    cam = open_camera()
-    if cam is None:
-        return False
-    try:
-        if not cam.isOpened():
+    with camera_turn(timeout=0.5) as free:
+        if not free:
+            return False  # the face check has the camera; peek next time
+        cam = open_camera()
+        if cam is None:
             return False
-        seen = False
-        for _ in range(_SCAN_FRAMES):
-            ok, frame = cam.read()
-            if not ok:
-                break
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
-            if len(faces) > 0:
-                seen = True
-                break
-        return seen
-    except Exception:
-        return False
-    finally:
         try:
-            cam.release()
+            if not cam.isOpened():
+                return False
+            seen = False
+            for _ in range(_SCAN_FRAMES):
+                ok, frame = cam.read()
+                if not ok:
+                    break
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
+                if len(faces) > 0:
+                    seen = True
+                    break
+            return seen
         except Exception:
-            pass
+            return False
+        finally:
+            try:
+                cam.release()
+            except Exception:
+                pass
 
 
 class PresenceMonitor:

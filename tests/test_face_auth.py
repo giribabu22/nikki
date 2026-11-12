@@ -147,3 +147,73 @@ def test_failure_lines_say_what_actually_went_wrong():
     assert "camera" in face_auth.failure_line(face_auth.NO_CAMERA)
     assert "see your face" in face_auth.failure_line(face_auth.NO_FACE)
     assert "recognize" in face_auth.failure_line(face_auth.NO_MATCH)
+
+
+# -- upgrade 4: learning your face, one camera user at a time ---------------
+
+
+def test_learn_face_adds_automatic_photos_to_the_person(monkeypatch):
+    _enrolled()
+    monkeypatch.setattr(face_auth, "open_camera", lambda: _FakeCam())
+    monkeypatch.setattr(face_auth, "_detect_face", lambda gray: _face(7))
+    monkeypatch.setattr(face_auth, "_LEARN_GAP_S", 0.0)
+    added, reason = face_auth.learn_face("me", seconds=2.0, wanted=4)
+    assert (added, reason) == (4, face_auth.MATCHED)
+    assert face_auth._load_sample_counts()["me"] == 4
+
+
+def test_learn_face_with_nobody_in_view_learns_nothing(monkeypatch):
+    _enrolled()
+    monkeypatch.setattr(face_auth, "open_camera", lambda: _FakeCam())
+    monkeypatch.setattr(face_auth, "_detect_face", lambda gray: None)
+    assert face_auth.learn_face("me", seconds=0.2) == (0, face_auth.NO_FACE)
+    assert "me" not in face_auth._load_sample_counts()
+
+
+def test_face_check_waits_its_turn_instead_of_grabbing_another_camera(monkeypatch):
+    from nikki.perception import camera
+
+    _enrolled()
+    opened = []
+    monkeypatch.setattr(face_auth, "open_camera", lambda: opened.append(1) or _FakeCam())
+    monkeypatch.setattr(face_auth, "_CAMERA_WAIT_S", 0.1)
+    with camera.camera_turn():  # the presence scan is mid-peek
+        assert face_auth.identify_detailed(0.1) == (None, face_auth.NO_CAMERA)
+    assert opened == []  # never opened a fallback index
+    assert face_auth.identify_detailed(0.1)[1] != face_auth.NO_CAMERA  # free again: it looks
+    assert opened == [1]
+
+
+def test_presence_peek_skips_while_the_face_check_has_the_camera(monkeypatch):
+    import threading
+
+    from nikki.perception import camera, presence
+
+    monkeypatch.setattr(presence, "open_camera", lambda: (_ for _ in ()).throw(AssertionError("opened the camera")))
+    result = []
+    with camera.camera_turn():  # the face check holds the camera
+        t = threading.Thread(target=lambda: result.append(presence._detect_face_once()))
+        t.start()
+        t.join(5)
+    assert result == [False]  # skipped this peek, never opened a camera
+
+
+def test_names_are_said_properly():
+    assert face_auth.display_name("giribabu") == "Giribabu"
+    assert face_auth.display_name("McKenzie") == "McKenzie"
+
+
+def test_a_verification_is_remembered_briefly():
+    face_auth.mark_verified("giribabu", "face", now=100.0)
+    assert face_auth.recently_verified(now=150.0)
+    assert not face_auth.recently_verified(now=100.0 + face_auth._LEARN_WINDOW_S + 1)
+
+
+def test_learn_my_face_picks_the_right_enrollment():
+    from nikki.automation.command_intents import learn_face_label
+
+    enrolled = ["prem", "giribabu"]
+    assert learn_face_label("learn my face as Giribabu", None, "prem", enrolled) == "giribabu"
+    assert learn_face_label("learn my face", ("giribabu", 0.0, "face"), "prem", enrolled) == "giribabu"
+    assert learn_face_label("retrain my face", (None, 0.0, "windows"), "Prem", enrolled) == "prem"
+    assert learn_face_label("learn my face", None, "Asha", enrolled) == "asha"  # a new person

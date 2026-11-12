@@ -5,6 +5,8 @@ instead of each hardcoding cv2.VideoCapture(0)."""
 from __future__ import annotations
 
 import sys
+import threading
+from contextlib import contextmanager
 
 import cv2
 
@@ -54,3 +56,22 @@ def open_camera() -> cv2.VideoCapture | None:
     # apart from "camera opened" instead of spinning on cam.read() forever.
     print("No camera could be opened from available indices after all attempts.")
     return None
+
+
+# One user of the camera at a time inside Nikki. The presence scan peeks every
+# minute; if the face check opened the camera during a peek, the configured
+# index was busy and open_camera() moved on to the next one -- on many
+# laptops the infrared Windows Hello camera, where no face ever matches.
+_CAMERA_LOCK = threading.Lock()
+
+
+@contextmanager
+def camera_turn(timeout: float = 5.0):
+    """Wait (up to `timeout`) for the camera to be free inside Nikki; yields
+    whether it was. Hold it around open_camera() ... release()."""
+    got = _CAMERA_LOCK.acquire(timeout=timeout)
+    try:
+        yield got
+    finally:
+        if got:
+            _CAMERA_LOCK.release()

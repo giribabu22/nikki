@@ -27,7 +27,7 @@ _reexec_venv_if_needed()
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 from nikki.ai import local_brain
-from nikki.core import crash_reporter, keystore, single_instance
+from nikki.core import app_log, crash_reporter, keystore, single_instance
 from nikki.ui.bubble import run
 
 
@@ -35,6 +35,7 @@ def main() -> None:
     single_instance.acquire_or_exit()
     crash_reporter.get_reporter().install()
     keystore.migrate_env_key()  # a plaintext key in .env moves to the encrypted store
+    app_log.setup()
     keystore.load_into_environ()
     # First, so the model loads (a few seconds, in its own process) while
     # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.

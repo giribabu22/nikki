@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-from nikki.core import config, version
+from nikki.core import app_log, config, version
 from nikki.core.save import load_json, save_json_atomic
 
 CRASH_PREFS_FILE = config.DATA_DIR / "crash_reports.json"
@@ -82,6 +82,7 @@ class CrashReporter:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         out_path = self._crash_dir / f"crash-{stamp}.json"
         save_json_atomic(out_path, report)
+        app_log.get("crash").error("%s: %s (%s) -> %s", report["exc_type"], report["exc_message"], context, out_path.name)
 
         url = (CRASH_REPORT_URL if endpoint is None else endpoint).strip()
         if self.opt_in and url.startswith("https://"):

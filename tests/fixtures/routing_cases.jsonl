@@ -1,0 +1,60 @@
+{"text": "what's the weather", "expect": "intent:WEATHER_CURRENT"}
+{"text": "check the weather", "expect": "intent:WEATHER_CURRENT"}
+{"text": "how's the weather today", "expect": "intent:WEATHER_CURRENT"}
+{"text": "weather in Hyderabad", "expect": "intent:WEATHER_LOCATION"}
+{"text": "why you want to check the weather", "expect": "free"}
+{"text": "what time is it", "expect": "intent:SYSTEM_TIME"}
+{"text": "remind me to stretch in 20 minutes", "expect": "intent:REMIND_ONESHOT"}
+{"text": "set a timer for ten minutes", "expect": "intent:TIMER_SET"}
+{"text": "set a 5 minute timer", "expect": "intent:TIMER_SET"}
+{"text": "can you start a timer for 2 minutes", "expect": "intent:TIMER_SET"}
+{"text": "open notepad", "expect": "intent:OPEN_APP"}
+{"text": "open the calculator", "expect": "intent:OPEN_APP"}
+{"text": "can you open vs code", "expect": "intent:OPEN_APP"}
+{"text": "please open chrome", "expect": "intent:OPEN_APP"}
+{"text": "can you see which browser is open now", "expect": "free"}
+{"text": "in this open browser can you play that video", "expect": "free"}
+{"text": "play some music", "expect": "intent:PLAY_MUSIC"}
+{"text": "play believer on youtube", "expect": "intent:YOUTUBE_SEARCH"}
+{"text": "pause the music", "expect": "intent:STOP_MUSIC"}
+{"text": "stop the music", "expect": "intent:STOP_MUSIC"}
+{"text": "can you stop that music", "expect": "intent:STOP_MUSIC"}
+{"text": "please stop the song", "expect": "intent:STOP_MUSIC"}
+{"text": "stop it", "expect": "free"}
+{"text": "be quiet", "expect": "free"}
+{"text": "can you mute", "expect": "mute"}
+{"text": "mute", "expect": "mute"}
+{"text": "go to sleep", "expect": "mute"}
+{"text": "tell me a joke", "expect": "intent:JOKE"}
+{"text": "help", "expect": "intent:HELP"}
+{"text": "I need help picking a laptop", "expect": "free"}
+{"text": "sorry I cannot help you in that", "expect": "free"}
+{"text": "who is Sundar Pichai", "expect": "intent:WHO_IS"}
+{"text": "search for python tutorials", "expect": "intent:WEB_SEARCH"}
+{"text": "add buy milk to my to-do list", "expect": "intent:TODO_ADD"}
+{"text": "note this down call the bank", "expect": "intent:NOTE_ADD"}
+{"text": "volume up", "expect": "intent:SYSTEM_VOLUME_UP"}
+{"text": "turn the volume down", "expect": "intent:SYSTEM_VOLUME_DOWN"}
+{"text": "what is the battery level", "expect": "intent:SYSTEM_BATTERY"}
+{"text": "start a 15 minute interview", "expect": "intent:START_INTERVIEW"}
+{"text": "play rock paper scissors", "expect": "intent:GAME_RPS"}
+{"text": "start my routine", "expect": "intent:OPEN_ROUTINE"}
+{"text": "help me plan today", "expect": "intent:PLAN_TODAY_NOW"}
+{"text": "what did I do today", "expect": "intent:WHAT_DID_I_DO"}
+{"text": "what do you remember about me", "expect": "intent:DESCRIBE_MEMORY"}
+{"text": "read my clipboard", "expect": "intent:CLIPBOARD_READ"}
+{"text": "look at my screen", "expect": "intent:VISION_ANALYZE_SCREEN"}
+{"text": "what is this error", "expect": "intent:VISION_ANALYZE_SCREEN"}
+{"text": "create a project called demo", "expect": "intent:CREATE_PROJECT"}
+{"text": "can you create a new project", "expect": "intent:CREATE_PROJECT"}
+{"text": "I created a new project yesterday", "expect": "free"}
+{"text": "Hey only last time I created you right Nikki, that is the only funny project", "expect": "free"}
+{"text": "should I quit my job", "expect": "free"}
+{"text": "I'm so bored", "expect": "free"}
+{"text": "how are you", "expect": "free"}
+{"text": "what are you doing", "expect": "free"}
+{"text": "thank you", "expect": "free"}
+{"text": "good night", "expect": "intent:GOODNIGHT"}
+{"text": "cancel that", "expect": "intent:CANCEL"}
+{"text": "never mind", "expect": "intent:CANCEL"}
+{"text": "yes", "expect": "intent:CONFIRM"}

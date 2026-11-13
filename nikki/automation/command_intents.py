@@ -102,6 +102,22 @@ _VISION_RE = re.compile(
 )
 _LOOKING_LINES = ("Let me take a look.", "Okay, looking.", "One sec, let me see.")
 
+# Polite openers that may precede an imperative ("can you open notepad").
+_LEAD_IN = (
+    r"^(?:(?:ok(?:ay)?|hey|hi|nikki|niki|please|just|now|then|and|so|can you|could you|would you|will you|"
+    r"i want you to|i need you to|go ahead and|let'?s|you can)[ ,]+)*"
+)
+_OPEN_RE = re.compile(_LEAD_IN + r"open\s+\S")
+_CREATE_PROJECT_RE = re.compile(
+    _LEAD_IN + r"(?:i(?:'d| would) like to |i want to )?(?:create|make|start|set up)\s+(?:a |an |the |my )?(?:new )?"
+    r"(?:code |coding )?project\b"
+)
+_STOP_MUSIC_RE = re.compile(
+    r"\bstop (?:the |that |this |my |playing |all )?(?:music|songs?|tracks?|playlist|playing)\b"
+)
+_WEATHER_ASK_RE = re.compile(r"\b(?:what'?s|what is|how'?s|how is|check|today|outside|current|tell me)\b")
+_TIMER_RE = re.compile(r"\b(?:set|start|make)\b.*\b(?:timer|alarm)\b|\b(?:timer|alarm) (?:for|of)\b")
+
 
 def register_all_intents(cmd_mod: Any) -> None:
     """Registers all commands into the global Intent REGISTRY."""
@@ -133,6 +149,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         if len(words) > 3:
             return False
         if any(w in cleaned for w in ("focus", "reminder", "guard", "hand play", "interview", "gesture", "music", "app", "game", "mode")):
+            return False
+        # "please" alone is a yes; "please open chrome" is a request.
+        rest = " ".join(w for w in words if w.strip(",.!?") != "please")
+        if rest and rest != cleaned and threads.parse_yes_no(rest) is not True and not all(
+            w.strip(",.!?") in ("do", "it", "go", "ahead", "on", "nikki") for w in rest.split()
+        ):
             return False
         if cleaned in ("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed", "go ahead"):
             return True
@@ -372,6 +394,18 @@ def register_all_intents(cmd_mod: Any) -> None:
             cmd_mod._action_done(state, "set_reminder", what)
         return ActionResult(intent="set_reminder", detail=what if parsed else "", is_action=False)
 
+    def _handle_timer_set(state, text, **_kw):
+        due_in = reminders.parse_duration(text)
+        if due_in is None:
+            tts.say("For how long? Say it like 'set a timer for 10 minutes'.")
+            return ActionResult(intent="set_timer", detail="", is_action=False)
+        state.reminders.add("your timer is up", due_in)
+        minutes = max(1, round(due_in.total_seconds() / 60)) if due_in.total_seconds() >= 60 else 0
+        spoken = f"{minutes} minute{'s' if minutes != 1 else ''}" if minutes else f"{int(due_in.total_seconds())} seconds"
+        tts.say(f"Timer set for {spoken}.")
+        cmd_mod._action_done(state, "set_timer", spoken)
+        return ActionResult(intent="set_timer", detail=spoken, is_action=False)
+
     def _handle_snooze(state, text, **_kw):
         minutes = reminders.parse_duration(text)
         minutes_f = (minutes.total_seconds() / 60) if minutes else 10.0
@@ -410,6 +444,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="REMIND_RECURRING", description="Set a recurring reminder", risk=Risk.MEDIUM, priority=75, category="Reminders", matcher=lambda t: "remind me" in t and "every" in t, handler=_handle_remind_recurring))
     REGISTRY.register(Intent(name="REMIND_APP", description="Set a reminder when an app opens", risk=Risk.MEDIUM, priority=75, category="Reminders", matcher=lambda t: "remind me" in t and "when i open" in t, handler=_handle_remind_app))
+    REGISTRY.register(Intent(name="TIMER_SET", description="Set a countdown timer", risk=Risk.LOW, priority=72, category="Reminders", matcher=lambda t: bool(_TIMER_RE.search(t)) and reminders.parse_duration(t) is not None, handler=_handle_timer_set))
     REGISTRY.register(Intent(name="REMIND_ONESHOT", description="Set a timed reminder", risk=Risk.MEDIUM, priority=70, category="Reminders", matcher=lambda t: "remind me" in t, handler=_handle_remind_oneshot))
     REGISTRY.register(Intent(name="SNOOZE_REMINDER", description="Snooze the last reminder", risk=Risk.MEDIUM, priority=65, category="Reminders", matcher=["snooze"], handler=_handle_snooze))
     REGISTRY.register(Intent(name="CANCEL_REMINDER", description="Cancel a pending reminder", risk=Risk.MEDIUM, priority=65, category="Reminders", matcher=lambda t: any(w in t for w in ("cancel", "delete", "remove")) and "reminder" in t, handler=_handle_cancel_reminder))
@@ -624,7 +659,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="open_email", is_action=False)
 
     REGISTRY.register(Intent(name="WEATHER_LOCATION", description="Weather forecast for a city", risk=Risk.LOW, priority=70, category="Info & Web", matcher=lambda t: "weather" in t and "in" in t, handler=_handle_weather_location))
-    REGISTRY.register(Intent(name="WEATHER_CURRENT", description="Current weather in your city", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "weather" in t and any(w in t for w in ("what's", "today", "outside", "current")), handler=_handle_weather_current))
+    REGISTRY.register(Intent(name="WEATHER_CURRENT", description="Current weather in your city", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "weather" in t and not t.startswith(("why", "what for")) and bool(_WEATHER_ASK_RE.search(t)), handler=_handle_weather_current))
     REGISTRY.register(Intent(name="WHO_IS", description="Search wikipedia for a person", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "who is" in t, handler=_handle_who_is))
     REGISTRY.register(Intent(name="TIME_IN", description="Time in another timezone", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "time in" in t, handler=_handle_time_in))
     REGISTRY.register(Intent(name="TIME_AT_HOME", description="Time in your home location", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["time at home", "time in home", "what time is it at home"], handler=_handle_time_at_home))
@@ -679,8 +714,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         cmd_mod._action_done(state, "open_routine")
         return ActionResult(intent="open_routine", is_action=False)
 
-    REGISTRY.register(Intent(name="OPEN_APP", description="Open an installed app or common folder", risk=Risk.MEDIUM, priority=40, category="Apps", matcher=lambda t: "open " in t and "youtube" not in t and "book" not in t and not any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_app))
-    REGISTRY.register(Intent(name="CREATE_PROJECT", description="Create a new code project folder", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=lambda t: "create" in t and "project" in t, handler=_handle_create_project))
+    REGISTRY.register(Intent(name="OPEN_APP", description="Open an installed app or common folder", risk=Risk.MEDIUM, priority=40, category="Apps", matcher=lambda t: bool(_OPEN_RE.match(t)) and "youtube" not in t and "book" not in t and not any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_app))
+    REGISTRY.register(Intent(name="CREATE_PROJECT", description="Create a new code project folder", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=lambda t: bool(_CREATE_PROJECT_RE.match(t)), handler=_handle_create_project))
     REGISTRY.register(Intent(name="OPEN_ROUTINE", description="Open your routine working apps", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=["one more last time", "start my routine", "open my apps"], handler=_handle_open_routine))
 
     # ── Music & Media ────────────────────────────────────────────────────────
@@ -709,7 +744,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="BOOK_SEARCH")
 
     REGISTRY.register(Intent(name="PLAY_MUSIC", description="Play a song or music on YouTube Music", risk=Risk.LOW, priority=50, category="Music & Media", matcher=lambda t: "play" in t and any(w in t for w in ("music", "song", "youtube music")), handler=_handle_play_music))
-    REGISTRY.register(Intent(name="STOP_MUSIC", description="Toggle or stop music playback", risk=Risk.LOW, priority=60, category="Music & Media", matcher=["stop music", "playback", "pause"], handler=_handle_stop_music))
+    REGISTRY.register(Intent(name="STOP_MUSIC", description="Toggle or stop music playback", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: bool(_STOP_MUSIC_RE.search(t)) or any(re.search(rf"\b{p}\b", t) for p in ("stop music", "playback", "pause")), handler=_handle_stop_music))
     REGISTRY.register(Intent(name="YOUTUBE_SEARCH", description="Search YouTube for videos", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "youtube" in t, handler=_handle_youtube_search))
     REGISTRY.register(Intent(name="BOOK_SEARCH", description="Search for a book", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: " book " in f" {t} " and ("read" in t or "open" in t), handler=_handle_book_search))
 

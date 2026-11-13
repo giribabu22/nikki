@@ -668,7 +668,7 @@ class MenuMixin:
                 self._preview_3d_win.raise_()
                 self._preview_3d_win.activateWindow()
         except Exception as e:
-            debug_log.log(f"Failed to open 3D companion: {e}")
+            debug_log.log("ui", error=f"Failed to open 3D companion: {e}")
 
     _BEHAVIOR_PRESET_LABELS = (
         ("Quiet Nikki", "quiet"),

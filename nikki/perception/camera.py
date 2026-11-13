@@ -10,6 +10,7 @@ from contextlib import contextmanager
 
 import cv2
 
+from nikki.core import debug_log
 from nikki.core.config import CAMERA_BACKEND, CAMERA_FPS, CAMERA_HEIGHT, CAMERA_INDEX, CAMERA_WIDTH
 
 _BACKENDS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
@@ -28,10 +29,9 @@ def open_camera() -> cv2.VideoCapture | None:
         if i not in indices_to_try:
             indices_to_try.append(i)
 
-    print(f"Attempting to open camera with priority order: {indices_to_try}")
+    debug_log.log("camera", action="probing", indices=indices_to_try)
 
     for index in indices_to_try:
-        print(f"Trying camera index {index}...")
         cam = None
         if configured_backend is not None and sys.platform == "win32":
             cam = cv2.VideoCapture(index, configured_backend)
@@ -39,7 +39,7 @@ def open_camera() -> cv2.VideoCapture | None:
             cam = cv2.VideoCapture(index)
 
         if cam and cam.isOpened():
-            print(f"Successfully opened camera at index {index}.")
+            debug_log.log("camera", action="opened", index=index)
             # A request, not a guarantee -- cv2 falls back to the closest
             # mode the driver actually supports if it can't do this exactly.
             cam.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
@@ -47,14 +47,13 @@ def open_camera() -> cv2.VideoCapture | None:
             cam.set(cv2.CAP_PROP_FPS, CAMERA_FPS)
             return cam
         else:
-            print(f"Failed to open camera at index {index}.")
-            if cam: # Release the camera if it failed to open but was initialized
+            if cam:  # Release the camera if it failed to open but was initialized
                 cam.release()
 
     # No camera could be opened from any index -- return None rather than a
     # guaranteed-invalid VideoCapture(-1), so callers can tell "no camera"
     # apart from "camera opened" instead of spinning on cam.read() forever.
-    print("No camera could be opened from available indices after all attempts.")
+    debug_log.log("camera", action="failed_all_indices")
     return None
 
 

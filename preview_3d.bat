@@ -1,5 +1,9 @@
 @echo off
 echo Starting Nikki 3D Live Preview...
-call .venv\Scripts\activate.bat
-python scripts\preview_3d.py
+cd /d "%~dp0"
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" scripts\preview_3d.py
+) else (
+    python scripts\preview_3d.py
+)
 pause

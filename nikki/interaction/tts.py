@@ -602,6 +602,9 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 _announce_said(done)
             finally:
                 if interrupt_listener is not None:
+                    if interrupt_listener.triggered and voice_interrupt.handoff_allowed():
+                        # What you said over her goes to the next listen.
+                        voice_interrupt.offer_handoff(interrupt_listener.detach())
                     interrupt_listener.stop()
         except Exception as exc:
             debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)

@@ -338,8 +338,9 @@ aloud.
 - **Talk over her.** Start talking while she speaks and she stops within
   about 0.2 s and listens, like a tap. She knows how loud her own voice is
   at every moment and learns how much of it reaches your mic, so she doesn't
-  stop herself, even without a headset. `NIKKI_VOICE_INTERRUPT=false` turns
-  it off.
+  stop herself, even without a headset. What you said while talking over
+  her isn't lost: the listen starts from just before you began (default
+  microphone only). `NIKKI_VOICE_INTERRUPT=false` turns it off.
 - **She smiles back.** While hand or head control has the camera on, a
   smile held for a moment makes her brighten and look at you (a little hop
   once you're friends), at most every two minutes. Nothing is stored.

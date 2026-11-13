@@ -79,7 +79,7 @@ from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
-from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts
+from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts, voice_interrupt
 from nikki.perception import proactive_vision
 from nikki.perception import gestures, presence, vision_games, win32_windows, window_watch
 from nikki.perception.audio_level import LevelMeter
@@ -660,8 +660,14 @@ class BrowserWorker:
     def _listen_once(self, timeout: float) -> str | None:
         self.bus.publish("state_changed", status="listening")
         self.level_meter.start()
+        # Talked over her a moment ago? Then this listen starts with what
+        # was said while she was still speaking (voice_interrupt handoff).
+        handoff = voice_interrupt.claim_handoff()
         try:
-            spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
+            if handoff is not None:
+                spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout, source=handoff)
+            else:
+                spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
         finally:
             self.level_meter.stop()
         self.orchestrator.trace.heard(spoken, stt.last_status)

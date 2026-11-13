@@ -312,7 +312,7 @@ def cancel_listen() -> None:
     _cancel_requested.set()
 
 
-def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None) -> str | None:
+def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None) -> str | None:
     """Listen on the configured microphone and return recognized text, or
     None (see last_status for why).
 
@@ -334,6 +334,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     calibration (see the module docstring) -- and the recognizer keeps half
     a second of audio from before speech crossed the threshold, so a
     prompt answer's first syllable isn't clipped.
+
+    `source` replaces the microphone for this one listen -- the barge-in
+    listener's audio (voice_interrupt.HandoffSource), which starts with
+    what you said while she was still talking.
     """
     global last_status
     last_status = None
@@ -348,10 +352,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
             try:
                 # Other apps' sound turned down while the mic is open, so
                 # music doesn't drown out (or out-threshold) your voice.
-                with audio_duck.ducked(), _microphone() as source:
-                    if getattr(source, "stream", None) is not None:
-                        source.stream = _CancellableStream(source.stream, _cancel_requested)
-                    audio = _recognizer.listen(source, phrase_time_limit=phrase_time_limit, timeout=timeout)
+                with audio_duck.ducked(), (source if source is not None else _microphone()) as mic:
+                    if getattr(mic, "stream", None) is not None:
+                        mic.stream = _CancellableStream(mic.stream, _cancel_requested)
+                    audio = _recognizer.listen(mic, phrase_time_limit=phrase_time_limit, timeout=timeout)
             except sr.WaitTimeoutError:
                 last_status = "silence"
                 return None

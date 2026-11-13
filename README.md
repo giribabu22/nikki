@@ -335,6 +335,17 @@ aloud.
   never saved, and only when you ask. The picture goes to your cloud AI
   model; set `NIKKI_VISION_MODEL` if your chat model can't see images.
   Unprompted looks are off unless `NIKKI_PROACTIVE_VISION=true`.
+- **Talk over her.** Start talking while she speaks and she stops within
+  about 0.2 s and listens, like a tap. She knows how loud her own voice is
+  at every moment and learns how much of it reaches your mic, so she doesn't
+  stop herself, even without a headset. `NIKKI_VOICE_INTERRUPT=false` turns
+  it off.
+- **She smiles back.** While hand or head control has the camera on, a
+  smile held for a moment makes her brighten and look at you (a little hop
+  once you're friends), at most every two minutes. Nothing is stored.
+- **Always on top.** If another program's always-on-top window covers her,
+  she goes back on top within two seconds, without taking your keyboard
+  focus, and never over a fullscreen game or video.
 - **She hears how you sound.** "I'm stressed", "I am so bored", "ugh, it's
   not working" shape her mood and, for 15 minutes, her replies. A feeling
   never swallows a command: "I'm bored, let's play rock paper scissors"

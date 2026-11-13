@@ -482,3 +482,17 @@ Audit and details: [CONVERSATION_VOICE_AUDIT.md](CONVERSATION_VOICE_AUDIT.md).
 6. *Routing.* A feeling plus a command runs the command; small-talk lines no
    longer fire inside ordinary sentences; typed and menu commands never open
    the mic.
+
+## 2026-11-13 (later): presence, barge-in, screen vision, smiles
+
+1. *Barge-in.* On by default and echo-aware: tts tells the listener how loud
+   she is right now; it learns the room and her leak into the mic and stops
+   her when someone talks over her for 0.2 s.
+2. *Screen vision on request.* "Look at my screen", "what is this error?",
+   "help me with this code": one picture of the window you're working in goes
+   to the cloud model with your question. Unprompted looks are opt-in
+   (`NIKKI_PROACTIVE_VISION`) and go through the ambient arbiter.
+3. *Always on top.* Back above another program's always-on-top window within
+   two seconds, without stealing focus; never over fullscreen.
+4. *Smiles.* A held smile on camera makes her brighten back (FaceMesh
+   landmarks the camera loop already had).

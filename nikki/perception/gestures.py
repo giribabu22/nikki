@@ -100,6 +100,7 @@ import pyautogui
 from nikki.core import debug_log, power
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
 from nikki.perception import fusion
+from nikki.perception import face_expression
 from nikki.perception.fusion import GazeMemory
 from nikki.perception.gesture_tuning import GestureTuning
 from nikki.perception import vision_games
@@ -906,6 +907,8 @@ class GestureController:
     def __init__(self, mouse=None, state=None) -> None:
         self.state = state
         self._head_coordinator = HeadGestureCoordinator()
+        # Your smile, from the same FaceMesh landmarks (face_expression.py).
+        self._expressions = face_expression.ExpressionTracker()
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self.bus: "EventBus | None" = None
@@ -948,6 +951,7 @@ class GestureController:
         never read back to decide anything."""
         self._head_controller.reset()
         self._head_coordinator.reset()
+        self._expressions.reset()
         self._recenter_requested.clear()
         self._gaze_smoother.reset()
         self._gaze_state_machine.reset()
@@ -1659,6 +1663,9 @@ class GestureController:
                     self._on_head_gesture(event)
             if GAZE_TRACKING or self._calibration_session is not None:
                 self._update_gaze(face_lm, now)
+            for expression in self._expressions.update(face_lm, now):
+                if self.bus is not None:
+                    self.bus.publish(expression)
         elif GAZE_TRACKING or self._calibration_session is not None:
             self._update_gaze(None, now)
         self._update_cursor(angles, now)

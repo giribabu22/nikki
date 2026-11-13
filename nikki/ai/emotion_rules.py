@@ -358,6 +358,14 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.7,
         hold_s=180.0,
     ),
+    "user_smiled": EmotionRule(
+        mood_bias={"happy": 0.08, "content": 0.04},
+        cooldown_s=120.0,
+        explain="you smiled at her",
+        reaction="happy",
+        intensity=0.55,
+        hold_s=90.0,
+    ),
     "user_expressed_bored": EmotionRule(
         mood_bias={"playful": 0.08, "curious": 0.05},
         cooldown_s=25.0,

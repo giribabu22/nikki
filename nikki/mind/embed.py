@@ -21,15 +21,23 @@ DIM = 512
 _WORD_RE = re.compile(r"[a-z0-9']+")
 
 _custom: Callable[[str], np.ndarray] | None = None
+_custom_floor: float | None = None
+HASHED_FLOOR = 0.3  # cosine a near-miss needs with the offline matcher
 
 
 def enabled() -> bool:
     return os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true"
 
 
-def set_embedder(fn: Callable[[str], np.ndarray] | None) -> None:
-    global _custom
-    _custom = fn
+def set_embedder(fn: Callable[[str], np.ndarray] | None, floor: float | None = None) -> None:
+    """Swap in a real model. `floor` is the similarity a near-miss needs to be
+    admitted to recall (models and the hashed matcher score on different scales)."""
+    global _custom, _custom_floor
+    _custom, _custom_floor = fn, floor
+
+
+def floor() -> float:
+    return _custom_floor if (_custom is not None and _custom_floor is not None) else HASHED_FLOOR
 
 
 def _hash(token: str) -> int:

@@ -17,12 +17,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from nikki.ai.session_journal import describe_minutes
-from nikki.mind import embed
+from nikki.mind import embed, embed_model
 
 # Not "user_said": it would hand the user's own commands back to them as "memories".
 _JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
-_FUZZY_FLOOR = 0.3  # cosine a near-miss needs to be admitted when fuzzy recall is on
 
 
 @dataclass(frozen=True)
@@ -131,13 +130,16 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
     if not wanted:
         return []
     fuzzy = embed.enabled()  # NIKKI_EMBED_RECALL: also admit near-miss wording
+    if fuzzy:
+        embed_model.ensure_background()  # real model when cached; the hashed matcher until it loads
+    floor = embed.floor()
     scored: list[Recollection] = []
     for rec, importance in _items(state, now):
         if stores is not None and rec.store not in stores:
             continue
         overlap = len(_keywords(rec.text) & wanted)
         sim = embed.relevance(query, rec.text) if fuzzy else 0.0
-        if not overlap and sim < _FUZZY_FLOOR:
+        if not overlap and sim < floor:
             continue
         age_days = max(0.0, (now - rec.ts) / 86400.0) if rec.ts else 365.0
         weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)

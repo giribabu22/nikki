@@ -19,6 +19,9 @@ os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
 # model the moment a test touches stt. Tests use the Google path, which they
 # stub, unless they install a fake model themselves.
 os.environ["NIKKI_STT_BACKEND"] = "google"
+# The embedding model is a ~10 s load that swaps a process-wide embedder; the
+# tests that want it install it themselves.
+os.environ["NIKKI_EMBED_MODEL"] = "off"
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
 
 

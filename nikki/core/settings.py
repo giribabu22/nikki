@@ -41,7 +41,8 @@ _TABLE = [
     _s("NIKKI_LOCAL_LLM_MODEL", "str", None, "Brain", "On-device model file (default in ai/local_llm_server.py)"),
     _s("NIKKI_LOCAL_LLM_DEVICE", "str", None, "Brain", "On-device model device (default in ai/local_llm_server.py)"),
     _s("NIKKI_LOCAL_LLM_PORT", "int", None, "Brain", "On-device server port (default in ai/local_llm_server.py)"),
-    _s("NIKKI_EMBED_RECALL", "bool", False, "Brain", "Fuzzy memory recall with the offline matcher"),
+    _s("NIKKI_EMBED_RECALL", "bool", False, "Brain", "Fuzzy memory recall (uses the embedding model when cached, else the offline matcher)"),
+    _s("NIKKI_EMBED_MODEL", "str", "auto", "Brain", "auto uses the cached embedding model (scripts/fetch_embed_model.py); off never loads it"),
     _s("NIKKI_THINKING_SOUNDS", "bool", True, "Brain", "Short filler sound while a reply is being prepared"),
     # Voice
     _s("NIKKI_STT_BACKEND", "str", "whisper", "Voice", "Speech recognition backend", "senses"),

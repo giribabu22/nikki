@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from nikki.ui import theme
+
 
 class ConversationHistoryDialog(QDialog):
     """Clean modern transcript dialog displaying recent turns between user and Nikki."""
@@ -24,6 +26,7 @@ class ConversationHistoryDialog(QDialog):
         self.setWindowTitle("Nikki -- Conversation History")
         self.resize(520, 560)
         self._state = state
+        self._pal = theme.current()
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(18, 16, 18, 16)
@@ -32,15 +35,15 @@ class ConversationHistoryDialog(QDialog):
         # Header bar
         header = QHBoxLayout()
         title = QLabel("Recent Dialogue")
-        title.setStyleSheet("font-size: 16px; font-weight: bold; color: #1e293b;")
+        title.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {self._pal.text};")
         header.addWidget(title)
 
         header.addStretch()
 
         refresh_btn = QPushButton("Refresh")
         refresh_btn.setStyleSheet(
-            "QPushButton { background: #e2e8f0; border-radius: 6px; padding: 4px 10px; font-size: 12px; }"
-            "QPushButton:hover { background: #cbd5e1; }"
+            f"QPushButton {{ background: {self._pal.control}; color: {self._pal.text}; border-radius: 6px; padding: 4px 10px; font-size: 12px; }}"
+            f"QPushButton:hover {{ background: {self._pal.control_hover}; }}"
         )
         refresh_btn.clicked.connect(self.reload_history)
         header.addWidget(refresh_btn)
@@ -51,7 +54,7 @@ class ConversationHistoryDialog(QDialog):
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setStyleSheet(
-            "QScrollArea { border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }"
+            f"QScrollArea {{ border: 1px solid {self._pal.border}; border-radius: 8px; background: {self._pal.surface_alt}; }}"
         )
 
         self._messages_container = QWidget()
@@ -82,7 +85,7 @@ class ConversationHistoryDialog(QDialog):
         if not turns:
             empty_lbl = QLabel("No conversation recorded yet. Say hello to Nikki or click the bubble to start chatting!")
             empty_lbl.setAlignment(Qt.AlignCenter)
-            empty_lbl.setStyleSheet("color: #94a3b8; font-style: italic; padding: 40px 10px;")
+            empty_lbl.setStyleSheet(f"color: {self._pal.text_muted}; font-style: italic; padding: 40px 10px;")
             self._messages_layout.insertWidget(0, empty_lbl)
             return
 
@@ -107,9 +110,10 @@ class ConversationHistoryDialog(QDialog):
 
         is_user = role == "user"
         speaker_name = "You" if is_user else "Nikki"
-        speaker_color = "#2563eb" if is_user else "#7c3aed"
-        bg_color = "#eff6ff" if is_user else "#f5f3ff"
-        border_color = "#bfdbfe" if is_user else "#ddd6fe"
+        pal = self._pal
+        speaker_color = pal.user if is_user else pal.nikki
+        bg_color = pal.user_bg if is_user else pal.nikki_bg
+        border_color = pal.user_border if is_user else pal.nikki_border
 
         speaker_lbl = QLabel(speaker_name)
         speaker_lbl.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {speaker_color};")
@@ -119,14 +123,14 @@ class ConversationHistoryDialog(QDialog):
 
         if time_str:
             time_lbl = QLabel(time_str)
-            time_lbl.setStyleSheet("font-size: 10px; color: #94a3b8;")
+            time_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
             top_row.addWidget(time_lbl)
 
         layout.addLayout(top_row)
 
         body_lbl = QLabel(text)
         body_lbl.setWordWrap(True)
-        body_lbl.setStyleSheet("font-size: 13px; color: #1e293b; line-height: 1.4;")
+        body_lbl.setStyleSheet(f"font-size: 13px; color: {pal.text}; line-height: 1.4;")
         layout.addWidget(body_lbl)
 
         card.setStyleSheet(

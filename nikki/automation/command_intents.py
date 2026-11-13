@@ -89,6 +89,20 @@ def learn_face_label(text: str, last_verified, user_name: str | None, enrolled: 
     return by_lower.get(wanted.lower(), wanted.lower() or "owner")
 
 
+# "Look at my screen", "what is this error?", "help me with this code": she
+# looks at the window you're working in (perception/proactive_vision.py).
+_VISION_RE = re.compile(
+    r"\b(?:look at|check|see|read|scan|analy[sz]e)\s+(?:my|the|this)\s+(?:screen|window)\b"
+    r"|\bwhat(?:'?s| is)\s+on\s+(?:my|the)\s+screen\b"
+    r"|\bcan you see (?:this|my screen|the screen)\b"
+    r"|\bwhat(?:'?s| is)\s+(?:this|that|the)\s+error\b"
+    r"|\b(?:check|explain|fix|look at)\s+(?:this|that|the)\s+(?:error|code|bug|exception|traceback|stack trace)\b"
+    r"|\bhelp me (?:with|fix|debug) (?:this|my|the) (?:code|error|bug|function|script)\b"
+    r"|\bwhat(?:'?s| is) wrong with (?:this|my|the) code\b"
+)
+_LOOKING_LINES = ("Let me take a look.", "Okay, looking.", "One sec, let me see.")
+
+
 def register_all_intents(cmd_mod: Any) -> None:
     """Registers all commands into the global Intent REGISTRY."""
 
@@ -229,6 +243,45 @@ def register_all_intents(cmd_mod: Any) -> None:
         system_control.take_screenshot()
         return ActionResult(intent="SYSTEM_SCREENSHOT")
 
+    def _matches_vision_request(t: str) -> bool:
+        return bool(_VISION_RE.search(t.lower()))
+
+    def _handle_vision_screen(state, text, **_kw):
+        """Look at the window they're working in and answer what they asked.
+        The picture is taken first (before her bubble changes anything), the
+        model is asked while she says she's looking, and her answer joins
+        the conversation, so "how do I fix it?" carries on from it."""
+        import threading as _threading
+        from nikki.perception import proactive_vision
+
+        if not llm.available():
+            cmd_mod._say(state, "I need my AI brain set up before I can look at your screen.",
+                         reason="I explained that because seeing the screen needs a cloud AI key.")
+            return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
+        jpeg = proactive_vision.capture_screen_jpeg()
+        if not jpeg:
+            cmd_mod._say(state, "I couldn't get a picture of your screen just now.",
+                         reason="I said that because the screen capture failed.")
+            return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
+        conv = getattr(state, "conversation", None)
+        history_msgs = conv.build_history()[:-1] if conv is not None else []  # the question itself goes with the picture
+        answer: list[str | None] = [None]
+
+        def ask() -> None:
+            answer[0] = proactive_vision.analyze_screen(text, history=history_msgs, jpeg=jpeg)
+
+        worker = _threading.Thread(target=ask, name="nikki-vision-ask", daemon=True)
+        worker.start()
+        tts.say(random.choice(_LOOKING_LINES), record_as="")
+        worker.join(timeout=45.0)
+        if answer[0]:
+            cmd_mod._say(state, answer[0], "curious",
+                         reason=f"I answered from a picture of your screen because you asked: {text!r}.")
+            return ActionResult(intent="VISION_ANALYZE_SCREEN")
+        cmd_mod._say(state, "I looked, but I couldn't make sense of it -- my AI model might not be able to see pictures.",
+                     reason="I said that because the vision model gave no answer.")
+        return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
+
     def _handle_volume_up(state, text, **_kw):
         system_control.volume_up()
         return ActionResult(intent="SYSTEM_VOLUME_UP")
@@ -275,6 +328,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_UPTIME", description="Computer uptime", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: (("uptime" in t or ("how long" in t and any(w in t for w in ("computer", "pc", "system", "laptop")))) and "been on" in t) or ("uptime" in t and "how long" not in t), handler=_handle_uptime))
     REGISTRY.register(Intent(name="SYSTEM_LOCK", description="Lock the computer screen", risk=Risk.MEDIUM, priority=60, category="System", matcher=_wants_lock, handler=_handle_lock))
     REGISTRY.register(Intent(name="SYSTEM_SCREENSHOT", description="Take a screenshot", risk=Risk.LOW, priority=60, category="System", matcher=["screenshot"], handler=_handle_screenshot))
+    REGISTRY.register(Intent(name="VISION_ANALYZE_SCREEN", description="Look at your screen and answer about it", risk=Risk.LOW, priority=75, category="Vision", matcher=_matches_vision_request, handler=_handle_vision_screen))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_UP", description="Turn volume up", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("up", "increase", "louder")), handler=_handle_volume_up))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_DOWN", description="Turn volume down", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("down", "decrease", "lower", "quieter")), handler=_handle_volume_down))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_MUTE", description="Toggle volume mute", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and "mute" in t, handler=_handle_volume_mute))

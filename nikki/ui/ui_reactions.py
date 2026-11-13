@@ -691,6 +691,13 @@ class ReactionsMixin:
             self._queue_ambient_cause("apology", "I apologized because I had been grumpy after being teased earlier.")
         self._say_ambient(random.choice(APOLOGY_LINES))
 
+    def _on_vision_insight(self, text: str = "", **_ignored) -> None:
+        """The opt-in screen monitor noticed something (proactive_vision.py).
+        Unprompted, so it goes through the ambient arbiter like any remark:
+        quiet in a meeting, fullscreen, focus, or while you type."""
+        self._queue_ambient_cause("vision", "I noticed something in the window you're working in")
+        self._say_ambient(text, "curious")
+
     def _on_break_suggested(self, minutes: int | None = None) -> None:
         """Daily-help: a continuous session ran past the configured
         interval -- propose a stretch/water break offer (M2); the agenda

@@ -707,6 +707,58 @@ def chat_with_tools(
     )
 
 
+def _vision_models() -> list[str]:
+    """NIKKI_VISION_MODEL (comma list) when set -- a model that can see --
+    else the chat models (NIKKI_LLM_MODEL), which may or may not."""
+    raw = os.getenv("NIKKI_VISION_MODEL", "").strip()
+    models = [m.strip() for m in raw.split(",") if m.strip()]
+    return models or _cloud_models()
+
+
+_VISION_SYSTEM = (
+    "You are Nikki, a warm, sharp companion who lives on the user's desktop and talks with them by voice. "
+    "You're looking at a picture of the window they're working in. Answer like a friend looking over their "
+    "shoulder: 1-3 short spoken sentences, plain words, no markdown, lists or emojis. Never read code, "
+    "commands or file paths aloud -- say what's wrong and what to change. If you can't make it out, say so."
+)
+
+
+def query_vision(
+    image_bytes: bytes,
+    prompt: str,
+    *,
+    history: list[dict] | None = None,
+    mime_type: str = "image/jpeg",
+    timeout: float = 20.0,
+) -> str | None:
+    """Ask the cloud model about a picture (`prompt` plus the image, after
+    the last few turns of `history`). Cloud only: the on-device brain can't
+    see. Tries NIKKI_VISION_MODEL's models (else the chat models) in order.
+    None when there's no key, no picture, or no model answered."""
+    if not image_bytes or not _cloud_available():
+        return None
+    import base64
+
+    data_url = f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+    messages = [{"role": "system", "content": _VISION_SYSTEM}]
+    messages.extend((history or [])[-6:])
+    messages.append({
+        "role": "user",
+        "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": data_url}},
+        ],
+    })
+    base_url, _model, api_key = _config()
+    payload = {"messages": messages, "max_tokens": 200, "temperature": 0.5}
+    for model in _vision_models():
+        message = _complete_message_at(_Endpoint(base_url, model, api_key, False), payload, timeout, "vision")
+        content = message.get("content") if message else None
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+    return None
+
+
 def _complete_message(payload: dict, timeout: float, action: str) -> dict | None:
     """POST one chat completion (`payload` plus the endpoint's model) and
     return choices[0].message, or None on any failure. Shared transport

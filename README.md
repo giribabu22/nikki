@@ -329,6 +329,12 @@ aloud.
 - **No dead air.** If the AI hasn't started answering after 2.5 s, she says a
   short "Hmm, let me think." It never enters the conversation history.
   `NIKKI_THINKING_SOUNDS=false` turns it off.
+- **She can look at your screen.** "Look at my screen", "what is this
+  error?", "help me with this code": she takes one picture of the window
+  you're working in and answers about it. Only that window, never her own,
+  never saved, and only when you ask. The picture goes to your cloud AI
+  model; set `NIKKI_VISION_MODEL` if your chat model can't see images.
+  Unprompted looks are off unless `NIKKI_PROACTIVE_VISION=true`.
 - **She hears how you sound.** "I'm stressed", "I am so bored", "ugh, it's
   not working" shape her mood and, for 15 minutes, her replies. A feeling
   never swallows a command: "I'm bored, let's play rock paper scissors"

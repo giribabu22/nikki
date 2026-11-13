@@ -79,6 +79,7 @@ from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
 from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts
+from nikki.perception import proactive_vision
 from nikki.perception import gestures, presence, vision_games, window_watch
 from nikki.perception.audio_level import LevelMeter
 from nikki.perception.cursor_play import CursorPlayDetector
@@ -245,6 +246,10 @@ class BrowserWorker:
         # Effectively opt-in: only starts if NIKKI_HOME_LOCATION is set
         # (same requirement the morning briefing already has).
         self.weather_watch = weather_watch.WeatherWatcher(bus)
+        # Opt-in (NIKKI_PROACTIVE_VISION): an unprompted look at the window
+        # you're working in; its remarks reach the pet as
+        # "proactive_vision_insight" and go through the ambient arbiter.
+        self.proactive_vision = proactive_vision.ProactiveVisionMonitor(bus)
         # Phase 4: one aggregation point for the pet's sensors -- ui.py reads
         # and reacts through worker.context instead of touching each monitor
         # directly (DesktopContext owns references; it never re-polls them).
@@ -329,6 +334,7 @@ class BrowserWorker:
         self.session_watch.start()
         self.dev_watch.start()
         self.weather_watch.start()
+        self.proactive_vision.start()
         # Chromium launches on the first job that actually needs a page (see
         # LazyBrowser) -- reminders, chat, games and system commands never
         # wait on it, and keep working if it can't start at all.
@@ -384,6 +390,7 @@ class BrowserWorker:
         self.session_watch.stop()
         self.dev_watch.stop()
         self.weather_watch.stop()
+        self.proactive_vision.stop()
         browser.close()
         self.orchestrator.close()
         tts.remove_said_listener(self.state.record_spoken)
@@ -884,6 +891,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # Daily-help: a continuous session ran past the configured interval
         # -- suggest a break, idle-gated like the other spoken reactions.
         worker.bus.subscribe("break_suggested", self._on_break_suggested)
+        worker.bus.subscribe("proactive_vision_insight", self._on_vision_insight)
         worker.bus.subscribe("morning_briefing_due", self._on_morning_briefing_due)
         worker.bus.subscribe("evening_recap_due", self._on_evening_recap_due)
         # Hide and seek: the pet actually disappears/reappears (see

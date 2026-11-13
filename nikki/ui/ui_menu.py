@@ -17,7 +17,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import crash_reporter, debug_log, latency, updater, version
+from nikki.core import crash_reporter, debug_log, latency, settings, updater, version
 from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -458,6 +458,10 @@ class MenuMixin:
             f"{'ON ' if hand.running else 'OFF'} -- Hand play, {hand.mode} mode "
             '(right-click "Start hand play", or say "start hand play")'
         )
+        sensitive = settings.privacy_report()
+        lines.append("")
+        lines.append("Privacy -- switched on right now:" if sensitive else "Privacy -- nothing is watching or sending anything extra.")
+        lines.extend(f"  * {line}" for line in sensitive)
         box = QMessageBox(self)
         box.setWindowTitle("Nikki -- Feature Status")
         box.setText("\n".join(lines))

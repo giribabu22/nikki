@@ -1,0 +1,52 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from nikki.core import settings
+
+ROOT = Path(__file__).resolve().parent.parent
+_QUOTED = re.compile(r"[\"'](NIKKI_[A-Z0-9_]+)[\"']")
+
+
+def _names_used_in_code() -> set[str]:
+    found = set()
+    for path in (ROOT / "nikki").rglob("*.py"):
+        found.update(_QUOTED.findall(path.read_text(encoding="utf-8", errors="ignore")))
+    return found
+
+
+def test_every_setting_the_code_reads_is_registered():
+    missing = sorted(_names_used_in_code() - set(settings.SETTINGS))
+    assert not missing, f"add to nikki/core/settings.py: {missing}"
+
+
+def test_no_registered_setting_is_dead():
+    unused = sorted(set(settings.SETTINGS) - _names_used_in_code())
+    assert not unused, f"nothing reads these any more: {unused}"
+
+
+def test_typed_getters(monkeypatch):
+    monkeypatch.delenv("NIKKI_PROACTIVE_VISION", raising=False)
+    assert settings.get_bool("NIKKI_PROACTIVE_VISION") is False
+    monkeypatch.setenv("NIKKI_PROACTIVE_VISION", "TRUE")
+    assert settings.get_bool("NIKKI_PROACTIVE_VISION") is True
+    monkeypatch.setenv("NIKKI_CAMERA_FPS", "abc")
+    assert settings.get_int("NIKKI_CAMERA_FPS") == 30
+    monkeypatch.setenv("NIKKI_CAMERA_FPS", "15")
+    assert settings.get_int("NIKKI_CAMERA_FPS") == 15
+    monkeypatch.setenv("NIKKI_FACE_THRESHOLD", "")
+    assert settings.get_float("NIKKI_FACE_THRESHOLD") == 70.0
+    with pytest.raises(KeyError):
+        settings.get_bool("NIKKI_NOT_A_SETTING")
+
+
+def test_privacy_report_lists_what_is_on(monkeypatch):
+    for s in settings.SETTINGS.values():
+        monkeypatch.delenv(s.name, raising=False)
+    assert not any("PROACTIVE_VISION" in line for line in settings.privacy_report())
+    monkeypatch.setenv("NIKKI_PROACTIVE_VISION", "true")
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-secret-value")
+    report = "\n".join(settings.privacy_report())
+    assert "NIKKI_PROACTIVE_VISION" in report and "sends data off this PC" in report
+    assert "sk-secret-value" not in report

@@ -167,9 +167,9 @@ def test_menu_toggle_switches_it_for_the_session():
 def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():
     calls = []
     fake = SimpleNamespace(isVisible=lambda: False, show=lambda: calls.append("show"),
-                           _on_tapped=lambda: calls.append("tap"))
+                           bring_to_top=lambda: calls.append("top"), _on_tapped=lambda: calls.append("tap"))
     ui.Bubble._on_talk_hotkey(fake)
-    assert calls == ["show", "tap"]
+    assert calls == ["show", "top", "tap"]  # back above any window covering her
 
 
 # -- The hotkey itself --------------------------------------------------------------------------

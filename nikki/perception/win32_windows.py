@@ -276,3 +276,72 @@ def focus_window(hwnd: int) -> bool:
         return True
     except Exception:
         return False
+
+
+# -- Staying on top -------------------------------------------------------------
+_GW_HWNDPREV = 3  # GetWindow: the window just above in z-order
+_DWMWA_CLOAKED = 14
+_HWND_TOPMOST = -1
+_SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
+
+
+def _cloaked(hwnd: int) -> bool:
+    """Windows keeps many "visible" windows cloaked (suspended store apps,
+    other virtual desktops); they draw nothing and cover nothing."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        value = ctypes.c_int(0)
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(hwnd), _DWMWA_CLOAKED, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        return value.value != 0
+    except Exception:
+        return False
+
+
+def covered_by_other_program(hwnd: int, limit: int = 400) -> bool:
+    """Whether a visible window of another program sits above `hwnd` in the
+    z-order and overlaps it -- another always-on-top window covering the
+    pet. Our own windows (her speech bubble, the chat bar) don't count.
+    False off Windows or on any error."""
+    try:
+        import os
+
+        import win32gui
+        import win32process
+    except ImportError:
+        return False
+    try:
+        own_pid = os.getpid()
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        above = win32gui.GetWindow(hwnd, _GW_HWNDPREV)
+        for _ in range(limit):
+            if not above:
+                return False
+            if win32gui.IsWindowVisible(above) and not win32gui.IsIconic(above):
+                _, pid = win32process.GetWindowThreadProcessId(above)
+                if pid != own_pid and win32gui.GetClassName(above) not in _SHELL_CLASSES and not _cloaked(above):
+                    l2, t2, r2, b2 = win32gui.GetWindowRect(above)
+                    if l2 < right and r2 > left and t2 < bottom and b2 > top:
+                        return True
+            above = win32gui.GetWindow(above, _GW_HWNDPREV)
+    except Exception:
+        return False
+    return False
+
+
+def raise_topmost(hwnd: int) -> bool:
+    """Put `hwnd` at the top of the always-on-top band without taking the
+    keyboard focus from whatever you're typing in."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        return bool(ctypes.windll.user32.SetWindowPos(
+            wintypes.HWND(hwnd), wintypes.HWND(_HWND_TOPMOST), 0, 0, 0, 0,
+            _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE,
+        ))
+    except Exception:
+        return False

@@ -66,6 +66,7 @@ import os
 import queue
 import random
 import signal
+import sys
 import threading
 import time
 from datetime import datetime
@@ -80,7 +81,7 @@ from nikki.companion import dev_watch, music_sense, notifications, reminders, se
 from nikki.core import debug_log
 from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts
 from nikki.perception import proactive_vision
-from nikki.perception import gestures, presence, vision_games, window_watch
+from nikki.perception import gestures, presence, vision_games, win32_windows, window_watch
 from nikki.perception.audio_level import LevelMeter
 from nikki.perception.cursor_play import CursorPlayDetector
 from nikki.companion.battery import BatteryMonitor
@@ -142,6 +143,10 @@ _STILL_LISTENING_LINE = "I'm listening."
 # 6 s cap (which cut longer sentences off mid-word) can go; the phrase still
 # ends on the first real pause, so short commands stay as quick as before.
 _TAP_PHRASE_S = 15.0
+
+# How often the pet checks that no other program's always-on-top window is
+# covering her (Bubble._keep_on_top).
+_TOP_CHECK_MS = 2000
 
 
 # Guards BrowserWorker._typed_waiting (the chat bar's Qt thread adds, the
@@ -810,7 +815,36 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         into view if she was hidden, so you can see her listening."""
         if not self.isVisible():
             self.show()
+        self.bring_to_top()
         self._on_tapped()
+
+    def bring_to_top(self) -> None:
+        """Back to the top of the always-on-top band -- without taking the
+        keyboard focus, so a hotkey press never pulls you out of your app."""
+        if sys.platform == "win32":
+            win32_windows.raise_topmost(int(self.winId()))
+        else:
+            self.raise_()
+
+    def _keep_on_top(self) -> None:
+        """_TOP_CHECK_MS timer: another program's always-on-top window (a
+        video's picture-in-picture, Task Manager) covering her puts her
+        back on top. Never over a fullscreen game or video, never when
+        nothing covers her (her own bubble and chat bar stay above her)."""
+        if not self.isVisible() or getattr(self, "_focus_mode", "normal") == "fullscreen" or sys.platform != "win32":
+            return
+        hwnd = int(self.winId())
+        if not win32_windows.covered_by_other_program(hwnd):
+            return
+        win32_windows.raise_topmost(hwnd)
+        # Her own windows (speech bubble, chat bar) go back above her.
+        for widget in QApplication.topLevelWidgets():
+            if widget is not self and widget.isVisible() and widget.windowFlags() & Qt.WindowStaysOnTopHint:
+                widget.raise_()
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        super().showEvent(event)
+        self.bring_to_top()
 
     @property
     def mood(self) -> str:
@@ -1226,6 +1260,11 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             )
             self._presence.start()
             self.worker.context.attach_presence(self._presence)
+
+        # Above every window, all the time (see _keep_on_top).
+        self._top_timer = QTimer(self)
+        self._top_timer.timeout.connect(self._keep_on_top)
+        self._top_timer.start(_TOP_CHECK_MS)
 
 
     def _on_gaze_calibration_done(self, ok: bool = False, reason: str | None = None, **_ignored) -> None:

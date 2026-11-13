@@ -42,6 +42,7 @@ class QuickChatBar(QWidget):
             "  outline: none;"
             "}"
         )
+        self._input.setAccessibleName("Message to Nikki")
         self._input.returnPressed.connect(self._submit)
         layout.addWidget(self._input)
 
@@ -49,9 +50,10 @@ class QuickChatBar(QWidget):
         self._send_btn.setFixedSize(28, 28)
         self._send_btn.setCursor(Qt.PointingHandCursor)
         self._send_btn.setToolTip("Send message")
+        self._send_btn.setAccessibleName("Send message")
         self._send_btn.setStyleSheet(
             "QPushButton {"
-            "  background-color: #6366f1;"
+            "  background-color: #4f46e5;"
             "  color: white;"
             "  font-weight: bold;"
             "  font-size: 13px;"
@@ -59,10 +61,10 @@ class QuickChatBar(QWidget):
             "  border: none;"
             "}"
             "QPushButton:hover {"
-            "  background-color: #4f46e5;"
+            "  background-color: #4338ca;"
             "}"
             "QPushButton:pressed {"
-            "  background-color: #4338ca;"
+            "  background-color: #3730a3;"
             "}"
         )
         self._send_btn.clicked.connect(self._submit)
@@ -72,10 +74,11 @@ class QuickChatBar(QWidget):
         self._close_btn.setFixedSize(24, 24)
         self._close_btn.setCursor(Qt.PointingHandCursor)
         self._close_btn.setToolTip("Close (Esc)")
+        self._close_btn.setAccessibleName("Close chat bar")
         self._close_btn.setStyleSheet(
             "QPushButton {"
             "  background: transparent;"
-            "  color: #94a3b8;"
+            "  color: #64748b;"
             "  font-size: 11px;"
             "  border-radius: 12px;"
             "  border: none;"

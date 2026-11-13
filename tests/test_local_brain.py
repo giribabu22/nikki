@@ -229,3 +229,45 @@ def test_the_cloud_gets_no_format_reminder(monkeypatch):
     list(llm.stream_complete_with_history("the camera", {"mood": "content"}, []))
     (_, messages), = sent
     assert messages[-1] == {"role": "user", "content": "the camera"}
+
+
+# -- hybrid mode: cloud first, on-device when the cloud is failing -------------------
+
+def _hybrid(monkeypatch, local_up=True):
+    _local_up(monkeypatch, up=local_up)
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "hybrid")
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("NIKKI_LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("NIKKI_LLM_MODEL", "free-a,free-b")
+    monkeypatch.setattr(llm, "_model_cooling_until", {})
+
+
+def test_hybrid_starts_the_local_server_and_reports_its_mode(monkeypatch):
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "hybrid")
+    assert local_brain.mode() == "hybrid" and local_brain.enabled()
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "nonsense")
+    assert local_brain.mode() == "cloud" and not local_brain.enabled()
+
+
+def test_hybrid_asks_the_cloud_first_then_local(monkeypatch):
+    _hybrid(monkeypatch)
+    models = [(e.model, e.local) for e in llm._endpoints()]
+    assert models == [("free-a", False), ("free-b", False), (local_brain.model_id(), True)]
+
+
+def test_hybrid_puts_local_before_a_rate_limited_cloud_model(monkeypatch):
+    _hybrid(monkeypatch)
+    llm._model_cooling_until["free-a"] = llm.time.monotonic() + 60
+    models = [(e.model, e.local) for e in llm._endpoints()]
+    assert models == [("free-b", False), (local_brain.model_id(), True), ("free-a", False)]
+
+
+def test_hybrid_with_local_still_loading_is_just_the_cloud(monkeypatch):
+    _hybrid(monkeypatch, local_up=False)
+    assert [e.model for e in llm._endpoints()] == ["free-a", "free-b"]
+
+
+def test_local_mode_keeps_local_first(monkeypatch):
+    _hybrid(monkeypatch)
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "local")
+    assert llm._endpoints()[0].local is True

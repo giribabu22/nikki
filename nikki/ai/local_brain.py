@@ -48,8 +48,17 @@ _recheck = threading.Event()
 _watcher: threading.Thread | None = None
 
 
+def mode() -> str:
+    """NIKKI_LLM_BACKEND: "cloud" (default), "local" (on-device first, cloud
+    as the fallback) or "hybrid" (cloud first, on-device when the cloud is
+    failing or rate-limited). Anything else counts as cloud."""
+    value = os.getenv("NIKKI_LLM_BACKEND", "cloud").strip().lower()
+    return value if value in ("local", "hybrid") else "cloud"
+
+
 def enabled() -> bool:
-    return os.getenv("NIKKI_LLM_BACKEND", "cloud").strip().lower() == "local"
+    """Whether the on-device server should be started at all."""
+    return mode() in ("local", "hybrid")
 
 
 def _model() -> str:

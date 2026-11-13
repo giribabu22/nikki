@@ -210,9 +210,10 @@ def _endpoints() -> list[_Endpoint]:
     """Where a request goes, in order: the on-device brain when it's up,
     then the cloud when a key is set -- so a local failure mid-session
     still gets an answer if one is configured."""
-    endpoints = []
+    local = []
     if local_brain.ready():
-        endpoints.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
+        local.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
+    ready_cloud, cooling_cloud = [], []
     if _cloud_available():
         base_url, _model, api_key = _config()
         models = _cloud_models()
@@ -220,8 +221,13 @@ def _endpoints() -> list[_Endpoint]:
         # Cooling models go last rather than away: one may have recovered.
         ready = [m for m in models if _model_cooling_until.get(m, 0.0) <= now]
         cooling = [m for m in models if m not in ready]
-        endpoints.extend(_Endpoint(base_url, m, api_key, False) for m in ready + cooling)
-    return endpoints
+        ready_cloud = [_Endpoint(base_url, m, api_key, False) for m in ready]
+        cooling_cloud = [_Endpoint(base_url, m, api_key, False) for m in cooling]
+    if local_brain.mode() == "hybrid":
+        # Cloud for quality while it answers; the on-device model before a
+        # cloud model that is currently rate-limited, so she never goes quiet.
+        return ready_cloud + local + cooling_cloud
+    return local + ready_cloud + cooling_cloud
 
 
 def _humanize_seconds(seconds: float) -> str:

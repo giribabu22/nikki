@@ -431,7 +431,7 @@ class MenuMixin:
             ("Daily activity summary (apps and projects, minutes only)", activity_insights_enabled(),
              "NIKKI_ACTIVITY_INSIGHTS=true (needs NIKKI_APP_AWARENESS)"),
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
-            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local (on-device) or NIKKI_LLM_API_KEY"),
+            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local or hybrid (on-device), or NIKKI_LLM_API_KEY"),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
             ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),

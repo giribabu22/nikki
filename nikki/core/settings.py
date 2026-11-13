@@ -31,7 +31,7 @@ def _s(name, kind, default, group, summary, privacy=""):
 
 _TABLE = [
     # Brain
-    _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, or local for the on-device model", "cloud"),
+    _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, local (on-device first) or hybrid (cloud first, on-device when it fails)", "cloud"),
     _s("NIKKI_LLM_BASE_URL", "str", None, "Brain", "Chat endpoint; https or localhost only (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_MODEL", "str", None, "Brain", "Model name, or a comma list tried in order (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_API_KEY", "str", "", "Brain", "API key; moved into the encrypted store at startup", "cloud"),

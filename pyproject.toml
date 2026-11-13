@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv", ".browser_profile", "data", "nikki/assets"]
+
+[tool.ruff.lint]
+# Correctness only (syntax errors, undefined names, redefinitions). Unused
+# imports (F401) and variables (F841) are a separate cleanup pass.
+select = ["E9", "F821", "F811"]

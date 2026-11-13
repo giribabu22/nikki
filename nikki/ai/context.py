@@ -35,6 +35,8 @@ NIKKI_APP_AWARENESS=true; without it focus_mode only ever reports "music" or
 """
 from __future__ import annotations
 
+from typing import Any
+
 import os
 import random
 import re

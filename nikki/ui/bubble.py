@@ -62,6 +62,8 @@ needs (_COLORS, _make_dot_icon, sprite-size fallbacks).
 """
 from __future__ import annotations
 
+from typing import Callable
+
 import os
 import queue
 import random

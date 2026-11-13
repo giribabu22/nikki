@@ -10,14 +10,16 @@ import os
 import sys
 
 def _reexec_venv_if_needed() -> None:
-    try:
-        import torch  # noqa: F401
-    except ImportError:
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        venv_py = os.path.join(base_dir, ".venv", "Scripts", "python.exe")
-        if os.path.isfile(venv_py) and os.path.normcase(sys.executable) != os.path.normcase(venv_py):
-            import subprocess
-            sys.exit(subprocess.call([venv_py] + sys.argv))
+    """Hand over to the project's .venv when started with another Python.
+    Compares paths only: the old check imported torch here, which cost ~2.5 s
+    on the main thread before any window could appear."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    venv_dir = os.path.join(base_dir, ".venv")
+    venv_py = os.path.join(venv_dir, "Scripts", "python.exe")
+    if not os.path.isfile(venv_py) or os.path.normcase(os.path.abspath(sys.prefix)) == os.path.normcase(venv_dir):
+        return
+    import subprocess
+    sys.exit(subprocess.call([venv_py] + sys.argv))
 
 _reexec_venv_if_needed()
 

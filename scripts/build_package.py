@@ -1,13 +1,16 @@
-"""Build/validate Nikki Windows standalone (PyInstaller) and MSIX packages (Phase 3).
+"""Build/validate Nikki Windows standalone (PyInstaller), ZIP portable, and Inno Setup installer packages.
 
 Usage:
   python scripts/build_package.py --format check
   python scripts/build_package.py --format pyinstaller
+  python scripts/build_package.py --format zip
+  python scripts/build_package.py --format inno
   python scripts/build_package.py --format msix
 """
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = ROOT / "packaging" / "nikki.spec"
 MANIFEST_PATH = ROOT / "packaging" / "Package.appxmanifest"
+INNO_SCRIPT = ROOT / "packaging" / "installer.iss"
 
 
 def validate_packaging_files(root: Path = ROOT) -> list[str]:
@@ -39,11 +43,82 @@ def validate_packaging_files(root: Path = ROOT) -> list[str]:
     return errors
 
 
+def find_pyinstaller() -> list[str] | None:
+    """Find pyinstaller either as an exe or through current python -m PyInstaller."""
+    venv_pyinstaller = Path(sys.prefix) / "Scripts" / "pyinstaller.exe"
+    if venv_pyinstaller.is_file():
+        return [str(venv_pyinstaller)]
+    root_venv_pyinstaller = ROOT / ".venv" / "Scripts" / "pyinstaller.exe"
+    if root_venv_pyinstaller.is_file():
+        return [str(root_venv_pyinstaller)]
+    which = shutil.which("pyinstaller")
+    if which:
+        return [which]
+    try:
+        import PyInstaller  # noqa: F401
+        return [sys.executable, "-m", "PyInstaller"]
+    except ImportError:
+        return None
+
+
 def build_pyinstaller(root: Path = ROOT) -> int:
-    if shutil.which("pyinstaller") is None:
+    cmd = find_pyinstaller()
+    if cmd is None:
         print("PyInstaller is not installed. Install it with: pip install pyinstaller", file=sys.stderr)
         return 2
-    return subprocess.call(["pyinstaller", "--noconfirm", "--clean", str(root / "packaging" / "nikki.spec")], cwd=str(root))
+    full_cmd = cmd + ["--noconfirm", "--clean", str(root / "packaging" / "nikki.spec")]
+    print(f"Building standalone application with: {' '.join(full_cmd)}")
+    return subprocess.call(full_cmd, cwd=str(root))
+
+
+def build_zip(root: Path = ROOT) -> int:
+    dist_dir = root / "dist" / "Nikki"
+    if not dist_dir.is_dir():
+        rc = build_pyinstaller(root)
+        if rc != 0:
+            return rc
+    out_zip = root / "dist" / "Nikki_v0.3.0_Portable"
+    print(f"Creating portable zip: {out_zip}.zip")
+    shutil.make_archive(str(out_zip), "zip", root_dir=str(root / "dist"), base_dir="Nikki")
+    print(f"Portable zip created at: {out_zip}.zip")
+    return 0
+
+
+def find_iscc() -> str | None:
+    """Locate Inno Setup compiler iscc.exe."""
+    which = shutil.which("iscc")
+    if which:
+        return which
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 7" / "ISCC.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inno Setup 7" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inno Setup 6" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",
+    ]
+    for c in candidates:
+        if c.is_file():
+            return str(c)
+    return None
+
+
+def build_inno(root: Path = ROOT) -> int:
+    dist_dir = root / "dist" / "Nikki"
+    if not dist_dir.is_dir():
+        rc = build_pyinstaller(root)
+        if rc != 0:
+            return rc
+    iscc = find_iscc()
+    if iscc is None:
+        print(
+            "Inno Setup compiler (ISCC.exe) was not found on PATH or in Program Files.\n"
+            "Install Inno Setup from https://jrsoftware.org/isdl.php or via 'winget install JRSoftware.InnoSetup'.\n"
+            "Once installed, run: iscc packaging\\installer.iss",
+            file=sys.stderr,
+        )
+        return 2
+    print(f"Compiling Windows Installer with: {iscc} packaging/installer.iss")
+    return subprocess.call([iscc, str(root / "packaging" / "installer.iss")], cwd=str(root))
 
 
 def build_msix(root: Path = ROOT) -> int:
@@ -67,8 +142,8 @@ def build_msix(root: Path = ROOT) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Validate or build Nikki standalone/MSIX packages.")
-    parser.add_argument("--format", choices=("check", "pyinstaller", "msix"), default="check")
+    parser = argparse.ArgumentParser(description="Validate or build Nikki standalone, ZIP, Inno, or MSIX packages.")
+    parser.add_argument("--format", choices=("check", "pyinstaller", "zip", "inno", "msix"), default="check")
     args = parser.parse_args(argv)
     errors = validate_packaging_files()
     if errors:
@@ -76,10 +151,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
     if args.format == "check":
-        print("Packaging spec, MSIX manifest, and bundle inputs validated.")
+        print("Packaging spec, MSIX manifest, Inno script, and bundle inputs validated.")
         return 0
     if args.format == "pyinstaller":
         return build_pyinstaller()
+    if args.format == "zip":
+        return build_zip()
+    if args.format == "inno":
+        return build_inno()
     return build_msix()
 
 

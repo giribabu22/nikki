@@ -398,6 +398,14 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.75,
         hold_s=180.0,
     ),
+    "user_friendly_bonding": EmotionRule(
+        mood_bias={"grateful": 0.12, "happy": 0.08},
+        cooldown_s=15.0,
+        explain="you reaffirmed your friendship",
+        reaction="grateful",
+        intensity=0.75,
+        hold_s=180.0,
+    ),
     "user_expressed_frustrated": EmotionRule(
         mood_bias={"content": 0.08, "curious": 0.04},
         cooldown_s=25.0,

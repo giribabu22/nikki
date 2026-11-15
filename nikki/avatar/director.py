@@ -64,14 +64,21 @@ WAVE = "wave"  # a little wave at you -- the same clip her performances use
 
 BEAT_GAP_S = 5.0  # no two flourishes closer than this, from whichever systems
 SETTLE_S = 2.0  # a newly entered mode gets this long before any ambient flourish
-REPEAT_S = 40.0  # the same flourish doesn't come back sooner (a hop sooner)
-REPEAT_HOP_S = 12.0
+REPEAT_S = 60.0  # the same flourish doesn't come back sooner (a hop sooner)
+REPEAT_HOP_S = 15.0
 ATTENTIVE_S = 20.0  # how long she stays with you after a chat / being handled
 ARRIVE_LOOK_S = (1.2, 2.2)  # after a walk ends, when she looks over at you
 
 _ALL_FLOURISHES = frozenset({
     GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE,
     "bow", "cheer", "celebrate", "thank_you", "tease", "sad", "apology", "spin", "huff", "dance",
+})
+
+# Ambient unprompted flourishes: calm, human micro-actions. Theatrical or dramatic
+# actions (dance, spin, cheer, celebrate) are strictly reactive or LLM-commanded,
+# never triggered as unprompted idle ambient fidgets.
+_AMBIENT_PRESENT_FLOURISHES = frozenset({
+    GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE, "thank_you", "bow",
 })
 
 
@@ -97,22 +104,28 @@ PROFILES: dict[str, ModeProfile] = {
     ASLEEP: ModeProfile("napping", frozenset(), None, (), False, False, False, look="down"),
     ATTENTIVE: ModeProfile(
         "paying attention to you",
-        frozenset({GLANCE, LOOK_AT_USER, HOP, WAVE, "thank_you", "bow"}),
-        (5.0, 10.0), (LOOK_AT_USER, GLANCE, WAVE), False, False, True, look="user",
+        frozenset({GLANCE, LOOK_AT_USER, WAVE, "thank_you", "bow"}),
+        (25.0, 50.0), (LOOK_AT_USER, GLANCE, WAVE), False, False, True, look="user",
     ),
     FOCUS: ModeProfile("keeping quiet while you focus", frozenset({GLANCE, LOOK_AT_USER}), (60.0, 120.0), (GLANCE,), False, False, False, look="ahead"),
     PLAYING: ModeProfile(
         "playing",
-        frozenset({HOP, GLANCE, LOOK_AROUND, LOOK_AT_USER, WAVE, "tease", "spin", "cheer", "celebrate", "dance"}),
-        (7.0, 14.0), (HOP, LOOK_AT_USER, LOOK_AROUND, WAVE), True, True, False, look="cursor",
+        frozenset({HOP, GLANCE, LOOK_AROUND, LOOK_AT_USER, WAVE, "tease"}),
+        (20.0, 45.0), (HOP, LOOK_AT_USER, LOOK_AROUND, WAVE), True, True, False, look="cursor",
     ),
     EXPLORING: ModeProfile("exploring", frozenset({HOP}), None, (), True, True, False, look="ahead"),
     RESTING: ModeProfile(
         "resting",
         frozenset({GLANCE, LOOK_AT_USER, STRETCH, "sad", "apology", "thank_you", "bow", "wave"}),
-        (25.0, 50.0), (GLANCE, STRETCH, LOOK_AT_USER), True, True, False,
+        (30.0, 60.0), (GLANCE, STRETCH, LOOK_AT_USER), True, True, False,
     ),
-    PRESENT: ModeProfile("hanging out", _ALL_FLOURISHES, (14.0, 30.0), (GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE), True, True, False),
+    PRESENT: ModeProfile(
+        "hanging out",
+        _AMBIENT_PRESENT_FLOURISHES,
+        (45.0, 90.0),
+        (GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE),
+        True, True, False,
+    ),
 }
 
 # Highest priority first: her mode is the first one whose signals hold.

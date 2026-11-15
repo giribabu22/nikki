@@ -28,7 +28,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "set_reminder",
-            "description": "Set a timed reminder for the user (e.g. at a specific time or in N minutes/hours).",
+            "description": "Set a timed reminder for the user (e.g. at a specific time or in N minutes/hours). If referring to a task or event from the ongoing conversation (e.g. 'remind me about that tomorrow', 'remind me to check his concert tickets'), resolve the exact task details into the reminder text.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -78,7 +78,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "open_app",
-            "description": "Launch an installed desktop application or common utility (e.g. 'code', 'chrome', 'notepad').",
+            "description": "Launch an installed desktop application or common utility (e.g. 'code', 'chrome', 'notepad'). If referring to an app discussed earlier, resolve the app name.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -92,7 +92,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "get_weather",
-            "description": "Check current weather or forecast for a city or the user's home location.",
+            "description": "Check current weather or forecast for a city or the user's home location. If referring to a place from the conversation, resolve the city name.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -105,7 +105,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "web_search",
-            "description": "Search the web or Google for a query.",
+            "description": "Search the web or Google for a query. If the user refers to an actor, singer, movie, or topic discussed earlier (e.g. 'look him up', 'search for that movie'), resolve the exact entity name into the query.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -119,7 +119,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "play_music",
-            "description": "Play a song, artist, or music playlist on YouTube Music.",
+            "description": "Play a song, artist, album, soundtrack, or music playlist on YouTube Music. If the user refers to an artist, actor, singer, band, or song discussed earlier in the conversation (e.g. 'play that song', 'play his new song', 'play songs by that singer', 'play the actor we talked about'), resolve the exact artist or song name from the conversation history into the query parameter (never pass unresolved pronouns like 'that song' or 'his song').",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -351,8 +351,9 @@ class PlanResult:
 class AIPlanner:
     """Multi-step action planner leveraging LLM tool-calling and the Intent Registry."""
 
-    def __init__(self, state: Any):
+    def __init__(self, state: Any, browser: Any = None):
         self.state = state
+        self.browser = browser
 
     def _say(self, text: str) -> None:
         # Through the Orchestrator's speech gateway when the state carries
@@ -433,7 +434,7 @@ class AIPlanner:
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
         # Dispatch execution
-        res = REGISTRY.dispatch(self.state, command_text, source="ai_planner")
+        res = REGISTRY.dispatch(self.state, command_text, browser=self.browser, source="ai_planner")
         if res is None:
             # Nothing matched: tell the model it failed rather than letting
             # it believe (and tell the user) the action happened.
@@ -458,7 +459,10 @@ class AIPlanner:
         elif tool_name == "web_search":
             return f"search {args.get('query', '')}"
         elif tool_name == "play_music":
-            return f"play {args.get('query', '')}"
+            q = args.get("query", "").strip()
+            if not any(w in q.lower() for w in ("song", "music", "youtube music")):
+                return f"play {q} song"
+            return f"play {q}"
         elif tool_name == "start_interview":
             topic = args.get("topic", "")
             if topic == "weakest" or not topic:
@@ -523,9 +527,15 @@ class AIPlanner:
         context_payload = llm.build_context(self.state, query=user_prompt)
         system_instruction = (
             f"{llm._SYSTEM_PROMPT} "
-            "You can also act through the tools provided when the user wants something done. "
-            "Each tool already speaks its own result aloud, so after using tools reply with at most "
-            "one short sentence, or nothing. When nothing needs doing, just talk with them as Nikki. "
+            "You are Nikki, a warm, lively, and intelligent companion. "
+            "You can seamlessly converse AND execute tasks or actions in the middle of any conversation. "
+            "CRITICAL: When the user asks to perform an action referring to someone or something discussed in the conversation "
+            "(such as 'play that song', 'play his new songs', 'play the actor we talked about', 'remind me about that', "
+            "'look that up', 'open it'), always resolve pronouns and contextual references into the exact entities "
+            "from the conversation history when calling tools. "
+            "After calling tools, provide a natural, warm, context-aware closing sentence acknowledging the action "
+            "(e.g. 'Playing A. R. Rahman's latest songs on YouTube Music now!'). "
+            "When nothing needs doing or the user is just conversing, talk with them naturally without calling tools. "
             f"Context right now: {llm._format_context(context_payload)}."
         )
 

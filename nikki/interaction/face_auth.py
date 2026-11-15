@@ -283,7 +283,7 @@ def learn_face(name: str, seconds: float = _LEARN_SECONDS, wanted: int = _LEARN_
     return len(faces), MATCHED
 
 
-def identify(timeout_seconds: float = 8.0) -> str | None:
+def identify(timeout_seconds: float = 3.0) -> str | None:
     """Try to match a face against everyone enrolled, for up to
     timeout_seconds. Returns the matched name, or None on no match / any
     camera or model problem -- callers fall back to the passphrase rather
@@ -291,7 +291,7 @@ def identify(timeout_seconds: float = 8.0) -> str | None:
     return identify_detailed(timeout_seconds)[0]
 
 
-def identify_detailed(timeout_seconds: float = 8.0) -> tuple[str | None, str]:
+def identify_detailed(timeout_seconds: float = 3.0) -> tuple[str | None, str]:
     """identify(), plus why it failed: (name, MATCHED) or (None, one of
     NO_MODEL/NO_CAMERA/NO_FACE/NO_MATCH). The closest distance seen goes to
     the debug log, so a threshold that is too strict for your lighting

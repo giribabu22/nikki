@@ -43,6 +43,7 @@ def update_env(path: Path, updates: dict[str, str], template: Path | None = None
         if lines and lines[-1].strip():
             lines.append("")
         lines.extend(f"{key}={value}" for key, value in pending.items())
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

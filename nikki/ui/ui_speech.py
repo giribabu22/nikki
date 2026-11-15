@@ -24,10 +24,10 @@ from nikki.ai.moods import QUIPS as _QUIPS
 _SPEECH_DISPLAY_MIN_S = 2.0  # floor -- even "Hi!" needs a moment to be readable
 _SPEECH_DISPLAY_MAX_S = 12.0  # ceiling -- a very long reply doesn't hold the bubble forever
 _SPEECH_DISPLAY_PAD_S = 0.6  # a little extra beyond the raw speaking time so reading isn't a race
-_SPEECH_MAX_WIDTH = 220
-_SPEECH_PADDING = 10
+_SPEECH_MAX_WIDTH = 290
+_SPEECH_PADDING = 12
 _SPEECH_TAIL = 9  # the little point toward her, so the words come *from* her
-_SPEECH_SHADOW = 3
+_SPEECH_SHADOW = 4
 _HEAD_TOP_3D = 0.09  # her hair's top, as a fraction of the 3D window's height (measured)
 
 _QUIP_MS = (480_000, 1_200_000)  # 8-20 min between unprompted remarks
@@ -58,7 +58,7 @@ def _speech_display_seconds(text: str) -> float:
 class SpeechBubble(QWidget):
     """A floating text balloon shown above the pet whenever it speaks or
     when the user speaks -- showing both sides of the dialogue so the user
-    has clear visual confirmation of what was heard and answered."""
+    has clear visual confirmation of what was heard, thought, and answered."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -66,33 +66,47 @@ class SpeechBubble(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self._text = ""
         self._speaker = "nikki"
-        self._font = QFont()
-        self._font.setPointSize(9)
-        self._header_font = QFont()
-        self._header_font.setPointSize(8)
+        self._is_thinking = False
+        self._font = QFont("Segoe UI", 9)
+        self._font.setStyleStrategy(QFont.PreferAntialias)
+        self._header_font = QFont("Segoe UI", 8)
         self._header_font.setBold(True)
+        self._header_font.setStyleStrategy(QFont.PreferAntialias)
         self._max_width = _SPEECH_MAX_WIDTH
         self.hide()
 
     def set_large_target(self, on: bool) -> None:
         self._font.setPointSize(12 if on else 9)
         self._header_font.setPointSize(10 if on else 8)
-        self._max_width = 300 if on else _SPEECH_MAX_WIDTH
+        self._max_width = 380 if on else _SPEECH_MAX_WIDTH
 
-    def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int, speaker: str = "nikki") -> None:
+    def show_text(
+        self,
+        text: str,
+        anchor_global_x: int,
+        anchor_global_y: int,
+        speaker: str = "nikki",
+        is_thinking: bool = False,
+    ) -> None:
         self._text = text
         self._speaker = speaker
+        self._is_thinking = is_thinking
         metrics = QFontMetrics(self._font)
-        bounds = metrics.boundingRect(0, 0, getattr(self, '_max_width', _SPEECH_MAX_WIDTH), 1000, int(Qt.TextWordWrap), text)
-        header_height = 14
+        max_w = getattr(self, "_max_width", _SPEECH_MAX_WIDTH)
+        bounds = metrics.boundingRect(0, 0, max_w, 1000, int(Qt.TextWordWrap), text)
+        header_height = 16
         self.resize(
-            max(80, bounds.width() + _SPEECH_PADDING * 2) + _SPEECH_SHADOW,
+            max(90, bounds.width() + _SPEECH_PADDING * 2) + _SPEECH_SHADOW,
             bounds.height() + _SPEECH_PADDING * 2 + header_height + _SPEECH_TAIL + _SPEECH_SHADOW,
         )
         self.reposition(anchor_global_x, anchor_global_y)
         self.show()
         self.raise_()
         self.update()
+
+    def show_thinking(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        """Visual conversational UX indicator when Nikki is actively reasoning."""
+        self.show_text("Thinking · · ·", anchor_global_x, anchor_global_y, speaker="nikki", is_thinking=True)
 
     def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
         # The tail's tip lands just above her head.
@@ -103,49 +117,71 @@ class SpeechBubble(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
 
         is_user = self._speaker == "user"
+        is_thinking = getattr(self, "_is_thinking", False)
+
+        from nikki.ui import theme
+        is_dark = theme.system_is_dark()
+
         if is_user:
-            bg_color = QColor(245, 248, 255, 245)
-            border_color = QColor(99, 102, 241, 200)
-            tag_color = QColor(79, 70, 229)
-            text_color = QColor(30, 41, 59)
+            bg_color = QColor(26, 32, 53, 248) if is_dark else QColor(245, 248, 255, 248)
+            border_color = QColor(129, 140, 248, 220) if is_dark else QColor(99, 102, 241, 200)
+            tag_color = QColor(165, 180, 252) if is_dark else QColor(79, 70, 229)
+            dot_color = QColor(99, 102, 241)
+            text_color = QColor(241, 245, 249) if is_dark else QColor(30, 41, 59)
             speaker_tag = "You"
+        elif is_thinking:
+            bg_color = QColor(36, 30, 18, 248) if is_dark else QColor(255, 253, 235, 248)
+            border_color = QColor(245, 158, 11, 230) if is_dark else QColor(217, 119, 6, 210)
+            tag_color = QColor(251, 191, 36) if is_dark else QColor(180, 83, 9)
+            dot_color = QColor(245, 158, 11)
+            text_color = QColor(254, 243, 199) if is_dark else QColor(120, 53, 15)
+            speaker_tag = "Nikki · Thinking"
         else:
-            bg_color = QColor(255, 255, 255, 245)
-            border_color = QColor(168, 85, 247, 180)
-            tag_color = QColor(147, 51, 234)
-            text_color = QColor(30, 41, 59)
+            bg_color = QColor(28, 24, 45, 248) if is_dark else QColor(255, 255, 255, 248)
+            border_color = QColor(192, 132, 252, 220) if is_dark else QColor(168, 85, 247, 180)
+            tag_color = QColor(216, 180, 254) if is_dark else QColor(147, 51, 234)
+            dot_color = QColor(168, 85, 247)
+            text_color = QColor(248, 250, 252) if is_dark else QColor(30, 41, 59)
             speaker_tag = "Nikki"
 
         # One outline: the rounded balloon plus a tail pointing down at her.
         body = QRectF(1, 1, self.width() - 2 - _SPEECH_SHADOW, self.height() - 2 - _SPEECH_SHADOW - _SPEECH_TAIL)
         cx = body.center().x()
         balloon = QPainterPath()
-        balloon.addRoundedRect(body, 10, 10)
+        balloon.addRoundedRect(body, 12, 12)
         tail = QPainterPath()
         tail.moveTo(cx - 7, body.bottom() - 1)
         tail.lineTo(cx, body.bottom() + _SPEECH_TAIL)
         tail.lineTo(cx + 7, body.bottom() - 1)
         tail.closeSubpath()
         balloon = balloon.united(tail)
-        # A soft shadow underneath lifts it off the desktop.
+
+        # Soft layered drop shadow
         painter.setPen(Qt.NoPen)
-        for i, alpha in enumerate((28, 18, 10)):
-            painter.setBrush(QColor(15, 23, 42, alpha))
+        for i, alpha in enumerate((28, 16, 8)):
+            painter.setBrush(QColor(10, 15, 30, alpha))
             painter.drawPath(balloon.translated(i + 1, i + 1.5))
+
         painter.setBrush(QBrush(bg_color))
-        painter.setPen(QPen(border_color, 1.2))
+        painter.setPen(QPen(border_color, 1.4))
         painter.drawPath(balloon)
+
+        # Colored indicator dot next to speaker tag
+        painter.setBrush(QBrush(dot_color))
+        painter.setPen(Qt.NoPen)
+        dot_y = _SPEECH_PADDING + 4
+        painter.drawEllipse(_SPEECH_PADDING, dot_y, 6, 6)
 
         # Header speaker label
         painter.setFont(self._header_font)
         painter.setPen(tag_color)
-        painter.drawText(_SPEECH_PADDING, _SPEECH_PADDING + 9, speaker_tag)
+        painter.drawText(_SPEECH_PADDING + 10, _SPEECH_PADDING + 10, speaker_tag)
 
         # Body text
         painter.setFont(self._font)
         painter.setPen(text_color)
         text_rect = self.rect().adjusted(
-            _SPEECH_PADDING, _SPEECH_PADDING + 14,
+            _SPEECH_PADDING, _SPEECH_PADDING + 16,
             -_SPEECH_PADDING - _SPEECH_SHADOW, -_SPEECH_PADDING - _SPEECH_TAIL - _SPEECH_SHADOW,
         )
         painter.drawText(text_rect, int(Qt.TextWordWrap), self._text)
@@ -415,22 +451,40 @@ class SpeechMixin:
             return
         anchor = self._speech_anchor()
         self._speech.show_text(text, anchor.x(), anchor.y(), speaker="user")
-        self._speech_hide_timer.start(4000)
+        self._speech_hide_timer.start(3500)
+
+    def _show_thinking_speech(self) -> None:
+        """Show visual thinking state in the speech balloon while AI processes."""
+        if not self.isVisible():
+            return
+        anchor = self._speech_anchor()
+        self._speech.show_thinking(anchor.x(), anchor.y())
+        self._speech_hide_timer.start(9000)
+
+    def _on_thinking_ended_speech(self) -> None:
+        """Clear thinking bubble if AI went idle without speaking."""
+        if getattr(self._speech, "_is_thinking", False):
+            self._speech.hide()
 
     def _update_speech_text(self, text: str) -> None:
         """Repaints the bubble only when the revealed substring actually
         grew (SpeechBubble.show_text resizes/repositions on every call, so
         calling it every ~33ms tick with an unchanged string would just be
         wasted layout work)."""
-        if text == self._speech._text and self._speech.isVisible() and getattr(self._speech, "_speaker", None) == "nikki":
+        if (
+            text == self._speech._text
+            and self._speech.isVisible()
+            and getattr(self._speech, "_speaker", None) == "nikki"
+            and not getattr(self._speech, "_is_thinking", False)
+        ):
             self._reposition_speech()
             return
         anchor = self._speech_anchor()
-        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki", is_thinking=False)
 
     def _show_speech(self, text: str) -> None:
         anchor = self._speech_anchor()
-        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki", is_thinking=False)
         self._speech_hide_timer.start(int(_speech_display_seconds(text) * 1000))
 
     def _reposition_speech(self) -> None:

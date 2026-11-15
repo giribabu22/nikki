@@ -14,12 +14,12 @@ from pathlib import Path
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout
 
 from nikki.core import crash_reporter, keystore
-from nikki.core.config import DATA_DIR, PROJECT_ROOT
+from nikki.core.config import DATA_DIR, PROJECT_ROOT, WRITABLE_ROOT
 from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
 
 SETUP_MARKER = DATA_DIR / "setup_done.json"
-ENV_PATH = PROJECT_ROOT / ".env"
+ENV_PATH = WRITABLE_ROOT / ".env"
 ENV_TEMPLATE = PROJECT_ROOT / ".env.example"
 _DEFAULT_NAME = "Boss"
 

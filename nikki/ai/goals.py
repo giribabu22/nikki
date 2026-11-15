@@ -179,11 +179,11 @@ GOALS: tuple[Goal, ...] = (
     ),
     Goal(
         DANCE,
-        priority=2.2,
-        duration_s=(20.0, 60.0),
+        priority=1.4,
+        duration_s=(20.0, 45.0),
         can_continue=False,
-        cooldown_s=180.0,
-        eligible=lambda s: not _busy(s) and not s.working and s.focus_mode == "music" and s.playfulness >= 40.0,
+        cooldown_s=300.0,
+        eligible=lambda s: not _busy(s) and not s.working and s.focus_mode == "music" and s.playfulness >= 50.0,
     ),
 )
 

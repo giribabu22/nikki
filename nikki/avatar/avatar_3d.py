@@ -15,10 +15,11 @@ from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 
 from nikki.avatar import expressions
+from nikki.core.config import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
 
-SCENE_DIR = Path(__file__).resolve().parent.parent / "assets" / "3d"
+SCENE_DIR = PROJECT_ROOT / "nikki" / "assets" / "3d"
 NIKKI_SCENE_FILE = SCENE_DIR / "mira" / "NikkiDesktopScene.qml"
 CLONEX_SCENE_FILE = SCENE_DIR / "clonex" / "ClonexDesktopScene.qml"
 MICHELLE_SCENE_FILE = SCENE_DIR / "michelle" / "MichelleDesktopScene.qml"
@@ -48,10 +49,12 @@ _ACTIONS = {
         "sad": "pose", "apology": "pose", "grumpy": "pose", "dead": "pose",
         "bow": "happy", "thank_you": "happy", "talk": "happy",
         "cheer": "cheer", "stretch": "cheer", "wave": "wave", "tease": "shy", "shocked": "surprise", "happy": "happy", "proud": "cheer", "listen": "listen", "agree": "agree", "disagree": "headShake",
+        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "happy", "bounce": "happy", "celebrate": "cheer", "sulk": "pose", "shrug": "shy", "tilt_head": "shy", "thoughtful": "listen",
     },
     "human": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
         "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
+        "nod": "happy", "agree": "happy", "disagree": "turn", "headShake": "turn", "shake_head": "turn", "jump": "jump", "bounce": "jump", "celebrate": "cheer", "sulk": "turn", "shrug": "turn", "tilt_head": "shy", "thoughtful": "turn",
     },
     "girl": {
         "idle": "Idle", "walk": "Walk", "run": "Run", "dance": "Cheer",
@@ -60,12 +63,14 @@ _ACTIONS = {
         "cheer": "Cheer", "stretch": "Cheer", "wave": "Wave", "tease": "Expression_shy",
         "sad": "Expression_sad", "apology": "Expression_sad", "grumpy": "Expression_angry",
         "shocked": "Expression_surprised", "dead": "SitIdle", "happy": "Expression_happy", "proud": "Cheer",
+        "nod": "Expression_happy", "agree": "Expression_happy", "disagree": "Expression_sad", "headShake": "Expression_sad", "shake_head": "Expression_sad", "jump": "Cheer", "bounce": "Cheer", "celebrate": "Cheer", "sulk": "Expression_sad", "shrug": "Expression_shy", "tilt_head": "Expression_shy", "thoughtful": "SitIdle",
     },
     "robot": {
         "idle": "Idle", "walk": "Walking", "run": "Running", "dance": "Dance",
         "sleepy": "Sitting", "sit_down": "Sitting", "sitting": "Sitting", "stand_up": "Standing",
         "bow": "Yes", "thank_you": "Yes", "cheer": "Jump", "stretch": "Jump", "wave": "Wave",
         "tease": "No", "sad": "No", "apology": "No", "dead": "Death", "happy": "Yes", "proud": "ThumbsUp", "shocked": "Jump",
+        "nod": "Yes", "agree": "Yes", "disagree": "No", "headShake": "No", "shake_head": "No", "jump": "Jump", "bounce": "Jump", "celebrate": "Jump", "sulk": "No", "shrug": "No", "tilt_head": "No", "thoughtful": "Sitting", "thumbs_up": "ThumbsUp", "punch": "Punch",
     },
 }
 
@@ -143,6 +148,11 @@ MOOD_POSTURE: dict[str, tuple[float, float, float]] = {
     "grumpy": (-8.0, 0.0, 0.85),
     "nervous": (-4.0, 0.0, 1.15),
     "shocked": (6.0, 0.0, 1.1),
+    "thoughtful": (1.0, 8.0, 0.95),
+    "empathetic": (-1.0, 5.0, 0.95),
+    "surprised": (5.0, 0.0, 1.1),
+    "confused": (2.0, 9.0, 1.0),
+    "neutral": (0.0, 0.0, 1.0),
 }
 
 
@@ -286,7 +296,7 @@ class AvatarDriver:
         wanted = {
             "compact": True,  # the pet's tight framing: feet on the window's bottom edge
             "action": target,
-            "avatarStatus": status if status in ("listening", "thinking") else "idle",
+            "avatarStatus": status if status in ("listening", "thinking", "speaking") else ("speaking" if voice_live else "idle"),
             "facing": body_facing,
             "travelling": travelling,
             "tiltAngle": round(float(tilt), 2),
@@ -332,18 +342,109 @@ def installed_models() -> list[str]:
 
 
 class Avatar3DView(QQuickWidget):
-    """Transparent 3D viewport embedded inside desktop companion."""
+    """Transparent 3D viewport that runs as a separate top-level window and
+    tracks the Bubble companion widget.
 
-    def __init__(self, parent=None, model_type: str = DEFAULT_MODEL) -> None:
-        super().__init__(parent)
+    On Windows, a QQuickWidget (OpenGL) embedded as a child of a
+    WA_TranslucentBackground parent is invisible: Qt's compositor clips the
+    child's GL surface against the parent's transparent window.  Running the
+    3D view as its own frameless transparent top-level window, kept in sync
+    with the Bubble via sync_to_companion(), solves this completely.
+    Qt.WindowTransparentForInput lets all mouse events fall through to the
+    Bubble underneath, so dragging and tapping still work.
+    """
+
+    def __init__(self, companion, model_type: str = DEFAULT_MODEL, on_ready=None) -> None:
+        # Top-level window — NOT a Qt child of Bubble
+        super().__init__(parent=None)
+        self._companion = companion
+
+        # Frameless, transparent, always-on-top, no taskbar entry,
+        # and completely click-through (OS passes input to Bubble below).
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool
+            | Qt.WindowTransparentForInput
+        )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WA_AlwaysStackOnTop, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setClearColor(QColor(0, 0, 0, 0))
-        # The scenes declare a 340x440 root; fit it to whatever size this
-        # widget is (the default does the reverse and crops the model).
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
+
         self.model_type = DEFAULT_MODEL
+        self._on_ready = on_ready
+        self._last_props: dict[str, object] = {}
+        self._last_action: str | None = None
+        self._last_status: str | None = None
+        self._last_facing: int = 1
+        self._last_tilt: float = 0.0
+        self._ready_signaled = False
+        self._frame_swapped_connected = False
+
+        self.statusChanged.connect(self._on_status_changed)
+        # quickWindow() is None until QML loads; frameSwapped is connected
+        # later in _connect_frame_swapped() once the scene is Ready.
         self.set_model(model_type)
+
+    # ------------------------------------------------------------------
+    # Geometry sync — called by Bubble on move / resize / show
+    # ------------------------------------------------------------------
+
+    def sync_to_companion(self) -> None:
+        """Move and resize this window to exactly overlay the Bubble."""
+        c = self._companion
+        if c is None or not c.isVisible():
+            return
+        pos = c.mapToGlobal(c.rect().topLeft())
+        self.setGeometry(pos.x(), pos.y(), c.width(), c.height())
+
+    # ------------------------------------------------------------------
+    # QML readiness
+    # ------------------------------------------------------------------
+
+    def _connect_frame_swapped(self) -> None:
+        """Connect QQuickWindow.frameSwapped once the scene is loaded.
+        quickWindow() is None before the first successful setSource."""
+        if getattr(self, "_frame_swapped_connected", False):
+            return
+        qw = self.quickWindow()
+        if qw is not None:
+            qw.frameSwapped.connect(self._on_frame_swapped)
+            self._frame_swapped_connected = True
+
+    def _on_status_changed(self, status: QQuickWidget.Status) -> None:
+        if status == QQuickWidget.Ready:
+            root = self._root()
+            if root is not None:
+                for name, value in self._last_props.items():
+                    root.setProperty(name, value)
+                if self._last_action:
+                    root.setProperty("action", self._last_action)
+                if self._last_status:
+                    root.setProperty("avatarStatus", self._last_status)
+                root.setProperty("facing", 1 if self._last_facing >= 0 else -1)
+                if self._last_tilt:
+                    root.setProperty("tiltAngle", self._last_tilt)
+                # compact=True tells the scene to frame her with feet at the
+                # window's bottom edge (the desktop-pet tight framing).
+                root.setProperty("compact", True)
+            self._connect_frame_swapped()
+            if not self._ready_signaled:
+                self._ready_signaled = True
+                if callable(self._on_ready):
+                    self._on_ready()
+
+    def _on_frame_swapped(self) -> None:
+        if not self._ready_signaled:
+            self._ready_signaled = True
+            if callable(self._on_ready):
+                self._on_ready()
+
+    # ------------------------------------------------------------------
+    # Model switching
+    # ------------------------------------------------------------------
 
     def set_model(self, model_type: str) -> bool:
         """Switch to one of the installed models (installed_models()). A model
@@ -353,12 +454,20 @@ class Avatar3DView(QQuickWidget):
         if self.model_type not in installed_models():
             logger.warning("3D model %r isn't installed", self.model_type)
             return False
+        self._ready_signaled = False
+        self._frame_swapped_connected = False
         target = _SCENES[self.model_type]
         self.setSource(QUrl.fromLocalFile(str(target)))
         if self.status() == QQuickWidget.Error:
             logger.warning("3D scene %s failed to load: %s", target.name, [e.toString() for e in self.errors()])
             return False
+        if self.status() == QQuickWidget.Ready:
+            self._on_status_changed(QQuickWidget.Ready)
         return True
+
+    # ------------------------------------------------------------------
+    # Property bridge
+    # ------------------------------------------------------------------
 
     def _root(self):
         try:
@@ -366,69 +475,77 @@ class Avatar3DView(QQuickWidget):
         except Exception:
             return None
 
-    def apply(self, props: dict[str, object]) -> None:
+    def apply(self, props: dict[str, object]) -> bool:
         """Push AvatarDriver.frame()'s changed properties into the scene."""
+        self._last_props.update(props)
         root = self._root()
         if root is not None:
             for name, value in props.items():
                 root.setProperty(name, value)
+            return True
+        return False
 
     def playing_action(self) -> str | None:
         root = self._root()
         return root.property("action") if root is not None else None
 
     def set_action(self, action: str) -> None:
+        self._last_action = action
         root = self._root()
         if root is not None:
             root.setProperty("action", action)
 
     def set_status(self, status: str) -> None:
+        self._last_status = status
         root = self._root()
         if root is not None:
             root.setProperty("avatarStatus", status)
 
     def set_facing(self, facing: int) -> None:
+        self._last_facing = 1 if facing >= 0 else -1
         root = self._root()
         if root is not None:
-            root.setProperty("facing", 1 if facing >= 0 else -1)
+            root.setProperty("facing", self._last_facing)
 
     def set_tilt(self, tilt_angle: float) -> None:
+        self._last_tilt = tilt_angle
         root = self._root()
         if root is not None:
             root.setProperty("tiltAngle", tilt_angle)
 
-    # Forward mouse events to parent widget for dragging / tap handling
+    # Mouse events are passed through at the OS level via WindowTransparentForInput.
+    # These overrides exist as a safety net only.
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.mousePressEvent(event)
+        c = self._companion
+        if c is not None:
+            c.mousePressEvent(event)
         else:
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.mouseMoveEvent(event)
+        c = self._companion
+        if c is not None:
+            c.mouseMoveEvent(event)
         else:
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.mouseReleaseEvent(event)
+        c = self._companion
+        if c is not None:
+            c.mouseReleaseEvent(event)
         else:
             super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.mouseDoubleClickEvent(event)
+        c = self._companion
+        if c is not None:
+            c.mouseDoubleClickEvent(event)
         else:
             super().mouseDoubleClickEvent(event)
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.contextMenuEvent(event)
+        c = self._companion
+        if c is not None:
+            c.contextMenuEvent(event)
         else:
             super().contextMenuEvent(event)

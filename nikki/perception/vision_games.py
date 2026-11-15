@@ -15,7 +15,10 @@ from __future__ import annotations
 import time
 
 import cv2
-import mediapipe as mp
+try:
+    import mediapipe as mp
+except Exception:
+    mp = None
 
 from nikki.perception.camera import open_camera
 

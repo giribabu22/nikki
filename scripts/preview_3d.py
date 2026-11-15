@@ -12,9 +12,22 @@ Features:
 """
 from __future__ import annotations
 
+import os
 import signal
 import sys
 from pathlib import Path
+
+def _reexec_venv_if_needed() -> None:
+    try:
+        from PySide6.QtQuick3D import QQuick3D  # noqa: F401
+    except ImportError:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        venv_py = os.path.join(base_dir, ".venv", "Scripts", "python.exe")
+        if os.path.isfile(venv_py) and os.path.normcase(sys.executable) != os.path.normcase(venv_py):
+            import subprocess
+            sys.exit(subprocess.call([venv_py] + sys.argv))
+
+_reexec_venv_if_needed()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -36,6 +49,7 @@ from PySide6.QtWidgets import (
 from nikki.avatar.avatar_3d import Avatar3DView
 
 _window = None
+_is_standalone = False
 
 from nikki.avatar.avatar_3d import installed_models  # noqa: E402
 
@@ -68,23 +82,37 @@ ACTIONS = [
 class PreviewWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Nikki 3D Companion Preview")
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.resize(360, 560)
+        self.setWindowTitle("Nikki 3D Live Companion")
+        self.setWindowFlags(Qt.Window | Qt.WindowStaysOnTopHint)
+        self.setObjectName("PreviewWindow")
+        self.setStyleSheet("""
+            QWidget#PreviewWindow {
+                background-color: #121422;
+                color: #ffffff;
+                font-family: 'Segoe UI', sans-serif;
+            }
+        """)
+        self.resize(400, 650)
+        screen = QApplication.primaryScreen()
+        if screen:
+            geom = screen.availableGeometry()
+            self.move(
+                geom.x() + (geom.width() - 400) // 2,
+                geom.y() + (geom.height() - 650) // 2,
+            )
 
         self._drag_pos = QPoint()
         self._current_facing = 1
         self._current_model_key = MODELS[0][1]
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
 
-        # 3D Viewport - Defaults to Robot Companion
+        # 3D Viewport
         self.view3d = Avatar3DView(self, model_type=self._current_model_key)
-        self.view3d.resize(340, 370)
-        layout.addWidget(self.view3d)
+        self.view3d.setMinimumSize(360, 360)
+        layout.addWidget(self.view3d, stretch=1)
 
         # Floating control panel
         panel = QWidget(self)
@@ -217,9 +245,10 @@ class PreviewWindow(QWidget):
         if self._poll_timer and self._poll_timer.isActive():
             self._poll_timer.stop()
         event.accept()
-        app = QApplication.instance()
-        if app is not None:
-            app.quit()
+        if _is_standalone:
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
 
     def _on_listen(self) -> None:
         self.lbl_status.setText("Action: Listening (Aura Active)")
@@ -252,14 +281,28 @@ class PreviewWindow(QWidget):
 
 
 def main() -> None:
-    global _window
+    global _window, _is_standalone
+    _is_standalone = True
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     if not MODELS:
         sys.exit("No 3D models are installed under nikki/assets/3d -- see README, '3D avatar'.")
 
+    try:
+        from PySide6.QtGui import QSurfaceFormat
+        _fmt = QSurfaceFormat()
+        _fmt.setAlphaBufferSize(8)
+        _fmt.setDepthBufferSize(24)
+        _fmt.setStencilBufferSize(8)
+        QSurfaceFormat.setDefaultFormat(_fmt)
+    except Exception:
+        pass
+
     app = QApplication.instance() or QApplication(sys.argv)
     _window = PreviewWindow()
     _window.show()
+    _window.raise_()
+    _window.activateWindow()
+    print("Nikki: 3D Companion window opened and ready.", flush=True)
     code = app.exec()
     sys.exit(code)
 

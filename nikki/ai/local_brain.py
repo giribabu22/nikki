@@ -161,10 +161,16 @@ def start() -> bool:
         print(f"Nikki: local brain not started -- {problem}", flush=True)
         debug_log.log("local_brain", action="start", status="unavailable")
         return False
-    cmd = [
-        sys.executable, "-m", "nikki.ai.local_llm_server",
-        "--model", _model(), "--backend", _device(), "--port", str(_port()), "--parent-pid", str(os.getpid()),
-    ]
+    if getattr(sys, "frozen", False):
+        cmd = [
+            sys.executable, "--local-brain-server",
+            "--model", _model(), "--backend", _device(), "--port", str(_port()), "--parent-pid", str(os.getpid()),
+        ]
+    else:
+        cmd = [
+            sys.executable, "-m", "nikki.ai.local_llm_server",
+            "--model", _model(), "--backend", _device(), "--port", str(_port()), "--parent-pid", str(os.getpid()),
+        ]
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     with _lock:
         _log_handle = open(LOG_FILE, "a", encoding="utf-8", buffering=1)

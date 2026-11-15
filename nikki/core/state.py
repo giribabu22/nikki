@@ -167,6 +167,8 @@ class NikkiState:
         # check (interview._wants_to_continue) run_interview also does.
         self.interview_extend_event = threading.Event()
         self.interview_stop_event = threading.Event()
+        self.interview_repeat_event = threading.Event()
+        self.interview_done_event = threading.Event()
         # Phase 7: the daily routine scheduler -- tracks the hour bucket
         # (night/morning/midday/evening/late_evening, the same ones moods.py
         # uses) and fires routine_transition on boundary crossings. Its bus is
@@ -256,3 +258,6 @@ class NikkiState:
         self.conversation.add_spoken(text)
         if self.bus is not None:
             self.bus.publish("nikki_said", text=text, mood=mood, priority=priority)
+            from nikki.interaction import follow_up
+            if follow_up.is_question_utterance(text, self):
+                self.bus.publish("question_asked", text=text, mood=mood, priority=priority)

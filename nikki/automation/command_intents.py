@@ -122,6 +122,60 @@ _TIMER_RE = re.compile(r"\b(?:set|start|make)\b.*\b(?:timer|alarm)\b|\b(?:timer|
 def register_all_intents(cmd_mod: Any) -> None:
     """Registers all commands into the global Intent REGISTRY."""
 
+    def _delegate_conversational(
+        state: Any,
+        text: str,
+        default_intent: str,
+        emotion_hint: str | None = None,
+        body_hint: str | None = None,
+    ) -> ActionResult:
+        """Delegate conversational response generation directly to dynamic LLM communication intelligence.
+        Falls back to honest offline response if the model is unreachable."""
+        handled = False
+        try:
+            from nikki.ai import intelligence
+            if hasattr(intelligence, "generate_conversational_response"):
+                conv = getattr(state, "conversation", None)
+                history_msgs = conv.build_history() if conv is not None else []
+                res = intelligence.generate_conversational_response(state, text, history=history_msgs, stream=False)
+                if res:
+                    if isinstance(res, dict):
+                        speech = res.get("speech", "")
+                        emotion = res.get("emotion") or emotion_hint or getattr(state, "mood", None)
+                        body = res.get("body_action") or body_hint
+                        if speech:
+                            tts.perform(speech, emotion=emotion, body=body)
+                            handled = True
+                    elif isinstance(res, str) and res.strip():
+                        tts.perform(res, emotion=emotion_hint or getattr(state, "mood", None), body=body_hint)
+                        handled = True
+                    elif res is True:
+                        handled = True
+        except Exception:
+            handled = False
+
+        if not handled:
+            conv = getattr(state, "conversation", None)
+            if cmd_mod is not None and hasattr(cmd_mod, "_ai_reply"):
+                handled = bool(cmd_mod._ai_reply(state, text, conv, tools=False))
+
+        if not handled:
+            if cmd_mod is not None and hasattr(cmd_mod, "_report_offline"):
+                cmd_mod._report_offline(state, text)
+            else:
+                offline_msg = None
+                try:
+                    from nikki.ai import intelligence
+                    if hasattr(intelligence, "honest_offline_response"):
+                        offline_msg = intelligence.honest_offline_response()
+                except Exception:
+                    offline_msg = None
+                if not offline_msg:
+                    offline_msg = "My local brain is still initializing, give me a few moments to catch up!"
+                tts.say(offline_msg)
+
+        return ActionResult(intent=default_intent)
+
     # ── Core Multimodal Intents (M4) ─────────────────────────────────────────
 
     # A spoken yes/no never finds a thread here (commands.handle took it
@@ -194,13 +248,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         ask_question = cmd_mod._ask_question(text.lower(), text)
         if not ask_question:
             tts.say("Ask me anything! Say 'ask nikki' and then your question.")
-        elif not llm.available():
-            tts.say("I'd love to think that one through, but my AI brain isn't switched on. Set NIKKI_LLM_BACKEND=local, or NIKKI_LLM_API_KEY, and I'll answer!")
         else:
             conv = getattr(state, "conversation", None)
-            history_msgs = conv.build_history() if conv is not None else []
-            if not cmd_mod._stream_ai_reply(state, ask_question, history_msgs):
-                tts.say(cmd_mod._cant_answer_line(True))  # the model didn't answer: say so honestly
+            replied = cmd_mod._ai_reply(state, ask_question, conv, tools=False)
+            if not replied:
+                cmd_mod._report_offline(state, ask_question)
         return ActionResult(intent="ASK_NIKKI")
 
     REGISTRY.register(Intent(
@@ -720,10 +772,49 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     # ── Music & Media ────────────────────────────────────────────────────────
 
+    _CONTEXTUAL_SONG_RE = re.compile(
+        r"\b(?:that|this|his|her|their)\s+(?:song|songs|track|tracks|music|album|albums)\b|"
+        r"\b(?:that\s+song|that\s+track|that|it|him|her)\b|"
+        r"\b(?:actor|singer|artist|composer|director|band)\b",
+        re.IGNORECASE,
+    )
+
+    def _resolve_contextual_song(state: Any, text: str) -> str:
+        conv = getattr(state, "conversation", None)
+        if conv is None:
+            return text
+        history = conv.build_history() if hasattr(conv, "build_history") else []
+        if not history:
+            return text
+        match = web_actions._SONG_PATTERN.search(text)
+        song_candidate = (match.group(1) if match else text).strip(" .,;:!?")
+        if _CONTEXTUAL_SONG_RE.search(song_candidate):
+            try:
+                from nikki.ai import llm
+                if llm.available():
+                    prompt = (
+                        "From our conversation history, what specific artist, singer, actor, or song was just discussed "
+                        f"that the user is referring to in: '{text}'? "
+                        "Respond with ONLY the exact name of the artist, singer, or song to play on YouTube Music."
+                    )
+                    msgs = [
+                        {"role": "system", "content": "You resolve references in music requests to exact artist or song names."},
+                        *history,
+                        {"role": "user", "content": prompt},
+                    ]
+                    resolved = llm.chat(msgs, max_tokens=25, temperature=0.1)
+                    if resolved and len(resolved.strip()) > 1 and "sorry" not in resolved.lower():
+                        clean_resolved = resolved.strip().strip('"\'')
+                        return f"play {clean_resolved}"
+            except Exception:
+                pass
+        return text
+
     def _handle_play_music(state, text, browser=None, **_kw):
-        web_actions.play_song(browser, text)
-        cmd_mod._action_done(state, "play_music", text)
-        return ActionResult(intent="play_music", detail=text, is_action=False)
+        effective_text = _resolve_contextual_song(state, text)
+        web_actions.play_song(browser, effective_text)
+        cmd_mod._action_done(state, "play_music", effective_text)
+        return ActionResult(intent="play_music", detail=effective_text, is_action=False)
 
     def _handle_stop_music(state, text, browser=None, **_kw):
         web_actions.toggle_playback(browser)
@@ -769,12 +860,14 @@ def register_all_intents(cmd_mod: Any) -> None:
         if topic is None:
             tts.say("You don't have any interview history yet, so let's start with a general one.")
             topic = "general"
-        config = interview.InterviewConfig(topic=topic)
+        config = interview.InterviewConfig(topic=topic, score_offline=True)
         recall_hint = state.interviews.recall_line(topic)
         interview.run_interview(
-            config, cmd_mod._interview_listen(state), tts.say, state.interviews, recall_hint,
+            config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
             bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
             stop_check_fn=cmd_mod._interview_stop_check(state),
+            repeat_check_fn=cmd_mod._interview_repeat_check(state),
+            done_check_fn=cmd_mod._interview_done_check(state),
             ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
         )
         return ActionResult(intent="PRACTICE_WEAK_TOPIC")
@@ -784,22 +877,28 @@ def register_all_intents(cmd_mod: Any) -> None:
         if config is None:
             tts.say("You don't have a previous interview to revise yet -- say 'start interview' to begin one.")
         else:
+            config.score_offline = True
             recall_hint = state.interviews.recall_line(config.topic)
             interview.run_interview(
-                config, cmd_mod._interview_listen(state), tts.say, state.interviews, recall_hint,
+                config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
                 bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
                 stop_check_fn=cmd_mod._interview_stop_check(state),
+                repeat_check_fn=cmd_mod._interview_repeat_check(state),
+                done_check_fn=cmd_mod._interview_done_check(state),
                 ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
             )
         return ActionResult(intent="REVISE_LAST_INTERVIEW")
 
     def _handle_start_interview(state, text, **_kw):
         config = interview.parse_config(text)
+        config.score_offline = True
         recall_hint = state.interviews.recall_line(config.topic)
         interview.run_interview(
-            config, cmd_mod._interview_listen(state), tts.say, state.interviews, recall_hint,
+            config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
             bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
             stop_check_fn=cmd_mod._interview_stop_check(state),
+            repeat_check_fn=cmd_mod._interview_repeat_check(state),
+            done_check_fn=cmd_mod._interview_done_check(state),
             ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
         )
         return ActionResult(intent="START_INTERVIEW")
@@ -907,42 +1006,23 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="took_break", is_action=False)
 
     def _handle_how_do_you_feel(state, text, **_kw):
-        mood = getattr(state, "mood", None)
-        mood_str = f"I'm feeling {mood}" if mood else "I'm doing well"
-        line = f"{mood_str}. {describe_needs(state.needs)} {describe_score(state.affection)}"
-        context = describe_context(state.recent_events)
-        if context:
-            line += f" {context.capitalize()}."
-        tts.perform(line, mood)
-        return ActionResult(intent="HOW_DO_YOU_FEEL")
+        return _delegate_conversational(state, text, "HOW_DO_YOU_FEEL", emotion_hint=getattr(state, "mood", None))
 
     def _handle_affection(state, text, **_kw):
-        tts.say(describe_score(state.affection))
-        return ActionResult(intent="AFFECTION_STATUS")
+        return _delegate_conversational(state, text, "AFFECTION_STATUS")
 
     def _handle_relationship(state, text, **_kw):
-        affection = state.affection
-        line = f"Relationship level: {affection.level}."
-        nick = affection.nickname()
-        if nick:
-            line = f"{line} I've even got a nickname for you: {nick}."
-        tts.say(line)
-        return ActionResult(intent="RELATIONSHIP_STATUS")
+        return _delegate_conversational(state, text, "RELATIONSHIP_STATUS")
 
     def _handle_praise(state, text, **_kw):
-        state.affection.record("praise")
+        if getattr(state, "affection", None):
+            state.affection.record("praise")
         if state.bus is not None:
             state.bus.publish("praise")
-        tts.perform("Aw, thank you! That means a lot to me.", "grateful")
-        return ActionResult(intent="PRAISE")
+        return _delegate_conversational(state, text, "PRAISE", emotion_hint="grateful")
 
     def _handle_happy_birthday(state, text, **_kw):
-        from nikki.companion.special_days import BIRTHDAY_MMDD
-        if BIRTHDAY_MMDD:
-            tts.say(f"Happy birthday to you too, {cmd_mod._user_name(state)}!")
-        else:
-            tts.say("It's not my birthday, but thanks for thinking of me!")
-        return ActionResult(intent="HAPPY_BIRTHDAY")
+        return _delegate_conversational(state, text, "HAPPY_BIRTHDAY")
 
     def _handle_meeting_join(state, text, browser=None, **_kw):
         meetings.check_and_join_due(browser)
@@ -1306,24 +1386,28 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_gesture_control(state, text, **_kw):
         t_l = text.lower()
-        if "stop" in t_l or "off" in t_l:
+        if "dwell" in t_l:
+            on = "on" in t_l or "enable" in t_l or "start" in t_l
+            if hasattr(state, "gestures"):
+                state.gestures.aircursor_settings.dwell_click_enabled = on
+            tts.say("Dwell click enabled." if on else "Dwell click disabled.")
+            return ActionResult(intent="GESTURE_DWELL", detail="on" if on else "off")
+        if "stop" in t_l or "off" in t_l or "pause" in t_l:
             state.gestures.stop()
-            tts.say("Gesture control off.")
+            tts.say("AirCursor gesture control off.")
             cmd_mod._action_done(state, "gesture_control", "off")
             return ActionResult(intent="gesture_control", detail="off", is_action=False)
         elif "start" in t_l or "on" in t_l:
             if state.gestures.running:
-                tts.say("Gesture control is already on.")
+                tts.say("AirCursor gesture control is already on.")
             else:
                 state.hand_play.stop()
                 state.gestures.start()
                 cmd_mod._action_done(state, "gesture_control", "on")
                 tts.say(
-                    "Gesture control on. Turn your head to steer the cursor, further for faster, and "
-                    "face the screen to stop. Pinch thumb and index to click, or hold the pinch to drag. "
-                    "Thumb and middle finger right-clicks. Hold two fingers together and raise or lower "
-                    "your hand to scroll, and an open palm pauses your hand gestures. Say recenter if "
-                    "the cursor drifts. Your regular mouse still works, and the corner of the screen aborts."
+                    "AirCursor hands-free control on. Turn your head to steer the cursor. Hold steady to dwell click, "
+                    "or wink your right eye to click, left eye to right click, and double blink to double click. "
+                    "Tilt your head up or down to scroll. Shake your head to pause or resume."
                 )
             return ActionResult(intent="gesture_control", detail="on", is_action=False)
         return ActionResult(intent="GESTURE_CONTROL")
@@ -1515,7 +1599,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="LARGE_TARGET_OFF", description="Turn off Large-Target Mode", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["large target mode off", "large targets off", "disable large targets", "turn off large targets"], handler=_handle_large_target_off))
     REGISTRY.register(Intent(name="ACCESSIBILITY_WIZARD", description="Open the Accessibility Calibration Wizard", risk=Risk.LOW, priority=79, category="Accessibility", matcher=["accessibility wizard", "calibration wizard", "start accessibility wizard", "accessibility setup"], handler=_handle_accessibility_wizard))
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
-    REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head and pinch control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture"], handler=_handle_gesture_control))
+    REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head, eye and gesture control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture", "air cursor", "aircursor", "hands-free cursor", "hands free mouse", "dwell click"], handler=_handle_gesture_control))
 
     # -- M9: inside app windows ("click save in notepad") ------------------
     ui_intents.register_ui_intents()
@@ -1523,107 +1607,35 @@ def register_all_intents(cmd_mod: Any) -> None:
     # ── Social & Conversational Communication ──────────────────────────────
 
     def _handle_thank_you(state, text, **_kw):
-        user_name = cmd_mod._user_name(state)
-        replies = [
-            f"You're very welcome, {user_name}!" if user_name else "You're very welcome!",
-            f"Anytime, {user_name}! Happy to help." if user_name else "Anytime! Happy to help.",
-            "Always happy to be here for you!",
-            "Glad I could help!",
-        ]
-        history = getattr(state, "dialogue_history", None)
-        line = history.pick_fresh(replies) if history else replies[0]
-        tts.perform(line, "grateful", body="jump")
         if getattr(state, "affection", None):
             state.affection.record("conversation")
-        return ActionResult(intent="THANK_YOU")  # already spoken above
+        return _delegate_conversational(state, text, "THANK_YOU", emotion_hint="grateful", body_hint="jump")
 
     def _handle_apology(state, text, **_kw):
-        user_name = cmd_mod._user_name(state)
-        replies = [
-            f"No worries at all, {user_name}!",
-            "Don't worry about it, we're all good!",
-            "All good! No need to apologize.",
-            "No problem at all!",
-        ]
-        history = getattr(state, "dialogue_history", None)
-        line = history.pick_fresh(replies) if history else replies[0]
-        tts.perform(line, "content")
-        return ActionResult(intent="APOLOGY")  # already spoken above
+        return _delegate_conversational(state, text, "APOLOGY", emotion_hint="content")
 
     def _handle_user_empathy(state, text, **_kw):
-        user_name = cmd_mod._user_name(state)
-        clean = text.lower()
-        if any(w in clean for w in ("tired", "exhausted", "sleepy", "drained", "long day")):
-            line = f"You've worked hard today, {user_name}. Make sure to rest and take it easy!" if user_name else "You've worked hard today. Make sure to rest and take it easy!"
-            mood = "content"
-        elif any(w in clean for w in ("stressed", "overwhelmed", "anxious", "too much work")):
-            line = f"Take a deep breath, {user_name}. One step at a time -- I'm right here cheering for you!" if user_name else "Take a deep breath. One step at a time -- you've got this!"
-            mood = "content"
-        elif any(w in clean for w in ("sad", "down", "unhappy", "depressed", "lonely")):
-            line = f"I'm sorry you're feeling down, {user_name}. Tough days happen, but you're not alone. Sending you warmth!" if user_name else "I'm sorry you're feeling down. Sending you warmth and positive vibes!"
-            mood = "grateful"
-        elif any(w in clean for w in ("happy", "excited", "great", "wonderful")):
-            line = f"That's awesome to hear, {user_name}! Your good mood makes me happy too!" if user_name else "That's awesome to hear! Your good mood makes me happy too!"
-            mood = "happy"
-        else:
-            line = f"I'm right here with you, {user_name}." if user_name else "I'm right here with you."
-            mood = "content"
-        tts.perform(line, mood)
-        return ActionResult(intent="USER_EMPATHY")  # already spoken above
+        return _delegate_conversational(state, text, "USER_EMPATHY")
 
     def _handle_about_nikki(state, text, **_kw):
-        line = "I'm Nikki! Your animated desktop pet and AI companion. I wander your screen, keep you company, answer questions, set reminders, play games, and react to your day!"
-        tts.perform(line, "happy", body="jump")
-        return ActionResult(intent="ABOUT_NIKKI")  # already spoken above
+        return _delegate_conversational(state, text, "ABOUT_NIKKI", emotion_hint="happy", body_hint="jump")
 
     def _handle_what_can_you_do(state, text, **_kw):
-        line = (
-            "I can do so much! Check the weather, time, and PC stats; set reminders and timers; "
-            "play trivia and word games; launch apps; control system audio; or just keep you company. "
-            "Say 'help' or right-click me anytime for the full list!"
-        )
-        tts.perform(line, "happy")
-        return ActionResult(intent="WHAT_CAN_YOU_DO")  # already spoken above
-
-    _FUN_FACTS = [
-        "Did you know? Honey never spoils. Archaeologists have found pots of honey in ancient Egyptian tombs that are over 3,000 years old and still perfectly edible!",
-        "Fun fact: Octopuses have three hearts, and two of them stop beating when they swim!",
-        "Here's one: A day on Venus is longer than a year on Venus. It takes 243 Earth days to rotate once!",
-        "Did you know? The first computer programmer was Ada Lovelace, who wrote an algorithm for Charles Babbage's Analytical Engine in 1843!",
-        "Fun fact: Sea otters hold hands while sleeping so they don't drift away from each other!",
-        "Did you know? Bananas are slightly radioactive because they contain high levels of potassium!",
-    ]
+        return _delegate_conversational(state, text, "WHAT_CAN_YOU_DO", emotion_hint="happy")
 
     def _handle_fun_fact(state, text, **_kw):
-        history = getattr(state, "dialogue_history", None)
-        line = history.pick_fresh(_FUN_FACTS) if history else random.choice(_FUN_FACTS)
-        tts.perform(line, "curious")
-        return ActionResult(intent="FUN_FACT")  # already spoken above
+        return _delegate_conversational(state, text, "FUN_FACT", emotion_hint="curious")
 
     def _handle_how_is_your_day(state, text, **_kw):
-        mood = getattr(state, "mood", "content")
-        replies = [
-            f"I'm having a great time on your desktop! Feeling {mood} and ready to help.",
-            f"My day is going wonderful, thanks for asking! Currently feeling {mood}.",
-            f"Just exploring around your screen and keeping an eye on things. Feeling {mood}!",
-        ]
-        history = getattr(state, "dialogue_history", None)
-        line = history.pick_fresh(replies) if history else replies[0]
-        tts.perform(line, "happy")
-        return ActionResult(intent="HOW_IS_YOUR_DAY")  # already spoken above
+        return _delegate_conversational(state, text, "HOW_IS_YOUR_DAY", emotion_hint="happy")
 
     def _handle_ok(state, text, **_kw):
-        replies = ["Awesome!", "Sounds great!", "Got it!", "Perfect!", "Glad to hear!"]
-        history = getattr(state, "dialogue_history", None)
-        line = history.pick_fresh(replies) if history else replies[0]
-        tts.perform(line, "content")
-        return ActionResult(intent="CONVERSATIONAL_OK")  # already spoken above
+        return _delegate_conversational(state, text, "CONVERSATIONAL_OK", emotion_hint="content")
 
     # ── Identity & Lifecycle ─────────────────────────────────────────────────
 
     def _handle_name(state, text, **_kw):
-        tts.say("My name is Nikki.")
-        return ActionResult(intent="NAME_TELL")
+        return _delegate_conversational(state, text, "NAME_TELL")
 
     def _handle_learn_face(state, text, **_kw):
         """"Learn my face": a few seconds of automatic photos added to your
@@ -1673,14 +1685,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="USER_NAME_TELL")
 
     def _handle_hello(state, text, **_kw):
-        tts.perform(f"Hello, {cmd_mod._user_name(state)}!", "happy")
-        return ActionResult(intent="GREETING_HELLO")
+        return _delegate_conversational(state, text, "GREETING_HELLO", emotion_hint="happy")
 
     def _handle_time_greeting(state, text, **_kw):
-        hour = datetime.now().hour
-        greeting = "good morning" if hour < 12 else "good afternoon" if hour < 16 else "good evening"
-        tts.perform(f"{greeting.capitalize()}, {cmd_mod._user_name(state)}!", "happy")
-        return ActionResult(intent="GREETING_TIME_OF_DAY")
+        return _delegate_conversational(state, text, "GREETING_TIME_OF_DAY", emotion_hint="happy")
 
     def _handle_help(state, text, **_kw):
         tts.say(
@@ -1700,14 +1708,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="BYE")
 
     def _handle_goodnight(state, text, **_kw):
-        # Spoken sleepily, delivery only: the yawn and dozing off come from
-        # the emotion engine's reaction to the same words (ui_emotion.py),
-        # not a second body action here.
-        tts.say(f"Good night, {cmd_mod._user_name(state)}. Sweet dreams.", mood="sleepy")
         state.muted = True
         if getattr(state, "threads", None) is not None:
             state.threads.clear()
-        return ActionResult(intent="GOODNIGHT")
+        return _delegate_conversational(state, text, "GOODNIGHT", emotion_hint="sleepy")
 
     def _handle_quit(state, text, **_kw):
         tts.perform(f"Shutting down. Bye {cmd_mod._user_name(state)}.", "happy", body="wave")

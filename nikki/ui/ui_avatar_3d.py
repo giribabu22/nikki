@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor
 
 from nikki.avatar import sprites
@@ -79,6 +79,9 @@ class Avatar3DMixin:
         if sprites.AVAILABLE:
             self._use_sprites = True
         self._resize_keeping_feet(appearance.size_scale)
+        if self._avatar_3d is not None:
+            # 3D view is a separate top-level window; sync its screen position.
+            self._avatar_3d.sync_to_companion()
         if self.status == "idle" and self._on_action_done is None and self._use_sprites:
             # New list objects after set_skin, so this restarts with them.
             self._set_action("idle", sprites.IDLE)
@@ -99,19 +102,26 @@ class Avatar3DMixin:
             # aren't in the public repo): wear the first one that is here.
             debug_log.log(f"3D model '{model}' isn't installed; wearing '{installed[0]}'")
             model = installed[0]
-        if self._avatar_driver is not None and self._avatar_driver.model == model:
+        if self._avatar_driver is not None and self._avatar_driver.model == model and self._avatar_3d is not None and self._avatar_3d.isVisible():
             return
         view = self._avatar_3d_view
         if view is None:
-            view = self._avatar_3d_view = Avatar3DView(self, model_type=model)
-            loaded = view.rootObject() is not None
+            view = self._avatar_3d_view = Avatar3DView(
+                self,  # companion reference — NOT a Qt parent (view is top-level)
+                model_type=model,
+                on_ready=self._on_avatar_3d_ready if hasattr(self, "_on_avatar_3d_ready") else None,
+            )
+            from PySide6.QtQuickWidgets import QQuickWidget
+            loaded = (view.status() != QQuickWidget.Error)
         else:
             loaded = view.set_model(model)
         if not loaded:
-            debug_log.log(f"3D avatar '{model}' failed to load; using the 2D sprites")
+            errors = [e.toString() for e in view.errors()]
+            debug_log.log(f"3D avatar '{model}' failed to load: {errors}; using the 2D sprites")
+            print(f"Nikki: 3D avatar '{model}' failed to load ({errors}); using 2D sprites", flush=True)
             self._hide_avatar_3d()
             return
-        view.setGeometry(self.rect())
+        view.sync_to_companion()
         view.show()
         self._avatar_3d = view
         self._avatar_driver = AvatarDriver(model)
@@ -134,7 +144,12 @@ class Avatar3DMixin:
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
         super().resizeEvent(event)
         if self._avatar_3d is not None:
-            self._avatar_3d.setGeometry(self.rect())
+            self._avatar_3d.sync_to_companion()
+
+    def moveEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        super().moveEvent(event)
+        if self._avatar_3d is not None:
+            self._avatar_3d.sync_to_companion()
 
     def _sync_avatar_3d(self) -> None:
         """One animation tick's worth of pet state -> the 3D scene."""

@@ -279,6 +279,16 @@ class BrowserWorker:
         # _should_greet.
         self._last_exchange_at = float("-inf")
         self._light_tick_lock = threading.Lock()
+        self._ui_ready_event = threading.Event()
+
+    def notify_ui_ready(self) -> None:
+        if hasattr(self, "_ui_ready_event"):
+            self._ui_ready_event.set()
+
+    def _wait_for_ui_ready(self, timeout: float = 3.0) -> None:
+        event = getattr(self, "_ui_ready_event", None)
+        if event is not None:
+            event.wait(timeout)
 
     def start(self) -> None:
         self._thread.start()
@@ -380,6 +390,7 @@ class BrowserWorker:
             )
             self.bus.publish("state_changed", status="idle")
         else:
+            self._wait_for_ui_ready()
             self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
 
         while True:
@@ -852,7 +863,27 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt override)
         super().showEvent(event)
+        if sys.platform == "win32":
+            win32_windows.raise_topmost(int(self.winId()))
         self.bring_to_top()
+        if self._avatar_3d is not None:
+            # 3D view is a separate top-level window; sync its screen position
+            # and ensure it's visible now that we are.
+            self._avatar_3d.sync_to_companion()
+            self._avatar_3d.show()
+            # If QML already finished loading before we were shown, fire ready now
+            # so the greeting never hangs waiting for a signal that already fired.
+            from PySide6.QtQuickWidgets import QQuickWidget
+            if self._avatar_3d.status() == QQuickWidget.Ready and not getattr(self._avatar_3d, "_ready_signaled", False):
+                self._on_avatar_3d_ready()
+        else:
+            if hasattr(self.worker, "notify_ui_ready"):
+                self.worker.notify_ui_ready()
+
+    def _on_avatar_3d_ready(self) -> None:
+        """Called as soon as the 3D viewport renders and swaps its first frame."""
+        if hasattr(self.worker, "notify_ui_ready"):
+            self.worker.notify_ui_ready()
 
     @property
     def mood(self) -> str:
@@ -1163,6 +1194,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._annoyed_shown = False
         self._last_tap_time = 0.0  # Phase 9: double-click detection
 
+        self.setWindowTitle("Nikki Desktop Companion")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         # User-customizable size (right-click menu, persisted): the widget
@@ -1300,23 +1332,30 @@ def _gaze_calibration_line(ok: bool, reason: str | None) -> str:
 
 def run() -> None:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
+    try:
+        from PySide6.QtGui import QSurfaceFormat
+        _fmt = QSurfaceFormat()
+        _fmt.setAlphaBufferSize(8)
+        _fmt.setDepthBufferSize(24)
+        _fmt.setStencilBufferSize(8)
+        QSurfaceFormat.setDefaultFormat(_fmt)
+    except Exception:
+        pass
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
 
     bus = EventBus()
     worker = BrowserWorker(bus)
-    worker.start()
-
-    # Wear the persisted (or NIKKI_SKIN-seeded) avatar from the start -- must
-    # run BEFORE Bubble is built, since Bubble snapshots sprites.IDLE into
-    # _action_frames at construction. No-op if the stored skin's assets went
-    # missing (Appearance._validate already fell back to the built-in).
     sprites.set_skin(worker.state.appearance.skin_name)
 
     bubble = Bubble(worker)
     bubble.show()
     bubble.raise_()
     bubble.activateWindow()
+
+    # Start the worker thread after the bubble window and 3D avatar are mounted and shown
+    worker.start()
+    print(f"Nikki: 3D avatar window visible at screen position ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]", flush=True)
     # Talk from any app (talk_hotkey.py): same as tapping her.
     bubble.talk_hotkey_pressed.connect(bubble._on_talk_hotkey)
     bubble._talk_hotkey = talk_hotkey.TalkHotkey(bubble.talk_hotkey_pressed.emit, talk_hotkey.spec_from_env())

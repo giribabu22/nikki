@@ -25,20 +25,17 @@ LOCK_FILE = DATA_DIR / "nikki.lock"
 def _pid_is_this_app(pid: int) -> bool:
     try:
         proc = psutil.Process(pid)
-    except (psutil.NoSuchProcess, ValueError):
-        # ValueError: psutil.Process rejects a non-positive pid outright
-        # (raised directly, not as NoSuchProcess) -- reachable when the lock
-        # file's content isn't a valid pid at all (acquire_or_exit's -1
-        # sentinel for unparseable content) or was corrupted to a negative
-        # number. Either way this pid can't be a real Nikki process, so
-        # treat it the same as "no such process" instead of letting the
-        # exception crash startup entirely.
+    except (psutil.NoSuchProcess, psutil.Error, ValueError):
         return False
     try:
         cmdline = " ".join(proc.cmdline()).lower()
-    except (psutil.AccessDenied, psutil.ZombieProcess):
+        try:
+            cwd = proc.cwd().lower()
+        except Exception:
+            cwd = ""
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, psutil.Error):
         return False
-    return "main.py" in cmdline and "nikki" in cmdline
+    return ("main.py" in cmdline or "nikki.exe" in cmdline) and ("nikki" in cmdline or "nikki" in cwd)
 
 
 def acquire_or_exit() -> None:

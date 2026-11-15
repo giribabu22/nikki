@@ -17,12 +17,43 @@ hiddenimports = [
     "PySide6.QtQuickWidgets",
     "PySide6.QtQuick",
     "PySide6.QtQml",
+    "PySide6.QtSvg",
     "faster_whisper",
+    "ctranslate2",
     "mediapipe",
     "cv2",
+    "sounddevice",
+    "scipy",
+    "scipy.signal",
+    "scipy.io.wavfile",
     "playwright",
     "psutil",
     "pycaw",
+    "comtypes",
+    "comtypes.client",
+    "uiautomation",
+    "pyperclip",
+    "requests",
+    "beautifulsoup4",
+    "lxml",
+    "deep_translator",
+    "huggingface_hub",
+    "pydantic",
+    "speech_recognition",
+    "pyautogui",
+]
+
+excludes = [
+    "jax",
+    "jaxlib",
+    "transformers",
+    "gradio",
+    "pytest",
+]
+
+# Strip only unlinked precompiled caches that are safe to remove without breaking DLL import tables
+UNWANTED_CUDA_PATTERNS = [
+    "cudnn_engines_precompiled",
 ]
 
 a = Analysis(
@@ -34,9 +65,19 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=excludes,
     noarchive=False,
 )
+
+# Strip out heavy redundant CUDA DLLs that Nikki voice & UI models never touch
+a.binaries = [
+    item for item in a.binaries
+    if not any(pat in item[0].lower() for pat in UNWANTED_CUDA_PATTERNS)
+]
+a.datas = [
+    item for item in a.datas
+    if not any(pat in item[0].lower() for pat in UNWANTED_CUDA_PATTERNS)
+]
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -50,6 +91,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
+    icon=str(ROOT / "nikki" / "assets" / "nikki.ico"),
 )
 
 coll = COLLECT(

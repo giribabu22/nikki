@@ -91,7 +91,9 @@ class WanderMixin:
 
     def _snap_to_corner(self) -> None:
         zones = self._screen_zones()
-        self.move(zones["max_x"], zones["max_y"])
+        target_x = zones["origin_x"] + max(0, (zones["max_x"] - zones["origin_x"]) // 2)
+        target_y = zones["origin_y"] + max(0, (zones["max_y"] - zones["origin_y"]) // 2)
+        self.move(target_x, target_y)
 
     def _screen_zones(self, screen=None) -> dict:
         """Total screen size plus the bottom-band and left/right side-edge

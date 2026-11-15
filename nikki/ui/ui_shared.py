@@ -12,7 +12,7 @@ _SIZE = 64  # fallback drawn-face widget size, used only if sprite assets are mi
 _SPRITE_W, _SPRITE_H = sprites.FRAME_SIZE
 # The 3D avatar's widget (ui_avatar_3d.py): narrower and taller than the
 # sprite frame, so a full-height model stands at a readable size.
-_AVATAR_3D_W, _AVATAR_3D_H = 120, 180
+_AVATAR_3D_W, _AVATAR_3D_H = 140, 220
 _ANIM_TICK_MS = 33  # ~30fps
 _CELEBRATE_DURATION_S = 3.0  # game_win: how long the confetti burst overlay stays up
 

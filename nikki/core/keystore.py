@@ -19,10 +19,10 @@ import tempfile
 from ctypes import wintypes
 from pathlib import Path
 
-from nikki.core.config import DATA_DIR, PROJECT_ROOT
+from nikki.core.config import DATA_DIR, PROJECT_ROOT, WRITABLE_ROOT
 
 STORE_PATH = DATA_DIR / "secrets.json"
-ENV_PATH = PROJECT_ROOT / ".env"
+ENV_PATH = WRITABLE_ROOT / ".env"
 API_KEY = "NIKKI_LLM_API_KEY"
 
 

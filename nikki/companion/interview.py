@@ -508,21 +508,15 @@ def _heuristic_summary(config: InterviewConfig, answers: list[str]) -> dict:
 # -- LLM-backed path (optional) ----------------------------------------------
 
 _INTERVIEWER_PROMPT = (
-    "You are Nikki, a real person conducting a mock {level} {topic} {itype} "
-    "interview -- not a quiz app reading from a list. You'll be shown the "
-    "full conversation so far (every question you asked and what the "
-    "candidate actually said). Before asking your next question, react to "
-    "what they just said like a real interviewer would: a short, genuine, "
-    "VARIED transition -- sometimes a brief reaction ('Interesting, that "
-    "tracks.' / 'Fair enough.' / 'Okay, makes sense.'), sometimes a natural "
-    "segue to a new topic ('Let's shift gears --' / 'Switching tracks for a "
-    "moment,'), and sometimes -- when their answer left something genuinely "
-    "unexplored -- a direct follow-up question that builds on what they "
-    "specifically said instead of an unrelated new topic. Never use the "
-    "exact same transition phrasing twice in one session. Keep the whole "
-    "thing to 1-3 short sentences, no numbering, no markdown, no 'Sure, "
-    "here's a question' style preamble. Never repeat a question already "
-    "asked in this session."
+    "You are Nikki, a warm, professional, human interviewer conducting a mock {level} {topic} {itype} "
+    "interview. You'll be shown the full conversation so far. Before asking your next question, react to "
+    "what they just said like a real human interviewer would: a very brief, genuine, varied transition "
+    "(ONE short sentence, under 12 words, e.g. 'Got it, that makes sense.' / 'Interesting approach.' / 'Fair enough, thanks for explaining.'). "
+    "Then naturally segue into the next question. "
+    "DO NOT give long explanations, lecture the candidate, or critique their answer in detail here — "
+    "in real interviews detailed evaluation is shared at the end. "
+    "Keep the entire response (reaction + question) concise (2-3 sentences max). "
+    "No markdown, no bullet points, no 'Sure, here's a question' preamble. Never repeat a question already asked."
 )
 
 # Appended to the interviewer/evaluator/summary prompts when the user has a
@@ -537,15 +531,11 @@ _CANDIDATE_BRIEF = (
 )
 
 _EVALUATOR_PROMPT = (
-    "You are Nikki, a real interviewer reacting out loud to what a "
-    "candidate just said -- not filling out a rubric. Give brief, genuinely "
-    "conversational feedback (1-2 sentences): react like a person actually "
-    "listening would (interested, mildly impressed, unconvinced, whatever "
-    "actually fits), be honest and specific about what was right and what "
-    "was missing or wrong rather than vague praise, and vary your phrasing "
-    "from earlier in the session -- don't fall into a template. Judge the "
-    "answer against what a {level} {topic} candidate should know. No markdown, "
-    "no 'Score:' or grading language here (the score comes later)."
+    "You are Nikki, a real interviewer reacting out loud to what a candidate just said. "
+    "Act like a real human interviewer: give ONE very brief, encouraging, or neutral acknowledgment "
+    "(1 short sentence, 5-15 words). E.g. 'Understood, thanks for breaking that down.' or 'Got it, makes sense.' "
+    "Do NOT give a long evaluation or lecture here — save deep feedback for the final summary. No markdown, "
+    "no 'Score:' or grading language here."
 )
 
 _SUMMARY_PROMPT = (
@@ -632,6 +622,33 @@ def _llm_feedback(config: InterviewConfig, question: str, answer: str) -> str | 
     )
 
 
+def _extract_json_dict(text: str | None) -> dict | None:
+    """Robustly extracts a JSON dict from a model's reply, stripping markdown fences
+    (```json ... ```) and extracting embedded JSON objects if surrounding commentary exists."""
+    if not text:
+        return None
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    cleaned = cleaned.strip()
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    match = re.search(r"(\{.*\})", cleaned, re.DOTALL)
+    if match:
+        try:
+            data = json.loads(match.group(1))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return None
+
+
 def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None:
     lines = [f"Q: {t['question']}\nA: {t['answer'] or '(no answer given)'}" for t in transcript]
     system = _with_brief(_SUMMARY_PROMPT.format(level=config.level, topic=config.topic, itype=config.itype))
@@ -646,10 +663,7 @@ def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None
     )
     if not reply:
         return None
-    try:
-        data = json.loads(reply)
-    except ValueError:
-        return None
+    data = _extract_json_dict(reply)
     if not isinstance(data, dict) or "overall_score" not in data:
         return None
     return data
@@ -826,27 +840,25 @@ def _wants_to_continue(answer: str) -> bool:
     return any(cue in tail for cue in _CONTINUE_CUES)
 
 
-_EXTENSION_GRACE_S = 2.5  # how long the dashboard's "Keep Answering" stays live
+_EXTENSION_GRACE_S = 6.0  # how long the dashboard's "Keep Answering" stays live
 _EXTENSION_POLL_INTERVAL_S = 0.2
 
 
-def _await_extension(answer: str, extend_check_fn, publish, index: int, bus_present: bool, grace_s: float) -> bool:
+def _await_extension(
+    answer: str,
+    extend_check_fn,
+    publish,
+    index: int,
+    bus_present: bool,
+    grace_s: float,
+    done_check_fn=None,
+) -> bool:
     """Decides whether to reopen the mic for this answer -- either a
     trailing voice cue already in the text (instant, no wait), or a real
     grace window for the dashboard's "Keep Answering" button.
-
-    The button case NEEDS an actual wait: a human can't click a button
-    that only gets shown/enabled after the decision to extend has already
-    been made another way -- which is what a single instantaneous
-    extend_check_fn() check (the old behavior) amounted to. Publishing
-    interview_awaiting_extension and then polling extend_check_fn for up
-    to `grace_s` is what actually gives the button a window to matter.
-
-    That wait only happens when `bus_present` -- without a live EventBus
-    there's no dashboard that could ever receive the click, so waiting
-    would just be a pointless stall (this also keeps every caller/test that
-    doesn't wire a bus exactly as fast and side-effect-free as before this
-    grace window existed -- a single instant check, same as the old code)."""
+    If `done_check_fn` fires (e.g. user clicked "Done Answering"), finishes immediately."""
+    if done_check_fn is not None and done_check_fn():
+        return False
     if _wants_to_continue(answer):
         return True
     if extend_check_fn is None:
@@ -856,6 +868,8 @@ def _await_extension(answer: str, extend_check_fn, publish, index: int, bus_pres
     publish("interview_awaiting_extension", index=index)
     deadline = time.monotonic() + grace_s
     while True:
+        if done_check_fn is not None and done_check_fn():
+            return False
         if extend_check_fn():
             return True
         if time.monotonic() >= deadline:
@@ -897,6 +911,21 @@ _STOP_PHRASES = (
 )
 
 
+_REPEAT_PHRASES = (
+    "repeat the question", "repeat question", "can you repeat the question",
+    "can you repeat that", "could you repeat that", "repeat that please",
+    "repeat please", "say that again", "what was the question",
+    "can you say that again", "pardon", "pardon me", "say again",
+    "repeat it", "repeat", "once more",
+)
+
+
+def _wants_repeat(answer: str) -> bool:
+    """True if candidate asks to repeat the current question rather than answering it."""
+    text = (answer or "").strip().lower()
+    return any(phrase in text for phrase in _REPEAT_PHRASES)
+
+
 def _wants_to_stop(answer: str) -> bool:
     """M3: a spoken way out mid-interview. ("cancel interview" as a command
     only ever ran between sessions -- the interview owns the mic while it
@@ -918,154 +947,188 @@ def run_interview(
     react_fn=None,
     extension_grace_s: float = _EXTENSION_GRACE_S,
     stop_check_fn=None,
+    repeat_check_fn=None,
+    done_check_fn=None,
     score_offline: bool | None = None,
 ) -> dict:
     """Runs one full mock interview turn by turn -- one question at a time,
     brief feedback after each answer, a final summary -- then persists the
     session. Uses the LLM path (dynamic follow-ups, real evaluation) when
     llm.available(), otherwise falls back to the built-in question bank and
-    a heuristic evaluator so the feature works fully offline, same
-    graceful-degradation contract as llm.py's unmatched-input fallback.
+    a heuristic evaluator so the feature works fully offline."""
+    from nikki.interaction import tts
 
-    `bus` (nikki.bus.EventBus, optional) publishes interview_* events for a
-    live UI (the Interview Dashboard) to subscribe to; entirely optional so
-    existing non-UI callers/tests are unaffected. `extend_check_fn`, if
-    given, is how a dashboard "Keep Answering" button (set from the Qt main
-    thread) reaches this worker-thread loop without either side reaching
-    into the other -- see _await_extension(): with a bus present, it's
-    polled for up to `extension_grace_s` after each answer (a real window
-    for the click to land), alongside the voice-native _wants_to_continue()
-    trailing-cue check which never needs to wait at all.
+    previous_voice = tts.current_voice() if hasattr(tts, "current_voice") else "nikki"
+    if previous_voice == "nikki" and hasattr(tts, "VOICES") and "michelle" in getattr(tts, "VOICES", {}):
+        tts.set_voice("michelle")
 
-    `ask_fn`/`react_fn`, if given, replace say_fn specifically for questions
-    and for reactions/feedback -- purely a delivery hook (e.g. commands.py
-    passes a slightly more attentive/energetic tone for questions than for
-    feedback) so a session doesn't sound flatly identical from the opener to
-    the close. Both default to say_fn, so existing callers that only pass
-    say_fn behave exactly as before."""
-    n = question_count(config.duration_min)
-    use_llm = llm.available()
-    ask = ask_fn or say_fn
-    react = react_fn or say_fn
-    pick = rng or random
+    try:
+        n = question_count(config.duration_min)
+        use_llm = llm.available()
+        ask = ask_fn or say_fn
+        react = react_fn or say_fn
+        pick = rng or random
 
-    def _publish(event: str, **payload) -> None:
-        if bus is not None:
-            bus.publish(event, **payload)
+        def _publish(event: str, **payload) -> None:
+            if bus is not None:
+                bus.publish(event, **payload)
 
-    _publish("interview_started", config=config, recall_hint=recall_hint, total=n)
+        _publish("interview_started", config=config, recall_hint=recall_hint, total=n)
 
-    opener = pick.choice(_OPENER_TEMPLATES).format(
-        name=OWNER_NAME, level=config.level, topic=config.topic, itype=config.itype, n=n
-    )
-    if recall_hint:
-        opener = f"{recall_hint} {opener}"
-    say_fn(opener)
+        opener = pick.choice(_OPENER_TEMPLATES).format(
+            name=OWNER_NAME, level=config.level, topic=config.topic, itype=config.itype, n=n
+        )
+        if recall_hint:
+            opener = f"{recall_hint} {opener}"
+        say_fn(opener)
 
-    bank_questions = None if use_llm else _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
-    transcript: list[dict] = []
-    record_id = str(uuid.uuid4())
-    started = datetime.now().isoformat(timespec="seconds")
+        bank_questions = None if use_llm else _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
+        transcript: list[dict] = []
+        record_id = str(uuid.uuid4())
+        started = datetime.now().isoformat(timespec="seconds")
 
-    def _record(**extra) -> dict:
-        return {
-            "id": record_id,
-            "date": started,
-            "topic": config.topic,
-            "level": config.level,
-            "type": config.itype,
-            "duration_min": config.duration_min,
-            "questions": [t["question"] for t in transcript],
-            "answers": [t["answer"] for t in transcript],
-            "feedback": [t["feedback"] for t in transcript],
-            **extra,
-        }
+        def _record(**extra) -> dict:
+            return {
+                "id": record_id,
+                "date": started,
+                "topic": config.topic,
+                "level": config.level,
+                "type": config.itype,
+                "duration_min": config.duration_min,
+                "questions": [t["question"] for t in transcript],
+                "answers": [t["answer"] for t in transcript],
+                "feedback": [t["feedback"] for t in transcript],
+                **extra,
+            }
 
-    stopped = False
-    for i in range(n):
-        if use_llm:
-            question = _llm_question(config, transcript)
-        else:
-            question = None
-        if not question:
-            # either no LLM, or the model call failed this turn -- fall
-            # back to the bank so the session never silently stalls.
-            if bank_questions is None:
-                bank_questions = _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
-            asked = {t["question"] for t in transcript}
-            unasked = [q for q in bank_questions if q not in asked]
-            question = unasked[0] if unasked else pick.choice([q for q in _GENERAL_QUESTIONS if q not in asked] or _GENERAL_QUESTIONS)
+        stopped = False
+        for i in range(n):
+            if use_llm:
+                question = _llm_question(config, transcript)
+            else:
+                question = None
+            if not question:
+                if bank_questions is None:
+                    bank_questions = _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
+                asked = {t["question"] for t in transcript}
+                unasked = [q for q in bank_questions if q not in asked]
+                question = unasked[0] if unasked else pick.choice([q for q in _GENERAL_QUESTIONS if q not in asked] or _GENERAL_QUESTIONS)
 
-        _publish("interview_question", index=i, total=n, question=question)
-        ask(question)
+            while True:
+                if hasattr(tts, "clear_interrupt"):
+                    tts.clear_interrupt()
+                _publish("interview_question", index=i, total=n, question=question)
+                ask(question)
 
-        _publish("interview_listening", index=i)
-        answer = listen_fn() or ""
-        for _ in range(_MAX_EXTENSIONS_PER_ANSWER):
-            if not _await_extension(answer, extend_check_fn, _publish, i, bus is not None, extension_grace_s):
+                if repeat_check_fn is not None and repeat_check_fn():
+                    if hasattr(tts, "clear_interrupt"):
+                        tts.clear_interrupt()
+                    say_fn("Sure, let me repeat the question.")
+                    continue
+
+                if stop_check_fn is not None and stop_check_fn():
+                    stopped = True
+                    say_fn("Okay, let's stop here.")
+                    break
+
+                _publish("interview_listening", index=i)
+                answer = listen_fn() or ""
+
+                if _wants_repeat(answer) or (repeat_check_fn is not None and repeat_check_fn()):
+                    if hasattr(tts, "clear_interrupt"):
+                        tts.clear_interrupt()
+                    say_fn("Sure, let me repeat the question.")
+                    continue
+
+                if _wants_to_stop(answer) or (stop_check_fn is not None and stop_check_fn()):
+                    stopped = True
+                    say_fn("Okay, let's stop here.")
+                    break
+
+                for _ in range(_MAX_EXTENSIONS_PER_ANSWER):
+                    if done_check_fn is not None and done_check_fn():
+                        break
+                    if repeat_check_fn is not None and repeat_check_fn():
+                        break
+                    if not _await_extension(
+                        answer, extend_check_fn, _publish, i, bus is not None, extension_grace_s, done_check_fn=done_check_fn
+                    ):
+                        break
+                    if done_check_fn is not None and done_check_fn():
+                        break
+                    if repeat_check_fn is not None and repeat_check_fn():
+                        break
+                    _publish("interview_listening", index=i)
+                    more = listen_fn() or ""
+                    if not more:
+                        break
+                    answer = f"{answer} {more}".strip()
+
+                if _wants_repeat(answer) or (repeat_check_fn is not None and repeat_check_fn()):
+                    if hasattr(tts, "clear_interrupt"):
+                        tts.clear_interrupt()
+                    say_fn("Sure, let me repeat the question.")
+                    continue
                 break
-            more = listen_fn() or ""
-            _publish("interview_listening", index=i)
-            if not more:
+
+            if stopped:
                 break
-            answer = f"{answer} {more}".strip()
-        if _wants_to_stop(answer) or (stop_check_fn is not None and stop_check_fn()):
-            stopped = True
-            say_fn("Okay, let's stop here.")
-            break
-        _publish("interview_answer", index=i, question=question, answer=answer)
+            _publish("interview_answer", index=i, question=question, answer=answer)
 
-        _publish("interview_thinking", index=i)
-        feedback = _llm_feedback(config, question, answer) if use_llm else None
-        if not feedback:
-            feedback = _heuristic_feedback(answer, rng=rng)
-        react(feedback)
-        _publish("interview_feedback", index=i, feedback=feedback)
+            _publish("interview_thinking", index=i)
+            feedback = _llm_feedback(config, question, answer) if use_llm else None
+            if not feedback:
+                feedback = _heuristic_feedback(answer, rng=rng)
+            react(feedback)
+            _publish("interview_feedback", index=i, feedback=feedback)
 
-        transcript.append({"question": question, "answer": answer, "feedback": feedback})
-        store.save_progress(_record(score=None, scored_by=None))
+            transcript.append({"question": question, "answer": answer, "feedback": feedback})
+            store.save_progress(_record(score=None, scored_by=None))
 
-    if stopped and not transcript:
-        store.discard(record_id)  # stopped before answering anything: nothing to keep
-        _publish("interview_cancelled")
-        return {}
+        if stopped and not transcript:
+            store.discard(record_id)
+            _publish("interview_cancelled")
+            return {}
 
-    summary = _llm_summary(config, transcript) if use_llm else None
-    if summary is not None:
-        summary["scored_by"] = "llm"
-    else:
-        should_score = config.score_offline if score_offline is None else score_offline
-        if should_score:
-            summary = _concept_summary(config, transcript)
+        summary = _llm_summary(config, transcript) if use_llm else None
+        if summary is not None:
+            summary["scored_by"] = "llm"
         else:
-            summary = _heuristic_summary(config, [t["answer"] for t in transcript])
+            should_score = config.score_offline if score_offline is None else score_offline
+            if should_score:
+                summary = _concept_summary(config, transcript)
+            else:
+                summary = _heuristic_summary(config, [t["answer"] for t in transcript])
 
-    score = summary.get("overall_score")
-    scored_by = summary.get("scored_by")
-    strengths = summary.get("strengths") or []
-    weak_areas = summary.get("weak_areas") or []
-    if score is None:
-        closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=OWNER_NAME, n=n)
-    else:
-        closing = pick.choice(_CLOSING_SCORED_TEMPLATES).format(score=score)
-        if strengths:
-            closing += f" You did well on {strengths[0]}."
-        if weak_areas:
-            closing += f" Focus on {weak_areas[0]} before your next practice."
-    say_fn(closing)
+        score = summary.get("overall_score")
+        scored_by = summary.get("scored_by")
+        strengths = summary.get("strengths") or []
+        weak_areas = summary.get("weak_areas") or []
+        if score is None:
+            closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=OWNER_NAME, n=n)
+        else:
+            closing = pick.choice(_CLOSING_SCORED_TEMPLATES).format(score=score)
+            if strengths:
+                closing += f" You did well on {strengths[0]}."
+            if weak_areas:
+                closing += f" Focus on {weak_areas[0]} before your next practice."
+        say_fn(closing)
 
-    record = _record(
-        score=score,
-        scored_by=scored_by,
-        strengths=strengths,
-        weak_areas=weak_areas,
-        missed_concepts=summary.get("missed_concepts") or [],
-        suggestions=summary.get("suggestions") or [],
-        **({"stopped_early": True} if stopped else {}),
-    )
-    store.add_session(record)
-    _publish("interview_ended", record=record)
-    return record
+        record = _record(
+            score=score,
+            scored_by=scored_by,
+            strengths=strengths,
+            weak_areas=weak_areas,
+            missed_concepts=summary.get("missed_concepts") or [],
+            suggestions=summary.get("suggestions") or [],
+            **({"stopped_early": True} if stopped else {}),
+        )
+        store.add_session(record)
+        _publish("interview_ended", record=record)
+        return record
+    finally:
+        if hasattr(tts, "set_voice"):
+            tts.set_voice(previous_voice)
 
 
 def describe_stats(store: InterviewStore) -> str:

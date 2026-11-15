@@ -282,7 +282,7 @@ def focus_window(hwnd: int) -> bool:
 _GW_HWNDPREV = 3  # GetWindow: the window just above in z-order
 _DWMWA_CLOAKED = 14
 _HWND_TOPMOST = -1
-_SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
+_SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE, _SWP_SHOWWINDOW = 0x0001, 0x0002, 0x0010, 0x0040
 
 
 def _cloaked(hwnd: int) -> bool:
@@ -341,7 +341,7 @@ def raise_topmost(hwnd: int) -> bool:
 
         return bool(ctypes.windll.user32.SetWindowPos(
             wintypes.HWND(hwnd), wintypes.HWND(_HWND_TOPMOST), 0, 0, 0, 0,
-            _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE,
+            _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE | _SWP_SHOWWINDOW,
         ))
     except Exception:
         return False

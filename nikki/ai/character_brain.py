@@ -22,13 +22,17 @@ equivalent ad hoc logic they replace is identified.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from typing import Any
 
 from nikki.ai import context as context_module
 from nikki.ai import goals
 from nikki.ai.agenda import IMPORTANT, URGENT, compose
 from nikki.core import speech_arbiter, state_machine
 from nikki.core.config import AMBIENT_SPEECH_GAP_S
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,10 @@ class BehaviorDecision:
     duration: float | None = None
     priority: str = state_machine.AMBIENT
     reason: str = ""
+    # Dynamic LLM communication additions:
+    speech_text: str | None = None
+    emotion: str | None = None
+    body_action: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +78,13 @@ class BrainSignals:
     # She already saw this app recently (you're bouncing between windows),
     # so focusing it again isn't news worth a remark.
     app_seen_recently: bool = False
+    # User availability & focus signals for SpeechArbiter
+    in_meeting: bool = False
+    muted: bool = False
+    input_quiet_s: float | None = None
+    away: bool = False
+    idle: bool = False
+    since_unprompted_s: float = 1e9
 
 
 def _tier_ok(signals: BrainSignals) -> bool:
@@ -81,33 +96,167 @@ def _cooldown_ok(signals: BrainSignals) -> bool:
     return signals.now - signals.last_reaction_at >= signals.cooldown_s
 
 
-def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
-    """The Phase 4 vertical slice (plan section 28): a newly-focused app ->
-    an observe/comment decision. Each step below is named so a rejection is
-    traceable to exactly one gate, not a tangle of combined conditions:
+def check_user_availability(
+    signals: BrainSignals | AgentSignals,
+    request: speech_arbiter.SpeechRequest | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> tuple[bool, str]:
+    """Check user availability and focus using SpeechArbiter.
+    Returns (available, reason). If available is False, Nikki must remain quiet."""
+    if isinstance(signals, BrainSignals):
+        speech_sigs = speech_arbiter.SpeechSignals(
+            now=signals.now,
+            tier_ok=_tier_ok(signals),
+            away=signals.away,
+            idle=signals.idle,
+            in_meeting=signals.in_meeting,
+            focus_mode=signals.focus_mode,
+            since_unprompted_s=signals.since_unprompted_s,
+            goal=signals.current_goal,
+            muted=signals.muted,
+            input_quiet_s=signals.input_quiet_s,
+            ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+            min_beat_gap_s=_MIN_BEAT_GAP_S,
+            typing_pause_s=TYPING_PAUSE_S,
+        )
+    elif isinstance(signals, AgentSignals):
+        speech_sigs = to_speech_signals(signals)
+    else:
+        return True, "ok"
 
-      1. Collect signals   -- BrainSignals, assembled by the caller
-      2. Check state priority
-      3. Check user availability
-      4. Check cooldowns
-      5. Evaluate emotional state
-      6. Evaluate relationship
-      7. Evaluate current goal   -- no goal system yet (Phase 3); always
-         skipped, documented rather than silently absent
-      8. Select behavior
-      9. Decide whether speech is appropriate
-      10. Execute   -- NOT here. The caller looks up the actual line (still
-          context.reaction_for, the existing content system) and plays it
-          through _say_ambient -- the Brain only decided that it should.
+    # Fast-path checks for meetings, quiet focus modes (fullscreen/gaming/video), and rapid typing
+    if speech_sigs.in_meeting:
+        return False, "in_meeting"
+    if speech_sigs.focus_mode in _QUIET_FOCUS_MODES:
+        return False, f"focus_mode_{speech_sigs.focus_mode}"
+    if speech_sigs.muted:
+        return False, "muted"
+    if speech_sigs.input_quiet_s is not None and speech_sigs.input_quiet_s < speech_sigs.typing_pause_s:
+        return False, "mid_typing"
+
+    req = request or speech_arbiter.SpeechRequest(
+        kind="ambient",
+        text="(proactive check)",
+        source="proactive_brain",
+        urgency=0.3,
+    )
+    if arbiter is not None:
+        verdict = arbiter.check(req, speech_sigs)
+        return verdict.allow, verdict.code
+
+    held = speech_arbiter.hold_reason(req, speech_sigs)
+    if held is not None:
+        return False, held[0]
+    return True, "ok"
+
+
+def decide_proactive_opportunity(
+    event_type: str,
+    signals: BrainSignals | AgentSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """Evaluate whether Nikki should proactively speak or react using dynamic LLM intelligence.
+    
+    1. Checks state priority and tier.
+    2. Respects user availability and focus (meetings, fullscreen gaming, rapid typing, focus mode)
+       using SpeechArbiter.
+    3. Delegates the proactive opportunity to intelligence.evaluate_proactive_opportunity(state, event_type, context).
+    4. The LLM decides whether to speak or remain silent (returns None if silence).
+    5. Returns a rich BehaviorDecision with dynamic speech, emotion, and body animation.
+    """
+    # 1. State priority & tier
+    if isinstance(signals, BrainSignals):
+        if not _tier_ok(signals):
+            return None
+    elif isinstance(signals, AgentSignals):
+        if not signals.tier_ok:
+            return None
+
+    # 2. Check user availability and focus using SpeechArbiter
+    available, code = check_user_availability(signals, arbiter=arbiter)
+    if not available:
+        return None
+
+    # 3. Call dynamic LLM intelligence
+    ctx = dict(context or {})
+    if isinstance(signals, BrainSignals):
+        ctx.update({
+            "app": signals.app,
+            "focus_mode": signals.focus_mode,
+            "curiosity": signals.curiosity,
+            "affection_level": signals.affection_level,
+            "current_goal": signals.current_goal,
+        })
+    elif isinstance(signals, AgentSignals):
+        ctx.update({
+            "focus_mode": signals.focus_mode,
+            "goal": signals.goal,
+            "chatter_ok": signals.chatter_ok,
+        })
+
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            opp = intelligence.evaluate_proactive_opportunity(state, event_type, ctx)
+            if opp is None:
+                return None
+
+            should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+            if not should_speak:
+                return None
+
+            speech = opp.get("speech", "") if isinstance(opp, dict) else getattr(opp, "speech", "")
+            if not speech or not str(speech).strip():
+                return None
+
+            emotion = opp.get("emotion") if isinstance(opp, dict) else getattr(opp, "emotion", None)
+            body_action = opp.get("body_action") if isinstance(opp, dict) else getattr(opp, "body_action", None)
+
+            return BehaviorDecision(
+                action=f"proactive_{event_type}",
+                intensity="engaged",
+                speech_required=True,
+                speech_text=str(speech).strip(),
+                emotion=emotion,
+                body_action=body_action,
+                animation_hint=body_action,
+                target=ctx.get("app") or event_type,
+                priority=state_machine.AMBIENT,
+                reason=f"LLM decided proactive speech for {event_type}: emotion={emotion} body={body_action}",
+            )
+    except Exception as exc:
+        logger.debug("Dynamic proactive evaluation failed: %s", exc)
+
+    return None
+
+
+def decide_app_focus(
+    signals: BrainSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """The central app-focus commentary decision pipeline.
+    
+    1. Collect signals   -- BrainSignals, assembled by the caller
+    2. Check state priority (_tier_ok)
+    3. Check user availability and focus using SpeechArbiter (meetings, fullscreen gaming, rapid typing)
+    4. Check cooldowns & novelty (signals.app_seen_recently)
+    5. Evaluate emotional state (curiosity)
+    6. Evaluate current goal (REST/NAP skip)
+    7. Evaluate proactive opportunity dynamically via LLM reasoning
+       (intelligence.evaluate_proactive_opportunity)
+    8. Fall back gracefully to declarative reaction_for if LLM is offline/uninitialized.
     """
     if not signals.app:
         return None
-    # 2/3. state priority + user availability: a lower-tier reaction never
-    # preempts an in-progress higher-or-equal one, and fullscreen (a game or
-    # a fullscreen video) means "don't talk" outright.
+    # 2/3. state priority + user availability via SpeechArbiter:
     if not _tier_ok(signals):
         return None
-    if signals.focus_mode == "fullscreen":
+    available, code = check_user_availability(signals, arbiter=arbiter)
+    if not available:
         return None
     # 4. cooldown, and novelty: switching back to an app you were just in
     # is not worth a comment, however long ago the last comment was.
@@ -121,18 +270,37 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
     if signals.roll > 0.3 + 0.7 * curiosity_factor:
         return None
     intensity = "engaged" if curiosity_factor >= 0.6 else "subtle"
-    # 6. relationship: content itself stays context.reaction_for's job (no
-    # per-app text lives in the Brain); this just confirms there's
-    # something to say before committing to the decision.
-    if context_module.reaction_for(signals.app) is None:
-        return None
-    # 7. current goal (Phase 3): a pet currently pursuing REST/NAP is
-    # deliberately winding down -- an app-focus comment would contradict
-    # that, so it's skipped rather than talked over. Any other goal
-    # (including None, for callers that don't wire daily_life in) doesn't
-    # constrain this decision.
+    # 6. current goal: a pet pursuing REST/NAP skips unprompted commentary.
     if signals.current_goal in ("REST", "NAP"):
         return None
+
+    # 7. Try dynamic proactive LLM opportunity evaluation first
+    proactive = decide_proactive_opportunity(
+        "app_focused",
+        signals,
+        state=state,
+        context=context or {"app": signals.app},
+        arbiter=arbiter,
+    )
+    if proactive is not None:
+        return BehaviorDecision(
+            action="comment_on_app",
+            intensity=intensity,
+            speech_required=True,
+            target=signals.app,
+            priority=state_machine.AMBIENT,
+            reason=f"proactive LLM: {proactive.reason}",
+            speech_text=proactive.speech_text,
+            emotion=proactive.emotion,
+            body_action=proactive.body_action,
+            animation_hint=proactive.animation_hint,
+        )
+
+    # 8. Relationship/content check: fallback to context_module.reaction_for
+    fallback_line = context_module.reaction_for(signals.app, state=state)
+    if fallback_line is None:
+        return None
+
     reason = (
         f"curiosity={signals.curiosity:.0f} focus_mode={signals.focus_mode!r} "
         f"app={signals.app!r} relationship={signals.affection_level!r} intensity={intensity} "
@@ -145,6 +313,39 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
         target=signals.app,
         priority=state_machine.AMBIENT,
         reason=reason,
+        speech_text=fallback_line,
+    )
+
+
+def decide_proximity(
+    signals: BrainSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """Proactive opportunity when user cursor or presence comes close."""
+    return decide_proactive_opportunity(
+        "proximity",
+        signals,
+        state=state,
+        context=context or {"status": signals.status},
+        arbiter=arbiter,
+    )
+
+
+def decide_ambient_beat(
+    signals: AgentSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """Proactive opportunity during ambient idle beats."""
+    return decide_proactive_opportunity(
+        "ambient_beat",
+        signals,
+        state=state,
+        context=context or {"focus_mode": signals.focus_mode},
+        arbiter=arbiter,
     )
 
 

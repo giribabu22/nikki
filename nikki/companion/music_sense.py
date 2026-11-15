@@ -19,7 +19,7 @@ import os
 import threading
 
 _POLL_INTERVAL_S = 2.0
-_PEAK_THRESHOLD = 0.01  # pycaw peak is 0.0-1.0; small threshold filters noise
+_PEAK_THRESHOLD = 0.02  # pycaw peak is 0.0-1.0; filters small blips and background noise
 _SYSTEM_SESSION_NAMES = {"system", "microsoft sound mapper", "audio", ""}
 
 
@@ -103,10 +103,19 @@ class MusicMonitor:
             CoInitialize()
         except Exception:
             pass
+        active_count = 0
         try:
             while not self._stop.wait(_POLL_INTERVAL_S):
+                sample = self._poll_once()
+                if sample:
+                    active_count = min(active_count + 1, 3)
+                else:
+                    active_count = max(active_count - 1, 0)
                 with self._lock:
-                    self._playing = self._poll_once()
+                    if active_count >= 2:
+                        self._playing = True
+                    elif active_count == 0:
+                        self._playing = False
         finally:
             try:
                 from comtypes import CoUninitialize

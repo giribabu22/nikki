@@ -36,7 +36,8 @@ Item {
     readonly property color _moodTint: ({
         "happy": "#ffe0ea", "excited": "#ffd0a0", "playful": "#cdf5c8", "silly": "#fff0a8",
         "curious": "#cfe6ff", "proud": "#ffe6a8", "grateful": "#ffd8f0", "content": "#fff6ee",
-        "sleepy": "#c8b8ff", "grumpy": "#b4bccb", "nervous": "#dcd4ff", "shocked": "#ffffff"
+        "sleepy": "#c8b8ff", "grumpy": "#b4bccb", "nervous": "#dcd4ff", "shocked": "#ffffff",
+        "thoughtful": "#cfe6ff", "empathetic": "#ffd8f0", "surprised": "#ffffff", "confused": "#dcd4ff", "neutral": "#ffffff"
     })[mood] || "#ffb6c1"
     // People turn their heads quickly and settle; tilts are slower.
     Behavior on lookYaw { SmoothedAnimation { velocity: 150 } }
@@ -78,14 +79,16 @@ Item {
             brightness: 1.1
             color: "#ffe0eb"
         }
-        // State glow
+        // State glow (listening=blue, thinking=amber, speaking=mood glow)
         PointLight {
             position: Qt.vector3d(0, 3, 2.5)
             brightness: root.avatarStatus === "listening" ? 3.0 :
-                        root.avatarStatus === "thinking" ? 2.5 : 0.8 + root.voiceLevel * 1.6
+                        root.avatarStatus === "thinking" ? 2.5 :
+                        root.avatarStatus === "speaking" ? (2.2 + root.voiceLevel * 1.6) :
+                        0.8 + root.voiceLevel * 1.6
             color: root.avatarStatus === "listening" ? "#64b5f6" :
                    root.avatarStatus === "thinking" ? "#ffd54f" :
-                   root.voiceLevel > 0.05 ? "#ff9ec4" : root._moodTint
+                   (root.avatarStatus === "speaking" || root.voiceLevel > 0.05) ? root._moodTint : root._moodTint
 
             Behavior on brightness {
                 NumberAnimation { duration: 300 }

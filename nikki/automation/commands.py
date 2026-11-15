@@ -15,7 +15,7 @@ import subprocess
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from nikki.ai import history, llm, smalltalk, social_cues, threads
+from nikki.ai import history, llm, social_cues, threads
 from nikki.automation import app_launcher, calc, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
 from nikki.core import debug_log, guard, speech_arbiter
@@ -371,20 +371,19 @@ def _game_listen(state: NikkiState):
     return _listen
 
 
+def _interview_say(text: str) -> None:
+    """Welcomes/concludes with an animated greeting performance and lip-sync."""
+    tts.perform(text, "happy")
+
+
 def _interview_ask(text: str) -> None:
-    """A touch more engaged/attentive pacing for the question itself
-    (nikki/voice_delivery.py's "curious" mood, ~5% quicker) -- distinct from
-    the opener/closing's default pace and from _interview_react's, so a
-    session doesn't sound identically paced start to finish the way a flat
-    text-to-speech readout would."""
-    tts.say(text, mood="curious")
+    """Engaged, attentive pacing and avatar gesture for asking questions."""
+    tts.perform(text, "curious")
 
 
 def _interview_react(text: str) -> None:
-    """A slightly more measured, considered pace for feedback/reactions
-    (nikki/voice_delivery.py's "grateful" mood, ~5% slower) -- reacting to
-    an answer reads differently than asking a fresh question."""
-    tts.say(text, mood="grateful")
+    """Thoughtful acknowledgment with matching facial reaction and gesture."""
+    tts.perform(text, "thoughtful")
 
 
 def _interview_extend_check(state: NikkiState):
@@ -423,16 +422,38 @@ def _interview_stop_check(state: NikkiState):
     return _check
 
 
+def _interview_repeat_check(state: NikkiState):
+    """Wraps state.interview_repeat_event into a check-and-clear callable."""
+    if hasattr(state, "interview_repeat_event"):
+        state.interview_repeat_event.clear()
+
+    def _check() -> bool:
+        if hasattr(state, "interview_repeat_event") and state.interview_repeat_event.is_set():
+            state.interview_repeat_event.clear()
+            return True
+        return False
+
+    return _check
+
+
+def _interview_done_check(state: NikkiState):
+    """Wraps state.interview_done_event into a check-and-clear callable."""
+    if hasattr(state, "interview_done_event"):
+        state.interview_done_event.clear()
+
+    def _check() -> bool:
+        if hasattr(state, "interview_done_event") and state.interview_done_event.is_set():
+            state.interview_done_event.clear()
+            return True
+        return False
+
+    return _check
+
+
 def _interview_listen(state: NikkiState):
-    """A listen_fn for interview answers -- a considered spoken answer runs
-    much longer than a game turn's short reply, so this gets a longer
-    phrase limit/timeout than both the default quick-command listen and
-    _game_listen above. pause_threshold is also raised well past the
-    library default (~0.8s) so a natural mid-thought pause doesn't read as
-    "done" -- run_interview's own trailing-cue/extension check
-    (_wants_to_continue) is the second layer on top of this for when the
-    speaker really does trail off wanting to add more. Same
-    listening/thinking status-flip behavior as before."""
+    """A listen_fn for interview answers -- gives a generous phrase limit (120s)
+    and an extended pause_threshold (3.2s) so a candidate can naturally pause,
+    breathe, or formulate their thoughts without being cut off mid-answer."""
     bus = state.bus
     level_meter = getattr(state, "level_meter", None)
 
@@ -442,7 +463,7 @@ def _interview_listen(state: NikkiState):
         if level_meter is not None:
             level_meter.start()
         try:
-            return stt.listen(phrase_time_limit=45, timeout=15, pause_threshold=1.6)
+            return stt.listen(phrase_time_limit=120, timeout=25, pause_threshold=3.2)
         finally:
             if level_meter is not None:
                 level_meter.stop()
@@ -732,17 +753,19 @@ def _answer_practice_offer(spoken_text: str, text: str, thread, state: NikkiStat
         tts.say(f"Okay, we can practice {topic} another time.")
         return "no"
     tts.say(f"Awesome! Let's practice {topic}.")
-    config = interview.InterviewConfig(topic=topic)
+    config = interview.InterviewConfig(topic=topic, score_offline=True)
     recall_hint = state.interviews.recall_line(topic) if hasattr(state, "interviews") and state.interviews else None
     interview.run_interview(
         config,
         _interview_listen(state),
-        tts.say,
+        _interview_say,
         state.interviews,
         recall_hint=recall_hint,
         bus=state.bus,
         extend_check_fn=_interview_extend_check(state),
         stop_check_fn=_interview_stop_check(state),
+        repeat_check_fn=_interview_repeat_check(state),
+        done_check_fn=_interview_done_check(state),
         ask_fn=_interview_ask,
         react_fn=_interview_react,
     )
@@ -923,19 +946,34 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
     return outcome is not None
 
 
-def _plan_with_tools(state: NikkiState, prompt: str, history_msgs: list[dict]) -> bool:
-    """M6: lets the AI act -- set a reminder, open an app, start an
-    interview -- through the intent registry's safety tiers (ai/planner.py).
-    Returns False when the planner couldn't run (no tool support, network
-    error), so the caller falls back to the plain streamed reply."""
+def _plan_with_tools(
+    state: NikkiState,
+    prompt: str,
+    history_msgs: list[dict],
+    browser: Browser | None = None,
+) -> bool:
+    """M6: lets the AI act -- play music, set a reminder, open an app, search the web,
+    start an interview -- through the intent registry's safety tiers (ai/planner.py)
+    with multi-turn conversational context and entity resolution.
+    Returns False when the planner couldn't run (no tool support, network error),
+    so the caller falls back to the plain streamed reply."""
     bus = getattr(state, "bus", None)
     if bus is not None:
         bus.publish("state_changed", status="thinking")
-    result = AIPlanner(state).plan_and_run(prompt, history_msgs)
+    result = AIPlanner(state, browser=browser).plan_and_run(prompt, history_msgs)
     if not result.ok:
         return False
     if result.final_speech:
-        tts.say(result.final_speech)
+        from nikki.ai import intelligence
+        speech, stage_body = intelligence.clean_for_conversation_ux(result.final_speech)
+        if speech:
+            has_music = any(s.tool_name == "play_music" for s in result.steps)
+            emotion = "happy" if has_music else "content"
+            body = stage_body or ("dance" if has_music else None)
+            tts.perform(speech, emotion=emotion, body=body)
+            conv = getattr(state, "conversation", None)
+            if conv is not None:
+                conv.add_spoken(speech)
     return bool(result.steps or result.final_speech)
 
 
@@ -985,14 +1023,42 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     thinking = threading.Timer(_THINKING_AFTER_S, _say_thinking) if _thinking_sounds_on() else None
 
     try:
-        generator = llm.stream_complete_with_history(prompt, llm.build_context(state, query=prompt), history_msgs)
+        generator = None
+        try:
+            from nikki.ai import intelligence
+            if hasattr(intelligence, "generate_conversational_response"):
+                generator = intelligence.generate_conversational_response(
+                    state, prompt, history=history_msgs, stream=True
+                )
+        except Exception as exc:
+            debug_log.log("intelligence", action="stream_gen", status="error", error=type(exc).__name__)
+            generator = None
+
+        if generator is None:
+            generator = llm.stream_complete_with_history(prompt, llm.build_context(state, query=prompt), history_msgs)
         if generator is None:
             return False
 
         if thinking is not None:
             thinking.daemon = True
             thinking.start()
-        for sentence, emotion in generator:
+        for item in generator:
+            sentence = ""
+            emotion = None
+            body = None
+            if isinstance(item, tuple):
+                sentence, emotion = item
+            elif isinstance(item, dict):
+                sentence = item.get("speech", "")
+                emotion = item.get("emotion")
+                body = item.get("body_action")
+            elif hasattr(item, "speech"):
+                sentence = getattr(item, "speech", "")
+                emotion = getattr(item, "emotion", None)
+                body = getattr(item, "body_action", None)
+            else:
+                sentence = str(item)
+
             if sentence and thinking is not None:
                 thinking.cancel()
             if tts.interrupted():
@@ -1005,7 +1071,7 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
                     state.bus.publish("llm_emotion", emotion=emotion)
             if sentence:
                 spoke = True
-                queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), wait=False))
+                queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), body=body, wait=False))
                 if len(queued) > 1:
                     _wait_spoken(queued.pop(0))
     except Exception as exc:
@@ -1034,9 +1100,9 @@ def _wait_spoken(done) -> None:
 # talk back -- and the model already has the mood/affection behind it.
 _CHAT_INTENTS = frozenset({
     "HOW_DO_YOU_FEEL", "AFFECTION_STATUS", "RELATIONSHIP_STATUS", "NAME_TELL",
-    "USER_NAME_TELL", "GREETING_HELLO", "GREETING_TIME_OF_DAY", "HAPPY_BIRTHDAY",
+    "GREETING_HELLO", "GREETING_TIME_OF_DAY", "HAPPY_BIRTHDAY",
     "THANK_YOU", "APOLOGY", "USER_EMPATHY", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO",
-    "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK",
+    "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK", "GOODNIGHT", "PRAISE",
 })
 
 # One-keyword matchers that only mean the command in a short utterance
@@ -1128,25 +1194,120 @@ def _keyword_overreach(text: str) -> bool:
 
 
 def _is_conversation(text: str) -> bool:
-    """With an AI key: should this go to Nikki herself rather than the
-    canned handler it happens to match?
+    """Should this go directly to Nikki's communication intelligence rather than tool dispatch?
 
-    A feeling with no command and no request in it ("I'm so bored", "you're
-    sweet") is talk, so it skips the tool planner. "I'm bored, let's play
-    rock paper scissors" still reaches the game: a matched command wins."""
+    A feeling, greeting, thought, question, or chit-chat with no action/tool request in it
+    is conversation. A command like 'open notepad' or 'set a timer' is an action."""
     matched = REGISTRY.match(text)
     if matched is None:
-        return social_cues.classify(text) is not None and not _wants_action(text)
+        return not _wants_action(text)
+    # Pronoun queries like 'who is he', 'who is she' matched to WHO_IS are conversational
+    if matched[0].name == "WHO_IS" and any(p in text.lower().split() for p in ("he", "she", "him", "her", "they", "them", "that", "this", "it")):
+        return True
     return matched[0].name in _CHAT_INTENTS or _keyword_overreach(text)
 
 
-def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True) -> bool:
+_CONTEXTUAL_PRONOUNS_RE = re.compile(
+    r"\b(that|this|it|him|his|her|hers|their|them|there)\b",
+    re.IGNORECASE,
+)
+
+_CONTEXTUAL_RETROSPECTIVE_RE = re.compile(
+    r"\b(we\s+(?:talked|spoke|were\s+talking|discussed)|you\s+(?:mentioned|said)|earlier|just\s+now|above|previous(?:ly)?)\b",
+    re.IGNORECASE,
+)
+
+_CONTEXTUAL_ENTITY_RE = re.compile(
+    r"\b(?:the|that|this)\s+(?:actor|actress|singer|artist|composer|musician|band|director|movie|film|song|track|album|video|show|character|person|guy|girl|author|book|game|app|place|city)\b",
+    re.IGNORECASE,
+)
+
+_CONTEXTUAL_ACTION_PATTERNS = [
+    re.compile(
+        r"\b(?:play|listen\s+to|stream)\b.*?\b(?:that|this|it|him|her|them|his|their|the\s+(?:actor|actress|singer|artist|composer|musician|band|director|movie|film|song|track))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:his|her|their|that|this)\s+(?:[a-zA-Z]+\s+)*(?:song|songs|track|tracks|music|album|albums|work)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:remind|reminder)\b.*?\b(?:about|of|for|to)\s+(?:that|this|it)\b",
+        re.IGNORECASE,
+    ),
+    # look that up, look up that, search for that, google that, look him up
+    re.compile(
+        r"\b(?:search|look(?:\s+up)?|google)\b.*?\b(?:that|this|it|him|her|them|there)(?:\s+up)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:open|launch)\s+(?:that|it|the\s+app)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:weather|temperature)\b.*?\b(?:there|in\s+that\s+city|in\s+that\s+place)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:who\s+is|who\s+was|what\s+about|tell\s+me\s+about)\s+(?:he|she|him|her|they|them|that|it)\b",
+        re.IGNORECASE,
+    ),
+]
+
+
+def _is_contextual_action(text: str, conv: Any) -> bool:
+    """Checks whether an action or question depends on entities/context from recent conversation.
+
+    When conversation context is present (turns in history), queries like 'play his new song',
+    'play that song', 'remind me about that', 'who is he', or 'look that up' should be resolved
+    by the LLM with multi-turn context rather than dispatched as literal raw keyword strings.
+    """
+    if conv is None:
+        return False
+    history = getattr(conv, "turns", None)
+    if not history and hasattr(conv, "build_history"):
+        history = conv.build_history()
+    if not history or len(history) < 1:
+        return False
+
+    cleaned = text.strip().lower()
+
+    if _CONTEXTUAL_RETROSPECTIVE_RE.search(cleaned):
+        return True
+
+    for pat in _CONTEXTUAL_ACTION_PATTERNS:
+        if pat.search(cleaned):
+            return True
+
+    if _CONTEXTUAL_ENTITY_RE.search(cleaned) and _wants_action(cleaned):
+        return True
+
+    return False
+
+
+def _report_offline(state: NikkiState, spoken_text: str | None = None) -> None:
+    """Report the model status honestly when the AI is offline or unreachable."""
+    line = None
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "honest_offline_response"):
+            resp = intelligence.honest_offline_response(state)
+            line = resp.speech if hasattr(resp, "speech") else str(resp)
+    except Exception:
+        line = None
+    if not line:
+        line = "My local brain is still initializing, give me a few moments to catch up!"
+    reason = "I reported my status honestly because my AI brain is unreachable right now."
+    _say(state, line, reason=reason)
+
+
+def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, browser: Browser | None = None) -> bool:
     """Answer through the model -- acting through safe tools when that's
     what's asked, else just talking -- then let the reflector learn from
     the exchange. False if the model couldn't be reached."""
     history_msgs = conv.build_history() if conv is not None else []
     use_tools = tools and AI_TOOLS and _wants_action(spoken_text.lower())
-    replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs)) or _stream_ai_reply(
+    replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs, browser=browser)) or _stream_ai_reply(
         state, spoken_text, history_msgs
     )
     reflector = getattr(state, "reflector", None)
@@ -1217,28 +1378,36 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
         return
 
-    # --- Conversation goes to Nikki herself (AI key only) ---------------
-    # Straight to the streamed reply: nothing here needs a tool. If the
-    # model can't be reached, the canned handler below still answers.
-    ai = llm.available()
-    if ai and (_is_conversation(text) or _answers_her_question(text, conv)):
-        with _trace_scope(state, f"I replied conversationally because you said {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
-            if _ai_reply(state, spoken_text, conv, tools=False):
+    # --- Context-dependent Task / Action Execution mid-conversation
+    # If the user asks an action referencing prior talk (e.g. "play his new song",
+    # "play that song", "remind me about that", "look that up"), let the LLM
+    # planner resolve the pronouns/entities from conversation history and act safely!
+    if _is_contextual_action(text, conv) and llm.available() and AI_TOOLS:
+        history_msgs = conv.build_history() if conv is not None else []
+        with _trace_scope(state, f"I resolved and executed your contextual action for {speech_arbiter.quote_snippet(spoken_text)}.", source="llm_planner"):
+            if _plan_with_tools(state, spoken_text, history_msgs, browser=browser):
                 return
 
-    # --- Intent Registry dispatch (M4: One Intent Language) -----------
+    # --- Conversational Utterances, Questions, Thoughts, Empathy, Chit-chat, Greetings
+    # Route directly to LLM Communication Intelligence
+    if _is_conversation(text) or _answers_her_question(text, conv):
+        with _trace_scope(state, f"I replied conversationally because you said {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
+            if _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
+                return
+            # If the model is offline/unreachable: report status honestly
+            _report_offline(state, spoken_text)
+            return
+
+    # --- Intent Registry dispatch (Tool / Action commands) -----------
     if not _keyword_overreach(text):
         res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
         if res is not None:
             return
 
-    # --- Near-miss did-you-mean fallback -------------------------------
-    # With the AI, only for a near-certain typo ("play rock paper scisors",
-    # 0.86); a sentence that merely resembles one ("what do you think about
-    # rust" ~ "what do you remember about me", 0.67) is someone talking to
-    # her, not a command she misheard.
+    # --- Near-miss did-you-mean fallback (only for close matches to explicit actions)
+    ai = llm.available()
     suggestion = _closest_command(text, cutoff=_AI_DID_YOU_MEAN_CUTOFF if ai else 0.65)
-    if suggestion is not None and not social_cues.classify(text):
+    if suggestion is not None and not social_cues.classify(text) and _wants_action(text):
         _say(
             state,
             f'I didn\'t catch a command for that -- did you mean "{suggestion}"? Say "help" to see everything I can do.',
@@ -1246,25 +1415,14 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         )
         return
 
-    # --- AI fallback: act through safe tools, else just converse --------
-    if ai:
-        with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
-            if _ai_reply(state, spoken_text, conv):
-                return
+    # --- LLM Communication Intelligence fallback for any other utterances/queries
+    # (acts through safe tools if user asked for an action, else converses dynamically)
+    with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
+        if _ai_reply(state, spoken_text, conv, tools=_wants_action(text), browser=browser):
+            return
 
-    # Everyday chat ("what are you doing", "I'm bored") still gets a real
-    # answer when the brain is unreachable or absent.
-    casual = smalltalk.reply(spoken_text, datetime.now().hour, history=getattr(state, "dialogue_history", None))
-    if casual is not None:
-        _say(state, casual, reason=f"I answered {speech_arbiter.quote_snippet(spoken_text)} myself because my AI brain couldn't be reached.")
-        return
-
-    fallback_reason = (
-        "I said that because my AI brain couldn't be reached right now."
-        if ai
-        else f"I said that because I didn't recognize a command for {speech_arbiter.quote_snippet(spoken_text)}."
-    )
-    _say(state, _cant_answer_line(ai), reason=fallback_reason)
+    # If the model is offline or unreachable, report status honestly
+    _report_offline(state, spoken_text)
 
 
 # Talked to while muted: one gentle reminder, then quiet again for a while.
@@ -1280,29 +1438,6 @@ def _muted_reminder_due() -> bool:
         return False
     _last_muted_reminder = now
     return True
-
-
-# Nothing understood it. With the AI configured that means the model
-# couldn't be reached (still loading, offline) -- say so honestly instead of
-# "I'm still learning that one", which reads as not knowing the answer.
-# Varied, never the same line twice running.
-_AI_DOWN_LINES = (
-    "Sorry, my thinking brain isn't answering right now -- give me a moment and ask me again?",
-    "Hmm, I can't think that one through right now. Try me again in a bit?",
-    "My head's a little foggy at the moment -- ask me that again in a minute?",
-)
-_NO_AI_LINES = (
-    "I'm still learning that one.",
-    "I don't know how to do that yet -- say \"help\" to see what I can do.",
-)
-_last_cant_answer: str | None = None
-
-
-def _cant_answer_line(ai: bool) -> str:
-    global _last_cant_answer
-    pool = [line for line in (_AI_DOWN_LINES if ai else _NO_AI_LINES) if line != _last_cant_answer]
-    _last_cant_answer = random.choice(pool)
-    return _last_cant_answer
 
 
 # Register all intents into REGISTRY at import time

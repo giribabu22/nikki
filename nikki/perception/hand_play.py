@@ -87,7 +87,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import cv2
-import mediapipe as mp
+try:
+    import mediapipe as mp
+except Exception:
+    mp = None
 import pyautogui
 
 from nikki.core import debug_log, power

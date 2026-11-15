@@ -38,6 +38,12 @@ lives in ui.py's dispatcher; this module is pure so tests can drive it.
 """
 from __future__ import annotations
 
+import logging
+import random
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
 # -- line pools, moved verbatim from ui.py (do not reword; tests pin them) --
 
 PROXIMITY_LINES = ["Oh, hi there!", "Oo, you're close!", "Hello!", "*peeks up at you*"]
@@ -392,3 +398,57 @@ def response_for(event: str, ctx: dict) -> dict | None:
     if ctx.get("roll", 1.0) > entry.get("chance", 1.0):
         return None
     return entry
+
+
+def resolve_reaction_speech(
+    event: str,
+    entry: dict,
+    ctx: dict | None = None,
+    payload: dict | None = None,
+    state: Any = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Resolve speech for a triggered reaction, delegating to dynamic LLM generation
+    or autonomous brain reasoning instead of playing static repetitive lines.
+    
+    Returns (spoken_text, emotion, body_action).
+    - If the autonomous brain/LLM chooses silence (e.g. user busy or subtle moment), returns (None, None, None).
+    - If dynamic LLM provides speech, returns the dynamic natural utterance, emotion, and body animation.
+    - If the LLM is offline or uninitialized, falls back cleanly to entry['lines'] or prefix.
+    """
+    ctx_dict = dict(ctx or {})
+    if payload:
+        ctx_dict.update(payload)
+    text = (payload or {}).get("text") or ctx_dict.get("text") or ""
+
+    # If the entry has no lines and no prefix, it is visual only (e.g. click -> jump)
+    if not entry.get("prefix") and not entry.get("lines"):
+        return None, entry.get("mood"), entry.get("animation")
+
+    # Try dynamic LLM generation via intelligence.evaluate_proactive_opportunity first
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            opp = intelligence.evaluate_proactive_opportunity(state, event, ctx_dict)
+            if opp is not None:
+                should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+                if not should_speak:
+                    # Autonomous brain chose silence
+                    return None, None, None
+                speech = opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
+                if speech and str(speech).strip():
+                    emotion = opp.get("emotion") if isinstance(opp, dict) else getattr(opp, "emotion", None)
+                    body_action = opp.get("body_action") if isinstance(opp, dict) else getattr(opp, "body_action", None)
+                    return str(speech).strip(), emotion or entry.get("mood"), body_action or entry.get("animation")
+    except Exception as exc:
+        logger.debug("Dynamic speech evaluation for %s failed: %s", event, exc)
+
+    # Clean fallback when offline or during tests without mock
+    if entry.get("prefix") and text:
+        return f"{entry['prefix']}{text}", entry.get("mood"), entry.get("animation")
+    if entry.get("lines"):
+        line = random.choice(entry["lines"])
+        if "{text}" in line and text:
+            line = line.format(text=text)
+        return line, entry.get("mood"), entry.get("animation")
+
+    return None, entry.get("mood"), entry.get("animation")

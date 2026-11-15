@@ -32,8 +32,10 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap, QTransform
 
-ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sprites"
-SKINS_DIR = Path(__file__).resolve().parent.parent / "assets" / "skins"
+from nikki.core.config import PROJECT_ROOT
+
+ASSETS_DIR = PROJECT_ROOT / "nikki" / "assets" / "sprites"
+SKINS_DIR = PROJECT_ROOT / "nikki" / "assets" / "skins"
 MANIFEST_FILE = ASSETS_DIR / "manifest.json"
 FRAME_SIZE = (96, 104)
 

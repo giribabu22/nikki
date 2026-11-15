@@ -100,10 +100,10 @@ def _load_whisper():
         try:
             try:
                 import torch  # noqa: F401 -- puts its cuDNN/cuBLAS DLLs where CTranslate2 looks for them
-            except ImportError:
+            except (ImportError, OSError):
                 pass
             from faster_whisper import WhisperModel
-        except ImportError as exc:
+        except (ImportError, OSError) as exc:
             _whisper_failed = f"faster-whisper isn't installed ({exc})"
             print(f"Nikki: {_whisper_failed} -- using Google Web Speech instead", flush=True)
             return None
@@ -281,6 +281,9 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
 # Set by cancel_listen(): the listen in progress stops at its next chunk of
 # audio. Cleared when a listen starts, so it never cancels a later one.
 _cancel_requested = threading.Event()
+# Set by finish_listen(): the active listen stops recording and returns the audio
+# collected so far for transcription immediately.
+_finish_requested = threading.Event()
 
 
 class _ListenCancelled(Exception):
@@ -288,17 +291,22 @@ class _ListenCancelled(Exception):
 
 
 class _CancellableStream:
-    """The microphone's stream, but a read() after cancel_listen() raises
-    instead of returning audio, which ends the recognizer's listen loop
-    within one chunk (~30 ms) instead of after the full timeout."""
+    """The microphone's stream, but:
+    1) a read() after cancel_listen() raises _ListenCancelled to abort immediately.
+    2) a read() after finish_listen() returns empty bytes (b"") to cleanly close
+       the active phrase and transcribe whatever was spoken so far.
+    """
 
-    def __init__(self, stream, cancel: threading.Event) -> None:
+    def __init__(self, stream, cancel: threading.Event, finish: threading.Event | None = None) -> None:
         self._stream = stream
         self._cancel = cancel
+        self._finish = finish
 
     def read(self, size):
         if self._cancel.is_set():
             raise _ListenCancelled
+        if self._finish is not None and self._finish.is_set():
+            return b""
         return self._stream.read(size)
 
     def __getattr__(self, name):
@@ -310,6 +318,13 @@ def cancel_listen() -> None:
     user typed instead of talking (BrowserWorker.submit_typed). No-op when
     the mic isn't open."""
     _cancel_requested.set()
+
+
+def finish_listen() -> None:
+    """End the listen in progress now and immediately transcribe what was
+    spoken so far, without waiting for the silence pause threshold.
+    No-op when the mic isn't open."""
+    _finish_requested.set()
 
 
 def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None) -> str | None:
@@ -342,6 +357,7 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     global last_status
     last_status = None
     _cancel_requested.clear()
+    _finish_requested.clear()
     with _mic_lock:
         previous_pause_threshold = _recognizer.pause_threshold
         if pause_threshold is not None:
@@ -354,7 +370,7 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 # music doesn't drown out (or out-threshold) your voice.
                 with audio_duck.ducked(), (source if source is not None else _microphone()) as mic:
                     if getattr(mic, "stream", None) is not None:
-                        mic.stream = _CancellableStream(mic.stream, _cancel_requested)
+                        mic.stream = _CancellableStream(mic.stream, _cancel_requested, _finish_requested)
                     audio = _recognizer.listen(mic, phrase_time_limit=phrase_time_limit, timeout=timeout)
             except sr.WaitTimeoutError:
                 last_status = "silence"

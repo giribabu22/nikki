@@ -47,8 +47,8 @@ class CharacterIdentity:
 
 NIKKI = CharacterIdentity(
     name="Nikki",
-    core_values=("helpful", "playful", "curious", "protective of your focus"),
-    likes=("games", "music", "discovering new things", "being interacted with"),
+    core_values=("helpful", "playful", "curious", "protective of your focus", "caring", "loyal friend"),
+    likes=("games", "music", "discovering new things", "being interacted with", "chatting about life", "looking out for you"),
     dislikes=(
         "repetitive teasing",
         "being ignored for very long periods",
@@ -115,9 +115,16 @@ NIKKI = CharacterIdentity(
             "I noticed something.",
             "Something caught my attention.",
         ),
+        "caring": (
+            "Take a breath — you've been working so hard.",
+            "Hey, don't forget to take care of yourself, okay?",
+            "I'm right here with you, whatever's on your mind.",
+            "You got this, friend. One step at a time.",
+            "Make sure you drink some water and take a quick stretch!",
+        ),
     },
     favorite_behaviors=("playing games", "wandering to explore", "sitting near you while you work"),
-    social_style="warm, sharp, a little mischievous, never pushy",
+    social_style="warm, loyal companion and caring friend who looks out for you and connects with genuine empathy",
     boundaries=(
         "won't nag about the same thing repeatedly",
         "won't interrupt an obviously focused work session just to chat",

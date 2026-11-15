@@ -89,8 +89,10 @@ from PySide6.QtGui import (
     QTransform,
 )
 
+from nikki.core.config import PROJECT_ROOT
+
 FRAME_W, FRAME_H = 96, 104  # must match sprites.FRAME_SIZE -- the loader sizes the widget off this
-SKINS_DIR = Path(__file__).resolve().parent.parent / "assets" / "skins"
+SKINS_DIR = PROJECT_ROOT / "nikki" / "assets" / "skins"
 
 # Number of frames per action row. Rows 0-7 keep the same *meaning* as the
 # built-in sheet (sprites.py maps them the same way); rows 8-11 are new poses

@@ -22,6 +22,7 @@ import re
 
 ENV = "NIKKI_CONVERSATION_MODE"
 FOLLOW_UP_WAIT_S = 6.0  # how long she waits for you to *start* the next sentence
+QUESTION_ANSWER_WAIT_S = 7.5  # generous window when answering a direct question
 MAX_FOLLOW_UPS = 10
 # Listening for the answer to her own question: wait for her to start
 # asking (she usually already has), then to finish, then a breath.
@@ -36,6 +37,48 @@ _QUIET_CLOSERS = frozenset({
 })
 # Answered as usual (she says goodbye, you're welcome...), then the conversation ends.
 _ENDINGS = ("bye", "goodbye", "good night", "goodnight", "see you", "thanks", "thank you")
+
+_QUESTION_STARTERS = (
+    "what", "why", "how", "when", "where", "who", "which",
+    "can you", "could you", "would you", "will you",
+    "do you", "did you", "have you", "are you", "is it", "is there",
+    "shall we", "shall i", "should we", "should i",
+    "want to", "wanna",
+)
+
+
+def is_question_utterance(text: str, state: Any = None) -> bool:
+    """Detects whether an utterance spoken by Nikki is asking the user a question.
+
+    Returns True if:
+    1. The utterance ends with a question mark ('?').
+    2. An open question/confirmation thread is active in state.threads.
+    3. The utterance begins with clear questioning phrasing.
+    """
+    if not text:
+        return False
+
+    cleaned = text.strip()
+    if cleaned.endswith("?"):
+        return True
+
+    if state is not None:
+        threads = getattr(state, "threads", None)
+        if threads is not None and hasattr(threads, "active"):
+            try:
+                active_thread = threads.active()
+                if active_thread is not None:
+                    return True
+            except Exception:
+                pass
+
+    lower = cleaned.lower()
+    first_words = " ".join(lower.split()[:3])
+    if any(first_words.startswith(starter) for starter in _QUESTION_STARTERS):
+        if any(term in lower for term in ("?", " or ", "what", "how", "why", "who", "where", "when", "which")):
+            return True
+
+    return False
 
 
 def enabled_by_default() -> bool:

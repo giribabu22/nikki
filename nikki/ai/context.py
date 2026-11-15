@@ -109,12 +109,27 @@ def display_name(app: str | None) -> str | None:
     return _DISPLAY_NAMES.get(app.strip().lower())
 
 
-def reaction_for(app: str | None) -> str | None:
-    """A reaction line for the focused app (random pick), or None when the
-    foreground window isn't meaningful (desktop, no app) or she doesn't
-    know the app well enough to name it."""
+def reaction_for(app: str | None, state: Any = None) -> str | None:
+    """A reaction line for the focused app. Uses dynamic LLM generation via
+    intelligence.evaluate_proactive_opportunity when available; falls back
+    to declarative APP_REACTIONS / CODING_LINES when offline or uninitialized."""
     if not app:
         return None
+
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            opp = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": app})
+            if opp is not None:
+                should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+                if not should_speak:
+                    return None
+                speech = opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
+                if speech and str(speech).strip():
+                    return str(speech).strip()
+    except Exception:
+        pass
+
     app_l = app.lower()
     for keywords, lines in APP_REACTIONS:
         if any(keyword in app_l for keyword in keywords):

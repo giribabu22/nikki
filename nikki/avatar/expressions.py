@@ -34,6 +34,11 @@ MOOD_EXPRESSION: dict[str, dict[str, float]] = {
     "sleepy": {"sad": 0.4},
     "sad": {"sad": 0.9},
     "bored": {"sad": 0.3},
+    "surprised": {"surprised": 0.85},
+    "confused": {"surprised": 0.3, "sad": 0.1},
+    "thoughtful": {"surprised": 0.15},
+    "empathetic": {"sad": 0.1},
+    "neutral": {},
 }
 
 # Scene property each expression drives.

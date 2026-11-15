@@ -34,6 +34,7 @@ GESTURE_EVENT = "gesture_event"
 SOURCE_HAND = "hand"
 SOURCE_HEAD = "head"
 SOURCE_EYE = "eye"
+SOURCE_FACE = "face"
 
 # Gesture names hand-tracking (gestures.py) can publish today. DRAG is
 # split into START/END (not a single "DRAG") because, unlike click/scroll/
@@ -66,6 +67,16 @@ GESTURE_SHAKE = "SHAKE"
 # Eye / gaze gestures (Phase 4, G013 / T090-T095)
 GESTURE_GAZE_DWELL = "GAZE_DWELL"
 GESTURE_GAZE_BLINK = "GAZE_BLINK"
+
+# Camera-based AirCursor hands-free gestures
+GESTURE_WINK_LEFT = "WINK_LEFT"
+GESTURE_WINK_RIGHT = "WINK_RIGHT"
+GESTURE_DOUBLE_BLINK = "DOUBLE_BLINK"
+GESTURE_DOUBLE_CLICK = "DOUBLE_CLICK"
+GESTURE_CURSOR_DWELL = "CURSOR_DWELL"
+GESTURE_EMERGENCY_PAUSE = "EMERGENCY_PAUSE"
+GESTURE_MOUTH_OPEN = "MOUTH_OPEN"
+GESTURE_SMILE = "SMILE"
 
 
 @dataclass(frozen=True)

@@ -164,24 +164,26 @@ class ReactionsMixin:
         self._execute_reaction(entry, payload, event=event)
 
     def _execute_reaction(self, entry: dict, payload: dict, event: str = "reaction") -> None:
-        """Runs a table entry: speaks the line (prefix + payload text, or a
-        random line, with {text} formatting), plays the animation, and
-        applies any action (e.g. quiet mode)."""
+        """Runs a table entry: speaks the line (delegating to dynamic LLM intelligence
+        via reactions.resolve_reaction_speech or using clean fallback), plays the animation,
+        and applies any action (e.g. quiet mode)."""
         text = payload.get("text") or ""
-        if entry.get("prefix") and text:
-            line = f"{entry['prefix']}{text}"
-        elif entry.get("lines"):
-            line = random.choice(entry["lines"])
-            if "{text}" in line:
-                line = line.format(text=text)
-        else:
-            line = None
-        # Nikki Performance Controller: the entry's own emotion (when it
-        # has one) is the emotion this line performs in -- voice delivery,
-        # and via performance.py's matrix the body action too -- so a
-        # celebrating cheer is spoken excitedly and a sulk speaks grumpy,
-        # never in whatever the ambient mood happens to be.
-        mood = entry.get("mood") or self.mood
+        state = getattr(self.worker, "state", None) if hasattr(self, "worker") else None
+        ctx = {
+            "status": self.status,
+            "dragging": self._drag_offset is not None,
+            "wandering": self._is_wandering,
+            "dancing": time.monotonic() < self._dancing_until,
+            "text": text,
+        }
+        line, dyn_mood, dyn_body = reactions.resolve_reaction_speech(
+            event,
+            entry,
+            ctx=ctx,
+            payload=payload,
+            state=state,
+        )
+        mood = dyn_mood or entry.get("mood") or self.mood
         cause = _reaction_cause(event, text)
         if entry.get("ambient", True):
             if line and hasattr(self, "_queue_ambient_cause"):
@@ -471,18 +473,31 @@ class ReactionsMixin:
             current_goal=self.worker.state.daily_life.current_goal,
             app_seen_recently=seen_recently,
         )
-        decision = character_brain.decide_app_focus(signals)
+        state = getattr(self.worker, "state", None) if hasattr(self, "worker") else None
+        arbiter = self._speech_arbiter() if hasattr(self, "_speech_arbiter") else None
+        decision = character_brain.decide_app_focus(
+            signals,
+            state=state,
+            context={"app": app},
+            arbiter=arbiter,
+        )
         debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))
         if decision is None:
             return
-        line = reaction_for(decision.target)
+        line = decision.speech_text or reaction_for(decision.target, state=state)
         if line is None:
             return
         self._last_app_reaction = now
         if decision.speech_required:
             if hasattr(self, "_queue_ambient_cause"):
                 self._queue_ambient_cause("app_focused", f"I commented on {app} because you switched to it while I was curious.")
-            self._say_ambient(line)
+            if decision.emotion:
+                try:
+                    self._say_ambient(line, mood=decision.emotion)
+                except TypeError:
+                    self._say_ambient(line)
+            else:
+                self._say_ambient(line)
 
     def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
         """Phase 5: a learned routine recurred (or its usual hour rolled
@@ -791,7 +806,12 @@ class ReactionsMixin:
         was_thinking = self.status == "thinking"
         debug_log.log("state", old=self.status, new=status, allowed=True)
         self.status = status
-        if status == "idle" and was_thinking:
+        if status == "thinking":
+            if hasattr(self, "_show_thinking_speech"):
+                self._show_thinking_speech()
+        elif status == "idle" and was_thinking:
+            if hasattr(self, "_on_thinking_ended_speech"):
+                self._on_thinking_ended_speech()
             # The AI just finished its turn -- a quick happy hop before the
             # pet settles back into its idle routine.
             self._bounce_start = time.monotonic()

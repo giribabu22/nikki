@@ -15,18 +15,41 @@ def is_frozen() -> bool:
 
 def bundle_root() -> Path:
     """Read-only root containing bundled assets (supports PyInstaller _MEIPASS)."""
-    if is_frozen() and hasattr(sys, "_MEIPASS"):
-        return Path(sys._MEIPASS)
+    if is_frozen():
+        if hasattr(sys, "_MEIPASS"):
+            return Path(sys._MEIPASS)
+        exe_dir = Path(sys.executable).resolve().parent
+        if (exe_dir / "_internal").is_dir():
+            return exe_dir / "_internal"
+        return exe_dir
     return Path(__file__).resolve().parent.parent.parent
 
 
 def writable_root() -> Path:
     """User-writable root for data/, .env, and browser state."""
     if is_frozen():
+        override = os.getenv("NIKKI_WRITABLE_ROOT")
+        if override:
+            return Path(override)
         local_app = os.getenv("LOCALAPPDATA")
         if local_app:
-            return Path(local_app) / "Nikki"
-        return Path.home() / ".nikki"
+            candidate = Path(local_app) / "Nikki"
+            try:
+                candidate.mkdir(parents=True, exist_ok=True)
+                test_file = candidate / ".perm_test"
+                test_file.touch(exist_ok=True)
+                test_file.unlink(missing_ok=True)
+                return candidate
+            except (OSError, PermissionError):
+                pass
+        home_candidate = Path.home() / ".nikki"
+        try:
+            home_candidate.mkdir(parents=True, exist_ok=True)
+            return home_candidate
+        except (OSError, PermissionError):
+            pass
+        import tempfile
+        return Path(tempfile.gettempdir()) / "Nikki"
     return Path(__file__).resolve().parent.parent.parent
 
 
@@ -42,7 +65,10 @@ MEMORY_DIR = DATA_DIR / "memory"
 BROWSER_PROFILE_DIR = WRITABLE_ROOT / ".browser_profile"
 
 for _dir in (DATA_DIR, HISTORY_DIR, MEMORY_DIR, BROWSER_PROFILE_DIR):
-    _dir.mkdir(parents=True, exist_ok=True)
+    try:
+        _dir.mkdir(parents=True, exist_ok=True)
+    except (OSError, PermissionError):
+        pass
 
 MEMORY_EVENTS_FILE = MEMORY_DIR / "events.jsonl"
 MEMORY_HABITS_FILE = MEMORY_DIR / "habits.json"

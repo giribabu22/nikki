@@ -30,7 +30,7 @@ class QuickChatBar(QWidget):
         layout.setSpacing(6)
 
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Talk or type to Nikki... (Press Enter)")
+        self._input.setPlaceholderText("Message Nikki... (Press Enter to send, Esc to close)")
         self._input.setAccessibleName("Message to Nikki")
         self._input.returnPressed.connect(self._submit)
         layout.addWidget(self._input)
@@ -38,7 +38,7 @@ class QuickChatBar(QWidget):
         self._send_btn = QPushButton("➤")
         self._send_btn.setFixedSize(28, 28)
         self._send_btn.setCursor(Qt.PointingHandCursor)
-        self._send_btn.setToolTip("Send message")
+        self._send_btn.setToolTip("Send message (Enter)")
         self._send_btn.setAccessibleName("Send message")
         self._send_btn.clicked.connect(self._submit)
         layout.addWidget(self._send_btn)
@@ -53,7 +53,7 @@ class QuickChatBar(QWidget):
 
         self._pal = theme.current()
         self._apply_theme()
-        self.resize(340, 44)
+        self.resize(360, 46)
         self.hide()
 
     def _apply_theme(self) -> None:

@@ -113,20 +113,32 @@ class AnimationMixin:
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+
         self._paint_hand_play_marker(painter)  # under her feet, so drawn first
         if self._avatar_3d is not None and self._drag_offset is None and not self._falling:
             self._paint_ground_shadow(painter)  # under the 3D model (drawn on top of this widget)
 
-        if self.status in ("listening", "thinking"):
+        if self._avatar_3d is not None:
+            if self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
+                self._paint_active(painter)
+            # Render the 3D viewport framebuffer directly into the window's backing store
+            # so Windows DWM reliably composites it on transparent desktop windows.
+            frame = self._avatar_3d.grabFramebuffer()
+            if not frame.isNull():
+                painter.drawImage(self.rect(), frame)
+            if self.status == "listening":
+                self._paint_sound_waves(painter)
+            elif self.status == "thinking":
+                self._paint_thought_bubble(painter)
+                self._paint_thought_particles(painter)
+            if self._celebrating():
+                self._draw_confetti(painter)
+        elif self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
             # The pet itself carries these states -- no red/yellow bubble.
             # A soft breathing glow plus state-specific flourishes render
             # whether or not sprite art is available (the drawn face gets
             # the matching expressions), so the signal never gets weaker.
             self._paint_active(painter)
-        elif self._avatar_3d is not None:
-            # The 3D scene (ui_avatar_3d.py) draws her, on top of this.
-            if self._celebrating():
-                self._draw_confetti(painter)
         elif self._use_sprites and self._action_frames:
             tilt = 90 if self._playing_dead() else (18 * self._facing if self._falling else 0)
             self._paint_sprite(painter, tilt=tilt, offset_y=self._bounce_offset())
@@ -492,26 +504,28 @@ class AnimationMixin:
                     painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
 
     def _paint_active(self, painter: QPainter) -> None:
-        """Listening/thinking render as the pet itself with expressive
+        """Listening/thinking/speaking render as the pet itself with expressive
         effects -- no generic red/yellow bubble. A soft breathing glow rings
-        the pet; the sprite leans toward the person it's listening to (or
-        gently sways while thinking); and state-specific flourishes layer on
-        top: live sound waves while listening, a thought cloud and drifting
-        sparkles while thinking."""
+        the pet (thinking=amber, speaking=mood glow, listening=blue); the sprite
+        leans toward the person it's listening to (or gently sways while thinking);
+        and state-specific flourishes layer on top: live sound waves while listening,
+        a thought cloud and drifting sparkles while thinking."""
         listening = self.status == "listening"
+        thinking = self.status == "thinking"
         pulse = 1.5 + 1.3 * math.sin(self._phase * 1.4)
         glow_r = self.width() / 2 - 2 + pulse
         if listening:
-            # The listening glow picks up the pet's current mood -- playful
-            # glows pink, sleepy lavender, and so on. Thinking keeps its
-            # warm amber.
-            base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW["happy"])
-            # Phase 2b: the needs vector tints the halo too -- excitement
-            # brightens it, stress dims it toward slate.
-            base = mood_bias.glow_tint(base, self.worker.state.needs)
-            accent = QColor(*base, 60)
+            # Listening glow is fresh blue (#64b5f6)
+            accent = QColor(100, 181, 246, 75)
+        elif thinking:
+            # Thinking keeps its warm amber (#ffd54f)
+            accent = QColor(255, 205, 110, 75)
         else:
-            accent = QColor(255, 205, 110, 60)
+            # Speaking glow reflects the mood glow
+            base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW.get("happy", (255, 158, 196)))
+            if hasattr(self, "worker") and hasattr(self.worker, "state") and hasattr(self.worker.state, "needs"):
+                base = mood_bias.glow_tint(base, self.worker.state.needs)
+            accent = QColor(*base, 70)
         # A soft glow that fades out at its edge, like light -- not a flat disc.
         gradient = QRadialGradient(self.width() / 2, self.height() / 2, glow_r)
         gradient.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 80))

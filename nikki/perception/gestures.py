@@ -94,7 +94,10 @@ from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
 import cv2
-import mediapipe as mp
+try:
+    import mediapipe as mp
+except Exception:
+    mp = None
 import pyautogui
 
 from nikki.core import debug_log, power
@@ -147,8 +150,26 @@ from nikki.perception.eyes import (
     GAZE_EXIT,
     GAZE_STABLE,
     DwellEvent,
+    WinkBlinkDetector,
+    WinkEvent,
 )
-from nikki.perception.gesture_event import SOURCE_EYE, GESTURE_GAZE_DWELL
+from nikki.perception.aircursor_settings import AirCursorSettings
+from nikki.perception.cursor_dwell import CursorDwellController, CursorDwellEvent
+from nikki.perception.head_gestures import HeadTiltScrollController, TiltScrollEvent
+from nikki.perception.mouth_gesture import MouthGestureDetector, MouthEvent
+from nikki.perception.gesture_event import (
+    SOURCE_EYE,
+    SOURCE_FACE,
+    GESTURE_GAZE_DWELL,
+    GESTURE_WINK_LEFT,
+    GESTURE_WINK_RIGHT,
+    GESTURE_DOUBLE_BLINK,
+    GESTURE_DOUBLE_CLICK,
+    GESTURE_CURSOR_DWELL,
+    GESTURE_EMERGENCY_PAUSE,
+    GESTURE_MOUTH_OPEN,
+    GESTURE_SMILE,
+)
 
 if TYPE_CHECKING:
     from nikki.core.bus import EventBus
@@ -363,6 +384,9 @@ _MIDDLE_MCP, _MIDDLE_TIP = 9, 12
 _RING_MCP, _RING_TIP = 13, 16
 _PINKY_TIP = 20
 
+_CLICK_HZ = 880
+_CLICK_MS = 40
+
 
 def _click_beep(hz: int, ms: int) -> None:
     """winsound.Beep() blocks for its full duration -- fired on a throwaway
@@ -427,6 +451,9 @@ class _OsMouse:
 
     def right_click(self) -> None:
         pyautogui.click(button="right")
+
+    def double_click(self) -> None:
+        pyautogui.doubleClick()
 
     def scroll(self, units: int) -> None:
         pyautogui.scroll(units)
@@ -935,6 +962,14 @@ class GestureController:
         self.stats = {"fps": 0.0, "step_ms": 0.0, "faces": 0}
         self._virtual_gaze_cursor = VirtualGazeCursor(_SCREEN_W, _SCREEN_H)
         self._gaze_dwell_detector = GazeDwellDetector()
+        # Camera-based AirCursor hands-free interactions
+        self.aircursor_settings = AirCursorSettings()
+        self._wink_blink_detector = WinkBlinkDetector(self.aircursor_settings)
+        self._cursor_dwell_controller = CursorDwellController(self.aircursor_settings)
+        self._tilt_scroll_controller = HeadTiltScrollController(self.aircursor_settings)
+        self._mouth_detector = MouthGestureDetector(self.aircursor_settings)
+        self._tracking_paused_by_gesture = False
+        self._sim_cursor_pos: tuple[int, int] = (_SCREEN_W // 2, _SCREEN_H // 2)
         self._reset_tracking()
 
     def attach_state(self, state) -> None:
@@ -952,6 +987,11 @@ class GestureController:
         self._head_controller.reset()
         self._head_coordinator.reset()
         self._expressions.reset()
+        self._wink_blink_detector.reset()
+        self._cursor_dwell_controller.reset()
+        self._tilt_scroll_controller.reset()
+        self._mouth_detector.reset()
+        self._tracking_paused_by_gesture = False
         self._recenter_requested.clear()
         self._gaze_smoother.reset()
         self._gaze_state_machine.reset()
@@ -1056,6 +1096,13 @@ class GestureController:
             "paused": self._paused,
             "dragging": self._dragging,
             "precision": self.precision,
+            "aircursor": {
+                "hands_free": self.aircursor_settings.hands_free_enabled,
+                "dwell_enabled": self.aircursor_settings.dwell_click_enabled,
+                "dwell_progress": getattr(self._cursor_dwell_controller, "_last_progress", 0.0),
+                "tracking_paused": self._tracking_paused_by_gesture,
+                "drag_active": getattr(self._wink_blink_detector, "_drag_active", False),
+            },
         }
 
     def latest_frame(self):
@@ -1415,6 +1462,7 @@ class GestureController:
         nod or shake (M4)."""
         return (
             now < self._freeze_until
+            or self._tracking_paused_by_gesture
             or self._yes_no_thread_waiting()
             or self._calibration_session is not None
             or (self._left.raw and not self._dragging)
@@ -1426,6 +1474,19 @@ class GestureController:
     def _on_head_gesture(self, event: GestureEvent) -> None:
         if self.bus is not None:
             self.bus.publish(GESTURE_EVENT, event=event)
+
+        # Camera-based AirCursor: Head shake toggles tracking pause / resume
+        if self.aircursor_settings.shake_pause_enabled and event.gesture == GESTURE_SHAKE:
+            if not self._yes_no_thread_waiting():
+                self._tracking_paused_by_gesture = not self._tracking_paused_by_gesture
+                if self._tracking_paused_by_gesture:
+                    self._head_controller.halt()
+                if self.bus is not None:
+                    self.bus.publish(
+                        "gesture_paused" if self._tracking_paused_by_gesture else "gesture_resumed",
+                        reason="head_shake",
+                    )
+
         # The answer runs on BrowserWorker's thread like any spoken one
         # (head_answer -> submit_command): commands.handle must never run on
         # this camera thread -- it speaks (blocking the loop, and the cursor,
@@ -1447,6 +1508,93 @@ class GestureController:
             return
 
         eyes = compute_eye_state(landmarks, now)
+
+        # Camera-based AirCursor: Process winks, blinks, and eye-closures
+        if self.aircursor_settings.hands_free_enabled:
+            wink_events = self._wink_blink_detector.update(eyes, now)
+            for we in wink_events:
+                if self.bus is not None:
+                    self.bus.publish("wink_event", event=we)
+                if we.action == "left_click":
+                    self._mouse.press()
+                    self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_WINK_RIGHT,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+                elif we.action == "right_click":
+                    self._mouse.right_click()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_WINK_LEFT,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+                elif we.action == "double_click":
+                    if hasattr(self._mouse, "double_click"):
+                        self._mouse.double_click()
+                    else:
+                        self._mouse.press()
+                        self._mouse.release()
+                        self._mouse.press()
+                        self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_DOUBLE_BLINK,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+                elif we.action == "drag_start":
+                    self._mouse.press()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_DRAG_START,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+                elif we.action == "drag_end":
+                    self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_DRAG_END,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+                elif we.action == "emergency_pause":
+                    self._tracking_paused_by_gesture = True
+                    self._head_controller.halt()
+                    ev = GestureEvent(
+                        source=SOURCE_EYE,
+                        gesture=GESTURE_PAUSE,
+                        timestamp=now,
+                        confidence=we.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish("gesture_paused", reason="emergency_eye_closure")
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+
         iris = compute_iris_features(landmarks)
         raw_estimate = estimate_gaze(iris, eyes, now)
 
@@ -1495,7 +1643,12 @@ class GestureController:
 
     def _cursor_position(self) -> tuple[int, int] | None:
         position = getattr(self._mouse, "position", None)
-        return position() if position is not None else None
+        if callable(position):
+            try:
+                return position()
+            except Exception:
+                pass
+        return self._sim_cursor_pos
 
     def _redirect_pinch_to_gaze(self, now: float) -> None:
         """Look, then pinch: a dwell far from the cursor just before the
@@ -1605,12 +1758,49 @@ class GestureController:
                 self._head_controller.halt()  # a dropped frame or two -- keep the center
             return
         self._no_face_streak = 0
+        if self._tracking_paused_by_gesture:
+            self._head_controller.halt()
+            return
         move_x, move_y = self._head_controller.update(angles[0], angles[1], now)
         if self._cursor_frozen(now):
             self._head_controller.halt()
             return
         if move_x or move_y:
             self._mouse.move_by(move_x, move_y)
+            self._sim_cursor_pos = (
+                _clamp(self._sim_cursor_pos[0] + move_x, 0, _SCREEN_W),
+                _clamp(self._sim_cursor_pos[1] + move_y, 0, _SCREEN_H),
+            )
+
+        # Dwell click check on head-controlled cursor
+        cur_pos = self._cursor_position()
+        if cur_pos is not None:
+            dwell_ev = self._cursor_dwell_controller.update(cur_pos, now)
+            if dwell_ev is not None:
+                if self.bus is not None:
+                    self.bus.publish("cursor_dwell", event=dwell_ev)
+                if dwell_ev.event_type == "click":
+                    self._mouse.press()
+                    self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_HEAD,
+                        gesture=GESTURE_CLICK,
+                        timestamp=now,
+                        confidence=1.0,
+                        position=angles,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+
+        # Continuous head tilt scrolling check
+        if self.aircursor_settings.tilt_scroll_enabled:
+            scroll_ev = self._tilt_scroll_controller.update(angles[1], now)
+            if scroll_ev is not None:
+                self._mouse.scroll(scroll_ev.units)
+                if self.bus is not None:
+                    self.bus.publish("tilt_scroll", units=scroll_ev.units, pitch=angles[1])
 
     # ── Camera loop ───────────────────────────────────────────────────────
 
@@ -1661,12 +1851,43 @@ class GestureController:
                 head_events = self._head_coordinator.update(yaw, pitch, roll, now)
                 for event in head_events:
                     self._on_head_gesture(event)
-            if GAZE_TRACKING or self._calibration_session is not None:
+            if GAZE_TRACKING or self._calibration_session is not None or self.aircursor_settings.hands_free_enabled:
                 self._update_gaze(face_lm, now)
+
+            # Optional mouth opening gesture
+            if self.aircursor_settings.mouth_click_enabled:
+                mouth_ev = self._mouth_detector.update(face_lm, now)
+                if mouth_ev is not None:
+                    self._mouse.press()
+                    self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_FACE,
+                        gesture=GESTURE_MOUTH_OPEN,
+                        timestamp=now,
+                        confidence=mouth_ev.confidence,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+
             for expression in self._expressions.update(face_lm, now):
                 if self.bus is not None:
                     self.bus.publish(expression)
-        elif GAZE_TRACKING or self._calibration_session is not None:
+                if expression == "user_smiled" and self.aircursor_settings.smile_click_enabled:
+                    self._mouse.press()
+                    self._mouse.release()
+                    if self.aircursor_settings.sound_feedback:
+                        _click_beep(_CLICK_HZ, _CLICK_MS)
+                    ev = GestureEvent(
+                        source=SOURCE_FACE,
+                        gesture=GESTURE_SMILE,
+                        timestamp=now,
+                        confidence=1.0,
+                    )
+                    if self.bus is not None:
+                        self.bus.publish(GESTURE_EVENT, event=ev)
+        elif GAZE_TRACKING or self._calibration_session is not None or self.aircursor_settings.hands_free_enabled:
             self._update_gaze(None, now)
         self._update_cursor(angles, now)
         return hand_lm, face_lm

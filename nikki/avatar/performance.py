@@ -53,18 +53,32 @@ from dataclasses import dataclass
 # them; the built-in sheet degrades gracefully -- the renderer guards each
 # on sprites.<CLIP> being available).
 EMOTION_SPECS: dict[str, dict] = {
-    "happy":    {"expression": "smile",   "body": "jump",      "priority": "ambient",   "intensity": 0.6},
-    "excited":  {"expression": "smile",   "body": "cheer",     "priority": "reacting",  "intensity": 0.9},
-    "playful":  {"expression": "smile",   "body": "jump",      "priority": "ambient",   "intensity": 0.7},
-    "silly":    {"expression": "smile",   "body": "tease",     "priority": "ambient",   "intensity": 0.8},
-    "curious":  {"expression": "neutral", "body": "turn",      "priority": "ambient",   "intensity": 0.5},
-    "proud":    {"expression": "smile",   "body": "cheer",     "priority": "ambient",   "intensity": 0.7},
-    "grateful": {"expression": "smile",   "body": "thank_you", "priority": "ambient",   "intensity": 0.5},
-    "grumpy":   {"expression": "frown",   "body": "sad",       "priority": "reacting",  "intensity": 0.6},
-    "nervous":  {"expression": "frown",   "body": None,         "priority": "ambient",   "intensity": 0.4},
-    "content":  {"expression": "smile",   "body": None,         "priority": "ambient",   "intensity": 0.3},
-    "sleepy":   {"expression": "neutral", "body": "stretch",   "priority": "ambient",   "intensity": 0.3},
-    "shocked":  {"expression": "o",       "body": "jump",      "priority": "reacting",  "intensity": 0.9},
+    "happy":      {"expression": "smile",   "body": "jump",      "priority": "ambient",   "intensity": 0.6},
+    "excited":    {"expression": "smile",   "body": "cheer",     "priority": "reacting",  "intensity": 0.9},
+    "playful":    {"expression": "smile",   "body": "jump",      "priority": "ambient",   "intensity": 0.7},
+    "silly":      {"expression": "smile",   "body": "tease",     "priority": "ambient",   "intensity": 0.8},
+    "curious":    {"expression": "neutral", "body": "turn",      "priority": "ambient",   "intensity": 0.5},
+    "thoughtful": {"expression": "neutral", "body": "turn",      "priority": "ambient",   "intensity": 0.5},
+    "empathetic": {"expression": "smile",   "body": "thank_you", "priority": "ambient",   "intensity": 0.6},
+    "proud":      {"expression": "smile",   "body": "cheer",     "priority": "ambient",   "intensity": 0.7},
+    "grateful":   {"expression": "smile",   "body": "thank_you", "priority": "ambient",   "intensity": 0.5},
+    "grumpy":     {"expression": "frown",   "body": "sad",       "priority": "reacting",  "intensity": 0.6},
+    "nervous":    {"expression": "frown",   "body": None,        "priority": "ambient",   "intensity": 0.4},
+    "content":    {"expression": "smile",   "body": None,        "priority": "ambient",   "intensity": 0.3},
+    "sleepy":     {"expression": "neutral", "body": "stretch",   "priority": "ambient",   "intensity": 0.3},
+    "shocked":    {"expression": "o",       "body": "jump",      "priority": "reacting",  "intensity": 0.9},
+    "surprised":  {"expression": "o",       "body": "jump",      "priority": "reacting",  "intensity": 0.8},
+    "confused":   {"expression": "neutral", "body": "turn",      "priority": "ambient",   "intensity": 0.5},
+    "neutral":    {"expression": "neutral", "body": None,        "priority": "ambient",   "intensity": 0.5},
+}
+
+BODY_ACTION_ALIASES: dict[str, str] = {
+    "bounce": "jump",
+    "celebrate": "cheer",
+    "sulk": "sad",
+    "shrug": "apology",
+    "nod": "agree",
+    "tilt_head": "turn",
 }
 
 _DEFAULT_SPEC = {"expression": "neutral", "body": None, "priority": "ambient", "intensity": 0.5}
@@ -120,11 +134,14 @@ def plan_for(
     body/priority/intensity overrides win (a caller that already picked
     its own flourish, e.g. a reaction table entry with its own animation)."""
     spec = emotion_spec(emotion)
+    resolved_body = body if body is not None else spec["body"]
+    if resolved_body in BODY_ACTION_ALIASES:
+        resolved_body = BODY_ACTION_ALIASES[resolved_body]
     return PerformancePlan(
         text=text,
         emotion=emotion,
         expression=spec["expression"],
-        body=spec["body"] if body is None else body,
+        body=resolved_body,
         priority=spec["priority"] if priority is None else priority,
         intensity=spec["intensity"] if intensity is None else intensity,
     )

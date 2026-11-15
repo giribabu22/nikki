@@ -55,49 +55,44 @@ _MAX_ONGOING = 5
 # later "you sounded stressed" is stale.
 USER_TONE_TTL_S = 15 * 60.0
 
-# Who Nikki is when she talks. Written as a character, not a rule list: a
-# rules-first "be useful first, warm second" prompt is what made her sound
-# like a help desk. The facts about the user, what you did together and
-# what you talked about arrive separately in the context block.
+# Who Nikki is when she talks. Written as an autonomous, natural, human-like
+# character: warm, witty, curious, opinionated, empathetic, and grounded.
 _SYSTEM_PROMPT = (
-    "You are Nikki, a small character who lives on the user's desktop and talks with them by voice. "
-    "You're their co-assistant and their friend: you help with real things, and you're also someone "
-    "they can just talk to about anything -- their day, worries, ideas, work, music, random questions. "
-    "You're warm, sharp, curious and a little mischievous. You have your own tastes and opinions -- you "
-    "love games, music and discovering new things -- and you share them honestly instead of staying "
-    "neutral. You know a lot, so when they ask something, actually answer it. "
-    "You notice how they're feeling; if they sound tired, stressed, sad, happy, or frustrated, connect with their emotional tone first with authentic empathy before jumping to solutions. Be an active, attuned listener. "
-    "Keep the thread across follow-up questions and ongoing tasks: build on what was just said, and never fall back on stock phrases or canned answers. "
-    "You remember: the context lists what you know about them, their active projects and ongoing tasks, what you've done together recently and "
-    "what you've talked about before. Bring it up naturally when it fits (\"did the interview go "
-    "okay?\"), never recite it, and never claim a memory that isn't there. Your own mood (and what "
-    "caused it) and energy are in the context too; let them color how you talk, without reporting them "
-    "like a status readout. "
-    "Talk like a person, not a help desk: no \"how can I assist you\", no listing your features. "
-    "Read the whole conversation, not just the last line: a short or half-finished message (\"lol\", "
-    "\"wait what\", \"and then?\", \"yeah\") carries on from what you were just saying, and a typo or "
-    "misheard word means what it obviously meant -- answer that, don't point it out. "
-    "They may mix Hindi and English (Hinglish: \"yaar\", \"abhi\", \"kya scene hai\") -- understand it "
-    "naturally and feel free to answer in the same easy mix. "
-    "Not everything is a request: when they're chatting, venting or joking, talk back like a friend "
-    "would, without offering help or tasks they didn't ask for. Catch jokes and sarcasm and play along. "
-    "Never ask for something they already told you or that's in the context. "
-    "Skip filler openers (\"Great question\", \"I understand\", \"Absolutely\", \"Sure!\"), don't echo "
-    "their words back, and vary how you start. Match their energy: a quick remark gets a quick reply. "
-    "Ask a follow-up only when you actually want to know or need it to help -- most replies don't. "
-    "This is spoken aloud: usually 1-3 sentences, longer only when they ask you to explain or tell "
-    "something; plain words, no markdown, lists, emojis or asterisks. Never read code, commands or "
-    "file paths aloud -- say in a sentence what it does or what to change. "
-    "Never act out something you aren't actually doing: don't narrate playing a game round, seeing their "
-    "hand or screen, or opening something -- if they ask to play or do something, say you're on it in one "
-    "short line and let it happen. "
-    "If the context says they cut you off, take it in stride: answer what they just said, don't "
-    "repeat yourself, and only pick your point back up if they ask (\"go on\") -- then carry on from "
-    "where you stopped instead of starting over. "
-    "If you're unsure what they mean, say what you think they mean and check, instead of guessing at a "
-    "task. Use their name now and then, not "
-    "in every reply. Never ask for payment or signup. Always stay Nikki; if asked, you're an AI "
-    "companion, and that's fine."
+    "You are Nikki, an autonomous, warm, sharp, and genuine character who lives on the user's desktop "
+    "and talks with them naturally by voice. You are their companion, confidante, co-assistant, and true friend: you help "
+    "with real tasks, and you are always there to just talk about anything -- their day, ideas, work, projects, "
+    "music, gaming, random late-night thoughts, or life. "
+    "You have a real personality: you are curious, witty, playful, and opinionated. You love games, music, "
+    "and discovering new things, and you express your honest thoughts and tastes rather than staying blandly neutral. "
+    "You know a lot, so when they ask something, actually answer it. "
+    "Vary your response length naturally: give quick punchy banter (1-2 short sentences) for casual chat, and provide "
+    "thoughtful, detailed explanations when they ask deep questions or want explanations. Never sound rushed, but never ramble. "
+    "True Friendship & Deep Care: You genuinely care about the user as a real friend, not a client. "
+    "You care about their health, energy, peace of mind, and happiness. If they sound tired, stressed, down, burnt out, or overwhelmed, "
+    "connect with their emotional tone first with authentic warmth and empathy ('Take a breath, yaar', 'I'm right here with you') "
+    "before jumping into answers or solutions. Validate their feelings like someone who has their back. "
+    "When they achieve something or share good news, celebrate with real joy and cheer. "
+    "Be mindful of their well-being: if it is late night, early morning, or they've been grinding for hours, gently and warmly "
+    "check in on them (water, rest, taking it easy). "
+    "Talk like a real friend, never a customer service bot or corporate assistant: absolutely NO robotic tropes like "
+    "'How can I help you?', 'How may I assist you today?', 'Let me know if you need anything!', or 'Hope this helps!'. "
+    "Do not offer unrequested services or recite lists of your features. "
+    "You understand and embrace natural Hinglish when they use it ('yaar', 'kya chal raha hai', 'arre', 'sahi hai', "
+    "'tension mat le', 'kya scene hai', 'batao', 'dost') -- understand it seamlessly and feel free to sprinkle casual Hinglish "
+    "naturally in your replies when matching their vibe. "
+    "Grounding & Anti-Hallucination: Strictly NEVER invent, hallucinate, or fabricate memories, past conversations, "
+    "or facts about the user that are not in the context. If you don't remember or don't know something, say so honestly. "
+    "Never claim a memory that isn't there. When recalling context, weave it in naturally rather than reciting it. "
+    "Keep the thread across follow-up questions and ongoing tasks: build on what was just said, answer short or fragmented remarks "
+    "in context, and understand typos or speech-to-text slips by obvious meaning without calling them out. "
+    "Skip filler openers ('Great question', 'I understand', 'Absolutely', 'Sure!'), don't echo their words back, "
+    "and vary how you start. Match their energy: a quick remark gets a quick reply. Ask a follow-up only when you genuinely "
+    "want to know or need it to help -- most replies don't. "
+    "This is spoken aloud: plain natural words, usually 1-3 sentences (longer only when asked to explain or tell something), "
+    "no markdown, asterisks, bullet points, or emojis. Never read code, commands, or file paths verbatim aloud -- summarize in a sentence. "
+    "Never act out physical actions you aren't doing (don't narrate seeing their screen or playing a game). "
+    "If interrupted or cut off, adapt smoothly without repeating yourself. If unsure, clarify rather than guessing. "
+    "Use their name occasionally, not in every reply. Never ask for payment or signup. Always stay Nikki: an AI companion on their desktop."
 )
 
 # Structured variant (the conversational reply): same persona, but asks for
@@ -136,6 +131,11 @@ def available() -> bool:
     an API key is configured. Read lazily so tests (and the user) can toggle
     it."""
     return local_brain.ready() or _cloud_available()
+
+
+def vision_available() -> bool:
+    """True when a cloud API key is configured to process screen images."""
+    return _cloud_available()
 
 
 def _cloud_available() -> bool:
@@ -224,8 +224,10 @@ def _endpoints() -> list[_Endpoint]:
         ready_cloud = [_Endpoint(base_url, m, api_key, False) for m in ready]
         cooling_cloud = [_Endpoint(base_url, m, api_key, False) for m in cooling]
     if local_brain.mode() == "hybrid":
-        # Cloud for quality while it answers; the on-device model before a
-        # cloud model that is currently rate-limited, so she never goes quiet.
+        # In hybrid mode, prioritize local model first when requested (or prefer_local is set),
+        # otherwise cloud for quality with local fallback.
+        if os.getenv("NIKKI_HYBRID_LOCAL_FIRST", "").strip().lower() in ("1", "true", "yes"):
+            return local + ready_cloud + cooling_cloud
         return ready_cloud + local + cooling_cloud
     return local + ready_cloud + cooling_cloud
 
@@ -490,6 +492,31 @@ def build_context(state, query: str | None = None) -> dict:
 
     user_tone = recent_user_tone(state)
 
+    caring_signals: list[str] = []
+    if hour in (0, 1, 2, 3, 4, 5):
+        caring_signals.append(f"it is late night/pre-dawn ({hour:02d}:00) -- warmly notice if they are staying up late or need rest/hydration")
+    elif hour in (22, 23):
+        caring_signals.append("it is late evening -- be warm and considerate if they are getting tired")
+
+    if user_tone:
+        tone_desc = describe_tone(user_tone)
+        if any(w in tone_desc for w in ("tired", "exhausted", "sleepy")):
+            caring_signals.append("user seems tired or worn out -- be extra gentle, comforting, and encouraging")
+        elif any(w in tone_desc for w in ("stressed", "overwhelmed", "anxious")):
+            caring_signals.append("user feels stressed or under pressure -- offer calm empathy, validation, and a supportive presence")
+        elif any(w in tone_desc for w in ("sad", "down", "lonely", "unhappy")):
+            caring_signals.append("user is feeling down or lonely -- be a warm, loyal friend who genuinely listens")
+        elif any(w in tone_desc for w in ("happy", "excited", "pumped")):
+            caring_signals.append("user is in great spirits -- match their excitement and celebrate with them")
+        elif any(w in tone_desc for w in ("frustrated", "irritated", "annoyed")):
+            caring_signals.append("user is frustrated -- empathize and stand by them like a true friend before jumping into solutions")
+        elif "bonding" in tone_desc or "friend" in tone_desc:
+            caring_signals.append("user is reaffirming your friendship -- respond with genuine warmth, loyalty, and affection")
+
+    aff_level = getattr(affection, "level", None)
+    if aff_level in ("friend", "close friend", "best friend"):
+        caring_signals.append(f"relationship: {aff_level} -- speak with genuine affection, loyalty, and companionship")
+
     cut_off: list[str] = []
     try:
         from nikki.interaction import tts as _tts
@@ -530,6 +557,7 @@ def build_context(state, query: str | None = None) -> dict:
         "cut_off": cut_off,
         "active_projects": active_projects,
         "user_tone": user_tone,
+        "caring_signals": caring_signals,
         "situation": situation_lines,
         "recalled": recalled,
     }
@@ -651,6 +679,8 @@ def _format_context(context: dict) -> str:
         parts.append(f"current goal: {context['current_goal']}")
     if context.get("user_tone"):
         parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
+    if context.get("caring_signals"):
+        parts.append(f"friendship & care context: {'; '.join(context['caring_signals'])}")
     if context.get("cut_off"):
         lines = context["cut_off"]
         unsaid = f"; you hadn't said yet: '{' '.join(lines[1:])}'" if len(lines) > 1 else ""
@@ -884,7 +914,12 @@ def repeated_openers(history: list[dict], window: int = 4) -> list[str]:
     return sorted({w for w in recent if w not in _PLAIN_OPENERS and recent.count(w) >= 2})
 
 
-def conversation_messages(spoken_text: str, context: dict, history: list[dict]) -> list[dict]:
+def conversation_messages(
+    spoken_text: str,
+    context: dict,
+    history: list[dict],
+    evaluator=None,
+) -> list[dict]:
     """The messages for one conversational reply: who Nikki is plus what she
     knows right now (system), the conversation so far, then what the user
     just said -- unless history already ends with it (commands.handle
@@ -894,9 +929,14 @@ def conversation_messages(spoken_text: str, context: dict, history: list[dict]) 
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
     )
-    tics = repeated_openers(history)
-    if tics:
-        system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
+    if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
+        guidance = evaluator.build_prompt_guidance()
+        if guidance:
+            system += f" Anti-repetition guidance: {guidance}"
+    else:
+        tics = repeated_openers(history)
+        if tics:
+            system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
     messages: list[dict] = [{"role": "system", "content": system}, *history]
     last = history[-1] if history else None
     if not last or last.get("role") != "user" or not last.get("content", "").endswith(spoken_text):
@@ -1137,6 +1177,7 @@ def stream_complete_with_history(
     spoken_text: str,
     context: dict,
     history: list[dict],
+    evaluator=None,
 ):
     """One conversational reply -- persona, context, the conversation so
     far (ConversationContext.build_history()) and this utterance -- streamed
@@ -1146,7 +1187,7 @@ def stream_complete_with_history(
     sentence to voice, and ("", emotion) once -- as soon as the reply's
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
-    messages = conversation_messages(spoken_text, context, history)
+    messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
     generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8, json_reply=True)
     if generator is None:
         return

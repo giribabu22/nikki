@@ -40,7 +40,7 @@ try:
     import torch
     from omnivoice import OmniVoice, VoiceClonePrompt
     _HAS_OMNIVOICE = True
-except ImportError as _err:
+except (ImportError, OSError) as _err:
     torch = None  # type: ignore[assignment]
     OmniVoice = None  # type: ignore[assignment,misc]
     VoiceClonePrompt = None  # type: ignore[assignment,misc]
@@ -81,6 +81,8 @@ _EMOJI_RE = re.compile(
 
 
 def _clean_for_speech(text: str) -> str:
+    if not isinstance(text, (str, bytes)):
+        text = str(text)
     cleaned = _STAGE_DIRECTION_RE.sub(" ", text)
     # A curly apostrophe mangled somewhere upstream ("I\ufffdm") reads as
     # noise; it was almost always an apostrophe.

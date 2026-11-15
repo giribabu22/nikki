@@ -57,6 +57,14 @@ def test_frozen_bundle_and_writable_roots(tmp_path, monkeypatch):
     assert config.bundle_root() == meipass
     assert config.writable_root() == local_app / "Nikki"
 
+    # Fallback to _internal when _MEIPASS is absent
+    monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    fake_exe = tmp_path / "app" / "Nikki.exe"
+    internal_dir = tmp_path / "app" / "_internal"
+    internal_dir.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    assert config.bundle_root() == internal_dir
+
 
 # -- GUI Model Downloader ----------------------------------------------------
 

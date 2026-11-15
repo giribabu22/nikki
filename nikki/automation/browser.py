@@ -57,8 +57,13 @@ class Browser:
     def close(self) -> None:
         try:
             self.context.close()
+        except Exception:
+            pass
         finally:
-            self._playwright.stop()
+            try:
+                self._playwright.stop()
+            except Exception:
+                pass
 
 
 class BrowserUnavailable(RuntimeError):

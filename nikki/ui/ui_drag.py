@@ -8,10 +8,10 @@ import time
 
 from PySide6.QtCore import QPoint, Qt
 
-from nikki.interaction import tts
+from nikki.interaction import stt, tts
 from nikki.ai.moods import WANDER_PAUSE_MS as _WANDER_PAUSE_MS
 
-_PET_HOLD_MS = 650  # press-and-hold this long without dragging to count as petting, not a tap
+_PET_HOLD_MS = 850  # press-and-hold this long without dragging to count as petting, not a tap
 _PET_JITTER_PX = 6  # movement below this during the hold still counts as "still"
 _DRAG_WINDOW_S = 45  # rolling window for counting how often it's been picked up
 _DRAG_ANNOY_THRESHOLD = 4  # picks-up within the window that counts as "being teased"
@@ -25,6 +25,15 @@ _HANDLED_QUIET_S = 3.0
 
 
 class DragMixin:
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            if hasattr(self, "_chat_bar") and self._chat_bar is not None:
+                top_left = self.mapToGlobal(QPoint(0, 0))
+                self._chat_bar.show_at(top_left.x() + self.width() // 2, top_left.y())
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MiddleButton:
             if hasattr(self, "_chat_bar") and self._chat_bar is not None:
@@ -144,7 +153,9 @@ class DragMixin:
             # mood-dependent pause before wandering off again rather than
             # immediately walking away from where you just put it.
             self._pause_before_wandering()
-        if moved < 5 and not self._petted_this_press:  # a tap, not a drag or a pet
+        from PySide6.QtWidgets import QApplication
+        drag_thresh = max(10, QApplication.startDragDistance())
+        if moved < drag_thresh and not self._petted_this_press:  # a tap, not a drag or a pet
             self._on_tapped()
         self._napped_at_press = False
 
@@ -177,7 +188,7 @@ class DragMixin:
             # being set down: no startle.
             height = self._fall_target_y - getattr(self, "_fall_from_y", self._fall_target_y - _STARTLING_FALL_PX)
             if height >= _STARTLING_FALL_PX:
-                self.worker.bus.publish("fell")
+                self.worker.bus.publish("fell", height=height)
             self._pause_before_wandering()
             return
         self.move(self.x(), int(new_y))
@@ -188,15 +199,27 @@ class DragMixin:
         # sentence) regardless of Bubble.status -- the primary command-
         # response path never leaves "thinking" while audio plays (say()
         # runs synchronously inside handle()), so status alone can't tell
-        # "is she talking right now" the way tts.is_speaking() can. A tap
-        # that isn't an interrupt still requires full idle, unchanged.
-        # is_busy() also covers the gap while the next sentence of a reply
-        # is still being synthesized -- a tap there interrupts too, and
-        # stop_speaking() drops the rest of the reply (tts._interrupted).
+        # "is she talking right now" the way tts.is_speaking() can.
         if tts.is_speaking() or tts.is_busy():
             tts.stop_speaking()
+        elif getattr(self.worker, "_listening", False):
+            # Tapping while Nikki is actively listening finishes the phrase immediately
+            # so transcription starts without waiting for silence pause threshold:
+            stt.finish_listen()
+            return
         elif self.status != "idle":
             return  # already mid listen/respond cycle, and not currently speaking
+
+        # Tapping Nikki to talk is an explicit user action, so it lifts a mute
+        # or focus timer -- except a meeting's mute, which stays until the
+        # meeting ends (ui_agenda) so a stray tap can't make her talk on a call.
+        state = getattr(self.worker, "state", None)
+        if state is not None and not getattr(state, "muted_by_meeting", False):
+            state.muted = False
+            state.focus_until = None
+            if hasattr(self, "_muted_by_pose"):
+                self._muted_by_pose = False
+
         if getattr(self, "_napped_at_press", False):
             self._napped_at_press = False
             self._wake_up()

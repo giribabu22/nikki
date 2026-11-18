@@ -239,10 +239,24 @@ class ReactionsMixin:
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif animation in ("jump", "surprised"):
             self._bounce_start = now
-        elif animation == "slide":
-            # Phase 12: lose-balance flourish -- reuse the same hop visual
-            # as the jump reaction; no new animation code.
-            self._bounce_start = now
+        elif animation in ("land", "landing"):
+            # E4: landing reaction (replacing the little hop in 3D). In 2D, falls back to the bounce.
+            self.worker.bus.publish("state_changed", status="reacting")
+            if getattr(self, "_avatar_3d", None):
+                height = payload.get("height", 0)
+                action = "land_hard" if height >= 250 else "land_soft"
+                self._set_action(action, sprites.IDLE)
+            else:
+                self._bounce_start = now
+            QTimer.singleShot(int(2.5 * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
+        elif animation in ("stumble", "slide"):
+            # E4: stumble reaction on window movement. In 2D, falls back to slide bounce.
+            self.worker.bus.publish("state_changed", status="reacting")
+            if getattr(self, "_avatar_3d", None):
+                self._set_action("stumble", sprites.IDLE)
+            else:
+                self._bounce_start = now
+            QTimer.singleShot(int(2.5 * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
         elif animation == "sulk":
             # EMO-style visible sulk on the "ignored" reaction -- Character
             # 2.0 Phase 12 gap-fill: prefers the real "sad" droop-plus-
@@ -384,9 +398,12 @@ class ReactionsMixin:
         if new_goal == goals.GET_ATTENTION:
             self._try_start_follow()
         elif new_goal == goals.DANCE:
-            now = time.monotonic()
-            self._dancing_until = now + 4.0
-            self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+            if not self._sitting and self._admit_beat("dance", reactive=False):
+                now = time.monotonic()
+                self._dancing_until = now + 4.0
+                self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+            elif self._sitting:
+                self._seated_nod()
         elif new_goal == goals.PEEK_AT_WINDOW and self._chatter_allowed():
             # Character 2.0 Phase 9: the one signature-behavior "curiosity"
             # call site -- PEEK_AT_WINDOW was signal-only since Phase 3;
@@ -789,8 +806,11 @@ class ReactionsMixin:
 
     def request_quit(self, **_ignored) -> None:
         """Bus handler for "quit_requested" (the voice "exit" command) --
-        routes through the same farewell as the tray/menu Quit action."""
-        self._quit_with_farewell()
+        marshaled to the Qt main thread via quit_requested_signal."""
+        if hasattr(self, "quit_requested_signal"):
+            self.quit_requested_signal.emit()
+        else:
+            self._quit_with_farewell()
 
     def _apply_status(self, status: str) -> None:
         """The single subscriber to the "state_changed" bus event -- now
@@ -807,14 +827,24 @@ class ReactionsMixin:
         debug_log.log("state", old=self.status, new=status, allowed=True)
         self.status = status
         if status == "thinking":
+            if hasattr(self, "_on_listening_ended_speech"):
+                self._on_listening_ended_speech()
             if hasattr(self, "_show_thinking_speech"):
                 self._show_thinking_speech()
-        elif status == "idle" and was_thinking:
+        elif status == "listening":
             if hasattr(self, "_on_thinking_ended_speech"):
                 self._on_thinking_ended_speech()
-            # The AI just finished its turn -- a quick happy hop before the
-            # pet settles back into its idle routine.
-            self._bounce_start = time.monotonic()
+            if hasattr(self, "_show_listening_speech"):
+                self._show_listening_speech()
+        elif status == "idle":
+            if hasattr(self, "_on_listening_ended_speech"):
+                self._on_listening_ended_speech()
+            if was_thinking and hasattr(self, "_on_thinking_ended_speech"):
+                self._on_thinking_ended_speech()
+            if was_thinking:
+                # The AI just finished its turn -- a quick happy hop before the
+                # pet settles back into its idle routine.
+                self._bounce_start = time.monotonic()
         self.tray.setIcon(_make_dot_icon(_COLORS[status]))
         self.update()
 

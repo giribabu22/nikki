@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 
 from nikki.avatar import expressions
+from nikki.core import resources
 from nikki.core.config import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
@@ -42,35 +43,49 @@ DEFAULT_MODEL = "michelle"
 # for as long as the mood lasts. Unlisted actions play the model's "idle".
 _ACTIONS = {
     "michelle": {
-        "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
+        # walk: learned with physics in ../nikki-sim (balanced, 100% of tries) and
+        # imported by scripts/import_sim_clip.py -- see animations/sim_clips.json
+        "idle": "idle", "walk": "sim_walk", "run": "run", "dance": "dance",
         # Seated clips built from her own skeleton (scripts/make_michelle_sit.py);
         # "pose" is her sad, head-down standing clip.
-        "sit_down": "sit", "sitting": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
+        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
+        "phone": "idle", "check_phone": "idle", "ball": "happy", "play_ball": "happy",
         "sad": "pose", "apology": "pose", "grumpy": "sulk", "dead": "pose",
         "bow": "bow", "thank_you": "thank_you", "talk": "happy",
         "cheer": "cheer", "stretch": "stretch", "wave": "wave", "tease": "shy", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
         "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "happy", "bounce": "happy", "celebrate": "cheer", "sulk": "sulk", "shrug": "shrug", "tilt_head": "shy", "thoughtful": "listen",
+        # E4 physical reactions from ../nikki-sim
+        "land": "sim_land_soft", "landing": "sim_land_soft", "land_soft": "sim_land_soft", "land_hard": "sim_land_hard",
+        "stumble": "sim_stumble_back", "stumble_back": "sim_stumble_back", "stumble_side": "sim_stumble_side", "slide": "sim_stumble_side",
     },
     "human": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
+        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "stand_up": "stand", "sleepy": "sit",
+        "phone": "idle", "check_phone": "idle", "ball": "jump", "play_ball": "jump",
+        "turn_left": "turn", "turn_right": "turn", "strafe_left": "idle", "strafe_right": "idle", "walk_back": "idle", "run_back": "idle",
         "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
         "nod": "happy", "agree": "happy", "disagree": "turn", "headShake": "turn", "shake_head": "turn", "jump": "jump", "bounce": "jump", "celebrate": "cheer", "sulk": "turn", "shrug": "turn", "tilt_head": "shy", "thoughtful": "turn",
+        "land": "jump", "landing": "jump", "land_soft": "jump", "land_hard": "jump", "stumble": "turn", "stumble_back": "turn", "stumble_side": "turn", "slide": "turn",
     },
     "girl": {
         "idle": "Idle", "walk": "Walk", "run": "Run", "dance": "Cheer",
+        "sit": "SitIdle", "chair": "SitIdle", "phone": "Idle", "ball": "Cheer",
         "sleepy": "SitIdle", "sit_down": "SitDown", "sitting": "SitIdle", "stand_up": "StandUp",
         "bow": "Expression_happy", "thank_you": "Expression_happy", "talk": "Expression_happy",
         "cheer": "Cheer", "stretch": "Cheer", "wave": "Wave", "tease": "Expression_shy",
         "sad": "Expression_sad", "apology": "Expression_sad", "grumpy": "Expression_angry",
         "shocked": "Expression_surprised", "dead": "SitIdle", "happy": "Expression_happy", "proud": "Cheer",
         "nod": "Expression_happy", "agree": "Expression_happy", "disagree": "Expression_sad", "headShake": "Expression_sad", "shake_head": "Expression_sad", "jump": "Cheer", "bounce": "Cheer", "celebrate": "Cheer", "sulk": "Expression_sad", "shrug": "Expression_shy", "tilt_head": "Expression_shy", "thoughtful": "SitIdle",
+        "land": "Cheer", "landing": "Cheer", "land_soft": "Cheer", "land_hard": "Cheer", "stumble": "Expression_shy", "stumble_back": "Expression_shy", "stumble_side": "Expression_shy", "slide": "Expression_shy",
     },
     "robot": {
         "idle": "Idle", "walk": "Walking", "run": "Running", "dance": "Dance",
+        "sit": "Sitting", "chair": "Sitting", "phone": "Idle", "ball": "Jump",
         "sleepy": "Sitting", "sit_down": "Sitting", "sitting": "Sitting", "stand_up": "Standing",
         "bow": "Yes", "thank_you": "Yes", "cheer": "Jump", "stretch": "Jump", "wave": "Wave",
         "tease": "No", "sad": "No", "apology": "No", "dead": "Death", "happy": "Yes", "proud": "ThumbsUp", "shocked": "Jump",
         "nod": "Yes", "agree": "Yes", "disagree": "No", "headShake": "No", "shake_head": "No", "jump": "Jump", "bounce": "Jump", "celebrate": "Jump", "sulk": "No", "shrug": "No", "tilt_head": "No", "thoughtful": "Sitting", "thumbs_up": "ThumbsUp", "punch": "Punch",
+        "land": "Jump", "landing": "Jump", "land_soft": "Jump", "land_hard": "Jump", "stumble": "No", "stumble_back": "No", "stumble_side": "No", "slide": "No",
     },
 }
 
@@ -85,7 +100,11 @@ PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py rend
 # Model actions that hand back to idle by themselves when their clip ends (the
 # model QML's onFinished). The others loop until told otherwise.
 _SELF_ENDING = {
-    "michelle": {"wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug"},
+    "michelle": {
+        "wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug",
+        "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side",
+        "land", "landing", "land_soft", "land_hard", "stumble", "stumble_back", "stumble_side",
+    },
     # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)
     "human": {"jump", "cheer", "dance", "turn", "wave", "happy", "shy", "surprise"},
     "girl": {"Cheer", "Wave", "SitDown", "StandUp", "Expression_happy", "Expression_shy", "Expression_sad",
@@ -293,10 +312,24 @@ class AvatarDriver:
         else:
             voice_level = 1.0 if mouth_open else (0.4 if voice_live else 0.0)
             talk_bob = TALK_BOB if mouth_open else 0.0
+        has_phone = action in ("phone", "check_phone")
+        has_ball = action in ("ball", "play_ball")
+        has_chair = (
+            action in ("sit", "sitting", "chair", "sit_chair", "sit_sleep")
+            or (perched and self.model not in PERCH_ACTION)
+        )
         wanted = {
             "compact": True,  # the pet's tight framing: feet on the window's bottom edge
             "action": target,
-            "avatarStatus": status if status in ("listening", "thinking", "speaking") else ("speaking" if voice_live else "idle"),
+            "hasPhone": has_phone,
+            "hasBall": has_ball,
+            "hasChair": has_chair,
+            "propPhone": has_phone,
+            "propBall": has_ball,
+            "propChair": has_chair,
+            # Speaking is not a scene status: her voice pulses the glow through
+            # voiceLevel instead (see test_only_listening_and_thinking_reach_the_scene_glow).
+            "avatarStatus": status if status in ("listening", "thinking") else "idle",
             "facing": body_facing,
             "travelling": travelling,
             "tiltAngle": round(float(tilt), 2),
@@ -324,13 +357,13 @@ class AvatarDriver:
 # for licensing (see THIRD_PARTY_NOTICES.md), so what's installed varies.
 _SCENES = {
     "michelle": MICHELLE_SCENE_FILE,
-    "human": CLONEX_SCENE_FILE,
+    "human": MICHELLE_SCENE_FILE,  # High-fidelity realistic human 3D fallback
     "girl": NIKKI_SCENE_FILE,
     "robot": ROBOT_SCENE_FILE,
 }
 _BLENDED = {
     "michelle": SCENE_DIR / "michelle" / "MichelleBlend.qml",
-    "human": SCENE_DIR / "clonex" / "ClonexBlend.qml",
+    "human": SCENE_DIR / "michelle" / "MichelleBlend.qml",
     "girl": SCENE_DIR / "mira" / "MiraBlend.qml",
     "robot": SCENE_DIR / "robot" / "RobotExpressiveBlend.qml",
 }
@@ -359,19 +392,29 @@ class Avatar3DView(QQuickWidget):
         super().__init__(parent=None)
         self._companion = companion
 
-        # Frameless, transparent, always-on-top, no taskbar entry,
-        # and completely click-through (OS passes input to Bubble below).
+        # Frameless, transparent, always-on-top, no taskbar entry.
+        # Mouse events are captured by this view and forwarded directly
+        # to the companion Bubble via mousePressEvent/mouseReleaseEvent below.
         self.setWindowFlags(
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
             | Qt.Tool
-            | Qt.WindowTransparentForInput
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setClearColor(QColor(0, 0, 0, 0))
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
+
+        # Smooth high-performance rendering format: 4x MSAA (none on a low-memory
+        # machine, see core/resources.py), 24-bit depth, 8-bit alpha, VSync
+        fmt = self.format()
+        fmt.setAlphaBufferSize(8)
+        fmt.setDepthBufferSize(24)
+        fmt.setStencilBufferSize(8)
+        fmt.setSamples(resources.pick(low=0, balanced=4))
+        fmt.setSwapInterval(1)
+        self.setFormat(fmt)
 
         self.model_type = DEFAULT_MODEL
         self._on_ready = on_ready
@@ -395,9 +438,13 @@ class Avatar3DView(QQuickWidget):
     def sync_to_companion(self) -> None:
         """Move and resize this window to exactly overlay the Bubble."""
         c = self._companion
-        if c is None or not c.isVisible():
+        if c is None:
             return
-        pos = c.mapToGlobal(c.rect().topLeft())
+        from PySide6.QtCore import QPoint
+        if hasattr(c, "mapToGlobal") and c.isVisible():
+            pos = c.mapToGlobal(QPoint(0, 0))
+        else:
+            pos = c.pos()
         self.setGeometry(pos.x(), pos.y(), c.width(), c.height())
 
     # ------------------------------------------------------------------
@@ -430,6 +477,7 @@ class Avatar3DView(QQuickWidget):
                 # compact=True tells the scene to frame her with feet at the
                 # window's bottom edge (the desktop-pet tight framing).
                 root.setProperty("compact", True)
+                root.setProperty("lowPower", resources.is_low())
             self._connect_frame_swapped()
             if not self._ready_signaled:
                 self._ready_signaled = True
@@ -513,8 +561,8 @@ class Avatar3DView(QQuickWidget):
         if root is not None:
             root.setProperty("tiltAngle", tilt_angle)
 
-    # Mouse events are passed through at the OS level via WindowTransparentForInput.
-    # These overrides exist as a safety net only.
+    # This window takes its own mouse input (it is not click-through), so every
+    # event is handed to the companion Bubble, which owns tap/drag/menu.
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         c = self._companion
         if c is not None:

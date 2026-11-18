@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import "../props"
 
 Item {
     id: root
@@ -16,9 +17,17 @@ Item {
     property real hop: 0.0           // the happy hop, as a fraction of body height
     property real voiceLevel: 0.0    // 0-1 while her voice plays: the glow pulses with it
     property bool compact: false     // the desktop pet's tight framing (see the camera)
+    // Set once by Avatar3DView on a low-memory machine (core/resources.py): no MSAA.
+    property bool lowPower: false
     // Seated (scripts/make_michelle_sit.py): her feet come forward, nearer the
     // camera, so it aims lower to keep them on the window's bottom edge.
-    readonly property bool seated: action === "sit" || action === "sitting" || action === "SitIdle" || action === "sit_sleep"
+    // 3D Props synchronization
+    property bool propChair: false
+    property bool propPhone: false
+    property bool propBall: false
+    readonly property bool seated: propChair || action === "sit" || action === "sitting" || action === "SitIdle" || action === "sit_sleep" || action === "chair" || action === "perch"
+    readonly property bool hasPhone: propPhone || action === "phone"
+    readonly property bool hasBall: propBall || action === "ball"
     property real compactCenterY: seated ? 0.58 : 0.84  // measured: feet just above the bottom edge, headroom for raised arms
     Behavior on compactCenterY { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
     property real compactDistance: 1.76
@@ -70,6 +79,8 @@ Item {
         environment: SceneEnvironment {
             clearColor: "transparent"
             backgroundMode: SceneEnvironment.Color
+            antialiasingMode: root.lowPower ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
+            antialiasingQuality: root.lowPower ? SceneEnvironment.Medium : SceneEnvironment.High
         }
         PerspectiveCamera {
             id: camera
@@ -107,6 +118,28 @@ Item {
             Behavior on color {
                 ColorAnimation { duration: 300 }
             }
+        }
+
+        // 3D Chair for sitting action
+        Chair {
+            active: root.seated
+            chairScale: 0.8
+            seatHeight: 0.18
+            position: Qt.vector3d(0, 0, -0.10)
+        }
+
+        // 3D Phone Prop
+        PhoneProp {
+            active: root.hasPhone
+            phoneScale: 1.0
+            position: Qt.vector3d(0.18, 0.85, 0.35)
+        }
+
+        // 3D Play Ball Prop
+        BallProp {
+            active: root.hasBall
+            ballScale: 1.0
+            position: Qt.vector3d(0.35, 0, 0.20)
         }
 
         Node {

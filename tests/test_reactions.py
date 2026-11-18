@@ -305,4 +305,10 @@ def test_moving_a_window_stumbles_without_a_line():
     """M8: "Careful with that window!" was the most repeated unprompted line
     in the first real-use journal; the stumble animation stays."""
     entry = REACTIONS["window_moved"][0]
-    assert "lines" not in entry and entry["animation"] == "slide"
+    assert "lines" not in entry and entry["animation"] in ("stumble", "slide")
+
+
+def test_falling_lands_with_landing_animation():
+    entry = REACTIONS["fell"][0]
+    assert entry["animation"] == "landing"
+    assert entry["mood"] == "shocked"

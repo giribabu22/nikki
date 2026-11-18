@@ -22,3 +22,36 @@ def test_one_shot_moves_hand_back_to_idle_and_stances_hold():
     ending = avatar_3d._SELF_ENDING["michelle"]
     assert {"bow", "thank_you", "stretch", "shrug"} <= ending
     assert not {"proud", "sulk"} & ending  # held until she's told otherwise
+
+
+def test_walk_plays_the_physics_trained_clip():
+    import json
+
+    assert avatar_3d._ACTIONS["michelle"]["walk"] == "sim_walk"
+    registry = json.loads((ANIM / "sim_clips.json").read_text(encoding="utf-8"))
+    walk = next(c for c in registry if c["action"] == "sim_walk")
+    assert walk["physics"] and walk["loop"]
+    assert (ANIM / "mixamorig_LeftUpLeg_rotation_simWalk.qad").exists()
+    assert 'node.currentAction === "sim_walk"' in QML.read_text(encoding="utf-8")
+
+
+def test_physical_reactions_play_physics_trained_clips():
+    import json
+
+    actions = avatar_3d._ACTIONS["michelle"]
+    assert actions["land"] == "sim_land_soft"
+    assert actions["land_soft"] == "sim_land_soft"
+    assert actions["land_hard"] == "sim_land_hard"
+    assert actions["stumble"] == "sim_stumble_back"
+    assert actions["stumble_side"] == "sim_stumble_side"
+
+    ending = avatar_3d._SELF_ENDING["michelle"]
+    assert {"sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"} <= ending
+
+    registry = json.loads((ANIM / "sim_clips.json").read_text(encoding="utf-8"))
+    for expected in ("sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"):
+        clip = next(c for c in registry if c["action"] == expected)
+        assert clip["physics"] and not clip["loop"]
+        suffix = clip["suffix"]
+        assert (ANIM / f"mixamorig_LeftUpLeg_rotation_{suffix}.qad").exists()
+        assert f'node.currentAction === "{expected}"' in QML.read_text(encoding="utf-8")

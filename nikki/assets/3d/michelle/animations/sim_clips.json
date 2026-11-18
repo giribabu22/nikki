@@ -1,0 +1,37 @@
+[
+  {
+    "suffix": "simWalk",
+    "action": "sim_walk",
+    "loop": true,
+    "source": "xbot_walk",
+    "physics": true
+  },
+  {
+    "suffix": "simLandSoft",
+    "action": "sim_land_soft",
+    "loop": false,
+    "source": "land:0.25",
+    "physics": true
+  },
+  {
+    "suffix": "simLandHard",
+    "action": "sim_land_hard",
+    "loop": false,
+    "source": "land:0.5",
+    "physics": true
+  },
+  {
+    "suffix": "simStumbleBack",
+    "action": "sim_stumble_back",
+    "loop": false,
+    "source": "stumble:front",
+    "physics": true
+  },
+  {
+    "suffix": "simStumbleSide",
+    "action": "sim_stumble_side",
+    "loop": false,
+    "source": "stumble:left",
+    "physics": true
+  }
+]

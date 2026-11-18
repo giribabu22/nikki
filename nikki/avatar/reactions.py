@@ -226,9 +226,9 @@ REACTIONS = {
         {"lines": DRAG_ANNOYED_LINES, "condition": "always", "mood": "grumpy"},
     ],
     "fell": [
-        # At most once a minute (line and bounce together): moving her
+        # At most once a minute (line and landing together): moving her
         # around repeatedly doesn't replay "Gravity wins again!".
-        {"lines": FALL_LINES, "cooldown_s": 60, "condition": "always", "animation": "jump", "mood": "shocked"},
+        {"lines": FALL_LINES, "cooldown_s": 60, "condition": "always", "animation": "landing", "mood": "shocked"},
     ],
     "click": [
         {"lines": CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump"},
@@ -241,14 +241,13 @@ REACTIONS = {
         # is already in progress, and ambient lines stay silent in meetings.
         {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode", "mood": "content", "ambient": False},
     ],
-    # Phase 12: a window moved/resized nearby (WindowMoveWatcher) -- the
-    # pet loses its balance. The visual is the existing jump/bounce flourish
-    # ("slide" maps to the same hop as drag-reaction), no new animation code.
+    # Phase 12 / E4: a window moved/resized nearby (WindowMoveWatcher) -- the
+    # pet loses its balance and stumbles (baked reaction from the physics sandbox).
     "window_moved": [
         # M8: the stumble stays, the line goes -- moving windows is constant
         # and "Careful with that window!" was the most repeated line in the
         # first real-use journal (8 of 39 unprompted lines in 2.5 hours).
-        {"cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "slide", "mood": "shocked"},
+        {"cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "stumble", "mood": "shocked"},
     ],
     # EMO-style: affection's multi-day grace decay actually applying means
     # you've genuinely been away a while -- worth a visible reaction, not

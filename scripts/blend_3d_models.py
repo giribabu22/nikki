@@ -38,21 +38,36 @@ POSTURE: dict[str, dict[str, str]] = {
         "spine": "mixamorig_Spine1",
         "l_shoulder": "mixamorig_LeftShoulder", "r_shoulder": "mixamorig_RightShoulder",
         "l_arm": "mixamorig_LeftArm", "r_arm": "mixamorig_RightArm",
+        "l_forearm": "mixamorig_LeftForeArm", "r_forearm": "mixamorig_RightForeArm",
     },
 }
-# Per part, the rotations it combines: (axis in model space, posture
-# property, sign). She faces +Z, her left is +X. Pitch about -X lifts the
-# chest like the head's lookPitch; rotation about +Z raises the left side and
-# lowers the right, so the right side is mirrored. The arms also turn back by
-# the spine's pitch: they hang under gravity, so a curled chest must not
-# swing her hands behind her (nor a proud one push them forward).
+# Per part, the rotations it combines: (axis, angle expression in degrees).
+# Axes are in model space *at rest* (her T-pose): she faces +Z, her left is
+# +X. A pivot sits in its parent bone's frame, so the axis turns with that
+# bone -- for the spine, shoulders and upper arms the parent barely moves
+# (model axes), but a forearm's pivot rides the animated upper arm, so its
+# axis is the anatomical elbow axis: model Y in the T-pose, which becomes
+# "lift the forearm forward" however the arm hangs.
+#   spine     pitch about -X lifts the chest (like the head's lookPitch)
+#   shoulders about +Z raises the left side, lowers the right: mirrored
+#   arms      about +Z draws in / opens; about -X swings forward. They also
+#             turn back by the spine's pitch: they hang under gravity, so a
+#             curled chest mustn't swing her hands behind her.
+#   forearms  about Y: the elbow bends forward (left -, right +)
+# Talking gestures (nikki/avatar/talk_gestures.py) add to the same pivots.
 _POSTURE_AXES = {
-    "spine": [((-1.0, 0.0, 0.0), "postureSpine", 1)],
-    "l_shoulder": [((0.0, 0.0, 1.0), "postureShoulders", 1)],
-    "r_shoulder": [((0.0, 0.0, 1.0), "postureShoulders", -1)],
-    "l_arm": [((0.0, 0.0, 1.0), "postureArmsIn", -1), ((-1.0, 0.0, 0.0), "postureSpine", -1)],
-    "r_arm": [((0.0, 0.0, 1.0), "postureArmsIn", 1), ((-1.0, 0.0, 0.0), "postureSpine", -1)],
+    "spine": [((-1.0, 0.0, 0.0), "postureSpine")],
+    "l_shoulder": [((0.0, 0.0, 1.0), "(postureShoulders + gestureShrug)")],
+    "r_shoulder": [((0.0, 0.0, 1.0), "-(postureShoulders + gestureShrug)")],
+    "l_arm": [((0.0, 0.0, 1.0), "-(postureArmsIn - gestureOpen + gestureInL)"),
+              ((-1.0, 0.0, 0.0), "(gestureFwdL - postureSpine)")],
+    "r_arm": [((0.0, 0.0, 1.0), "(postureArmsIn - gestureOpen + gestureInR)"),
+              ((-1.0, 0.0, 0.0), "(gestureFwdR - postureSpine)")],
+    "l_forearm": [((0.0, 1.0, 0.0), "-gestureLiftL")],
+    "r_forearm": [((0.0, 1.0, 0.0), "gestureLiftR")],
 }
+_GESTURE_PROPS = ("gestureFwdL", "gestureFwdR", "gestureLiftL", "gestureLiftR",
+                  "gestureInL", "gestureInR", "gestureOpen", "gestureShrug")
 FADE_MS = 300
 # Sitting down and getting up are whole-body moves: a 300 ms crossfade made
 # her drop to the ground. Fades into or out of these actions take longer.
@@ -261,15 +276,18 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
             "    Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }",
             "    Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }",
             "    Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }",
+            "    // talking gestures (nikki/avatar/talk_gestures.py), degrees; fast easing smooths the tick",
+            *[f"    property real {p}: 0" for p in _GESTURE_PROPS],
+            *[f"    Behavior on {p} {{ SmoothedAnimation {{ velocity: 260 }} }}" for p in _GESTURE_PROPS],
         ]
         for part, joint in joints.items():
             text, frame = _wrap_pivot(text, joint, f"node._posture_{part}", f"posture pivot ({part})")
             terms = []
-            for model_axis, prop, sign in _POSTURE_AXES[part]:
+            for model_axis, angle in _POSTURE_AXES[part]:
                 # the model-space axis, expressed in this pivot's own frame
                 axis = tuple(model_axis[0] * r + model_axis[1] * u + model_axis[2] * f
                              for r, u, f in zip(frame["right"], frame["up"], frame["forward"]))
-                terms.append(f"Quaternion.fromAxisAndAngle({vec(axis)}, {prop if sign > 0 else '-' + prop})")
+                terms.append(f"Quaternion.fromAxisAndAngle({vec(axis)}, {angle})")
             lines.append(f"    readonly property quaternion _posture_{part}: " + " .times(".join(terms) + ")" * (len(terms) - 1))
         posture_qml = "\n".join(lines) + "\n"
 

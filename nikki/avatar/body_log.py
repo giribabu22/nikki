@@ -34,10 +34,10 @@ class BodyLog:
         self._pruned_for: date | None = None
 
     def tick(self, *, action: str, clip: str, mood: str, talking: bool, model: str, mode: str = "",
-             now: float | None = None) -> bool:
+             gesturing: bool = False, now: float | None = None) -> bool:
         """Called every animation tick; writes only when something changed.
         Returns whether a line was written."""
-        key = (action, clip, mood, bool(talking), mode, model)
+        key = (action, clip, mood, bool(talking), mode, model, bool(gesturing))
         if key == self._last:
             return False
         self._last = key
@@ -45,6 +45,7 @@ class BodyLog:
             "ts": round(time.time() if now is None else now, 3),
             "action": action, "clip": clip, "mood": mood,
             "talking": bool(talking), "mode": mode, "model": model,
+            "gesturing": bool(gesturing),
         }
         self._append(entry)
         return True

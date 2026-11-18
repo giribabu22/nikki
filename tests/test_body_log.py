@@ -24,7 +24,7 @@ def test_writes_only_on_change(tmp_path):
     assert _tick(log, t + 2, talking=True)
     rows = body_log.load(date(2026, 11, 19), tmp_path)
     assert [r["action"] for r in rows] == ["idle", "wave", "idle"]
-    assert set(rows[0]) == {"ts", "action", "clip", "mood", "talking", "mode", "model"}  # names only
+    assert set(rows[0]) == {"ts", "action", "clip", "mood", "talking", "mode", "model", "gesturing"}  # names only
 
 
 def test_old_days_pruned_and_forget_all(tmp_path):
@@ -62,3 +62,14 @@ def test_session_metrics():
     assert m["feel_to_body_responded"] == "1/1" and m["feel_to_body_median_s"] == 4.0
     assert m["longest_idle_s"] == 63.0  # idle (60 s) + idle while talking (3 s)
     assert 0 < m["idle_share"] < 1
+
+
+def test_a_gestured_line_counts_as_moving():
+    t0 = 2_000_000.0
+    body = [
+        {"ts": t0, "action": "idle", "clip": "idle", "talking": True, "mode": "conversing", "gesturing": False},
+        {"ts": t0 + 1, "action": "idle", "clip": "idle", "talking": True, "mode": "conversing", "gesturing": True},
+        {"ts": t0 + 2, "action": "idle", "clip": "idle", "talking": False, "mode": "conversing", "gesturing": False},
+    ]
+    m = report.session_metrics(body, [{"ts": t0 + 0.1, "kind": "nikki_said"}], end_ts=t0 + 10)
+    assert m["lines_with_body_share"] == 1.0

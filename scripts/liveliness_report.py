@@ -90,13 +90,13 @@ def session_metrics(body: list[dict], journal: list[dict], end_ts: float | None 
                if (body[i]["action"], body[i]["clip"]) != (body[i - 1]["action"], body[i - 1]["clip"])]
 
     said = [j["ts"] for j in journal if j.get("kind") == "nikki_said"]
-    # a line "has body" when her clip is something other than idle at any
-    # point while that line's voice is live
+    # a line "has body" when her clip is something other than idle, or her
+    # hands are gesturing (talk_gestures.py), at any point while it plays
     talk_spans = [(t, t + d, e) for e, t, d in spans if e.get("talking")]
     lines_with_body = 0
     for s in said:
         live = [e for t0, t1, e in talk_spans if t1 >= s - 0.5 and t0 <= s + 15.0]
-        if any(e.get("clip") not in IDLE_CLIPS for e in live):
+        if any(e.get("clip") not in IDLE_CLIPS or e.get("gesturing") for e in live):
             lines_with_body += 1
 
     feels = [j["ts"] for j in journal if j.get("kind") == "feeling"]

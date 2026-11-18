@@ -273,153 +273,160 @@ Node {
                                                         position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
                                                         rotation: Qt.quaternion(0.988722, -0.149536, -0.00122449, 0.00809586)
                                                         scale: Qt.vector3d(1, 1, 1)
-                                                        Node {
-                                                            id: mixamorig_LeftForeArm
-                                                            objectName: "mixamorig:LeftForeArm"
+                                                        Node {  // posture pivot (l_forearm) (scripts/blend_3d_models.py)
                                                             position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
-                                                            rotation: Qt.quaternion(0.99991, -0.0085961, -8.82558e-05, 0.0102741)
-                                                            scale: Qt.vector3d(1, 1, 1)
+                                                            rotation: node._posture_l_forearm
                                                             Node {
-                                                                id: mixamorig_LeftHand
-                                                                objectName: "mixamorig:LeftHand"
-                                                                position: Qt.vector3d(4.45917e-05, 21.5951, 6.61928e-05)
-                                                                rotation: Qt.quaternion(0.997541, -0.017205, 0.0617326, -0.0283571)
-                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                position: Qt.vector3d(4.32134e-06, -24.2036, -7.20434e-05)
                                                                 Node {
-                                                                    id: mixamorig_LeftHandThumb1
-                                                                    objectName: "mixamorig:LeftHandThumb1"
-                                                                    position: Qt.vector3d(-2.14527, 2.09823, 1.10668)
-                                                                    rotation: Qt.quaternion(0.938346, 0.170247, 0.0537111, 0.296038)
+                                                                    id: mixamorig_LeftForeArm
+                                                                    objectName: "mixamorig:LeftForeArm"
+                                                                    position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
+                                                                    rotation: Qt.quaternion(0.99991, -0.0085961, -8.82558e-05, 0.0102741)
                                                                     scale: Qt.vector3d(1, 1, 1)
                                                                     Node {
-                                                                        id: mixamorig_LeftHandThumb2
-                                                                        objectName: "mixamorig:LeftHandThumb2"
-                                                                        position: Qt.vector3d(-0.442215, 2.52024, -0.000102758)
-                                                                        rotation: Qt.quaternion(0.999534, -0.0305266, -2.23622e-08, -1.78897e-07)
+                                                                        id: mixamorig_LeftHand
+                                                                        objectName: "mixamorig:LeftHand"
+                                                                        position: Qt.vector3d(4.45917e-05, 21.5951, 6.61928e-05)
+                                                                        rotation: Qt.quaternion(0.997541, -0.017205, 0.0617326, -0.0283571)
                                                                         scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_LeftHandThumb3
-                                                                            objectName: "mixamorig:LeftHandThumb3"
-                                                                            position: Qt.vector3d(0.0500994, 3.10547, 4.66108e-05)
-                                                                            rotation: Qt.quaternion(0.999805, -0.0197673, -8.38354e-08, -2.33808e-07)
+                                                                            id: mixamorig_LeftHandThumb1
+                                                                            objectName: "mixamorig:LeftHandThumb1"
+                                                                            position: Qt.vector3d(-2.14527, 2.09823, 1.10668)
+                                                                            rotation: Qt.quaternion(0.938346, 0.170247, 0.0537111, 0.296038)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_LeftHandThumb4
-                                                                                objectName: "mixamorig:LeftHandThumb4"
-                                                                                position: Qt.vector3d(0.392127, 2.67708, 1.54972e-06)
-                                                                                rotation: Qt.quaternion(1, -1.11759e-07, -4.8615e-07, -3.93949e-07)
+                                                                                id: mixamorig_LeftHandThumb2
+                                                                                objectName: "mixamorig:LeftHandThumb2"
+                                                                                position: Qt.vector3d(-0.442215, 2.52024, -0.000102758)
+                                                                                rotation: Qt.quaternion(0.999534, -0.0305266, -2.23622e-08, -1.78897e-07)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandThumb3
+                                                                                    objectName: "mixamorig:LeftHandThumb3"
+                                                                                    position: Qt.vector3d(0.0500994, 3.10547, 4.66108e-05)
+                                                                                    rotation: Qt.quaternion(0.999805, -0.0197673, -8.38354e-08, -2.33808e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandThumb4
+                                                                                        objectName: "mixamorig:LeftHandThumb4"
+                                                                                        position: Qt.vector3d(0.392127, 2.67708, 1.54972e-06)
+                                                                                        rotation: Qt.quaternion(1, -1.11759e-07, -4.8615e-07, -3.93949e-07)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_LeftHandIndex1
-                                                                    objectName: "mixamorig:LeftHandIndex1"
-                                                                    position: Qt.vector3d(-2.56105, 7.10006, 0.048574)
-                                                                    rotation: Qt.quaternion(0.998377, 0.0150378, 0.000827354, 0.0549149)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_LeftHandIndex2
-                                                                        objectName: "mixamorig:LeftHandIndex2"
-                                                                        position: Qt.vector3d(-0.000567913, 3.00012, -1.86265e-05)
-                                                                        rotation: Qt.quaternion(0.999967, 0.00816695, 4.85395e-08, 2.25358e-07)
                                                                         Node {
-                                                                            id: mixamorig_LeftHandIndex3
-                                                                            objectName: "mixamorig:LeftHandIndex3"
-                                                                            position: Qt.vector3d(0.000474453, 2.74858, 4.29451e-05)
-                                                                            rotation: Qt.quaternion(0.999993, -0.00377173, -8.45836e-08, -4.64501e-08)
+                                                                            id: mixamorig_LeftHandIndex1
+                                                                            objectName: "mixamorig:LeftHandIndex1"
+                                                                            position: Qt.vector3d(-2.56105, 7.10006, 0.048574)
+                                                                            rotation: Qt.quaternion(0.998377, 0.0150378, 0.000827354, 0.0549149)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_LeftHandIndex4
-                                                                                objectName: "mixamorig:LeftHandIndex4"
-                                                                                position: Qt.vector3d(9.29832e-05, 2.33435, -7.7188e-06)
-                                                                                rotation: Qt.quaternion(1, 2.39816e-08, -1.90557e-08, -2.61061e-08)
-                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                id: mixamorig_LeftHandIndex2
+                                                                                objectName: "mixamorig:LeftHandIndex2"
+                                                                                position: Qt.vector3d(-0.000567913, 3.00012, -1.86265e-05)
+                                                                                rotation: Qt.quaternion(0.999967, 0.00816695, 4.85395e-08, 2.25358e-07)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandIndex3
+                                                                                    objectName: "mixamorig:LeftHandIndex3"
+                                                                                    position: Qt.vector3d(0.000474453, 2.74858, 4.29451e-05)
+                                                                                    rotation: Qt.quaternion(0.999993, -0.00377173, -8.45836e-08, -4.64501e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandIndex4
+                                                                                        objectName: "mixamorig:LeftHandIndex4"
+                                                                                        position: Qt.vector3d(9.29832e-05, 2.33435, -7.7188e-06)
+                                                                                        rotation: Qt.quaternion(1, 2.39816e-08, -1.90557e-08, -2.61061e-08)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_LeftHandMiddle1
-                                                                    objectName: "mixamorig:LeftHandMiddle1"
-                                                                    position: Qt.vector3d(-0.824912, 7.38266, -0.104781)
-                                                                    rotation: Qt.quaternion(0.99993, -0.00525891, -5.54954e-05, 0.0106051)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_LeftHandMiddle2
-                                                                        objectName: "mixamorig:LeftHandMiddle2"
-                                                                        position: Qt.vector3d(-0.00189561, 3.37954, 4.42043e-05)
-                                                                        rotation: Qt.quaternion(0.998643, 0.0520714, -3.80306e-07, 7.69385e-09)
-                                                                        scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_LeftHandMiddle3
-                                                                            objectName: "mixamorig:LeftHandMiddle3"
-                                                                            position: Qt.vector3d(0.00551161, 3.19085, 4.62309e-05)
-                                                                            rotation: Qt.quaternion(0.997523, -0.0703369, 3.0605e-07, 5.84105e-08)
+                                                                            id: mixamorig_LeftHandMiddle1
+                                                                            objectName: "mixamorig:LeftHandMiddle1"
+                                                                            position: Qt.vector3d(-0.824912, 7.38266, -0.104781)
+                                                                            rotation: Qt.quaternion(0.99993, -0.00525891, -5.54954e-05, 0.0106051)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_LeftHandMiddle4
-                                                                                objectName: "mixamorig:LeftHandMiddle4"
-                                                                                position: Qt.vector3d(-0.00362185, 2.75204, -6.83963e-06)
-                                                                                rotation: Qt.quaternion(1, -6.25732e-10, -4.2055e-09, 5.82077e-10)
+                                                                                id: mixamorig_LeftHandMiddle2
+                                                                                objectName: "mixamorig:LeftHandMiddle2"
+                                                                                position: Qt.vector3d(-0.00189561, 3.37954, 4.42043e-05)
+                                                                                rotation: Qt.quaternion(0.998643, 0.0520714, -3.80306e-07, 7.69385e-09)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandMiddle3
+                                                                                    objectName: "mixamorig:LeftHandMiddle3"
+                                                                                    position: Qt.vector3d(0.00551161, 3.19085, 4.62309e-05)
+                                                                                    rotation: Qt.quaternion(0.997523, -0.0703369, 3.0605e-07, 5.84105e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandMiddle4
+                                                                                        objectName: "mixamorig:LeftHandMiddle4"
+                                                                                        position: Qt.vector3d(-0.00362185, 2.75204, -6.83963e-06)
+                                                                                        rotation: Qt.quaternion(1, -6.25732e-10, -4.2055e-09, 5.82077e-10)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_LeftHandRing1
-                                                                    objectName: "mixamorig:LeftHandRing1"
-                                                                    position: Qt.vector3d(0.887789, 7.53756, 0.0963414)
-                                                                    rotation: Qt.quaternion(0.999095, -0.0350213, 0.000845736, -0.0241251)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_LeftHandRing2
-                                                                        objectName: "mixamorig:LeftHandRing2"
-                                                                        position: Qt.vector3d(-0.00429416, 2.84523, 2.9251e-05)
-                                                                        rotation: Qt.quaternion(0.999207, 0.039822, 1.19537e-07, -4.31661e-08)
-                                                                        scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_LeftHandRing3
-                                                                            objectName: "mixamorig:LeftHandRing3"
-                                                                            position: Qt.vector3d(0.000745535, 2.68098, -1.06245e-05)
-                                                                            rotation: Qt.quaternion(0.999595, 0.0284682, -2.48735e-07, 5.86389e-08)
+                                                                            id: mixamorig_LeftHandRing1
+                                                                            objectName: "mixamorig:LeftHandRing1"
+                                                                            position: Qt.vector3d(0.887789, 7.53756, 0.0963414)
+                                                                            rotation: Qt.quaternion(0.999095, -0.0350213, 0.000845736, -0.0241251)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_LeftHandRing4
-                                                                                objectName: "mixamorig:LeftHandRing4"
-                                                                                position: Qt.vector3d(0.00354683, 2.28072, -6.4224e-06)
-                                                                                rotation: Qt.quaternion(1, 4.07454e-08, 2.241e-08, -1.16415e-09)
+                                                                                id: mixamorig_LeftHandRing2
+                                                                                objectName: "mixamorig:LeftHandRing2"
+                                                                                position: Qt.vector3d(-0.00429416, 2.84523, 2.9251e-05)
+                                                                                rotation: Qt.quaternion(0.999207, 0.039822, 1.19537e-07, -4.31661e-08)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandRing3
+                                                                                    objectName: "mixamorig:LeftHandRing3"
+                                                                                    position: Qt.vector3d(0.000745535, 2.68098, -1.06245e-05)
+                                                                                    rotation: Qt.quaternion(0.999595, 0.0284682, -2.48735e-07, 5.86389e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandRing4
+                                                                                        objectName: "mixamorig:LeftHandRing4"
+                                                                                        position: Qt.vector3d(0.00354683, 2.28072, -6.4224e-06)
+                                                                                        rotation: Qt.quaternion(1, 4.07454e-08, 2.241e-08, -1.16415e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_LeftHandPinky1
-                                                                    objectName: "mixamorig:LeftHandPinky1"
-                                                                    position: Qt.vector3d(2.49823, 7.3617, 0.0287318)
-                                                                    rotation: Qt.quaternion(0.999263, 0.00624524, -0.000236469, -0.0378715)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_LeftHandPinky2
-                                                                        objectName: "mixamorig:LeftHandPinky2"
-                                                                        position: Qt.vector3d(0.000527143, 2.48023, -9.86159e-05)
-                                                                        rotation: Qt.quaternion(0.99994, 0.0109985, -1.11901e-07, -8.73169e-10)
-                                                                        scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_LeftHandPinky3
-                                                                            objectName: "mixamorig:LeftHandPinky3"
-                                                                            position: Qt.vector3d(0.00138307, 1.95107, 2.86722e-05)
-                                                                            rotation: Qt.quaternion(0.999157, -0.0410641, 2.56499e-07, -1.0361e-07)
+                                                                            id: mixamorig_LeftHandPinky1
+                                                                            objectName: "mixamorig:LeftHandPinky1"
+                                                                            position: Qt.vector3d(2.49823, 7.3617, 0.0287318)
+                                                                            rotation: Qt.quaternion(0.999263, 0.00624524, -0.000236469, -0.0378715)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_LeftHandPinky4
-                                                                                objectName: "mixamorig:LeftHandPinky4"
-                                                                                position: Qt.vector3d(-0.00190806, 1.65955, 4.11272e-06)
-                                                                                rotation: Qt.quaternion(1, 1.86264e-09, -6.98492e-10, -6.75209e-09)
+                                                                                id: mixamorig_LeftHandPinky2
+                                                                                objectName: "mixamorig:LeftHandPinky2"
+                                                                                position: Qt.vector3d(0.000527143, 2.48023, -9.86159e-05)
+                                                                                rotation: Qt.quaternion(0.99994, 0.0109985, -1.11901e-07, -8.73169e-10)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_LeftHandPinky3
+                                                                                    objectName: "mixamorig:LeftHandPinky3"
+                                                                                    position: Qt.vector3d(0.00138307, 1.95107, 2.86722e-05)
+                                                                                    rotation: Qt.quaternion(0.999157, -0.0410641, 2.56499e-07, -1.0361e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_LeftHandPinky4
+                                                                                        objectName: "mixamorig:LeftHandPinky4"
+                                                                                        position: Qt.vector3d(-0.00190806, 1.65955, 4.11272e-06)
+                                                                                        rotation: Qt.quaternion(1, 1.86264e-09, -6.98492e-10, -6.75209e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -454,151 +461,158 @@ Node {
                                                         position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
                                                         rotation: Qt.quaternion(0.988745, -0.149585, 0.000398326, -0.00263316)
                                                         scale: Qt.vector3d(1, 1, 1)
-                                                        Node {
-                                                            id: mixamorig_RightForeArm
-                                                            objectName: "mixamorig:RightForeArm"
+                                                        Node {  // posture pivot (r_forearm) (scripts/blend_3d_models.py)
                                                             position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
-                                                            rotation: Qt.quaternion(0.999882, -0.00861323, 0.000109291, -0.012693)
-                                                            scale: Qt.vector3d(1, 1, 1)
+                                                            rotation: node._posture_r_forearm
                                                             Node {
-                                                                id: mixamorig_RightHand
-                                                                objectName: "mixamorig:RightHand"
-                                                                position: Qt.vector3d(2.87294e-05, 21.5956, -7.22773e-05)
-                                                                rotation: Qt.quaternion(0.997856, -0.0195311, -0.0549554, 0.0296934)
-                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                position: Qt.vector3d(-1.08778e-06, -24.2027, -4.53671e-06)
                                                                 Node {
-                                                                    id: mixamorig_RightHandThumb1
-                                                                    objectName: "mixamorig:RightHandThumb1"
-                                                                    position: Qt.vector3d(2.16542, 2.1353, 1.17453)
-                                                                    rotation: Qt.quaternion(0.937005, 0.177357, -0.0559684, -0.295691)
+                                                                    id: mixamorig_RightForeArm
+                                                                    objectName: "mixamorig:RightForeArm"
+                                                                    position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
+                                                                    rotation: Qt.quaternion(0.999882, -0.00861323, 0.000109291, -0.012693)
                                                                     scale: Qt.vector3d(1, 1, 1)
                                                                     Node {
-                                                                        id: mixamorig_RightHandThumb2
-                                                                        objectName: "mixamorig:RightHandThumb2"
-                                                                        position: Qt.vector3d(0.438066, 2.57091, -3.39746e-05)
-                                                                        rotation: Qt.quaternion(0.999311, -0.0371256, -5.219e-08, 4.58527e-07)
+                                                                        id: mixamorig_RightHand
+                                                                        objectName: "mixamorig:RightHand"
+                                                                        position: Qt.vector3d(2.87294e-05, 21.5956, -7.22773e-05)
+                                                                        rotation: Qt.quaternion(0.997856, -0.0195311, -0.0549554, 0.0296934)
                                                                         scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_RightHandThumb3
-                                                                            objectName: "mixamorig:RightHandThumb3"
-                                                                            position: Qt.vector3d(-0.0520654, 3.05929, 5.93662e-05)
-                                                                            rotation: Qt.quaternion(0.999957, -0.00928041, 1.04313e-07, -3.80927e-07)
+                                                                            id: mixamorig_RightHandThumb1
+                                                                            objectName: "mixamorig:RightHandThumb1"
+                                                                            position: Qt.vector3d(2.16542, 2.1353, 1.17453)
+                                                                            rotation: Qt.quaternion(0.937005, 0.177357, -0.0559684, -0.295691)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_RightHandThumb4
-                                                                                objectName: "mixamorig:RightHandThumb4"
-                                                                                position: Qt.vector3d(-0.385997, 2.62522, -7.98702e-06)
-                                                                                rotation: Qt.quaternion(1, -1.86265e-08, -3.72529e-09, 9.31323e-10)
+                                                                                id: mixamorig_RightHandThumb2
+                                                                                objectName: "mixamorig:RightHandThumb2"
+                                                                                position: Qt.vector3d(0.438066, 2.57091, -3.39746e-05)
+                                                                                rotation: Qt.quaternion(0.999311, -0.0371256, -5.219e-08, 4.58527e-07)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandThumb3
+                                                                                    objectName: "mixamorig:RightHandThumb3"
+                                                                                    position: Qt.vector3d(-0.0520654, 3.05929, 5.93662e-05)
+                                                                                    rotation: Qt.quaternion(0.999957, -0.00928041, 1.04313e-07, -3.80927e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandThumb4
+                                                                                        objectName: "mixamorig:RightHandThumb4"
+                                                                                        position: Qt.vector3d(-0.385997, 2.62522, -7.98702e-06)
+                                                                                        rotation: Qt.quaternion(1, -1.86265e-08, -3.72529e-09, 9.31323e-10)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_RightHandIndex1
-                                                                    objectName: "mixamorig:RightHandIndex1"
-                                                                    position: Qt.vector3d(2.56697, 7.10503, 0.0394953)
-                                                                    rotation: Qt.quaternion(0.99781, 0.0171969, -0.00110075, -0.0638608)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_RightHandIndex2
-                                                                        objectName: "mixamorig:RightHandIndex2"
-                                                                        position: Qt.vector3d(-0.00100493, 2.94928, -4.86076e-05)
-                                                                        rotation: Qt.quaternion(0.99979, 0.0205124, 2.31621e-07, 3.18754e-08)
-                                                                        scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_RightHandIndex3
-                                                                            objectName: "mixamorig:RightHandIndex3"
-                                                                            position: Qt.vector3d(-0.00553989, 2.80157, 5.07236e-05)
-                                                                            rotation: Qt.quaternion(0.99823, -0.0594716, -3.19893e-07, -1.94875e-07)
+                                                                            id: mixamorig_RightHandIndex1
+                                                                            objectName: "mixamorig:RightHandIndex1"
+                                                                            position: Qt.vector3d(2.56697, 7.10503, 0.0394953)
+                                                                            rotation: Qt.quaternion(0.99781, 0.0171969, -0.00110075, -0.0638608)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_RightHandIndex4
-                                                                                objectName: "mixamorig:RightHandIndex4"
-                                                                                position: Qt.vector3d(0.00654435, 2.36353, 1.37687e-05)
-                                                                                rotation: Qt.quaternion(1, 1.20606e-07, -6.28643e-09, 2.79397e-09)
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_RightHandMiddle1
-                                                                    objectName: "mixamorig:RightHandMiddle1"
-                                                                    position: Qt.vector3d(0.8361, 7.26278, -0.110125)
-                                                                    rotation: Qt.quaternion(0.999842, 0.00516799, -8.78916e-05, -0.0170259)
-                                                                    Node {
-                                                                        id: mixamorig_RightHandMiddle2
-                                                                        objectName: "mixamorig:RightHandMiddle2"
-                                                                        position: Qt.vector3d(0.00927627, 3.31109, 8.97795e-06)
-                                                                        rotation: Qt.quaternion(0.999443, 0.0333633, 7.72318e-08, 4.38111e-08)
-                                                                        scale: Qt.vector3d(1, 1, 1)
-                                                                        Node {
-                                                                            id: mixamorig_RightHandMiddle3
-                                                                            objectName: "mixamorig:RightHandMiddle3"
-                                                                            position: Qt.vector3d(-4.87566e-05, 3.1892, -7.28667e-06)
-                                                                            rotation: Qt.quaternion(0.99915, 0.0412301, -1.88731e-07, -7.15835e-09)
-                                                                            scale: Qt.vector3d(1, 1, 1)
-                                                                            Node {
-                                                                                id: mixamorig_RightHandMiddle4
-                                                                                objectName: "mixamorig:RightHandMiddle4"
-                                                                                position: Qt.vector3d(-0.00922942, 2.69151, 2.38419e-07)
-                                                                                rotation: Qt.quaternion(1, 7.75617e-09, -4.88944e-09, 0)
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_RightHandRing1
-                                                                    objectName: "mixamorig:RightHandRing1"
-                                                                    position: Qt.vector3d(-0.985297, 7.49269, -0.0188341)
-                                                                    rotation: Qt.quaternion(0.999927, -0.00775872, -7.16869e-05, 0.00921284)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_RightHandRing2
-                                                                        objectName: "mixamorig:RightHandRing2"
-                                                                        position: Qt.vector3d(0.00149369, 2.81555, 2.52649e-05)
-                                                                        rotation: Qt.quaternion(0.999981, 0.00618748, -1.4785e-08, 4.85461e-08)
-                                                                        scale: Qt.vector3d(1, 1, 1)
-                                                                        Node {
-                                                                            id: mixamorig_RightHandRing3
-                                                                            objectName: "mixamorig:RightHandRing3"
-                                                                            position: Qt.vector3d(-5.98431e-05, 2.73568, -7.18608e-05)
-                                                                            rotation: Qt.quaternion(0.999977, 0.00680174, -1.38014e-07, -4.69747e-08)
-                                                                            scale: Qt.vector3d(1, 1, 1)
-                                                                            Node {
-                                                                                id: mixamorig_RightHandRing4
-                                                                                objectName: "mixamorig:RightHandRing4"
-                                                                                position: Qt.vector3d(-0.00143266, 2.35318, 1.77324e-06)
-                                                                                rotation: Qt.quaternion(1, 5.47152e-08, -4.39468e-09, -4.19095e-09)
+                                                                                id: mixamorig_RightHandIndex2
+                                                                                objectName: "mixamorig:RightHandIndex2"
+                                                                                position: Qt.vector3d(-0.00100493, 2.94928, -4.86076e-05)
+                                                                                rotation: Qt.quaternion(0.99979, 0.0205124, 2.31621e-07, 3.18754e-08)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandIndex3
+                                                                                    objectName: "mixamorig:RightHandIndex3"
+                                                                                    position: Qt.vector3d(-0.00553989, 2.80157, 5.07236e-05)
+                                                                                    rotation: Qt.quaternion(0.99823, -0.0594716, -3.19893e-07, -1.94875e-07)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandIndex4
+                                                                                        objectName: "mixamorig:RightHandIndex4"
+                                                                                        position: Qt.vector3d(0.00654435, 2.36353, 1.37687e-05)
+                                                                                        rotation: Qt.quaternion(1, 1.20606e-07, -6.28643e-09, 2.79397e-09)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
-                                                                    }
-                                                                }
-                                                                Node {
-                                                                    id: mixamorig_RightHandPinky1
-                                                                    objectName: "mixamorig:RightHandPinky1"
-                                                                    position: Qt.vector3d(-2.4178, 7.44183, 0.0910633)
-                                                                    rotation: Qt.quaternion(0.999151, -0.0109067, -0.000434105, 0.0397387)
-                                                                    scale: Qt.vector3d(1, 1, 1)
-                                                                    Node {
-                                                                        id: mixamorig_RightHandPinky2
-                                                                        objectName: "mixamorig:RightHandPinky2"
-                                                                        position: Qt.vector3d(-0.00070405, 2.44933, -1.70469e-05)
-                                                                        rotation: Qt.quaternion(0.99942, 0.0340656, -7.28018e-08, 1.64823e-07)
-                                                                        scale: Qt.vector3d(1, 1, 1)
                                                                         Node {
-                                                                            id: mixamorig_RightHandPinky3
-                                                                            objectName: "mixamorig:RightHandPinky3"
-                                                                            position: Qt.vector3d(-0.0064044, 1.96604, -1.10865e-05)
-                                                                            rotation: Qt.quaternion(0.996383, -0.0849779, 9.74428e-08, 7.09718e-08)
+                                                                            id: mixamorig_RightHandMiddle1
+                                                                            objectName: "mixamorig:RightHandMiddle1"
+                                                                            position: Qt.vector3d(0.8361, 7.26278, -0.110125)
+                                                                            rotation: Qt.quaternion(0.999842, 0.00516799, -8.78916e-05, -0.0170259)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandMiddle2
+                                                                                objectName: "mixamorig:RightHandMiddle2"
+                                                                                position: Qt.vector3d(0.00927627, 3.31109, 8.97795e-06)
+                                                                                rotation: Qt.quaternion(0.999443, 0.0333633, 7.72318e-08, 4.38111e-08)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandMiddle3
+                                                                                    objectName: "mixamorig:RightHandMiddle3"
+                                                                                    position: Qt.vector3d(-4.87566e-05, 3.1892, -7.28667e-06)
+                                                                                    rotation: Qt.quaternion(0.99915, 0.0412301, -1.88731e-07, -7.15835e-09)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandMiddle4
+                                                                                        objectName: "mixamorig:RightHandMiddle4"
+                                                                                        position: Qt.vector3d(-0.00922942, 2.69151, 2.38419e-07)
+                                                                                        rotation: Qt.quaternion(1, 7.75617e-09, -4.88944e-09, 0)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandRing1
+                                                                            objectName: "mixamorig:RightHandRing1"
+                                                                            position: Qt.vector3d(-0.985297, 7.49269, -0.0188341)
+                                                                            rotation: Qt.quaternion(0.999927, -0.00775872, -7.16869e-05, 0.00921284)
                                                                             scale: Qt.vector3d(1, 1, 1)
                                                                             Node {
-                                                                                id: mixamorig_RightHandPinky4
-                                                                                objectName: "mixamorig:RightHandPinky4"
-                                                                                position: Qt.vector3d(0.00710368, 1.61209, -6.79493e-06)
-                                                                                rotation: Qt.quaternion(1, 4.06522e-07, 1.86264e-08, -3.44589e-08)
+                                                                                id: mixamorig_RightHandRing2
+                                                                                objectName: "mixamorig:RightHandRing2"
+                                                                                position: Qt.vector3d(0.00149369, 2.81555, 2.52649e-05)
+                                                                                rotation: Qt.quaternion(0.999981, 0.00618748, -1.4785e-08, 4.85461e-08)
                                                                                 scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandRing3
+                                                                                    objectName: "mixamorig:RightHandRing3"
+                                                                                    position: Qt.vector3d(-5.98431e-05, 2.73568, -7.18608e-05)
+                                                                                    rotation: Qt.quaternion(0.999977, 0.00680174, -1.38014e-07, -4.69747e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandRing4
+                                                                                        objectName: "mixamorig:RightHandRing4"
+                                                                                        position: Qt.vector3d(-0.00143266, 2.35318, 1.77324e-06)
+                                                                                        rotation: Qt.quaternion(1, 5.47152e-08, -4.39468e-09, -4.19095e-09)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Node {
+                                                                            id: mixamorig_RightHandPinky1
+                                                                            objectName: "mixamorig:RightHandPinky1"
+                                                                            position: Qt.vector3d(-2.4178, 7.44183, 0.0910633)
+                                                                            rotation: Qt.quaternion(0.999151, -0.0109067, -0.000434105, 0.0397387)
+                                                                            scale: Qt.vector3d(1, 1, 1)
+                                                                            Node {
+                                                                                id: mixamorig_RightHandPinky2
+                                                                                objectName: "mixamorig:RightHandPinky2"
+                                                                                position: Qt.vector3d(-0.00070405, 2.44933, -1.70469e-05)
+                                                                                rotation: Qt.quaternion(0.99942, 0.0340656, -7.28018e-08, 1.64823e-07)
+                                                                                scale: Qt.vector3d(1, 1, 1)
+                                                                                Node {
+                                                                                    id: mixamorig_RightHandPinky3
+                                                                                    objectName: "mixamorig:RightHandPinky3"
+                                                                                    position: Qt.vector3d(-0.0064044, 1.96604, -1.10865e-05)
+                                                                                    rotation: Qt.quaternion(0.996383, -0.0849779, 9.74428e-08, 7.09718e-08)
+                                                                                    scale: Qt.vector3d(1, 1, 1)
+                                                                                    Node {
+                                                                                        id: mixamorig_RightHandPinky4
+                                                                                        objectName: "mixamorig:RightHandPinky4"
+                                                                                        position: Qt.vector3d(0.00710368, 1.61209, -6.79493e-06)
+                                                                                        rotation: Qt.quaternion(1, 4.06522e-07, 1.86264e-08, -3.44589e-08)
+                                                                                        scale: Qt.vector3d(1, 1, 1)
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -6196,11 +6210,30 @@ Node {
     Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }
     Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }
     Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }
+    // talking gestures (nikki/avatar/talk_gestures.py), degrees; fast easing smooths the tick
+    property real gestureFwdL: 0
+    property real gestureFwdR: 0
+    property real gestureLiftL: 0
+    property real gestureLiftR: 0
+    property real gestureInL: 0
+    property real gestureInR: 0
+    property real gestureOpen: 0
+    property real gestureShrug: 0
+    Behavior on gestureFwdL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureFwdR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureLiftL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureLiftR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureInL { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureInR { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureOpen { SmoothedAnimation { velocity: 260 } }
+    Behavior on gestureShrug { SmoothedAnimation { velocity: 260 } }
     readonly property quaternion _posture_spine: Quaternion.fromAxisAndAngle(Qt.vector3d(-1.00000, 0.00000, 0.00000), postureSpine)
-    readonly property quaternion _posture_l_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), postureShoulders)
-    readonly property quaternion _posture_r_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), -postureShoulders)
-    readonly property quaternion _posture_l_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.99997, -0.00307, 0.00696), -postureArmsIn) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(0.00509, -0.94990, 0.31250), -postureSpine))
-    readonly property quaternion _posture_r_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.99998, 0.00307, 0.00494), postureArmsIn) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(-0.00137, 0.94990, -0.31254), -postureSpine))
+    readonly property quaternion _posture_l_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), (postureShoulders + gestureShrug))
+    readonly property quaternion _posture_r_shoulder: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00000, -0.00566, 0.99999), -(postureShoulders + gestureShrug))
+    readonly property quaternion _posture_l_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.99997, -0.00307, 0.00696), -(postureArmsIn - gestureOpen + gestureInL)) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(0.00509, -0.94990, 0.31250), (gestureFwdL - postureSpine)))
+    readonly property quaternion _posture_r_arm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.99998, 0.00307, 0.00494), (postureArmsIn - gestureOpen + gestureInR)) .times(Quaternion.fromAxisAndAngle(Qt.vector3d(-0.00137, 0.94990, -0.31254), (gestureFwdR - postureSpine)))
+    readonly property quaternion _posture_l_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.01077, -0.01752, -0.99979), -gestureLiftL)
+    readonly property quaternion _posture_r_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00732, -0.01753, -0.99982), gestureLiftR)
 
     // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({

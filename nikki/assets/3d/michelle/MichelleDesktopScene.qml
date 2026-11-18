@@ -33,6 +33,15 @@ Item {
     property real postureSpine: 0      // her feeling in her body (nikki/avatar/posture.py): chest up +, curled -
     property real postureShoulders: 0  // raised +, dropped -
     property real postureArmsIn: 0     // arms drawn toward the body +
+    // talking gestures (nikki/avatar/talk_gestures.py), degrees
+    property real gestureFwdL: 0
+    property real gestureFwdR: 0
+    property real gestureLiftL: 0
+    property real gestureLiftR: 0
+    property real gestureInL: 0
+    property real gestureInR: 0
+    property real gestureOpen: 0
+    property real gestureShrug: 0
     property string mood: ""
     property real _nod: 0
     readonly property color _moodTint: ({
@@ -119,6 +128,14 @@ Item {
                 postureSpine: root.postureSpine
                 postureShoulders: root.postureShoulders
                 postureArmsIn: root.postureArmsIn
+                gestureFwdL: root.gestureFwdL
+                gestureFwdR: root.gestureFwdR
+                gestureLiftL: root.gestureLiftL
+                gestureLiftR: root.gestureLiftR
+                gestureInL: root.gestureInL
+                gestureInR: root.gestureInR
+                gestureOpen: root.gestureOpen
+                gestureShrug: root.gestureShrug
                 onCurrentActionChanged: {
                     if (root.action !== currentAction) {
                         root.action = currentAction;

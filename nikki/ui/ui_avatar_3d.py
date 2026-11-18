@@ -28,7 +28,7 @@ import time
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor
 
-from nikki.avatar import body_log, posture, sprites
+from nikki.avatar import body_log, posture, sprites, talk_gestures
 from nikki.core import debug_log
 from nikki.interaction import tts
 from nikki.ui.ui_shared import _AVATAR_3D_H, _AVATAR_3D_W, _SIZE, _SPRITE_H, _SPRITE_W
@@ -194,6 +194,7 @@ class Avatar3DMixin:
         if props:
             self._avatar_3d.apply(props)
         self._sync_posture(dead)
+        gesturing = self._sync_gestures(dead)
         # E0 measurement (docs/NIKKI_EMBODIMENT_PLAN.md): what her body really
         # played this tick; writes only on a change.
         body_log.shared().tick(
@@ -203,6 +204,7 @@ class Avatar3DMixin:
             talking=bool(self._voice_live),
             model=self._avatar_driver.model,
             mode=self._director.mode if self._director is not None else "",
+            gesturing=gesturing,
         )
 
     def _sync_posture(self, dead: bool) -> None:
@@ -224,6 +226,36 @@ class Avatar3DMixin:
         if changed and self._avatar_3d.apply(changed):
             self._posture_sent = {**sent, **changed}
             self._posture_model = model
+
+    # Clips her arm gestures may layer over: standing or sitting still. A
+    # one-shot (wave, cheer, nod) already moves her arms its own way.
+    _GESTURE_CLIPS = frozenset({"idle", "listen", "sit", "perch"})
+
+    def _sync_gestures(self, dead: bool) -> bool:
+        """Her hands move with the words (nikki/avatar/talk_gestures.py)
+        while her voice plays; when it stops -- finished or cut off -- every
+        gesture value goes to 0 and the scene eases her arms back. Returns
+        whether a gesture is visibly under way."""
+        if self._avatar_driver.model not in posture.MODELS:
+            return False
+        perf = tts.current_performance
+        started = tts.playback_started_at
+        clip = self._avatar_3d.playing_action() or ""
+        wanted = dict.fromkeys(talk_gestures.PROPS, 0.0)
+        if perf is not None and started is not None and not dead and clip in self._GESTURE_CLIPS:
+            if perf is not getattr(self, "_gesture_perf", None):
+                self._gesture_perf = perf
+                self._gesture_plan = talk_gestures.plan(
+                    perf.words, perf.duration_s, perf.mood or self.mood, perf.intensity)
+            heard_s = time.monotonic() - started - tts.output_latency_s
+            wanted = talk_gestures.evaluate(self._gesture_plan, heard_s)
+        model = self._avatar_driver.model
+        sent = getattr(self, "_gesture_sent", {}) if getattr(self, "_gesture_model", None) == model else {}
+        changed = {k: v for k, v in wanted.items() if sent.get(k) != v}
+        if changed and self._avatar_3d.apply(changed):
+            self._gesture_sent = {**sent, **changed}
+            self._gesture_model = model
+        return any(abs(v) > 3.0 for v in wanted.values())
 
     def _set_avatar_3d(self, model: str) -> None:
         """Avatar menu pick of a 3D model."""

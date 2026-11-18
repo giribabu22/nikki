@@ -46,10 +46,10 @@ _ACTIONS = {
         # Seated clips built from her own skeleton (scripts/make_michelle_sit.py);
         # "pose" is her sad, head-down standing clip.
         "sit_down": "sit", "sitting": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
-        "sad": "pose", "apology": "pose", "grumpy": "pose", "dead": "pose",
-        "bow": "happy", "thank_you": "happy", "talk": "happy",
-        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "tease": "shy", "shocked": "surprise", "happy": "happy", "proud": "cheer", "listen": "listen", "agree": "agree", "disagree": "headShake",
-        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "happy", "bounce": "happy", "celebrate": "cheer", "sulk": "pose", "shrug": "shy", "tilt_head": "shy", "thoughtful": "listen",
+        "sad": "pose", "apology": "pose", "grumpy": "sulk", "dead": "pose",
+        "bow": "bow", "thank_you": "thank_you", "talk": "happy",
+        "cheer": "cheer", "stretch": "stretch", "wave": "wave", "tease": "shy", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
+        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "happy", "bounce": "happy", "celebrate": "cheer", "sulk": "sulk", "shrug": "shrug", "tilt_head": "shy", "thoughtful": "listen",
     },
     "human": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
@@ -85,7 +85,7 @@ PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py rend
 # Model actions that hand back to idle by themselves when their clip ends (the
 # model QML's onFinished). The others loop until told otherwise.
 _SELF_ENDING = {
-    "michelle": {"wave", "cheer", "happy", "shy", "surprise", "agree", "headShake"},
+    "michelle": {"wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug"},
     # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)
     "human": {"jump", "cheer", "dance", "turn", "wave", "happy", "shy", "surprise"},
     "girl": {"Cheer", "Wave", "SitDown", "StandUp", "Expression_happy", "Expression_shy", "Expression_sad",

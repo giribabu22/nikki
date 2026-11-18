@@ -39,7 +39,7 @@ def test_old_days_pruned_and_forget_all(tmp_path):
 def test_vocabulary_counts_shared_clips():
     v = report.vocabulary("michelle")
     assert v["actions"] > v["clips"]
-    assert "bow" in v["shared"].get("happy", [])  # bow has no clip of its own yet
+    assert "jump" in v["shared"].get("happy", [])  # jump has no clip of its own yet
 
 
 def test_session_metrics():

@@ -57,6 +57,14 @@ TIMELINES = [
     ("sit", [("sit", ["sit", "SitIdle", "sitting"], "loop", None, None)]),
     ("sitSleep", [("sit_sleep", ["sit_sleep"], "loop", None, None)]),
     ("perch", [("perch", ["perch"], "loop", None, None)]),
+    # Built from her own skeleton by scripts/make_michelle_moves.py (E3 of
+    # docs/NIKKI_EMBODIMENT_PLAN.md): actions that used to borrow a clip.
+    ("bow", [("bow", ["bow"], "once", None, None)]),
+    ("thankYou", [("thank_you", ["thank_you"], "once", None, None)]),
+    ("stretch", [("stretch", ["stretch"], "once", None, None)]),
+    ("shrug", [("shrug", ["shrug"], "once", None, None)]),
+    ("proud", [("proud", ["proud"], "hold", None, None)]),
+    ("sulk", [("sulk", ["sulk"], "hold", None, None)]),
     ("agree", [("happy", ["happy", "agree"], "once", None, None)]),
     ("headShake", [("shy", ["shy", "headShake"], "once", None, None)]),
     ("sneak", [("surprise", ["surprise", "sneak_pose"], "once", None, None)]),

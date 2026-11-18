@@ -30,6 +30,9 @@ Item {
     property real talkBob: 0      // a small lift of the head with each syllable while she talks
     property int nodCount: 0      // bumped to nod once (she's listening, you paused)
     property real tempo: 1.0      // clip pace: her mood's energy
+    property real postureSpine: 0      // her feeling in her body (nikki/avatar/posture.py): chest up +, curled -
+    property real postureShoulders: 0  // raised +, dropped -
+    property real postureArmsIn: 0     // arms drawn toward the body +
     property string mood: ""
     property real _nod: 0
     readonly property color _moodTint: ({
@@ -113,6 +116,9 @@ Item {
                 lookPitch: root.lookPitch + root.talkBob + root._nod
                 lookRoll: root.lookRoll
                 tempo: root.tempo
+                postureSpine: root.postureSpine
+                postureShoulders: root.postureShoulders
+                postureArmsIn: root.postureArmsIn
                 onCurrentActionChanged: {
                     if (root.action !== currentAction) {
                         root.action = currentAction;

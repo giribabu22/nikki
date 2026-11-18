@@ -28,7 +28,7 @@ import time
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor
 
-from nikki.avatar import body_log, sprites
+from nikki.avatar import body_log, posture, sprites
 from nikki.core import debug_log
 from nikki.interaction import tts
 from nikki.ui.ui_shared import _AVATAR_3D_H, _AVATAR_3D_W, _SIZE, _SPRITE_H, _SPRITE_W
@@ -193,6 +193,7 @@ class Avatar3DMixin:
         )
         if props:
             self._avatar_3d.apply(props)
+        self._sync_posture(dead)
         # E0 measurement (docs/NIKKI_EMBODIMENT_PLAN.md): what her body really
         # played this tick; writes only on a change.
         body_log.shared().tick(
@@ -203,6 +204,26 @@ class Avatar3DMixin:
             model=self._avatar_driver.model,
             mode=self._director.mode if self._director is not None else "",
         )
+
+    def _sync_posture(self, dead: bool) -> None:
+        """Her feeling in her whole body (nikki/avatar/posture.py): the
+        line's emotion while she speaks, else her mood, as strong as the
+        emotion engine says it is right now. Sent only when it changes."""
+        if self._avatar_driver.model not in posture.MODELS:
+            return
+        engine = getattr(self.worker.state, "emotion", None)
+        try:
+            intensity = engine.intensity() if engine is not None else None
+        except Exception:  # never let measuring a feeling break her body
+            intensity = None
+        mood = getattr(self, "_performance_mood", None) or self.mood
+        wanted = posture.posture_for(None if dead else mood, intensity, self._action)
+        model = self._avatar_driver.model
+        sent = getattr(self, "_posture_sent", {}) if getattr(self, "_posture_model", None) == model else {}
+        changed = {k: v for k, v in wanted.items() if sent.get(k) != v}
+        if changed and self._avatar_3d.apply(changed):
+            self._posture_sent = {**sent, **changed}
+            self._posture_model = model
 
     def _set_avatar_3d(self, model: str) -> None:
         """Avatar menu pick of a 3D model."""

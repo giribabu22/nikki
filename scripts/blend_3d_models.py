@@ -28,6 +28,31 @@ MODELS = {  # source model -> (the action it rests in, the head joint's id)
     ASSETS / "mira" / "Mira.qml": ("Idle", "head"),
     ASSETS / "robot" / "RobotExpressive.qml": ("Idle", "head"),
 }
+# Body posture on top of every clip (E1 of docs/NIKKI_EMBODIMENT_PLAN.md):
+# model file -> {part: joint id}. Driven by postureSpine (chest up +, curled
+# -), postureShoulders (raised +, dropped -) and postureArmsIn (arms drawn
+# toward the body +), all in degrees; nikki/avatar/posture.py sets them from
+# her feeling. Mixamo rigs only for now.
+POSTURE: dict[str, dict[str, str]] = {
+    "Michelle.qml": {
+        "spine": "mixamorig_Spine1",
+        "l_shoulder": "mixamorig_LeftShoulder", "r_shoulder": "mixamorig_RightShoulder",
+        "l_arm": "mixamorig_LeftArm", "r_arm": "mixamorig_RightArm",
+    },
+}
+# Per part, the rotations it combines: (axis in model space, posture
+# property, sign). She faces +Z, her left is +X. Pitch about -X lifts the
+# chest like the head's lookPitch; rotation about +Z raises the left side and
+# lowers the right, so the right side is mirrored. The arms also turn back by
+# the spine's pitch: they hang under gravity, so a curled chest must not
+# swing her hands behind her (nor a proud one push them forward).
+_POSTURE_AXES = {
+    "spine": [((-1.0, 0.0, 0.0), "postureSpine", 1)],
+    "l_shoulder": [((0.0, 0.0, 1.0), "postureShoulders", 1)],
+    "r_shoulder": [((0.0, 0.0, 1.0), "postureShoulders", -1)],
+    "l_arm": [((0.0, 0.0, 1.0), "postureArmsIn", -1), ((-1.0, 0.0, 0.0), "postureSpine", -1)],
+    "r_arm": [((0.0, 0.0, 1.0), "postureArmsIn", 1), ((-1.0, 0.0, 0.0), "postureSpine", -1)],
+}
 FADE_MS = 300
 # Sitting down and getting up are whole-body moves: a 300 ms crossfade made
 # her drop to the ground. Fades into or out of these actions take longer.
@@ -91,7 +116,12 @@ def _rotate(q, v):
 
 
 def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, float, float]]]:
-    """Puts a look pivot around the head joint, so the head can turn toward
+    """The head's look pivot (see _wrap_pivot)."""
+    return _wrap_pivot(text, head_id, "node._lookRotation", "look pivot at the head joint")
+
+
+def _wrap_pivot(text: str, head_id: str, rotation: str, label: str) -> tuple[str, dict[str, tuple[float, float, float]]]:
+    """Puts a pivot around a joint (first used for the head's look), so it can turn toward
     something on top of whatever clip is playing (the clips keep driving the
     head itself). Returns the new text and the model-space look axes
     (up / right / forward) expressed in the pivot's own frame -- every rig
@@ -141,9 +171,9 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
     p = tuple(float(v) for v in pos.group(1).split(",")) if pos else (0.0, 0.0, 0.0)
     neg = ", ".join(f"{-v:g}" for v in p)
     inner = "".join(f"        {line}" if line.strip() else line for line in head.splitlines(keepends=True))
-    wrapped = (f"{indent}Node {{  // look pivot at the head joint (scripts/blend_3d_models.py)\n"
+    wrapped = (f"{indent}Node {{  // {label} (scripts/blend_3d_models.py)\n"
                f"{indent}    position: Qt.vector3d({', '.join(f'{v:g}' for v in p)})\n"
-               f"{indent}    rotation: node._lookRotation\n"
+               f"{indent}    rotation: {rotation}\n"
                f"{indent}    Node {{\n"
                f"{indent}        position: Qt.vector3d({neg})\n"
                f"{inner}"
@@ -220,6 +250,29 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
     def vec(v):
         return "Qt.vector3d(" + ", ".join(f"{c:.5f}" for c in v) + ")"
 
+    posture_qml = ""
+    joints = POSTURE.get(source.name, {})
+    if joints:
+        lines = [
+            "    // -- Posture: her feeling in her whole body, on top of whatever clip plays (generated) --",
+            "    property real postureSpine: 0      // degrees: chest up +, curled -",
+            "    property real postureShoulders: 0  // degrees: raised +, dropped -",
+            "    property real postureArmsIn: 0     // degrees: arms drawn toward the body +",
+            "    Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }",
+            "    Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }",
+            "    Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }",
+        ]
+        for part, joint in joints.items():
+            text, frame = _wrap_pivot(text, joint, f"node._posture_{part}", f"posture pivot ({part})")
+            terms = []
+            for model_axis, prop, sign in _POSTURE_AXES[part]:
+                # the model-space axis, expressed in this pivot's own frame
+                axis = tuple(model_axis[0] * r + model_axis[1] * u + model_axis[2] * f
+                             for r, u, f in zip(frame["right"], frame["up"], frame["forward"]))
+                terms.append(f"Quaternion.fromAxisAndAngle({vec(axis)}, {prop if sign > 0 else '-' + prop})")
+            lines.append(f"    readonly property quaternion _posture_{part}: " + " .times(".join(terms) + ")" * (len(terms) - 1))
+        posture_qml = "\n".join(lines) + "\n"
+
     up, right, forward = axes["up"], axes["right"], axes["forward"]
     down = tuple(-c for c in right)  # +pitch looks up: about model-space -X
     text = text.replace("import QtQuick.Timeline\n", "import QtQuick.Timeline\nimport QtQuick.Timeline.BlendTrees\n", 1)
@@ -233,7 +286,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
     property real tempo: 1.0    // clip speed: her mood's pace
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         {vec(up)}, lookYaw, {vec(down)}, lookPitch, {vec(forward)}, -lookRoll)
-
+{posture_qml}
     // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({{
 {table}

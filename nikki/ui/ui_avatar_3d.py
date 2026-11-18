@@ -219,7 +219,9 @@ class Avatar3DMixin:
         except Exception:  # never let measuring a feeling break her body
             intensity = None
         mood = getattr(self, "_performance_mood", None) or self.mood
-        wanted = posture.posture_for(None if dead else mood, intensity, self._action)
+        # breathing / weight shifts keep even a long idle from looking frozen
+        wanted = posture.posture_for(None if dead else mood, intensity, self._action,
+                                     sway_t=None if dead else time.monotonic())
         model = self._avatar_driver.model
         sent = getattr(self, "_posture_sent", {}) if getattr(self, "_posture_model", None) == model else {}
         changed = {k: v for k, v in wanted.items() if sent.get(k) != v}

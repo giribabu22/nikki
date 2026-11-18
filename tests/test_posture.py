@@ -41,3 +41,26 @@ def test_michelle_blend_has_posture_pivots_wired_to_properties():
     # the arms turn back by the spine's pitch so they keep hanging under gravity
     arm = next(line for line in text.splitlines() if "_posture_l_arm:" in line)
     assert "postureArmsIn" in arm and "postureSpine" in arm
+
+
+def test_idle_sway_is_small_never_frozen_and_does_not_loop():
+    samples = [posture.idle_sway(t / 10) for t in range(0, 1200)]  # two minutes at 10 Hz
+    for prop in posture.SWAY:
+        values = [s[prop] for s in samples]
+        assert max(abs(v) for v in values) < 2.5  # breathing, not a new pose
+        assert max(values) - min(values) > 1.0  # but visibly alive
+    # no 60 s window repeats the first: the sines' periods don't divide each other
+    first = [s["postureSpine"] for s in samples[:600]]
+    second = [s["postureSpine"] for s in samples[600:]]
+    assert max(abs(a - b) for a, b in zip(first, second)) > 0.5
+
+
+def test_sleepy_breathes_slower_and_posture_moves_over_time():
+    def crossings(mood):
+        v = [posture.idle_sway(t / 20, mood)["postureShoulders"] for t in range(0, 1200)]
+        return sum(1 for a, b in zip(v, v[1:]) if a < 0 <= b)
+    assert crossings("sleepy") < crossings("neutral") < crossings("nervous")
+    a = posture.posture_for("content", 0.5, sway_t=0.0)
+    b = posture.posture_for("content", 0.5, sway_t=2.0)
+    assert a != b
+    assert posture.posture_for("neutral", 1.0) == {"postureSpine": 0, "postureShoulders": 0, "postureArmsIn": 0}

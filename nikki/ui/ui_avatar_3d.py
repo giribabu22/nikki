@@ -28,7 +28,7 @@ import time
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor
 
-from nikki.avatar import sprites
+from nikki.avatar import body_log, sprites
 from nikki.core import debug_log
 from nikki.interaction import tts
 from nikki.ui.ui_shared import _AVATAR_3D_H, _AVATAR_3D_W, _SIZE, _SPRITE_H, _SPRITE_W
@@ -193,6 +193,16 @@ class Avatar3DMixin:
         )
         if props:
             self._avatar_3d.apply(props)
+        # E0 measurement (docs/NIKKI_EMBODIMENT_PLAN.md): what her body really
+        # played this tick; writes only on a change.
+        body_log.shared().tick(
+            action="dead" if dead else self._action,
+            clip=self._avatar_3d.playing_action() or "",
+            mood=self.mood,
+            talking=bool(self._voice_live),
+            model=self._avatar_driver.model,
+            mode=self._director.mode if self._director is not None else "",
+        )
 
     def _set_avatar_3d(self, model: str) -> None:
         """Avatar menu pick of a 3D model."""

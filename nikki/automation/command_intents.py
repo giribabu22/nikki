@@ -1154,6 +1154,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         journal = getattr(state, "journal", None)
         if journal is not None:
             journal.forget_all()
+        from nikki.avatar import body_log
+        body_log.shared().forget_all()
         digests = getattr(state, "digests", None)
         if digests is not None:
             digests.forget_all()

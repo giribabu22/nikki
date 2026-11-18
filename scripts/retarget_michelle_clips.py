@@ -16,6 +16,7 @@ Run:  python scripts/retarget_michelle_clips.py [--check]
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import struct
 import sys
@@ -65,6 +66,21 @@ TIMELINES = [
         ("cheer", ["cheer", "Jump"], "once", 11000, 14000),
     ]),
 ]
+
+# Clips imported from the physics sandbox (scripts/import_sim_clip.py) are
+# listed here, so rewriting the timelines from any clip script keeps them.
+SIM_CLIPS_FILE = MICHELLE_ANIM / "sim_clips.json"
+
+
+def sim_timelines() -> list[tuple]:
+    if not SIM_CLIPS_FILE.exists():
+        return []
+    return [(c["suffix"], [(c["action"], [c["action"]], "loop" if c["loop"] else "once", None, None)])
+            for c in json.loads(SIM_CLIPS_FILE.read_text(encoding="utf-8"))]
+
+
+TIMELINES += sim_timelines()
+
 # The pose clips are 2 keys over 67 ms (neutral -> pose): ease into the pose
 # over this long instead, so it reads as a move and stays on screen.
 POSE_MS = 1500

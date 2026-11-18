@@ -70,6 +70,37 @@ SULK = {
     "LeftArm": (0.22, -0.88, 0.42), "LeftForeArm": (-0.94, 0.16, 0.30),
     "RightArm": (-0.22, -0.86, 0.46), "RightForeArm": (0.93, 0.22, 0.30),
 }
+TILT_HEAD = {
+    **_mirror({"Spine": (0, 0.99, 0.10), **HANG_L}),
+    "Neck": (0.35, 0.92, 0.15),
+}
+CELEBRATE_1 = _mirror({
+    "Spine": (0, 0.98, -0.15), "Spine1": (0, 0.97, -0.22), "Neck": (0, 0.92, -0.38),
+    "LeftShoulder": (0.45, 0.82, 0.0),
+    "LeftArm": (0.45, 0.85, 0.25), "LeftForeArm": (0.25, 0.92, 0.28),
+})
+CELEBRATE_2 = _mirror({
+    "Spine": (0, 0.99, -0.10), "Spine1": (0, 0.98, -0.15), "Neck": (0, 0.95, -0.30),
+    "LeftShoulder": (0.40, 0.85, 0.0),
+    "LeftArm": (0.40, 0.88, 0.25), "LeftForeArm": (0.20, 0.95, 0.20),
+})
+THOUGHTFUL = {
+    **_mirror({"Spine": (0, 0.98, 0.10), "Neck": (-0.12, 0.96, 0.25), **HANG_L}),
+    "LeftArm": (0.15, -0.92, 0.35), "LeftForeArm": (-0.85, 0.15, 0.50),
+    "RightArm": (-0.28, -0.68, 0.68), "RightForeArm": (0.35, 0.82, -0.45),
+}
+TALK_1 = _mirror({
+    "Spine": (0, 0.98, 0.15), "Neck": (0, 0.98, 0.18),
+    "LeftArm": (0.32, -0.78, 0.54), "LeftForeArm": (0.42, 0.35, 0.84),
+})
+TALK_2 = _mirror({
+    "Spine": (0, 0.99, 0.12), "Neck": (0, 0.99, 0.12),
+    "LeftArm": (0.38, -0.72, 0.58), "LeftForeArm": (0.48, 0.42, 0.77),
+})
+APOLOGY = _mirror({
+    "Spine": (0, 0.90, 0.44), "Spine1": (0, 0.85, 0.52), "Neck": (0, 0.72, 0.69),
+    "LeftArm": (0.22, -0.88, 0.42), "LeftForeArm": (-0.52, -0.38, 0.76),
+})
 
 # name -> keys [(time ms, targets or None for her neutral idle pose)]
 MOVES: dict[str, list[tuple[float, dict | None]]] = {
@@ -79,6 +110,11 @@ MOVES: dict[str, list[tuple[float, dict | None]]] = {
     "shrug": [(0, None), (350, SHRUG), (900, SHRUG), (1400, None)],
     "proud": [(0, None), (700, PROUD)],  # holds
     "sulk": [(0, None), (800, SULK)],  # holds
+    "tiltHead": [(0, None), (450, TILT_HEAD), (1100, TILT_HEAD), (1600, None)],
+    "celebrate": [(0, None), (500, CELEBRATE_1), (900, CELEBRATE_2), (1300, CELEBRATE_1), (1800, None)],
+    "thoughtful": [(0, None), (700, THOUGHTFUL)],  # holds
+    "talk": [(0, None), (450, TALK_1), (950, TALK_2), (1450, TALK_1), (1950, None)],
+    "apology": [(0, None), (600, APOLOGY), (1300, APOLOGY), (1900, None)],
 }
 
 

@@ -6,8 +6,13 @@ ANIM = Path(__file__).resolve().parent.parent / "nikki" / "assets" / "3d" / "mic
 QML = ANIM.parent / "Michelle.qml"
 
 # action -> (clip it now plays, file suffix written by scripts/make_michelle_moves.py)
-MOVES = {"bow": ("bow", "bow"), "thank_you": ("thank_you", "thankYou"), "stretch": ("stretch", "stretch"),
-         "shrug": ("shrug", "shrug"), "proud": ("proud", "proud"), "sulk": ("sulk", "sulk"), "grumpy": ("sulk", "sulk")}
+MOVES = {
+    "bow": ("bow", "bow"), "thank_you": ("thank_you", "thankYou"), "stretch": ("stretch", "stretch"),
+    "shrug": ("shrug", "shrug"), "proud": ("proud", "proud"), "sulk": ("sulk", "sulk"), "grumpy": ("sulk", "sulk"),
+    "tilt_head": ("tilt_head", "tiltHead"), "tease": ("tilt_head", "tiltHead"),
+    "celebrate": ("celebrate", "celebrate"), "thoughtful": ("thoughtful", "thoughtful"),
+    "talk": ("talk", "talk"), "apology": ("apology", "apology"),
+}
 
 
 def test_borrowing_actions_now_have_their_own_clip():
@@ -20,8 +25,8 @@ def test_borrowing_actions_now_have_their_own_clip():
 
 def test_one_shot_moves_hand_back_to_idle_and_stances_hold():
     ending = avatar_3d._SELF_ENDING["michelle"]
-    assert {"bow", "thank_you", "stretch", "shrug"} <= ending
-    assert not {"proud", "sulk"} & ending  # held until she's told otherwise
+    assert {"bow", "thank_you", "stretch", "shrug", "tilt_head", "tease", "celebrate", "talk", "apology"} <= ending
+    assert not {"proud", "sulk", "thoughtful"} & ending  # held until she's told otherwise
 
 
 def test_walk_plays_the_physics_trained_clip():

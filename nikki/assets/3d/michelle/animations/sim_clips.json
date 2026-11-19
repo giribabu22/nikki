@@ -40,5 +40,12 @@
     "loop": false,
     "source": "clonex_jump",
     "physics": true
+  },
+  {
+    "suffix": "simBalance",
+    "action": "sim_balance",
+    "loop": false,
+    "source": "xbot_walk",
+    "physics": true
   }
 ]

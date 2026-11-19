@@ -133,6 +133,14 @@ class MenuMixin:
         pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
         pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
         pose_menu.addSeparator()
+        sim_menu = pose_menu.addMenu("Physics & Sim Moves (Jump / Balance / Land)")
+        sim_menu.addAction("Physics Jump", lambda: self._trigger_sim_action("jump"))
+        sim_menu.addAction("Balance Recovery (Stumble Back)", lambda: self._trigger_sim_action("stumble_back"))
+        sim_menu.addAction("Side Perturbation (Stumble Side)", lambda: self._trigger_sim_action("stumble_side"))
+        sim_menu.addAction("Soft Landing", lambda: self._trigger_sim_action("land_soft"))
+        sim_menu.addAction("Hard Landing", lambda: self._trigger_sim_action("land_hard"))
+        sim_menu.addAction("Balance Hold (Simulated)", lambda: self._trigger_sim_action("sim_balance"))
+        pose_menu.addSeparator()
         pose_menu.addAction("Stand Up (Back to normal)", lambda: self._cancel_forced_pose(say_standing=True))
         menu.addSeparator()
         menu.addAction("Quit", self._quit_with_farewell)
@@ -960,6 +968,19 @@ class MenuMixin:
             return
         tts.say(f"Look at the camera, {name}.")
         threading.Thread(target=face_auth.enroll, args=(name,), daemon=True).start()
+
+    # -- Menu-picked physics & sim motion commands --------------------------
+
+    def _trigger_sim_action(self, action: str) -> None:
+        """Trigger a physics or simulation one-shot motion directly on the 3D avatar."""
+        self._halt_activity()
+        if hasattr(self, "_avatar_3d") and self._avatar_3d is not None:
+            self._set_action(action, sprites.IDLE, on_done=lambda: self._set_action("idle", sprites.IDLE))
+            if hasattr(self, "_sync_avatar_3d"):
+                self._sync_avatar_3d()
+            print(f"Nikki: Triggered physics action '{action}'", flush=True)
+        else:
+            self._bounce_start = time.monotonic()
 
     # -- Menu-picked "hold this pose" commands -------------------------------
 

@@ -12,6 +12,7 @@ MOVES = {
     "tilt_head": ("tilt_head", "tiltHead"), "tease": ("tilt_head", "tiltHead"),
     "celebrate": ("celebrate", "celebrate"), "thoughtful": ("thoughtful", "thoughtful"),
     "talk": ("talk", "talk"), "apology": ("apology", "apology"),
+    "walk_start": ("walk_start", "walkStart"), "walk_stop": ("walk_stop", "walkStop"),
 }
 
 
@@ -25,7 +26,7 @@ def test_borrowing_actions_now_have_their_own_clip():
 
 def test_one_shot_moves_hand_back_to_idle_and_stances_hold():
     ending = avatar_3d._SELF_ENDING["michelle"]
-    assert {"bow", "thank_you", "stretch", "shrug", "tilt_head", "tease", "celebrate", "talk", "apology"} <= ending
+    assert {"bow", "thank_you", "stretch", "shrug", "tilt_head", "tease", "celebrate", "talk", "apology", "jump", "bounce", "walk_start", "walk_stop"} <= ending
     assert not {"proud", "sulk", "thoughtful"} & ending  # held until she's told otherwise
 
 
@@ -44,6 +45,8 @@ def test_physical_reactions_play_physics_trained_clips():
     import json
 
     actions = avatar_3d._ACTIONS["michelle"]
+    assert actions["jump"] == "sim_jump"
+    assert actions["bounce"] == "sim_jump"
     assert actions["land"] == "sim_land_soft"
     assert actions["land_soft"] == "sim_land_soft"
     assert actions["land_hard"] == "sim_land_hard"
@@ -51,10 +54,10 @@ def test_physical_reactions_play_physics_trained_clips():
     assert actions["stumble_side"] == "sim_stumble_side"
 
     ending = avatar_3d._SELF_ENDING["michelle"]
-    assert {"sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"} <= ending
+    assert {"sim_jump", "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"} <= ending
 
     registry = json.loads((ANIM / "sim_clips.json").read_text(encoding="utf-8"))
-    for expected in ("sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"):
+    for expected in ("sim_jump", "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side"):
         clip = next(c for c in registry if c["action"] == expected)
         assert clip["physics"] and not clip["loop"]
         suffix = clip["suffix"]

@@ -101,6 +101,36 @@ APOLOGY = _mirror({
     "Spine": (0, 0.90, 0.44), "Spine1": (0, 0.85, 0.52), "Neck": (0, 0.72, 0.69),
     "LeftArm": (0.22, -0.88, 0.42), "LeftForeArm": (-0.52, -0.38, 0.76),
 })
+# Jump: knees bend into a crouch, arms swing back for counter-momentum, then spring up.
+# Three phases: crouch (0-200ms) -> apex (peak of jump, arms lifted) -> land crouch -> settle.
+# The hips stay on the ground (we cannot physically lift her with keyframes); the visual
+# "jump" comes from the exaggerated arm/spine motion the physics sim would produce.
+JUMP_CROUCH = _mirror({
+    "Spine": (0, 0.95, 0.30), "Spine1": (0, 0.93, 0.36), "Neck": (0, 0.90, 0.44),
+    "LeftArm": (-0.28, -0.72, -0.63), "LeftForeArm": (-0.14, -0.72, -0.68),  # arms swing back
+})
+JUMP_APEX = _mirror({
+    "Spine": (0, 0.98, -0.18), "Spine1": (0, 0.97, -0.22), "Neck": (0, 0.93, -0.36),
+    "LeftShoulder": (0.35, 0.90, 0.0),
+    "LeftArm": (0.42, 0.88, 0.22), "LeftForeArm": (0.18, 0.96, 0.22),  # arms up at apex
+})
+JUMP_LAND = _mirror({
+    "Spine": (0, 0.93, 0.36), "Spine1": (0, 0.92, 0.39), "Neck": (0, 0.88, 0.47),
+    "LeftArm": (0.22, -0.84, 0.50), "LeftForeArm": (0.35, 0.18, 0.92),  # absorb landing
+})
+
+# Walk-start: smooth transition from idle into the first stride.
+# She leans forward slightly, weight shifts to the leading foot.
+WALK_START_LEAN = _mirror({
+    "Spine": (0, 0.98, -0.18), "Spine1": (0, 0.97, -0.22), "Neck": (0, 0.95, -0.30),
+    "LeftArm": (-0.22, -0.84, 0.50), "LeftForeArm": (-0.10, -0.88, 0.47),
+    "RightArm": (0.28, -0.80, 0.53), "RightForeArm": (0.12, -0.86, 0.50),
+})
+# Walk-stop: deceleration lean-back as she settles into idle.
+WALK_STOP_SETTLE = _mirror({
+    "Spine": (0, 0.99, 0.12), "Spine1": (0, 0.99, 0.10), "Neck": (0, 0.98, 0.18),
+    **HANG_L,
+})
 
 # name -> keys [(time ms, targets or None for her neutral idle pose)]
 MOVES: dict[str, list[tuple[float, dict | None]]] = {
@@ -115,6 +145,9 @@ MOVES: dict[str, list[tuple[float, dict | None]]] = {
     "thoughtful": [(0, None), (700, THOUGHTFUL)],  # holds
     "talk": [(0, None), (450, TALK_1), (950, TALK_2), (1450, TALK_1), (1950, None)],
     "apology": [(0, None), (600, APOLOGY), (1300, APOLOGY), (1900, None)],
+    "jump": [(0, None), (200, JUMP_CROUCH), (550, JUMP_APEX), (900, JUMP_LAND), (1300, None)],
+    "walkStart": [(0, None), (300, WALK_START_LEAN)],
+    "walkStop": [(0, None), (350, WALK_STOP_SETTLE), (700, None)],
 }
 
 

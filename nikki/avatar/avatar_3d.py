@@ -53,8 +53,9 @@ _ACTIONS = {
         "sad": "pose", "apology": "apology", "grumpy": "sulk", "dead": "pose",
         "bow": "bow", "thank_you": "thank_you", "talk": "talk",
         "cheer": "cheer", "stretch": "stretch", "wave": "wave", "tease": "tilt_head", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
-        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "happy", "bounce": "happy", "celebrate": "celebrate", "sulk": "sulk", "shrug": "shrug", "tilt_head": "tilt_head", "thoughtful": "thoughtful",
-        # E4 physical reactions from ../nikki-sim
+        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "sim_jump", "bounce": "sim_jump", "celebrate": "celebrate", "sulk": "sulk", "shrug": "shrug", "tilt_head": "tilt_head", "thoughtful": "thoughtful",
+        # E4 transitions and physical reactions from ../nikki-sim
+        "walk_start": "walk_start", "walk_stop": "walk_stop",
         "land": "sim_land_soft", "landing": "sim_land_soft", "land_soft": "sim_land_soft", "land_hard": "sim_land_hard",
         "stumble": "sim_stumble_back", "stumble_back": "sim_stumble_back", "stumble_side": "sim_stumble_side", "slide": "sim_stumble_side",
     },
@@ -102,8 +103,8 @@ PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py rend
 _SELF_ENDING = {
     "michelle": {
         "wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug",
-        "tilt_head", "tease", "celebrate", "talk", "apology",
-        "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side",
+        "tilt_head", "tease", "celebrate", "talk", "apology", "jump", "bounce", "walk_start", "walk_stop",
+        "sim_jump", "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side",
         "land", "landing", "land_soft", "land_hard", "stumble", "stumble_back", "stumble_side",
     },
     # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)

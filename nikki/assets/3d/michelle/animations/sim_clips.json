@@ -33,5 +33,12 @@
     "loop": false,
     "source": "stumble:left",
     "physics": true
+  },
+  {
+    "suffix": "simJump",
+    "action": "sim_jump",
+    "loop": false,
+    "source": "clonex_jump",
+    "physics": true
   }
 ]

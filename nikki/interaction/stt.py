@@ -17,6 +17,9 @@ above the speaker's own voice, so it was never heard at all: in games
 """
 from __future__ import annotations
 
+import os
+import shutil
+import sys
 import threading
 import time
 
@@ -25,7 +28,7 @@ import speech_recognition as sr
 
 from nikki.core import debug_log, latency
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_MODEL
-from nikki.interaction import audio_duck, tts
+from nikki.interaction import audio_duck, stt_filter, tts
 
 # The energy threshold (16-bit RMS) is kept within these bounds however it's
 # set -- by calibrate(), or by listen()'s own dynamic adjustment. Without a
@@ -89,6 +92,16 @@ _preload_started = False
 last_transcribe_s: float | None = None
 
 
+def _has_nvidia_gpu() -> bool:
+    """Is an NVIDIA driver installed? Asked before the GPU attempt, without
+    importing torch: on a machine with no NVIDIA card that import is ~2 s and
+    hundreds of MB of RAM spent only to learn the GPU isn't there."""
+    if sys.platform == "win32":
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        return os.path.exists(os.path.join(system_root, "System32", "nvcuda.dll"))
+    return shutil.which("nvidia-smi") is not None
+
+
 def _load_whisper():
     """The local model, loaded on first use: on the GPU if CTranslate2 can
     drive it, else on the CPU in int8. None if it can't be loaded at all,
@@ -97,11 +110,13 @@ def _load_whisper():
     with _whisper_lock:
         if _whisper_model is not None or _whisper_failed is not None:
             return _whisper_model
+        gpu = _has_nvidia_gpu()
         try:
-            try:
-                import torch  # noqa: F401 -- puts its cuDNN/cuBLAS DLLs where CTranslate2 looks for them
-            except (ImportError, OSError):
-                pass
+            if gpu:
+                try:
+                    import torch  # noqa: F401 -- puts its cuDNN/cuBLAS DLLs where CTranslate2 looks for them
+                except (ImportError, OSError):
+                    pass
             from faster_whisper import WhisperModel
         except (ImportError, OSError) as exc:
             _whisper_failed = f"faster-whisper isn't installed ({exc})"
@@ -109,7 +124,8 @@ def _load_whisper():
             return None
         started = time.monotonic()
         reason = ""
-        for device, compute_type in (("cuda", "float16"), ("cpu", "int8")):
+        attempts = (("cuda", "float16"), ("cpu", "int8")) if gpu else (("cpu", "int8"),)
+        for device, compute_type in attempts:
             try:
                 model = WhisperModel(STT_MODEL, device=device, compute_type=compute_type)
                 # A GPU whose libraries are missing fails here, not at load.
@@ -125,6 +141,16 @@ def _load_whisper():
         _whisper_failed = reason
         print(f"Nikki: couldn't load the speech model {STT_MODEL!r} ({reason}) -- using Google Web Speech instead", flush=True)
         return None
+
+
+def warmup(blocking: bool = True) -> bool:
+    """Load and warm up the local Whisper model, blocking until loaded if requested."""
+    if STT_BACKEND == "google":
+        return True
+    if blocking:
+        return _load_whisper() is not None
+    preload()
+    return ready()
 
 
 def preload() -> None:
@@ -150,7 +176,17 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
     raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     segments, _info = model.transcribe(samples, language="en", vad_filter=True, condition_on_previous_text=False)
-    return " ".join(s.text.strip() for s in segments if s.no_speech_prob < _NO_SPEECH_PROB and s.text.strip())
+    text = " ".join(
+        s.text.strip()
+        for s in segments
+        if s.no_speech_prob < _NO_SPEECH_PROB
+        and s.text.strip()
+        and stt_filter.keep_segment(s.no_speech_prob, getattr(s, "avg_logprob", None), getattr(s, "compression_ratio", None))
+    )
+    cleaned = stt_filter.clean_transcript(text)
+    if cleaned != text:
+        debug_log.log("stt", action="hallucination_dropped", heard=text[:120], kept=cleaned[:120])
+    return cleaned
 
 
 def _transcribe(audio: sr.AudioData) -> str | None:
@@ -218,6 +254,46 @@ def _resolve_device() -> int | None:
         names = ", ".join(sorted({name for _, name in inputs}))
         print(f"Nikki: no microphone matches NIKKI_MIC={MIC_DEVICE!r} -- using the default. Microphones: {names}", flush=True)
     return _device_index
+
+
+def list_microphones() -> list[tuple[int, str]]:
+    """Return all available audio input devices as (index, name) tuples."""
+    try:
+        import pyaudio
+        audio = pyaudio.PyAudio()
+        try:
+            inputs = []
+            seen_names = set()
+            for i in range(audio.get_device_count()):
+                try:
+                    info = audio.get_device_info_by_index(i)
+                    if info.get("maxInputChannels", 0) > 0:
+                        name = info.get("name", f"Microphone {i}")
+                        if name not in seen_names:
+                            inputs.append((i, name))
+                            seen_names.add(name)
+                except Exception:
+                    pass
+            return inputs
+        finally:
+            audio.terminate()
+    except Exception:
+        return []
+
+
+def set_microphone_device(target: str | int | None) -> None:
+    """Dynamically set the active microphone device by index or partial name."""
+    global _device_index, _device_resolved
+    if target is None or target == "":
+        _device_index = None
+    elif isinstance(target, int):
+        _device_index = target
+    elif str(target).isdigit():
+        _device_index = int(target)
+    else:
+        mics = list_microphones()
+        _device_index = next((i for i, name in mics if str(target).lower() in name.lower()), None)
+    _device_resolved = True
 
 
 def _microphone() -> sr.Microphone:
@@ -387,6 +463,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 # row (e.g. every turn of a voice game); callers that want to say so
                 # check last_status.
                 print(f"Nikki: no microphone available ({exc})", flush=True)
+                last_status = "no_mic"
+                return None
+            except Exception as exc:
+                print(f"Nikki: microphone listen failed ({type(exc).__name__}: {exc})", flush=True)
                 last_status = "no_mic"
                 return None
         finally:

@@ -17,7 +17,8 @@ from nikki.avatar.performance import EMOTION_SPECS, body_for, build_performance,
 def test_matrix_covers_every_mood():
     """Every mood the pipeline can express has a full performance spec, so
     an emotion can never silently fall back to a partial performance."""
-    assert set(EMOTION_SPECS) == set(moods.MOODS)
+    # (Extra rows are fine: the model may name emotions beyond the mood set.)
+    assert set(moods.MOODS) <= set(EMOTION_SPECS)
 
 
 def test_matrix_rows_have_all_four_columns():

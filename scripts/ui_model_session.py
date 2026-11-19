@@ -107,6 +107,7 @@ requests.post = gated_post
 from nikki.interaction import tts  # noqa: E402
 
 tts._HAS_OMNIVOICE = False  # no audio; say() still notifies listeners
+tts._LIGHT_VOICE = False
 tts._OMNIVOICE_MISSING = "model session"
 
 from nikki.ai import llm  # noqa: E402

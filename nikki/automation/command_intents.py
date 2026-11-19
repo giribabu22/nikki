@@ -62,6 +62,22 @@ _GET_DOWN_RE = re.compile(
     _LEAD + r"(?:(?:get|come|jump|hop|climb) (?:down|off)(?: from)?(?: the| my| this)?(?: window)?|get off (?:my|the|this) window)" + _TAIL,
     re.IGNORECASE,
 )
+_SIT_CHAIR_RE = re.compile(
+    _LEAD + r"(?:(?:take a |have a )?seat|sit(?: down)?(?: in| on)?(?: the| a| your)?(?: chair| stool)?|sit)" + _TAIL,
+    re.IGNORECASE,
+)
+_STAND_UP_RE = re.compile(
+    _LEAD + r"(?:stand(?: up)?|get up)" + _TAIL,
+    re.IGNORECASE,
+)
+_PHONE_RE = re.compile(
+    _LEAD + r"(?:(?:check|look at|open|use) (?:your |the )?phone|phone(?: time)?)" + _TAIL,
+    re.IGNORECASE,
+)
+_BALL_RE = re.compile(
+    _LEAD + r"(?:play(?: with)? (?:the |a |your )?ball|bounce (?:the |a )?ball|ball(?: time)?)" + _TAIL,
+    re.IGNORECASE,
+)
 
 _FOLLOW_LINES = ("Okay, I'm right behind you.", "Lead the way!", "On my way. I'll stick with you.")
 _STAY_LINES = ("Okay, I'll stay right here.", "Got it, staying put.")
@@ -116,6 +132,19 @@ _STOP_MUSIC_RE = re.compile(
     r"\bstop (?:the |that |this |my |playing |all )?(?:music|songs?|tracks?|playlist|playing)\b"
 )
 _WEATHER_ASK_RE = re.compile(r"\b(?:what'?s|what is|how'?s|how is|check|today|outside|current|tell me)\b")
+_PROJECT_NAME_RE = re.compile(r"\b(?:called|named|name it|for)\s+(?P<name>[\w][\w .-]{0,40})$", re.IGNORECASE)
+# "what time is it in tokyo" (SYSTEM_TIME used to answer with the local time).
+_TIME_IN_RE = re.compile(r"\btime (?:is it |now |right now )?(?:in|at) (?!home\b)[a-z]")
+# "open github.com": a domain is a website, not an app name.
+_DOMAIN_RE = re.compile(r"\b(?:open|go to|visit)\s+(?:https?://)?(?:www\.)?[\w-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|app)\b")
+_CURRENCY_WORDS_RE = re.compile(r"\b(?:dollars?|rupees?|euros?|pounds?|yen|usd|eur|gbp|inr|jpy|aud|dirhams?|yuan)\b")
+# Focus mode asked for -- not any sentence containing "focus"/"focusing"
+# ("we are only focusing on the MDP model for now" turned it on).
+_FOCUS_RE = re.compile(
+    r"\bfocus (?:mode|time|session|timer|for \d|for (?:a|an|one|two|half|ten|fifteen|twenty|thirty|forty|sixty))\b"
+    r"|\b(?:do not disturb|dnd)\b"
+    r"|^(?:(?:ok(?:ay)?|nikki|please)[, ]+)*(?:let me|i need to|i want to|help me|time to) focus\b"
+)
 _TIMER_RE = re.compile(r"\b(?:set|start|make)\b.*\b(?:timer|alarm)\b|\b(?:timer|alarm) (?:for|of)\b")
 
 
@@ -139,7 +168,9 @@ def register_all_intents(cmd_mod: Any) -> None:
                 history_msgs = conv.build_history() if conv is not None else []
                 res = intelligence.generate_conversational_response(state, text, history=history_msgs, stream=False)
                 if res:
-                    if isinstance(res, dict):
+                    if isinstance(res, dict) and res.get("offline"):
+                        pass  # the model didn't answer: fall through to _ai_reply / _report_offline
+                    elif isinstance(res, dict):
                         speech = res.get("speech", "")
                         emotion = res.get("emotion") or emotion_hint or getattr(state, "mood", None)
                         body = res.get("body_action") or body_hint
@@ -202,6 +233,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         words = cleaned.split()
         if len(words) > 3:
             return False
+        # "and also okay", "but okay" carry on a sentence; they don't answer one.
+        if words and words[0].strip(",.!?") in ("and", "also", "but", "so", "then"):
+            return False
         if any(w in cleaned for w in ("focus", "reminder", "guard", "hand play", "interview", "gesture", "music", "app", "game", "mode")):
             return False
         # "please" alone is a yes; "please open chrome" is a request.
@@ -218,7 +252,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         cleaned = t.strip().lower()
         if len(cleaned.split()) > 3:
             return False
-        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "follow", "window")):
+        # "Nothing much", "nothing bro", "nothing at all" answer "what are you
+        # doing?" -- small talk, not "cancel". (An open yes/no question is
+        # resolved before intents are matched, so a "nothing" reply there
+        # still counts as a no.)
+        if cleaned.startswith("nothing") and len(cleaned.split()) > 1:
+            return False
+        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "follow", "window", "disturb")):
             return False
         return threads.is_cancel(cleaned) or threads.parse_yes_no(cleaned) is False or cleaned in ("cancel", "stop", "abort", "no", "nope")
 
@@ -248,11 +288,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         ask_question = cmd_mod._ask_question(text.lower(), text)
         if not ask_question:
             tts.say("Ask me anything! Say 'ask nikki' and then your question.")
+        elif not llm.available():
+            tts.say("Set NIKKI_LLM_API_KEY (or use NIKKI_LLM_BACKEND=local) so I can think that one through.")
         else:
             conv = getattr(state, "conversation", None)
             replied = cmd_mod._ai_reply(state, ask_question, conv, tools=False)
             if not replied:
-                cmd_mod._report_offline(state, ask_question)
+                tts.say(cmd_mod._cant_answer_line(True))
         return ActionResult(intent="ASK_NIKKI")
 
     REGISTRY.register(Intent(
@@ -326,6 +368,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         model is asked while she says she's looking, and her answer joins
         the conversation, so "how do I fix it?" carries on from it."""
         import threading as _threading
+        from nikki.core import permissions
+        if not permissions.is_granted("screen_inspection"):
+            cmd_mod._say(state, "I don't have permission to inspect your screen. You can grant screen permission in the Nikki Hub.",
+                         reason="I said that because screen inspection permission is not granted.")
+            return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
         from nikki.perception import proactive_vision
 
         if not llm.available():
@@ -381,6 +428,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="MEDIA_PREVIOUS")
 
     def _handle_clipboard_read(state, text, **_kw):
+        from nikki.core import permissions
+        if not permissions.is_granted("personal_info"):
+            cmd_mod._say(state, "I don't have permission to read your clipboard. You can grant personal info access in the Nikki Hub.",
+                         reason="I said that because personal info permission is not granted.")
+            return ActionResult(intent="CLIPBOARD_READ", ok=False)
         system_control.read_clipboard()
         return ActionResult(intent="CLIPBOARD_READ")
 
@@ -397,7 +449,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_BATTERY", description="Battery percentage", risk=Risk.LOW, priority=60, category="System", matcher=["battery"], handler=_handle_battery))
     REGISTRY.register(Intent(name="SYSTEM_STATUS", description="CPU and memory status", risk=Risk.LOW, priority=55, category="System", matcher=["cpu", "system status", "system usage", "how's my computer", "how is my computer"], handler=_handle_status))
     REGISTRY.register(Intent(name="SYSTEM_DISK", description="Disk space", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "disk" in t and any(w in t for w in ("space", "storage", "how much space", "free space")), handler=_handle_disk))
-    REGISTRY.register(Intent(name="SYSTEM_NETWORK", description="Network connection status", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: ("network" in t and any(w in t for w in ("status", "check", "connection"))) or "am i online" in t or "are we online" in t, handler=_handle_network))
+    REGISTRY.register(Intent(name="SYSTEM_NETWORK", description="Network connection status", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: ("network" in t and any(w in t for w in ("status", "check", "connection"))) or any(p in t for p in ("am i online", "are we online", "connected to the internet", "internet connection", "is the internet working", "is my internet working", "internet down")), handler=_handle_network))
     REGISTRY.register(Intent(name="SYSTEM_PROCESSES", description="Running processes", risk=Risk.LOW, priority=60, category="System", matcher=["what's running", "top processes", "running processes", "what processes"], handler=_handle_processes))
     REGISTRY.register(Intent(name="SYSTEM_UPTIME", description="Computer uptime", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: (("uptime" in t or ("how long" in t and any(w in t for w in ("computer", "pc", "system", "laptop")))) and "been on" in t) or ("uptime" in t and "how long" not in t), handler=_handle_uptime))
     REGISTRY.register(Intent(name="SYSTEM_LOCK", description="Lock the computer screen", risk=Risk.MEDIUM, priority=60, category="System", matcher=_wants_lock, handler=_handle_lock))
@@ -406,8 +458,8 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_UP", description="Turn volume up", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("up", "increase", "louder")), handler=_handle_volume_up))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_DOWN", description="Turn volume down", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("down", "decrease", "lower", "quieter")), handler=_handle_volume_down))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_MUTE", description="Toggle volume mute", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and "mute" in t, handler=_handle_volume_mute))
-    REGISTRY.register(Intent(name="MEDIA_NEXT", description="Skip to next track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=["next track", "skip song", "skip track"], handler=_handle_media_next))
-    REGISTRY.register(Intent(name="MEDIA_PREVIOUS", description="Play previous track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "previous track" in t or "last track" in t or "last song" in t or ("go back" in t and "track" in t), handler=_handle_media_previous))
+    REGISTRY.register(Intent(name="MEDIA_NEXT", description="Skip to next track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=["next track", "next song", "skip song", "skip this song", "skip track"], handler=_handle_media_next))
+    REGISTRY.register(Intent(name="MEDIA_PREVIOUS", description="Play previous track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "previous track" in t or "previous song" in t or "last track" in t or "last song" in t or ("go back" in t and "track" in t), handler=_handle_media_previous))
     REGISTRY.register(Intent(name="CLIPBOARD_READ", description="Read clipboard contents", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "clipboard" in t and any(w in t for w in ("read", "what's on", "what is on")), handler=_handle_clipboard_read))
     REGISTRY.register(Intent(name="CLIPBOARD_COPY", description="Copy text to clipboard", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: t.startswith("copy "), handler=_handle_clipboard_copy))
 
@@ -713,7 +765,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WEATHER_LOCATION", description="Weather forecast for a city", risk=Risk.LOW, priority=70, category="Info & Web", matcher=lambda t: "weather" in t and "in" in t, handler=_handle_weather_location))
     REGISTRY.register(Intent(name="WEATHER_CURRENT", description="Current weather in your city", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "weather" in t and not t.startswith(("why", "what for")) and bool(_WEATHER_ASK_RE.search(t)), handler=_handle_weather_current))
     REGISTRY.register(Intent(name="WHO_IS", description="Search wikipedia for a person", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "who is" in t, handler=_handle_who_is))
-    REGISTRY.register(Intent(name="TIME_IN", description="Time in another timezone", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "time in" in t, handler=_handle_time_in))
+    REGISTRY.register(Intent(name="TIME_IN", description="Time in another timezone", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "time in" in t or bool(_TIME_IN_RE.search(t)), handler=_handle_time_in))
     REGISTRY.register(Intent(name="TIME_AT_HOME", description="Time in your home location", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["time at home", "time in home", "what time is it at home"], handler=_handle_time_at_home))
     REGISTRY.register(Intent(name="WHERE_DO_I_LIVE", description="Remind you where you live", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["where do i live", "what's my city", "what is my city", "where am i from"], handler=_handle_where_do_i_live))
     REGISTRY.register(Intent(name="USER_PROJECTS", description="Remind you what projects you're working on", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["my projects", "what are my projects", "what am i working on"], handler=_handle_user_projects))
@@ -721,7 +773,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="TRANSLATE", description="Translate words into English", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "translate" in t, handler=_handle_translate))
     REGISTRY.register(Intent(name="DEFINE", description="Dictionary definition of a word", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "define" in t or ("what does" in t and "mean" in t), handler=_handle_define))
     REGISTRY.register(Intent(name="CALCULATE", description="Math calculation", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "calculate" in t or ("what is" in t and any(op in t for op in ("+", "-", "times", "divided", "percent"))), handler=_handle_calculate))
-    REGISTRY.register(Intent(name="CURRENCY", description="Currency conversion rate", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "currency" in t or "exchange rate" in t or ("convert" in t and any(c in t.upper() for c in ("USD", "EUR", "GBP", "INR", "JPY", "AUD"))), handler=_handle_currency))
+    REGISTRY.register(Intent(name="CURRENCY", description="Currency conversion rate", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "currency" in t or "exchange rate" in t or ("convert" in t and bool(_CURRENCY_WORDS_RE.search(t))), handler=_handle_currency))
     REGISTRY.register(Intent(name="MY_IP", description="Find your external IP address", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["what's my ip", "my ip address", "what is my ip"], handler=_handle_my_ip))
     REGISTRY.register(Intent(name="REPEAT_THAT", description="Repeat the last line Nikki spoke", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["repeat that", "say that again", "what did you say"], handler=_handle_repeat_that))
     REGISTRY.register(Intent(name="GOLD_DASHBOARD", description="Open gold buying dashboard", risk=Risk.LOW, priority=70, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("dashboard", "chart", "ui", "page")), handler=_handle_gold_dashboard))
@@ -732,7 +784,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="BROWSE_FORWARD", description="Go forward to the next web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go forward", "browser forward", "next page"], handler=_handle_browse_forward))
     REGISTRY.register(Intent(name="BROWSE_READ", description="Read the current page title and clickable links", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["read this page", "read the page", "read the links", "what's on this page", "list links"], handler=_handle_browse_read))
     REGISTRY.register(Intent(name="BROWSE_CLICK", description="Click a link or result on the active browser page", risk=Risk.LOW, priority=74, category="Accessibility", matcher=lambda t: t.startswith(("click link ", "open link ", "click result ", "open result ")) or any(p in t for p in ("first link", "second link", "third link", "first result", "second result", "third result")), handler=_handle_browse_click))
-    REGISTRY.register(Intent(name="OPEN_WEBSITE", description="Open a specific website", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "website" in t, handler=_handle_open_website))
+    REGISTRY.register(Intent(name="OPEN_WEBSITE", description="Open a specific website", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "website" in t or bool(_DOMAIN_RE.search(t)), handler=_handle_open_website))
     REGISTRY.register(Intent(name="WEB_SEARCH", description="Search Google or web", risk=Risk.LOW, priority=55, category="Info & Web", matcher=lambda t: "search" in t or "google" in t, handler=_handle_web_search))
     REGISTRY.register(Intent(name="OPEN_EMAIL", description="Open your email client", risk=Risk.MEDIUM, priority=65, category="Info & Web", matcher=lambda t: "open" in t and any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_email))
 
@@ -755,11 +807,20 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="open_app", detail=target, is_action=False, ok=False)
 
     def _handle_create_project(state, text, **_kw):
-        name = stt.listen(6)
-        if name:
-            cmd_mod._create_project(name)
-            cmd_mod._action_done(state, "create_project", name)
-        return ActionResult(intent="create_project", detail=name or "", is_action=False)
+        # "create a new project called demo": the name is already in the
+        # sentence. It used to be ignored -- she listened for 6 s in silence
+        # and, hearing nothing, said nothing at all.
+        named = _PROJECT_NAME_RE.search(text)
+        name = named.group("name").strip(" .!?") if named else ""
+        if not name:
+            tts.say("What should I call the project?")
+            name = (stt.listen(6) or "").strip(" .!?")
+        if not name:
+            tts.say("I didn't catch a name, so I haven't created anything. Say 'create a project called' and the name.")
+            return ActionResult(intent="create_project", ok=False)
+        cmd_mod._create_project(name)
+        cmd_mod._action_done(state, "create_project", name)
+        return ActionResult(intent="create_project", detail=name, is_action=False)
 
     def _handle_open_routine(state, text, **_kw):
         cmd_mod._open_routine_apps()
@@ -1025,8 +1086,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         return _delegate_conversational(state, text, "HAPPY_BIRTHDAY")
 
     def _handle_meeting_join(state, text, browser=None, **_kw):
-        meetings.check_and_join_due(browser)
-        return ActionResult(intent="MEETING_JOIN")
+        said_before = tts.last_said_at
+        joined = meetings.check_and_join_due(browser)
+        if not joined and tts.last_said_at == said_before:
+            # Nothing on now: say so (it used to stay silent, which looks broken).
+            tts.say("You don't have a meeting on right now. Add your meetings in data/meetings.json and I'll join them when they start.")
+        return ActionResult(intent="MEETING_JOIN", detail=joined or "")
 
     def _handle_meeting_collect(state, text, browser=None, **_kw):
         meetings.collect_from_google_meet(browser)
@@ -1114,11 +1179,11 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="TODO_DONE", description="Mark a to-do item complete", risk=Risk.LOW, priority=76, category="Daily", matcher=lambda t: notes.parse_complete_todo(t) is not None, handler=_handle_todo_done))
     REGISTRY.register(Intent(name="DAY_VIEW_SHOW", description="Open the Day View and list notes and to-dos", risk=Risk.LOW, priority=75, category="Daily", matcher=lambda t: any(p in t for p in _DAY_VIEW_PHRASES), handler=_handle_day_view))
     REGISTRY.register(Intent(name="MORNING_BRIEFING", description="Listen to morning briefing", risk=Risk.LOW, priority=60, category="Daily", matcher=["brief me", "morning briefing", "daily briefing"], handler=_handle_morning_briefing))
-    REGISTRY.register(Intent(name="EVENING_RECAP", description="Listen to evening recap", risk=Risk.LOW, priority=60, category="Daily", matcher=["recap my day", "how was my day", "end of day", "end-of-day"], handler=_handle_evening_recap))
+    REGISTRY.register(Intent(name="EVENING_RECAP", description="Listen to evening recap", risk=Risk.LOW, priority=60, category="Daily", matcher=["recap my day", "evening recap", "how was my day", "end of day", "end-of-day"], handler=_handle_evening_recap))
     REGISTRY.register(Intent(name="TOOK_BREAK", description="Tell Nikki you stepped away for a break", risk=Risk.LOW, priority=60, category="Daily", matcher=["took a break", "taking a break", "i stretched", "back from a break"], handler=_handle_took_break))
     REGISTRY.register(Intent(name="HOW_DO_YOU_FEEL", description="Ask Nikki how she's feeling", risk=Risk.LOW, priority=60, category="Companion", matcher=["how do you feel", "what's your mood", "how are you feeling", "how are you"], handler=_handle_how_do_you_feel))
-    REGISTRY.register(Intent(name="AFFECTION_STATUS", description="Check how much Nikki likes you", risk=Risk.LOW, priority=60, category="Companion", matcher=["do you love me", "how much do you like me", "are we friends"], handler=_handle_affection))
-    REGISTRY.register(Intent(name="RELATIONSHIP_STATUS", description="Relationship tier and nickname readout", risk=Risk.LOW, priority=60, category="Companion", matcher=["how close are we", "what level are we", "relationship status", "where do we stand"], handler=_handle_relationship))
+    REGISTRY.register(Intent(name="AFFECTION_STATUS", description="Check how much Nikki likes you", risk=Risk.LOW, priority=60, category="Companion", matcher=["do you love me", "how much do you like me", "do you like me", "are we friends"], handler=_handle_affection))
+    REGISTRY.register(Intent(name="RELATIONSHIP_STATUS", description="Relationship tier and nickname readout", risk=Risk.LOW, priority=60, category="Companion", matcher=["how close are we", "how is our relationship", "what level are we", "relationship status", "where do we stand"], handler=_handle_relationship))
     REGISTRY.register(Intent(name="PRAISE", description="Praise Nikki", risk=Risk.LOW, priority=60, category="Companion", matcher=["good job", "well done", "proud of you"], handler=_handle_praise))
     REGISTRY.register(Intent(name="HAPPY_BIRTHDAY", description="Wish Nikki happy birthday", risk=Risk.LOW, priority=60, category="Companion", matcher=["happy birthday"], handler=_handle_happy_birthday))
     REGISTRY.register(Intent(name="MEETING_JOIN", description="Join due Google Meet meeting", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: "meeting" in t and ("join" in t or "create" in t), handler=_handle_meeting_join))
@@ -1128,6 +1193,10 @@ def register_all_intents(cmd_mod: Any) -> None:
     # ── Memory & Privacy ─────────────────────────────────────────────────────
 
     def _handle_remember(state, text, **_kw):
+        from nikki.core import permissions
+        if not permissions.is_granted("personal_info"):
+            tts.say("I don't have permission to record personal memory facts. You can grant access in the Nikki Hub.")
+            return ActionResult(intent="remember_fact", ok=False)
         t_l = text.lower()
         parsed = parse_remember_command(text)
         if parsed is None:
@@ -1370,16 +1439,25 @@ def register_all_intents(cmd_mod: Any) -> None:
         cmd_mod._handle_hand_play(text.lower(), state)
         return ActionResult(intent="HAND_PLAY")
 
+    def _gesture_off_hint(text):
+        """A short command for a gesture feature while gesture control is off
+        gets told why nothing happened; a longer sentence that merely
+        contains the word ("the precision of this model") falls through."""
+        if len(text.split()) > 5:
+            return None
+        tts.say("Gesture control isn't on right now. Say 'turn on gesture control' first.")
+        return ActionResult(intent="GESTURE_OFF_HINT", ok=False)
+
     def _handle_gesture_recenter(state, text, **_kw):
         if not cmd_mod._gesture_control_running(state):
-            return None
+            return _gesture_off_hint(text)
         state.gestures.recenter()
         tts.say("Recentered. Wherever you're facing now is the middle.")
         return ActionResult(intent="GESTURE_RECENTER")
 
     def _handle_gesture_precision(state, text, **_kw):
         if not cmd_mod._gesture_control_running(state):
-            return None
+            return _gesture_off_hint(text)
         t_l = text.lower()
         precise = not any(word in t_l for word in ("off", "stop", "normal"))
         state.gestures.set_precision(precise)
@@ -1414,7 +1492,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="gesture_control", detail="on", is_action=False)
         return ActionResult(intent="GESTURE_CONTROL")
 
-    REGISTRY.register(Intent(name="FOCUS_MODE", description="Enable Do Not Disturb focus mode", risk=Risk.MEDIUM, priority=70, category="Controls", matcher=lambda t: "focus" in t or "do not disturb" in t or "dnd" in t, handler=_handle_focus_mode))
+    REGISTRY.register(Intent(name="FOCUS_MODE", description="Enable Do Not Disturb focus mode", risk=Risk.MEDIUM, priority=70, category="Controls", matcher=_FOCUS_RE, handler=_handle_focus_mode))
     REGISTRY.register(Intent(name="GUARD_MODE_ON", description="Enable desk presence watch guard mode", risk=Risk.MEDIUM, priority=70, category="Controls", matcher=["guard mode on", "watch my desk", "keep guard", "start guarding"], handler=_handle_guard_on))
     REGISTRY.register(Intent(name="GUARD_MODE_OFF", description="Disable desk guard mode", risk=Risk.MEDIUM, priority=70, category="Controls", matcher=["guard mode off", "stop guarding", "stand down"], handler=_handle_guard_off))
     REGISTRY.register(Intent(name="GUARD_LOG", description="Read recent presence guard alerts", risk=Risk.LOW, priority=65, category="Controls", matcher=["guard log", "anyone come by", "did anyone come by"], handler=_handle_guard_log))
@@ -1480,7 +1558,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="CHECK_UPDATES", description="Check if a newer Nikki version is available", risk=Risk.LOW, priority=70, category="General", matcher=["check for updates", "check updates", "any updates"], handler=_handle_check_updates))
     REGISTRY.register(Intent(name="DOWNLOAD_MODELS", description="Open the GUI model downloader", risk=Risk.LOW, priority=70, category="General", matcher=["download models", "download voice models", "model downloader"], handler=_handle_download_models))
-    REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much")), handler=_handle_talk_report))
+    REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much", "talk report")), handler=_handle_talk_report))
     REGISTRY.register(Intent(name="WHY_SAID_THAT", description="Explain the true reason Nikki spoke her previous line", risk=Risk.LOW, priority=85, category="Just Talking", matcher=_WHY_SAID_RE, handler=_handle_why_said_that))
     # -- M7: voice + gaze ("click this", "switch to this window") ------------
 
@@ -1682,6 +1760,26 @@ def register_all_intents(cmd_mod: Any) -> None:
         state.bus.publish("companion_request", mode="get_down")
         return ActionResult(intent="PET_GET_DOWN", is_action=True, detail="down")
 
+    def _handle_sit_chair(state, text, **_kw):
+        tts.say("Taking a seat in my chair.")
+        state.bus.publish("companion_request", mode="sit")
+        return ActionResult(intent="PET_SIT_CHAIR", is_action=True, detail="sit")
+
+    def _handle_stand_up(state, text, **_kw):
+        tts.say("Standing back up.")
+        state.bus.publish("companion_request", mode="stand")
+        return ActionResult(intent="PET_STAND_UP", is_action=True, detail="stand")
+
+    def _handle_phone(state, text, **_kw):
+        tts.say("Checking my phone.")
+        state.bus.publish("companion_request", mode="phone")
+        return ActionResult(intent="PET_PHONE", is_action=True, detail="phone")
+
+    def _handle_ball(state, text, **_kw):
+        tts.say("Playing with my ball!")
+        state.bus.publish("companion_request", mode="ball")
+        return ActionResult(intent="PET_BALL", is_action=True, detail="ball")
+
     def _handle_user_name(state, text, **_kw):
         tts.say(f"You're {cmd_mod._user_name(state)}.")
         return ActionResult(intent="USER_NAME_TELL")
@@ -1716,11 +1814,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         return _delegate_conversational(state, text, "GOODNIGHT", emotion_hint="sleepy")
 
     def _handle_quit(state, text, **_kw):
-        tts.perform(f"Shutting down. Bye {cmd_mod._user_name(state)}.", "happy", body="wave")
         if state.on_quit:
             state.on_quit()
-        else:
-            tts.say("Actually, I don't have a way to shut myself down right now.")
+            return ActionResult(intent="QUIT", speech=f"Shutting down. Bye {cmd_mod._user_name(state)}.", emotion="happy")
+        tts.say("Actually, I don't have a way to shut myself down right now.")
         return ActionResult(intent="QUIT")
 
     REGISTRY.register(Intent(name="NAME_TELL", description="Tell Nikki's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is your name", "your name"], handler=_handle_name))
@@ -1728,6 +1825,10 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="PET_STOP_FOLLOW", description="Ask Nikki to stop following and stay where she is", risk=Risk.LOW, priority=77, category="Pet", matcher=lambda t: _STOP_FOLLOW_RE.search(t) is not None, handler=_handle_stop_follow))
     REGISTRY.register(Intent(name="PET_SIT_ON_WINDOW", description="Ask Nikki to sit on top of your window", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _SIT_WINDOW_RE.search(t) is not None, handler=_handle_sit_on_window))
     REGISTRY.register(Intent(name="PET_GET_DOWN", description="Ask Nikki to get down from the window", risk=Risk.LOW, priority=77, category="Pet", matcher=lambda t: _GET_DOWN_RE.search(t) is not None, handler=_handle_get_down))
+    REGISTRY.register(Intent(name="PET_SIT_CHAIR", description="Ask Nikki to sit down in her chair", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _SIT_CHAIR_RE.search(t) is not None, handler=_handle_sit_chair))
+    REGISTRY.register(Intent(name="PET_STAND_UP", description="Ask Nikki to stand up", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _STAND_UP_RE.search(t) is not None, handler=_handle_stand_up))
+    REGISTRY.register(Intent(name="PET_PHONE", description="Ask Nikki to check her phone", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _PHONE_RE.search(t) is not None, handler=_handle_phone))
+    REGISTRY.register(Intent(name="PET_BALL", description="Ask Nikki to play with her ball", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _BALL_RE.search(t) is not None, handler=_handle_ball))
     REGISTRY.register(Intent(name="FACE_LEARN", description="Take new photos to recognize the user's face better", risk=Risk.LOW, priority=75, category="General", matcher=lambda t: _LEARN_FACE_RE.search(t) is not None, handler=_handle_learn_face))
     REGISTRY.register(Intent(name="USER_NAME_TELL", description="Tell the user's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is my name", "what's my name", "who am i"], handler=_handle_user_name))
     def _match_hello(t: str) -> bool:
@@ -1748,7 +1849,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="APOLOGY", description="Respond to user's apology with kindness", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("sorry", "my bad", "i apologize", "excuse me", "pardon me")), handler=_handle_apology))
     REGISTRY.register(Intent(name="USER_EMPATHY", description="Support the user when they share how they are feeling", risk=Risk.LOW, priority=64, category="Companion", matcher=_match_empathy, handler=_handle_user_empathy))
     REGISTRY.register(Intent(name="ABOUT_NIKKI", description="Tell the user who Nikki is and what she can do", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: _asks_about_nikki(t), handler=_handle_about_nikki))
-    REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities conversationally", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("what can you do", "what are your skills", "how can you help", "what do you do", "what else can you do")), handler=_handle_what_can_you_do))
+    REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities conversationally", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("what can you do", "what are your skills", "how can you help", "what do you do", "what else can you do", "what kind of things can you do", "what things can you do", "what all can you do")), handler=_handle_what_can_you_do))
     REGISTRY.register(Intent(name="FUN_FACT", description="Share a curious or interesting fun fact", risk=Risk.LOW, priority=60, category="Companion", matcher=["tell me a fact", "fun fact", "tell me something interesting", "random fact", "interesting fact"], handler=_handle_fun_fact))
     REGISTRY.register(Intent(name="HOW_IS_YOUR_DAY", description="Check in on Nikki's day and activities", risk=Risk.LOW, priority=61, category="Companion", matcher=["how is your day", "how's your day", "how has your day been", "how was your day", "how's it going", "how are things"], handler=_handle_how_is_your_day))
     REGISTRY.register(Intent(name="CONVERSATIONAL_OK", description="Acknowledge conversational affirmative remarks", risk=Risk.LOW, priority=55, category="Companion", matcher=lambda t: t.strip().lower() in ("ok", "okay", "cool", "awesome", "great", "nice", "sounds good", "sweet", "perfect"), handler=_handle_ok))
@@ -1756,4 +1857,13 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="HELP", description="Show or speak available commands", risk=Risk.LOW, priority=60, category="General", matcher=["help"], handler=_handle_help))
     REGISTRY.register(Intent(name="BYE", description="Say goodbye and sleep", risk=Risk.LOW, priority=60, category="General", matcher=["bye"], handler=_handle_bye))
     REGISTRY.register(Intent(name="GOODNIGHT", description="Say good night and sleep", risk=Risk.LOW, priority=61, category="General", matcher=lambda t: len(t.split()) <= 6 and social_cues.classify(t) == "user_said_goodnight", handler=_handle_goodnight))
-    REGISTRY.register(Intent(name="QUIT", description="Shut down Nikki desktop app", risk=Risk.MEDIUM, priority=90, category="General", matcher=["quit", "exit", "shut down", "shutdown"], handler=_handle_quit))
+    def _match_quit(t: str) -> bool:
+        clean = t.strip().lower()
+        if clean in ("quit", "exit", "shutdown", "shut down", "exit now", "quit now", "exit app", "quit app", "close app", "close nikki", "exit nikki", "quit nikki", "please exit", "please quit"):
+            return True
+        words = clean.split()
+        if len(words) <= 3 and any(w in ("quit", "exit", "shutdown") for w in words):
+            return True
+        return False
+
+    REGISTRY.register(Intent(name="QUIT", description="Shut down Nikki desktop app", risk=Risk.LOW, priority=90, category="General", matcher=_match_quit, handler=_handle_quit))

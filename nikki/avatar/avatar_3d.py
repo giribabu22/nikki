@@ -445,7 +445,7 @@ class Avatar3DView(QQuickWidget):
         from PySide6.QtCore import QPoint
         if hasattr(c, "mapToGlobal") and c.isVisible():
             pos = c.mapToGlobal(QPoint(0, 0))
-            if not getattr(self, "_synced_visible", False) or (self.x(), self.y()) != (pos.x(), pos.y()):
+            if not getattr(self, "_synced_visible", False):
                 self._synced_visible = True
                 print(f"Nikki 3D: Viewport overlaid at screen ({pos.x()}, {pos.y()}) [size {c.width()}x{c.height()}]", flush=True)
         else:

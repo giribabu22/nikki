@@ -42,12 +42,16 @@ _TABLE = [
     _s("NIKKI_LOCAL_LLM_DEVICE", "str", None, "Brain", "On-device model device (default in ai/local_llm_server.py)"),
     _s("NIKKI_LOCAL_LLM_PORT", "int", None, "Brain", "On-device server port (default in ai/local_llm_server.py)"),
     _s("NIKKI_EMBED_RECALL", "bool", False, "Brain", "Fuzzy memory recall (uses the embedding model when cached, else the offline matcher)"),
-    _s("NIKKI_EMBED_MODEL", "str", "auto", "Brain", "auto uses the cached embedding model (scripts/fetch_embed_model.py); off never loads it"),
+    _s("NIKKI_EMBED_MODEL", "str", "auto", "Brain", "auto uses the cached embedding model (scripts/fetch_embed_model.py); off never loads it; unset is off on a low-memory PC"),
     _s("NIKKI_THINKING_SOUNDS", "bool", True, "Brain", "Short filler sound while a reply is being prepared"),
     # Voice
     _s("NIKKI_STT_BACKEND", "str", "whisper", "Voice", "Speech recognition backend", "senses"),
     _s("NIKKI_STT_MODEL", "str", "small.en", "Voice", "Whisper model size", "senses"),
     _s("NIKKI_MIC", "str", "", "Voice", "Microphone name or index", "senses"),
+    _s("NIKKI_TTS_BACKEND", "str", "", "Voice",
+       "omnivoice or light (Windows built-in voice); empty picks light on a low-memory PC"),
+    _s("NIKKI_VOICE_UNLOAD_MINUTES", "float", None, "Voice",
+       "Idle minutes before the voice model is unloaded; 0 = never (default by performance profile)"),
     _s("NIKKI_VOICE_INTERRUPT", "bool", True, "Voice", "Speak over her to interrupt (listens while she talks)", "senses"),
     _s("NIKKI_DUCK_WHILE_LISTENING", "bool", True, "Voice", "Lower other apps' volume while she listens"),
     _s("NIKKI_CONVERSATION_MODE", "bool", True, "Voice", "Keep listening for a follow-up after she answers", "senses"),
@@ -113,6 +117,14 @@ _TABLE = [
     _s("NIKKI_CRASH_REPORTS", "str", "", "System", "true or false; empty uses the menu choice"),
     _s("NIKKI_CRASH_REPORT_URL", "str", "", "System", "Where opted-in crash reports are sent", "cloud"),
     _s("NIKKI_UPDATE_URL", "str", "", "System", "Update feed URL", "cloud"),
+    _s("NIKKI_AIRCURSOR_DWELL_RADIUS", "int", 24, "Sensing", "Dwell click radius in pixels"),
+    _s("NIKKI_AIRCURSOR_DWELL_SECONDS", "float", 1.2, "Sensing", "Dwell click hold duration in seconds"),
+    _s("NIKKI_AIRCURSOR_SENSITIVITY", "float", 1.0, "Sensing", "Air cursor motion sensitivity multiplier"),
+    _s("NIKKI_HYBRID_LOCAL_FIRST", "bool", False, "Brain", "Prefer local brain before cloud in hybrid mode"),
+    _s("NIKKI_WRITABLE_ROOT", "str", "", "System", "Override writable directory for downloaded models and packages"),
+    _s("NIKKI_OPEN_APP", "bool", False, "System", "Auto-open App Hub on startup"),
+    _s("NIKKI_PERFORMANCE_PROFILE", "str", "", "System",
+       "low, balanced or high; empty picks from installed RAM (core/resources.py)"),
 ]
 
 SETTINGS: dict[str, Setting] = {s.name: s for s in _TABLE}

@@ -20,13 +20,18 @@ Why this is lighter than the old Selenium setup:
 """
 from __future__ import annotations
 
-from playwright.sync_api import Page, sync_playwright
+from typing import TYPE_CHECKING
 
 from nikki.core.config import BROWSER_PROFILE_DIR
+
+if TYPE_CHECKING:  # playwright is imported when a browser is first launched
+    from playwright.sync_api import Page
 
 
 class Browser:
     def __init__(self) -> None:
+        from playwright.sync_api import sync_playwright
+
         self._playwright = sync_playwright().start()
         self.context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(BROWSER_PROFILE_DIR),
@@ -90,6 +95,9 @@ class LazyBrowser:
         return self._browser is not None
 
     def _ensure(self) -> Browser:
+        from nikki.core import permissions
+        if not permissions.is_granted("browser_tabs"):
+            raise BrowserUnavailable("Permission to access or automate browser tabs has not been granted. Enable it in Nikki Control Hub.")
         if self._browser is None:
             try:
                 self._browser = self._factory()

@@ -14,8 +14,12 @@ from nikki.ui import ui_hand_play, ui_reactions
 
 def _bare_bubble(monkeypatch, **overrides):
     monkeypatch.setattr(ui_hand_play.tts, "say", lambda *_a, **_k: None)
+    # No screen: offsets stay 1:1 whatever this machine's display scaling is.
+    monkeypatch.setattr(ui_hand_play.QGuiApplication, "primaryScreen", staticmethod(lambda: None))
     b = ui.Bubble.__new__(ui.Bubble)
+    b.status = "idle"
     b.mood = "happy"
+    b._dancing_until = 0.0
     b._drag_offset = None
     b._facing = 1
     b._turning = False

@@ -42,3 +42,8 @@ nikki/assets/art/
 /*.png
 /*.gif
 /*.wav
+
+# Compiled binaries that landed in the repo root (not part of the source; see audit notes)
+/numpy/
+/numpy.libs/
+/litert_lm/

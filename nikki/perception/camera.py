@@ -4,9 +4,13 @@ vision_games.py all open a camera and should all respect the same settings
 instead of each hardcoding cv2.VideoCapture(0)."""
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from contextlib import contextmanager
+
+os.environ.setdefault("OPENCV_LOG_LEVEL", "OFF")
+os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
 
 import cv2
 
@@ -16,45 +20,93 @@ from nikki.core.config import CAMERA_BACKEND, CAMERA_FPS, CAMERA_HEIGHT, CAMERA_
 _BACKENDS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
 
 
-def open_camera() -> cv2.VideoCapture | None:
-    configured_backend = _BACKENDS.get(CAMERA_BACKEND)
-    cam = None
+def open_camera(target_index: int | None = None, backend: str | None = None) -> cv2.VideoCapture | None:
+    """Open camera on target_index or configured index, with robust backend fallback."""
+    chosen_backend_name = (backend or CAMERA_BACKEND).strip().lower()
+    backends_to_try = []
+    if sys.platform == "win32":
+        if chosen_backend_name in _BACKENDS:
+            backends_to_try.append(_BACKENDS[chosen_backend_name])
+        for b_name, b_val in [("dshow", cv2.CAP_DSHOW), ("msmf", cv2.CAP_MSMF), ("any", cv2.CAP_ANY)]:
+            if b_val not in backends_to_try:
+                backends_to_try.append(b_val)
+    else:
+        backends_to_try.append(cv2.CAP_ANY)
 
-    # The configured index first -- trying 0 first meant NIKKI_CAMERA_INDEX
-    # was silently ignored whenever index 0 opened at all (often the built-in
-    # or an IR camera, not the webcam the user pointed it at) -- then the
-    # other common indices as a fallback, avoiding duplicates.
-    indices_to_try = [CAMERA_INDEX]
-    for i in range(0, 5):  # Try up to index 4
+    start_index = CAMERA_INDEX if target_index is None else target_index
+    indices_to_try = [start_index]
+    for i in range(0, 5):
         if i not in indices_to_try:
             indices_to_try.append(i)
 
     debug_log.log("camera", action="probing", indices=indices_to_try)
 
-    for index in indices_to_try:
-        cam = None
-        if configured_backend is not None and sys.platform == "win32":
-            cam = cv2.VideoCapture(index, configured_backend)
-        else:
-            cam = cv2.VideoCapture(index)
-
-        if cam and cam.isOpened():
-            debug_log.log("camera", action="opened", index=index)
-            # A request, not a guarantee -- cv2 falls back to the closest
-            # mode the driver actually supports if it can't do this exactly.
-            cam.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
-            cam.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
-            cam.set(cv2.CAP_PROP_FPS, CAMERA_FPS)
-            return cam
-        else:
-            if cam:  # Release the camera if it failed to open but was initialized
+    for b in backends_to_try:
+        for index in indices_to_try:
+            cam = None
+            try:
+                cam = cv2.VideoCapture(index, b) if b is not None else cv2.VideoCapture(index)
+                if cam and cam.isOpened():
+                    debug_log.log("camera", action="opened", index=index, backend=str(b))
+                    cam.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
+                    cam.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
+                    cam.set(cv2.CAP_PROP_FPS, CAMERA_FPS)
+                    return cam
+            except Exception:
+                pass
+            if cam:
                 cam.release()
 
-    # No camera could be opened from any index -- return None rather than a
-    # guaranteed-invalid VideoCapture(-1), so callers can tell "no camera"
-    # apart from "camera opened" instead of spinning on cam.read() forever.
     debug_log.log("camera", action="failed_all_indices")
     return None
+
+
+def list_available_cameras(max_index: int = 2) -> list[dict]:
+    """Scan and list available cameras on system with resolution and working backend."""
+    found = []
+    backends = [("dshow", cv2.CAP_DSHOW), ("msmf", cv2.CAP_MSMF)] if sys.platform == "win32" else [("any", cv2.CAP_ANY)]
+    for i in range(max_index + 1):
+        idx_found = False
+        for b_name, b_val in backends:
+            cam = None
+            try:
+                cam = cv2.VideoCapture(i, b_val)
+                if cam and cam.isOpened():
+                    ok, frame = cam.read()
+                    if ok and frame is not None and frame.size > 0:
+                        h, w = frame.shape[:2]
+                        found.append({
+                            "index": i,
+                            "name": f"Camera {i} ({w}x{h})",
+                            "backend": b_name,
+                            "width": w,
+                            "height": h,
+                        })
+                        idx_found = True
+                        break
+            except Exception:
+                pass
+            finally:
+                if cam:
+                    cam.release()
+        if not idx_found and i >= 1 and not found:
+            break
+    return found
+
+
+def grab_test_frame(index: int = 0, backend_name: str | None = None) -> tuple[bool, object | None]:
+    """Capture a single frame from the specified camera index for previewing."""
+    with camera_turn(timeout=2.0) as free:
+        if not free:
+            return False, None
+        cam = open_camera(target_index=index, backend=backend_name)
+        if cam is None:
+            return False, None
+        try:
+            ok, frame = cam.read()
+            return ok, frame if ok else None
+        finally:
+            cam.release()
 
 
 # One user of the camera at a time inside Nikki. The presence scan peeks every

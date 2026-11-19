@@ -15,8 +15,8 @@ import subprocess
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from nikki.ai import history, llm, social_cues, threads
-from nikki.automation import app_launcher, calc, web_actions
+from nikki.ai import history, llm, local_brain, smalltalk, social_cues, threads
+from nikki.automation import app_launcher, calc, quiet, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
 from nikki.core import debug_log, guard, speech_arbiter
 from nikki.interaction import stt, system_control, tts
@@ -47,6 +47,12 @@ _ASK_MARKERS = ("ask nikki", "ask niki")
 # tier (see _play_gated_game); Nikki explains that in person if you try one
 # early, this just gives you a heads-up.
 HELP_SECTIONS: list[tuple[str, list[str]]] = [
+    ("Screen & Vision", [
+        "look at my screen / what's on my screen",
+        "what is this error / explain this error",
+        "help me with this code / fix this code",
+        "can you see my screen",
+    ]),
     ("Interview Buddy", [
         "start interview <topic>  (e.g. 'start a 30 minute senior system design interview')",
         "mock interview / practice interview",
@@ -190,17 +196,18 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
 # place to read both halves of "everything Nikki can do" from.
 MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Talking to Nikki", [
-        "Show/Hide -- toggle Nikki's visibility",
-        "Type to Nikki... -- type instead of speaking",
+        "Show/Hide -- toggle Nikki's visibility on desktop",
+        "Chat with Nikki (Type)... -- double-click Nikki or click here to type messages",
+        "Look at My Screen -- inspect active window (code, errors, questions)",
         "Mute -- stop Nikki listening/speaking",
         "Ctrl+Alt+N, from any app -- talk without tapping her, or cut her off mid-sentence "
         "(change it with NIKKI_TALK_HOTKEY)",
         "Keep listening after I answer -- after she replies, the mic stays open a few seconds for your "
         "next sentence, so one tap carries a back-and-forth; stay quiet or say \"that's all\" to end it. "
         "When she asks you something herself (a reminder, a break), she listens for your answer too",
-        "Help -- this window",
+        "Help -- this searchable guide of everything Nikki can do",
         "Day View & Notes... -- today's calendar meetings, to-dos, notes, and what Nikki noticed",
-        "Setup... -- your name, home city, calendar (.ics), AI key and the optional switches, including working inside apps",
+        "Setup & API Keys... -- your name, home city, calendar (.ics), AI key, vision model, and privacy switches",
         "Feature Status -- see which optional features are configured on",
     ]),
     ("Inside Apps", [
@@ -1048,6 +1055,10 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
             body = None
             if isinstance(item, tuple):
                 sentence, emotion = item
+            elif isinstance(item, dict) and item.get("offline"):
+                # The model gave nothing: not a reply. Returning False lets the
+                # caller fall back (canned handlers, smalltalk, _report_offline).
+                continue
             elif isinstance(item, dict):
                 sentence = item.get("speech", "")
                 emotion = item.get("emotion")
@@ -1102,14 +1113,14 @@ _CHAT_INTENTS = frozenset({
     "HOW_DO_YOU_FEEL", "AFFECTION_STATUS", "RELATIONSHIP_STATUS", "NAME_TELL",
     "GREETING_HELLO", "GREETING_TIME_OF_DAY", "HAPPY_BIRTHDAY",
     "THANK_YOU", "APOLOGY", "USER_EMPATHY", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO",
-    "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK", "GOODNIGHT", "PRAISE",
+    "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK", "PRAISE",
 })
 
 # One-keyword matchers that only mean the command in a short utterance
 # (max words): "help" is the help menu, "I need help picking a laptop
 # for college" is a conversation; "quit" closes Nikki, "should I quit my
 # job" must not. Longer than this, the keyword is never run as the command.
-_SHORT_ONLY_INTENTS = {"HELP": 4, "BYE": 5, "QUIT": 4, "JOKE": 10, "PRAISE": 6}
+_SHORT_ONLY_INTENTS = {"HELP": 4, "BYE": 5, "QUIT": 4, "JOKE": 10, "PRAISE": 6, "SYSTEM_STATUS": 8, "GESTURE_CONTROL": 9}
 
 # "mute" / "go to sleep" said *to her* -- not "my commute was brutal", "the
 # mutex deadlocked" or "I couldn't go to sleep last night", which all used
@@ -1186,10 +1197,25 @@ def _answers_her_question(text: str, conv) -> bool:
     return matched is not None and matched[0].name in _ANSWER_INTENTS
 
 
+# "Not gesture control", "don't turn on focus mode": the command's keywords,
+# negated. These used to switch the very thing on.
+_NEGATED_RE = re.compile(r"^(?:no,?\s+|nope,?\s+)?(?:not|don'?t|do not|never|no need (?:to|for))\b(?! disturb)")
+# Intents whose job is to stop/undo something: a negation is how they're said.
+_NEGATION_OK = {"CANCEL", "CANCEL_REMINDER", "STOP_MUSIC", "STOP_INTERVIEW", "PET_STOP_FOLLOW", "GUARD_MODE_OFF",
+                "ACCESSIBILITY_OFF", "LARGE_TARGET_OFF", "STOP_SUGGESTING", "STOP_ALL_SUGGESTIONS", "FORGET_THIS",
+                "FORGET_ABOUT", "FORGET_TODAY", "FORGET_ALL_MEMORY", "CORRECT_LAST_FACT", "APOLOGY", "USER_EMPATHY"}
+
+
 def _keyword_overreach(text: str) -> bool:
-    """A one-keyword command matched inside a longer sentence."""
+    """A one-keyword command matched inside a longer sentence, or a command
+    the sentence negates."""
     matched = REGISTRY.match(text)
-    limit = _SHORT_ONLY_INTENTS.get(matched[0].name) if matched else None
+    if matched is None:
+        return False
+    name = matched[0].name
+    if name not in _NEGATION_OK and _NEGATED_RE.match(text.lower().strip()):
+        return True
+    limit = _SHORT_ONLY_INTENTS.get(name)
     return limit is not None and len(text.split()) > limit
 
 
@@ -1285,18 +1311,62 @@ def _is_contextual_action(text: str, conv: Any) -> bool:
     return False
 
 
+_AI_DOWN_LINES = (
+    "Sorry, my thinking brain isn't answering right now -- give me a moment and ask me again?",
+    "Hmm, I can't think that one through right now. Try me again in a bit?",
+    "My head's a little foggy at the moment -- ask me that again in a minute?",
+    "My local brain is still initializing, give me a few moments to catch up!",
+    "Just warming up my local model — give me a few seconds and I'll be right with you!",
+    "Still waking up my local brain! Give me just a moment to catch up.",
+    "My on-device brain is loading into memory right now. Hang tight for a few seconds!",
+    "My local brain is offline right now, so I can't think through that just yet.",
+    "I'm running in offline mode and my local model isn't active right now.",
+    "My brain engine is resting right now. Let's get the local model started so we can chat!",
+)
+_NO_AI_LINES = (
+    "I'm still learning that one.",
+    "I don't know how to do that yet -- say \"help\" to see what I can do.",
+    "My local brain is still initializing, give me a few moments to catch up!",
+    "Just warming up my local model — give me a few seconds and I'll be right with you!",
+    "Still waking up my local brain! Give me just a moment to catch up.",
+    "My on-device brain is loading into memory right now. Hang tight for a few seconds!",
+    "My local brain is offline right now, so I can't think through that just yet.",
+    "I'm running in offline mode and my local model isn't active right now.",
+    "My brain engine is resting right now. Let's get the local model started so we can chat!",
+)
+_last_cant_answer: str | None = None
+
+
+def _cant_answer_line(ai: bool) -> str:
+    global _last_cant_answer
+    pool = [line for line in (_AI_DOWN_LINES if ai else _NO_AI_LINES) if line != _last_cant_answer]
+    _last_cant_answer = random.choice(pool)
+    return _last_cant_answer
+
+
 def _report_offline(state: NikkiState, spoken_text: str | None = None) -> None:
-    """Report the model status honestly when the AI is offline or unreachable."""
-    line = None
-    try:
+    """The brain is offline or unreachable. Everyday chat ("what are you
+    doing", "I'm bored") still gets a real answer from smalltalk; anything
+    else gets an honest "can't think right now" line."""
+    if local_brain.enabled() and not local_brain.ready():
+        # The on-device model is still loading: say so, rather than a canned
+        # line that hides why she can't think yet.
         from nikki.ai import intelligence
-        if hasattr(intelligence, "honest_offline_response"):
-            resp = intelligence.honest_offline_response(state)
-            line = resp.speech if hasattr(resp, "speech") else str(resp)
-    except Exception:
-        line = None
-    if not line:
-        line = "My local brain is still initializing, give me a few moments to catch up!"
+
+        _say(state, intelligence.honest_offline_response(state).speech,
+             reason="I said that because my on-device brain is still loading.")
+        return
+    if spoken_text:
+        casual = smalltalk.reply(spoken_text, datetime.now().hour, history=getattr(state, "dialogue_history", None))
+        if casual is not None:
+            _say(state, casual, reason=f"I answered {speech_arbiter.quote_snippet(spoken_text)} myself because my AI brain couldn't be reached.")
+            return
+    if llm.available():
+        line = _cant_answer_line(True)  # a brain is configured but didn't answer
+    else:
+        from nikki.ai import intelligence
+
+        line = intelligence.honest_offline_response(state).speech  # no brain at all: say so
     reason = "I reported my status honestly because my AI brain is unreachable right now."
     _say(state, line, reason=reason)
 
@@ -1358,10 +1428,20 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
             _say(state, _MUTED_REMINDER, reason="I reminded you I was muted because you spoke without waking me first.")
         return
 
-    if _MUTE_RE.match(text):
+    wants_quiet, quiet_for = quiet.quiet_request(text)
+    if _MUTE_RE.match(text) or wants_quiet:
+        global _last_muted_reminder
         state.muted = True
-        _say(state, "Muted, call my name to wake me.", reason="I went on mute because you asked me to mute.")
-        _action_done(state, "mute")
+        _last_muted_reminder = float("-inf")  # a fresh mute gets its one reminder
+        if quiet_for is not None:
+            # Expires on its own (bubble.py's tick unmutes at focus_until).
+            state.focus_until = datetime.now() + quiet_for
+            minutes = int(quiet_for.total_seconds() // 60)
+            line = f"Okay, quiet for {minutes} minutes. Call my name if you need me sooner."
+        else:
+            line = "Okay, I'll be quiet. Call my name when you want me back."
+        _say(state, line, reason="I went quiet because you asked me to.")
+        _action_done(state, "mute", f"{int(quiet_for.total_seconds() // 60)} minutes" if quiet_for else "")
         return
 
     # --- How she feels about what you said ------------------------------
@@ -1390,13 +1470,14 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     # --- Conversational Utterances, Questions, Thoughts, Empathy, Chit-chat, Greetings
     # Route directly to LLM Communication Intelligence
-    if _is_conversation(text) or _answers_her_question(text, conv):
+    # With no brain, or one that doesn't answer, fall through: the canned
+    # handlers below (greetings, thanks) and smalltalk still give a real reply.
+    tried_ai = False
+    if llm.available() and (_is_conversation(text) or _answers_her_question(text, conv)):
+        tried_ai = True
         with _trace_scope(state, f"I replied conversationally because you said {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
             if _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
                 return
-            # If the model is offline/unreachable: report status honestly
-            _report_offline(state, spoken_text)
-            return
 
     # --- Intent Registry dispatch (Tool / Action commands) -----------
     if not _keyword_overreach(text):
@@ -1417,17 +1498,21 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     # --- LLM Communication Intelligence fallback for any other utterances/queries
     # (acts through safe tools if user asked for an action, else converses dynamically)
-    with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
-        if _ai_reply(state, spoken_text, conv, tools=_wants_action(text), browser=browser):
-            return
+    # (not a second time if the conversational attempt above just failed)
+    if not tried_ai:
+        with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
+            if _ai_reply(state, spoken_text, conv, tools=_wants_action(text), browser=browser):
+                return
 
     # If the model is offline or unreachable, report status honestly
     _report_offline(state, spoken_text)
 
 
-# Talked to while muted: one gentle reminder, then quiet again for a while.
+# Talked to while muted: one gentle reminder per mute, then quiet. It used
+# to repeat every minute, so a TV or video in the room (which the mic hears
+# as talk) made her speak again and again after being asked to be quiet.
 _MUTED_REMINDER = "I'm on mute right now -- say \"unmute\" or my name and I'm back."
-_MUTED_REMINDER_GAP_S = 60.0
+_MUTED_REMINDER_GAP_S = 30 * 60.0
 _last_muted_reminder = float("-inf")
 
 

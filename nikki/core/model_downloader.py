@@ -47,24 +47,99 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
 
 
 def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
-    progress_cb(15, f"Preparing {config.STT_MODEL}...")
-    from nikki.interaction import stt
+    progress_cb(10, f"Loading speech recognition model ({config.STT_MODEL})…")
+    try:
+        from nikki.interaction import stt
+    except (ImportError, OSError):
+        stt = None
 
-    stt.warmup()
-    if not stt.ready():
-        raise RuntimeError("Speech recognition model did not finish loading.")
-    progress_cb(100, "Speech recognition ready.")
+    if stt is None or not hasattr(stt, "warmup"):
+        progress_cb(20, "Speech packages missing — downloading dependencies…")
+        try:
+            from scripts import bootstrap_dependencies
+            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(35, str(msg)))
+            import importlib
+            import nikki.interaction.stt as stt_mod
+            importlib.reload(stt_mod)
+            stt = stt_mod
+        except Exception as exc:
+            raise RuntimeError(f"Package download failed: {exc}") from exc
+
+    progress_cb(40, "Warming up speech model (first run loads from disk)…")
+    result = stt.warmup(blocking=True)
+    if not result:
+        progress_cb(50, "Faster-whisper not ready — downloading package…")
+        try:
+            from scripts import bootstrap_dependencies
+            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(60, str(msg)))
+            result = stt.warmup(blocking=True)
+        except Exception:
+            pass
+
+    if not result:
+        raise RuntimeError(
+            "Speech recognition model could not be loaded. "
+            f"Model: {config.STT_MODEL}. Check that faster-whisper and ctranslate2 are installed."
+        )
+    progress_cb(100, "Speech recognition ready ✓")
 
 
 def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
-    progress_cb(15, "Downloading OmniVoice weights...")
-    from nikki.interaction import tts
+    progress_cb(10, "Loading voice synthesis module…")
+    try:
+        from nikki.interaction import tts
+    except (ImportError, OSError):
+        tts = None
 
-    if tts.OmniVoice is None:
-        raise RuntimeError("OmniVoice package is not installed.")
-    model = tts._load_model()
-    tts._load_or_bootstrap_voice(model)
-    progress_cb(100, "Voice model ready.")
+    # tts imports torch/OmniVoice lazily: ask for them now, so "not loaded
+    # yet" isn't mistaken for "not installed".
+    if tts is not None:
+        tts._import_voice_stack()
+    if tts is None or getattr(tts, "OmniVoice", None) is None:
+        progress_cb(20, "Voice synthesis packages missing — downloading dependencies…")
+        try:
+            from scripts import bootstrap_dependencies
+            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(35, str(msg)))
+            import importlib
+            import nikki.interaction.tts as tts_mod
+            importlib.reload(tts_mod)
+            tts = tts_mod
+            tts._import_voice_stack()
+        except Exception as exc:
+            raise RuntimeError(f"Package download failed: {exc}") from exc
+
+    if getattr(tts, "OmniVoice", None) is None:
+        raise RuntimeError(
+            "OmniVoice package is not installed.\n"
+            "Run:  pip install omnivoice"
+        )
+
+    progress_cb(20, "Downloading OmniVoice weights from HuggingFace Hub (~650 MB on first run)…")
+    # Pre-flight cuDNN check so we disable it before OmniVoice tries to use it
+    _torch = getattr(tts, "torch", None)
+    if _torch is not None and _torch.cuda.is_available():
+        try:
+            t = _torch.zeros(1, 1, 1, 1, device="cuda")
+            _torch.nn.functional.conv2d(t, t)
+        except Exception as exc:
+            if "cudnn" in str(exc).lower():
+                progress_cb(25, "cuDNN sublibrary unavailable — using native CUDA kernels instead…")
+                _torch.backends.cudnn.enabled = False
+
+    try:
+        progress_cb(30, "Loading voice model (may take 30–60 s on first run)…")
+        model = tts._load_model()
+        progress_cb(70, "Generating voice identity (runs once, saved for all future sessions)…")
+        tts._load_or_bootstrap_voice(model)
+    except Exception as exc:
+        if "cudnn" in str(exc).lower() and _torch is not None:
+            progress_cb(50, "cuDNN error — disabling and retrying with native CUDA kernels…")
+            _torch.backends.cudnn.enabled = False
+            model = tts._load_model()
+            tts._load_or_bootstrap_voice(model)
+        else:
+            raise
+    progress_cb(100, "Voice synthesis ready ✓")
 
 
 _DEFAULT_FETCHERS: dict[str, Callable[[Callable[[int, str], None]], None]] = {

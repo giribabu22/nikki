@@ -78,6 +78,9 @@ class _DiagnosticMouse:
     def right_click(self) -> None:
         self._act("right_click", "right click")
 
+    def double_click(self) -> None:
+        self._act("double_click", "double click")
+
     def scroll(self, units: int) -> None:
         self._act("scroll", f"scroll {units:+d}", units)
 
@@ -176,6 +179,28 @@ def _draw_cursor(panel, mouse, log, y: int) -> int:
     return y0 + max(mini_h, 18 * len(log)) + 24
 
 
+def _draw_aircursor(panel, telemetry, y: int) -> int:
+    air = telemetry.get("aircursor", {})
+    _text(panel, "AIRCURSOR (HANDS-FREE)", 12, y, _GREY)
+    y += 18
+    paused = air.get("tracking_paused", False)
+    status_txt = "PAUSED (shake head to resume)" if paused else "TRACKING ACTIVE"
+    _text(panel, status_txt, 14, y, _RED if paused else _GREEN)
+    y += 18
+    dwell_on = air.get("dwell_enabled", True)
+    prog = air.get("dwell_progress", 0.0)
+    _text(panel, f"Dwell click: {'ON' if dwell_on else 'OFF'}", 14, y, _WHITE)
+    bar_x, bar_w = 120, 160
+    cv2.rectangle(panel, (bar_x, y - 8), (bar_x + bar_w, y + 4), _DIM, 1)
+    if dwell_on and prog > 0.0:
+        fill = bar_x + int(min(prog, 1.0) * bar_w)
+        cv2.rectangle(panel, (bar_x, y - 7), (fill, y + 3), _BLUE, -1)
+    _text(panel, f"{int(prog * 100)}%", bar_x + bar_w + 6, y, _GREY, scale=0.38)
+    y += 18
+    _text(panel, "R-Wink: L-Click | L-Wink: R-Click | 2-Blink: Double", 14, y, _GREY, scale=0.38)
+    return y + 22
+
+
 def _render(frame, hand_lm, face_lm, controller, mouse, log, fps: float, live: bool):
     _draw_landmarks(frame, hand_lm, face_lm)
     h, w = frame.shape[:2]
@@ -187,9 +212,10 @@ def _render(frame, hand_lm, face_lm, controller, mouse, log, fps: float, live: b
     _text(panel, f"{fps:4.1f} fps", 250, 44, _GREY)
     telemetry = controller.telemetry
     y = _draw_head(panel, telemetry, 50)
+    y = _draw_aircursor(panel, telemetry, y)
     y = _draw_hand(panel, telemetry, y)
     _draw_cursor(panel, mouse, log, y)
-    _text(panel, "q quit   r recenter   p precision", 12, canvas.shape[0] - 12, _GREY)
+    _text(panel, "q quit   r recenter   p precision   d dwell toggle", 12, canvas.shape[0] - 12, _GREY)
     return canvas
 
 
@@ -237,6 +263,10 @@ def main() -> int:
             elif key == ord("p"):
                 controller.set_precision(not controller.precision)
                 record("precision " + ("on" if controller.precision else "off"))
+            elif key == ord("d"):
+                cfg = controller.aircursor_settings
+                cfg.dwell_click_enabled = not cfg.dwell_click_enabled
+                record("dwell " + ("on" if cfg.dwell_click_enabled else "off"))
     finally:
         controller._release_all(time.monotonic())
         cam.release()

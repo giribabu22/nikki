@@ -37,6 +37,7 @@ def _no_real_voice(monkeypatch):
     from nikki.interaction import tts
 
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(tts, "_LIGHT_VOICE", False)  # nor Windows' built-in voice
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
     # An interrupt in one test (stop_speaking) must not silence the next.
@@ -120,3 +121,11 @@ def _no_real_input_idle(monkeypatch):
     from nikki.companion import session_watch
 
     monkeypatch.setattr(session_watch, "idle_seconds", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _never_lock_the_screen(monkeypatch):
+    """No test may lock the PC, whatever path it takes to the lock intent."""
+    from nikki.interaction import system_control
+
+    monkeypatch.setattr(system_control, "lock_screen", lambda *a, **k: None)

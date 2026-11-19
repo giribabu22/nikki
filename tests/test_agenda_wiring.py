@@ -37,6 +37,7 @@ def _bubble(**state_overrides):
     b._drag_offset = None
     b._is_wandering = False
     b._falling = False
+    b._dancing_until = 0.0
     b._last_ambient_speech_at = -10_000.0
     state = SimpleNamespace(
         agenda=Agenda(), availability=Availability(), threads=ThreadStore(), meeting=None,

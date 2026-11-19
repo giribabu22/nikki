@@ -155,6 +155,6 @@ def register(cmd_mod: Any) -> None:
     reg("LEARNING_COVERED_LAST", "Mark the last exercise done", _DONE_WORDS, _handle_exercise_done, priority=79)
     reg("LEARNING_COVERED", "Mark a subtopic covered", _cover_matcher, _handle_cover)
     reg("LEARNING_PROGRESS", "Say what you are learning and how far", ["what am i learning", "my learning progress", "how is my learning going", "how's my learning going"], _handle_progress)
-    reg("LEARNING_GAPS", "Say the gaps from interview practice", ["where are my gaps", "what are my weak topics", "what are my knowledge gaps"], _handle_gaps)
+    reg("LEARNING_GAPS", "Say the gaps from interview practice", ["where are my gaps", "what are my weak topics", "what are my knowledge gaps", "what are my learning gaps"], _handle_gaps)
     reg("PAUSE_LEARNING", "Pause a learning topic", _PAUSE_RE, _handle_pause)
     reg("ADD_SUBTOPIC", "Add a step to a roadmap", _ADD_RE, _handle_add_subtopic)

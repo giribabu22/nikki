@@ -39,6 +39,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from nikki.core import resources
+
 DEFAULT_PORT = 9379
 MODELS_DIR = Path.home() / ".litert-lm" / "models"
 # Sampling defaults for requests that don't say otherwise. top_k is what
@@ -46,7 +48,10 @@ MODELS_DIR = Path.home() / ".litert-lm" / "models"
 _DEFAULT_TOP_K = 40
 _DEFAULT_TOP_P = 0.95
 _DEFAULT_TEMPERATURE = 0.8
-_MAX_NUM_TOKENS = 4096
+# The context window the engine allocates for. Half on a low-memory machine
+# (core/resources.py): the KV cache scales with it, and spoken replies plus a
+# few turns of history fit in 2048 with room to spare.
+_MAX_NUM_TOKENS = resources.pick(low=2048, balanced=4096)
 
 
 def resolve_model(ref: str) -> Path:

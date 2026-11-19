@@ -2,17 +2,20 @@
 """PyInstaller spec for building standalone Windows Nikki bundle (Phase 3)."""
 
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = Path(SPECPATH).parent
 
 datas = [
     (str(ROOT / "nikki" / "assets"), "nikki/assets"),
+    (str(ROOT / "scripts" / "bootstrap_dependencies.py"), "scripts"),
     (str(ROOT / ".env.example"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "LICENSE"), "."),
-]
+] + collect_data_files("mediapipe")
 
 hiddenimports = [
+    "pyaudio",
     "PySide6.QtQuick3D",
     "PySide6.QtQuickWidgets",
     "PySide6.QtQuick",
@@ -41,12 +44,14 @@ hiddenimports = [
     "pydantic",
     "speech_recognition",
     "pyautogui",
+    "transformers",
+    "torch",
+    "omnivoice",
 ]
 
 excludes = [
     "jax",
     "jaxlib",
-    "transformers",
     "gradio",
     "pytest",
 ]
@@ -101,5 +106,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name="Nikki",
+    name="Nikki_App",
 )

@@ -21,7 +21,7 @@
 {"text": "can you stop that music", "expect": "intent:STOP_MUSIC"}
 {"text": "please stop the song", "expect": "intent:STOP_MUSIC"}
 {"text": "stop it", "expect": "free"}
-{"text": "be quiet", "expect": "free"}
+{"text": "be quiet", "expect": "mute"}
 {"text": "can you mute", "expect": "mute"}
 {"text": "mute", "expect": "mute"}
 {"text": "go to sleep", "expect": "mute"}
@@ -58,3 +58,16 @@
 {"text": "cancel that", "expect": "intent:CANCEL"}
 {"text": "never mind", "expect": "intent:CANCEL"}
 {"text": "yes", "expect": "intent:CONFIRM"}
+{"text": "Mute yourself. Mute.", "expect": "mute"}
+{"text": "can you quite mute for some time because you are disturbing me", "expect": "mute"}
+{"text": "Hey, I knew you were listening. Can you silent for some time?", "expect": "mute"}
+{"text": "Okay, you can mute you can sit for a while", "expect": "mute"}
+{"text": "let me unmute.", "expect": "free"}
+{"text": "mute the volume", "expect": "intent:SYSTEM_VOLUME_MUTE"}
+{"text": "Not gesture control", "expect": "free"}
+{"text": "where you are going but like we are only focusing on MDP model for now right that's why we are only using happy parts", "expect": "free"}
+{"text": "A CPU has got a code in the bottom of it.", "expect": "free"}
+{"text": "and also okay", "expect": "free"}
+{"text": "focus mode for 30 minutes", "expect": "intent:FOCUS_MODE"}
+{"text": "turn on gesture control", "expect": "intent:GESTURE_CONTROL"}
+{"text": "how is my cpu", "expect": "intent:SYSTEM_STATUS"}

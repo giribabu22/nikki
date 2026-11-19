@@ -241,3 +241,39 @@ def test_cursor_movement_right_after_a_drop_is_not_play():
     assert b._cursor_busy_with_her()  # just landed: you're moving on
     b._handled_until = 0.0
     assert not b._cursor_busy_with_her()
+
+
+def test_on_tapped_unmutes_muted_state():
+    b = _bare_bubble()
+    b.worker.state.muted = True
+    b.worker.state.focus_until = 999
+    b.worker.state.muted_by_meeting = False
+    b._muted_by_pose = True
+    b._on_tapped()
+    assert b.worker.state.muted is False
+    assert b.worker.state.focus_until is None
+    assert b._muted_by_pose is False
+    assert b._submitted_taps == [True]
+
+
+def test_on_tapped_leaves_a_meeting_mute_alone():
+    b = _bare_bubble()
+    b.worker.state.muted = True
+    b.worker.state.focus_until = 999
+    b.worker.state.muted_by_meeting = True
+    b._on_tapped()
+    assert b.worker.state.muted is True
+    assert b.worker.state.muted_by_meeting is True
+    assert b.worker.state.focus_until == 999
+
+
+def test_on_tapped_finishes_listen_when_actively_listening(monkeypatch):
+    finished = []
+    from nikki.interaction import stt
+    monkeypatch.setattr(stt, "finish_listen", lambda: finished.append(True))
+    b = _bare_bubble()
+    b.worker._listening = True
+    b._on_tapped()
+    assert finished == [True]
+    assert b._submitted_taps == []
+

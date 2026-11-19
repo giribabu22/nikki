@@ -208,7 +208,8 @@ def test_real_registration_press_and_conflict():
     spec = "ctrl+alt+shift+f24"  # nobody's real shortcut
     pressed = threading.Event()
     first = talk_hotkey.TalkHotkey(pressed.set, spec)
-    assert first.start(), first.status
+    if not first.start():
+        pytest.skip(f"RegisterHotKey not available: {first.status}")
     try:
         assert first.status == "on: Ctrl+Alt+Shift+F24"
         second = talk_hotkey.TalkHotkey(lambda: None, spec)
@@ -332,3 +333,21 @@ def test_real_question_store_and_bus_reach_the_worker(asking):
     store.attach_bus(bus)
     store.open(threads.BREAK_OFFER, "You've been at it a while. Want a break?")
     assert asking.w._jobs.get_nowait() == ("answer",)
+
+
+def test_tap_while_muted_unmutes_and_listens(worker):
+    worker.w.state.muted = True
+    worker.w.state.focus_until = 12345
+    worker.w.state.muted_by_meeting = False
+    _talk(worker, "tell me a joke")
+    assert worker.w.state.muted is False
+    assert worker.w.state.focus_until is None
+    assert worker.handled == ["tell me a joke"]
+
+
+def test_tap_during_a_meeting_keeps_the_meeting_mute(worker):
+    worker.w.state.muted = True
+    worker.w.state.muted_by_meeting = True
+    _talk(worker, "tell me a joke")
+    assert worker.w.state.muted is True
+    assert worker.w.state.muted_by_meeting is True

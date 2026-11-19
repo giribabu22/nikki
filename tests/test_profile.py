@@ -164,7 +164,9 @@ def test_llm_prompts_carry_the_cv(with_profile, monkeypatch):
     assert len(seen) == 2
     for system in seen:
         assert "Giri Example" in system and "ALMS" in system
-        assert "senior" in system
+    # Only the question prompt carries the level: the feedback prompt is a
+    # deliberately short one-line acknowledgement (see _EVALUATOR_PROMPT).
+    assert "senior" in seen[0]
 
 
 def test_llm_prompts_plain_without_profile(no_profile, monkeypatch):

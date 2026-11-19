@@ -196,7 +196,7 @@ def test_feeling_is_remembered_with_when(monkeypatch):
     ("I'm so bored today", "user_expressed_bored"),
     ("can we talk for a minute?", "user_asked_chat"),
     ("who are you really?", "user_curious_about_nikki"),
-    ("you are my best friend Nikki", "user_affectionate"),
+    ("you are my best friend Nikki", "user_friendly_bonding"),
     ("I'm really frustrated with this bug", "user_expressed_frustrated"),
 ])
 def test_expanded_social_cues_classification(phrase, expected_cue):

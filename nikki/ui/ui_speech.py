@@ -67,6 +67,7 @@ class SpeechBubble(QWidget):
         self._text = ""
         self._speaker = "nikki"
         self._is_thinking = False
+        self._is_listening = False
         self._font = QFont("Segoe UI", 9)
         self._font.setStyleStrategy(QFont.PreferAntialias)
         self._header_font = QFont("Segoe UI", 8)
@@ -106,7 +107,14 @@ class SpeechBubble(QWidget):
 
     def show_thinking(self, anchor_global_x: int, anchor_global_y: int) -> None:
         """Visual conversational UX indicator when Nikki is actively reasoning."""
+        self._is_listening = False
         self.show_text("Thinking · · ·", anchor_global_x, anchor_global_y, speaker="nikki", is_thinking=True)
+
+    def show_listening(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        """Visual conversational UX indicator when Nikki is actively listening for the user's answer."""
+        self._is_thinking = False
+        self._is_listening = True
+        self.show_text("Listening for your reply · · ·", anchor_global_x, anchor_global_y, speaker="listening")
 
     def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
         # The tail's tip lands just above her head.
@@ -136,6 +144,13 @@ class SpeechBubble(QWidget):
             dot_color = QColor(245, 158, 11)
             text_color = QColor(254, 243, 199) if is_dark else QColor(120, 53, 15)
             speaker_tag = "Nikki · Thinking"
+        elif self._speaker == "listening":
+            bg_color = QColor(16, 36, 42, 248) if is_dark else QColor(240, 253, 250, 248)
+            border_color = QColor(20, 184, 166, 230) if is_dark else QColor(13, 148, 136, 210)
+            tag_color = QColor(45, 212, 191) if is_dark else QColor(15, 118, 110)
+            dot_color = QColor(20, 184, 166)
+            text_color = QColor(204, 251, 241) if is_dark else QColor(19, 78, 74)
+            speaker_tag = "Nikki · Listening..."
         else:
             bg_color = QColor(28, 24, 45, 248) if is_dark else QColor(255, 255, 255, 248)
             border_color = QColor(192, 132, 252, 220) if is_dark else QColor(168, 85, 247, 180)
@@ -375,7 +390,7 @@ class SpeechMixin:
             elapsed = time.monotonic() - started
             self._update_speech_text(performance.revealed_text(perf, elapsed))
             return
-        if tts.is_busy() and tts._HAS_OMNIVOICE:
+        if tts.is_busy() and tts.voice_available():
             return
         if tts.last_said and tts.last_said != self._last_shown_speech:
             self._last_shown_speech = tts.last_said
@@ -464,6 +479,19 @@ class SpeechMixin:
     def _on_thinking_ended_speech(self) -> None:
         """Clear thinking bubble if AI went idle without speaking."""
         if getattr(self._speech, "_is_thinking", False):
+            self._speech.hide()
+
+    def _show_listening_speech(self) -> None:
+        """Show visual listening state in the speech balloon when Nikki awaits an answer."""
+        if not self.isVisible():
+            return
+        anchor = self._speech_anchor()
+        self._speech.show_listening(anchor.x(), anchor.y())
+        self._speech_hide_timer.start(8000)
+
+    def _on_listening_ended_speech(self) -> None:
+        """Clear listening bubble when listening completes."""
+        if getattr(self._speech, "_is_listening", False):
             self._speech.hide()
 
     def _update_speech_text(self, text: str) -> None:

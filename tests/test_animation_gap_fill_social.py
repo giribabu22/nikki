@@ -31,6 +31,7 @@ def _bare_bubble(**overrides):
     b._bounce_start = None
     b._celebrating_until = 0.0
     b._dying_until = 0.0
+    b._dancing_until = 0.0
     b._last_teased_at = 0.0
     b._say_ambient = lambda *a, **k: None
     b.worker = SimpleNamespace(

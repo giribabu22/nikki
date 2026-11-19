@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import "../props"
 
 Item {
     id: root
@@ -18,7 +19,17 @@ Item {
     property real hop: 0.0           // the happy hop, as a fraction of body height
     property real voiceLevel: 0.0    // 0-1 while her voice plays: the glow pulses with it
     property bool compact: false     // the desktop pet's tight framing (see the camera)
-    property real compactCenterY: 2.55  // measured: feet just above the bottom edge, headroom for raised arms
+    // Set once by Avatar3DView on a low-memory machine (core/resources.py): no MSAA.
+    property bool lowPower: false
+    // 3D Props synchronization
+    property bool propChair: false
+    property bool propPhone: false
+    property bool propBall: false
+    readonly property bool seated: propChair || action === "Sitting" || action === "sit" || action === "sitting" || action === "sleepy" || action === "dead"
+    readonly property bool hasPhone: propPhone || action === "phone"
+    readonly property bool hasBall: propBall || action === "ball"
+    property real compactCenterY: seated ? 1.70 : 2.55  // measured: lower camera framing when seated
+    Behavior on compactCenterY { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
     property real compactDistance: 6.25
 
     // Body language, from the pet's AvatarDriver (nikki/avatar/avatar_3d.py):
@@ -59,6 +70,8 @@ Item {
         environment: SceneEnvironment {
             clearColor: "transparent"
             backgroundMode: SceneEnvironment.Color
+            antialiasingMode: root.lowPower ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
+            antialiasingQuality: root.lowPower ? SceneEnvironment.Medium : SceneEnvironment.High
         }
         PerspectiveCamera {
             id: camera
@@ -96,6 +109,27 @@ Item {
             Behavior on color {
                 ColorAnimation { duration: 300 }
             }
+        }
+
+        // 3D Chair for sitting action
+        Chair {
+            active: root.seated
+            chairScale: 2.4
+            position: Qt.vector3d(0, 0, 0)
+        }
+
+        // 3D Phone Prop
+        PhoneProp {
+            active: root.hasPhone
+            phoneScale: 2.3
+            position: Qt.vector3d(0.45, 2.3, 0.8)
+        }
+
+        // 3D Play Ball Prop
+        BallProp {
+            active: root.hasBall
+            ballScale: 2.2
+            position: Qt.vector3d(0.85, 0, 0.45)
         }
 
         Node {

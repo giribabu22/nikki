@@ -10,14 +10,62 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
 from nikki.ui import theme
 
 
+class _HistoryLineEdit(QLineEdit):
+    """Line edit with Up/Down arrow history recall."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.history: list[str] = []
+        self._history_idx = -1
+        self._temp_text = ""
+
+    def remember(self, text: str) -> None:
+        if text and (not self.history or self.history[-1] != text):
+            self.history.append(text)
+        self._history_idx = -1
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key_Up:
+            if not self.history:
+                return
+            if self._history_idx == -1:
+                self._temp_text = self.text()
+                self._history_idx = len(self.history) - 1
+            elif self._history_idx > 0:
+                self._history_idx -= 1
+            self.setText(self.history[self._history_idx])
+            event.accept()
+            return
+        elif event.key() == Qt.Key_Down:
+            if self._history_idx == -1:
+                return
+            if self._history_idx < len(self.history) - 1:
+                self._history_idx += 1
+                self.setText(self.history[self._history_idx])
+            else:
+                self._history_idx = -1
+                self.setText(self._temp_text)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class QuickChatBar(QWidget):
     """Floating pill-shaped text input bar for communicating with Nikki."""
+
+    _SUGGESTIONS = [
+        ("🖥️ Look at Screen", "look at my screen and tell me what you see"),
+        ("☀️ Weather", "what's the weather?"),
+        ("📰 Briefing", "give me my daily briefing"),
+        ("😂 Joke", "tell me a joke"),
+    ]
 
     def __init__(self, on_submit: Callable[[str], None], parent=None) -> None:
         super().__init__(parent)
@@ -25,15 +73,20 @@ class QuickChatBar(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self._on_submit = on_submit
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 6, 8, 6)
-        layout.setSpacing(6)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(14, 8, 14, 8)
+        root_layout.setSpacing(6)
 
-        self._input = QLineEdit()
+        # Top row: text input + send + close
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(6)
+
+        self._input = _HistoryLineEdit()
         self._input.setPlaceholderText("Message Nikki... (Press Enter to send, Esc to close)")
         self._input.setAccessibleName("Message to Nikki")
         self._input.returnPressed.connect(self._submit)
-        layout.addWidget(self._input)
+        top_row.addWidget(self._input)
 
         self._send_btn = QPushButton("➤")
         self._send_btn.setFixedSize(28, 28)
@@ -41,7 +94,7 @@ class QuickChatBar(QWidget):
         self._send_btn.setToolTip("Send message (Enter)")
         self._send_btn.setAccessibleName("Send message")
         self._send_btn.clicked.connect(self._submit)
-        layout.addWidget(self._send_btn)
+        top_row.addWidget(self._send_btn)
 
         self._close_btn = QPushButton("✕")
         self._close_btn.setFixedSize(24, 24)
@@ -49,11 +102,26 @@ class QuickChatBar(QWidget):
         self._close_btn.setToolTip("Close (Esc)")
         self._close_btn.setAccessibleName("Close chat bar")
         self._close_btn.clicked.connect(self.hide)
-        layout.addWidget(self._close_btn)
+        top_row.addWidget(self._close_btn)
+        root_layout.addLayout(top_row)
+
+        # Bottom row: Quick action chips
+        chips_row = QHBoxLayout()
+        chips_row.setContentsMargins(0, 0, 0, 0)
+        chips_row.setSpacing(6)
+        self._chip_buttons: list[QPushButton] = []
+        for label, prompt in self._SUGGESTIONS:
+            chip = QPushButton(label)
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.clicked.connect(lambda _=False, p=prompt: self._submit_text(p))
+            chips_row.addWidget(chip)
+            self._chip_buttons.append(chip)
+        chips_row.addStretch()
+        root_layout.addLayout(chips_row)
 
         self._pal = theme.current()
         self._apply_theme()
-        self.resize(360, 46)
+        self.resize(400, 78)
         self.hide()
 
     def _apply_theme(self) -> None:
@@ -77,6 +145,15 @@ class QuickChatBar(QWidget):
             f"QPushButton:hover {{ background-color: {pal.control}; color: {pal.text}; }}"
             f"QPushButton:focus {{ border: 2px solid {pal.text}; }}"
         )
+        chip_style = (
+            f"QPushButton {{ background: {pal.control}; color: {pal.text_muted}; font-size: 11px;"
+            f" font-family: 'Segoe UI', sans-serif; border: 1px solid {pal.border};"
+            " border-radius: 10px; padding: 2px 8px; }"
+            f"QPushButton:hover {{ background: {pal.control_hover}; color: {pal.text}; border-color: {pal.accent}; }}"
+            f"QPushButton:pressed {{ background: {pal.control_hover}; }}"
+        )
+        for chip in self._chip_buttons:
+            chip.setStyleSheet(chip_style)
         self.update()
 
     def show_at(self, anchor_x: int, anchor_y: int) -> None:
@@ -100,12 +177,16 @@ class QuickChatBar(QWidget):
         else:
             super().keyPressEvent(event)
 
-    def _submit(self) -> None:
-        text = self._input.text().strip()
+    def _submit_text(self, text: str) -> None:
+        text = text.strip()
         if text:
+            self._input.remember(text)
             self._input.clear()
             self.hide()
             self._on_submit(text)
+
+    def _submit(self) -> None:
+        self._submit_text(self._input.text())
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -113,4 +194,4 @@ class QuickChatBar(QWidget):
         # Soft modern frosted glass card
         painter.setBrush(QColor(self._pal.surface))
         painter.setPen(QPen(QColor(self._pal.border), 1.5))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 20, 20)
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 16, 16)

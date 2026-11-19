@@ -101,9 +101,9 @@ def test_interview_listen_uses_longer_timeout_and_pause_threshold(tmp_path, monk
     result = commands._interview_listen(state)()
 
     assert result == "an answer"
-    assert captured["phrase_time_limit"] == 45
-    assert captured["timeout"] == 15
-    assert captured["pause_threshold"] == 1.6
+    assert captured["phrase_time_limit"] == 120
+    assert captured["timeout"] == 25
+    assert captured["pause_threshold"] == 3.2
 
 
 def test_interview_extend_check_is_check_and_clear(tmp_path):

@@ -1353,7 +1353,7 @@ def test_face_mesh_enables_refine_landmarks_for_iris():
 def test_gesture_control_still_owns_exactly_one_facemesh_session():
     # G001/G002: eye/iris perception must never spin up a second FaceMesh
     # session -- pin that the module constructs exactly one, once per run.
-    assert inspect.getsource(gestures).count("mp.solutions.face_mesh.FaceMesh(") == 1
+    assert inspect.getsource(gestures).count("solutions.face_mesh.FaceMesh(") == 1
     assert inspect.getsource(gestures.GestureController._run_camera).count("_make_face_mesh()") == 1
 
 

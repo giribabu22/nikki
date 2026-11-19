@@ -3,6 +3,7 @@ menu-picked "hold this pose" forced-pose commands -- split out of ui.py
 verbatim."""
 from __future__ import annotations
 
+import os
 import random
 import threading
 import time
@@ -17,7 +18,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import crash_reporter, debug_log, latency, settings, updater, version
+from nikki.core import crash_reporter, debug_log, latency, resources, settings, updater, version
 from nikki.interaction import face_auth, tts, user_controls
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -28,7 +29,9 @@ from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
 _FORCED_POSE_DURATION_S = (300.0, 600.0)  # 5-10 min: menu-picked "hold this pose" commands
 _FORCED_POSE_LINES = {
-    "sit": "Okay, sitting for a while.",
+    "sit": "Taking a seat in my chair.",
+    "phone": "Checking my phone.",
+    "ball": "Playing with my ball!",
     "dance": "Dance time!",
     "sleep": "Time for a nap.",
     "bow": "As you wish!",
@@ -57,11 +60,13 @@ class MenuMixin:
         Talk / Today / Activities / Appearance / Settings / Quit."""
         menu = QMenu()
         menu.setAccessibleName("Nikki menu")
-        menu.addAction("Show/Hide", lambda: self.setVisible(not self.isVisible()))
+        menu.addAction("✨ Nikki Control Hub / App...", self.open_app_window)
+        menu.addAction("👁️ Show/Hide Desktop Avatar", self.toggle_avatar_visible)
         menu.addSeparator()
 
         # Talk
         menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
+        menu.addAction("Look at My Screen", self._look_at_screen)
         self._mute_action = menu.addAction("Mute", self._toggle_mute)
         self._mute_action.setCheckable(True)
         self._mute_action.setChecked(self.worker.state.muted)
@@ -108,7 +113,7 @@ class MenuMixin:
         self._window_sit_action.setChecked(self._window_sit_enabled)
         settings_menu.addSeparator()
         settings_menu.addAction("Re-enroll face", self._reenroll_face)
-        settings_menu.addAction("Setup...", self._show_setup)
+        settings_menu.addAction("Setup & API Keys...", self._show_setup)
         settings_menu.addAction("Download Voice Models...", self._show_model_downloader)
         self._crash_action = settings_menu.addAction("Opt-in Crash Reports", self._toggle_crash_reports)
         self._crash_action.setCheckable(True)
@@ -120,13 +125,15 @@ class MenuMixin:
         if debug_log.ENABLED:
             settings_menu.addAction("Debug: Show Internal State", self._show_debug_state)
 
-        pose_menu = menu.addMenu("Hold a pose (5-10 min)")
-        pose_menu.addAction("Sit", lambda: self._start_forced_pose("sit"))
+        pose_menu = menu.addMenu("Actions & Props (Sit / Phone / Ball)")
+        pose_menu.addAction("Sit (in Chair)", lambda: self._start_forced_pose("sit"))
+        pose_menu.addAction("Check Phone", lambda: self._start_forced_pose("phone"))
+        pose_menu.addAction("Play with Ball", lambda: self._start_forced_pose("ball"))
         pose_menu.addAction("Dance", lambda: self._start_forced_pose("dance"))
         pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
         pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
         pose_menu.addSeparator()
-        pose_menu.addAction("Back to normal", self._cancel_forced_pose)
+        pose_menu.addAction("Stand Up (Back to normal)", lambda: self._cancel_forced_pose(say_standing=True))
         menu.addSeparator()
         menu.addAction("Quit", self._quit_with_farewell)
         return menu
@@ -405,6 +412,10 @@ class MenuMixin:
             if ok and text.strip():
                 self.worker.submit_command(text.strip())
 
+    def _look_at_screen(self) -> None:
+        """Menu action: trigger Nikki's screen inspection."""
+        self.worker.submit_command("look at my screen and tell me what you see")
+
     def _situation_hud_lines(self) -> list[str]:
         """One HUD line for what she thinks you're doing (P3): focus state and
         the guess with its confidence, only while activity insights run."""
@@ -458,6 +469,7 @@ class MenuMixin:
             f"{'ON ' if hand.running else 'OFF'} -- Hand play, {hand.mode} mode "
             '(right-click "Start hand play", or say "start hand play")'
         )
+        lines.append(f"Performance -- {resources.describe()} (NIKKI_PERFORMANCE_PROFILE=low/balanced/high overrides)")
         sensitive = settings.privacy_report()
         lines.append("")
         lines.append("Privacy -- switched on right now:" if sensitive else "Privacy -- nothing is watching or sending anything extra.")
@@ -749,6 +761,38 @@ class MenuMixin:
     def _set_speed(self, speed: str) -> None:
         self.worker.state.appearance.set_speed(speed)
 
+    def _do_app_exit(self) -> None:
+        """Clean shutdown of all UI and background subsystems followed by process exit."""
+        try:
+            if hasattr(self, "_talk_hotkey") and self._talk_hotkey:
+                self._talk_hotkey.stop()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "worker") and self.worker:
+                self.worker.submit_quit()
+        except Exception:
+            pass
+        try:
+            from nikki.ai import local_brain
+            local_brain.stop()
+        except Exception:
+            pass
+        try:
+            self.hide()
+            if getattr(self, "_avatar_3d_view", None):
+                self._avatar_3d_view.hide()
+            if getattr(self, "_app_window", None):
+                self._app_window.close()
+        except Exception:
+            pass
+        QApplication.quit()
+        # Fallback watchdog: if background non-daemon threads keep Python alive after Qt quits, force exit
+        def _hard_exit():
+            time.sleep(0.8)
+            os._exit(0)
+        threading.Thread(target=_hard_exit, daemon=True).start()
+
     def _quit_with_farewell(self) -> None:
         """A wave + goodbye line before the app actually exits, instead of
         just vanishing mid-animation -- the one path both the tray/menu Quit
@@ -758,36 +802,51 @@ class MenuMixin:
         if self._farewell_started:
             return
         self._farewell_started = True
-        # Held like a forced pose (_forced_action/_forced_until) so
-        # _sync_action keeps the clip for the farewell instead of overriding
-        # it back to idle on the very next tick (which used to mean the
-        # farewell wave/bow never actually rendered). The app quits before
-        # the hold expires, so no pose-cancel path ever runs.
-        if sprites.WAVE and self.isVisible():
-            # Generated skins wave goodbye with a real wave clip; the built-
-            # in sheet keeps its bow.
-            self._forced_action = "wave"
-            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
-            self._set_action("wave", sprites.WAVE)
-        elif sprites.BOW and self.isVisible():
-            self._forced_action = "bow"
-            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
-            self._set_action("bow", sprites.BOW)
-        # Character 2.0 Phase 9: occasionally (personality-weighted) says
-        # one of Nikki's own signature goodbye phrases instead -- the
-        # _FAREWELL_LINES pool stays the default, never replaced outright.
-        line = signature_behaviors.maybe_signature_line(
-            "goodbye", self.worker.state.personality.traits()
-        ) or random.choice(_FAREWELL_LINES)
-        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
-        QTimer.singleShot(int(_FAREWELL_DELAY_S * 1000), QApplication.quit)
+
+        visible = self.isVisible() or (getattr(self, "_avatar_3d_view", None) and self._avatar_3d_view.isVisible())
+        if visible:
+            if sprites.WAVE:
+                self._forced_action = "wave"
+                self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+                self._set_action("wave", sprites.WAVE)
+            elif sprites.BOW:
+                self._forced_action = "bow"
+                self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+                self._set_action("bow", sprites.BOW)
+            line = signature_behaviors.maybe_signature_line(
+                "goodbye", self.worker.state.personality.traits()
+            ) or random.choice(_FAREWELL_LINES)
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+            delay_ms = int(_FAREWELL_DELAY_S * 1000)
+        else:
+            delay_ms = 100
+
+        QTimer.singleShot(delay_ms, self._do_app_exit)
 
     def _build_tray(self) -> QSystemTrayIcon:
         tray = QSystemTrayIcon(_make_dot_icon(_COLORS["idle"]), self)
         tray.setContextMenu(self._menu)
         tray.setToolTip(self._tooltip_text())
+        tray.activated.connect(self._on_tray_activated)
         tray.show()
         return tray
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.DoubleClick or reason == QSystemTrayIcon.Trigger:
+            self.open_app_window()
+
+    def open_app_window(self) -> None:
+        from nikki.ui.ui_app_window import NikkiAppWindow
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def toggle_avatar_visible(self) -> None:
+        if hasattr(self, "set_avatar_visible"):
+            self.set_avatar_visible(not self.isVisible())
+        else:
+            self.setVisible(not self.isVisible())
 
     def _tooltip_text(self) -> str:
         """The tray tooltip carries the needs vector plus any recent sensor
@@ -905,14 +964,11 @@ class MenuMixin:
     # -- Menu-picked "hold this pose" commands -------------------------------
 
     def _start_forced_pose(self, name: str) -> None:
-        """Right-click menu commands (sit/dance/sleep/bow): hold that pose
-        for 5-10 minutes regardless of the normal wander/mood cycle, instead
-        of the few-second one-shots those clips are normally used for.
-        Picking the pet up cancels it early and returns to normal behavior
-        (see mousePressEvent) -- a forced pose is meant to be overridable by
-        touch, not a lock."""
-        if self.status != "idle":
-            return
+        """Menu and UI commands (sit/dance/sleep/bow/phone/ball): hold that pose
+        for 5-10 minutes regardless of the normal wander/mood cycle.
+        Picking the pet up cancels it early and returns to normal behavior.
+        Works mid-conversation too: the pose is applied without touching
+        `status`, which belongs to the worker's listen/think/speak cycle."""
         self._is_wandering = False
         self._wander_target = None
         self._patrol_facing = None
@@ -928,15 +984,14 @@ class MenuMixin:
         self._forced_clip = None
         self._forced_until = time.monotonic() + random.uniform(*_FORCED_POSE_DURATION_S)
         self._apply_forced_pose()
-        # Sit/Sleep also mute -- but only actually flip it (and only
-        # restore it in _cancel_forced_pose) if she wasn't already muted,
-        # same "don't clobber a state you didn't set" rule _CameraPriority
-        # uses for gesture control: this should never *unmute* someone who
-        # deliberately muted her for an unrelated reason once the pose ends.
-        self._muted_by_pose = name in ("sit", "sleep") and not self.worker.state.muted
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+        # Sleep mutes output, but sitting does NOT mute (you can talk freely while sitting)
+        self._muted_by_pose = (name == "sleep") and not self.worker.state.muted
         if self._muted_by_pose:
             self.worker.state.muted = True
-        threading.Thread(target=tts.say, args=(_FORCED_POSE_LINES.get(name, "Okay!"),), daemon=True).start()
+        line = _FORCED_POSE_LINES.get(name, "Okay!")
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _apply_forced_pose(self) -> None:
         if self._forced_clip:
@@ -944,8 +999,12 @@ class MenuMixin:
             # clip was swiped to, named after it -- not one of the menu
             # poses below.
             self._set_action(self._forced_action, self._forced_clip)
-        elif self._forced_action == "sit" and sprites.SIT:
-            self._set_action("sitting", sprites.SIT[-1:])
+        elif self._forced_action in ("sit", "sitting"):
+            self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
+        elif self._forced_action == "phone":
+            self._set_action("phone", sprites.IDLE)
+        elif self._forced_action == "ball":
+            self._set_action("ball", sprites.IDLE)
         elif self._forced_action == "dance":
             # Generated skins have a real dance clip; the built-in sheet
             # falls back to the walk clip, same as the music reaction.
@@ -961,21 +1020,33 @@ class MenuMixin:
         else:
             self._set_action("idle", sprites.IDLE)
 
-    def _cancel_forced_pose(self) -> None:
-        """Ends a forced pose (timer ran out, or the pet was picked up) and
-        lets the normal wander/mood cycle resume on its own next tick."""
-        if self._forced_action is None:
+    def _cancel_forced_pose(self, say_standing: bool = False) -> None:
+        """Ends a forced pose and lets normal idle/wander resume.
+
+        Called implicitly all the time (every pick-up, the pose timer, "follow
+        me", hand play), so with no forced pose holding it does nothing. An
+        explicit "Stand Up" (say_standing=True) also gets her out of a seat she
+        took on her own."""
+        was_forced = self._forced_action is not None
+        was_seated = bool(getattr(self, "_sitting", False) or getattr(self, "_sitting_on_window", False))
+        if not was_forced and not (say_standing and was_seated):
             return
-        if self._muted_by_pose:
+        if getattr(self, "_muted_by_pose", False):
             self.worker.state.muted = False
             self._muted_by_pose = False
         self._forced_action = None
         self._forced_clip = None
         self._forced_until = 0.0
-        # A forced pose blocks _enter_quiet_sit_mode while it holds (see
-        # there); music/video may have started or still be going, so re-
-        # check now instead of waiting on the next focus_mode transition,
-        # which might not come for a while (or ever, if it was already
-        # "music" the whole time).
+        self._sitting = False
+        if getattr(self, "_sitting_on_window", False):
+            if hasattr(self, "_leave_window_seat"):
+                self._leave_window_seat()
+            else:
+                self._sitting_on_window = False
+        self._set_action("idle", sprites.IDLE)
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+        if say_standing:
+            threading.Thread(target=tts.say, args=("Standing up!",), daemon=True).start()
         if self._focus_mode in ("music", "video"):
             self._enter_quiet_sit_mode(self._focus_mode)

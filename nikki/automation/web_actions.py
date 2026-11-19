@@ -11,7 +11,17 @@ from __future__ import annotations
 import re
 from urllib.parse import quote_plus
 
-from playwright.sync_api import TimeoutError as PWTimeoutError
+
+
+def _pw_timeout():
+    """Playwright's TimeoutError, imported when an exception is actually being
+    matched (an except clause evaluates its expression lazily). Importing
+    playwright at module load cost ~2 s of startup for every user, including
+    ones who never ask for music or a web page."""
+    from playwright.sync_api import TimeoutError as pw_timeout
+
+    return pw_timeout
+
 
 from nikki.perception import accessibility
 from nikki.interaction import tts
@@ -47,7 +57,7 @@ def open_youtube_search(browser: Browser, query: str) -> None:
         page.goto(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
         try:
             page.locator("ytd-video-renderer a#video-title").first.click(timeout=10_000)
-        except PWTimeoutError:
+        except _pw_timeout():
             tts.say("I opened the results but couldn't auto-click the first video.")
     else:
         page.goto("https://www.youtube.com/")
@@ -78,17 +88,17 @@ def play_song(browser: Browser, spoken_text: str) -> None:
     tts.say(f"Opening YouTube Music and playing {song}")
     try:
         page.locator("ytmusic-play-button-renderer yt-icon").first.wait_for(state="visible", timeout=8_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         tts.say(f'I couldn\'t find "{song}" on YouTube Music.')
         return
     try:
         page.locator("ytmusic-play-button-renderer yt-icon").first.click(timeout=2_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         tts.say(f'I couldn\'t find "{song}" on YouTube Music.')
         return
     try:
         page.locator("tp-yt-paper-icon-button.player-minimize-button").click(timeout=5_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         pass
 
     _current_song = song
@@ -147,7 +157,7 @@ def toggle_playback(browser: Browser) -> None:
     # the page's search box has focus (which it does right after a search).
     try:
         page.locator("#play-pause-button").click(timeout=2_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         page.keyboard.press("Space")
 
 
@@ -163,7 +173,7 @@ def skip_track(browser: Browser, direction: str = "next") -> bool:
     selector = ".previous-button" if direction == "previous" else ".next-button"
     try:
         page.locator(selector).first.click(timeout=2_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         return False
     return True
 
@@ -179,13 +189,13 @@ def _click_join(page) -> bool:
     """One pass over a Meet lobby: dismiss the popup, press the join button."""
     try:
         page.get_by_text("Dismiss", exact=True).click(timeout=4_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         pass
     for text in ("Ask to join", "Join now"):
         try:
             page.get_by_text(text, exact=True).click(timeout=6_000)
             return True
-        except PWTimeoutError:
+        except _pw_timeout():
             continue
     return False
 
@@ -229,7 +239,7 @@ def open_book_search(browser: Browser, book: str) -> None:
     page = browser.new_page(f"https://www.google.com/search?tbm=bks&q={quote_plus(book)}")
     try:
         page.locator("div.VvrH3b").first.click(timeout=8_000)
-    except PWTimeoutError:
+    except _pw_timeout():
         pass
 
 

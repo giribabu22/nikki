@@ -4,7 +4,7 @@ import ast
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "nikki" / "ui" / "ui_menu.py"
-MAX_TOP_LEVEL = 10
+MAX_TOP_LEVEL = 11  # 10 + the Control Hub entry (opens the full app window)
 
 
 def _top_level_entries():

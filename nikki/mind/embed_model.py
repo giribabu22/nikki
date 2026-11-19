@@ -18,6 +18,8 @@ import threading
 
 import numpy as np
 
+from nikki.core import resources
+
 REPO = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 _FILES = ["*.json", "*.txt", "model.safetensors"]
@@ -73,7 +75,9 @@ def available() -> bool:
     return _loaded is not None or (not _failed and _snapshot() is not None)
 
 
-@functools.lru_cache(maxsize=4096)
+# Each cached vector is a few KB as a tuple of floats; a quarter of the
+# entries on a low-memory machine.
+@functools.lru_cache(maxsize=resources.pick(low=1024, balanced=4096))
 def _embed_cached(text: str) -> tuple[float, ...]:
     loaded = _load()
     if loaded is None:
@@ -96,11 +100,22 @@ def embed_text(text: str) -> np.ndarray:
 _started = False
 
 
+def _mode() -> str:
+    """NIKKI_EMBED_MODEL: "auto" (use the cached model), "on" (the same, but
+    also on a low-memory machine) or "off". Unset means auto -- except on a
+    low-memory machine (core/resources.py), where torch plus the model is a
+    few hundred MB the PC can't spare and recall keeps the hashed matcher."""
+    value = os.getenv("NIKKI_EMBED_MODEL", "").strip().lower()
+    if value in ("auto", "on", "off"):
+        return value
+    return resources.pick(low="off", balanced="auto")
+
+
 def ensure_background() -> None:
     """Load the model on a background thread the first time fuzzy recall is
     used, so no recall ever waits on the ~10 s import. Idempotent."""
     global _started
-    if os.getenv("NIKKI_EMBED_MODEL", "auto").strip().lower() == "off":
+    if _mode() == "off":
         return
     with _lock:
         if _started or _failed:

@@ -139,7 +139,7 @@ def ai(monkeypatch):
     monkeypatch.setattr(commands.history, "record", lambda *_a: None)
     calls = {"planner": [], "stream": [], "said": []}
 
-    def plan(_state, prompt, _history):
+    def plan(_state, prompt, _history, browser=None):
         calls["planner"].append(prompt)
         return False  # couldn't plan -> falls back to the stream
 
@@ -420,7 +420,7 @@ def test_a_multi_turn_chat_keeps_continuity(monkeypatch):
 
     planned = []
 
-    def plan(_state, prompt, _history):
+    def plan(_state, prompt, _history, browser=None):
         planned.append(prompt)
         tts.say("Found a couple of places near you.")
         return True

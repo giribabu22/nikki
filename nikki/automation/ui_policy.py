@@ -72,6 +72,9 @@ def names_app(phrase: str) -> bool:
 
 def check(win: WindowInfo) -> tuple[str, str] | None:
     """(error code, spoken refusal) if this window is off limits, else None."""
+    from nikki.core import permissions
+    if not permissions.is_granted("win_control"):
+        return ("not_allowed", "Permission to control Windows OS windows has not been granted. You can enable it in the Nikki Control Hub.")
     stem = _stem(win.process)
     if win.pid == os.getpid() or stem in BLOCKED_PROCESSES:
         return "blocked", "I don't touch that window."

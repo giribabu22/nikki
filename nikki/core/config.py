@@ -7,6 +7,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from nikki.core import resources
+
 
 def is_frozen() -> bool:
     """True when running inside a packaged PyInstaller / MSIX bundle."""
@@ -31,6 +33,16 @@ def writable_root() -> Path:
         override = os.getenv("NIKKI_WRITABLE_ROOT")
         if override:
             return Path(override)
+        exe_dir = Path(sys.executable).resolve().parent
+        # Portable mode: if portable.txt or .env or data/ exists in exe_dir and is writable
+        if (exe_dir / "portable.txt").is_file() or (exe_dir / ".env").is_file() or (exe_dir / "data").is_dir():
+            try:
+                test_file = exe_dir / ".perm_test"
+                test_file.touch(exist_ok=True)
+                test_file.unlink(missing_ok=True)
+                return exe_dir
+            except (OSError, PermissionError):
+                pass
         local_app = os.getenv("LOCALAPPDATA")
         if local_app:
             candidate = Path(local_app) / "Nikki"
@@ -107,7 +119,10 @@ MIC_DEVICE = os.getenv("NIKKI_MIC", "").strip()
 # model: small.en by default (a one-time ~480 MB download), base.en or
 # tiny.en for a slower machine, medium.en for the best accuracy.
 STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower() or "whisper"
-STT_MODEL = os.getenv("NIKKI_STT_MODEL", "small.en").strip() or "small.en"
+# On a low-memory machine (core/resources.py) the default drops to base.en:
+# about a third of small.en's RAM, for slightly less accurate transcription.
+_DEFAULT_STT_MODEL = "tiny.en" if resources.tiny_machine() else resources.pick(low="base.en", balanced="small.en")
+STT_MODEL = os.getenv("NIKKI_STT_MODEL", "").strip() or _DEFAULT_STT_MODEL
 
 # Force a specific OpenCV capture backend. Empty = OpenCV's default (usually
 # fine). Set to "dshow" on Windows if an external/USB webcam opens (right
@@ -127,7 +142,9 @@ CAMERA_BACKEND = os.getenv("NIKKI_CAMERA_BACKEND", "").strip().lower()
 # a camera that can't do the exact mode falls back to its closest match.
 CAMERA_WIDTH = int(os.getenv("NIKKI_CAMERA_WIDTH", "640"))
 CAMERA_HEIGHT = int(os.getenv("NIKKI_CAMERA_HEIGHT", "480"))
-CAMERA_FPS = int(os.getenv("NIKKI_CAMERA_FPS", "30"))
+# Half the frame rate on a low-memory machine: half the frames to decode and
+# run through hand/face tracking, which is where the camera's CPU goes.
+CAMERA_FPS = int(os.getenv("NIKKI_CAMERA_FPS", "") or resources.pick(low=15, balanced=30))
 
 # While gesture control or hand play is running, opt out of Windows power
 # throttling so MediaPipe runs at full CPU speed (see nikki/core/power.py:

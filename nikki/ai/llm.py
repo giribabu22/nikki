@@ -90,8 +90,13 @@ _SYSTEM_PROMPT = (
     "want to know or need it to help -- most replies don't. "
     "This is spoken aloud: plain natural words, usually 1-3 sentences (longer only when asked to explain or tell something), "
     "no markdown, asterisks, bullet points, or emojis. Never read code, commands, or file paths verbatim aloud -- summarize in a sentence. "
-    "Never act out physical actions you aren't doing (don't narrate seeing their screen or playing a game). "
-    "If interrupted or cut off, adapt smoothly without repeating yourself. If unsure, clarify rather than guessing. "
+    "Never act out something you aren't actually doing: don't narrate playing a game round, seeing their "
+    "hand or screen, or opening something -- if they ask to play or do something, say you're on it in one "
+    "short line and let it happen. "
+    "If the context says they cut you off, take it in stride: answer what they just said, don't "
+    "repeat yourself, and only pick your point back up if they ask (\"go on\") -- then carry on from "
+    "where you stopped instead of starting over. "
+    "If you're unsure what they mean, say what you think they mean and check, instead of guessing. "
     "Use their name occasionally, not in every reply. Never ask for payment or signup. Always stay Nikki: an AI companion on their desktop."
 )
 
@@ -138,11 +143,19 @@ def vision_available() -> bool:
     return _cloud_available()
 
 
+def _is_loopback_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return (parts.hostname or "") in _LOOPBACK_HOSTS
+
+
 def _cloud_available() -> bool:
-    """An API key is configured -- the only gate between the pet and the
-    cloud. A key is never sent in the clear: an http:// endpoint off this
-    machine counts as not configured (see _endpoint_is_safe)."""
-    return bool(os.getenv("NIKKI_LLM_API_KEY", "").strip()) and _endpoint_is_safe()
+    """An API key is configured, OR a loopback endpoint (e.g. Ollama or LM Studio)
+    is configured that does not require an external key."""
+    url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).strip()
+    has_key = bool(os.getenv("NIKKI_LLM_API_KEY", "").strip())
+    if _is_loopback_url(url):
+        return _endpoint_is_safe()
+    return has_key and _endpoint_is_safe()
 
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -179,10 +192,14 @@ def _cloud_models() -> list[str]:
 
 
 def _config() -> tuple[str, str, str]:
+    url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/")
+    key = os.getenv("NIKKI_LLM_API_KEY", "")
+    if not key and _is_loopback_url(url):
+        key = "local"
     return (
-        os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/"),
+        url,
         _cloud_models()[0],
-        os.getenv("NIKKI_LLM_API_KEY", ""),
+        key,
     )
 
 

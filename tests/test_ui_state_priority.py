@@ -25,6 +25,8 @@ def _bare_bubble(status="idle", mood="happy"):
     b.tray = SimpleNamespace(setIcon=lambda *_a, **_k: None)
     b.worker = SimpleNamespace(state=SimpleNamespace(mood=mood))
     b.update = lambda: None  # real QWidget.update() also needs a live QApplication
+    b.isVisible = lambda: False  # no listening/thinking balloon without a live window
+    b._speech = SimpleNamespace(_is_thinking=False, _is_listening=False, hide=lambda: None)
     return b
 
 

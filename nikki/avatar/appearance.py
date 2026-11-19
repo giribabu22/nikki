@@ -59,6 +59,14 @@ class Appearance:
         self._path = path
         data = load_json(path, {})
         self._data = dict(_DEFAULTS)
+        if not (isinstance(data, dict) and "avatar_mode" in data):
+            # No saved choice yet: a 4 GB machine starts with the 2D avatar
+            # (the 3D scene and its models are hundreds of MB); she can still
+            # be switched to 3D from the menu, and that choice is kept.
+            from nikki.core import resources
+
+            if resources.tiny_machine():
+                self._data["avatar_mode"] = "2d"
         if isinstance(data, dict):
             for key in _DEFAULTS:
                 if key in data:
@@ -105,11 +113,22 @@ class Appearance:
     def skin_name(self) -> str:
         return self._data["skin"]
 
+    @skin_name.setter
+    def skin_name(self, skin: str) -> None:
+        self.set_skin(skin)
+
     @property
     def size_scale(self) -> float:
         if self._data["size"] == CUSTOM_SIZE:
             return float(self._data["custom_scale"])
         return SIZE_SCALES[self._data["size"]]
+
+    @size_scale.setter
+    def size_scale(self, scale: float) -> None:
+        self.set_custom_size(scale)
+
+    def save(self) -> None:
+        self._save()
 
     @property
     def speed_scale(self) -> float:
@@ -150,6 +169,10 @@ class Appearance:
     def avatar_mode(self) -> str:
         return self._data.get("avatar_mode", "3d")
 
+    @avatar_mode.setter
+    def avatar_mode(self, mode: str) -> None:
+        self.set_avatar_mode(mode)
+
     def set_avatar_mode(self, mode: str) -> None:
         if mode not in AVATAR_MODES:
             return
@@ -159,6 +182,10 @@ class Appearance:
     @property
     def avatar_3d_model(self) -> str:
         return self._data["avatar_3d_model"]
+
+    @avatar_3d_model.setter
+    def avatar_3d_model(self, model: str) -> None:
+        self.set_avatar_3d_model(model)
 
     def set_avatar_3d_model(self, model: str) -> None:
         if model not in AVATAR_3D_MODELS:

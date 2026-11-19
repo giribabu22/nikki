@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import sys
+import importlib.util
 import threading
 import time
 
@@ -36,20 +37,62 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
+# torch and OmniVoice are NOT imported here. Importing them costs seconds
+# on the main thread and hundreds of MB of RAM before she has said a word
+# (and this module is imported by stt.py and most of the UI). They are
+# imported by _import_voice_stack(), on the voice worker's thread, the first
+# time a line is actually synthesized. Here we only check they're installed.
+torch = None  # type: ignore[assignment]
+OmniVoice = None  # type: ignore[assignment,misc]
+VoiceClonePrompt = None  # type: ignore[assignment,misc]
+_OMNIVOICE_MISSING: object = None
 try:
-    import torch
-    from omnivoice import OmniVoice, VoiceClonePrompt
-    _HAS_OMNIVOICE = True
-except (ImportError, OSError) as _err:
-    torch = None  # type: ignore[assignment]
-    OmniVoice = None  # type: ignore[assignment,misc]
-    VoiceClonePrompt = None  # type: ignore[assignment,misc]
+    _HAS_OMNIVOICE = (
+        importlib.util.find_spec("torch") is not None and importlib.util.find_spec("omnivoice") is not None
+    )
+    if not _HAS_OMNIVOICE:
+        _OMNIVOICE_MISSING = ImportError("omnivoice (or torch) isn't installed")
+except (ImportError, ValueError) as _err:
     _HAS_OMNIVOICE = False
     _OMNIVOICE_MISSING = _err
+_voice_stack_lock = threading.Lock()
+
+
+class VoiceStackUnavailable(RuntimeError):
+    """torch/OmniVoice are installed but couldn't be imported (a broken DLL,
+    a half-finished install)."""
+
+
+def _import_voice_stack() -> bool:
+    """Import torch and OmniVoice into this module's globals (once; safe from
+    any thread) and pick the device. False -- with _HAS_OMNIVOICE switched
+    off, so say() falls back to its no-voice path -- if they can't be loaded.
+    A name a test already replaced with a stand-in is left alone."""
+    global torch, OmniVoice, VoiceClonePrompt, _HAS_OMNIVOICE, _OMNIVOICE_MISSING, _DEVICE, _DTYPE
+    with _voice_stack_lock:
+        if torch is not None and OmniVoice is not None and VoiceClonePrompt is not None:
+            return True
+        try:
+            import torch as real_torch
+            from omnivoice import OmniVoice as real_omnivoice
+            from omnivoice import VoiceClonePrompt as real_prompt
+        except (ImportError, OSError) as err:
+            _HAS_OMNIVOICE = False
+            _OMNIVOICE_MISSING = err
+            return False
+        if torch is None:
+            torch = real_torch
+            _DEVICE = "cuda:0" if real_torch.cuda.is_available() else "cpu"
+            _DTYPE = real_torch.float16 if _DEVICE.startswith("cuda") else real_torch.float32
+        if OmniVoice is None:
+            OmniVoice = real_omnivoice
+        if VoiceClonePrompt is None:
+            VoiceClonePrompt = real_prompt
+        return True
 
 from nikki.avatar import performance
-from nikki.core import debug_log, latency
-from nikki.interaction import voice_delivery, voice_interrupt
+from nikki.core import debug_log, latency, resources
+from nikki.interaction import light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
 
 # Strips characters that read badly out loud rather than sensibly: markdown/
@@ -357,17 +400,87 @@ _SPEECH_RATE = 165
 
 _NUM_DIFFUSION_STEPS = 16  # fewer steps trades some quality for latency
 _SAMPLE_RATE = 24000  # OmniVoice always generates at 24kHz
-if _HAS_OMNIVOICE:
-    _DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
-    _DTYPE = torch.float16 if _DEVICE.startswith("cuda") else torch.float32
-else:
-    _DEVICE = "cpu"
-    _DTYPE = None
+# The real device and dtype are chosen by _import_voice_stack(), once torch
+# is actually loaded.
+_DEVICE = "cpu"
+_DTYPE = None
+
+
+def _wants_light_voice() -> bool:
+    """Should she speak with Windows' built-in voice (light_voice.py) instead
+    of OmniVoice? NIKKI_TTS_BACKEND=light or omnivoice decides outright;
+    otherwise ("auto") the light voice is used where OmniVoice can't be: on
+    a low-memory machine (core/resources.py) or when it isn't installed."""
+    if not light_voice.installed():
+        return False
+    backend = os.getenv("NIKKI_TTS_BACKEND", "").strip().lower()
+    if backend == "light":
+        return True
+    if backend == "omnivoice":
+        return False
+    return resources.is_low() or not _HAS_OMNIVOICE
+
+
+# Decided once at import (tests switch it off next to _HAS_OMNIVOICE); the
+# worker also switches it on if OmniVoice turns out not to load.
+_LIGHT_VOICE = _wants_light_voice()
+
+
+def voice_available() -> bool:
+    """Is there any voice to speak with -- OmniVoice or the light one?"""
+    return _HAS_OMNIVOICE or _LIGHT_VOICE
+
+
+def _idle_unload_s() -> float:
+    """How long the voice model may sit unused before it is dropped from
+    memory (it reloads on her next line); 0 = never. NIKKI_VOICE_UNLOAD_MINUTES
+    sets it; by default 5 minutes on a low-memory machine, 20 on a middling
+    one, and never where there is RAM to spare."""
+    raw = os.getenv("NIKKI_VOICE_UNLOAD_MINUTES", "").strip()
+    try:
+        minutes = float(raw) if raw else float(resources.pick(low=5, balanced=20, high=0))
+    except ValueError:
+        minutes = 0.0
+    return max(0.0, minutes) * 60.0
+
+
+def _free_voice_memory() -> None:
+    """After dropping the model: give its RAM/VRAM back now, not whenever."""
+    import gc
+
+    gc.collect()
+    try:
+        if torch is not None and torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def _load_model() -> OmniVoice:
+    global _DEVICE, _DTYPE
+    if _LIGHT_VOICE:
+        print("Nikki: using the light voice (Windows built-in speech)", flush=True)
+        return light_voice.LightVoice(_SAMPLE_RATE)
+    if not _import_voice_stack():
+        raise VoiceStackUnavailable(str(_OMNIVOICE_MISSING))
     print("Nikki: loading voice model (first run downloads weights)...", flush=True)
-    return OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map=_DEVICE, dtype=_DTYPE)
+    if torch is not None and torch.cuda.is_available():
+        try:
+            t = torch.zeros(1, 1, 1, 1, device="cuda")
+            torch.nn.functional.conv2d(t, t)
+        except Exception as exc:
+            if "cudnn" in str(exc).lower():
+                print(f"Nikki: cuDNN sublibrary check failed ({exc}) -- disabling cuDNN and using native CUDA kernels", flush=True)
+                torch.backends.cudnn.enabled = False
+    try:
+        return OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map=_DEVICE, dtype=_DTYPE)
+    except Exception as exc:
+        if _DEVICE != "cpu":
+            print(f"Nikki: loading voice model on {_DEVICE} failed ({exc}) -- falling back to CPU", flush=True)
+            _DEVICE = "cpu"
+            _DTYPE = torch.float32
+            return OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cpu", dtype=torch.float32)
+        raise
 
 
 def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> VoiceClonePrompt:
@@ -377,18 +490,35 @@ def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> Vo
     The original voice's first line is played aloud (her very first words);
     a later voice is designed silently, since a line may be playing."""
     voice = voice or VOICES[DEFAULT_VOICE]
+    if isinstance(model, light_voice.LightVoice):
+        return None  # one built-in voice: nothing to clone or design
+    if not _import_voice_stack():
+        raise VoiceStackUnavailable(str(_OMNIVOICE_MISSING))
     if voice.prompt_file.exists():
         return VoiceClonePrompt.load(str(voice.prompt_file))
     print(f"Nikki: no saved voice yet for {voice.prompt_file.stem} -- picking one now...", flush=True)
     # Voice design is a random draw and occasionally yields a drone instead
     # of speech; that voice would be saved and used forever, so re-draw.
     for _attempt in range(_DESIGN_ATTEMPTS):
-        audio = model.generate(
-            text=_BOOTSTRAP_LINE,
-            instruct=voice.instruct,
-            speed=_SPEECH_SPEED,
-            num_step=_NUM_DIFFUSION_STEPS,
-        )
+        try:
+            audio = model.generate(
+                text=_BOOTSTRAP_LINE,
+                instruct=voice.instruct,
+                speed=_SPEECH_SPEED,
+                num_step=_NUM_DIFFUSION_STEPS,
+            )
+        except Exception as exc:
+            if "cudnn" in str(exc).lower() and torch is not None:
+                print(f"Nikki: cuDNN sublibrary error during voice bootstrap ({exc}) -- disabling cuDNN and retrying...", flush=True)
+                torch.backends.cudnn.enabled = False
+                audio = model.generate(
+                    text=_BOOTSTRAP_LINE,
+                    instruct=voice.instruct,
+                    speed=_SPEECH_SPEED,
+                    num_step=_NUM_DIFFUSION_STEPS,
+                )
+            else:
+                raise
         if _sounds_like_speech(audio[0]):
             break
         print("Nikki: that voice came out wrong -- trying again...", flush=True)
@@ -421,8 +551,34 @@ def _prompt_for(model: OmniVoice, name: str, cache: dict) -> VoiceClonePrompt:
     return cache[name]
 
 
+def _drain_unspoken() -> None:
+    """Release everyone waiting on a queued line that will never be spoken
+    (_Done.set also gives back the line's in-flight count)."""
+    while True:
+        try:
+            item = _queue.get_nowait()
+        except queue.Empty:
+            return
+        item[-1].set()
+
+
 def _worker() -> None:
-    model = _load_model()
+    global _LIGHT_VOICE
+    try:
+        model = _load_model()
+    except VoiceStackUnavailable as exc:
+        if light_voice.installed():
+            # OmniVoice is installed but won't load: speak with the light
+            # voice rather than not at all.
+            print(f"Nikki: OmniVoice couldn't be loaded ({exc})", flush=True)
+            _LIGHT_VOICE = True
+            model = _load_model()
+        else:
+            # say() skips speech from here on (_HAS_OMNIVOICE is now False);
+            # the lines already queued must not leave their callers waiting.
+            print(f"Nikki: TTS unavailable ({exc}) -- skipping speech", flush=True)
+            _drain_unspoken()
+            return
     prompts: dict = {}
     _prompt_for(model, DEFAULT_VOICE, prompts)  # her own voice is ready before the first line
     # Opt-in (NIKKI_VOICE_INTERRUPT): one listener instance, its input
@@ -446,8 +602,29 @@ def _worker() -> None:
     # silent gap after it. One synthesized line waits at most.
     playback: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
     threading.Thread(target=_play_loop, args=(playback, interrupt_listener), name="nikki-tts-play", daemon=True).start()
+    # Only the heavy model is worth unloading; the light voice costs nothing.
+    idle_s = 0.0 if isinstance(model, light_voice.LightVoice) else _idle_unload_s()
     while True:
-        text, speed, gain, mood, body, priority, intensity, done = _queue.get()
+        try:
+            item = _queue.get(timeout=idle_s) if (idle_s > 0 and model is not None) else _queue.get()
+        except queue.Empty:
+            # Unused for a while (muted, or just a quiet stretch): drop the
+            # model and its voices; her next line loads them again.
+            model = None
+            prompts.clear()
+            _free_voice_memory()
+            print("Nikki: voice model unloaded after a quiet spell (it reloads when she next speaks)", flush=True)
+            continue
+        if item is None:  # shutdown signal (tests; nothing in the app sends it)
+            return
+        text, speed, gain, mood, body, priority, intensity, done = item
+        if model is None:
+            try:
+                model = _load_model()
+            except Exception as exc:
+                print(f"Nikki: couldn't reload the voice model ({type(exc).__name__}: {exc})", flush=True)
+                done.set()
+                continue
         print(f"Nikki: {text}", flush=True)
         synth_started = time.monotonic()
         voice_name = _voice_name  # the avatar she's wearing as this line is made
@@ -478,12 +655,17 @@ def _worker() -> None:
                     instruct=instruct,
                 )
             except Exception as exc:
-                # Safety net for the clone+instruct combination: a model
-                # version that doesn't accept them together would otherwise
-                # kill this worker thread (and with it, all future speech).
-                # Any OTHER failure (OOM etc.) also fails the retry below and
-                # propagates to the outer handler exactly as before.
-                if instruct is not None:
+                if "cudnn" in str(exc).lower() and torch is not None:
+                    print(f"Nikki: cuDNN error during speech synthesis ({exc}) -- disabling cuDNN and retrying with native CUDA...", flush=True)
+                    torch.backends.cudnn.enabled = False
+                    audio = model.generate(
+                        text=text,
+                        voice_clone_prompt=voice_prompt,
+                        speed=speed,
+                        num_step=_NUM_DIFFUSION_STEPS,
+                        instruct=instruct,
+                    )
+                elif instruct is not None:
                     print(f"Nikki: per-mood pitch instruct failed ({type(exc).__name__}), speaking without it", flush=True)
                     audio = model.generate(
                         text=text,
@@ -659,7 +841,7 @@ def say(
     if _interrupted.is_set():
         debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))
         return None
-    if not _HAS_OMNIVOICE:
+    if not voice_available():
         print(f"Nikki: TTS unavailable ({_OMNIVOICE_MISSING}) -- skipping speech", flush=True)
         cleaned = _clean_for_speech(text)
         if cleaned:

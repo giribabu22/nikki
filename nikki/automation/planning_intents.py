@@ -19,7 +19,9 @@ from nikki.mind import suggestions as suggestions_mod
 
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
-    r"|my goal (?:for |this |for this |for the )?(?P<h2>week|month) is) (?:to )?(?P<goal>.+)$"
+    r"|my goal (?:for |this |for this |for the )?(?P<h2>week|month) is"
+    # plain "my goal is to run 5k" (the commonest way to say it): long term
+    r"|my (?:main |big )?goal is) (?:to )?(?P<goal>.+)$"
 )
 _SET_GOAL_ORIGINAL_RE = re.compile(r"\bgoal (?:for |this |for this |for the )?(?:week |month )?is (?:to )?(?P<goal>.+)$", re.I)
 _ACHIEVE_GOAL_RE = re.compile(r"^(?:i )?(?:finished|achieved|completed|reached) my goal (?P<q>.+)$")
@@ -29,7 +31,7 @@ _UNTRACK_RE = re.compile(r"^(?:stop tracking|untrack|stop following) (?:the )?(?
 _PHASE_RE = re.compile(r"^(?:project )?(?P<name>[\w.-]+) is in (?:the )?(?P<phase>[\w .-]+?) phase$")
 _STATUS_RE = re.compile(
     r"^(?:where is|how is|how's|project status for|status of|what should i do next (?:on|in|for)) "
-    r"(?:the )?(?:project )?(?P<name>[\w.-]+?)(?: at| going)?$"
+    r"(?:the )?(?:project )?(?P<name>[\w.-]+?)(?: project)?(?: at| going| doing)?$"
 )
 _MOVE_TASK_RE =re.compile(r"^(?:move|push|postpone|defer) (?:the )?(?P<q>.+?) to tomorrow$")
 
@@ -330,4 +332,4 @@ def register(cmd_mod: Any) -> None:
     reg("MONTHLY_REVIEW", "Review the month", ["monthly review", "how was my month", "review my month"], _handle_monthly_review)
     reg("SHOW_DASHBOARD", "Open the reflection dashboard", ["show my dashboard", "open my dashboard", "open the dashboard", "show the dashboard"], _handle_dashboard)
     reg("MOVE_TASK", "Move a to-do to tomorrow", _MOVE_TASK_RE, _handle_move_task)
-    reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours"], _handle_work_prefs)
+    reg("WORK_PREFS", "Say your work hours", ["when do i work", "what are my work hours", "what are my work preferences"], _handle_work_prefs)

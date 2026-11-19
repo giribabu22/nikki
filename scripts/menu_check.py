@@ -33,6 +33,7 @@ app = QApplication([])
 from nikki.interaction import tts  # noqa: E402
 
 tts._HAS_OMNIVOICE = False
+tts._LIGHT_VOICE = False
 tts._OMNIVOICE_MISSING = "menu check"
 spoken = []
 tts.add_said_listener(lambda text, mood=None, priority=None: spoken.append(text))

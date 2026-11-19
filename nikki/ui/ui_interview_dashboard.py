@@ -1,32 +1,25 @@
-"""Interview Dashboard: a live, auto-opening window for Interview Buddy
-(nikki/interview.py) -- the current question, the final transcribed answer
-("what did it actually hear"), per-question feedback, a scrollable history
-of the session so far, and an honest closing summary (a real score only
-when one was actually LLM-evaluated -- never a fabricated number, see
-interview._heuristic_summary).
-
-Split the same way nikki/ui_debug_hud.py's DebugHUD keeps its content
-separate from its paint code: DashboardModel below is plain Python state
-with no Qt import, driven by the interview_* bus events
-(nikki/interview.py's run_interview publishes them, nikki/bus.py's
-EventBus delivers them queued onto the Qt main thread from whatever
-thread published -- run_interview always runs on BrowserWorker's
-background thread, never the GUI thread). InterviewDashboard(QDialog)
-below just renders whatever DashboardModel currently holds; the model is
-what tests exercise, same "logic separate from paint" split as DebugHUD.
+"""Interview Dashboard: a live, full-window studio for Interview Buddy
+(nikki/companion/interview.py) -- displays the current question in large,
+readable typography, live transcription of what Nikki heard, interactive
+candidate controls (Repeat Question, Keep Answering, Done Answering),
+a session timeline, and an honest closing scorecard.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QPushButton,
+    QSplitter,
     QTextEdit,
     QVBoxLayout,
+    QWidget,
 )
 
 
@@ -59,8 +52,6 @@ class DashboardModel:
         self.summary = None
 
     def on_question(self, index: int, total: int, question: str) -> None:
-        # keeps the progress count (useful, not itself the "robotic" part)
-        # but reads as someone talking to you, not a quiz-app counter.
         self.status = f"Nikki is asking question {index + 1} of {total}"
         self.question = question
         self.answer = ""
@@ -80,10 +71,6 @@ class DashboardModel:
         self.extension_enabled = False
 
     def on_thinking(self, index: int) -> None:
-        # Always reached after the extension grace window closes (whether
-        # or not it was used), so this is also where "Keep Answering"
-        # reliably goes back to disabled -- run_interview never publishes a
-        # separate "window closed" event for the no-click case.
         self.status = "Nikki is thinking that over..."
         self.extension_enabled = False
 
@@ -114,94 +101,357 @@ class DashboardModel:
         self.summary = "\n".join(lines)
 
 
+_DASHBOARD_STYLE = """
+QDialog {
+    background-color: #11141c;
+    color: #e2e8f0;
+}
+QFrame#card {
+    background-color: #1a1f2c;
+    border: 1px solid #283044;
+    border-radius: 10px;
+    padding: 14px;
+}
+QFrame#tipCard {
+    background-color: #162438;
+    border: 1px solid #1e3a5f;
+    border-radius: 8px;
+    padding: 10px;
+}
+QLabel {
+    color: #cbd5e1;
+}
+QLabel#headerTitle {
+    font-size: 20px;
+    font-weight: bold;
+    color: #f8fafc;
+}
+QLabel#statusPill {
+    background-color: #243048;
+    color: #60a5fa;
+    font-weight: 600;
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 12px;
+    border: 1px solid #3b82f6;
+}
+QLabel#questionText {
+    font-size: 17px;
+    font-weight: 600;
+    color: #ffffff;
+    line-height: 1.4;
+}
+QLabel#tipText {
+    font-size: 13px;
+    color: #93c5fd;
+}
+QTextEdit {
+    background-color: #0f1219;
+    color: #e2e8f0;
+    border: 1px solid #283044;
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 14px;
+}
+QListWidget {
+    background-color: #0f1219;
+    color: #cbd5e1;
+    border: 1px solid #283044;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 13px;
+}
+QListWidget::item {
+    border-bottom: 1px solid #1e2536;
+    padding: 10px;
+    margin-bottom: 4px;
+}
+QPushButton {
+    background-color: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 13px;
+    border-radius: 8px;
+    padding: 9px 18px;
+    border: none;
+}
+QPushButton:hover {
+    background-color: #1d4ed8;
+}
+QPushButton:disabled {
+    background-color: #2b3346;
+    color: #64748b;
+}
+QPushButton#repeatBtn {
+    background-color: #334155;
+    color: #f1f5f9;
+}
+QPushButton#repeatBtn:hover {
+    background-color: #475569;
+}
+QPushButton#doneBtn {
+    background-color: #059669;
+    color: #ffffff;
+}
+QPushButton#doneBtn:hover {
+    background-color: #047857;
+}
+QPushButton#stopBtn {
+    background-color: #451a1a;
+    color: #fca5a5;
+    border: 1px solid #7f1d1d;
+}
+QPushButton#stopBtn:hover {
+    background-color: #7f1d1d;
+    color: #ffffff;
+}
+"""
+
+
 class InterviewDashboard(QDialog):
-    """The live window. Constructed once (Bubble keeps a single instance,
-    same lazy-singleton shape as DebugHUD) and shown/raised on
-    interview_started; the user closes it manually afterward so the
-    closing summary stays readable."""
+    """The full-window live mock interview studio.
+    Constructed once by Bubble and shown/raised on interview_started in full window mode."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Nikki -- Interview Dashboard")
-        self.resize(480, 560)
+        self.setWindowTitle("Nikki -- Mock Interview Studio")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
+        self.resize(1060, 720)
+        self.setMinimumSize(850, 580)
+        self.setStyleSheet(_DASHBOARD_STYLE)
+
         self.model = DashboardModel()
         self._extend_requested_cb = None
+        self._done_requested_cb = None
+        self._repeat_requested_cb = None
+        self._stop_requested_cb = None
 
-        layout = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(18, 16, 18, 16)
+        root_layout.setSpacing(14)
+
+        # -- Top Bar --
+        top_bar = QHBoxLayout()
+        header_box = QVBoxLayout()
         self._header_label = QLabel()
+        self._header_label.setObjectName("headerTitle")
         self._header_label.setWordWrap(True)
-        layout.addWidget(self._header_label)
+        header_box.addWidget(self._header_label)
+
+        top_bar.addLayout(header_box, stretch=1)
 
         self._status_label = QLabel()
-        layout.addWidget(self._status_label)
+        self._status_label.setObjectName("statusPill")
+        self._status_label.setAlignment(Qt.AlignCenter)
+        top_bar.addWidget(self._status_label)
 
-        layout.addWidget(QLabel("Question:"))
+        self._stop_btn = QPushButton("✕ Stop Interview")
+        self._stop_btn.setObjectName("stopBtn")
+        self._stop_btn.clicked.connect(self._on_stop_clicked)
+        top_bar.addWidget(self._stop_btn)
+
+        root_layout.addLayout(top_bar)
+
+        # -- Main Content Splitter --
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setHandleWidth(8)
+
+        # Left Column: Active Question & Answering Studio
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 6, 0)
+        left_layout.setSpacing(12)
+
+        # Question Card
+        q_card = QFrame()
+        q_card.setObjectName("card")
+        q_card_layout = QVBoxLayout(q_card)
+        q_card_layout.setSpacing(8)
+
+        q_top_row = QHBoxLayout()
+        q_badge = QLabel("CURRENT QUESTION")
+        q_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
+        q_top_row.addWidget(q_badge)
+        q_top_row.addStretch()
+
+        self._repeat_btn = QPushButton("🔊 Repeat Question")
+        self._repeat_btn.setObjectName("repeatBtn")
+        self._repeat_btn.clicked.connect(self._on_repeat_clicked)
+        q_top_row.addWidget(self._repeat_btn)
+        q_card_layout.addLayout(q_top_row)
+
         self._question_label = QLabel()
+        self._question_label.setObjectName("questionText")
         self._question_label.setWordWrap(True)
-        layout.addWidget(self._question_label)
+        q_card_layout.addWidget(self._question_label)
+        left_layout.addWidget(q_card)
 
-        layout.addWidget(QLabel("Your answer (what Nikki heard):"))
+        # Candidate Answer Card
+        a_card = QFrame()
+        a_card.setObjectName("card")
+        a_card_layout = QVBoxLayout(a_card)
+        a_card_layout.setSpacing(8)
+
+        a_badge = QLabel("YOUR ANSWER (TRANSCRIPT)")
+        a_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
+        a_card_layout.addWidget(a_badge)
+
         self._answer_view = QTextEdit()
         self._answer_view.setReadOnly(True)
-        self._answer_view.setMaximumHeight(80)
-        layout.addWidget(self._answer_view)
+        self._answer_view.setPlaceholderText(
+            "Speak your answer naturally. Take your time to think -- pauses are completely fine and you won't be cut off."
+        )
+        self._answer_view.setMinimumHeight(130)
+        a_card_layout.addWidget(self._answer_view)
 
-        extend_row = QHBoxLayout()
-        self._keep_answering_btn = QPushButton("Keep Answering")
+        # Action Buttons Row
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+
+        self._done_answering_btn = QPushButton("✓ Done Answering")
+        self._done_answering_btn.setObjectName("doneBtn")
+        self._done_answering_btn.setToolTip("Click when you've finished answering to proceed (or press Ctrl+Enter)")
+        self._done_answering_btn.clicked.connect(self._on_done_answering_clicked)
+        btn_row.addWidget(self._done_answering_btn)
+
+        self._keep_answering_btn = QPushButton("➕ Keep Answering / Need More Time")
         self._keep_answering_btn.setEnabled(False)
+        self._keep_answering_btn.setToolTip("Click to keep speaking if the mic paused (or press Space)")
         self._keep_answering_btn.clicked.connect(self._on_keep_answering_clicked)
-        extend_row.addWidget(self._keep_answering_btn)
-        layout.addLayout(extend_row)
+        btn_row.addWidget(self._keep_answering_btn)
 
-        layout.addWidget(QLabel("Feedback:"))
+        btn_row.addStretch()
+        a_card_layout.addLayout(btn_row)
+
+        left_layout.addWidget(a_card, stretch=1)
+
+        # Confidence Tip Card
+        tip_card = QFrame()
+        tip_card.setObjectName("tipCard")
+        tip_layout = QHBoxLayout(tip_card)
+        tip_icon = QLabel("💡")
+        tip_icon.setStyleSheet("font-size: 18px;")
+        tip_layout.addWidget(tip_icon)
+        self._tip_label = QLabel(
+            "Confidence Tip: It's completely okay to pause for 3 seconds to structure your thoughts. "
+            "Use STAR: Situation, Task, Action, Result. Speak steadily."
+        )
+        self._tip_label.setObjectName("tipText")
+        self._tip_label.setWordWrap(True)
+        tip_layout.addWidget(self._tip_label, stretch=1)
+        left_layout.addWidget(tip_card)
+
+        splitter.addWidget(left_widget)
+
+        # Right Column: Timeline & Scorecard
+        right_widget = QWidget()
+        right_layout = QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(6, 0, 0, 0)
+        right_layout.setSpacing(12)
+
+        history_card = QFrame()
+        history_card.setObjectName("card")
+        history_layout = QVBoxLayout(history_card)
+        history_layout.setSpacing(8)
+
+        h_badge = QLabel("SESSION TIMELINE")
+        h_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
+        history_layout.addWidget(h_badge)
+
+        self._history_list = QListWidget()
+        history_layout.addWidget(self._history_list, stretch=1)
+
+        # Summary / Score Card
+        s_badge = QLabel("EVALUATION & SCORECARD")
+        s_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
+        history_layout.addWidget(s_badge)
+
         self._feedback_label = QLabel()
         self._feedback_label.setWordWrap(True)
-        layout.addWidget(self._feedback_label)
-
-        layout.addWidget(QLabel("History:"))
-        self._history_list = QListWidget()
-        layout.addWidget(self._history_list)
+        self._feedback_label.setStyleSheet("color: #94a3b8; font-style: italic; font-size: 12px;")
+        history_layout.addWidget(self._feedback_label)
 
         self._summary_label = QLabel()
         self._summary_label.setWordWrap(True)
-        layout.addWidget(self._summary_label)
+        self._summary_label.setStyleSheet("color: #f1f5f9; font-size: 13px; font-weight: 500;")
+        history_layout.addWidget(self._summary_label)
+
+        right_layout.addWidget(history_card)
+        splitter.addWidget(right_widget)
+
+        splitter.setStretchFactor(0, 6)
+        splitter.setStretchFactor(1, 4)
+        root_layout.addWidget(splitter, stretch=1)
+
+        # Shortcuts
+        QShortcut(QKeySequence("Ctrl+Return"), self, self._on_done_answering_clicked)
+        QShortcut(QKeySequence("Space"), self, self._on_space_pressed)
+
+    def _on_space_pressed(self) -> None:
+        if self._keep_answering_btn.isEnabled():
+            self._on_keep_answering_clicked()
 
     def set_extend_requested_callback(self, callback) -> None:
-        """`callback()` is called (no args) when "Keep Answering" is
-        clicked -- Bubble wires this to state.interview_extend_event.set()
-        so run_interview's extend_check_fn (polled on the worker thread)
-        sees the request. The click happens on the Qt main thread; the
-        event object itself is the only thing crossing threads, same
-        direction-of-flow rule the rest of this app follows for
-        worker<->GUI communication (bus.publish for worker->GUI, a plain
-        thread-safe primitive like this Event for GUI->worker)."""
         self._extend_requested_cb = callback
+
+    def set_done_requested_callback(self, callback) -> None:
+        self._done_requested_cb = callback
+
+    def set_repeat_requested_callback(self, callback) -> None:
+        self._repeat_requested_cb = callback
+
+    def set_stop_requested_callback(self, callback) -> None:
+        self._stop_requested_cb = callback
 
     def _on_keep_answering_clicked(self) -> None:
         if self._extend_requested_cb is not None:
             self._extend_requested_cb()
-        self._keep_answering_btn.setEnabled(False)
+        self._status_label.setText("⏱ Time extended -- take all the time you need!")
+
+    def _on_done_answering_clicked(self) -> None:
+        self._status_label.setText("Submitting answer...")
+        if self._done_requested_cb is not None:
+            self._done_requested_cb()
+
+    def _on_repeat_clicked(self) -> None:
+        self._status_label.setText("Repeating question...")
+        if self._repeat_requested_cb is not None:
+            self._repeat_requested_cb()
+
+    def _on_stop_clicked(self) -> None:
+        self._status_label.setText("Stopping interview...")
+        if self._stop_requested_cb is not None:
+            self._stop_requested_cb()
 
     def _refresh(self) -> None:
         m = self.model
         self._header_label.setText(m.header)
         self._status_label.setText(m.status)
-        self._question_label.setText(m.question)
+        self._question_label.setText(m.question or "Waiting for the first question...")
         self._answer_view.setPlainText(m.answer)
-        self._feedback_label.setText(m.feedback)
-        self._keep_answering_btn.setEnabled(m.extension_enabled)
+        self._feedback_label.setText(f"Last transition: {m.feedback}" if m.feedback else "")
+
+        # Enable answering controls whenever it is the candidate's turn
+        is_answering = (
+            m.extension_enabled
+            or "your turn" in m.status.lower()
+            or "listening" in m.status.lower()
+            or "want to add" in m.status.lower()
+        )
+        self._keep_answering_btn.setEnabled(is_answering)
+        self._done_answering_btn.setEnabled(is_answering)
+        not_ended = "wrap" not in m.status.lower() and "stopped" not in m.status.lower()
+        self._repeat_btn.setEnabled(not_ended)
+        self._stop_btn.setEnabled(not_ended)
+
         self._history_list.clear()
         self._history_list.addItems(m.history)
         self._summary_label.setText(m.summary or "")
 
-    # -- bus event handlers (registered by Bubble.__init__ against
-    # worker.bus.subscribe) -- each just forwards to the model then
-    # repaints, so the model stays the single source of truth tests can
-    # exercise without a real QDialog.
     def on_interview_started(self, config, recall_hint, total) -> None:
         self.model.on_started(config, recall_hint, total)
         self._refresh()
-        self.show()
+        self.showMaximized()
         self.raise_()
         self.activateWindow()
 

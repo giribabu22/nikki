@@ -93,6 +93,7 @@ class TalkHotkey:
 
         user32 = ctypes.windll.user32
         self._thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+        user32.UnregisterHotKey(None, _HOTKEY_ID)
         self._registered = bool(user32.RegisterHotKey(None, _HOTKEY_ID, mods | _MOD_NOREPEAT, vk))
         self._ready.set()
         if not self._registered:

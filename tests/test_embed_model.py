@@ -86,3 +86,18 @@ def test_the_real_model_knows_synonyms_and_unrelated_words():
     assert embed.similarity("my favourite food", "likes biryani and dosa") > embed.floor()
     assert embed.similarity("zebra", "works on: the planner module") < embed.floor()
     assert embed.similarity("same text", "same text") == pytest.approx(1.0, abs=1e-5)
+
+
+def test_a_low_memory_machine_skips_the_model_unless_asked(monkeypatch):
+    from nikki.core import resources
+
+    monkeypatch.delenv("NIKKI_EMBED_MODEL", raising=False)
+    for forced, expected in (("low", "off"), ("balanced", "auto"), ("high", "auto")):
+        resources.profile.cache_clear()
+        monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", forced)
+        assert embed_model._mode() == expected
+    resources.profile.cache_clear()
+    monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", "low")
+    monkeypatch.setenv("NIKKI_EMBED_MODEL", "on")  # an explicit choice wins
+    assert embed_model._mode() == "on"
+    resources.profile.cache_clear()

@@ -15,10 +15,7 @@ from __future__ import annotations
 import time
 
 import cv2
-try:
-    import mediapipe as mp
-except Exception:
-    mp = None
+# mediapipe loads lazily when a game's tracker is built (see below).
 
 from nikki.perception.camera import open_camera
 
@@ -78,7 +75,9 @@ class _CameraSession:
     functions below so neither duplicates the setup/teardown."""
 
     def __init__(self) -> None:
-        self._hands = mp.solutions.hands.Hands(
+        from nikki.perception.gestures import _mediapipe
+
+        self._hands = _mediapipe().solutions.hands.Hands(
             max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.7
         )
         self._cam = open_camera()

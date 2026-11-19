@@ -23,12 +23,13 @@ from pathlib import Path
 
 import requests
 
-from nikki.core import debug_log
+from nikki.core import debug_log, resources
 from nikki.core.config import DATA_DIR
 
 _DEFAULT_MODEL = "gemma4-e2b"
 _DEFAULT_DEVICE = "gpu"
 _DEFAULT_PORT = 9379
+_MODEL_HEADROOM_GB = 1.0  # beyond the weights: runtime, context cache
 LOG_FILE = DATA_DIR / "local_brain.log"
 
 # A background thread polls the server's health so ready() -- asked on
@@ -138,9 +139,33 @@ def _missing_requirement() -> str | None:
     from nikki.ai.local_llm_server import resolve_model
 
     path = resolve_model(_model())
-    if not path.exists():
+    try:
+        exists = path.exists()
+    except OSError as exc:
+        # Unreadable is not "present": say so now rather than let the server
+        # start and die on the same path a moment later.
+        return f"can't read the model at {path} ({exc})"
+    if not exists:
         return f"no model at {path} (litert-lm import --from-huggingface-repo litert-community/gemma-4-E2B-it-litert-lm gemma-4-E2B-it.litertlm gemma4-e2b)"
-    return None
+    return _not_enough_memory(path)
+
+
+def _not_enough_memory(path) -> str | None:
+    """Why this machine can't hold the model right now, or None. Loading a
+    multi-GB model into RAM that isn't there doesn't fail -- it swaps, and
+    the whole PC (her voice and ears included) crawls for minutes. Only the
+    CPU backend is checked: on the GPU the weights live in VRAM."""
+    if _device() != "cpu":
+        return None
+    try:
+        need_gb = path.stat().st_size / 2**30 + _MODEL_HEADROOM_GB
+    except Exception:  # an unreadable or stand-in path: nothing to measure
+        return None
+    free_gb = resources.available_ram_gb()
+    if free_gb <= 0 or free_gb >= need_gb:
+        return None
+    return (f"not enough free memory for the on-device model ({free_gb:.1f} GB free, about {need_gb:.1f} GB needed)"
+            " -- close some apps, or set NIKKI_LLM_BACKEND=cloud")
 
 
 def start() -> bool:

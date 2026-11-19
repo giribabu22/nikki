@@ -2,9 +2,11 @@
 
 Usage:
   python scripts/build_package.py --format check
-  python scripts/build_package.py --format pyinstaller
+  python scripts/build_package.py --format pyinstaller         # full bundle (~5 GB)
+  python scripts/build_package.py --format pyinstaller --slim  # lightweight bundle (~250 MB)
   python scripts/build_package.py --format zip
-  python scripts/build_package.py --format inno
+  python scripts/build_package.py --format inno                # full installer
+  python scripts/build_package.py --format inno --slim         # slim installer (downloads AI on first run)
   python scripts/build_package.py --format msix
 """
 from __future__ import annotations
@@ -61,25 +63,128 @@ def find_pyinstaller() -> list[str] | None:
         return None
 
 
-def build_pyinstaller(root: Path = ROOT) -> int:
+def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT) -> None:
+    """Populate portable extras into dist folder (README, batch launchers, .env.example, license, icon, data template)."""
+    if not dist_dir.is_dir():
+        return
+    # 1. Copy .env.example
+    env_ex = root / ".env.example"
+    if env_ex.is_file():
+        shutil.copy2(env_ex, dist_dir / ".env.example")
+
+    # 2. Copy LICENSE and THIRD_PARTY_NOTICES.md
+    for f in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        src = root / f
+        if src.is_file():
+            shutil.copy2(src, dist_dir / f)
+
+    # 3. Copy nikki.ico
+    ico = root / "nikki" / "assets" / "nikki.ico"
+    if ico.is_file():
+        shutil.copy2(ico, dist_dir / "nikki.ico")
+
+    # 4. Create Launch_Nikki.bat
+    launch_bat = dist_dir / "Launch_Nikki.bat"
+    launch_bat.write_text(
+        "@echo off\r\n"
+        "title Nikki AI Companion\r\n"
+        "cd /d \"%~dp0\"\r\n"
+        "start \"\" \"%~dp0Nikki.exe\"\r\n",
+        encoding="utf-8",
+    )
+
+    # 5. Create Launch_App_Hub.bat
+    hub_bat = dist_dir / "Launch_App_Hub.bat"
+    hub_bat.write_text(
+        "@echo off\r\n"
+        "title Nikki Control Hub\r\n"
+        "cd /d \"%~dp0\"\r\n"
+        "start \"\" \"%~dp0Nikki.exe\" --app\r\n",
+        encoding="utf-8",
+    )
+
+    # 6. Create portable.txt
+    portable_txt = dist_dir / "portable.txt"
+    portable_txt.write_text(
+        "# Nikki Portable Marker\r\n"
+        "# Presence of this file tells Nikki to keep data, logs, and configuration inside this folder.\r\n",
+        encoding="utf-8",
+    )
+
+    # 7. Create README.txt with quickstart instructions
+    readme_txt = dist_dir / "README.txt"
+    readme_content = (
+        "===============================================================================\r\n"
+        "                           NIKKI - AI DESKTOP COMPANION\r\n"
+        "===============================================================================\r\n\r\n"
+        "QUICK START:\r\n"
+        "  1. Double-click 'Nikki.exe' or 'Launch_Nikki.bat' to start Nikki.\r\n"
+        "  2. A small floating 3D companion avatar will appear on your desktop.\r\n"
+        "  3. Tap / Click on Nikki to speak with her!\r\n\r\n"
+        "INTERACTIONS:\r\n"
+        "  - Click / Tap: Starts voice listening (Tap-to-Talk).\r\n"
+        "  - Double-Click: Opens the floating text Chat Bar.\r\n"
+        "  - Right-Click: Opens the Context Menu with 3D model looks, poses, and settings.\r\n"
+        "  - Drag: Left-click and hold anywhere on Nikki to move her around the screen.\r\n\r\n"
+        "APP CONTROL HUB:\r\n"
+        "  - Run 'Launch_App_Hub.bat' or choose 'Open App Control Hub' in the right-click menu\r\n"
+        "    to access chat history, voice settings, gesture controls, and integrations.\r\n\r\n"
+        "3D AVATAR LOOKS:\r\n"
+        "  - Michelle (Realistic 3D Human with realistic physics and animations)\r\n"
+        "  - Anime Nikki (Stylized 3D character)\r\n"
+        "  - Robot (Expressive playful robot)\r\n"
+        "  Change models anytime in the Right-Click Menu -> Actions & Props -> 3D Model.\r\n\r\n"
+        "OPTIONAL API KEYS (LLM & BRAIN):\r\n"
+        "  - Copy '.env.example' to '.env' in this folder.\r\n"
+        "  - Set GEMINI_API_KEY=your_key_here (Free tier available at https://aistudio.google.com)\r\n"
+        "  - Nikki will automatically use your Gemini key for fast, intelligent reasoning.\r\n\r\n"
+        "PORTABLE MODE:\r\n"
+        "  - Because 'portable.txt' is in this folder, all conversations, appearance,\r\n"
+        "    and preferences are stored locally in this folder.\r\n\r\n"
+        "===============================================================================\r\n"
+    )
+    readme_txt.write_text(readme_content, encoding="utf-8")
+
+    # 8. Create pre-seeded data/ folder with appearance.json
+    data_dir = dist_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    app_json = data_dir / "appearance.json"
+    if not app_json.exists():
+        app_json.write_text(
+            '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "michelle"\n}\n',
+            encoding="utf-8",
+        )
+
+
+def build_pyinstaller(root: Path = ROOT, slim: bool = False) -> int:
     cmd = find_pyinstaller()
     if cmd is None:
         print("PyInstaller is not installed. Install it with: pip install pyinstaller", file=sys.stderr)
         return 2
-    full_cmd = cmd + ["--noconfirm", "--clean", str(root / "packaging" / "nikki.spec")]
-    print(f"Building standalone application with: {' '.join(full_cmd)}")
-    return subprocess.call(full_cmd, cwd=str(root))
+    spec = "nikki_slim.spec" if slim else "nikki.spec"
+    full_cmd = cmd + ["--noconfirm", "--clean", str(root / "packaging" / spec)]
+    label = "SLIM (AI downloads on first run)" if slim else "FULL"
+    print(f"Building {label} standalone application with: {' '.join(full_cmd)}")
+    rc = subprocess.call(full_cmd, cwd=str(root))
+    if rc == 0:
+        dist_name = "Nikki_Slim" if slim else "Nikki_App"
+        populate_bundle_extras(root / "dist" / dist_name, slim=slim, root=root)
+    return rc
 
 
-def build_zip(root: Path = ROOT) -> int:
-    dist_dir = root / "dist" / "Nikki"
-    if not dist_dir.is_dir():
-        rc = build_pyinstaller(root)
+def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim)
         if rc != 0:
             return rc
-    out_zip = root / "dist" / "Nikki_v0.3.0_Portable"
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, root=root)
+    suffix = "_Slim" if slim else ""
+    out_zip = root / "dist" / f"Nikki_v0.3.0{suffix}_Portable"
     print(f"Creating portable zip: {out_zip}.zip")
-    shutil.make_archive(str(out_zip), "zip", root_dir=str(root / "dist"), base_dir="Nikki")
+    shutil.make_archive(str(out_zip), "zip", root_dir=str(root / "dist"), base_dir=dist_name)
     print(f"Portable zip created at: {out_zip}.zip")
     return 0
 
@@ -102,12 +207,15 @@ def find_iscc() -> str | None:
     return None
 
 
-def build_inno(root: Path = ROOT) -> int:
-    dist_dir = root / "dist" / "Nikki"
-    if not dist_dir.is_dir():
-        rc = build_pyinstaller(root)
+def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim)
         if rc != 0:
             return rc
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, root=root)
     iscc = find_iscc()
     if iscc is None:
         print(
@@ -117,12 +225,14 @@ def build_inno(root: Path = ROOT) -> int:
             file=sys.stderr,
         )
         return 2
-    print(f"Compiling Windows Installer with: {iscc} packaging/installer.iss")
-    return subprocess.call([iscc, str(root / "packaging" / "installer.iss")], cwd=str(root))
+    iss = "installer_slim.iss" if slim else "installer.iss"
+    label = "SLIM" if slim else "FULL"
+    print(f"Compiling {label} Windows Installer with: {iscc} packaging/{iss}")
+    return subprocess.call([iscc, str(root / "packaging" / iss)], cwd=str(root))
 
 
 def build_msix(root: Path = ROOT) -> int:
-    dist_dir = root / "dist" / "Nikki"
+    dist_dir = root / "dist" / "Nikki_App"
     if not dist_dir.is_dir():
         rc = build_pyinstaller(root)
         if rc != 0:
@@ -144,6 +254,8 @@ def build_msix(root: Path = ROOT) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate or build Nikki standalone, ZIP, Inno, or MSIX packages.")
     parser.add_argument("--format", choices=("check", "pyinstaller", "zip", "inno", "msix"), default="check")
+    parser.add_argument("--rebuild", action="store_true", help="Force rebuild pyinstaller binaries even if dist/Nikki exists.")
+    parser.add_argument("--slim", action="store_true", help="Build lightweight bundle (AI downloads on first run, ~250 MB).")
     args = parser.parse_args(argv)
     errors = validate_packaging_files()
     if errors:
@@ -154,11 +266,11 @@ def main(argv: list[str] | None = None) -> int:
         print("Packaging spec, MSIX manifest, Inno script, and bundle inputs validated.")
         return 0
     if args.format == "pyinstaller":
-        return build_pyinstaller()
+        return build_pyinstaller(slim=args.slim)
     if args.format == "zip":
-        return build_zip()
+        return build_zip(rebuild=args.rebuild, slim=args.slim)
     if args.format == "inno":
-        return build_inno()
+        return build_inno(rebuild=args.rebuild, slim=args.slim)
     return build_msix()
 
 

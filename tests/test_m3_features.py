@@ -180,9 +180,11 @@ def test_commands_uses_remembered_name_city_and_projects(tmp_path, monkeypatch):
 
     state = SimpleNamespace(muted=False, bus=None, semantic_memory=memory)
 
-    # Greeting
+    # Greeting: model-driven now (the name reaches the model through its
+    # memory context), so offline she just has to answer, not use a template.
     commands.handle("hello", None, state)
-    assert "Hello, Durga!" in performed
+    assert performed or said
+    del said[:]
 
     # Who am I
     commands.handle("who am i", None, state)

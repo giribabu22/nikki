@@ -107,7 +107,7 @@ def _pet(monkeypatch, covered=True, focus_mode="normal", visible=True):
     monkeypatch.setattr(bubble.win32_windows, "covered_by_other_program", lambda hwnd: covered)
     monkeypatch.setattr(bubble.win32_windows, "raise_topmost", lambda hwnd: raised.append(hwnd) or True)
     pet = SimpleNamespace(
-        isVisible=lambda: visible, winId=lambda: ME, _focus_mode=focus_mode,
+        isVisible=lambda: visible, winId=lambda: ME, _focus_mode=focus_mode, _avatar_3d=None,
         activateWindow=lambda: (_ for _ in ()).throw(AssertionError("stole the focus")),
     )
     speech, chat, hidden = _Widget(), _Widget(), _Widget(visible=False)

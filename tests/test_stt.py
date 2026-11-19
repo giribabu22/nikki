@@ -315,6 +315,7 @@ def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys)
     monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
     monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: True)
     model = stt._load_whisper()
     assert model.device == "cpu"
     assert tried == [("tiny.en", "cuda", "float16"), ("tiny.en", "cpu", "int8")]
@@ -348,3 +349,36 @@ def test_calibrate_kicks_off_the_model_load(monkeypatch):
     monkeypatch.setattr(stt, "microphone_name", lambda: "Test Mic")
     stt.calibrate()
     assert started == [1]
+
+
+def test_without_an_nvidia_driver_neither_the_gpu_nor_torch_is_touched(monkeypatch):
+    tried = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            tried.append((name, device, compute_type))
+
+        def transcribe(self, samples, **kwargs):
+            return iter(()), None
+
+    class _NoTorch(dict):
+        """sys.modules stand-in check: importing torch here would be the bug."""
+
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
+    monkeypatch.setattr(stt, "_whisper_model", None)
+    monkeypatch.setattr(stt, "_whisper_failed", None)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: False)
+    imported = []
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def spy(name, *args, **kwargs):
+        if name == "torch":
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", spy)
+    assert stt._load_whisper() is not None
+    assert tried == [("tiny.en", "cpu", "int8")]
+    assert imported == []

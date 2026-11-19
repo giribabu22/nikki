@@ -28,7 +28,7 @@ class Route(NamedTuple):
 
 def preview(text: str, ai: bool = True) -> Route:
     lowered = text.lower().strip()
-    if commands._MUTE_RE.match(lowered):
+    if commands._MUTE_RE.match(lowered) or commands.quiet.quiet_request(lowered)[0]:
         return Route("mute", "MUTE")
     if ai and commands._is_conversation(lowered):
         return Route("conversation", None)

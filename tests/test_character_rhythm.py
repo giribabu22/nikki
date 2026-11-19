@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from nikki.ai import goals, mood_weighting
 from nikki.ai.needs import Needs
 from nikki.ui import bubble as ui
+from nikki.ui import ui_wander
 
 
 def _needs():
@@ -115,7 +116,7 @@ def test_resting_means_staying_put(monkeypatch):
     b._start_new_wander()
     assert b._walks == []
     assert b._actions == ["sit_down"]
-    assert b._timer_ms == [15_000]
+    assert b._timer_ms == [ui_wander._ACTIVITY_RECHECK_MS]
 
 
 def test_wandering_still_walks():

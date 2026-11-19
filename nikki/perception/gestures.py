@@ -94,11 +94,23 @@ from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
 import cv2
-try:
-    import mediapipe as mp
-except Exception:
-    mp = None
-import pyautogui
+
+# mediapipe is imported the first time the camera loop builds a tracker, not
+# here: importing it costs ~5 s and pulls in matplotlib (~100 MB RSS), and
+# this module is imported at startup even when gesture control is off.
+mp = None
+
+
+def _mediapipe():
+    global mp
+    if mp is None:
+        import mediapipe
+
+        mp = mediapipe
+    return mp
+
+
+import pyautogui  # noqa: E402
 
 from nikki.core import debug_log, power
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
@@ -2039,7 +2051,7 @@ def _make_hands():
     # min_tracking_confidence 0.6 rather than 0.7: below it MediaPipe drops
     # the track and re-runs palm detection, which mid-gesture reads as the
     # hand vanishing for a frame (hand_play.py settled on the same value).
-    return mp.solutions.hands.Hands(max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.6)
+    return _mediapipe().solutions.hands.Hands(max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.6)
 
 
 def _make_face_mesh():
@@ -2050,7 +2062,7 @@ def _make_face_mesh():
     # additive -- the 468 base-topology indices head_pose.py reads are
     # unrenumbered and unaffected; still exactly one FaceMesh session, never
     # a second one for eyes.
-    return mp.solutions.face_mesh.FaceMesh(
+    return _mediapipe().solutions.face_mesh.FaceMesh(
         # 2 faces (M8): only so a second person can be noticed -- control
         # pauses rather than following whichever face MediaPipe lists first.
         max_num_faces=2, refine_landmarks=True, min_detection_confidence=0.6, min_tracking_confidence=0.6

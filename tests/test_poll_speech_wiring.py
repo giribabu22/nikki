@@ -31,7 +31,7 @@ def _bare_bubble():
     b._speech = SimpleNamespace(
         _text="",
         isVisible=lambda: bool(shown),
-        show_text=lambda text, x, y, speaker="nikki": (
+        show_text=lambda text, x, y, speaker="nikki", is_thinking=False: (
             shown.append(text), setattr(b._speech, "_text", text), setattr(b._speech, "_speaker", speaker)
         ),
         reposition=lambda x, y: None,

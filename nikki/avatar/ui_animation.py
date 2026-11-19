@@ -121,11 +121,6 @@ class AnimationMixin:
         if self._avatar_3d is not None:
             if self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
                 self._paint_active(painter)
-            # Render the 3D viewport framebuffer directly into the window's backing store
-            # so Windows DWM reliably composites it on transparent desktop windows.
-            frame = self._avatar_3d.grabFramebuffer()
-            if not frame.isNull():
-                painter.drawImage(self.rect(), frame)
             if self.status == "listening":
                 self._paint_sound_waves(painter)
             elif self.status == "thinking":

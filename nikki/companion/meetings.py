@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from playwright.sync_api import TimeoutError as PWTimeoutError
 
 from nikki.automation import web_actions
 from nikki.companion import calendar_ics
@@ -212,7 +211,7 @@ def collect_from_google_meet(browser: Browser) -> list[dict]:
     collected: list[dict] = []
     try:
         page.wait_for_selector("[class='wKIIs']", timeout=8_000)
-    except PWTimeoutError:
+    except web_actions._pw_timeout():
         tts.say("I couldn't find any scheduled meetings on the Meet homepage.")
         return collected
 

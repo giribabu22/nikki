@@ -35,7 +35,8 @@ MISSING_MESSAGE = "Working inside apps needs the uiautomation package: pip insta
 _END = r"[\s.?!]*$"
 _LIST_RE = re.compile(
     r"\b(?:what can i (?:click|press|use)|what(?:'s| is) clickable"
-    r"|(?:list|show|inspect) (?:me )?(?:all )?(?:the )?(?:controls|buttons))"
+    r"|(?:list|show|inspect) (?:me )?(?:all )?(?:the )?(?:controls|buttons)"
+    r"|what (?:buttons|controls) are there|what (?:buttons|controls) are)"
     r"\s+(?:in|on|of)\s+(?P<window>.+?)" + _END, re.IGNORECASE)
 _READ_RE = re.compile(r"\bread (?:out )?(?P<target>.+)\s+(?:in|from)\s+(?P<window>.+?)" + _END, re.IGNORECASE)
 _CLICK_RE = re.compile(r"\b(?:click|press|tap|hit)\s+(?:on\s+)?(?P<target>.+)\s+(?:in|on)\s+(?P<window>.+?)" + _END,

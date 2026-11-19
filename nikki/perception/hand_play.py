@@ -87,10 +87,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import cv2
-try:
-    import mediapipe as mp
-except Exception:
-    mp = None
+# mediapipe loads lazily (gestures._mediapipe): ~5 s and matplotlib at startup otherwise.
 import pyautogui
 
 from nikki.core import debug_log, power
@@ -755,4 +752,6 @@ class HandPlayController:
 
 
 def _make_hands(max_hands: int):
-    return mp.solutions.hands.Hands(max_num_hands=max_hands, min_detection_confidence=0.7, min_tracking_confidence=0.6)
+    from nikki.perception.gestures import _mediapipe
+
+    return _mediapipe().solutions.hands.Hands(max_num_hands=max_hands, min_detection_confidence=0.7, min_tracking_confidence=0.6)

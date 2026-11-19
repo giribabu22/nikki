@@ -46,9 +46,9 @@ _MOOD_CHANGE_MS = (300_000, 600_000)  # 5-10 min between mood shifts
 # A sit is a real sit: she settles in for a while, not a quick blip -- and
 # having just got up, she doesn't plop straight back down after the next walk
 # (sitting and standing every minute read as a loop, not a person).
-_SIT_DURATION_S = (60.0, 150.0)
+_SIT_DURATION_S = (120.0, 300.0)
 _SIT_AGAIN_AFTER_S = 240.0
-_ACTIVITY_RECHECK_MS = 15_000  # while an activity holds her still, how often to check it's still on
+_ACTIVITY_RECHECK_MS = 30_000  # while an activity holds her still, how often to check it's still on
 _NEAR_USER_SPREAD = 160  # px either side of the cursor a "stay near you" walk aims for
 
 
@@ -186,7 +186,7 @@ class WanderMixin:
         if mode in ("music", "video") and not companion:
             if not self._sitting_quiet:
                 self._enter_quiet_sit_mode(mode)
-            self._wander_timer.start(15_000)  # settled (or retrying) -- avoid unnecessary movement
+            self._wander_timer.start(30_000)  # settled (or retrying) -- avoid unnecessary movement
             return
         if not self._is_idle_tier() or self._falling or not self.isVisible():
             self._wander_timer.start(2_000)  # not a good time to start walking, try again soon
@@ -525,6 +525,21 @@ class WanderMixin:
             self.perch_on_window()
         elif mode == "get_down" and hasattr(self, "get_down_from_window"):
             self.get_down_from_window()
+        elif mode in ("sit", "sit_chair", "sitting"):
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("sit")
+        elif mode in ("stand", "stand_up"):
+            if hasattr(self, "_cancel_forced_pose"):
+                try:
+                    self._cancel_forced_pose(say_standing=True)
+                except TypeError:
+                    self._cancel_forced_pose()
+        elif mode in ("phone", "check_phone"):
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("phone")
+        elif mode in ("ball", "play_ball"):
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("ball")
 
     def _companion_active(self) -> bool:
         return time.monotonic() < self._companion_until
@@ -648,8 +663,9 @@ class WanderMixin:
 
     def _settle_sitting(self) -> None:
         self._sitting = True
+        self._sat_down_at = time.monotonic()
         self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
-        # A sit is a short pause, not the same thing as the (now 4-10 minute)
+        # A sit is a calm pause, not the same thing as the (now 4-10 minute)
         # gap between wanders -- without its own timeout it would otherwise
         # just hold the sitting pose for the entire wander pause. Stands
         # back up into the normal idle/mood pose on its own after a lap
@@ -663,10 +679,11 @@ class WanderMixin:
     def _settle_quiet_sit(self) -> None:
         self._sitting = True
         self._sitting_quiet = True
+        self._sat_down_at = time.monotonic()
+        self._stand_up_at = time.monotonic() + 45.0
         self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
-        # No stand-up timer -- _exit_quiet_sit_mode ends this when focus_mode
-        # moves on, not a clock (the whole point is "stay put while music/
-        # video keeps going", however long that is).
+        # Settle in quietly with a hold buffer -- _exit_quiet_sit_mode respects
+        # this minimum sit time so brief audio/video pauses do not cause rapid popups.
 
     def _enter_quiet_sit_mode(self, reason: str) -> None:
         """Settles into an edge/corner spot and stays -- triggered by music
@@ -699,7 +716,14 @@ class WanderMixin:
         self._quiet_sit_reason = None
         if self._sitting_quiet:
             self._sitting_quiet = False
-            self._maybe_stand_up_from_idle_sit()
+            now = time.monotonic()
+            sat_time = getattr(self, "_sat_down_at", 0.0)
+            if now - sat_time < 30.0:
+                # Hold calm posture for at least 30s before standing up to prevent rapid bouncing
+                delay_ms = int(max(1.0, 30.0 - (now - sat_time)) * 1000)
+                QTimer.singleShot(delay_ms, self._maybe_stand_up_from_idle_sit)
+            else:
+                self._maybe_stand_up_from_idle_sit()
 
     def _on_focus_mode_changed(self, old: str, new: str) -> None:
         """Reacts to worker.context.focus_mode changing (see _publish_music,

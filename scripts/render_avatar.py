@@ -48,7 +48,10 @@ def main() -> int:
     if view.status() == QQuickView.Error:
         print([e.toString() for e in view.errors()])
         return 1
-    view.setPosition(-4000, -4000)  # off every screen
+    # Place on-screen with opacity 0.0: Windows DWM culls render passes for
+    # windows off-screen (e.g. -4000, -4000), which broke subsequent batch renders.
+    view.setPosition(100, 100)
+    view.setOpacity(0.0)
     view.show()
     root = view.rootObject()
     root.setProperty("facing", args.facing)

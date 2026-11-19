@@ -445,6 +445,9 @@ class Avatar3DView(QQuickWidget):
         from PySide6.QtCore import QPoint
         if hasattr(c, "mapToGlobal") and c.isVisible():
             pos = c.mapToGlobal(QPoint(0, 0))
+            if not getattr(self, "_synced_visible", False) or (self.x(), self.y()) != (pos.x(), pos.y()):
+                self._synced_visible = True
+                print(f"Nikki 3D: Viewport overlaid at screen ({pos.x()}, {pos.y()}) [size {c.width()}x{c.height()}]", flush=True)
         else:
             pos = c.pos()
         self.setGeometry(pos.x(), pos.y(), c.width(), c.height())
@@ -465,6 +468,9 @@ class Avatar3DView(QQuickWidget):
 
     def _on_status_changed(self, status: QQuickWidget.Status) -> None:
         if status == QQuickWidget.Ready:
+            if not getattr(self, "_ready_logged", False):
+                self._ready_logged = True
+                print(f"Nikki 3D: Scene '{self.model_type}' compiled & Ready for rendering", flush=True)
             root = self._root()
             if root is not None:
                 for name, value in self._last_props.items():
@@ -485,8 +491,14 @@ class Avatar3DView(QQuickWidget):
                 self._ready_signaled = True
                 if callable(self._on_ready):
                     self._on_ready()
+        elif status == QQuickWidget.Error:
+            errs = [e.toString() for e in self.errors()]
+            print(f"Nikki 3D: Scene error: {errs}", flush=True)
 
     def _on_frame_swapped(self) -> None:
+        if not getattr(self, "_rendered_first_frame", False):
+            self._rendered_first_frame = True
+            print(f"Nikki 3D: First frame rendered to display! 3D avatar is active and visible.", flush=True)
         if not self._ready_signaled:
             self._ready_signaled = True
             if callable(self._on_ready):
@@ -507,6 +519,7 @@ class Avatar3DView(QQuickWidget):
         self._ready_signaled = False
         self._frame_swapped_connected = False
         target = _SCENES[self.model_type]
+        print(f"Nikki 3D: Loading model '{self.model_type}' from {target.name}...", flush=True)
         self.setSource(QUrl.fromLocalFile(str(target)))
         if self.status() == QQuickWidget.Error:
             logger.warning("3D scene %s failed to load: %s", target.name, [e.toString() for e in self.errors()])
@@ -540,6 +553,8 @@ class Avatar3DView(QQuickWidget):
         return root.property("action") if root is not None else None
 
     def set_action(self, action: str) -> None:
+        if action != self._last_action:
+            print(f"Nikki 3D: Avatar action changed -> '{action}'", flush=True)
         self._last_action = action
         root = self._root()
         if root is not None:

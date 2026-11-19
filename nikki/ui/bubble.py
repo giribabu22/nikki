@@ -156,6 +156,16 @@ _TOP_CHECK_MS = 2000
 _TYPED_LOCK = threading.Lock()
 
 
+def _unmute_for_user(state) -> None:
+    """Tapping or typing is the user asking to talk, so it lifts a mute or
+    focus timer -- except a meeting's mute, which holds until the meeting
+    ends (ui_agenda) so she never speaks up on a call."""
+    if getattr(state, "muted_by_meeting", False):
+        return
+    state.muted = False
+    state.focus_until = None
+
+
 class BrowserWorker:
     """Owns the one Playwright Browser instance and its OS thread. All
     browser-touching work goes through submit(); nothing else may call
@@ -171,6 +181,8 @@ class BrowserWorker:
         # Keep listening after she answers (follow_up.py); the menu toggles it.
         self.conversation_mode = follow_up.enabled_by_default()
         self._in_conversation = False
+        self._question_pending = False
+        self._listening = False
         # Every spoken line, whoever speaks it, lands in the conversation
         # history and the session journal (via nikki_said).
         tts.add_said_listener(self.state.record_spoken)
@@ -231,6 +243,7 @@ class BrowserWorker:
         bus.subscribe("head_answer", lambda answer, **_: self.submit_command(answer))
         # She asked you something on her own: listen for the answer (follow_up.py).
         bus.subscribe("thread_opened", self._on_thread_opened)
+        bus.subscribe("question_asked", self._on_question_asked)
         self.level_meter = LevelMeter()
         self.state.level_meter = self.level_meter
         self._battery = BatteryMonitor()
@@ -302,6 +315,7 @@ class BrowserWorker:
         meantime (_typed_pending), and the typed line runs next. Typed and
         spoken turns share one conversation history, so switching between
         them mid-conversation loses nothing."""
+        _unmute_for_user(self.state)
         with _TYPED_LOCK:
             self._typed_waiting = getattr(self, "_typed_waiting", 0) + 1
         if tts.is_speaking() or tts.is_busy():
@@ -460,6 +474,8 @@ class BrowserWorker:
                 self._run_command(browser, rest[0])
             elif kind == "answer":
                 self._listen_for_answer(browser)
+            elif kind == "answer_question":
+                self._listen_for_question(browser, *rest)
         except BrowserUnavailable as exc:  # only this job needed the browser; say so, keep going
             trace.failed(exc)
             print(f"Nikki: couldn't start the browser ({exc})", flush=True)
@@ -467,6 +483,9 @@ class BrowserWorker:
         except Exception as exc:  # one bad job must not kill the worker thread
             trace.failed(exc)
             print(f"Nikki: that one didn't work ({type(exc).__name__}: {exc})", flush=True)
+            bus = getattr(self, "bus", None)
+            if bus is not None:  # don't leave her stuck "thinking" after a failed job
+                bus.publish("state_changed", status="idle")
         finally:
             trace.end()
             tts.clear_interrupt()
@@ -537,6 +556,7 @@ class BrowserWorker:
         return True
 
     def _listen_and_respond(self, browser: Browser) -> None:
+        _unmute_for_user(self.state)
         if not stt.ready():
             # The very first run downloads the speech model; a tap meanwhile
             # gets an answer rather than a mic that never opens.
@@ -594,15 +614,19 @@ class BrowserWorker:
 
     def _converse(self, spoken: str, browser: Browser) -> None:
         """Answer, then keep the conversation going (follow_up.py): the mic
-        stays open a few seconds for the next sentence -- including the
-        answer to a question she just asked -- so one tap carries a
-        back-and-forth. Silence ends it quietly, no "didn't catch that"."""
+        stays open for the next sentence -- especially whenever she asks a question --
+        so one tap carries a natural back-and-forth. Silence ends it quietly."""
+        self._question_pending = False
         self._respond(spoken, browser)
         for _ in range(follow_up.MAX_FOLLOW_UPS):
-            if (not getattr(self, "conversation_mode", False) or self.state.muted
-                    or follow_up.ends_conversation(spoken) or self._typed_pending()):
+            is_question = getattr(self, "_question_pending", False)
+            if not is_question and (not getattr(self, "conversation_mode", False) or follow_up.ends_conversation(spoken)):
                 return
-            spoken = self._listen_once(timeout=follow_up.FOLLOW_UP_WAIT_S)
+            if self.state.muted or self._typed_pending():
+                return
+            wait_s = follow_up.QUESTION_ANSWER_WAIT_S if is_question else follow_up.FOLLOW_UP_WAIT_S
+            self._question_pending = False
+            spoken = self._listen_once(timeout=wait_s)
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
@@ -617,17 +641,57 @@ class BrowserWorker:
         conversation the follow-up listen already covers the answer;
         otherwise -- a reminder check-in, a break offer -- queue a listen
         for it, so answering needs no tap."""
-        if (getattr(self, "conversation_mode", False) and not self.state.muted
-                and not getattr(self, "_in_conversation", False)):
+        if not self.state.muted and getattr(self, "conversation_mode", False) and not getattr(self, "_in_conversation", False):
             self._jobs.put(("answer",))
+
+    def _on_question_asked(self, text: str = "", **_payload) -> None:
+        """Bus listener (question_asked): Nikki asked the user a question.
+        She must listen for their spoken answer once playback finishes, hands-free."""
+        if self.state.muted or self._typed_pending():
+            return
+        arbiter = getattr(self.state, "speech_arbiter", None)
+        if arbiter is not None and getattr(arbiter, "is_meeting_active", None) and arbiter.is_meeting_active():
+            return
+        self._question_pending = True
+        if not getattr(self, "_in_conversation", False) and not getattr(self, "_listening", False):
+            self._jobs.put(("answer_question", text))
+
+    def _listen_for_question(self, browser: Browser, asked_text: str = "") -> None:
+        """Hands-free listening job triggered whenever Nikki asks the user any question.
+        Waits until her question finishes playing, then opens the microphone
+        for their answer."""
+        if self.state.muted or self._typed_pending() or self._needs_reauth():
+            self._question_pending = False
+            return
+        self._in_conversation = True
+        listened = False
+        self._question_pending = False
+        try:
+            if not self._wait_until_question_asked():
+                return
+            if self._typed_pending():
+                return
+            listened = True
+            self.bus.publish("state_changed", status="listening")
+            spoken = self._listen_once(timeout=follow_up.QUESTION_ANSWER_WAIT_S)
+            self.bus.publish("state_changed", status="thinking")
+            if not spoken:
+                return
+            if follow_up.is_quiet_closer(spoken):
+                self.orchestrator.say("Okay.")
+                return
+            self._converse(spoken, browser)
+        finally:
+            self._in_conversation = False
+            if listened:
+                self.bus.publish("state_changed", status="idle")
 
     def _listen_for_answer(self, browser: Browser) -> None:
         """The "answer" job: once she has finished asking, listen for the
         reply. Silence closes it quietly -- the question stays open for a
         later tap until it expires. Never for an unverified user (face
         gate), and not if the question was already answered."""
-        if (not getattr(self, "conversation_mode", False) or self.state.muted
-                or self._in_conversation or self._needs_reauth()):
+        if (self.state.muted or self._in_conversation or self._needs_reauth()):
             return
         self._in_conversation = True
         listened = False
@@ -671,6 +735,7 @@ class BrowserWorker:
         return True
 
     def _listen_once(self, timeout: float) -> str | None:
+        self._listening = True
         self.bus.publish("state_changed", status="listening")
         self.level_meter.start()
         # Talked over her a moment ago? Then this listen starts with what
@@ -682,6 +747,7 @@ class BrowserWorker:
             else:
                 spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout)
         finally:
+            self._listening = False
             self.level_meter.stop()
         self.orchestrator.trace.heard(spoken, stt.last_status)
         return spoken
@@ -695,11 +761,9 @@ class BrowserWorker:
         self.state.relationship_memory.note_conversation()
 
     def _run_command(self, browser: Browser, phrase: str) -> None:
-        """Menu-triggered command (see submit_command) -- same re-auth guard
-        and thinking/idle status flips as a tapped voice command, but the
-        trigger phrase is canned instead of coming off the mic. Anything the
-        command itself listens for afterward (a game's answers) still goes
-        through the real microphone via commands.handle -> games.py."""
+        """Menu-triggered command or typed chat input (see submit_command).
+        If her response asks a question, automatically transition to listening
+        for the user's answer hands-free!"""
         if self._needs_reauth():
             try:
                 if not self._reverify():
@@ -709,13 +773,19 @@ class BrowserWorker:
                 self.bus.publish("state_changed", status="idle")
                 raise
         self.bus.publish("state_changed", status="thinking")
-        # Typed, menu-picked or a nod: a question this raises ("Should I
-        # click Save?") is answered the same way, so no mic opens. Typed and
-        # spoken turns share one conversation history, so tapping her next
-        # carries straight on from what was typed.
         self._in_conversation = True
+        self._question_pending = False
         try:
             self._respond(phrase, browser)
+            # If the command asked a question, seamlessly listen for their answer!
+            if getattr(self, "_question_pending", False) and not self.state.muted and not self._typed_pending():
+                self._question_pending = False
+                if self._wait_until_question_asked() and not self._typed_pending():
+                    self.bus.publish("state_changed", status="listening")
+                    spoken = self._listen_once(timeout=follow_up.QUESTION_ANSWER_WAIT_S)
+                    self.bus.publish("state_changed", status="thinking")
+                    if spoken and not follow_up.is_quiet_closer(spoken):
+                        self._converse(spoken, browser)
         finally:
             self._in_conversation = False
             self.bus.publish("state_changed", status="idle")
@@ -827,6 +897,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
     # Emitted from the talk hotkey's own thread (talk_hotkey.py); Qt queues
     # it onto the UI thread, where _on_talk_hotkey runs.
     talk_hotkey_pressed = Signal()
+    quit_requested_signal = Signal()
 
     def _on_talk_hotkey(self) -> None:
         """Ctrl+Alt+N (or NIKKI_TALK_HOTKEY) from any app: exactly a tap --
@@ -842,8 +913,12 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         keyboard focus, so a hotkey press never pulls you out of your app."""
         if sys.platform == "win32":
             win32_windows.raise_topmost(int(self.winId()))
+            if self._avatar_3d is not None and self._avatar_3d.isVisible():
+                win32_windows.raise_topmost(int(self._avatar_3d.winId()))
         else:
             self.raise_()
+            if self._avatar_3d is not None and self._avatar_3d.isVisible():
+                self._avatar_3d.raise_()
 
     def _keep_on_top(self) -> None:
         """_TOP_CHECK_MS timer: another program's always-on-top window (a
@@ -856,6 +931,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         if not win32_windows.covered_by_other_program(hwnd):
             return
         win32_windows.raise_topmost(hwnd)
+        if self._avatar_3d is not None and self._avatar_3d.isVisible():
+            win32_windows.raise_topmost(int(self._avatar_3d.winId()))
         # Her own windows (speech bubble, chat bar) go back above her.
         for widget in QApplication.topLevelWidgets():
             if widget is not self and widget.isVisible() and widget.windowFlags() & Qt.WindowStaysOnTopHint:
@@ -940,6 +1017,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._mouth_open = False
         self._mouth_level = 0.0
         self._phase = 0.0
+        self.quit_requested_signal.connect(self._quit_with_farewell, Qt.QueuedConnection)
         worker.bus.subscribe("state_changed", self._apply_status)
         worker.bus.subscribe("user_said", lambda text="": self._show_user_speech(text))
         # Phase 2a: refresh the tray tooltip's needs summary on the 60s tick.
@@ -1166,19 +1244,65 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # run_interview's extend_check_fn (worker thread) polls -- the
         # GUI->worker half of the interview UI's cross-thread wiring; the
         # worker->GUI half is the interview_* bus events subscribed below.
+        from nikki.interaction import tts as _tts, stt as _stt
+
         self._interview_dashboard = InterviewDashboard()
-        self._interview_dashboard.set_extend_requested_callback(
-            worker.state.interview_extend_event.set
-        )
-        worker.bus.subscribe("interview_started", self._interview_dashboard.on_interview_started)
+
+        def _on_extend():
+            worker.state.interview_extend_event.set()
+
+        def _on_done():
+            worker.state.interview_done_event.set()
+            _stt.finish_listen()
+
+        def _on_repeat():
+            worker.state.interview_repeat_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_stop():
+            worker.state.interview_stop_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        self._interview_dashboard.set_extend_requested_callback(_on_extend)
+        self._interview_dashboard.set_done_requested_callback(_on_done)
+        self._interview_dashboard.set_repeat_requested_callback(_on_repeat)
+        self._interview_dashboard.set_stop_requested_callback(_on_stop)
+
+        def _on_interview_started(config, recall_hint, total):
+            self._interview_dashboard.on_interview_started(config, recall_hint, total)
+            self.bring_to_top()
+            if self._avatar_3d is not None:
+                self._avatar_3d.raise_()
+
+        def _on_interview_listening(**kwargs):
+            self._interview_dashboard.on_interview_listening(**kwargs)
+            self._apply_status("listening")
+
+        def _on_interview_thinking(**kwargs):
+            self._interview_dashboard.on_interview_thinking(**kwargs)
+            self._apply_status("thinking")
+
+        def _on_interview_ended(**kwargs):
+            self._interview_dashboard.on_interview_ended(**kwargs)
+            self._apply_status("idle")
+
+        def _on_interview_cancelled(**kwargs):
+            self._interview_dashboard.on_interview_cancelled(**kwargs)
+            self._apply_status("idle")
+
+        worker.bus.subscribe("interview_started", _on_interview_started)
         worker.bus.subscribe("interview_question", self._interview_dashboard.on_interview_question)
-        worker.bus.subscribe("interview_listening", self._interview_dashboard.on_interview_listening)
+        worker.bus.subscribe("interview_listening", _on_interview_listening)
         worker.bus.subscribe("interview_awaiting_extension", self._interview_dashboard.on_interview_awaiting_extension)
         worker.bus.subscribe("interview_answer", self._interview_dashboard.on_interview_answer)
-        worker.bus.subscribe("interview_thinking", self._interview_dashboard.on_interview_thinking)
+        worker.bus.subscribe("interview_thinking", _on_interview_thinking)
         worker.bus.subscribe("interview_feedback", self._interview_dashboard.on_interview_feedback)
-        worker.bus.subscribe("interview_ended", self._interview_dashboard.on_interview_ended)
-        worker.bus.subscribe("interview_cancelled", self._interview_dashboard.on_interview_cancelled)
+        worker.bus.subscribe("interview_ended", _on_interview_ended)
+        worker.bus.subscribe("interview_cancelled", _on_interview_cancelled)
         self._active_performance = None  # the tts.NikkiPerformance currently being revealed, or None
         # Nikki Performance Controller: the emotion of the line currently
         # being spoken (or None) -- set by ui_speech.py's _poll_speech from
@@ -1205,6 +1329,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # 3D model when that's her look (ui_avatar_3d.py), which sizes her.
         self._apply_avatar_mode()
         self._snap_to_corner()
+        self.setToolTip("Nikki\n• Click: Talk\n• Double-click: Type\n• Drag: Move (Hold to Pet)\n• Right-click: Actions & Settings")
 
         self._menu = self._build_menu()
         self.tray = self._build_tray()
@@ -1313,6 +1438,32 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._gaze_overlay.finish()
         threading.Thread(target=tts.say, args=(_gaze_calibration_line(ok, reason),), daemon=True).start()
 
+    def set_avatar_visible(self, visible: bool) -> None:
+        """Toggle desktop avatar (Bubble + 3D view) visibility cleanly."""
+        self.setVisible(visible)
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802 (Qt override)
+        super().setVisible(visible)
+        if hasattr(self, "_avatar_3d_view") and self._avatar_3d_view is not None:
+            if visible and getattr(self.worker.state.appearance, "avatar_mode", "3d") == "3d":
+                self._avatar_3d = self._avatar_3d_view
+                self._avatar_3d.sync_to_companion()
+                self._avatar_3d.show()
+                self._avatar_3d.raise_()
+            else:
+                self._avatar_3d_view.hide()
+        if not visible and hasattr(self, "_wander_timer"):
+            self._wander_timer.stop()
+        elif visible and hasattr(self, "_wander_timer"):
+            self._pause_before_wandering()
+
+    def open_app_window(self) -> None:
+        from nikki.ui.ui_app_window import NikkiAppWindow
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
 
 _GAZE_CALIBRATION_RESULT_LINES = {
     None: "Done. Your eyes are calibrated.",
@@ -1338,6 +1489,9 @@ def run() -> None:
         _fmt.setAlphaBufferSize(8)
         _fmt.setDepthBufferSize(24)
         _fmt.setStencilBufferSize(8)
+        from nikki.core import resources
+        _fmt.setSamples(resources.pick(low=0, balanced=4))  # no MSAA on a low-memory machine
+        _fmt.setSwapInterval(1)
         QSurfaceFormat.setDefaultFormat(_fmt)
     except Exception:
         pass
@@ -1348,10 +1502,21 @@ def run() -> None:
     worker = BrowserWorker(bus)
     sprites.set_skin(worker.state.appearance.skin_name)
 
+    print("Nikki: Initializing companion window & 3D avatar viewport...", flush=True)
     bubble = Bubble(worker)
+    print(f"Nikki: Showing companion window at desktop coordinates ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]...", flush=True)
     bubble.show()
+    bubble.bring_to_top()
     bubble.raise_()
     bubble.activateWindow()
+
+    # First-launch Windows OS permissions prompt (asks for window control, browser tabs, personal info)
+    from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
+    QTimer.singleShot(600, lambda: prompt_permissions_if_needed(parent=bubble))
+
+    # Launch into full App Control Hub if requested
+    if "--app" in sys.argv or "--hub" in sys.argv or os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"):
+        QTimer.singleShot(100, bubble.open_app_window)
 
     # Start the worker thread after the bubble window and 3D avatar are mounted and shown
     worker.start()

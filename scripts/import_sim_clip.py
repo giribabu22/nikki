@@ -89,6 +89,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("export", nargs="?", type=Path)
     ap.add_argument("--action", help="action name the app plays it under (default: snake_case of the clip name)")
+    ap.add_argument("--once", action="store_true", help="force one-shot action (loop=False)")
     ap.add_argument("--remove", metavar="NAME")
     args = ap.parse_args()
     bones = R.parse_skeleton(R.MICHELLE_QML)
@@ -128,7 +129,8 @@ def main() -> int:
                 [(t, list(h)) for t, h in zip(times, hips)])
 
     items = [c for c in _registry() if c["suffix"] != name]
-    items.append({"suffix": name, "action": action, "loop": bool(clip.get("loop", True)),
+    is_loop = False if args.once else bool(clip.get("loop", True))
+    items.append({"suffix": name, "action": action, "loop": is_loop,
                   "source": clip.get("source"), "physics": bool(clip.get("physics"))})
     _save_registry(items)
     _rewrite(bones)

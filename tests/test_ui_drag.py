@@ -277,3 +277,175 @@ def test_on_tapped_finishes_listen_when_actively_listening(monkeypatch):
     assert finished == [True]
     assert b._submitted_taps == []
 
+
+# -- Push & Flick physics tests ----------------------------------------------
+
+
+def test_on_pushed_horizontal_flick_triggers_stumble_side():
+    b = _bare_bubble()
+    zones = {"origin_x": 0, "max_x": 1920, "max_y": 1000}
+    b._on_pushed(vx=800.0, vy=100.0, speed=806.2, zones=zones)
+    assert b._facing == 1
+    events = [name for name, _ in b._published]
+    assert "pushed" in events
+    payload = next(p for name, p in b._published if name == "pushed")
+    assert payload["action"] == "stumble_side"
+
+
+def test_on_pushed_hard_flick_triggers_balance():
+    b = _bare_bubble()
+    zones = {"origin_x": 0, "max_x": 1920, "max_y": 1000}
+    b._on_pushed(vx=1400.0, vy=200.0, speed=1414.2, zones=zones)
+    payload = next(p for name, p in b._published if name == "pushed")
+    assert payload["action"] == "balance"
+
+
+def test_on_pushed_vertical_triggers_stumble_back():
+    b = _bare_bubble()
+    zones = {"origin_x": 0, "max_x": 1920, "max_y": 1000}
+    b._on_pushed(vx=50.0, vy=700.0, speed=701.8, zones=zones)
+    payload = next(p for name, p in b._published if name == "pushed")
+    assert payload["action"] == "stumble_back"
+
+
+def test_repeated_shoves_annoy_nikki():
+    b = _bare_bubble()
+    zones = {"origin_x": 0, "max_x": 1920, "max_y": 1000}
+    for _ in range(3):
+        b._on_pushed(vx=800.0, vy=0.0, speed=800.0, zones=zones)
+    assert b.worker.state.mood == "grumpy"
+    assert "teased" in b._recorded
+
+
+def test_shove_glide_rebound_at_screen_border():
+    b = _bare_bubble()
+    b._glide_zones = {"origin_x": 0, "max_x": 500, "max_y": 1000}
+    b._glide_vx = 30.0
+    b.move(500, 100)  # already at right border
+    b._step_shove_glide()
+    # Should rebound with negative velocity and flip facing direction
+    assert b._glide_vx < 0
+    assert b._facing == -1
+
+
+def test_step_fall_landing_actions_in_3d():
+    b = _bare_bubble()
+    b._avatar_3d = True  # mock 3D active
+    actions_set = []
+    b._set_action = lambda action, frames, on_done=None: actions_set.append(action)
+    b._start_fall(_zones(max_y=150))
+    _land(b)
+    # Falling triggers jump in 3D, landing triggers land_soft
+    assert "jump" in actions_set
+    assert "land_soft" in actions_set
+
+
+def test_start_fall_triggers_jump_action_in_3d():
+    b = _bare_bubble()
+    b._avatar_3d = True
+    actions_set = []
+    b._set_action = lambda action, frames, on_done=None: actions_set.append(action)
+    b._start_fall(_zones(max_y=300))
+    assert actions_set == ["jump"]
+
+
+def test_resolve_reaction_speech_pushed_grumpy():
+    from nikki.avatar.reactions import resolve_reaction_speech, REACTIONS, PUSHED_GRUMPY_LINES
+    entry = REACTIONS["pushed"][0]
+    line, mood, _ = resolve_reaction_speech("pushed", entry, ctx={"mood": "grumpy"})
+    assert line in PUSHED_GRUMPY_LINES
+
+
+def test_terminal_velocity_clamped_during_fall():
+    from nikki.ui.ui_drag import _FALL_MAX_SPEED_PX
+    b = _bare_bubble()
+    b._start_fall(_zones(max_y=2000))
+    # Step 30 times (plenty of time to accelerate past max)
+    for _ in range(30):
+        b._step_fall()
+    assert b._fall_vel == _FALL_MAX_SPEED_PX
+
+
+def test_upward_fling_creates_rising_arc_before_gravity_takes_over():
+    b = _bare_bubble()
+    b.move(500, 400)
+    b._start_fall(_zones(max_y=800))
+    # Negative initial velocity from upward fling
+    b._fall_vel = -15.0
+    initial_y = b.y()
+    b._step_fall()
+    # First step moved upward in screen coordinates (smaller y)
+    assert b.y() < initial_y
+
+
+def test_landing_impact_boundary_179px_vs_180px():
+    # Gentle drop (50px, velocity < 16 px/tick): soft landing, no fell shock
+    b_soft = _bare_bubble()
+    b_soft._avatar_3d = True
+    actions_soft = []
+    b_soft._set_action = lambda action, frames, on_done=None: actions_soft.append(action)
+    b_soft._start_fall(_zones(max_y=150))
+    _land(b_soft)
+    assert "land_soft" in actions_soft
+    assert "land_hard" not in actions_soft
+    assert not any(name == "fell" for name, _ in b_soft._published)
+
+    # 180px drop: hard physical landing, but below vocal shock threshold (200px)
+    b_hard = _bare_bubble()
+    b_hard._avatar_3d = True
+    actions_hard = []
+    b_hard._set_action = lambda action, frames, on_done=None: actions_hard.append(action)
+    b_hard._start_fall(_zones(max_y=280))
+    _land(b_hard)
+    assert "land_hard" in actions_hard
+    assert not any(name == "fell" for name, _ in b_hard._published)
+
+    # 210px drop: high fall triggers both hard landing AND vocal shock
+    b_shock = _bare_bubble()
+    b_shock._avatar_3d = True
+    b_shock._set_action = lambda action, frames, on_done=None: None
+    b_shock._start_fall(_zones(max_y=310))
+    _land(b_shock)
+    assert any(name == "fell" and p.get("height") == 210 for name, p in b_shock._published)
+
+
+def test_shove_glide_rebound_at_left_screen_border():
+    b = _bare_bubble()
+    b._glide_zones = {"origin_x": 100, "max_x": 1000, "max_y": 1000}
+    b._glide_vx = -25.0
+    b.move(100, 500)  # hitting left border
+    b._step_shove_glide()
+    # Rebounds to the right with positive velocity and facing +1
+    assert b._glide_vx > 0
+    assert b._facing == 1
+
+
+def test_shove_glide_friction_decelerates_to_halt():
+    b = _bare_bubble()
+    b._glide_zones = {"origin_x": 0, "max_x": 2000, "max_y": 1000}
+    b._glide_vx = 10.0
+    b.move(500, 500)
+    # Simulate step glide ticks in open space
+    for _ in range(50):
+        if b._glide_vx == 0.0:
+            break
+        b._step_shove_glide()
+    # Friction reduced velocity to 0
+    assert b._glide_vx == 0.0
+
+
+def test_push_times_expire_after_30_seconds():
+    import time
+    b = _bare_bubble()
+    zones = {"origin_x": 0, "max_x": 1920, "max_y": 1000}
+    # Two pushes in the past (35s ago)
+    b._push_times = [time.monotonic() - 35.0, time.monotonic() - 32.0]
+    # One fresh push now
+    b._on_pushed(vx=500.0, vy=0.0, speed=500.0, zones=zones)
+    # The old pushes should have pruned; only 1 remains, so mood stays happy
+    assert len(b._push_times) == 1
+    assert b.mood == "happy"
+
+
+
+

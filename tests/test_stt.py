@@ -312,6 +312,7 @@ def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys)
             return iter(()), None
 
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_DEVICE", "cuda")  # the GPU is opt-in
     monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
     monkeypatch.setitem(sys.modules, "torch", None)
@@ -321,6 +322,58 @@ def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys)
     assert tried == [("tiny.en", "cuda", "float16"), ("tiny.en", "cpu", "int8")]
     assert "tiny.en on cpu" in capsys.readouterr().out
     assert stt._whisper_model is model and stt.ready() is True
+
+
+def test_by_default_the_cpu_is_used_even_with_an_nvidia_gpu_and_torch_is_never_imported(monkeypatch):
+    """STT_DEVICE "cpu" (the default): importing torch only to lend its CUDA
+    DLLs to CTranslate2 cost ~0.5 GB of RAM and ~4.5 GB of mapped libraries."""
+    tried = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            tried.append((name, device, compute_type))
+
+        def transcribe(self, samples, **kwargs):
+            return iter(()), None
+
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_DEVICE", "cpu")
+    monkeypatch.setattr(stt, "STT_MODEL", "base.en")
+    monkeypatch.setattr(stt, "_whisper_model", None)
+    monkeypatch.setattr(stt, "_whisper_failed", None)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: True)
+    imported = []
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def spy(name, *args, **kwargs):
+        if name == "torch":
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", spy)
+    assert stt._load_whisper() is not None
+    assert tried == [("base.en", "cpu", "int8")]
+    assert imported == []
+
+
+@pytest.mark.parametrize(
+    ("device", "tiny", "profile", "expected"),
+    [
+        ("cpu", False, "balanced", "base.en"),
+        ("cpu", False, "high", "base.en"),
+        ("cpu", False, "low", "tiny.en"),
+        ("cpu", True, "low", "tiny.en"),
+        ("cuda", False, "balanced", "small.en"),
+        ("cuda", False, "low", "base.en"),
+    ],
+)
+def test_default_model_suits_where_it_runs(monkeypatch, device, tiny, profile, expected):
+    from nikki.core import config, resources
+
+    monkeypatch.setattr(resources, "tiny_machine", lambda: tiny)
+    monkeypatch.setattr(resources, "profile", lambda: profile)
+    assert config.default_stt_model(device) == expected
 
 
 def test_ready_starts_the_load_once_and_reports_when_it_is_usable(monkeypatch):

@@ -387,10 +387,18 @@ class WanderMixin:
             self._reversed = not allow_reverse
             self._reverse_roll = random.random() if allow_reverse else None
             self._turning = False
-            self._set_action("walk", self._walk_clip())
+            if hasattr(self, "_avatar_driver") and self._avatar_driver is not None and self._avatar_driver.model == "michelle":
+                self._set_action("walk_start", self._walk_clip(), on_done=lambda: self._set_action("walk", self._walk_clip()))
+            else:
+                self._set_action("walk", self._walk_clip())
 
-        if new_facing != self._facing and sprites.TURN:
-            self._set_action("turn", sprites.TURN, on_done=_actually_walk)
+        if new_facing != self._facing:
+            if new_facing < 0 and hasattr(self, "_avatar_driver") and self._avatar_driver is not None and self._avatar_driver.model == "michelle":
+                self._set_action("turn_left", sprites.TURN, on_done=_actually_walk)
+            elif sprites.TURN:
+                self._set_action("turn", sprites.TURN, on_done=_actually_walk)
+            else:
+                _actually_walk()
         else:
             _actually_walk()
 
@@ -613,8 +621,11 @@ class WanderMixin:
         self._wander_target = None
         if self._director is not None:
             self._director.arrived(time.monotonic())  # first thing on arriving: a look over at you
-        if self._action in ("walk", "run"):
-            self._set_action("idle", sprites.IDLE)
+        if self._action in ("walk", "run", "walk_start"):
+            if hasattr(self, "_avatar_driver") and self._avatar_driver is not None and self._avatar_driver.model == "michelle":
+                self._set_action("walk_stop", sprites.IDLE, on_done=lambda: self._set_action("idle", sprites.IDLE))
+            else:
+                self._set_action("idle", sprites.IDLE)
         # Phase 12: arrived at the desktop-icon peek target -- a tiny hop
         # reads as peeking at / hiding behind the icons, reusing the same
         # bounce flourish as the click reaction.
@@ -783,7 +794,7 @@ class WanderMixin:
                 self._finish_follow()
                 return
             self._update_follow_target()
-            if self._cursor_mode in ("chase", "follow"):
+            if self._cursor_mode in ("chase", "follow", "run_away"):
                 half = self.width() / 2
                 me_cx = self.x() + half
                 target_cx = self._wander_target.x() + half
@@ -798,14 +809,24 @@ class WanderMixin:
                 # away, and built up over the first half second instead of
                 # starting at full pace.
                 remaining = abs(target_cx - me_cx)
-                if self._cursor_mode == "follow":
+                if self._cursor_mode in ("chase", "run_away"):
+                    self._gait = "run"
+                elif self._cursor_mode == "follow":
                     self._gait = motion.gait_for(remaining, self._gait)
-                gait = self._gait if self._cursor_mode == "follow" else "walk"
+                else:
+                    self._gait = "walk"
+                gait = self._gait
                 wanted = motion.approach_speed(remaining, speed, gait)
                 if self._cursor_mode == "chase":
                     wanted *= _CHASE_SPEED_MULT
                 self._follow_speed_now = motion.ramp(self._follow_speed_now, wanted)
                 speed = max(self._follow_speed_now, 0.6)
+                if gait == "run" and getattr(self, "_action", None) != "run":
+                    self._action = "run"
+                    self._set_action("run", self._walk_clip())
+                elif gait == "walk" and getattr(self, "_action", None) == "run":
+                    self._action = "walk"
+                    self._set_action("walk", self._walk_clip())
         current = self.pos()
         dx = self._wander_target.x() - current.x()
         dy = self._wander_target.y() - current.y()

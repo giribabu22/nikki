@@ -7,7 +7,7 @@
   <Identity
     Name="NikkiCompanion.Nikki"
     Publisher="CN=NikkiCompanion"
-    Version="0.3.0.0" />
+    Version="4.0.0.0" />
   <Properties>
     <DisplayName>Nikki</DisplayName>
     <PublisherDisplayName>Nikki Companion</PublisherDisplayName>

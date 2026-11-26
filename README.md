@@ -17,7 +17,7 @@ quiet while you're in a meeting or watching something.
   looks away while she thinks, and moves with the rhythm of her own speech.
   Her mood shows in her posture and pace.
 - **Her own voice.** Each avatar has a voice that suits it, generated
-  locally on your machine (OmniVoice).
+  locally on your machine (Kokoro, on the CPU -- no GPU needed).
 - **Private by default.** Everything she remembers stays in `data/` on your
   machine. Camera features are opt-in, and the AI brain is optional. It can
   run on-device.
@@ -35,28 +35,39 @@ MIT licensed (see [LICENSE](LICENSE)). Bundled 3D models keep their own terms
 
 ## Quick start
 
-Needs Windows 10/11 and Python 3.11. A GPU makes her voice faster, but she
-also runs on CPU.
+Needs Windows 10/11 and Python 3.11. No GPU needed: her voice and speech
+recognition both run on the CPU, and the whole install is about 1 GB (her
+voice and speech models, ~0.5 GB more, download on first use).
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-playwright install chromium
 copy .env.example .env          # everything in it is optional; defaults give you a working pet
 python main.py
 ```
+
+Browser tasks (music, meetings) drive the Microsoft Edge that Windows
+already has, so there's no browser to download. Elsewhere, or with
+`NIKKI_BROWSER_CHANNEL=chromium`, run `playwright install chromium` once.
+
+The heavy features are optional extras, each a separate install (see the
+bottom of [requirements.txt](requirements.txt), or `pip install -e .[name]`):
+`hq-voice` (OmniVoice), `gestures` (hand-gesture control), `local-brain`
+(on-device LLM) and `embeddings` (neural memory recall). A feature whose
+extra is missing says so and stays off.
 
 On first start, a short setup asks your name and city. Every setting in
 `.env` is optional. [.env.example](.env.example) documents each one: the AI
 brain, app awareness, notifications, presence scan, weather, birthday, and
 more. Ignore them all for a first run and turn on what you want later.
 
-The first time she speaks, Nikki designs her voice and saves it to `data/`.
-That takes a few seconds, once. The first time you ask for something that
-needs a browser (music, a YouTube search, joining a meeting), she opens a
-fresh Playwright profile in `.browser_profile/`. Log into whatever you like
-there and it persists.
+The first time she speaks, Nikki downloads her voice (~340 MB, once, into
+`data/models/kokoro/`); until it's there she uses Windows' built-in voice.
+The first time you ask for something that needs a browser (music, a YouTube
+search, joining a meeting), she opens Edge with its own fresh profile in
+`.browser_profile-msedge/` (Playwright's Chromium keeps `.browser_profile/`).
+Log into whatever you like there and it persists.
 
 Want the face-match gate? Enroll first, *then* turn it on. Flipping
 `NIKKI_AUTH_REQUIRED=true` before enrolling, or with no
@@ -225,7 +236,7 @@ In 3D:
   Mixamo's X Bot (`scripts/retarget_michelle_clips.py`). Her samba is
   re-centred so she dances in place.
 
-To preview every model and action in a test window, run `preview_3d.bat`
+To preview every model and action in a test window, run `scripts/preview_3d.bat`
 (`python scripts/preview_3d.py`).
 
 ## What she does: every action
@@ -296,18 +307,32 @@ Full design: [docs/CHARACTER.md](docs/CHARACTER.md), "Behavior Director".
 
 ## Her voice
 
-Each avatar speaks in its own voice. Each voice is designed once on your
-machine from a short description (OmniVoice voice design), checked to be
-real speech, and saved, so it never drifts. Delete the saved file to get a
-fresh voice.
+Each avatar speaks in its own voice. Three engines can speak, all through
+the same pipeline (mouth sync, interruptions, mood delivery):
+
+- **Kokoro (the default).** A small neural voice (Kokoro-82M) that runs on
+  the CPU through ONNX Runtime: no GPU, about 0.5 GB of RAM, a 4-second line
+  in 1-2 seconds. Its files (~340 MB) download once, on first use, and are
+  checked against pinned checksums. Each avatar gets a preset voice or a
+  blend of two, nudged in pitch (below). `NIKKI_KOKORO_MODEL=int8` uses the
+  smaller, slower model file.
+- **OmniVoice (opt-in, `NIKKI_TTS_BACKEND=omnivoice`).** Each voice is
+  designed once on your machine from a short description, checked to be real
+  speech, and saved, so it never drifts (delete the saved file for a fresh
+  one). It needs torch and an NVIDIA GPU in practice: ~7 GB of packages,
+  ~6 GB of weights, 2-3 GB of RAM plus ~2 GB of VRAM, and about a minute per
+  line on a CPU. Install it with `pip install -e .[hq-voice]`.
+- **Windows' built-in voice (`NIKKI_TTS_BACKEND=light`).** A few MB, used
+  automatically on a machine under ~6 GB of RAM, or when the others can't
+  load (e.g. no network for Kokoro's first download).
 
 <!-- BEGIN:voices -->
-| Voice | Worn by | Designed as | Saved to |
-|---|---|---|---|
-| `nikki` | Anime Nikki (3D), every 2D skin | "female, high pitch" | `data/nikki_voice_prompt.pt` |
-| `michelle` | Michelle (3D) | "female, young adult, moderate pitch" | `data/voice_prompt_michelle.pt` |
-| `clonex` | CloneX (3D) | "female, young adult, low pitch" | `data/voice_prompt_clonex.pt` |
-| `robot` | Robot (3D) | "female, child, high pitch" + metallic robot effect | `data/voice_prompt_robot.pt` |
+| Voice | Worn by | Kokoro voice (default) | OmniVoice design (opt-in) | OmniVoice saved to |
+|---|---|---|---|---|
+| `nikki` | Anime Nikki (3D), every 2D skin | `af_heart:70,af_sky:30`, pitch x1.04 | "female, high pitch" | `data/nikki_voice_prompt.pt` |
+| `michelle` | Michelle (3D) | `af_bella` | "female, young adult, moderate pitch" | `data/voice_prompt_michelle.pt` |
+| `clonex` | CloneX (3D) | `bf_emma`, pitch x0.97 | "female, young adult, low pitch" | `data/voice_prompt_clonex.pt` |
+| `robot` | Robot (3D) | `af_sky`, pitch x1.08 + metallic robot effect | "female, child, high pitch" + metallic robot effect | `data/voice_prompt_robot.pt` |
 <!-- END:voices -->
 
 Her mood changes how she delivers a line (pace, volume, pitch), never which
@@ -910,6 +935,7 @@ docs/            design notes, plans, audits, changelog
 | [`audio_duck.py`](nikki/interaction/audio_duck.py) | Turn other apps' sound down while Nikki listens. |
 | [`face_auth.py`](nikki/interaction/face_auth.py) | Face-based access gate -- and now, face-based identification. |
 | [`follow_up.py`](nikki/interaction/follow_up.py) | Keep the conversation going |
+| [`kokoro_voice.py`](nikki/interaction/kokoro_voice.py) | Nikki's default voice -- Kokoro-82M, a small neural TTS model (Apache-2.0) run through ONNX Runtime on the CPU, with no torch and no GPU. |
 | [`stt.py`](nikki/interaction/stt.py) | Speech-to-text. |
 | [`system_control.py`](nikki/interaction/system_control.py) | OS-level utility commands |
 | [`talk_hotkey.py`](nikki/interaction/talk_hotkey.py) | Talk from anywhere |
@@ -1006,11 +1032,11 @@ docs/            design notes, plans, audits, changelog
 
 | Script | What it's for |
 |---|---|
-| `preview_3d.py` / `preview_3d.bat` | test window for every installed 3D model and action |
+| `preview_3d.py` / `scripts/preview_3d.bat` | test window for every installed 3D model and action |
 | `retarget_michelle_clips.py` | rebuilds Michelle's clips from X Bot, her in-place samba, and `Michelle.qml` |
 | `blend_3d_models.py` | rebuilds the crossfading `*Blend.qml` models (clip endings, head look, tempo) |
 | `update_readme_reference.py` | regenerates this README's reference tables from the code |
-| `nikki_girl_preview.py` / `start_girl_preview.bat` | 2D turnaround preview (needs the local-only art) |
+| `nikki_girl_preview.py` / `scripts/start_girl_preview.bat` | 2D turnaround preview (needs the local-only art) |
 | `mic_check.py`, `menu_check.py`, `gesture_diagnostics.py`, `watch_gesture_events.py` | hardware and gesture diagnostics |
 | `talk_report.py`, `ui_report.py`, `ui_model_session.py` | reports on chattiness and inside-app automation |
 
@@ -1036,9 +1062,11 @@ The test setup stubs them, so they're fast and deterministic.
   so these two can silently start returning nothing. They're small,
   isolated functions in [nikki/companion/info.py](nikki/companion/info.py) if you want to swap
   in a proper API later.
-- Speech recognition runs on your PC (`faster-whisper`; `small.en` by default,
-  a one-time download of about 480 MB on first start -- Nikki says "still
-  loading my ears" if you tap before it's done). `NIKKI_STT_BACKEND=google`
+- Speech recognition runs on your PC (`faster-whisper` on the CPU; `base.en`
+  by default, `tiny.en` on a low-memory PC, a one-time download of 75-150 MB
+  on first start -- Nikki says "still loading my ears" if you tap before it's
+  done). `NIKKI_STT_DEVICE=cuda` uses an NVIDIA GPU instead (needs torch),
+  where `small.en` is the default. `NIKKI_STT_BACKEND=google`
   switches back to `SpeechRecognition`'s free Google Web Speech API, which
   needs network access and has informal rate limits; Nikki also falls back to
   it if the local model can't be loaded.
@@ -1049,7 +1077,7 @@ Nikki's code and documentation are released under the [MIT License](LICENSE),
 copyright (c) 2026 giribabu22. The bundled 3D models come from the three.js
 examples (the robot by Tomas Laulhe, CC0; Michelle and X Bot from Mixamo) and
 keep their own terms. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
-which also lists what's downloaded at runtime (OmniVoice voice weights, Python
+which also lists what's downloaded at runtime (Kokoro or OmniVoice voice weights, Python
 packages).
 
 Nikki began as a rewrite of an older console assistant (`assistant_Nikki.py`).

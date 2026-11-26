@@ -73,6 +73,24 @@ DRAG_ANNOYED_LINES = [
 # with the same squash-bounce as the click/jump flourish.
 FALL_LINES = ["Whoaaa!", "Oof!", "Down we go!", "Gravity wins again!"]
 
+# Shoved or flicked fast with the cursor on the desktop:
+PUSHED_LINES = [
+    "Whoa!",
+    "Hey! Watch it!",
+    "Careful!",
+    "Whoa, easy there!",
+    "Oof! Almost lost my footing!",
+    "Hey, what was that for?",
+]
+
+PUSHED_GRUMPY_LINES = [
+    "Stop pushing me!",
+    "Hey! Hands to yourself!",
+    "I have feelings too, you know!",
+    "Knock it off!",
+    "Okay, that's really not funny anymore.",
+]
+
 CLICK_LINES = []  # click->jump is visual only, no line
 
 DOUBLE_CLICK_LINES = ["Whoa!", "A double click, huh?", "*startled*"]
@@ -224,6 +242,9 @@ REACTIONS = {
     ],
     "teased": [
         {"lines": DRAG_ANNOYED_LINES, "condition": "always", "mood": "grumpy"},
+    ],
+    "pushed": [
+        {"lines": PUSHED_LINES, "cooldown_s": 3, "condition": "always", "animation": "stumble", "mood": "shocked"},
     ],
     "fell": [
         # At most once a minute (line and landing together): moving her
@@ -445,7 +466,10 @@ def resolve_reaction_speech(
     if entry.get("prefix") and text:
         return f"{entry['prefix']}{text}", entry.get("mood"), entry.get("animation")
     if entry.get("lines"):
-        line = random.choice(entry["lines"])
+        lines = entry["lines"]
+        if event == "pushed" and ctx_dict.get("mood") == "grumpy":
+            lines = PUSHED_GRUMPY_LINES
+        line = random.choice(lines)
         if "{text}" in line and text:
             line = line.format(text=text)
         return line, entry.get("mood"), entry.get("animation")

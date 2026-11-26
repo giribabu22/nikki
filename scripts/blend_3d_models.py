@@ -245,6 +245,9 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
         body = re.sub(r"^(\s*)running: .+$", rf"\1running: {'true' if is_rest else 'false'}", body, count=1, flags=re.M)
         # Her mood sets the pace (node.tempo: >1 livelier, <1 slower).
         body = re.sub(r"^(\s*)duration: (\d+)", r"\1duration: \2 / node.tempo", body, count=1, flags=re.M)
+        if "sim_balance" in actions:
+            body = re.sub(r"^(\s*)duration: .+$", r"\1duration: 2800 / node.tempo", body, count=1, flags=re.M)
+            body = re.sub(r"^(\s*)to: .+$", r"\1to: 2800", body, count=1, flags=re.M)
         ending = next((ENDINGS[source.name][a] for a in actions if a in ENDINGS.get(source.name, {})), None)
         if ending is not None:
             # Play once instead of looping, then hold or move on (ENDINGS).

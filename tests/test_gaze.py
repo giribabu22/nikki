@@ -252,7 +252,9 @@ def test_gesture_controller_gaze_step_integration():
     ctrl.bus = MockBus()
 
     # Register target first
-    dwell_target = GazeTarget("submit", "button", 940, 520, 60, 60)
+    cx = int(ctrl._virtual_gaze_cursor.screen_width * 0.5)
+    cy = int(ctrl._virtual_gaze_cursor.screen_height * 0.5)
+    dwell_target = GazeTarget("submit", "button", cx - 30, cy - 30, 60, 60)
     ctrl._virtual_gaze_cursor.register_target(dwell_target)
 
     # Create synthetic refined FaceMesh landmarks with eyes open and centered irises

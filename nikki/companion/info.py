@@ -276,12 +276,60 @@ def open_website(name: str) -> None:
     webbrowser.open(name)
 
 
-def gold_opportunity(target_price: float | None = 8500.0, location: str = "Hyderabad", carat: str = "24k") -> str:
-    """Evaluates current gold buying opportunities for Hyderabad, India (or specified location) and speaks summary."""
+def gold_opportunity(
+    target_price: float | None = None,
+    location: str | None = None,
+    carat: str | None = None,
+    weight_grams: float | None = None,
+) -> str:
+    """Evaluates current gold buying opportunities for user location and speaks summary."""
     from nikki.companion.gold_opportunity import gold_opportunity_summary_text
-    summary = gold_opportunity_summary_text(target_price=target_price, location=location, carat=carat)
+    summary = gold_opportunity_summary_text(
+        target_price=target_price,
+        location=location,
+        carat=carat,
+        weight_grams=weight_grams,
+    )
     tts.say(summary)
     return summary
+
+
+def gold_calculate_cost(
+    weight_grams: float = 8.0,
+    carat: str = "22k",
+    location: str | None = None,
+    making_charge_pct: float | None = None,
+) -> str:
+    """Calculates total jewellery purchase cost including making charges and GST, and speaks summary."""
+    from nikki.companion.gold_opportunity import calculate_gold_total
+    calc = calculate_gold_total(
+        weight_grams=weight_grams,
+        carat=carat,
+        location=location,
+        making_charge_pct=making_charge_pct,
+    )
+    summary = calc["spoken_summary"]
+    tts.say(summary)
+    return summary
+
+
+def set_gold_target_price(target_price: float) -> str:
+    """Updates user's target gold price alert in config."""
+    from nikki.companion.gold_opportunity import save_gold_config
+    save_gold_config({"target_price": float(target_price)})
+    msg = f"Target gold price alert set to ₹{target_price:,.0f} per gram."
+    tts.say(msg)
+    return msg
+
+
+def set_gold_city(location: str) -> str:
+    """Updates user's preferred city for gold rates."""
+    from nikki.companion.gold_opportunity import save_gold_config
+    clean_loc = location.strip().title()
+    save_gold_config({"location": clean_loc})
+    msg = f"Preferred gold city updated to {clean_loc}."
+    tts.say(msg)
+    return msg
 
 
 def open_gold_dashboard() -> None:

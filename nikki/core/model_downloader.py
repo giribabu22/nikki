@@ -28,6 +28,28 @@ class ModelSpec:
     required: bool = True
 
 
+def _tts_spec() -> ModelSpec:
+    """The voice row: Kokoro when that's the voice she'll use (the default),
+    else OmniVoice. Asked without importing tts (or anything heavy)."""
+    from nikki.interaction import kokoro_voice
+
+    if kokoro_voice.wanted():
+        return ModelSpec(
+            key="tts",
+            name="Voice Synthesis (Kokoro)",
+            description="Nikki's local voice: a small model that runs on the CPU, no GPU needed.",
+            size_mb=kokoro_voice.download_size_mb(),
+            required=True,
+        )
+    return ModelSpec(
+        key="tts",
+        name="Voice Synthesis (OmniVoice)",
+        description="Local voice weights so Nikki speaks in her character voice.",
+        size_mb=650,
+        required=True,
+    )
+
+
 DEFAULT_MODELS: tuple[ModelSpec, ...] = (
     ModelSpec(
         key="stt",
@@ -36,14 +58,24 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         size_mb=480 if "small" in config.STT_MODEL else 150,
         required=True,
     ),
-    ModelSpec(
-        key="tts",
-        name="Voice Synthesis (OmniVoice)",
-        description="Local voice weights so Nikki speaks in her character voice.",
-        size_mb=650,
-        required=True,
-    ),
+    _tts_spec(),
 )
+
+
+def _mark_model_ready(key: str) -> None:
+    try:
+        saved = load_json(MODELS_STATE_FILE, {})
+        models = saved.get("models", {}) if isinstance(saved, dict) else {}
+        models[key] = "ready"
+        save_json_atomic(
+            MODELS_STATE_FILE,
+            {
+                "updated_at": datetime.now().isoformat(timespec="seconds"),
+                "models": models,
+            },
+        )
+    except Exception:
+        pass
 
 
 def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
@@ -66,13 +98,13 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
             raise RuntimeError(f"Package download failed: {exc}") from exc
 
     progress_cb(40, "Warming up speech model (first run loads from disk)…")
-    result = stt.warmup(blocking=True)
+    result = stt.warmup(blocking=True, force_retry=True)
     if not result:
         progress_cb(50, "Faster-whisper not ready — downloading package…")
         try:
             from scripts import bootstrap_dependencies
             bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(60, str(msg)))
-            result = stt.warmup(blocking=True)
+            result = stt.warmup(blocking=True, force_retry=True)
         except Exception:
             pass
 
@@ -81,7 +113,16 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
             "Speech recognition model could not be loaded. "
             f"Model: {config.STT_MODEL}. Check that faster-whisper and ctranslate2 are installed."
         )
+    _mark_model_ready("stt")
     progress_cb(100, "Speech recognition ready ✓")
+
+
+def _download_kokoro(tts, progress_cb: Callable[[int, str], None]) -> None:
+    """Kokoro's files (~340 MB, checksummed), then one warm-up line."""
+    progress_cb(10, "Getting Nikki's voice (Kokoro)…")
+    tts._load_kokoro(lambda pct, msg: progress_cb(10 + int(pct * 0.8), msg))
+    _mark_model_ready("tts")
+    progress_cb(100, "Voice synthesis ready ✓")
 
 
 def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
@@ -90,6 +131,14 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
         from nikki.interaction import tts
     except (ImportError, OSError):
         tts = None
+
+    if tts is not None and tts.voice_backend() == "kokoro":
+        _download_kokoro(tts, progress_cb)
+        return
+    if tts is not None and tts.voice_backend() == "light":
+        _mark_model_ready("tts")  # Windows' own voice: nothing to download
+        progress_cb(100, "Using Windows' built-in voice ✓")
+        return
 
     # tts imports torch/OmniVoice lazily: ask for them now, so "not loaded
     # yet" isn't mistaken for "not installed".
@@ -139,6 +188,7 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
             tts._load_or_bootstrap_voice(model)
         else:
             raise
+    _mark_model_ready("tts")
     progress_cb(100, "Voice synthesis ready ✓")
 
 

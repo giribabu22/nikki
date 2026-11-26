@@ -145,15 +145,24 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
     )
     readme_txt.write_text(readme_content, encoding="utf-8")
 
-    # 8. Create pre-seeded data/ folder with appearance.json
+    # 8. Create pre-seeded data/ folder with appearance.json, models_ready.json, nikki_voice_prompt.pt
     data_dir = dist_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     app_json = data_dir / "appearance.json"
     if not app_json.exists():
-        app_json.write_text(
-            '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "michelle"\n}\n',
-            encoding="utf-8",
-        )
+        src_app = root / "data" / "appearance.json"
+        if src_app.is_file():
+            shutil.copy2(src_app, app_json)
+        else:
+            app_json.write_text(
+                '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "michelle"\n}\n',
+                encoding="utf-8",
+            )
+    for f in ("models_ready.json", "nikki_voice_prompt.pt"):
+        src_f = root / "data" / f
+        dst_f = data_dir / f
+        if src_f.is_file() and not dst_f.exists():
+            shutil.copy2(src_f, dst_f)
 
 
 def build_pyinstaller(root: Path = ROOT, slim: bool = False) -> int:
@@ -181,8 +190,13 @@ def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
             return rc
     else:
         populate_bundle_extras(dist_dir, slim=slim, root=root)
+    try:
+        from nikki.core.version import APP_VERSION
+        version_str = f"v{APP_VERSION}"
+    except Exception:
+        version_str = "v4.0.0"
     suffix = "_Slim" if slim else ""
-    out_zip = root / "dist" / f"Nikki_v0.3.0{suffix}_Portable"
+    out_zip = root / "dist" / f"Nikki_{version_str}{suffix}_Portable"
     print(f"Creating portable zip: {out_zip}.zip")
     shutil.make_archive(str(out_zip), "zip", root_dir=str(root / "dist"), base_dir=dist_name)
     print(f"Portable zip created at: {out_zip}.zip")
@@ -228,7 +242,20 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
     iss = "installer_slim.iss" if slim else "installer.iss"
     label = "SLIM" if slim else "FULL"
     print(f"Compiling {label} Windows Installer with: {iscc} packaging/{iss}")
-    return subprocess.call([iscc, str(root / "packaging" / iss)], cwd=str(root))
+    res = subprocess.call([iscc, str(root / "packaging" / iss)], cwd=str(root))
+    if res == 0:
+        try:
+            from nikki.core.version import APP_VERSION
+            version_str = f"v{APP_VERSION}"
+        except Exception:
+            version_str = "v4.0.0"
+        base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
+        src_exe = root / "dist" / f"{base_name}.exe"
+        versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"
+        if src_exe.is_file():
+            shutil.copy2(src_exe, versioned_exe)
+            print(f"Versioned installer created at: {versioned_exe}")
+    return res
 
 
 def build_msix(root: Path = ROOT) -> int:

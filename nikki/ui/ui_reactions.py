@@ -249,14 +249,18 @@ class ReactionsMixin:
             else:
                 self._bounce_start = now
             QTimer.singleShot(int(2.5 * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
-        elif animation in ("stumble", "slide"):
-            # E4: stumble reaction on window movement. In 2D, falls back to slide bounce.
+        elif animation in ("stumble", "slide", "stumble_back", "stumble_side", "balance"):
+            # E4: stumble or balance reaction on push, window movement or perturbation
             self.worker.bus.publish("state_changed", status="reacting")
             if getattr(self, "_avatar_3d", None):
-                self._set_action("stumble", sprites.IDLE)
+                sim_action = payload.get("action") or animation
+                self._set_action(sim_action, sprites.IDLE)
             else:
                 self._bounce_start = now
-            QTimer.singleShot(int(2.5 * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
+            QTimer.singleShot(int(2.5 * 1000), lambda: (
+                self._set_action("idle", sprites.IDLE),
+                self.worker.bus.publish("state_changed", status="idle"),
+            ))
         elif animation == "sulk":
             # EMO-style visible sulk on the "ignored" reaction -- Character
             # 2.0 Phase 12 gap-fill: prefers the real "sad" droop-plus-

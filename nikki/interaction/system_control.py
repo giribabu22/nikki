@@ -13,9 +13,51 @@ import socket
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import psutil
-import pyautogui
+
+
+class _LazyPyAutoGUI:
+    """Proxy that defers importing pyautogui + pyscreeze until first used.
+    Avoids ~385 ms dependency import on the main thread during startup."""
+
+    def __init__(self) -> None:
+        self.__dict__["_real"] = None
+        self.__dict__["_pending"] = {}
+
+    def _load(self):
+        real = self.__dict__["_real"]
+        if real is None:
+            import pyautogui as real_pag
+            self.__dict__["_real"] = real_pag
+            for k, v in self.__dict__["_pending"].items():
+                setattr(real_pag, k, v)
+            return real_pag
+        return real
+
+    def size(self) -> tuple[int, int]:
+        try:
+            import ctypes
+            w = ctypes.windll.user32.GetSystemMetrics(0)
+            h = ctypes.windll.user32.GetSystemMetrics(1)
+            if w > 0 and h > 0:
+                return (w, h)
+        except Exception:
+            pass
+        return getattr(self._load(), "size")()
+
+    def __getattr__(self, name: str):
+        return getattr(self._load(), name)
+
+    def __setattr__(self, name: str, value: Any):
+        if self.__dict__["_real"] is None:
+            self.__dict__["_pending"][name] = value
+        else:
+            setattr(self.__dict__["_real"], name, value)
+
+
+pyautogui: Any = _LazyPyAutoGUI()
 import pyperclip
 
 from nikki.interaction import tts
@@ -246,3 +288,64 @@ def copy_to_clipboard(text: str) -> None:
         tts.say("Sorry, I can't access the clipboard on this system.")
         return
     tts.say("Copied.")
+
+
+def save_file(target_app: str = "") -> bool:
+    """Save active document or targeted app's file via Ctrl+S."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.hotkey("ctrl", "s")
+        label = f" in {target_app}" if target_app else ""
+        tts.say(f"Saved the file{label}.")
+        return True
+    except Exception:
+        tts.say("I couldn't trigger save.")
+        return False
+
+
+def scroll_screen(direction: str = "down", amount: int = 5) -> bool:
+    """Scroll down or up in the active window."""
+    try:
+        clicks = -amount if direction.lower() in ("down", "d", "bottom") else amount
+        pyautogui.scroll(clicks * 120)
+        return True
+    except Exception:
+        return False
+
+
+def send_keys_to_target(target_app: str, text: str, press_enter: bool = True) -> bool:
+    """Focus target app (e.g. terminal) and type text, optionally pressing enter."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.write(text, interval=0.01)
+        if press_enter:
+            time.sleep(0.05)
+            pyautogui.press("enter")
+        return True
+    except Exception:
+        return False
+
+
+def send_hotkey(target_app: str, keys: list[str]) -> bool:
+    """Focus target app and trigger a key combination (e.g. ['ctrl', 'c'])."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.hotkey(*keys)
+        return True
+    except Exception:
+        return False

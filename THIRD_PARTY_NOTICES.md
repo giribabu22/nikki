@@ -33,8 +33,31 @@ their licensing isn't clear enough to redistribute them:
 If you have your own copies, and the right to use them, put them at those
 paths and the app offers them automatically.
 
+## Kokoro voice
+
+- `nikki/assets/voice/kokoro_vocab.json` is the Kokoro-82M v1.0 phoneme
+  vocabulary (hexgrad/Kokoro-82M, Apache-2.0), as shipped by kokoro-onnx
+  (thewh1teagle, MIT). `nikki/interaction/kokoro_voice.py` follows
+  kokoro-onnx's inference steps (MIT) and librosa's silence-trim rule (ISC).
+
 ## Downloaded at runtime (not bundled)
 
+- **Kokoro-82M** voice model and voice styles (`kokoro-v1.0.onnx`,
+  `voices-v1.0.bin`, from the kokoro-onnx release `model-files-v1.0`),
+  fetched on first use and checked against pinned SHA-256 sums.
+  Apache-2.0.
 - **OmniVoice** text-to-speech weights (`k2-fsa/OmniVoice` on Hugging Face),
-  fetched on first run. They're under their own license.
+  fetched on first run only when `NIKKI_TTS_BACKEND=omnivoice`. They're
+  under their own license.
 - Python packages from `requirements.txt`, each under its own license.
+
+### GPL components of the Kokoro voice
+
+Kokoro's text-to-phoneme step uses **phonemizer** (GPL-3.0) driving the
+**espeak-ng** library from **espeakng-loader** (espeak-ng is GPL-3.0). They're
+listed in `requirements.txt` and installed by the user, and the Windows build
+(`packaging/nikki.spec`) does not bundle them; the first-run bootstrapper
+fetches them onto the user's machine instead. Bundling them into a
+distributed installer would put that installer under GPL-3.0 terms (Nikki's
+MIT code is compatible with that, but it's the project owner's decision).
+Without them, Nikki speaks with Windows' built-in voice.

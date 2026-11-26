@@ -22,7 +22,7 @@ from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
 _APPS_ENV = "NIKKI_UI_APPS"
-DEFAULT_APPS = ("notepad", "explorer", "code")
+DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh")
 
 BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"})
 BLOCKED_PROCESSES = frozenset({"consent", "logonui", "credentialuibroker", "lockapp"})
@@ -32,7 +32,19 @@ _DESTRUCTIVE = ("close", "delete", "discard", "don t save", "dont save", "remove
                 "erase", "uninstall", "format", "reset", "sign out", "shut down", "restart",
                 "end task", "empty", "overwrite", "replace")
 
-FRIENDLY_NAMES = {"notepad": "Notepad", "explorer": "File Explorer", "code": "VS Code"}
+FRIENDLY_NAMES = {
+    "notepad": "Notepad",
+    "explorer": "File Explorer",
+    "code": "VS Code",
+    "windowsterminal": "Windows Terminal",
+    "powershell": "PowerShell",
+    "cmd": "Command Prompt",
+    "pwsh": "PowerShell",
+    "chrome": "Google Chrome",
+    "msedge": "Microsoft Edge",
+    "firefox": "Firefox",
+    "brave": "Brave",
+}
 
 _MODEL_NAME_CHARS = 40
 
@@ -70,20 +82,23 @@ def names_app(phrase: str) -> bool:
     return bool(win32_windows.find_windows(words))
 
 
-def check(win: WindowInfo) -> tuple[str, str] | None:
+def check(win: WindowInfo, read_only: bool = False) -> tuple[str, str] | None:
     """(error code, spoken refusal) if this window is off limits, else None."""
     from nikki.core import permissions
-    if not permissions.is_granted("win_control"):
-        return ("not_allowed", "Permission to control Windows OS windows has not been granted. You can enable it in the Nikki Control Hub.")
+    required_perm = "screen_inspection" if read_only else "win_control"
+    if not permissions.is_granted(required_perm):
+        perm_title = "screen inspection" if read_only else "control Windows OS windows"
+        return ("not_allowed", f"Permission to {perm_title} has not been granted. You can enable it in the Nikki Control Hub.")
     stem = _stem(win.process)
     if win.pid == os.getpid() or stem in BLOCKED_PROCESSES:
         return "blocked", "I don't touch that window."
-    if stem in BROWSERS:
-        return ("browser", "That's a web browser. I don't click around inside browsers, "
-                           "but ask me to search or play something and I'll use my own.")
-    if stem not in allowed_apps():
-        return ("not_allowed", f"I'm not set up to work inside {app_label(win)} yet. "
-                               f"Add {stem or 'it'} to NIKKI_UI_APPS if you want me to.")
+    if not read_only:
+        if stem in BROWSERS:
+            return ("browser", "That's a web browser. I don't click around inside browsers, "
+                               "but ask me to search or play something and I'll use my own.")
+        if stem not in allowed_apps():
+            return ("not_allowed", f"I'm not set up to work inside {app_label(win)} yet. "
+                                   f"Add {stem or 'it'} to NIKKI_UI_APPS if you want me to.")
     return None
 
 

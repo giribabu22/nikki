@@ -5,6 +5,12 @@ Why this is lighter than the old Selenium setup:
     (the old repo vendored one at chromedriver-sel/chromedriver and it broke
     every time the browser auto-updated). Playwright installs and manages its
     own browser build via `playwright install`.
+  - On Windows it drives the Microsoft Edge that's already installed
+    (Playwright's "msedge" channel), so no browser is downloaded at all --
+    Playwright's own Chromium build is ~440 MB per version, and old versions
+    pile up under ms-playwright. NIKKI_BROWSER_CHANNEL picks another
+    (chrome, or chromium for Playwright's own build); if Edge can't be
+    started, Playwright's Chromium is tried before giving up.
   - `page.wait_for_selector(...)` / `.click()` already auto-wait for the
     element to exist *and* be actionable, so the old
     `WebDriverWait(driver, 10).until(EC.element_to_be_clickable(...))`
@@ -20,6 +26,9 @@ Why this is lighter than the old Selenium setup:
 """
 from __future__ import annotations
 
+import os
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from nikki.core.config import BROWSER_PROFILE_DIR
@@ -27,17 +36,56 @@ from nikki.core.config import BROWSER_PROFILE_DIR
 if TYPE_CHECKING:  # playwright is imported when a browser is first launched
     from playwright.sync_api import Page
 
+_BUNDLED = ("chromium", "bundled", "playwright")
+
+
+def browser_channel() -> str | None:
+    """The installed browser to drive (a Playwright channel name), or None
+    for Playwright's own Chromium. NIKKI_BROWSER_CHANNEL decides; unset is
+    Edge on Windows (always installed there) and the bundled build elsewhere."""
+    raw = os.getenv("NIKKI_BROWSER_CHANNEL", "").strip().lower()
+    if raw in _BUNDLED:
+        return None
+    if raw:
+        return raw
+    return "msedge" if sys.platform == "win32" else None
+
+
+def profile_dir(channel: str | None) -> Path:
+    """Each browser keeps its own profile: Edge opening a profile written by
+    a newer Chromium can refuse it or reset it (losing the sign-ins), so the
+    original folder stays Playwright Chromium's and Edge gets a sibling."""
+    if channel is None:
+        return BROWSER_PROFILE_DIR
+    return BROWSER_PROFILE_DIR.with_name(f"{BROWSER_PROFILE_DIR.name}-{channel}")
+
+
+def _launch(playwright, channel: str | None):
+    options = {"user_data_dir": str(profile_dir(channel)), "headless": False, "viewport": None}
+    if channel is not None:
+        options["channel"] = channel
+    return playwright.chromium.launch_persistent_context(**options)
+
 
 class Browser:
     def __init__(self) -> None:
         from playwright.sync_api import sync_playwright
 
         self._playwright = sync_playwright().start()
-        self.context = self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(BROWSER_PROFILE_DIR),
-            headless=False,
-            viewport=None,
-        )
+        self.channel = browser_channel()
+        try:
+            self.context = _launch(self._playwright, self.channel)
+        except Exception as exc:
+            if self.channel is None:
+                self._playwright.stop()
+                raise
+            print(f"Nikki: couldn't start {self.channel} ({type(exc).__name__}) -- trying Playwright's Chromium", flush=True)
+            self.channel = None
+            try:
+                self.context = _launch(self._playwright, None)
+            except Exception:
+                self._playwright.stop()
+                raise
         if self.context.pages:
             self.default_page = self.context.pages[0]
         else:

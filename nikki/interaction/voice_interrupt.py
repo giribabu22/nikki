@@ -42,8 +42,8 @@ import time
 from collections import deque
 
 import numpy as np
-import sounddevice as sd
 import speech_recognition as sr
+from nikki.interaction.tts import sd
 
 _ENV = "NIKKI_VOICE_INTERRUPT"
 _SAMPLE_RATE = 16_000

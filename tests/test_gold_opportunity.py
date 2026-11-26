@@ -6,7 +6,26 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nikki.companion import gold_opportunity
-from nikki.companion.gold_opportunity import GoldWatcher, analyze_gold_opportunity, calculate_smart_buy_score, evaluate_gold_notifications, fetch_gold_price_history, get_daily_price_drops, get_drop_from_peaks, get_moving_average_signals, get_suggested_action, get_time_based_lows, gold_opportunity_summary_text, run_hourly_gold_check
+from nikki.companion.gold_opportunity import (
+    GoldWatcher,
+    analyze_gold_opportunity,
+    calculate_gold_total,
+    calculate_smart_buy_score,
+    convert_gold_price,
+    evaluate_gold_notifications,
+    fetch_gold_price_history,
+    get_carat_rates,
+    get_city_comparison,
+    get_daily_price_drops,
+    get_drop_from_peaks,
+    get_moving_average_signals,
+    get_suggested_action,
+    get_time_based_lows,
+    gold_opportunity_summary_text,
+    load_gold_config,
+    run_hourly_gold_check,
+    save_gold_config,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -111,6 +130,73 @@ class TestGoldOpportunity(unittest.TestCase):
         res = watcher.check_now()
         self.assertIn("smart_buy_score", res)
         watcher.stop()
+
+    def test_gold_config_save_and_load(self):
+        cfg = load_gold_config()
+        self.assertIn("location", cfg)
+        self.assertIn("target_price", cfg)
+        self.assertIn("carat", cfg)
+
+        saved = save_gold_config({"target_price": 9100.0, "location": "Mumbai"})
+        self.assertEqual(saved["target_price"], 9100.0)
+        self.assertEqual(saved["location"], "Mumbai")
+
+        reloaded = load_gold_config()
+        self.assertEqual(reloaded["target_price"], 9100.0)
+        self.assertEqual(reloaded["location"], "Mumbai")
+
+        # Restore
+        save_gold_config({"target_price": 8500.0, "location": "Hyderabad"})
+
+    def test_carat_conversions(self):
+        base_24k = 8400.0
+        p_22k = convert_gold_price(base_24k, "22k")
+        p_18k = convert_gold_price(base_24k, "18k")
+        p_14k = convert_gold_price(base_24k, "14k")
+
+        self.assertAlmostEqual(p_22k, round(8400.0 * 22 / 24, 2), places=1)
+        self.assertAlmostEqual(p_18k, round(8400.0 * 18 / 24, 2), places=1)
+        self.assertAlmostEqual(p_14k, round(8400.0 * 14 / 24, 2), places=1)
+
+        rates = get_carat_rates(base_24k)
+        self.assertEqual(rates["24k"], 8400.0)
+        self.assertEqual(rates["22k"], p_22k)
+
+    def test_city_comparison(self):
+        comp = get_city_comparison(carat="24k", base_price=8450.0)
+        self.assertIsInstance(comp, list)
+        self.assertGreaterEqual(len(comp), 5)
+        cities = [item["city"] for item in comp]
+        self.assertIn("Hyderabad", cities)
+        self.assertIn("Mumbai", cities)
+        self.assertIn("Dubai (UAE)", cities)
+
+    def test_total_purchase_calculator(self):
+        # 8 grams of 22k gold at 8000/g with 10% making and 3% GST
+        calc = calculate_gold_total(
+            weight_grams=8.0,
+            price_per_gram=8000.0,
+            carat="22k",
+            making_charge_pct=10.0,
+            gst_pct=3.0,
+            hallmark_fee=45.0,
+        )
+        self.assertEqual(calc["weight_grams"], 8.0)
+        self.assertEqual(calc["metal_value"], 64000.0)
+        self.assertEqual(calc["making_charge_amount"], 6400.0)
+        self.assertEqual(calc["subtotal"], 70400.0)
+        self.assertEqual(calc["gst_amount"], 2112.0)
+        # 45 * 1.18 = 53.1
+        self.assertEqual(calc["hallmark_fee"], 53.1)
+        self.assertEqual(calc["grand_total"], 72565.1)
+        self.assertIn("preset_breakdown", calc)
+        self.assertIn("spoken_summary", calc)
+        self.assertIn("72,565", calc["spoken_summary"])
+
+    def test_summary_text_with_weight(self):
+        summary = gold_opportunity_summary_text(weight_grams=8.0, carat="22k")
+        self.assertIn("8g of 22K jewellery", summary)
+        self.assertIn(gold_opportunity.SIMULATION_NOTE, summary)
 
 
 # -- honesty about what is live and what is simulated ------------------------------

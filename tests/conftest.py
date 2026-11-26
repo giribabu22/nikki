@@ -29,6 +29,16 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _mediapipe_counts_as_installed(monkeypatch):
+    """mediapipe is an optional extra; the camera tests drive fake trackers,
+    so whether the real package is installed on this machine mustn't decide
+    whether they run. Tests of the missing-package path patch it back."""
+    from nikki.perception import gestures
+
+    monkeypatch.setattr(gestures, "mediapipe_installed", lambda: True)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_voice(monkeypatch):
     """No test may load the voice model or speak aloud: tts.say takes its
     no-model path (still sets last_said and notifies said-listeners, so
@@ -38,6 +48,7 @@ def _no_real_voice(monkeypatch):
 
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_LIGHT_VOICE", False)  # nor Windows' built-in voice
+    monkeypatch.setattr(tts, "_KOKORO_VOICE", False)  # nor Kokoro (or its first-run download)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
     # An interrupt in one test (stop_speaking) must not silence the next.

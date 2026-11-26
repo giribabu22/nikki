@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 from datetime import datetime, timedelta
+from typing import Any
 from urllib.parse import quote_plus
 
 from nikki.ai import history, llm, local_brain, smalltalk, social_cues, threads
@@ -117,6 +118,16 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "ask nikki <anything>",
     ]),
 
+    ("Automation & System (MCP)", [
+        "wifi status / what's my wifi signal",
+        "ping <host> (e.g. ping google.com)",
+        "flush dns",
+        "system health / health check",
+        "search files <pattern> in <directory>",
+        "set brightness to <level>",
+        "organize downloads",
+        "backup <folder>",
+    ]),
     ("System", [
         "what time is it / what's the date",
         "battery",
@@ -810,6 +821,17 @@ def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState)
 def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     yes = threads.parse_yes_no(text)
     if yes is True:
+        pending_mcp_tool = thread.context.get("pending_mcp_tool")
+        if pending_mcp_tool:
+            from nikki.core.mcp import MCPClient
+            args = thread.context.get("args", {})
+            client = MCPClient.get_instance()
+            result_str = client.call_tool_sync(pending_mcp_tool, args, confirmed=True)
+            clean = re.sub(r"<tool_output[^>]*>", "", result_str)
+            clean = re.sub(r"</tool_output>", "", clean).strip()
+            tts.perform(clean or "Done!", "happy")
+            return "yes"
+
         pending_intent_name = thread.context.get("pending_intent")
         if pending_intent_name:
             intent = REGISTRY.get(pending_intent_name)
@@ -1112,7 +1134,7 @@ def _wait_spoken(done) -> None:
 _CHAT_INTENTS = frozenset({
     "HOW_DO_YOU_FEEL", "AFFECTION_STATUS", "RELATIONSHIP_STATUS", "NAME_TELL",
     "GREETING_HELLO", "GREETING_TIME_OF_DAY", "HAPPY_BIRTHDAY",
-    "THANK_YOU", "APOLOGY", "USER_EMPATHY", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO",
+    "THANK_YOU", "APOLOGY", "USER_EMPATHY", "ABOUT_NIKKI",
     "FUN_FACT", "HOW_IS_YOUR_DAY", "CONVERSATIONAL_OK", "PRAISE",
 })
 
@@ -1176,9 +1198,11 @@ _ANSWER_INTENTS = frozenset({"CONFIRM", "CANCEL"})
 _ACTION_RE = re.compile(
     r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
     r"weather|forecast|temperature|rain(ing)?|music|song|playlist|interview|practi[cs]e|remember|note|"
-    r"focus|disturb|cpu|battery|disk|system|click|type|window|notepad|app|set|turn (on|off)|check|"
+    r"focus|disturb|cpu|battery|charge|power|disk|system|time|date|screenshot|lock|click|type|window|notepad|app|set|turn (on|off)|check|"
+    r"switch|close|minimize|restore|maximize|snap|save|terminal|powershell|cmd|browser|tab|tabs|reload|refresh|navigate|zoom|"
+    r"volume|mute|unmute|"
     r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm)|"
-    r"can you|could you|would you|will you|please|i want you to|i need you to|help me)\b"
+    r"can you|could you|would you|will you|please|i want you to|i need you to|help me|capabilities|skills|what can you do|things you can do)\b"
 )
 
 

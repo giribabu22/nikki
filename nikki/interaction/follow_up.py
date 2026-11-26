@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+from typing import Any
 
 ENV = "NIKKI_CONVERSATION_MODE"
 FOLLOW_UP_WAIT_S = 6.0  # how long she waits for you to *start* the next sentence

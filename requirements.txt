@@ -1,18 +1,20 @@
+# This file is the light install: no torch, no GPU needed (~1 GB in all,
+# versus ~9 GB with torch). The heavy extras are at the bottom, commented out.
+
 # Core voice I/O: SpeechRecognition captures the phrase from the mic;
-# faster-whisper recognizes it on this PC (GPU through CTranslate2 when the
-# torch wheel's CUDA libraries are present, CPU int8 otherwise).
+# faster-whisper recognizes it on this PC (CPU int8 by default;
+# NIKKI_STT_DEVICE=cuda uses the GPU if torch is installed).
 SpeechRecognition==3.10.4
 PyAudio==0.2.14
 faster-whisper==1.2.1
 
-# Text-to-speech: OmniVoice, a local GPU-backed diffusion TTS model
-# (replaces the old pyttsx3 backend). Install torch FIRST with the wheel
-# matching your CUDA version -- it's not pip-installable as a plain
-# version pin -- then omnivoice:
-#   pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 --extra-index-url https://download.pytorch.org/whl/cu128
-#   pip install omnivoice
-# (Apple Silicon: pip install torch==2.8.0 torchaudio==2.8.0, no extra index.)
-omnivoice==0.2.1
+# Text-to-speech: Kokoro-82M through ONNX Runtime on the CPU
+# (nikki/interaction/kokoro_voice.py). Its model files (~340 MB) download on
+# first use. phonemizer + espeakng-loader turn text into phonemes; both are
+# GPL-3.0 -- see THIRD_PARTY_NOTICES.md before bundling them in a build.
+onnxruntime==1.31.1
+phonemizer==3.6.0
+espeakng-loader==0.2.4
 
 # Floating tap-to-talk bubble UI
 PySide6==6.8.1
@@ -58,9 +60,9 @@ pycaw==20240210
 playwright==1.49.0
 
 # Face-gate (LBPH via opencv-contrib, not the dlib-based face_recognition
-# package -- avoids a CMake/C++ build on Windows) + hand-gesture mouse control.
+# package -- avoids a CMake/C++ build on Windows). Hand-gesture control
+# (mediapipe) is an optional extra below.
 opencv-contrib-python==4.10.0.84
-mediapipe==0.10.18
 pyautogui==0.9.54
 
 # Reading and using the controls inside app windows (Notepad, File Explorer,
@@ -69,8 +71,26 @@ pyautogui==0.9.54
 # pycaw); nikki/automation/ui_automation.py imports it lazily.
 uiautomation==2.0.29
 
+# ---------------------------------------------------------------------------
+# Optional extras -- each is heavy and only needed for the feature named.
+# Uncomment (or pip install the line) to use it; Nikki checks for each one
+# and turns the feature off when it's missing.
+#
+# OmniVoice voice (NIKKI_TTS_BACKEND=omnivoice): designed, cloned voices on
+# the GPU. ~7 GB with torch + ~6 GB of weights, 2-3 GB of RAM. Install torch
+# FIRST with the wheel matching your CUDA version, then omnivoice:
+#   pip install torch==2.8.0+cu128 torchaudio==2.8.0+cu128 --extra-index-url https://download.pytorch.org/whl/cu128
+#   pip install omnivoice==0.2.1
+#
+# Hand-gesture mouse control ("start gesture control"); pulls in jax and
+# matplotlib (~350 MB) and pins numpy below 2:
+#   pip install mediapipe==0.10.18
+#
 # On-device brain (NIKKI_LLM_BACKEND=local): Gemma through LiteRT-LM, run in
-# its own process by nikki/ai/local_llm_server.py -- Nikki's own process only
-# checks it's installed, so cloud-only setups never load it. See .env.example
-# for the model import.
-litert-lm-api==0.19.0
+# its own process by nikki/ai/local_llm_server.py. See .env.example for the
+# model import:
+#   pip install litert-lm-api==0.19.0
+#
+# Neural memory recall (NIKKI_EMBED_RECALL with a cached embedding model;
+# without it an offline matcher is used):
+#   pip install torch transformers

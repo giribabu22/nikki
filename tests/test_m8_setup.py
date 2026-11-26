@@ -140,6 +140,7 @@ def test_controller_tune_takes_effect_immediately(monkeypatch, tmp_path):
     monkeypatch.setattr(gestures, "_HEAD_DEADZONE_DEG", gestures._HEAD_DEADZONE_DEG)
     controller = gestures.GestureController(mouse=SimpleNamespace(move_by=lambda *a: None))
     controller._tuning = GestureTuning(tmp_path / "tuning.json")
+    gestures.apply_tuning(controller._tuning.speed_factor, controller._tuning.deadzone_deg)
     before = gestures._HEAD_MAX_SPEED
     controller.tune("slower")
     assert gestures._HEAD_MAX_SPEED == pytest.approx(before / 1.25)

@@ -158,6 +158,8 @@ class Avatar3DMixin:
         dead = self._playing_dead()
         if self._falling:
             tilt = -18.0 * self._facing  # the sprite's tilt, mirrored: the scene's +Z turns counter-clockwise
+        elif getattr(self, "_drag_offset", None) is not None:
+            tilt = getattr(self, "_drag_tilt", 0.0)
         elif self.status == "listening":
             tilt = -3.0 * self._facing  # lean in toward whoever's talking
         else:
@@ -169,7 +171,8 @@ class Avatar3DMixin:
             look = "user"
         else:
             look = self._director.profile.look if self._director is not None else "near_cursor"
-        head = self.mapToGlobal(QPoint(self.width() // 2, int(self.height() * 0.18)))
+        head_y_factor = 0.30 if self._avatar_3d is not None else 0.18
+        head = self.mapToGlobal(QPoint(self.width() // 2, int(self.height() * head_y_factor)))
         cursor = QCursor.pos()
         props = self._avatar_driver.frame(
             action="dead" if dead else self._action,

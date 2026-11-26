@@ -148,9 +148,13 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
 class IntentRegistry:
     def __init__(self) -> None:
         self._intents: dict[str, Intent] = {}
+        self._sorted_intents: list[Intent] | None = None
+        self._compiled_matchers: dict[str, tuple[re.Pattern | None, Any]] = {}
 
     def register(self, intent: Intent) -> None:
         self._intents[intent.name] = intent
+        self._sorted_intents = None
+        self._compiled_matchers.pop(intent.name, None)
 
     def get(self, name: str) -> Intent | None:
         return self._intents.get(name)
@@ -158,16 +162,18 @@ class IntentRegistry:
     def list_intents(self) -> list[Intent]:
         return list(self._intents.values())
 
+    def _get_sorted_intents(self) -> list[Intent]:
+        if self._sorted_intents is None:
+            self._sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
+        return self._sorted_intents
+
     def match(self, text: str) -> tuple[Intent, dict[str, Any]] | None:
         """Find the highest-priority matching intent for spoken/input text."""
         cleaned = text.strip().lower()
         if not cleaned:
             return None
 
-        # Sort candidate intents by priority descending
-        sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
-
-        for candidate in sorted_intents:
+        for candidate in self._get_sorted_intents():
             matcher = candidate.matcher
             if matcher is None:
                 continue
@@ -188,10 +194,22 @@ class IntentRegistry:
 
             # Sequence of keyword phrases matcher
             elif isinstance(matcher, (list, tuple, set)):
-                for phrase in matcher:
-                    # Match on word boundaries so short words ('no', 'hi') don't match inside other words ('nonexistentapp')
-                    if re.search(r"\b" + re.escape(phrase.lower()) + r"\b", cleaned):
-                        return candidate, {"matched_phrase": phrase}
+                entry = self._compiled_matchers.get(candidate.name)
+                if entry is None or entry[1] is not matcher:
+                    sorted_phrases = sorted(matcher, key=len, reverse=True)
+                    pat = re.compile(
+                        r"\b(" + "|".join(re.escape(p.lower()) for p in sorted_phrases) + r")\b"
+                    ) if sorted_phrases else None
+                    entry = (pat, matcher)
+                    self._compiled_matchers[candidate.name] = entry
+
+                pat = entry[0]
+                if pat is not None:
+                    m = pat.search(cleaned)
+                    if m:
+                        matched_str = m.group(1)
+                        orig_phrase = next((p for p in matcher if p.lower() == matched_str), matched_str)
+                        return candidate, {"matched_phrase": orig_phrase}
 
         return None
 

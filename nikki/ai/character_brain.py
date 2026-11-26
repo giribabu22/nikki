@@ -27,8 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nikki.ai import context as context_module
-from nikki.ai import goals
-from nikki.ai.agenda import IMPORTANT, URGENT, compose
+from nikki.ai.agenda import URGENT, compose
 from nikki.core import speech_arbiter, state_machine
 from nikki.core.config import AMBIENT_SPEECH_GAP_S
 

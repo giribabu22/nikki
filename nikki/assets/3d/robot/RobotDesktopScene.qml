@@ -28,9 +28,9 @@ Item {
     readonly property bool seated: propChair || action === "Sitting" || action === "sit" || action === "sitting" || action === "sleepy" || action === "dead"
     readonly property bool hasPhone: propPhone || action === "phone"
     readonly property bool hasBall: propBall || action === "ball"
-    property real compactCenterY: seated ? 1.70 : 2.55  // measured: lower camera framing when seated
+    property real compactCenterY: seated ? 2.25 : 3.10  // measured: lower camera framing when seated
     Behavior on compactCenterY { NumberAnimation { duration: 600; easing.type: Easing.InOutQuad } }
-    property real compactDistance: 6.25
+    property real compactDistance: 8.52
 
     // Body language, from the pet's AvatarDriver (nikki/avatar/avatar_3d.py):
     property real lookYaw: 0      // head turn, degrees (+ toward screen-right), on top of the clip

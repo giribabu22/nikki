@@ -32,7 +32,7 @@ from __future__ import annotations
 import numpy as np
 
 try:
-    import cv2
+    from nikki.perception.camera import cv2
 except ImportError:  # pragma: no cover -- cv2 is already a hard dependency of gestures.py
     cv2 = None
 

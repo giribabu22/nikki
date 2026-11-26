@@ -1,12 +1,5 @@
 [
   {
-    "suffix": "simWalk",
-    "action": "sim_walk",
-    "loop": true,
-    "source": "xbot_walk",
-    "physics": true
-  },
-  {
     "suffix": "simLandSoft",
     "action": "sim_land_soft",
     "loop": false,
@@ -46,6 +39,34 @@
     "action": "sim_balance",
     "loop": false,
     "source": "xbot_walk",
+    "physics": true
+  },
+  {
+    "suffix": "simSamba",
+    "action": "sim_dance",
+    "loop": true,
+    "source": "michelle_samba",
+    "physics": true
+  },
+  {
+    "suffix": "simRun",
+    "action": "sim_run",
+    "loop": true,
+    "source": "clonex_run",
+    "physics": true
+  },
+  {
+    "suffix": "simWalk",
+    "action": "sim_walk",
+    "loop": true,
+    "source": "xbot_walk",
+    "physics": true
+  },
+  {
+    "suffix": "simTurnLeft",
+    "action": "sim_turn_left",
+    "loop": true,
+    "source": "clonex_left_turn",
     "physics": true
   }
 ]

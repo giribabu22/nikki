@@ -116,13 +116,29 @@ MIC_DEVICE = os.getenv("NIKKI_MIC", "").strip()
 
 # Speech recognition runs on this PC (faster-whisper, stt.py) unless set to
 # "google", the old Google Web Speech endpoint. NIKKI_STT_MODEL is the local
-# model: small.en by default (a one-time ~480 MB download), base.en or
-# tiny.en for a slower machine, medium.en for the best accuracy.
+# model; tiny.en, base.en, small.en and medium.en trade speed for accuracy.
 STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower() or "whisper"
-# On a low-memory machine (core/resources.py) the default drops to base.en:
-# about a third of small.en's RAM, for slightly less accurate transcription.
-_DEFAULT_STT_MODEL = "tiny.en" if resources.tiny_machine() else resources.pick(low="base.en", balanced="small.en")
-STT_MODEL = os.getenv("NIKKI_STT_MODEL", "").strip() or _DEFAULT_STT_MODEL
+# Where Whisper runs. "cpu" (the default) never touches the GPU or torch:
+# using the GPU means importing torch just for its CUDA libraries, ~0.5 GB
+# of RAM and ~4.5 GB of mapped DLLs in Nikki's process. "cuda" tries the
+# NVIDIA GPU first (needs torch installed) and falls back to the CPU.
+STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", "").strip().lower() or "cpu"
+# Measured on the CPU (int8, a 4 s sentence): tiny.en ~0.5 s / 240 MB,
+# base.en ~0.9 s / 330 MB, small.en ~3.9 s / 600 MB -- too slow to wait for.
+# So on the CPU the default is base.en (tiny.en on a low-memory machine);
+# on the GPU small.en stays the default.
+
+
+def default_stt_model(device: str) -> str:
+    """The Whisper model to use when NIKKI_STT_MODEL isn't set."""
+    if resources.tiny_machine():
+        return "tiny.en"
+    if device == "cpu":
+        return resources.pick(low="tiny.en", balanced="base.en")
+    return resources.pick(low="base.en", balanced="small.en")
+
+
+STT_MODEL = os.getenv("NIKKI_STT_MODEL", "").strip() or default_stt_model(STT_DEVICE)
 
 # Force a specific OpenCV capture backend. Empty = OpenCV's default (usually
 # fine). Set to "dshow" on Windows if an external/USB webcam opens (right

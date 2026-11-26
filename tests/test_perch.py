@@ -345,3 +345,82 @@ def test_the_window_vanishing_before_she_reaches_it_just_cancels(monkeypatch):
     b._state["geo"] = None  # closed while she walked over
     assert b._hop_onto_window() is False
     assert b._perch_hwnd is None
+
+
+def test_hop_triggers_jump_in_3d(monkeypatch):
+    b = _bare_bubble(monkeypatch)
+    b._avatar_3d = True
+    actions = []
+    b._set_action = lambda action, frames=None, on_done=None: actions.append(action)
+    b._start_hop(QPoint(900, 200))
+    assert "jump" in actions
+
+
+def test_window_closed_while_perched_triggers_unexpected_fall(monkeypatch):
+    b = _seated(monkeypatch)
+    assert b._sitting_on_window is True
+    # Window closes under her
+    b._state["geo"] = None
+    b._reposition_on_window()
+    # Loss of support triggers fall to the floor
+    assert b._sitting_on_window is False
+    assert b._sitting is False
+    assert "fall" in b._events
+
+
+def test_window_minimized_while_perched_triggers_unexpected_fall(monkeypatch):
+    b = _seated(monkeypatch)
+    assert b._sitting_on_window is True
+    # Window minimizes
+    b._state["geo"] = WindowGeometry(WINDOW, True, True, False)
+    b._reposition_on_window()
+    assert b._sitting_on_window is False
+    assert "fall" in b._events
+
+
+def test_window_maximized_while_perched_triggers_intentional_hop_down(monkeypatch):
+    b = _seated(monkeypatch)
+    assert b._sitting_on_window is True
+    # Window is maximized -> no top edge remains
+    b._state["geo"] = WindowGeometry(WINDOW, True, False, True)
+    b._reposition_on_window()
+    # Instead of freefalling, she stands up to hop down intentionally
+    assert b._sitting_on_window is False
+    assert "fall" not in b._events
+    assert ("action", "stand_up") in b._events
+    b._on_done()
+    assert b._hop is not None  # hop down in progress
+
+
+def test_hop_down_triggers_soft_landing_in_3d(monkeypatch):
+    b = _seated(monkeypatch)
+    b._avatar_3d = True
+    actions = []
+    orig_set = b._set_action
+
+    def mock_set(name, clip, on_done=None):
+        actions.append(name)
+        orig_set(name, clip, on_done)
+
+    b._set_action = mock_set
+    b.get_down_from_window()
+    b._on_done()
+    # Finish the hop down to floor
+    _finish_hop(b)
+    assert "land_soft" in actions
+
+
+def test_perch_problem_rejects_narrow_window(monkeypatch):
+    b = _bare_bubble(monkeypatch)
+    # Window narrower than 1.2 * avatar width (WIDTH = 200 -> 240)
+    narrow = (100, 100, 250, 500)
+    reason = b._perch_problem(narrow)
+    assert reason == "That window's too narrow for me."
+
+
+def test_perch_problem_rejects_maximized_window(monkeypatch):
+    b = _bare_bubble(monkeypatch)
+    reason = b._perch_problem(WINDOW, maximized=True)
+    assert reason == "That window fills the screen, so there's no edge to sit on."
+
+

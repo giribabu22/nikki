@@ -27,7 +27,7 @@ import numpy as np
 import speech_recognition as sr
 
 from nikki.core import debug_log, latency
-from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_MODEL
+from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
 from nikki.interaction import audio_duck, stt_filter, tts
 
 # The energy threshold (16-bit RMS) is kept within these bounds however it's
@@ -103,14 +103,16 @@ def _has_nvidia_gpu() -> bool:
 
 
 def _load_whisper():
-    """The local model, loaded on first use: on the GPU if CTranslate2 can
-    drive it, else on the CPU in int8. None if it can't be loaded at all,
-    with the reason in _whisper_failed (then Google Web Speech is used)."""
+    """The local model, loaded on first use: on the CPU in int8 by default
+    (STT_DEVICE "cpu" -- no GPU, no torch), or with NIKKI_STT_DEVICE=cuda on
+    the GPU if CTranslate2 can drive it, the CPU otherwise. None if it can't
+    be loaded at all, with the reason in _whisper_failed (then Google Web
+    Speech is used)."""
     global _whisper_model, _whisper_failed
     with _whisper_lock:
         if _whisper_model is not None or _whisper_failed is not None:
             return _whisper_model
-        gpu = _has_nvidia_gpu()
+        gpu = STT_DEVICE != "cpu" and _has_nvidia_gpu()
         try:
             if gpu:
                 try:
@@ -143,10 +145,15 @@ def _load_whisper():
         return None
 
 
-def warmup(blocking: bool = True) -> bool:
+def warmup(blocking: bool = True, force_retry: bool = False) -> bool:
     """Load and warm up the local Whisper model, blocking until loaded if requested."""
     if STT_BACKEND == "google":
         return True
+    if force_retry:
+        global _whisper_failed, _whisper_model
+        with _whisper_lock:
+            if _whisper_model is None:
+                _whisper_failed = None
     if blocking:
         return _load_whisper() is not None
     preload()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nikki"
-version = "0.3.0"
+version = "4.0.0"
 description = "AI Desktop Companion - Nikki"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -21,9 +21,21 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
 ]
 
+# The core install is the light stack: Whisper on the CPU, the Kokoro voice
+# (onnxruntime + espeak-ng), no torch. The heavy pieces are opt-in extras:
+#   pip install -e .[hq-voice]     OmniVoice (torch; for CUDA install the
+#                                  matching torch wheel first, see requirements.txt)
+#   pip install -e .[gestures]     hand-gesture control (mediapipe)
+#   pip install -e .[local-brain]  on-device LLM (LiteRT-LM)
+#   pip install -e .[embeddings]   neural memory recall (torch + transformers)
 dependencies = [
     "faster-whisper>=1.2.1",
-    "omnivoice>=0.2.1",
+    "onnxruntime>=1.20",
+    # Kokoro's text-to-phoneme front end. Both are GPL-3.0 (Nikki is MIT):
+    # fine to install alongside, but see THIRD_PARTY_NOTICES.md before
+    # bundling them into a distributed build.
+    "phonemizer>=3.3",
+    "espeakng-loader>=0.2.4",
     "PySide6>=6.8.1",
     "sounddevice>=0.5.5",
     "numpy>=1.26.4",
@@ -37,13 +49,16 @@ dependencies = [
     "pycaw>=20240210",
     "playwright>=1.49.0",
     "opencv-contrib-python>=4.10.0.84",
-    "mediapipe>=0.10.18",
     "pyautogui>=0.9.54",
     "uiautomation>=2.0.29",
-    "litert-lm-api>=0.19.0",
-    "transformers",
-    "torch",
 ]
+
+[project.optional-dependencies]
+hq-voice = ["torch", "torchaudio", "omnivoice>=0.2.1"]
+gestures = ["mediapipe>=0.10.18"]
+local-brain = ["litert-lm-api>=0.19.0"]
+embeddings = ["torch", "transformers"]
+full = ["nikki[hq-voice,gestures,local-brain,embeddings]"]
 
 [project.scripts]
 nikki = "nikki.main:main"
@@ -54,6 +69,12 @@ include = ["nikki"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = [
+    "ignore:'aifc' is deprecated:DeprecationWarning",
+    "ignore:'audioop' is deprecated:DeprecationWarning",
+    "ignore:distutils Version classes are deprecated:DeprecationWarning",
+    "ignore:Couldn't find ffmpeg or avconv:RuntimeWarning",
+]
 
 [tool.ruff]
 line-length = 120

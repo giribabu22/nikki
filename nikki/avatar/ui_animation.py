@@ -606,6 +606,12 @@ class AnimationMixin:
             painter.drawEllipse(int(x - r), int(y - r), int(r * 2), int(r * 2))
 
     def _on_anim_tick(self) -> None:
+        if not self.isVisible():
+            self._poll_speech()
+            self._director_tick()
+            self._publish_music()
+            self._publish_presence()
+            return
         self._phase += 0.15
         self._step_fall()
         self._step_wander()

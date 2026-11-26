@@ -428,6 +428,14 @@ def browse_click(browser: Browser | None, target: str, *, large_target: bool = F
 def browse_back(browser: Browser | None, *, large_target: bool = False) -> bool:
     page = active_browse_page(browser, create=False)
     if page is None:
+        try:
+            from nikki.automation import window_controller
+            ok, msg = window_controller.browser_go_back()
+            if ok:
+                tts.say(msg)
+                return True
+        except Exception:
+            pass
         tts.say("No browser page is open.")
         return False
     try:
@@ -444,6 +452,14 @@ def browse_back(browser: Browser | None, *, large_target: bool = False) -> bool:
 def browse_forward(browser: Browser | None, *, large_target: bool = False) -> bool:
     page = active_browse_page(browser, create=False)
     if page is None:
+        try:
+            from nikki.automation import window_controller
+            ok, msg = window_controller.browser_go_forward()
+            if ok:
+                tts.say(msg)
+                return True
+        except Exception:
+            pass
         tts.say("No browser page is open.")
         return False
     try:

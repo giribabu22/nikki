@@ -120,10 +120,12 @@ def test_far_from_you_she_breaks_into_a_run_and_walks_when_close(monkeypatch):
     b = _bare_bubble(monkeypatch, start_x=100, cursor_x=1700)
     _walk(b, ticks=3)
     assert b._gait == "run"  # 1,400 px away
+    assert ("action", "run") in b._events
     run_step = b._pos["x"]
     b._pos["x"] = 1700 - motion.STANDOFF_PX - WIDTH / 2 - 200  # now 200 px short of her spot
     b._walk_ticks = _walk(b, ticks=3)
     assert b._gait == "walk"
+    assert ("action", "walk") in b._events
     assert run_step > 0
 
 
@@ -264,3 +266,31 @@ def test_the_follow_me_gates_are_bypassed_but_a_fullscreen_app_still_wins(monkey
         b.worker.context = SimpleNamespace(focus_mode=mode)
         b._start_new_wander()
         assert bool(began) is expect, mode
+
+
+def test_cursor_chase_mode_engages_running_gait_and_sim_run(monkeypatch):
+    b = _bare_bubble(monkeypatch, start_x=100, cursor_x=600)
+    b._cursor_mode = "chase"
+    b._step_wander()
+    assert b._gait == "run"
+    assert ("action", "run") in b._events
+
+
+def test_cursor_run_away_mode_engages_running_gait(monkeypatch):
+    b = _bare_bubble(monkeypatch, start_x=500, cursor_x=400)
+    b._cursor_mode = "run_away"
+    b._step_wander()
+    assert b._gait == "run"
+    assert ("action", "run") in b._events
+
+
+def test_catching_chase_resets_action_to_idle(monkeypatch):
+    b = _bare_bubble(monkeypatch, start_x=500, cursor_x=500)
+    b._cursor_mode = "chase"
+    b._action = "run"
+    published = []
+    b.worker = SimpleNamespace(bus=SimpleNamespace(publish=lambda name, **kw: published.append(name)))
+    ui_wander.WanderMixin._settle_beside_cursor(b)
+    assert ("action", "idle") in b._events
+    assert "chase_caught" in published
+

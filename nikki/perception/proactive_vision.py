@@ -99,12 +99,54 @@ def capture_screen_jpeg() -> bytes:
 
 
 def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes | None = None, timeout: float = 20.0) -> str | None:
-    """What she says about your screen in answer to `question`, or None if
-    the picture or the vision model failed."""
-    jpeg = capture_screen_jpeg() if jpeg is None else jpeg
-    if not jpeg:
-        return None
-    return llm.query_vision(jpeg, prompt=_ASK_PROMPT.format(question=question.strip()), history=history, timeout=timeout)
+    """What she says about your screen in answer to `question`.
+
+    1. Inspects screen structure (active window, open tabs, terminal output, controls).
+    2. If a vision model is available and configured, queries it with JPEG screenshot.
+    3. If vision returns None or model is text-only (e.g. local llama3.2), falls back
+       to querying the text LLM with the structured screen context.
+    4. If the LLM is unreachable, falls back to a deterministic spoken summary.
+    """
+    from nikki.perception.screen_inspector import inspect_screen
+
+    # 1. Inspect Windows screen structure, controls, tabs, and terminal
+    structure = inspect_screen()
+
+    # 2. Try multimodal vision query if vision model is available
+    if llm.vision_available():
+        captured_jpeg = capture_screen_jpeg() if jpeg is None else jpeg
+        if captured_jpeg:
+            try:
+                vision_answer = llm.query_vision(
+                    captured_jpeg,
+                    prompt=_ASK_PROMPT.format(question=question.strip()),
+                    history=history,
+                    timeout=timeout,
+                )
+                if vision_answer and vision_answer.strip():
+                    return vision_answer.strip()
+            except Exception as exc:
+                debug_log.log("vision", action="query_vision_failed", error=type(exc).__name__)
+
+    # 3. Vision unavailable or text-only model (e.g. local Ollama / llama3.2):
+    # Query text LLM with rich structural screen context
+    prompt = structure.to_prompt(question)
+    messages = [
+        {"role": "system", "content": "You are Nikki, a friendly and perceptive desktop AI companion. Answer the user about their screen in 1-3 natural spoken sentences."},
+    ]
+    if history:
+        messages.extend(history[-4:])
+    messages.append({"role": "user", "content": prompt})
+
+    try:
+        reply = llm.chat(messages, max_tokens=150, temperature=0.7, timeout=timeout)
+        if reply and reply.strip():
+            return reply.strip()
+    except Exception as exc:
+        debug_log.log("vision", action="chat_fallback_failed", error=type(exc).__name__)
+
+    # 4. Fallback to deterministic spoken summary
+    return structure.to_spoken_summary(question)
 
 
 def _dhash(image: Image.Image, hash_size: int = 8) -> int:

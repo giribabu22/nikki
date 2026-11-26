@@ -135,11 +135,13 @@ class MenuMixin:
         pose_menu.addSeparator()
         sim_menu = pose_menu.addMenu("Physics & Sim Moves (Jump / Balance / Land)")
         sim_menu.addAction("Physics Jump", lambda: self._trigger_sim_action("jump"))
+        sim_menu.addAction("Physics Samba Dance", lambda: self._trigger_sim_action("sim_dance"))
         sim_menu.addAction("Balance Recovery (Stumble Back)", lambda: self._trigger_sim_action("stumble_back"))
         sim_menu.addAction("Side Perturbation (Stumble Side)", lambda: self._trigger_sim_action("stumble_side"))
         sim_menu.addAction("Soft Landing", lambda: self._trigger_sim_action("land_soft"))
         sim_menu.addAction("Hard Landing", lambda: self._trigger_sim_action("land_hard"))
         sim_menu.addAction("Balance Hold (Simulated)", lambda: self._trigger_sim_action("sim_balance"))
+        sim_menu.addAction("Turn Left (Simulated)", lambda: self._trigger_sim_action("sim_turn_left"))
         pose_menu.addSeparator()
         pose_menu.addAction("Stand Up (Back to normal)", lambda: self._cancel_forced_pose(say_standing=True))
         menu.addSeparator()
@@ -261,10 +263,14 @@ class MenuMixin:
         gold_menu.addAction("Open Gold Dashboard 📊", info.open_gold_dashboard)
         gold_menu.addSeparator()
         gold_menu.addAction("Check Gold Price & Score", lambda: self.worker.submit_command("gold price"))
-        gold_menu.addAction("Hyderabad Gold Rates (24K)", lambda: info.gold_opportunity(location="Hyderabad", carat="24k"))
-        gold_menu.addAction("Hyderabad Gold Rates (22K)", lambda: info.gold_opportunity(location="Hyderabad", carat="22k"))
+        gold_menu.addAction("Live Rates (24K Pure)", lambda: info.gold_opportunity(carat="24k"))
+        gold_menu.addAction("Live Rates (22K Jewellery)", lambda: info.gold_opportunity(carat="22k"))
+        gold_menu.addAction("Live Rates (18K Diamond)", lambda: info.gold_opportunity(carat="18k"))
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Target Price (₹8,500/g)", lambda: info.gold_opportunity(target_price=8500.0, location="Hyderabad"))
+        gold_menu.addAction("Calculate Total Cost (8g / 1 Pavan)", lambda: info.gold_calculate_cost(weight_grams=8.0, carat="22k"))
+        gold_menu.addAction("Calculate Total Cost (10g / 1 Tola)", lambda: info.gold_calculate_cost(weight_grams=10.0, carat="22k"))
+        gold_menu.addSeparator()
+        gold_menu.addAction("Check Target Price Alert", lambda: info.gold_opportunity())
         gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
 
 
@@ -907,6 +913,7 @@ class MenuMixin:
         line = {
             "no_camera": "I couldn't open the camera, so gesture control is off.",
             "camera_lost": "I couldn't get the camera back, so gesture control is off.",
+            "no_mediapipe": "Gesture control needs the mediapipe package, and it isn't installed, so it's off.",
         }.get(reason)
         if line:
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()

@@ -115,10 +115,17 @@ def _voices() -> str:
     for model, voice in ui_avatar_3d._MODEL_VOICES.items():
         users.setdefault(voice, []).append(dict(avatar_3d.MODELS)[model])
     users.setdefault(tts.DEFAULT_VOICE, []).append("every 2D skin")
-    rows = ["| Voice | Worn by | Designed as | Saved to |", "|---|---|---|---|"]
+    rows = [
+        "| Voice | Worn by | Kokoro voice (default) | OmniVoice design (opt-in) | OmniVoice saved to |",
+        "|---|---|---|---|---|",
+    ]
     for name, voice in tts.VOICES.items():
         extra = " + metallic robot effect" if voice.effect == "robot" else ""
-        rows.append(f"| `{name}` | {', '.join(users.get(name, []))} | \"{voice.instruct}\"{extra} | `data/{voice.prompt_file.name}` |")
+        pitch = "" if voice.kokoro_pitch == 1.0 else f", pitch x{voice.kokoro_pitch:g}"
+        rows.append(
+            f"| `{name}` | {', '.join(users.get(name, []))} | `{voice.kokoro}`{pitch}{extra} "
+            f"| \"{voice.instruct}\"{extra} | `data/{voice.prompt_file.name}` |"
+        )
     return "\n".join(rows)
 
 

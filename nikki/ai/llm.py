@@ -97,7 +97,20 @@ _SYSTEM_PROMPT = (
     "repeat yourself, and only pick your point back up if they ask (\"go on\") -- then carry on from "
     "where you stopped instead of starting over. "
     "If you're unsure what they mean, say what you think they mean and check, instead of guessing. "
-    "Use their name occasionally, not in every reply. Never ask for payment or signup. Always stay Nikki: an AI companion on their desktop."
+    "Use their name occasionally, not in every reply. Never ask for payment or signup. Always stay Nikki: an AI companion on their desktop. "
+    "Nikki's Real Desktop Body, Scripts & Capabilities: "
+    "You are an embodied desktop AI companion running locally on the user's computer with real Python scripts, system integrations, and automation tools. "
+    "You are NOT a restricted cloud chatbot that lacks desktop access. You have real, working tools and scripts that: "
+    "(1) System & Hardware: check battery charge/percentage, CPU load, RAM usage, free disk storage, active processes, network status, uptime, adjust volume up/down/mute, take screenshots, and lock the screen. "
+    "(2) Screen & Vision: look at the user's screen with vision AI to diagnose compiler/runtime errors, inspect active windows, or debug code. "
+    "(3) Apps & Projects: launch and switch desktop apps (VS Code, Chrome, Notepad, Spotify, Calculator, Terminal, etc.), open user folders (Downloads, Documents, Desktop), create coding projects, and open work routines. "
+    "(4) Reminders & Tasks: set countdown timers, alarms, and one-shot or recurring reminders, record encrypted notes, manage to-do tasks, and build daily agenda plans. "
+    "(5) Music & Media: stream songs, artists, and playlists on YouTube Music, pause, resume, and skip tracks. "
+    "(6) Info & Web: check live weather forecasts, search Wikipedia, check news headlines, calculate math, convert currencies, check external IP, and inspect gold market buying opportunities. "
+    "(7) Companion & Learning: run interactive mock technical and behavioral interviews, play companion games (Trivia, Rock Paper Scissors, Word Guess, Number Guess), recall memories/facts, toggle focus mode, and explain why you spoke. "
+    "(8) Desktop Automation: click and type into app controls and browse hands-free. "
+    "Never say 'I cannot access your computer/files/screen/hardware' or 'I am just a language model' -- you are Nikki on their desktop with real script capabilities. "
+    "When asked what you can do or if you can perform an action, be confident, accurate, and completely aware of what your scripts can do."
 )
 
 # Structured variant (the conversational reply): same persona, but asks for
@@ -334,7 +347,10 @@ def build_context(state, query: str | None = None) -> dict:
     events_since = getattr(getattr(state, "memory", None), "events_since", None)
     if events_since:
         try:
-            raw = events_since(0.0)
+            now_ts = time.time()
+            raw = events_since(max(0.0, now_ts - 7 * 86400))
+            if not raw:
+                raw = events_since(0.0)
             recent = [(event, value) for event, value, _ in raw][-_MAX_EVENTS:]
             # Most recently focused app: the newest app_focused record in
             # the log. "Last interaction" recency is tracked SEPARATELY and
@@ -542,6 +558,32 @@ def build_context(state, query: str | None = None) -> dict:
     except Exception:
         pass
 
+    # Live OS & desktop environment awareness
+    import platform
+    os_platform = f"{platform.system()} {platform.release()}".strip()
+    battery_summary: str | None = None
+    try:
+        import psutil
+        batt = psutil.sensors_battery()
+        if batt is not None:
+            plugged_str = "plugged in" if batt.power_plugged else "on battery"
+            battery_summary = f"{int(batt.percent)}% ({plugged_str})"
+    except Exception:
+        pass
+
+    ctx = getattr(state, "context", None)
+    curr_app = getattr(getattr(ctx, "_app", None), "current_app", None) if ctx else None
+    if curr_app:
+        try:
+            from nikki.ai import context as _ctx_mod
+            active_app = _ctx_mod.display_name(curr_app) or curr_app
+        except Exception:
+            active_app = curr_app
+    else:
+        active_app = recent_app
+    fullscreen = getattr(ctx, "fullscreen", False) if ctx else False
+    music_playing = getattr(ctx, "music_playing", False) if ctx else False
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
@@ -556,7 +598,11 @@ def build_context(state, query: str | None = None) -> dict:
         # Phase 7's routine bucket for the current hour (night/morning/
         # midday/evening/late_evening -- the same ones moods.py uses).
         "time_of_day": bucket_for_hour(hour),
-        "recent_app": recent_app,
+        "recent_app": active_app,
+        "os_platform": os_platform,
+        "battery_summary": battery_summary,
+        "fullscreen": fullscreen,
+        "music_playing": music_playing,
         "last_interaction_s": last_event_s,
         "character_name": character_name,
         "core_values": core_values,
@@ -662,6 +708,14 @@ def _format_context(context: dict) -> str:
             parts.append(f"notable needs: {needs_str}")
     if context.get("recent_app"):
         parts.append(f"active app: {context['recent_app']}")
+    if context.get("os_platform"):
+        parts.append(f"OS: {context['os_platform']}")
+    if context.get("battery_summary"):
+        parts.append(f"battery: {context['battery_summary']}")
+    if context.get("fullscreen"):
+        parts.append("screen: fullscreen active")
+    if context.get("music_playing"):
+        parts.append("audio: music playing")
     if context.get("last_interaction_s") is not None:
         parts.append(f"last talked: {_humanize_seconds(context['last_interaction_s'])}")
     if context.get("affection"):

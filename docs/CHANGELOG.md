@@ -496,3 +496,31 @@ Audit and details: [CONVERSATION_VOICE_AUDIT.md](CONVERSATION_VOICE_AUDIT.md).
    two seconds, without stealing focus; never over fullscreen.
 4. *Smiles.* A held smile on camera makes her brighten back (FaceMesh
    landmarks the camera loop already had).
+
+## 2026-11-26: a lighter Nikki
+
+Measured on the dev laptop before the change: the running app held 7.7 GB of
+committed memory and 2.4 GB of VRAM, the venv was 9.2 GB (torch alone 7.1 GB),
+the models 6.7 GB (OmniVoice 6.2 GB) and the installer 2.2 GB. Almost all of
+it was torch and OmniVoice.
+
+1. *Kokoro is her voice.* Kokoro-82M on ONNX Runtime, on the CPU
+   (`nikki/interaction/kokoro_voice.py`): ~0.5 GB of RAM, no GPU, ~1 s to
+   load, a 4 s line in 1-2 s, ~340 MB of files fetched once and checksummed.
+   Each avatar has a preset or blended Kokoro voice; mood pitch is a small
+   pitch shift. OmniVoice is opt-in (`NIKKI_TTS_BACKEND=omnivoice`); if Kokoro
+   can't load she falls back to Windows' voice.
+2. *Whisper on the CPU.* `NIKKI_STT_DEVICE` (default `cpu`) -- no more
+   importing torch just to lend CUDA DLLs to CTranslate2. Default model
+   `base.en` on the CPU (`tiny.en` on a low-memory PC).
+3. *Edge, not a downloaded Chromium.* Browser tasks drive the installed Edge
+   (`NIKKI_BROWSER_CHANNEL`), in its own profile, with Playwright's Chromium
+   as the fallback.
+4. *Heavy features are extras.* torch/OmniVoice, mediapipe, LiteRT-LM and
+   transformers moved to optional extras; gesture control, hand play and the
+   camera games say so (or fall back to voice) when mediapipe is missing.
+5. *Packaging.* The Windows build leaves out torch, OmniVoice, scipy and the
+   unused Qt modules (QtWebEngine alone was ~150 MB).
+
+Measured after, all in one process (Michelle + Kokoro + Whisper tiny.en):
+811 MB peak RAM, 2.2 GB committed, no VRAM; install ~1 GB instead of ~16 GB.

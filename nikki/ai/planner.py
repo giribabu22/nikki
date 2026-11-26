@@ -250,6 +250,319 @@ TOOL_DEFINITIONS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "take_screenshot",
+            "description": "Capture a screenshot of the user's desktop or screen and save it to the screenshots folder.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_screen",
+            "description": "Look at what is on the user's screen with vision AI to diagnose compiler/runtime errors, inspect code, or summarize the active window.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Specific question or request about the screen, e.g. 'what is this error' or 'explain this code'"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "control_volume",
+            "description": "Adjust or mute system audio volume.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["up", "down", "mute", "unmute"], "description": "Volume action to perform"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lock_workstation",
+            "description": "Lock the Windows workstation or desktop screen for security.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_notes",
+            "description": "List or read the user's saved notes from their notebook.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tasks",
+            "description": "List the user's active to-do list tasks.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "gold_dashboard",
+            "description": "Open the Gold Buying Opportunity Dashboard and calculate live jewelry/gold rates.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "weight_grams": {"type": "number", "description": "Optional weight in grams to calculate, e.g. 8.0"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "play_game",
+            "description": "Start an interactive companion game with the user.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "game": {"type": "string", "enum": ["trivia", "rock_paper_scissors", "word_guess", "number_guess"], "description": "Game to play"},
+                },
+                "required": ["game"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "focus_window",
+            "description": "Switch focus to or bring a specific open application window to the front (e.g. 'chrome', 'notepad', 'code').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Name of the application or window to focus/switch to"},
+                },
+                "required": ["app_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "close_window",
+            "description": "Close an open application or the active window (e.g. 'notepad', 'chrome', or the current window).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Optional name of the application to close. If omitted, closes the currently active window."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "minimize_window",
+            "description": "Minimize an application window or the currently active window.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Optional name of the application to minimize. If omitted, minimizes the currently active window."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "maximize_window",
+            "description": "Maximize an application window (e.g. 'terminal', 'code', 'chrome', or the active window).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Optional name of the app to maximize. If omitted, maximizes current window."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "restore_window",
+            "description": "Restore a minimized application window back to normal view on screen.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Name of the application to restore (e.g. 'powershell', 'terminal', 'notepad')"},
+                },
+                "required": ["app_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "snap_window",
+            "description": "Snap an application window to the left or right half of the monitor (e.g. 'left' or 'right').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Name of the app to snap (e.g. 'code', 'terminal')"},
+                    "side": {"type": "string", "enum": ["left", "right"], "description": "Side to snap to"},
+                },
+                "required": ["app_name", "side"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_file",
+            "description": "Trigger Ctrl+S save in the active window or target application.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {"type": "string", "description": "Optional name of the target app (e.g. 'code', 'notepad')"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "scroll_window",
+            "description": "Scroll the active or focused window up or down.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "direction": {"type": "string", "enum": ["down", "up"], "description": "Direction to scroll"},
+                },
+                "required": ["direction"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_terminal_command",
+            "description": "Execute a shell command in the user's terminal/PowerShell window and press Enter.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Command to run (e.g. 'git status', 'pytest')"},
+                },
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "switch_browser_tab",
+            "description": "Switch to a specific tab by name in Google Chrome, Edge, or the active browser.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tab_name": {"type": "string", "description": "Title or keyword of the tab to switch to (e.g. 'github', 'youtube')"},
+                    "browser_name": {"type": "string", "description": "Optional browser name (e.g. 'chrome', 'edge')"},
+                },
+                "required": ["tab_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "new_browser_tab",
+            "description": "Open a new tab in the user's browser, optionally navigating to a URL.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Optional URL to open (e.g. 'https://github.com')"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "close_browser_tab",
+            "description": "Close the active tab in the user's browser.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "refresh_browser",
+            "description": "Reload / refresh the current web page in the user's browser.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "navigate_browser",
+            "description": "Navigate to a specific URL in the user's browser.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "The URL to navigate to"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_browser_tabs",
+            "description": "List all open tabs in Google Chrome, Microsoft Edge, or the active desktop browser.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "next_browser_tab",
+            "description": "Switch to the next tab in the desktop browser (Ctrl+Tab).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "previous_browser_tab",
+            "description": "Switch to the previous tab in the desktop browser (Ctrl+Shift+Tab).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "reopen_browser_tab",
+            "description": "Reopen the last closed tab in the desktop browser (Ctrl+Shift+T).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "zoom_browser",
+            "description": "Zoom in, zoom out, or reset zoom in the desktop browser.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "direction": {"type": "string", "enum": ["in", "out", "reset"], "description": "Direction to zoom"},
+                },
+                "required": ["direction"],
+            },
+        },
+    },
 ]
 
 
@@ -313,11 +626,20 @@ def _ui_tool_definitions() -> list[dict]:
     ]
 
 
-def tool_definitions() -> list[dict]:
-    """The tools offered to the model this turn."""
+def tool_definitions(user_query: str = "") -> list[dict]:
+    """The tools offered to the model this turn, dynamically incorporating MCP automation tools."""
+    tools = list(TOOL_DEFINITIONS)
     if ui_automation.enabled():
-        return TOOL_DEFINITIONS + _ui_tool_definitions()
-    return TOOL_DEFINITIONS
+        tools.extend(_ui_tool_definitions())
+    try:
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        mcp_tools = client.get_tool_schemas(user_query)
+        if mcp_tools:
+            tools.extend(mcp_tools)
+    except Exception:
+        pass
+    return tools
 
 
 def tool_result_content(res: ActionResult) -> dict[str, Any]:
@@ -403,7 +725,28 @@ class AIPlanner:
                                 data={"for_model": {"error": "destructive_needs_user",
                                                     "hint": "Ask the user to say this click themselves."}})
 
-        # 2. Map tool to Intent Registry command text
+        # 2. Check if this tool is handled by the MCP subsystem
+        try:
+            from nikki.core.mcp import MCPClient
+            client = MCPClient.get_instance()
+            if client.is_mcp_tool(tool_name):
+                output = client.call_tool_sync(tool_name, args)
+                if output.startswith("CONFIRMATION_REQUIRED:"):
+                    prompt = output.split("CONFIRMATION_REQUIRED:", 1)[1].strip()
+                    if getattr(self.state, "threads", None):
+                        self.state.threads.open(threads.CONFIRM, prompt, context={
+                            "pending_mcp_tool": tool_name, "args": args, "source": "ai_planner"
+                        })
+                    self._say(prompt)
+                    return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=prompt)
+
+                if journal:
+                    journal.record("action", f"mcp {tool_name}", {"tool": tool_name, "ok": True})
+                return ActionResult(intent=f"MCP_{tool_name.upper()}", ok=True, speech="", data={"for_model": output})
+        except Exception as e:
+            debug_log.log("planner", action="mcp_error", tool=tool_name, error=str(e))
+
+        # 3. Map tool to Intent Registry command text
         command_text = self._map_tool_to_command(tool_name, args)
         if not command_text:
             return ActionResult(intent=tool_name, ok=False, speech=f"Unknown tool {tool_name}")
@@ -497,6 +840,86 @@ class AIPlanner:
             control, app = args.get("control"), args.get("app", "")
             target = f"the {control} in {app}" if control else app
             return f'type "{args.get("text", "")}" into {target}'
+        elif tool_name == "take_screenshot":
+            return "screenshot"
+        elif tool_name == "analyze_screen":
+            q = str(args.get("query", "")).strip()
+            return "what is this error" if "error" in q.lower() else "look at my screen"
+        elif tool_name == "control_volume":
+            act = str(args.get("action", "up")).lower()
+            if act == "down":
+                return "volume down"
+            elif act in ("mute", "unmute"):
+                return "mute the volume"
+            return "volume up"
+        elif tool_name == "lock_workstation":
+            return "lock the screen"
+        elif tool_name == "list_notes":
+            return "show my notes"
+        elif tool_name == "list_tasks":
+            return "show my to-do list"
+        elif tool_name == "gold_dashboard":
+            return "gold dashboard"
+        elif tool_name == "play_game":
+            g = str(args.get("game", "trivia")).lower()
+            if g in ("rock_paper_scissors", "rps"):
+                return "play rock paper scissors"
+            elif g in ("number_guess", "guess_number"):
+                return "guess the number"
+            elif g in ("word_guess", "hangman"):
+                return "word guess"
+            return "play trivia"
+        elif tool_name == "focus_window":
+            return f"switch to {args.get('app_name', '')}"
+        elif tool_name == "close_window":
+            app = str(args.get("app_name", "")).strip()
+            return f"close {app}" if app else "close this window"
+        elif tool_name == "minimize_window":
+            app = str(args.get("app_name", "")).strip()
+            return f"minimize {app}" if app else "minimize this window"
+        elif tool_name == "maximize_window":
+            app = str(args.get("app_name", "")).strip()
+            return f"maximize {app}" if app else "maximize"
+        elif tool_name == "restore_window":
+            app = str(args.get("app_name", "")).strip()
+            return f"restore {app}"
+        elif tool_name == "snap_window":
+            app = str(args.get("app_name", "")).strip()
+            side = str(args.get("side", "left")).strip()
+            return f"snap {app} to {side}"
+        elif tool_name == "save_file":
+            app = str(args.get("app_name", "")).strip()
+            return f"save in {app}" if app else "save the file"
+        elif tool_name == "scroll_window":
+            d = str(args.get("direction", "down")).strip()
+            return f"scroll {d}"
+        elif tool_name == "run_terminal_command":
+            cmd = str(args.get("command", "")).strip()
+            return f"in terminal run {cmd}"
+        elif tool_name == "switch_browser_tab":
+            tab = str(args.get("tab_name", "")).strip()
+            return f"switch to {tab} tab in chrome"
+        elif tool_name == "new_browser_tab":
+            url = str(args.get("url", "")).strip()
+            return f"open a new tab in chrome for {url}" if url else "open a new tab in chrome"
+        elif tool_name == "close_browser_tab":
+            return "close this tab"
+        elif tool_name == "refresh_browser":
+            return "refresh chrome"
+        elif tool_name == "navigate_browser":
+            url = str(args.get("url", "")).strip()
+            return f"open a new tab in chrome for {url}"
+        elif tool_name == "list_browser_tabs":
+            return "list browser tabs"
+        elif tool_name == "next_browser_tab":
+            return "next tab"
+        elif tool_name == "previous_browser_tab":
+            return "previous tab"
+        elif tool_name == "reopen_browser_tab":
+            return "reopen tab"
+        elif tool_name == "zoom_browser":
+            d = str(args.get("direction", "in")).lower()
+            return f"zoom {d} in browser"
         return ""
 
     def _list_windows(self) -> ActionResult:
@@ -549,7 +972,7 @@ class AIPlanner:
             # Room for a real answer, and a temperature that still picks
             # tools reliably without sounding flat. Transport, retry and
             # logging are llm's (chat_with_tools).
-            message = llm.chat_with_tools(messages, tool_definitions(), max_tokens=300, temperature=0.6)
+            message = llm.chat_with_tools(messages, tool_definitions(user_prompt), max_tokens=300, temperature=0.6)
             if message is None:
                 result.ok = False
                 break

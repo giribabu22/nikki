@@ -799,13 +799,19 @@ class BrowserWorker:
         if not insights_module.weekly_due(now):
             return
         state = self.state
-        summary = insights_module.weekly(state.digests, state.notes, state.goals, now, state.learning)
+        digests = getattr(state, "digests", None)
+        notes = getattr(state, "notes", None)
+        goals = getattr(state, "goals", None)
+        agenda = getattr(state, "agenda", None)
+        if digests is None or notes is None or goals is None or agenda is None:
+            return
+        summary = insights_module.weekly(digests, notes, goals, now, getattr(state, "learning", None))
         text = insights_module.describe_weekly(summary)
         question = None
         if any(h == "week" for _t, h, _p in summary["goals"]):
             text += " Do you want to keep, change or drop this week's goals?"
             question = (threads.AI_QUESTION, {"source": "weekly_review"})
-        state.agenda.propose("weekly_review", text, 0.6, 6 * 3600.0, thread=question)
+        agenda.propose("weekly_review", text, 0.6, 6 * 3600.0, thread=question)
         insights_module.mark_weekly(now)
 
     def _lightweight_tick(self) -> None:

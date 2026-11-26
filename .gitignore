@@ -1,8 +1,11 @@
-# Secrets -- never commit
+# External reference clones
+external/
+
 .env
 
 # Local runtime state: browser session/profile, face samples, history
 .browser_profile/
+.browser_profile-*/
 data/
 
 # Virtualenv
@@ -47,3 +50,9 @@ nikki/assets/art/
 /numpy/
 /numpy.libs/
 /litert_lm/
+
+# Build outputs (PyInstaller / installers) -- rebuilt by scripts/build_package.py, never committed
+/build/
+/dist/
+*.egg-info/
+/import_times*.log

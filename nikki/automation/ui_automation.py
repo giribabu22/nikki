@@ -206,14 +206,14 @@ def _call(fn: Callable[[], UIResult], timeout: float, what: str) -> UIResult:
 
 
 def _with_window(window: str | int | WindowInfo, timeout: float, what: str,
-                 fn: Callable[[WindowInfo], UIResult]) -> UIResult:
+                 fn: Callable[[WindowInfo], UIResult], read_only: bool = False) -> UIResult:
     if not available():
         return UIResult(False, "UI Automation isn't installed -- pip install uiautomation.",
                         data={"error": "unavailable"})
     win = _resolve(window)
     if win is None:
         return UIResult(False, f"I can't find a window for {window}.", data={"error": "no_window"})
-    refusal = ui_policy.check(win)
+    refusal = ui_policy.check(win, read_only=read_only)
     if refusal is not None:
         code, message = refusal
         debug_log.log("ui_automation", action="refused", what=what, reason=code, app=win.process)
@@ -516,7 +516,59 @@ def list_controls(window: str | int | WindowInfo, limit: int = _LIST_LIMIT) -> U
                         data={"window": win.title, "process": win.process, "controls": shown,
                               "truncated": len(nodes) > limit})
 
-    return _with_window(window, READ_TIMEOUT_S, "list_controls", run)
+    return _with_window(window, READ_TIMEOUT_S, "list_controls", run, read_only=True)
+
+
+def inspect_window(window: str | int | WindowInfo, limit: int = 15) -> UIResult:
+    """Inspects a window's structure in one pass: open tabs, visible text, and
+    actionable controls. Safe and read-only."""
+
+    def run(win: WindowInfo) -> UIResult:
+        nodes = _walk(win)
+        tabs = [n.info.name for n in nodes if n.info.control_type == "TabItem" and n.info.name]
+
+        # Extract text: look for Document or Edit, or in terminal Text
+        text = ""
+        for n in nodes:
+            if n.info.control_type in _TEXT_TARGETS or n.info.control_type == "Text":
+                if n.info.is_password:
+                    continue
+                tp = _pattern(n.control, "Text")
+                if tp is not None:
+                    try:
+                        text = tp.DocumentRange.GetText(_MAX_READ_CHARS + 1)
+                    except Exception:
+                        pass
+                if not text:
+                    vp = _pattern(n.control, "Value")
+                    if vp is not None:
+                        try:
+                            text = vp.Value or ""
+                        except Exception:
+                            pass
+                if text and text.strip():
+                    break
+
+        controls = [
+            f"{n.info.control_type}: {spoken_name(n.info.name)}"
+            for n in nodes
+            if n.info.control_type in ("Button", "MenuItem", "ComboBox", "Hyperlink") and n.info.name
+        ][:limit]
+
+        return UIResult(
+            True,
+            f"Inspected {_short(win.title)}.",
+            verified=True,
+            data={
+                "window": win.title,
+                "process": win.process,
+                "tabs": tabs,
+                "text": text[:_MAX_READ_CHARS],
+                "controls": controls,
+            },
+        )
+
+    return _with_window(window, READ_TIMEOUT_S, "inspect_window", run, read_only=True)
 
 
 def find_control(window: str | int | WindowInfo, name: str, control_type: str | None = None) -> UIResult:
@@ -530,7 +582,7 @@ def find_control(window: str | int | WindowInfo, name: str, control_type: str | 
         return UIResult(True, f"Found {node.info.name}.", verified=True,
                         data={"window": win.title, "control": asdict(node.info)})
 
-    return _with_window(window, READ_TIMEOUT_S, "find_control", run)
+    return _with_window(window, READ_TIMEOUT_S, "find_control", run, read_only=True)
 
 
 def _click_refusal(node: _Node, name: str, allow_destructive: bool) -> UIResult | None:
@@ -687,4 +739,4 @@ def read_control(window: str | int | WindowInfo, name: str | None = None) -> UIR
                               "value": value[:_MAX_READ_CHARS],
                               "truncated": len(value) > _MAX_READ_CHARS})
 
-    return _with_window(window, READ_TIMEOUT_S, "read_control", run)
+    return _with_window(window, READ_TIMEOUT_S, "read_control", run, read_only=True)

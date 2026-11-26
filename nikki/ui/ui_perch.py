@@ -212,6 +212,14 @@ class PerchMixin:
                 self._sitting = False
                 self._stood_up_at = time.monotonic()
                 self._bounce_start = time.monotonic()
+                if getattr(self, "_avatar_3d", None) and hasattr(self, "_set_action"):
+                    from nikki.avatar import sprites
+                    self._set_action("land_soft", sprites.IDLE)
+                    try:
+                        from PySide6.QtCore import QTimer
+                        QTimer.singleShot(1800, lambda: self._set_action("idle", sprites.IDLE))
+                    except Exception:
+                        pass
                 self._pause_before_wandering()
 
             self._start_hop(landing, _landed)
@@ -290,6 +298,9 @@ class PerchMixin:
         }
         self._facing = motion.facing_toward(start[0] + self.width() / 2, end[0] + self.width() / 2, self._facing)
         self._bounce_start = time.monotonic()  # the little take-off flourish
+        if getattr(self, "_avatar_3d", None) and hasattr(self, "_set_action"):
+            from nikki.avatar import sprites
+            self._set_action("jump", sprites.IDLE)
         if self._hop_timer is None:
             self._hop_timer = QTimer(self)
             self._hop_timer.timeout.connect(self._tick_hop)

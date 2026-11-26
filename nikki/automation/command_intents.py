@@ -108,13 +108,15 @@ def learn_face_label(text: str, last_verified, user_name: str | None, enrolled: 
 # "Look at my screen", "what is this error?", "help me with this code": she
 # looks at the window you're working in (perception/proactive_vision.py).
 _VISION_RE = re.compile(
-    r"\b(?:look at|check|see|read|scan|analy[sz]e)\s+(?:my|the|this)\s+(?:screen|window)\b"
-    r"|\bwhat(?:'?s| is)\s+on\s+(?:my|the)\s+screen\b"
+    r"\b(?:look at|check|see|read|scan|analy[sz]e)\s+(?:my|the|this)\s+(?:screen|window|terminal|tab|tabs)\b"
+    r"|\bwhat(?:'?s| is)\s+on\s+(?:my|the)\s+(?:screen|display)\b"
+    r"|\bwhat\s+(?:tabs?|windows?)\s+(?:do i have|are)\s+open\b"
     r"|\bcan you see (?:this|my screen|the screen)\b"
-    r"|\bwhat(?:'?s| is)\s+(?:this|that|the)\s+error\b"
+    r"|\bwhat(?:'?s| is)\s+(?:this|that|the)\s+(?:error|issue)\b"
     r"|\b(?:check|explain|fix|look at)\s+(?:this|that|the)\s+(?:error|code|bug|exception|traceback|stack trace)\b"
     r"|\bhelp me (?:with|fix|debug) (?:this|my|the) (?:code|error|bug|function|script)\b"
-    r"|\bwhat(?:'?s| is) wrong with (?:this|my|the) code\b"
+    r"|\bwhat(?:'?s| is) wrong with (?:this|my|the) code\b",
+    re.IGNORECASE,
 )
 _LOOKING_LINES = ("Let me take a look.", "Okay, looking.", "One sec, let me see.")
 
@@ -309,6 +311,32 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     # ── System & Desktop ─────────────────────────────────────────────────────
 
+    def _matches_system_time(t: str) -> bool:
+        clean = t.lower().strip()
+        if any(p in clean for p in ("what time is it", "current time", "what's the time", "what is the time", "tell me the time", "check the time", "time now", "tell me the current time", "time please")):
+            return True
+        if "time in" in clean or "time at" in clean:
+            return False
+        words = clean.split()
+        return len(words) <= 4 and "time" in words and any(w in words for w in ("what", "tell", "current", "check", "the", "now", "is"))
+
+    def _matches_system_date(t: str) -> bool:
+        clean = t.lower().strip()
+        return any(p in clean for p in (
+            "what's the date", "today's date", "what day is it", "what is the date",
+            "tell me the date", "what is today's date", "what day is today", "what's today's date",
+            "current date", "tell me today's date", "date today", "date please"
+        ))
+
+    def _matches_system_battery(t: str) -> bool:
+        clean = t.lower().strip()
+        if "battery" in clean:
+            return True
+        return any(p in clean for p in (
+            "how much charge", "charge level", "charge percentage", "power level",
+            "how much power is left", "charge left", "battery status", "check charge"
+        ))
+
     def _handle_time(state, text, **_kw):
         system_control.say_current_time()
         return ActionResult(intent="SYSTEM_TIME")
@@ -444,9 +472,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="CLIPBOARD_COPY")
 
     REGISTRY.register(Intent(name="SYSTEM_FULL_REPORT", description="Report CPU, RAM, disk, network, and battery status", risk=Risk.LOW, priority=80, category="System", matcher=["full system report", "system report"], handler=_handle_full_report))
-    REGISTRY.register(Intent(name="SYSTEM_TIME", description="Current time", risk=Risk.LOW, priority=60, category="System", matcher=["what time is it", "current time", "what's the time"], handler=_handle_time))
-    REGISTRY.register(Intent(name="SYSTEM_DATE", description="Today's date", risk=Risk.LOW, priority=60, category="System", matcher=["what's the date", "today's date", "what day is it"], handler=_handle_date))
-    REGISTRY.register(Intent(name="SYSTEM_BATTERY", description="Battery percentage", risk=Risk.LOW, priority=60, category="System", matcher=["battery"], handler=_handle_battery))
+    REGISTRY.register(Intent(name="SYSTEM_TIME", description="Current time", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_time, handler=_handle_time))
+    REGISTRY.register(Intent(name="SYSTEM_DATE", description="Today's date", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_date, handler=_handle_date))
+    REGISTRY.register(Intent(name="SYSTEM_BATTERY", description="Battery percentage", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_battery, handler=_handle_battery))
     REGISTRY.register(Intent(name="SYSTEM_STATUS", description="CPU and memory status", risk=Risk.LOW, priority=55, category="System", matcher=["cpu", "system status", "system usage", "how's my computer", "how is my computer"], handler=_handle_status))
     REGISTRY.register(Intent(name="SYSTEM_DISK", description="Disk space", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "disk" in t and any(w in t for w in ("space", "storage", "how much space", "free space")), handler=_handle_disk))
     REGISTRY.register(Intent(name="SYSTEM_NETWORK", description="Network connection status", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: ("network" in t and any(w in t for w in ("status", "check", "connection"))) or any(p in t for p in ("am i online", "are we online", "connected to the internet", "internet connection", "is the internet working", "is my internet working", "internet down")), handler=_handle_network))
@@ -462,6 +490,294 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="MEDIA_PREVIOUS", description="Play previous track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "previous track" in t or "previous song" in t or "last track" in t or "last song" in t or ("go back" in t and "track" in t), handler=_handle_media_previous))
     REGISTRY.register(Intent(name="CLIPBOARD_READ", description="Read clipboard contents", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "clipboard" in t and any(w in t for w in ("read", "what's on", "what is on")), handler=_handle_clipboard_read))
     REGISTRY.register(Intent(name="CLIPBOARD_COPY", description="Copy text to clipboard", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: t.startswith("copy "), handler=_handle_clipboard_copy))
+
+    # ── MCP Local Automation Tools ──────────────────────────────────────────
+
+    def _clean_mcp_output(raw: str) -> str:
+        clean = re.sub(r"<tool_output[^>]*>", "", raw)
+        return re.sub(r"</tool_output>", "", clean).strip()
+
+    def _handle_mcp_wifi(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("get_wifi_details", {})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_WIFI_STATUS", speech=speech)
+
+    def _handle_mcp_flush_dns(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("flush_dns_cache", {}, confirmed=True)
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_FLUSH_DNS", speech=speech)
+
+    _PING_RE = re.compile(r"^ping\s+(?P<host>[a-zA-Z0-9.-]+)", re.IGNORECASE)
+    def _handle_mcp_ping(state, text, **_kw):
+        m = _PING_RE.search(text.strip())
+        host = m.group("host") if m else "google.com"
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("ping_host", {"host": host})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_PING", speech=speech)
+
+    def _handle_mcp_health(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("detailed_system_summary", {})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_SYSTEM_HEALTH", speech=speech)
+
+    _BRIGHTNESS_RE = re.compile(r"\b(?:set\s+)?brightness(?:\s+to)?\s+(?P<level>\d+)\b", re.IGNORECASE)
+    def _handle_mcp_brightness(state, text, **_kw):
+        m = _BRIGHTNESS_RE.search(text)
+        level = int(m.group("level")) if m else 50
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("set_display_brightness", {"level": level})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_BRIGHTNESS", speech=speech)
+
+    _SEARCH_FILES_RE = re.compile(r"\b(?:search|find)\s+files?(?:\s+for)?\s+(?P<pat>\S+)(?:\s+in\s+(?P<dir>\S+))?", re.IGNORECASE)
+    def _handle_mcp_search_files(state, text, **_kw):
+        m = _SEARCH_FILES_RE.search(text)
+        pattern = m.group("pat") if m else "*.txt"
+        directory = m.group("dir") or "Documents"
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("search_files", {"pattern": pattern, "directory": directory})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_SEARCH_FILES", speech=speech)
+
+    REGISTRY.register(Intent(
+        name="MCP_WIFI_STATUS",
+        description="Check WiFi network SSID and signal strength",
+        risk=Risk.LOW,
+        priority=68,
+        category="System",
+        matcher=lambda t: ("wifi" in t or "wi-fi" in t) and any(w in t for w in ("status", "signal", "strength", "details", "info", "network", "check", "connected")) or t in ("wifi", "wi-fi", "my wifi", "wifi status", "wifi signal"),
+        handler=_handle_mcp_wifi,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_FLUSH_DNS",
+        description="Flush Windows DNS resolver cache",
+        risk=Risk.LOW,
+        priority=70,
+        category="System",
+        matcher=lambda t: "dns" in t and any(w in t for w in ("flush", "clear", "reset")),
+        handler=_handle_mcp_flush_dns,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_PING",
+        description="Ping a host or domain",
+        risk=Risk.LOW,
+        priority=70,
+        category="System",
+        matcher=lambda t: _PING_RE.search(t.strip()) is not None,
+        handler=_handle_mcp_ping,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_SYSTEM_HEALTH",
+        description="Comprehensive system health check",
+        risk=Risk.LOW,
+        priority=70,
+        category="System",
+        matcher=["system health", "health check", "full health report", "diagnostics summary"],
+        handler=_handle_mcp_health,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_BRIGHTNESS",
+        description="Set screen brightness",
+        risk=Risk.LOW,
+        priority=70,
+        category="System",
+        matcher=lambda t: _BRIGHTNESS_RE.search(t) is not None,
+        handler=_handle_mcp_brightness,
+    ))
+    _KILL_PID_RE = re.compile(r"\b(?:kill|terminate|stop)\s+(?:process\s+|pid\s+)(?P<pid>\d+)\b", re.IGNORECASE)
+    def _handle_mcp_kill_pid(state, text, **_kw):
+        m = _KILL_PID_RE.search(text)
+        if not m:
+            tts.say("Please specify the process ID to terminate.")
+            return ActionResult(intent="MCP_KILL_PROCESS", ok=False)
+        pid = int(m.group("pid"))
+        prompt = f"Are you sure you want to terminate process ID {pid}?"
+        if getattr(state, "threads", None):
+            state.threads.open(threads.CONFIRM, prompt, context={
+                "pending_mcp_tool": "kill_process", "args": {"pid": pid}, "source": "voice"
+            })
+        tts.say(prompt)
+        return ActionResult(intent="MCP_KILL_PROCESS", ok=True, speech=prompt)
+
+    _KILL_NAME_RE = re.compile(r"\b(?:kill|terminate|stop\s+hung)\s+(?:the\s+)?(?P<name>[a-zA-Z][a-zA-Z0-9._-]*)(?:\s+process)?\b", re.IGNORECASE)
+    def _handle_mcp_kill_by_name(state, text, **_kw):
+        m = _KILL_NAME_RE.search(text)
+        if not m:
+            tts.say("Which process would you like to terminate?")
+            return ActionResult(intent="MCP_KILL_BY_NAME", ok=False)
+        proc_name = m.group("name").lower()
+        if proc_name in ("it", "this", "app", "window", "process", "me"):
+            return ActionResult(intent="MCP_KILL_BY_NAME", ok=False)
+
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        raw_list = client.call_tool_sync("list_matching_processes", {"process_name": proc_name})
+        clean = _clean_mcp_output(raw_list)
+
+        pids = [int(p) for p in re.findall(r"PID\s+(\d+)", clean)]
+        if not pids:
+            msg = f"I didn't find any running processes matching '{proc_name}'."
+            tts.say(msg)
+            return ActionResult(intent="MCP_KILL_BY_NAME", ok=True, speech=msg)
+
+        if len(pids) == 1:
+            pid = pids[0]
+            prompt = f"I found one {proc_name} process with PID {pid}. Are you sure you want to terminate it?"
+            if getattr(state, "threads", None):
+                state.threads.open(threads.CONFIRM, prompt, context={
+                    "pending_mcp_tool": "kill_process", "args": {"pid": pid, "process_name": proc_name}, "source": "voice"
+                })
+            tts.say(prompt)
+            return ActionResult(intent="MCP_KILL_BY_NAME", ok=True, speech=prompt)
+
+        pid_preview = ", ".join(str(p) for p in pids[:3])
+        prompt = f"I found {len(pids)} {proc_name} processes, including PID {pid_preview}. Which PID would you like to terminate?"
+        if getattr(state, "threads", None):
+            state.threads.open(threads.AI_QUESTION, prompt, context={"source": "kill_disambiguation", "target": proc_name})
+        tts.say(prompt)
+        return ActionResult(intent="MCP_KILL_BY_NAME", ok=True, speech=prompt)
+
+    _BACKUP_RE = re.compile(r"\b(?:backup|back\s+up)\s+(?:my\s+)?(?P<folder>projects|documents|desktop|downloads)\b", re.IGNORECASE)
+    def _handle_mcp_backup(state, text, **_kw):
+        m = _BACKUP_RE.search(text)
+        folder = m.group("folder") if m else "Documents"
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("create_folder_backup", {"source_dir": folder})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_BACKUP_FOLDER", speech=speech)
+
+    def _handle_mcp_organize(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("organize_downloads", {"dry_run": True})
+        clean = _clean_mcp_output(res)
+        prompt = "I checked your Downloads. Should I go ahead and group the files into categorized folders?"
+        if getattr(state, "threads", None):
+            state.threads.open(threads.CONFIRM, prompt, context={
+                "pending_mcp_tool": "organize_downloads", "args": {"dry_run": False}, "source": "voice"
+            })
+        tts.say(prompt)
+        return ActionResult(intent="MCP_ORGANIZE_DOWNLOADS", speech=clean)
+
+    REGISTRY.register(Intent(
+        name="MCP_SEARCH_FILES",
+        description="Search for files in allowed folders",
+        risk=Risk.LOW,
+        priority=72,
+        category="Files",
+        matcher=lambda t: _SEARCH_FILES_RE.search(t) is not None,
+        handler=_handle_mcp_search_files,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_KILL_PROCESS",
+        description="Terminate a process by PID",
+        risk=Risk.HIGH,
+        priority=75,
+        category="System",
+        matcher=lambda t: _KILL_PID_RE.search(t) is not None,
+        handler=_handle_mcp_kill_pid,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_KILL_BY_NAME",
+        description="Disambiguate and terminate processes by name",
+        risk=Risk.HIGH,
+        priority=74,
+        category="System",
+        matcher=lambda t: _KILL_NAME_RE.search(t) is not None and _KILL_PID_RE.search(t) is None,
+        handler=_handle_mcp_kill_by_name,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_BACKUP_FOLDER",
+        description="Create a backup zip of a folder",
+        risk=Risk.LOW,
+        priority=70,
+        category="Files",
+        matcher=lambda t: _BACKUP_RE.search(t) is not None,
+        handler=_handle_mcp_backup,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_ORGANIZE_DOWNLOADS",
+        description="Organize files in Downloads folder",
+        risk=Risk.MEDIUM,
+        priority=70,
+        category="Files",
+        matcher=lambda t: "organize" in t and "download" in t,
+        handler=_handle_mcp_organize,
+    ))
+
+    _GIT_STATUS_RE = re.compile(r"^(?:please\s+)?(?:what\s+is\s+my\s+|check\s+)?git\s+status[\s.?!]*$|^(?:please\s+)?check\s+git\s+branch[\s.?!]*$", re.IGNORECASE)
+    def _handle_mcp_git_status(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("get_git_status", {})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_GIT_STATUS", speech=speech)
+
+    _RUN_TESTS_RE = re.compile(r"^(?:please\s+)?run\s+(?:the\s+)?(?:project\s+)?(?:tests|test\s+suite|pytest)[\s.?!]*$", re.IGNORECASE)
+    def _handle_mcp_run_tests(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        tts.say("Running project test suite now.")
+        res = client.call_tool_sync("run_project_tests", {})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_RUN_TESTS", speech=speech)
+
+    _DIAGNOSE_ERR_RE = re.compile(r"^(?:please\s+)?diagnose\s+(?:the\s+)?(?:last\s+|terminal\s+)?error[\s.?!]*$", re.IGNORECASE)
+    def _handle_mcp_diagnose_error(state, text, **_kw):
+        from nikki.core.mcp import MCPClient
+        client = MCPClient.get_instance()
+        res = client.call_tool_sync("diagnose_terminal_error", {})
+        speech = _clean_mcp_output(res)
+        tts.say(speech)
+        return ActionResult(intent="MCP_DIAGNOSE_ERROR", speech=speech)
+
+    REGISTRY.register(Intent(
+        name="MCP_GIT_STATUS",
+        description="Check git status and branch changes",
+        risk=Risk.LOW,
+        priority=72,
+        category="Developer",
+        matcher=lambda t: _GIT_STATUS_RE.search(t) is not None,
+        handler=_handle_mcp_git_status,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_RUN_TESTS",
+        description="Run project tests via pytest",
+        risk=Risk.LOW,
+        priority=74,
+        category="Developer",
+        matcher=lambda t: _RUN_TESTS_RE.search(t) is not None,
+        handler=_handle_mcp_run_tests,
+    ))
+    REGISTRY.register(Intent(
+        name="MCP_DIAGNOSE_ERROR",
+        description="Diagnose errors in open terminal or active window",
+        risk=Risk.LOW,
+        priority=74,
+        category="Developer",
+        matcher=lambda t: _DIAGNOSE_ERR_RE.search(t) is not None,
+        handler=_handle_mcp_diagnose_error,
+    ))
 
     # ── Reminders ────────────────────────────────────────────────────────────
 
@@ -669,7 +985,57 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="GOLD_DASHBOARD")
 
     def _handle_gold_price(state, text, **_kw):
-        info.gold_opportunity()
+        import re
+        t_l = text.lower()
+
+        # Check if setting target price
+        if "target" in t_l and any(c.isdigit() for c in t_l):
+            m = re.search(r'(\d+(?:,\d+)*(?:\.\d+)?)', t_l)
+            if m:
+                val = float(m.group(1).replace(",", ""))
+                info.set_gold_target_price(val)
+                return ActionResult(intent="GOLD_PRICE", detail=f"target_{val}")
+
+        # Check if setting city
+        if any(prefix in t_l for prefix in ("set gold city", "change gold city", "gold city to")):
+            m = re.search(r'(?:gold city to|set gold city|change gold city)\s+([a-zA-Z\s]+)', t_l)
+            if m:
+                city = m.group(1).strip()
+                info.set_gold_city(city)
+                return ActionResult(intent="GOLD_PRICE", detail=f"city_{city}")
+
+        # Detect carat
+        carat = None
+        if any(w in t_l for w in ("22k", "22 carat", "22 karat", "916")):
+            carat = "22k"
+        elif any(w in t_l for w in ("24k", "24 carat", "24 karat", "999")):
+            carat = "24k"
+        elif any(w in t_l for w in ("18k", "18 carat", "18 karat", "750")):
+            carat = "18k"
+
+        # Detect city in text
+        location = None
+        for known_city in ("hyderabad", "mumbai", "delhi", "bangalore", "bengaluru", "chennai", "kolkata", "kerala", "dubai", "ahmedabad", "pune", "jaipur"):
+            if known_city in t_l:
+                location = known_city.title()
+                break
+
+        # Detect weight calculation (e.g. 8 grams, 1 tola, 1 pavan)
+        weight_grams = None
+        if "tola" in t_l:
+            weight_grams = 10.0
+        elif "pavan" in t_l or "sovereign" in t_l:
+            weight_grams = 8.0
+        else:
+            m_g = re.search(r'(\d+(?:\.\d+)?)\s*(?:g|gram|grams)', t_l)
+            if m_g:
+                weight_grams = float(m_g.group(1))
+
+        if weight_grams is not None:
+            info.gold_calculate_cost(weight_grams=weight_grams, carat=carat or "22k", location=location)
+        else:
+            info.gold_opportunity(location=location, carat=carat)
+
         return ActionResult(intent="GOLD_PRICE")
 
     def _handle_open_website(state, text, browser=None, **_kw):
@@ -777,7 +1143,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="MY_IP", description="Find your external IP address", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["what's my ip", "my ip address", "what is my ip"], handler=_handle_my_ip))
     REGISTRY.register(Intent(name="REPEAT_THAT", description="Repeat the last line Nikki spoke", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["repeat that", "say that again", "what did you say"], handler=_handle_repeat_that))
     REGISTRY.register(Intent(name="GOLD_DASHBOARD", description="Open gold buying dashboard", risk=Risk.LOW, priority=70, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("dashboard", "chart", "ui", "page")), handler=_handle_gold_dashboard))
-    REGISTRY.register(Intent(name="GOLD_PRICE", description="Current gold price and buy signal", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("price", "buy", "opportunity", "score", "check", "rate")), handler=_handle_gold_price))
+    REGISTRY.register(Intent(name="GOLD_PRICE", description="Current gold price, buy signals and purchase calculation", risk=Risk.LOW, priority=65, category="Info & Web", matcher=lambda t: "gold" in t and any(w in t for w in ("price", "buy", "opportunity", "score", "check", "rate", "cost", "calculate", "target", "city", "gram", "pavan", "tola")), handler=_handle_gold_price))
     REGISTRY.register(Intent(name="BROWSE_OPEN", description="Open a site in Nikki's hands-free browser", risk=Risk.LOW, priority=72, category="Accessibility", matcher=lambda t: t.startswith(("browse to ", "browse ", "open page ", "go to website ")), handler=_handle_browse_open))
     REGISTRY.register(Intent(name="BROWSE_SCROLL", description="Scroll the current page hands-free", risk=Risk.LOW, priority=78, category="Accessibility", matcher=lambda t: any(p in t for p in ("scroll down", "scroll up", "scroll to top", "scroll to bottom")), handler=_handle_browse_scroll))
     REGISTRY.register(Intent(name="BROWSE_BACK", description="Go back to the previous web page", risk=Risk.LOW, priority=78, category="Accessibility", matcher=["go back", "browser back", "previous page"], handler=_handle_browse_back))
@@ -827,9 +1193,483 @@ def register_all_intents(cmd_mod: Any) -> None:
         cmd_mod._action_done(state, "open_routine")
         return ActionResult(intent="open_routine", is_action=False)
 
+    _WINDOW_FOCUS_CMD_RE = re.compile(
+        r"^(?:please\s+)?(?:switch\s+to|focus(?:\s+on)?|bring\s+up|go\s+to)\s+(?P<target>.+?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _BRING_FRONT_RE = re.compile(
+        r"^(?:please\s+)?bring\s+(?P<target>.+?)\s+to\s+(?:the\s+)?front[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_window_focus(text: str) -> dict[str, Any] | None:
+        cleaned = text.strip().lower()
+        if any(p in cleaned for p in ("sleep", "bed", "work", "routine", "focus mode", "disturb")):
+            return None
+        m = _WINDOW_FOCUS_CMD_RE.match(cleaned) or _BRING_FRONT_RE.match(cleaned)
+        if not m:
+            return None
+        target = m.group("target").strip()
+        if not target or target in ("this", "that", "this window", "that window", "this app", "that app", "it", "mode"):
+            return None
+        if target.startswith("mode") or target.startswith("volume") or "volume" in target:
+            return None
+        if any(target.endswith(tld) for tld in (".com", ".org", ".net", ".edu", ".io", ".dev", ".ai", ".in")):
+            return None
+        return {"target": target}
+
+    _CLOSE_RE = re.compile(
+        r"^(?:please\s+)?(?:close|kill|terminate|exit)\s+(?:the\s+|this\s+|current\s+)?(?P<target>.+?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _CLOSE_WINDOW_BARE_RE = re.compile(
+        r"^(?:please\s+)?(?:close|exit)\s+(?:the\s+|this\s+|current\s+)?window[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_window_close(text: str) -> dict[str, Any] | None:
+        cleaned = text.strip().lower()
+        if any(p in cleaned for p in ("how close", "close friend", "close to", "close are we")):
+            return None
+        if cleaned in ("close app", "close nikki", "exit nikki", "quit nikki", "exit app"):
+            return None
+        if _CLOSE_WINDOW_BARE_RE.match(cleaned):
+            return {"target": "window"}
+        m = _CLOSE_RE.match(cleaned)
+        if not m:
+            return None
+        target = m.group("target").strip()
+        if not target or target in ("nikki", "app", "assistant", "pet"):
+            return None
+        return {"target": target}
+
+    _MINIMIZE_RE = re.compile(
+        r"^(?:please\s+)?(?:minimize|hide)\s+(?:the\s+|this\s+|current\s+)?(?P<target>.+?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _MINIMIZE_WINDOW_BARE_RE = re.compile(
+        r"^(?:please\s+)?(?:minimize|hide)\s+(?:the\s+|this\s+|current\s+)?window[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_window_minimize(text: str) -> dict[str, Any] | None:
+        cleaned = text.strip().lower()
+        if any(h in cleaned for h in ("hide and seek", "hide n seek", "hide-and-seek")):
+            return None
+        if _MINIMIZE_WINDOW_BARE_RE.match(cleaned):
+            return {"target": "window"}
+        m = _MINIMIZE_RE.match(cleaned)
+        if not m:
+            return None
+        target = m.group("target").strip()
+        if not target:
+            return None
+        return {"target": target}
+
+    def _handle_window_focus(state, text, match_info=None, **_kw):
+        target = (match_info or {}).get("target") or ""
+        if not target:
+            m = _match_window_focus(text)
+            target = m.get("target") if m else ""
+        if not target:
+            tts.say("Which app would you like me to switch to?")
+            return ActionResult(intent="WINDOW_FOCUS", ok=False)
+        if win32_windows.focus_app(target):
+            tts.say(f"Switched to {target}.")
+            cmd_mod._action_done(state, "focus_window", target)
+            return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target}.")
+        return ActionResult(intent="WINDOW_FOCUS", detail=target, is_action=True, ok=False)
+
+    def _handle_window_close(state, text, match_info=None, **_kw):
+        target = (match_info or {}).get("target") or ""
+        if not target:
+            m = _match_window_close(text)
+            target = m.get("target") if m else ""
+        if target in ("window", "this window", "current window", "the window", "active window"):
+            try:
+                import win32gui
+                hwnd = win32gui.GetForegroundWindow()
+                if hwnd and win32_windows.close_window(hwnd):
+                    tts.say("Closed the window.")
+                    cmd_mod._action_done(state, "close_window", "window")
+                    return ActionResult(intent="WINDOW_CLOSE", detail="window", is_action=True, ok=True)
+            except Exception:
+                pass
+            tts.say("I couldn't close the current window.")
+            return ActionResult(intent="WINDOW_CLOSE", ok=False)
+        if win32_windows.close_app(target):
+            tts.say(f"Closed {target}.")
+            cmd_mod._action_done(state, "close_window", target)
+            return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target}.")
+        return ActionResult(intent="WINDOW_CLOSE", detail=target, is_action=True, ok=False)
+
+    def _handle_window_minimize(state, text, match_info=None, **_kw):
+        target = (match_info or {}).get("target") or ""
+        if not target:
+            m = _match_window_minimize(text)
+            target = m.get("target") if m else ""
+        if target in ("window", "this window", "current window", "the window", "active window"):
+            try:
+                import win32gui
+                hwnd = win32gui.GetForegroundWindow()
+                if hwnd and win32_windows.minimize_window(hwnd):
+                    tts.say("Minimized the window.")
+                    cmd_mod._action_done(state, "minimize_window", "window")
+                    return ActionResult(intent="WINDOW_MINIMIZE", detail="window", is_action=True, ok=True)
+            except Exception:
+                pass
+            tts.say("I couldn't minimize the current window.")
+            return ActionResult(intent="WINDOW_MINIMIZE", ok=False)
+        if win32_windows.minimize_app(target):
+            tts.say(f"Minimized {target}.")
+            cmd_mod._action_done(state, "minimize_window", target)
+            return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target}.")
+        return ActionResult(intent="WINDOW_MINIMIZE", detail=target, is_action=True, ok=False)
+
     REGISTRY.register(Intent(name="OPEN_APP", description="Open an installed app or common folder", risk=Risk.MEDIUM, priority=40, category="Apps", matcher=lambda t: bool(_OPEN_RE.match(t)) and "youtube" not in t and "book" not in t and not any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_app))
     REGISTRY.register(Intent(name="CREATE_PROJECT", description="Create a new code project folder", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=lambda t: bool(_CREATE_PROJECT_RE.match(t)), handler=_handle_create_project))
     REGISTRY.register(Intent(name="OPEN_ROUTINE", description="Open your routine working apps", risk=Risk.MEDIUM, priority=65, category="Apps", matcher=["one more last time", "start my routine", "open my apps"], handler=_handle_open_routine))
+    REGISTRY.register(Intent(name="WINDOW_FOCUS", description="Switch to or focus an open application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_focus, handler=_handle_window_focus))
+    REGISTRY.register(Intent(name="WINDOW_CLOSE", description="Close an application window or the active window", risk=Risk.MEDIUM, priority=70, category="Apps", matcher=_match_window_close, handler=_handle_window_close, confirm_prompt=lambda t, m: f"Should I close {m.get('target', 'the window')}?"))
+    REGISTRY.register(Intent(name="WINDOW_MINIMIZE", description="Minimize an application window or the active window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_minimize, handler=_handle_window_minimize))
+
+    _MAXIMIZE_RE = re.compile(
+        r"^(?:please\s+)?(?:maximize|make\s+full\s+screen)\s*(?:the\s+|this\s+|current\s+)?(?P<target>.*?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _RESTORE_RE = re.compile(
+        r"^(?:please\s+)?(?:restore|un-?minimize)\s*(?:the\s+|this\s+|current\s+)?(?P<target>.*?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _SNAP_RE = re.compile(
+        r"^(?:please\s+)?snap\s+(?:the\s+)?(?P<target>.+?)\s+to\s+(?:the\s+)?(?P<side>left|right)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _SAVE_RE = re.compile(
+        r"^(?:please\s+)?save(?:\s+the)?\s+(?:file|document|changes|work)(?:\s+in\s+(?P<target>.+?))?[\s.?!]*$|"
+        r"^(?:please\s+)?save\s+in\s+(?P<target2>.+?)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _TERMINAL_RUN_RE = re.compile(
+        r"^(?:please\s+)?(?:in\s+terminal\s+run|run\s+in\s+terminal|execute\s+in\s+terminal)\s+(?P<cmd>.+?)[\s.?!]*$|"
+        r"^(?:please\s+)?run\s+(?P<cmd2>.+?)\s+in\s+(?:the\s+)?(?:terminal|powershell|cmd)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _TERMINAL_INTERRUPT_RE = re.compile(
+        r"^(?:please\s+)?(?:stop|cancel|interrupt)\s+(?:the\s+)?(?:command\s+in\s+)?terminal[\s.?!]*$|"
+        r"^(?:please\s+)?send\s+ctrl\s+c\s+to\s+(?:the\s+)?terminal[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_window_maximize(text: str) -> dict[str, Any] | None:
+        cleaned = text.strip().lower()
+        m = _MAXIMIZE_RE.match(cleaned)
+        if not m:
+            return None
+        target = m.group("target").strip() or "window"
+        return {"target": target}
+
+    def _match_window_restore(text: str) -> dict[str, Any] | None:
+        cleaned = text.strip().lower()
+        m = _RESTORE_RE.match(cleaned)
+        if not m:
+            return None
+        target = m.group("target").strip() or "window"
+        return {"target": target}
+
+    def _match_window_snap(text: str) -> dict[str, Any] | None:
+        m = _SNAP_RE.match(text.strip().lower())
+        if not m:
+            return None
+        return {"target": m.group("target").strip(), "side": m.group("side").strip().lower()}
+
+    def _match_window_save(text: str) -> dict[str, Any] | None:
+        m = _SAVE_RE.match(text.strip().lower())
+        if not m:
+            return None
+        target = (m.group("target") or m.group("target2") or "").strip()
+        return {"target": target}
+
+    def _match_terminal_run(text: str) -> dict[str, Any] | None:
+        m = _TERMINAL_RUN_RE.match(text.strip())
+        if not m:
+            return None
+        cmd = (m.group("cmd") or m.group("cmd2") or "").strip()
+        return {"command": cmd} if cmd else None
+
+    def _match_terminal_interrupt(text: str) -> bool:
+        return bool(_TERMINAL_INTERRUPT_RE.match(text.strip().lower()))
+
+    def _handle_window_maximize(state, text, match_info=None, **_kw):
+        target = (match_info or {}).get("target") or ""
+        if not target:
+            m = _match_window_maximize(text)
+            target = m.get("target") if m else "window"
+        if target in ("window", "this window", "current window", "the window", "active window", ""):
+            try:
+                import win32gui
+                hwnd = win32gui.GetForegroundWindow()
+                if hwnd and win32_windows.maximize_window(hwnd):
+                    tts.say("Maximized the window.")
+                    cmd_mod._action_done(state, "maximize_window", "window")
+                    return ActionResult(intent="WINDOW_MAXIMIZE", detail="window", is_action=True, ok=True)
+            except Exception:
+                pass
+            tts.say("I couldn't maximize the current window.")
+            return ActionResult(intent="WINDOW_MAXIMIZE", ok=False)
+        if win32_windows.maximize_app(target):
+            tts.say(f"Maximized {target}.")
+            cmd_mod._action_done(state, "maximize_window", target)
+            return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target}.")
+        return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=False)
+
+    def _handle_window_restore(state, text, match_info=None, **_kw):
+        target = (match_info or {}).get("target") or ""
+        if not target:
+            m = _match_window_restore(text)
+            target = m.get("target") if m else "window"
+        if win32_windows.restore_app(target):
+            tts.say(f"Restored {target}.")
+            cmd_mod._action_done(state, "restore_window", target)
+            return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target}.")
+        return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=False)
+
+    def _handle_window_snap(state, text, match_info=None, **_kw):
+        info = match_info or _match_window_snap(text) or {}
+        target = info.get("target", "")
+        side = info.get("side", "left")
+        if win32_windows.snap_app(target, side=side):
+            tts.say(f"Snapped {target} to the {side}.")
+            cmd_mod._action_done(state, "snap_window", f"{target}_{side}")
+            return ActionResult(intent="WINDOW_SNAP", detail=f"{target}:{side}", is_action=True, ok=True)
+        tts.say(f"I couldn't find an open window for {target} to snap.")
+        return ActionResult(intent="WINDOW_SNAP", detail=target, is_action=True, ok=False)
+
+    def _handle_window_save(state, text, match_info=None, **_kw):
+        info = match_info or _match_window_save(text) or {}
+        target = info.get("target", "")
+        if system_control.save_file(target):
+            cmd_mod._action_done(state, "save_file", target or "current")
+            return ActionResult(intent="WINDOW_SAVE", detail=target, is_action=True, ok=True)
+        return ActionResult(intent="WINDOW_SAVE", ok=False)
+
+    def _handle_terminal_execute(state, text, match_info=None, **_kw):
+        info = match_info or _match_terminal_run(text) or {}
+        cmd = info.get("command", "")
+        if not cmd:
+            tts.say("What command would you like me to run in the terminal?")
+            return ActionResult(intent="TERMINAL_EXECUTE", ok=False)
+        terminal_target = "powershell" if win32_windows.find_windows("powershell") else ("windowsterminal" if win32_windows.find_windows("windowsterminal") else "cmd")
+        if system_control.send_keys_to_target(terminal_target, cmd, press_enter=True):
+            tts.say(f"Ran '{cmd}' in terminal.")
+            cmd_mod._action_done(state, "terminal_execute", cmd)
+            return ActionResult(intent="TERMINAL_EXECUTE", detail=cmd, is_action=True, ok=True)
+        tts.say("I couldn't find an open terminal window to run that command.")
+        return ActionResult(intent="TERMINAL_EXECUTE", detail=cmd, is_action=True, ok=False)
+
+    def _handle_terminal_interrupt(state, text, **_kw):
+        terminal_target = "powershell" if win32_windows.find_windows("powershell") else ("windowsterminal" if win32_windows.find_windows("windowsterminal") else "cmd")
+        if system_control.send_hotkey(terminal_target, ["ctrl", "c"]):
+            tts.say("Sent Ctrl C to terminal.")
+            cmd_mod._action_done(state, "terminal_interrupt", "ctrl+c")
+            return ActionResult(intent="TERMINAL_INTERRUPT", is_action=True, ok=True)
+        tts.say("I couldn't find an open terminal window to stop.")
+        return ActionResult(intent="TERMINAL_INTERRUPT", ok=False)
+
+    REGISTRY.register(Intent(name="WINDOW_MAXIMIZE", description="Maximize an application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_maximize, handler=_handle_window_maximize))
+    REGISTRY.register(Intent(name="WINDOW_RESTORE", description="Restore a minimized application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_restore, handler=_handle_window_restore))
+    REGISTRY.register(Intent(name="WINDOW_SNAP", description="Snap a window to the left or right side of the screen", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_snap, handler=_handle_window_snap))
+    REGISTRY.register(Intent(name="WINDOW_SAVE", description="Save active document or file via Ctrl+S", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_save, handler=_handle_window_save))
+    REGISTRY.register(Intent(name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal", risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run, handler=_handle_terminal_execute))
+    REGISTRY.register(Intent(name="TERMINAL_INTERRUPT", description="Send Ctrl+C to cancel a running command in terminal", risk=Risk.LOW, priority=72, category="Apps", matcher=_match_terminal_interrupt, handler=_handle_terminal_interrupt))
+
+    # ── Desktop Browser Controls (Chrome, Edge, Brave) ───────────────────────
+
+    _DESKTOP_TAB_RE = re.compile(
+        r"^(?:please\s+)?(?:switch\s+to\s+(?:the\s+)?(?P<tab>.+?)\s+tab(?:\s+in\s+(?P<b1>.+?))?|open\s+tab\s+(?P<tab2>.+?))[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_NEW_TAB_RE = re.compile(
+        r"^(?:please\s+)?open\s+(?:a\s+)?new\s+tab(?:\s+in\s+(?P<b>.+?))?(?:\s+(?:for|to|with)\s+(?P<url>.+?))?[\s.?!]*$|"
+        r"^(?:please\s+)?new\s+tab[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_CLOSE_TAB_RE = re.compile(
+        r"^(?:please\s+)?close\s+(?:the\s+|this\s+)?(?:browser\s+)?tab(?:\s+in\s+(?P<b>.+?))?[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_REFRESH_RE = re.compile(
+        r"^(?:please\s+)?(?:refresh|reload)\s+(?:the\s+)?(?:page|tab|browser|chrome|edge)[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_LIST_TABS_RE = re.compile(
+        r"^(?:please\s+)?(?:list|show|what\s+are)\s+(?:all\s+)?(?:the\s+)?(?:open\s+)?(?:browser\s+)?tabs(?:\s+in\s+(?P<b>chrome|edge|brave|firefox|browser))?[\s.?!]*$|"
+        r"^(?:please\s+)?what\s+tabs\s+(?:do\s+i\s+have\s+open|are\s+open)(?:\s+in\s+(?P<b2>chrome|edge|brave|firefox|browser))?[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_NEXT_TAB_RE = re.compile(
+        r"^(?:please\s+)?(?:go\s+to\s+)?next\s+(?:browser\s+)?tab[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_PREV_TAB_RE = re.compile(
+        r"^(?:please\s+)?(?:go\s+to\s+)?(?:previous|prev|prior)\s+(?:browser\s+)?tab[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_REOPEN_TAB_RE = re.compile(
+        r"^(?:please\s+)?(?:reopen|restore|undo\s+close)\s+(?:the\s+)?(?:last\s+)?(?:closed\s+)?(?:browser\s+)?tab[\s.?!]*$",
+        re.IGNORECASE,
+    )
+    _DESKTOP_ZOOM_RE = re.compile(
+        r"^(?:please\s+)?(?:browser\s+)?zoom\s+(?P<dir>in|out|reset)(?:\s+in\s+browser)?[\s.?!]*$",
+        re.IGNORECASE,
+    )
+
+    def _match_desktop_browser_tab(text: str) -> dict[str, Any] | None:
+        m = _DESKTOP_TAB_RE.match(text.strip())
+        if not m:
+            return None
+        tab = (m.group("tab") or m.group("tab2") or "").strip()
+        b = (m.group("b1") or "chrome").strip()
+        return {"tab": tab, "b1": b} if tab else None
+
+    def _match_desktop_browser_new_tab(text: str) -> dict[str, Any] | None:
+        m = _DESKTOP_NEW_TAB_RE.match(text.strip())
+        if not m:
+            return None
+        b = (m.group("b") or "chrome").strip() if m.group("b") else "chrome"
+        url = (m.group("url") or "").strip()
+        return {"b": b, "url": url}
+
+    def _match_desktop_browser_close_tab(text: str) -> dict[str, Any] | None:
+        m = _DESKTOP_CLOSE_TAB_RE.match(text.strip())
+        if not m:
+            return None
+        b = (m.group("b") or "chrome").strip() if m.group("b") else "chrome"
+        return {"b": b}
+
+    def _match_desktop_browser_refresh(text: str) -> bool:
+        return bool(_DESKTOP_REFRESH_RE.match(text.strip().lower()))
+
+    def _handle_desktop_browser_tab(state, text, match_info=None, **_kw):
+        m = match_info or _match_desktop_browser_tab(text) or {}
+        tab = m.get("tab") or m.get("tab2") or ""
+        b = m.get("b1") or "chrome"
+        from nikki.automation import window_controller
+        ok, msg = window_controller.switch_browser_tab(tab, browser_app=b)
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "switch_browser_tab", tab)
+        return ActionResult(intent="DESKTOP_BROWSER_TAB", detail=tab, is_action=True, ok=ok)
+
+    def _handle_desktop_browser_new_tab(state, text, match_info=None, **_kw):
+        m = match_info or _match_desktop_browser_new_tab(text) or {}
+        b = m.get("b") or "chrome"
+        url = m.get("url") or ""
+        from nikki.automation import window_controller
+        ok, msg = window_controller.new_browser_tab(url=url, browser_app=b)
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "new_browser_tab", url)
+        return ActionResult(intent="DESKTOP_BROWSER_NEW_TAB", detail=url, is_action=True, ok=ok)
+
+    def _handle_desktop_browser_close_tab(state, text, match_info=None, **_kw):
+        m = match_info or _match_desktop_browser_close_tab(text) or {}
+        b = m.get("b") or "chrome"
+        from nikki.automation import window_controller
+        ok, msg = window_controller.close_browser_tab(browser_app=b)
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "close_browser_tab", b)
+        return ActionResult(intent="DESKTOP_BROWSER_CLOSE_TAB", detail=b, is_action=True, ok=ok)
+
+    def _handle_desktop_browser_refresh(state, text, match_info=None, **_kw):
+        from nikki.automation import window_controller
+        ok, msg = window_controller.refresh_browser()
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "refresh_browser", "page")
+        return ActionResult(intent="DESKTOP_BROWSER_REFRESH", is_action=True, ok=ok)
+
+    def _match_desktop_browser_list_tabs(text: str) -> dict[str, Any] | None:
+        m = _DESKTOP_LIST_TABS_RE.match(text.strip())
+        if not m:
+            return None
+        b = (m.group("b") or m.group("b2") or "chrome").strip()
+        return {"b": b}
+
+    def _handle_desktop_browser_list_tabs(state, text, match_info=None, **_kw):
+        m = match_info or _match_desktop_browser_list_tabs(text) or {}
+        b = m.get("b") or "chrome"
+        from nikki.automation import window_controller
+        ok, tabs, msg = window_controller.list_browser_tabs(browser_app=b)
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "list_browser_tabs", f"{len(tabs)} tabs")
+        return ActionResult(intent="DESKTOP_BROWSER_LIST_TABS", detail=str(tabs), is_action=True, ok=ok)
+
+    def _match_desktop_browser_next_tab(text: str) -> bool:
+        return bool(_DESKTOP_NEXT_TAB_RE.match(text.strip()))
+
+    def _handle_desktop_browser_next_tab(state, text, match_info=None, **_kw):
+        from nikki.automation import window_controller
+        ok, msg = window_controller.next_browser_tab()
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "next_browser_tab", "next")
+        return ActionResult(intent="DESKTOP_BROWSER_NEXT_TAB", is_action=True, ok=ok)
+
+    def _match_desktop_browser_prev_tab(text: str) -> bool:
+        return bool(_DESKTOP_PREV_TAB_RE.match(text.strip()))
+
+    def _handle_desktop_browser_prev_tab(state, text, match_info=None, **_kw):
+        from nikki.automation import window_controller
+        ok, msg = window_controller.previous_browser_tab()
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "previous_browser_tab", "previous")
+        return ActionResult(intent="DESKTOP_BROWSER_PREV_TAB", is_action=True, ok=ok)
+
+    def _match_desktop_browser_reopen_tab(text: str) -> bool:
+        return bool(_DESKTOP_REOPEN_TAB_RE.match(text.strip()))
+
+    def _handle_desktop_browser_reopen_tab(state, text, match_info=None, **_kw):
+        from nikki.automation import window_controller
+        ok, msg = window_controller.reopen_browser_tab()
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "reopen_browser_tab", "reopen")
+        return ActionResult(intent="DESKTOP_BROWSER_REOPEN_TAB", is_action=True, ok=ok)
+
+    def _match_desktop_browser_zoom(text: str) -> dict[str, Any] | None:
+        m = _DESKTOP_ZOOM_RE.match(text.strip())
+        if not m:
+            return None
+        return {"dir": m.group("dir").lower()}
+
+    def _handle_desktop_browser_zoom(state, text, match_info=None, **_kw):
+        m = match_info or _match_desktop_browser_zoom(text) or {}
+        direction = m.get("dir", "in")
+        from nikki.automation import window_controller
+        ok, msg = window_controller.zoom_browser(direction=direction)
+        tts.say(msg)
+        if ok:
+            cmd_mod._action_done(state, "zoom_browser", direction)
+        return ActionResult(intent="DESKTOP_BROWSER_ZOOM", detail=direction, is_action=True, ok=ok)
+
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_TAB", description="Switch to a specific tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_tab, handler=_handle_desktop_browser_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_NEW_TAB", description="Open a new tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_new_tab, handler=_handle_desktop_browser_new_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_CLOSE_TAB", description="Close the current tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_close_tab, handler=_handle_desktop_browser_close_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_REFRESH", description="Refresh or reload the current browser page", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_refresh, handler=_handle_desktop_browser_refresh))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_LIST_TABS", description="List open tabs in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_list_tabs, handler=_handle_desktop_browser_list_tabs))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_NEXT_TAB", description="Switch to the next tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_next_tab, handler=_handle_desktop_browser_next_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_PREV_TAB", description="Switch to the previous tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_prev_tab, handler=_handle_desktop_browser_prev_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_REOPEN_TAB", description="Reopen the last closed tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_reopen_tab, handler=_handle_desktop_browser_reopen_tab))
+    REGISTRY.register(Intent(name="DESKTOP_BROWSER_ZOOM", description="Zoom in or out in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_zoom, handler=_handle_desktop_browser_zoom))
 
     # ── Music & Media ────────────────────────────────────────────────────────
 
@@ -1701,7 +2541,17 @@ def register_all_intents(cmd_mod: Any) -> None:
         return _delegate_conversational(state, text, "ABOUT_NIKKI", emotion_hint="happy", body_hint="jump")
 
     def _handle_what_can_you_do(state, text, **_kw):
-        return _delegate_conversational(state, text, "WHAT_CAN_YOU_DO", emotion_hint="happy")
+        line = (
+            "I can handle system controls like checking your battery, CPU, RAM, disk space, volume, and locking your PC; "
+            "manage reminders, alarms, timers, notes, and to-do lists; "
+            "open apps, search YouTube, and play songs; "
+            "analyze your screen and debug code; "
+            "check weather, look up Wikipedia, and calculate math; "
+            "and conduct mock interviews or play games. "
+            "If you want to just chat, my AI brain is always ready too!"
+        )
+        tts.perform(line, "happy")
+        return ActionResult(intent="WHAT_CAN_YOU_DO")
 
     def _handle_fun_fact(state, text, **_kw):
         return _delegate_conversational(state, text, "FUN_FACT", emotion_hint="curious")
@@ -1849,7 +2699,20 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="APOLOGY", description="Respond to user's apology with kindness", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: len(t.split()) <= 6 and any(w in t.lower() for w in ("sorry", "my bad", "i apologize", "excuse me", "pardon me")), handler=_handle_apology))
     REGISTRY.register(Intent(name="USER_EMPATHY", description="Support the user when they share how they are feeling", risk=Risk.LOW, priority=64, category="Companion", matcher=_match_empathy, handler=_handle_user_empathy))
     REGISTRY.register(Intent(name="ABOUT_NIKKI", description="Tell the user who Nikki is and what she can do", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: _asks_about_nikki(t), handler=_handle_about_nikki))
-    REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities conversationally", risk=Risk.LOW, priority=62, category="General", matcher=lambda t: any(p in t.lower() for p in ("what can you do", "what are your skills", "how can you help", "what do you do", "what else can you do", "what kind of things can you do", "what things can you do", "what all can you do")), handler=_handle_what_can_you_do))
+    def _matches_what_can_you_do(t: str) -> bool:
+        clean = t.lower().strip()
+        phrases = (
+            "what can you do", "what are your skills", "how can you help", "what do you do",
+            "what else can you do", "what kind of things can you do", "what things can you do",
+            "what all can you do", "what can nikki do", "things nikki can do", "overall things nikki can do",
+            "what are all the things you can do", "tell me what you can do", "show what you can do",
+            "what can you do based on", "things you can do", "show your capabilities", "your capabilities"
+        )
+        if any(p in clean for p in phrases):
+            return True
+        return bool(re.search(r"\b(what|things|list|show)\b.*\b(nikki|you)\b.*\b(can do|capabilities|skills)\b", clean))
+
+    REGISTRY.register(Intent(name="WHAT_CAN_YOU_DO", description="Explain Nikki's capabilities based on conditions and tools", risk=Risk.LOW, priority=62, category="General", matcher=_matches_what_can_you_do, handler=_handle_what_can_you_do))
     REGISTRY.register(Intent(name="FUN_FACT", description="Share a curious or interesting fun fact", risk=Risk.LOW, priority=60, category="Companion", matcher=["tell me a fact", "fun fact", "tell me something interesting", "random fact", "interesting fact"], handler=_handle_fun_fact))
     REGISTRY.register(Intent(name="HOW_IS_YOUR_DAY", description="Check in on Nikki's day and activities", risk=Risk.LOW, priority=61, category="Companion", matcher=["how is your day", "how's your day", "how has your day been", "how was your day", "how's it going", "how are things"], handler=_handle_how_is_your_day))
     REGISTRY.register(Intent(name="CONVERSATIONAL_OK", description="Acknowledge conversational affirmative remarks", risk=Risk.LOW, priority=55, category="Companion", matcher=lambda t: t.strip().lower() in ("ok", "okay", "cool", "awesome", "great", "nice", "sounds good", "sweet", "perfect"), handler=_handle_ok))

@@ -12,15 +12,40 @@ from contextlib import contextmanager
 os.environ.setdefault("OPENCV_LOG_LEVEL", "OFF")
 os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
 
-import cv2
+from typing import Any
 
 from nikki.core import debug_log
 from nikki.core.config import CAMERA_BACKEND, CAMERA_FPS, CAMERA_HEIGHT, CAMERA_INDEX, CAMERA_WIDTH
 
-_BACKENDS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
+
+class _LazyCV2:
+    """Proxy that defers importing cv2 until first used.
+    Avoids ~340 ms dependency import on the main thread during startup."""
+
+    def __init__(self) -> None:
+        self.__dict__["_real"] = None
+
+    def _load(self):
+        real = self.__dict__["_real"]
+        if real is None:
+            import cv2 as real_cv
+            self.__dict__["_real"] = real_cv
+            return real_cv
+        return real
+
+    def __getattr__(self, name: str):
+        return getattr(self._load(), name)
+
+    def __setattr__(self, name: str, value: Any):
+        setattr(self._load(), name, value)
 
 
-def open_camera(target_index: int | None = None, backend: str | None = None) -> cv2.VideoCapture | None:
+cv2: Any = _LazyCV2()
+
+_BACKENDS = {"dshow": 700, "msmf": 1400, "any": 0}
+
+
+def open_camera(target_index: int | None = None, backend: str | None = None) -> Any | None:
     """Open camera on target_index or configured index, with robust backend fallback."""
     chosen_backend_name = (backend or CAMERA_BACKEND).strip().lower()
     backends_to_try = []

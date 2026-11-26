@@ -86,9 +86,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import cv2
-# mediapipe loads lazily (gestures._mediapipe): ~5 s and matplotlib at startup otherwise.
-import pyautogui
+from nikki.interaction.system_control import pyautogui
+
+cv2 = None
+
+
+def _get_cv2():
+    global cv2
+    if cv2 is None:
+        import cv2 as _cv2
+        cv2 = _cv2
+    return cv2
 
 from nikki.core import debug_log, power
 from nikki.perception import vision_games
@@ -594,6 +602,11 @@ class HandPlayController:
             self._run_camera()
 
     def _run_camera(self) -> None:
+        from nikki.perception.gestures import mediapipe_installed
+
+        if not mediapipe_installed():  # an optional extra
+            self._publish([(HAND_PLAY_STOPPED_EVENT, {"reason": "no_mediapipe"})])
+            return
         max_hands = 2 if self._session.mode == "scale" else 1
         hands = _make_hands(max_hands)
         cam = open_camera()
@@ -629,7 +642,8 @@ class HandPlayController:
                         # without a pause this spun a CPU core at 100%.
                         time.sleep(_READ_RETRY_S)
                         continue
-                    frame = cv2.flip(frame, 1)
+                    _cv = _get_cv2()
+                    frame = _cv.flip(frame, 1)
                     frame_count += 1
                     if frame_count % _FRAME_CACHE_EVERY == 0:
                         with self._frame_lock:
@@ -647,7 +661,7 @@ class HandPlayController:
 
                     if no_hand_streak >= _IDLE_HAND_FRAMES and frame_count % _IDLE_SKIP_EVERY != 0:
                         continue  # no hands for a while -- halve inference cost, same as gestures.py
-                    result = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    result = hands.process(_cv.cvtColor(frame, _cv.COLOR_BGR2RGB))
                     landmark_sets = result.multi_hand_landmarks or []
                     no_hand_streak = 0 if landmark_sets else no_hand_streak + 1
 

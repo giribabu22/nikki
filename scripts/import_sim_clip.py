@@ -111,6 +111,10 @@ def main() -> int:
     if not name.startswith("sim"):
         sys.exit("sandbox clip names must start with 'sim' (keeps them apart from the hand-made clips)")
     action = args.action or "".join("_" + c.lower() if c.isupper() else c for c in name).lstrip("_")
+    # Built-in timeline names in Michelle.qml that would collide if a sim clip reuses them:
+    builtin_timeline_names = {t[0] for t in R.TIMELINES if not t[0].startswith("sim")}
+    if action in builtin_timeline_names and not action.startswith("sim_"):
+        action = f"sim_{action}"
     times, poses, hips = convert(clip, bones, order, root)
 
     for stale in R.MICHELLE_ANIM.glob(f"mixamorig_*_{name}.qad"):

@@ -38,12 +38,29 @@ import json
 import os
 import sys
 import time
+from typing import Any
 
-import cv2
 import numpy as np
 
-from nikki.perception.camera import camera_turn, open_camera
+from nikki.perception.camera import camera_turn, cv2, open_camera
 from nikki.core.config import DATA_DIR
+
+
+class _LazyCascade:
+    def __init__(self) -> None:
+        self.__dict__["_real"] = None
+
+    def _load(self):
+        real = self.__dict__["_real"]
+        if real is None:
+            real_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            self.__dict__["_real"] = real_cascade
+            return real_cascade
+        return real
+
+    def __getattr__(self, name: str):
+        return getattr(self._load(), name)
+
 
 FACE_DIR = DATA_DIR / "face_auth"
 FACE_DIR.mkdir(parents=True, exist_ok=True)
@@ -51,7 +68,7 @@ FACE_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_FILE = FACE_DIR / "model.yml"
 LABELS_FILE = FACE_DIR / "labels.json"
 SAMPLE_COUNTS_FILE = FACE_DIR / "sample_counts.json"
-CASCADE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+CASCADE: Any = _LazyCascade()
 
 def _threshold_from_env() -> float:
     try:

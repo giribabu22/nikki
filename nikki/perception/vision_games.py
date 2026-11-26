@@ -14,7 +14,17 @@ from __future__ import annotations
 
 import time
 
-import cv2
+cv2 = None
+
+
+def _get_cv2():
+    global cv2
+    if cv2 is None:
+        import cv2 as _cv2
+        cv2 = _cv2
+    return cv2
+
+
 # mediapipe loads lazily when a game's tracker is built (see below).
 
 from nikki.perception.camera import open_camera
@@ -88,8 +98,9 @@ class _CameraSession:
         ok, frame = self._cam.read()
         if not ok:
             return None
-        frame = cv2.flip(frame, 1)
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        _cv = _get_cv2()
+        frame = _cv.flip(frame, 1)
+        rgb = _cv.cvtColor(frame, _cv.COLOR_BGR2RGB)
         result = self._hands.process(rgb)
         if not result.multi_hand_landmarks:
             return None
@@ -107,6 +118,10 @@ def read_gesture(timeout_s: float = 6.0, stable_frames: int = 4, now_fn=None) ->
     misread, same idea as gestures.py's click debounce) or timeout_s
     elapses. Returns the settled shape, or None on timeout."""
     global camera_busy
+    from nikki.perception.gestures import mediapipe_installed
+
+    if not mediapipe_installed():  # an optional extra: the caller asks by voice instead
+        return None
     now = now_fn or time.monotonic
     session = _CameraSession()
     camera_busy = True
@@ -134,6 +149,10 @@ def watch_for_gesture(max_wait_s: float = 3.0, target: str = "gun", now_fn=None)
     a reaction-time game) -- and returns the elapsed seconds from the call,
     or None if it never appears within max_wait_s."""
     global camera_busy
+    from nikki.perception.gestures import mediapipe_installed
+
+    if not mediapipe_installed():
+        return None
     now = now_fn or time.monotonic
     session = _CameraSession()
     camera_busy = True

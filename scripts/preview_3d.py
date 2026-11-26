@@ -64,18 +64,25 @@ MODELS = [
 ]
 
 ACTIONS = [
-    # (Button text, Status label, {model_type: action_name})
+    # Row 0: Locomotion & Performance
     ("Idle 🌸", "Idle (Looping)", {"girl": "Idle", "robot": "Idle", "human": "idle", "michelle": "idle"}),
-    ("Walk 🚶", "Walk (Looping)", {"girl": "Walk", "robot": "Walking", "human": "walk", "michelle": "walk"}),
+    ("Walk 🚶", "Walk (Physics)", {"girl": "Walk", "robot": "Walking", "human": "walk", "michelle": "sim_walk"}),
     ("Run 🏃", "Run (Looping)", {"girl": "Run", "robot": "Running", "human": "run", "michelle": "run"}),
-    ("Dance 💃", "Dance (One-shot)", {"girl": "Cheer", "robot": "Dance", "human": "dance", "michelle": "dance"}),
+    ("Dance 💃", "Samba Dance (Physics)", {"girl": "Cheer", "robot": "Dance", "human": "dance", "michelle": "sim_dance"}),
+    # Row 1: Gestures & Poses
     ("Wave 👋", "Wave (One-shot)", {"girl": "Wave", "robot": "Wave", "human": "wave", "michelle": "wave"}),
-    ("Cheer ✨", "Cheer / Jump", {"girl": "Cheer", "robot": "Jump", "human": "cheer", "michelle": "cheer"}),
-    ("Sit 🪑", "Sit / Pose", {"girl": "SitIdle", "robot": "Sitting", "human": "sit", "michelle": "pose"}),
+    ("Cheer ✨", "Cheer (One-shot)", {"girl": "Cheer", "robot": "Jump", "human": "cheer", "michelle": "cheer"}),
+    ("Sit 🪑", "Sit Down", {"girl": "SitIdle", "robot": "Sitting", "human": "sit", "michelle": "sit"}),
     ("Stand 🧍", "Stand Up", {"girl": "StandUp", "robot": "Standing", "human": "idle", "michelle": "idle"}),
+    # Row 2: Emotions & Perception
     ("Happy 😊", "Happy / Yes", {"girl": "Expression_happy", "robot": "Yes", "human": "turn", "michelle": "happy"}),
     ("Shy 🥺", "Shy / Head Shake", {"girl": "Expression_shy", "robot": "No", "human": "idle", "michelle": "shy"}),
     ("Surprise 😲", "Surprise / Flair", {"girl": "Expression_surprised", "robot": "ThumbsUp", "human": "jump", "michelle": "surprise"}),
+    # Row 3: Physics & Simulation moves from nikki-sim
+    ("Jump 🦘", "Physics Jump", {"girl": "Cheer", "robot": "Jump", "human": "jump", "michelle": "sim_jump"}),
+    ("Balance ⚖️", "Balance Recovery (Physics)", {"girl": "Idle", "robot": "Idle", "human": "idle", "michelle": "sim_balance"}),
+    ("Stumble 💥", "Stumble Recovery (Physics)", {"girl": "Expression_shy", "robot": "No", "human": "turn", "michelle": "sim_stumble_back"}),
+    ("Land 🛬", "Impact Landing (Physics)", {"girl": "Cheer", "robot": "Jump", "human": "jump", "michelle": "sim_land_soft"}),
 ]
 
 
@@ -92,13 +99,13 @@ class PreviewWindow(QWidget):
                 font-family: 'Segoe UI', sans-serif;
             }
         """)
-        self.resize(400, 650)
+        self.resize(400, 680)
         screen = QApplication.primaryScreen()
         if screen:
             geom = screen.availableGeometry()
             self.move(
                 geom.x() + (geom.width() - 400) // 2,
-                geom.y() + (geom.height() - 650) // 2,
+                geom.y() + (geom.height() - 680) // 2,
             )
 
         self._drag_pos = QPoint()
@@ -194,23 +201,32 @@ class PreviewWindow(QWidget):
         self.lbl_status.setStyleSheet("color: #ec4899; font-size: 11px; font-weight: bold; padding: 2px;")
         panel_layout.addWidget(self.lbl_status)
 
-        # Action Grid: 3 rows x 4 columns
+        # Action Grid: 4 rows x 4 columns
         grid = QGridLayout()
         grid.setContentsMargins(0, 2, 0, 0)
         grid.setSpacing(4)
 
-        for idx, (btn_name, status_desc, mapping) in enumerate(ACTIONS):
+        for idx in range(11):
+            btn_name, status_desc, mapping = ACTIONS[idx]
             r = idx // 4
             c = idx % 4
             btn = QPushButton(btn_name)
             btn.clicked.connect(self._make_action_handler(mapping, status_desc))
             grid.addWidget(btn, r, c)
 
-        # 12th button (Row 2, Column 3): Listen (Microphone Aura)
+        # 12th button (Row 2, Column 3): Listen (Microphone Aura & Audio Pulse)
         btn_listen = QPushButton("Listen 🎙")
-        btn_listen.setToolTip("Trigger reactive listening glow")
+        btn_listen.setToolTip("Trigger reactive listening glow and speech audio bob")
         btn_listen.clicked.connect(self._on_listen)
         grid.addWidget(btn_listen, 2, 3)
+
+        # Row 3 (4 physics moves: Jump, Balance, Stumble, Land)
+        for idx in range(11, len(ACTIONS)):
+            btn_name, status_desc, mapping = ACTIONS[idx]
+            col = idx - 11
+            btn = QPushButton(btn_name)
+            btn.clicked.connect(self._make_action_handler(mapping, status_desc))
+            grid.addWidget(btn, 3, col)
 
         panel_layout.addLayout(grid)
         layout.addWidget(panel)
@@ -233,7 +249,7 @@ class PreviewWindow(QWidget):
             root = self.view3d._root()
             if root is not None:
                 current = root.property("action")
-                if current in ("Idle", "idle") and "One-shot" in self.lbl_status.text():
+                if current in ("Idle", "idle") and not self.lbl_status.text().startswith("Action: Idle") and not self.lbl_status.text().startswith("Action: Listening"):
                     self.lbl_status.setText("Action: Idle (Looping)")
         except Exception:
             pass
@@ -251,9 +267,14 @@ class PreviewWindow(QWidget):
                 app.quit()
 
     def _on_listen(self) -> None:
-        self.lbl_status.setText("Action: Listening (Aura Active)")
+        self.lbl_status.setText("Action: Listening (Aura & Voice Active)")
         self.view3d.set_status("listening")
-        QTimer.singleShot(3000, lambda: self.view3d.set_status("idle"))
+        self.view3d.apply({"voiceLevel": 1.0, "talkBob": 3.0})
+        QTimer.singleShot(2500, lambda: (
+            self.view3d.set_status("idle"),
+            self.view3d.apply({"voiceLevel": 0.0, "talkBob": 0.0}),
+            self.lbl_status.setText("Action: Idle (Looping)")
+        ))
 
     def _on_model_changed(self, idx: int) -> None:
         if 0 <= idx < len(MODELS):

@@ -24,16 +24,18 @@ class LevelMeter:
         with self._lock:
             self._level = min(rms * 15.0, 1.0)
 
-    def start(self) -> None:
+    def start(self, device: int | str | None = None) -> None:
         if self._stream is not None:
             return
         try:
-            self._stream = sd.InputStream(channels=1, samplerate=16_000, callback=self._callback)
+            self._stream = sd.InputStream(device=device, channels=1, samplerate=16_000, callback=self._callback)
             self._stream.start()
         except Exception:
-            # No input device, device busy in exclusive mode, etc -- the
-            # waveform just stays flat, it's not worth failing the whole tap.
-            self._stream = None
+            try:
+                self._stream = sd.InputStream(channels=1, samplerate=16_000, callback=self._callback)
+                self._stream.start()
+            except Exception:
+                self._stream = None
 
     def stop(self) -> None:
         if self._stream is not None:
@@ -45,6 +47,10 @@ class LevelMeter:
             self._stream = None
         with self._lock:
             self._level = 0.0
+
+    @property
+    def is_running(self) -> bool:
+        return self._stream is not None
 
     @property
     def level(self) -> float:

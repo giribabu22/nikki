@@ -32,9 +32,13 @@ def test_appearance_lists_the_same_models_as_the_menu():
 @pytest.mark.parametrize("model", AVATAR_3D_MODELS)
 def test_every_mapped_action_is_one_the_model_plays(model):
     path = MODEL_QML[model]
+    blend_path = path.parent / f"{path.stem}Blend.qml"
+    if blend_path.is_file():
+        path = blend_path
     if not path.is_file():
         pytest.skip(f"{path.name} not present")
-    known = set(re.findall(r'currentAction === "(\w+)"', path.read_text(encoding="utf-8")))
+    text = path.read_text(encoding="utf-8")
+    known = set(re.findall(r'currentAction === "(\w+)"', text)) | set(re.findall(r'"(\w+)":\s*clip_\w+_timeline', text))
     mapped = set(avatar_3d._ACTIONS[model].values()) | avatar_3d._SELF_ENDING[model]
     if model in avatar_3d.PERCH_ACTION:
         mapped.add(avatar_3d.PERCH_ACTION[model])
@@ -87,7 +91,7 @@ def test_walking_interrupts_a_gesture_right_away():
     d = AvatarDriver("michelle")
     _frame(d)
     _frame(d, action="wave")
-    assert _frame(d, action="walk", playing="wave")["action"] == "walk"
+    assert _frame(d, action="walk", playing="wave")["action"] == d.action_for("walk")
 
 
 def test_robot_gestures_now_finish_by_themselves_and_are_let_finish():
@@ -117,9 +121,9 @@ def test_her_voice_starting_nods_into_the_line_and_pulses_the_glow():
     d = AvatarDriver("michelle")
     _frame(d)
     started = _frame(d, voice_live=True, mouth_open=True)
-    assert started == {"action": "happy", "voiceLevel": 1.0, "talkBob": 3.5}
+    assert started == {"action": "talk", "voiceLevel": 1.0, "talkBob": 3.5}
     # Only on the line's first tick, not every tick of it.
-    assert _frame(d, voice_live=True, mouth_open=False, playing="happy") == {"voiceLevel": 0.4, "talkBob": 0.0}
+    assert _frame(d, voice_live=True, mouth_open=False, playing="talk") == {"voiceLevel": 0.4, "talkBob": 0.0}
     assert _frame(d, voice_live=False, playing="idle") == {"action": "idle", "voiceLevel": 0.0}
 
 
@@ -330,7 +334,7 @@ def test_michelle_seated_clips_breathe_and_the_scene_frames_them():
         _mtype, hips = R.read_qad(anim / f"mixamorig_Hips_position_{clip}.qad")
         assert abs(hips[0][2][2]) < 30  # hips down near the ground (standing: ~102)
     scene = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
-    assert "seated ? 0.58 : 0.84" in scene
+    assert "seated ? 0.75 : 1.01" in scene
 
 
 # -- the robot's feet stay joined to its legs ----------------------------------------
@@ -401,3 +405,48 @@ def test_the_perch_pose_is_in_michelles_model_and_has_a_seat_line():
     text = (avatar_3d.SCENE_DIR / "michelle" / "MichelleBlend.qml").read_text(encoding="utf-8")
     assert '"perch": clip_perch_timeline' in text
     assert 0.0 < avatar_3d.PERCH_DANGLE["michelle"] < 0.6
+
+
+def test_all_physical_simulation_actions_mapped_for_michelle():
+    actions = avatar_3d._ACTIONS["michelle"]
+    required_sim_actions = [
+        "dance", "sim_dance", "run", "sim_run", "walk",
+        "jump", "sim_jump", "balance", "sim_balance",
+        "land", "land_soft", "land_hard", "sim_land_soft", "sim_land_hard",
+        "stumble", "stumble_back", "stumble_side", "sim_stumble_back", "sim_stumble_side"
+    ]
+    for action in required_sim_actions:
+        assert action in actions, f"Missing mapping for '{action}' in michelle"
+
+
+def test_simulation_reactions_are_self_ending_so_they_never_freeze():
+    self_ending = avatar_3d._SELF_ENDING["michelle"]
+    required_oneshots = [
+        "sim_jump", "sim_land_soft", "sim_land_hard",
+        "sim_stumble_back", "sim_stumble_side", "sim_balance"
+    ]
+    for action in required_oneshots:
+        assert action in self_ending, f"Action '{action}' must be self-ending"
+
+
+@pytest.mark.parametrize("model", ["human", "girl", "robot"])
+def test_all_models_have_graceful_simulation_fallbacks(model):
+    actions = avatar_3d._ACTIONS[model]
+    for key in ("jump", "land", "land_soft", "land_hard", "stumble", "stumble_back", "stumble_side", "balance"):
+        assert key in actions, f"Model '{model}' missing fallback for '{key}'"
+
+
+def test_desktop_scene_camera_framing_preserves_scale_across_models():
+    # MichelleDesktopScene compactDistance = 2.40 for height = 300 -> ratio 0.008
+    text = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
+    assert "compactDistance: 2.40" in text
+    assert "seated ? 0.75 : 1.01" in text
+
+    # Clonex compactDistance = 2.32
+    clonex_text = (avatar_3d.SCENE_DIR / "clonex" / "ClonexDesktopScene.qml").read_text(encoding="utf-8")
+    assert "compactDistance: 2.32" in clonex_text
+
+    # Robot compactDistance = 8.52
+    robot_text = (avatar_3d.SCENE_DIR / "robot" / "RobotDesktopScene.qml").read_text(encoding="utf-8")
+    assert "compactDistance: 8.52" in robot_text
+

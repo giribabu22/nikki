@@ -1,7 +1,13 @@
-"""Text-to-speech. OmniVoice (k2-fsa/OmniVoice) -- a local, GPU-backed
-zero-shot diffusion TTS model -- replaces the previous pyttsx3 backend for
-more expressive, natural speech. Model weights download from Hugging Face
-on first use; after that everything runs locally, offline, on the GPU.
+"""Text-to-speech. Three voices share one pipeline (queue, playback, mouth
+sync, interruption): Kokoro (kokoro_voice.py, the default -- a small ONNX
+model on the CPU, ~0.5 GB of RAM), OmniVoice (opt-in with
+NIKKI_TTS_BACKEND=omnivoice -- a GPU diffusion model with designed, cloned
+voices, but torch + CUDA and several GB of RAM/VRAM), and Windows' built-in
+voice (light_voice.py -- a few MB, for tiny machines or as the fallback).
+NIKKI_TTS_BACKEND=kokoro|omnivoice|light picks one outright.
+
+The rest of this docstring is about OmniVoice. Model weights download from
+Hugging Face on first use; after that everything runs locally, offline.
 
 Voice Design mode (picking a voice via `instruct` alone, e.g. "female,
 moderate pitch") re-samples a slightly different-sounding voice on EVERY
@@ -33,9 +39,34 @@ import time
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-import sounddevice as sd
+
+
+class _LazySoundDevice:
+    """Proxy that defers importing sounddevice until first used.
+    Avoids ~300 ms PortAudio device probe on the main thread during startup."""
+
+    def __init__(self) -> None:
+        self.__dict__["_real"] = None
+
+    def _load(self):
+        real = self.__dict__["_real"]
+        if real is None:
+            import sounddevice as real_sd
+            self.__dict__["_real"] = real_sd
+            return real_sd
+        return real
+
+    def __getattr__(self, name: str):
+        return getattr(self._load(), name)
+
+    def __setattr__(self, name: str, value):
+        setattr(self._load(), name, value)
+
+
+sd: Any = _LazySoundDevice()
 
 # torch and OmniVoice are NOT imported here. Importing them costs seconds
 # on the main thread and hundreds of MB of RAM before she has said a word
@@ -92,7 +123,7 @@ def _import_voice_stack() -> bool:
 
 from nikki.avatar import performance
 from nikki.core import debug_log, latency, resources
-from nikki.interaction import light_voice, voice_delivery, voice_interrupt
+from nikki.interaction import kokoro_voice, light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
 
 # Strips characters that read badly out loud rather than sensibly: markdown/
@@ -344,6 +375,10 @@ class Voice:
     instruct: str
     prompt_file: Path
     effect: str | None = None
+    # The same character in Kokoro (the default voice): a preset or a blend
+    # of presets ("af_heart:70,af_sky:30") and a base pitch factor.
+    kokoro: str = kokoro_voice.DEFAULT_VOICE
+    kokoro_pitch: float = 1.0
 
 
 # Her voice follows the avatar she's wearing (ui_avatar_3d.py calls
@@ -352,14 +387,21 @@ class Voice:
 # it, designed the first time it's needed.
 DEFAULT_VOICE = "nikki"
 VOICES: dict[str, Voice] = {
-    DEFAULT_VOICE: Voice(_VOICE_INSTRUCT, _VOICE_PROMPT_FILE),
+    # Nikki: bright and a little young -- Kokoro's best voice with some of
+    # its youngest-sounding one mixed in, nudged up in pitch.
+    DEFAULT_VOICE: Voice(_VOICE_INSTRUCT, _VOICE_PROMPT_FILE, kokoro="af_heart:70,af_sky:30", kokoro_pitch=1.04),
     # Michelle: a realistic young woman -- a natural adult voice. (Adding an
     # accent made voice design fail 2 times in 3 -- a drone, not speech.)
-    "michelle": Voice("female, young adult, moderate pitch", DATA_DIR / "voice_prompt_michelle.pt"),
+    "michelle": Voice("female, young adult, moderate pitch", DATA_DIR / "voice_prompt_michelle.pt", kokoro="af_bella"),
     # CloneX: sleek and composed -- a calm, lower voice.
-    "clonex": Voice("female, young adult, low pitch", DATA_DIR / "voice_prompt_clonex.pt"),
+    "clonex": Voice(
+        "female, young adult, low pitch", DATA_DIR / "voice_prompt_clonex.pt", kokoro="bf_emma", kokoro_pitch=0.97
+    ),
     # The robot: a bright little voice with a metallic ring.
-    "robot": Voice("female, child, high pitch", DATA_DIR / "voice_prompt_robot.pt", effect="robot"),
+    "robot": Voice(
+        "female, child, high pitch", DATA_DIR / "voice_prompt_robot.pt", effect="robot",
+        kokoro="af_sky", kokoro_pitch=1.08,
+    ),
 }
 _voice_name = DEFAULT_VOICE
 
@@ -424,11 +466,26 @@ def _wants_light_voice() -> bool:
 # Decided once at import (tests switch it off next to _HAS_OMNIVOICE); the
 # worker also switches it on if OmniVoice turns out not to load.
 _LIGHT_VOICE = _wants_light_voice()
+# Kokoro, the default voice, wins over both when it's wanted
+# (kokoro_voice.wanted(): installed, and NIKKI_TTS_BACKEND isn't
+# light/omnivoice). Decided once at import like _LIGHT_VOICE; the worker
+# switches it off (to the light voice) if Kokoro can't be loaded.
+_KOKORO_VOICE = kokoro_voice.wanted()
 
 
 def voice_available() -> bool:
-    """Is there any voice to speak with -- OmniVoice or the light one?"""
-    return _HAS_OMNIVOICE or _LIGHT_VOICE
+    """Is there any voice to speak with -- Kokoro, OmniVoice or the light one?"""
+    return _KOKORO_VOICE or _HAS_OMNIVOICE or _LIGHT_VOICE
+
+
+def voice_backend() -> str:
+    """Which voice she speaks with: "kokoro", "omnivoice", "light" or
+    "none" -- the same precedence _load_model() follows."""
+    if _KOKORO_VOICE:
+        return "kokoro"
+    if _LIGHT_VOICE:
+        return "light"
+    return "omnivoice" if _HAS_OMNIVOICE else "none"
 
 
 def _idle_unload_s() -> float:
@@ -456,8 +513,27 @@ def _free_voice_memory() -> None:
         pass
 
 
+def _load_kokoro(progress_cb=None) -> "kokoro_voice.KokoroVoice":
+    """Kokoro, downloading its files first if this is the first run, then
+    warmed up with a throwaway word: the first real synthesis otherwise
+    pays ~5 s of one-time setup (espeak, ONNX Runtime's graph)."""
+    if not kokoro_voice.files_present():
+        print(f"Nikki: downloading my voice (~{kokoro_voice.download_size_mb()} MB, once)...", flush=True)
+    try:
+        model = kokoro_voice.load(progress_cb)
+        model.generate("Hi.")
+    except kokoro_voice.KokoroUnavailable as exc:
+        raise VoiceStackUnavailable(str(exc)) from exc
+    except Exception as exc:  # a broken install shows up on the first line, not at import
+        raise VoiceStackUnavailable(f"Kokoro failed ({type(exc).__name__}: {exc})") from exc
+    print("Nikki: using the Kokoro voice", flush=True)
+    return model
+
+
 def _load_model() -> OmniVoice:
     global _DEVICE, _DTYPE
+    if _KOKORO_VOICE:
+        return _load_kokoro()
     if _LIGHT_VOICE:
         print("Nikki: using the light voice (Windows built-in speech)", flush=True)
         return light_voice.LightVoice(_SAMPLE_RATE)
@@ -492,6 +568,8 @@ def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> Vo
     voice = voice or VOICES[DEFAULT_VOICE]
     if isinstance(model, light_voice.LightVoice):
         return None  # one built-in voice: nothing to clone or design
+    if isinstance(model, kokoro_voice.KokoroVoice):
+        return model.style(voice.kokoro, voice.kokoro_pitch)  # preset voices: nothing to design either
     if not _import_voice_stack():
         raise VoiceStackUnavailable(str(_OMNIVOICE_MISSING))
     if voice.prompt_file.exists():
@@ -563,19 +641,22 @@ def _drain_unspoken() -> None:
 
 
 def _worker() -> None:
-    global _LIGHT_VOICE
+    global _LIGHT_VOICE, _KOKORO_VOICE
     try:
         model = _load_model()
     except VoiceStackUnavailable as exc:
         if light_voice.installed():
-            # OmniVoice is installed but won't load: speak with the light
-            # voice rather than not at all.
-            print(f"Nikki: OmniVoice couldn't be loaded ({exc})", flush=True)
+            # Kokoro or OmniVoice is installed but won't load (no network
+            # for the first download, a broken install): speak with the
+            # light voice rather than not at all.
+            print(f"Nikki: {'Kokoro' if _KOKORO_VOICE else 'OmniVoice'} couldn't be loaded ({exc})", flush=True)
+            _KOKORO_VOICE = False
             _LIGHT_VOICE = True
             model = _load_model()
         else:
             # say() skips speech from here on (_HAS_OMNIVOICE is now False);
             # the lines already queued must not leave their callers waiting.
+            _KOKORO_VOICE = False
             print(f"Nikki: TTS unavailable ({exc}) -- skipping speech", flush=True)
             _drain_unspoken()
             return

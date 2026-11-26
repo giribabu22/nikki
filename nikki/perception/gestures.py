@@ -93,7 +93,7 @@ import time
 from enum import Enum
 from typing import TYPE_CHECKING, NamedTuple
 
-import cv2
+from nikki.perception.camera import cv2
 
 # mediapipe is imported the first time the camera loop builds a tracker, not
 # here: importing it costs ~5 s and pulls in matplotlib (~100 MB RSS), and
@@ -110,7 +110,19 @@ def _mediapipe():
     return mp
 
 
-import pyautogui  # noqa: E402
+def mediapipe_installed() -> bool:
+    """mediapipe is an optional extra (it pulls in jax + matplotlib, ~350 MB):
+    the camera features that need it check first and say they're off,
+    rather than dying on an ImportError in their thread."""
+    import importlib.util
+
+    try:
+        return mp is not None or importlib.util.find_spec("mediapipe") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+from nikki.interaction.system_control import pyautogui
 
 from nikki.core import debug_log, power
 from nikki.core.config import GESTURE_CURSOR_SPEED, GESTURE_DEADZONE_DEG
@@ -778,11 +790,13 @@ class _OneEuroFilter:
         self._t = None
 
 
-def _head_angle_speed(angle_deg: float, max_speed: float = _HEAD_MAX_SPEED) -> float:
+def _head_angle_speed(angle_deg: float, max_speed: float | None = None) -> float:
     """Signed head offset from center (degrees) -> signed cursor speed in
     px/sec: zero inside _HEAD_DEADZONE_DEG, rising along a power curve
     (_HEAD_CURVE_POWER) to `max_speed` at _HEAD_MAX_DEG, capped beyond.
     Pure, camera-free, testable."""
+    if max_speed is None:
+        max_speed = _HEAD_MAX_SPEED
     magnitude = abs(angle_deg)
     if magnitude <= _HEAD_DEADZONE_DEG:
         return 0.0
@@ -1949,6 +1963,10 @@ class GestureController:
             self._run_camera()
 
     def _run_camera(self) -> None:
+        if not mediapipe_installed():
+            self._publish_hand_frame(present=False)
+            self._publish_stopped("no_mediapipe")
+            return
         hands = _make_hands()
         face_mesh = _make_face_mesh()
         cam = self._open_camera()

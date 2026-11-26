@@ -116,6 +116,11 @@ def main() -> None:
     # downloads them on first run via pip in the background while Nikki starts up.
     _run_bootstrapper_if_needed()
 
+    # Brain on a local Ollama: start the server and pick an installed model
+    # in the background, so her first reply isn't the offline fallback.
+    import threading
+    threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
+
     # First, so the model loads (a few seconds, in its own process) while
     # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.
     local_brain.start()
@@ -143,6 +148,17 @@ def main() -> None:
     except Exception:
         pass
     os._exit(0)
+
+
+def _prepare_brain() -> None:
+    """Background: start a local Ollama and pick an installed model. Anything
+    short of ready also goes to data/nikki.log, since pythonw (start_nikki.bat)
+    has no console for the print."""
+    from nikki.ai import ollama_manager
+    status = ollama_manager.prepare_brain()
+    print(f"Nikki: {status}", flush=True)
+    if not status.startswith(("brain: Ollama ready", "brain: not using")):
+        app_log.get("brain").warning(status)
 
 
 def _run_bootstrapper_if_needed() -> None:

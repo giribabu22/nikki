@@ -45,7 +45,7 @@ _ACTIONS = {
     "michelle": {
         # walk: learned with physics in ../nikki-sim (balanced, 100% of tries) and
         # imported by scripts/import_sim_clip.py -- see animations/sim_clips.json
-        "idle": "idle", "walk": "sim_walk", "run": "run", "dance": "dance",
+        "idle": "idle", "walk": "sim_walk", "run": "sim_run", "sim_run": "sim_run", "dance": "sim_dance", "sim_dance": "sim_dance",
         # Seated clips built from her own skeleton (scripts/make_michelle_sit.py);
         # "pose" is her sad, head-down standing clip.
         "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
@@ -57,8 +57,12 @@ _ACTIONS = {
         # E4 transitions and physical reactions from ../nikki-sim
         "walk_start": "walk_start", "walk_stop": "walk_stop",
         "balance": "sim_balance", "sim_balance": "sim_balance",
+        "jump": "sim_jump", "sim_jump": "sim_jump",
         "land": "sim_land_soft", "landing": "sim_land_soft", "land_soft": "sim_land_soft", "land_hard": "sim_land_hard",
+        "sim_land_soft": "sim_land_soft", "sim_land_hard": "sim_land_hard",
         "stumble": "sim_stumble_back", "stumble_back": "sim_stumble_back", "stumble_side": "sim_stumble_side", "slide": "sim_stumble_side",
+        "sim_stumble_back": "sim_stumble_back", "sim_stumble_side": "sim_stumble_side",
+        "turn_left": "sim_turn_left", "sim_turn_left": "sim_turn_left",
     },
     "human": {
         "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
@@ -68,6 +72,7 @@ _ACTIONS = {
         "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
         "nod": "happy", "agree": "happy", "disagree": "turn", "headShake": "turn", "shake_head": "turn", "jump": "jump", "bounce": "jump", "celebrate": "cheer", "sulk": "turn", "shrug": "turn", "tilt_head": "shy", "thoughtful": "turn",
         "land": "jump", "landing": "jump", "land_soft": "jump", "land_hard": "jump", "stumble": "turn", "stumble_back": "turn", "stumble_side": "turn", "slide": "turn",
+        "balance": "turn", "sim_balance": "turn", "sim_jump": "jump", "sim_land_soft": "jump", "sim_land_hard": "jump", "sim_stumble_back": "turn", "sim_stumble_side": "turn",
     },
     "girl": {
         "idle": "Idle", "walk": "Walk", "run": "Run", "dance": "Cheer",
@@ -79,6 +84,7 @@ _ACTIONS = {
         "shocked": "Expression_surprised", "dead": "SitIdle", "happy": "Expression_happy", "proud": "Cheer",
         "nod": "Expression_happy", "agree": "Expression_happy", "disagree": "Expression_sad", "headShake": "Expression_sad", "shake_head": "Expression_sad", "jump": "Cheer", "bounce": "Cheer", "celebrate": "Cheer", "sulk": "Expression_sad", "shrug": "Expression_shy", "tilt_head": "Expression_shy", "thoughtful": "SitIdle",
         "land": "Cheer", "landing": "Cheer", "land_soft": "Cheer", "land_hard": "Cheer", "stumble": "Expression_shy", "stumble_back": "Expression_shy", "stumble_side": "Expression_shy", "slide": "Expression_shy",
+        "balance": "Expression_shy", "sim_balance": "Expression_shy", "sim_jump": "Cheer", "sim_land_soft": "Cheer", "sim_land_hard": "Cheer", "sim_stumble_back": "Expression_shy", "sim_stumble_side": "Expression_shy",
     },
     "robot": {
         "idle": "Idle", "walk": "Walking", "run": "Running", "dance": "Dance",
@@ -88,6 +94,7 @@ _ACTIONS = {
         "tease": "No", "sad": "No", "apology": "No", "dead": "Death", "happy": "Yes", "proud": "ThumbsUp", "shocked": "Jump",
         "nod": "Yes", "agree": "Yes", "disagree": "No", "headShake": "No", "shake_head": "No", "jump": "Jump", "bounce": "Jump", "celebrate": "Jump", "sulk": "No", "shrug": "No", "tilt_head": "No", "thoughtful": "Sitting", "thumbs_up": "ThumbsUp", "punch": "Punch",
         "land": "Jump", "landing": "Jump", "land_soft": "Jump", "land_hard": "Jump", "stumble": "No", "stumble_back": "No", "stumble_side": "No", "slide": "No",
+        "balance": "Sitting", "sim_balance": "Sitting", "sim_jump": "Jump", "sim_land_soft": "Jump", "sim_land_hard": "Jump", "sim_stumble_back": "No", "sim_stumble_side": "No",
     },
 }
 
@@ -97,7 +104,7 @@ _ACTIONS = {
 # the legs overlapping the window and the seat on its top edge (motion.
 # perch_position). Models without one sit on the edge as they do anywhere.
 PERCH_ACTION = {"michelle": "perch"}
-PERCH_DANGLE = {"michelle": 0.30}  # measured from scripts/render_avatar.py renders against a drawn ledge
+PERCH_DANGLE = {"michelle": 0.22}  # calibrated for 220x300 window so legs dangle over ledge
 
 # Model actions that hand back to idle by themselves when their clip ends (the
 # model QML's onFinished). The others loop until told otherwise.
@@ -106,7 +113,6 @@ _SELF_ENDING = {
         "wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug",
         "tilt_head", "tease", "celebrate", "talk", "apology", "jump", "bounce", "walk_start", "walk_stop",
         "sim_jump", "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side", "sim_balance",
-        "land", "landing", "land_soft", "land_hard", "stumble", "stumble_back", "stumble_side", "balance",
     },
     # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)
     "human": {"jump", "cheer", "dance", "turn", "wave", "happy", "shy", "surprise"},
@@ -301,7 +307,7 @@ class AvatarDriver:
         # The 2D "turn" clip is a look over her shoulder; in 3D she turns her
         # body that way while it plays (the scene eases the rotation).
         body_facing = (1 if facing >= 0 else -1) * (-1 if action == "turn" else 1)
-        travelling = action in ("walk", "run")
+        travelling = action in ("walk", "run", "walk_start", "walk_stop")
         body_yaw = body_facing * (_TRAVEL_YAW if travelling else _BODY_YAW[self.model])
         yaw, pitch = self._look(look, status, cursor, body_yaw, body_facing, now)
         self._listening_nod(status, mic_level, now)

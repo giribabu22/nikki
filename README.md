@@ -932,11 +932,10 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/core/</b> (26 modules)</summary>
+<details><summary><b>nikki/core/</b> (25 modules)</summary>
 
 | Module | What it does |
 |---|---|
-| [`_cleanup_procs.py`](nikki/core/_cleanup_procs.py) | Temporary helper |
 | [`app_log.py`](nikki/core/app_log.py) | Always-on, size-capped application log (data/nikki.log). |
 | [`bus.py`](nikki/core/bus.py) | App-wide event bus. |
 | [`config.py`](nikki/core/config.py) | Cross-platform paths and settings. |

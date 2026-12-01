@@ -181,7 +181,7 @@ def refresh(state, now: float | None = None) -> Situation | None:
     middle of deep focus unless you look stuck."""
     import time
 
-    from nikki.ai import agenda, threads
+    from nikki.ai import threads
 
     journal = getattr(state, "journal", None)
     if journal is None:

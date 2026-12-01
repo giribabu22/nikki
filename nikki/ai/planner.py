@@ -8,11 +8,10 @@ MEDIUM: confirmed first, HIGH: prohibited).
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Optional
 
-from nikki.ai import agenda, llm, threads
+from nikki.ai import llm, threads
 from nikki.automation import ui_automation, ui_policy
 from nikki.core import debug_log
 from nikki.perception import win32_windows
@@ -687,7 +686,6 @@ class AIPlanner:
 
     def execute_tool(self, tool_name: str, args: dict[str, Any]) -> ActionResult:
         """Executes a single tool through the Intent Registry or agenda/thread subsystems."""
-        now = time.time()
         journal = getattr(self.state, "journal", None)
 
         # 1. AI Scheduling and Asking abstractions

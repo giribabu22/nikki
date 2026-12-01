@@ -1,5 +1,5 @@
 """Voice delivery (Phase 10 of the Character 2.0 plan): "the improvement
-should be delivery, not voice replacement." nikki/tts.py's cloned voice
+should be delivery, not voice replacement." nikki/interaction/tts.py's cloned voice
 identity (the one saved voice_clone_prompt) never changes -- every mood and
 personality combination still speaks through the exact same voice. Three
 per-call knobs shift, all on TOP of the same cloned identity:

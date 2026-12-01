@@ -1,4 +1,4 @@
-"""Tests for nikki/notifications.py -- only the parts that don't need a real
+"""Tests for nikki/companion/notifications.py -- only the parts that don't need a real
 Windows notification listener: opt-in gating and the pending-queue logic."""
 from nikki.companion import notifications
 

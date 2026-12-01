@@ -13,8 +13,6 @@ carries the earlier exchange; they cut her off; they type "go on" and she
 picks the point back up.
 """
 import queue
-import threading
-import time
 
 import numpy as np
 import pytest

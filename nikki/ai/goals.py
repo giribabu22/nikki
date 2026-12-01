@@ -12,7 +12,7 @@ so the same goal can't immediately repeat.
 Deliberately data + pure functions only, same shape as reactions.py's
 declarative table and emotion_rules.py's EMOTION_RULES -- the actual
 picking is pure (pick_goal), so it's unit-testable without Qt or a running
-scheduler. nikki/daily_life.py owns the scheduler (when to re-evaluate,
+scheduler. nikki/ai/daily_life.py owns the scheduler (when to re-evaluate,
 cooldown bookkeeping); this module owns what the goals *are*.
 """
 from __future__ import annotations

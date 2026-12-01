@@ -1,4 +1,4 @@
-"""Tests for the daily-help read-only accessors added to nikki/meetings.py:
+"""Tests for the daily-help read-only accessors added to nikki/companion/meetings.py:
 today_agenda() and joined_today(). Both read data/meetings.json without
 mutating it, unlike check_and_join_due()."""
 from datetime import date, datetime

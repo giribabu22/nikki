@@ -34,7 +34,7 @@ A reaction entry is a dict:
 response_for(event, ctx) is the pure decision: given the event name and a
 context snapshot (status, dragging, wandering, dancing, last-firing times,
 now, roll), it returns the entry to execute or None. Everything Qt-specific
-lives in ui.py's dispatcher; this module is pure so tests can drive it.
+lives in ui_reactions.py's dispatcher; this module is pure so tests can drive it.
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ DRAG_ANNOYED_LINES = [
 ]
 
 # Dropped somewhere off the toolbar strip it's allowed to walk on -- gravity
-# takes over and it drops straight back down (ui.py's _step_fall), landing
+# takes over and it drops straight back down (ui_drag.py's _step_fall), landing
 # with the same squash-bounce as the click/jump flourish.
 FALL_LINES = ["Whoaaa!", "Oof!", "Down we go!", "Gravity wins again!"]
 
@@ -124,7 +124,7 @@ PETTED_LINES = [
 # nowhere in a live run and sounded like she was turning you down.
 RUN_AWAY_LINES = ["Catch me if you can!", "*bolts*", "Can't catch me!"]
 
-# Cursor-relational play (ui.py's _try_start_follow/_settle_beside_cursor):
+# Cursor-relational play (ui_wander.py's _try_start_follow/_settle_beside_cursor):
 # a chase session gets its own start line (mirrors run_away above, which
 # already announces a flee) and its own triumphant catch line (mirrors the
 # calm SIT_BESIDE_LINES below, which stays reserved for a plain follow
@@ -152,7 +152,7 @@ WEATHER_SUNNY_LINES = ["Sunny out! *puts on sunglasses*", "What a bright day!"]
 
 # Quick Draw (camera-based, see games.target_shoot_camera): a landed shot
 # publishes "quick_draw_hit" -- the death/revive flourish itself (tilt,
-# X eyes, freeze) lives in ui.py's "die" animation handling.
+# X eyes, freeze) lives in ui_reactions.py's "die" animation handling.
 DEATH_LINES = [
     "You got me! *dramatic collapse*",
     "Ugh... tell my charger... I loved her...",
@@ -179,7 +179,7 @@ GAME_WIN_LINES = [
     "You got me! Nice work, champ!",
 ]
 
-# Gesture-control reactions (nikki/gestures.py's held-shape -> reaction
+# Gesture-control reactions (nikki/perception/gestures.py's held-shape -> reaction
 # bridge, see _GESTURE_REACTION_EVENTS there): a fist or a point held for
 # _GESTURE_REACTION_FRAMES while gesture control is running. "always"
 # rather than idle-gated, since holding a gesture on purpose is a deliberate
@@ -279,7 +279,7 @@ REACTIONS = {
     ],
     # Cursor-relational play: a press-and-hold (not a quick tap/drag) reads
     # as petting rather than pickup; reuses the same happy-hop flourish as
-    # the click reaction. Chase/run-away sessions (ui.py's cursor-shadowing
+    # the click reaction. Chase/run-away sessions (ui_wander.py's cursor-shadowing
     # state machine) fire these on start/settle -- no new animation, just a
     # line, same as drag/teased.
     "petted": [
@@ -302,7 +302,7 @@ REACTIONS = {
     "sit_beside": [
         {"lines": SIT_BESIDE_LINES, "cooldown_s": 300, "condition": "always", "mood": "happy"},  # M8: was 0
     ],
-    # OS session awareness (session_watch.py, ui.py's _on_session_locked/
+    # OS session awareness (session_watch.py, ui_reactions.py's _on_session_locked/
     # _on_session_woke/_on_idle_state): fires on unlock, waking from sleep,
     # or returning from an OS-idle nap -- "runs to greet you when you
     # unlock" / "knows when you return". A shared cooldown means an unlock
@@ -404,7 +404,7 @@ def condition_met(name: str, ctx: dict) -> bool:
 
 def response_for(event: str, ctx: dict) -> dict | None:
     """The entry to execute for this event, or None when gated out by
-    condition, cooldown, or chance. Pure -- ui.py's dispatcher runs the
+    condition, cooldown, or chance. Pure -- ui_reactions.py's dispatcher runs the
     result."""
     entry = (REACTIONS.get(event) or [None])[0]
     if entry is None:

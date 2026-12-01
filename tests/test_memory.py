@@ -1,8 +1,8 @@
-"""Tests for nikki/memory.py -- the Phase 5 memory engine (habit learning)."""
+"""Tests for nikki/ai/memory.py -- the Phase 5 memory engine (habit learning)."""
 import pytest
 
 from nikki.ai.context import APP_REACTIONS
-from nikki.ai.memory import MemoryStore, _DEFAULT_WINDOW_DAYS, _MIN_DISTINCT_DAYS, _MIN_OCCURRENCES, _env_window_days, habit_line
+from nikki.ai.memory import MemoryStore, _DEFAULT_WINDOW_DAYS, _MIN_DISTINCT_DAYS, _MIN_OCCURRENCES, habit_line
 
 
 class _FakeBus:

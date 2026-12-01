@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_daily_life_tick (Character
+"""Regression test: nikki/ui/ui_reactions.py's _on_daily_life_tick (Character
 2.0 Phase 3) assembles GoalSignals from live Bubble/worker state, drives
 NikkiState.daily_life.check(), and reacts to every goal with a concrete
 consequence (GET_ATTENTION -> approach the cursor, DANCE -> the music

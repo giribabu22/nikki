@@ -186,7 +186,7 @@ for _name in ("stdout", "stderr"):
         pass
 
 # (text, speed, gain, mood, body, priority, intensity, done) -- body/
-# priority/intensity are the performance plan's (nikki/performance.py),
+# priority/intensity are the performance plan's (nikki/avatar/performance.py),
 # carried onto the same timeline object the UI polls so voice, text reveal,
 # and the emotion's body action all come off one clock.
 _queue: "queue.Queue[tuple[str, float, float, str | None, str | None, str | None, float, threading.Event]]" = queue.Queue()
@@ -333,7 +333,7 @@ def is_busy() -> bool:
     playing."""
     return _in_flight > 0
 
-# Nikki performance timeline (nikki/performance.py): set right before
+# Nikki performance timeline (nikki/avatar/performance.py): set right before
 # sd.play() (real playback start), not before generation -- generation
 # (GPU diffusion) can take real time, and anchoring here is what lets
 # ui_speech.py's speech bubble reveal text in sync with actual audio
@@ -436,7 +436,7 @@ def _robotize(samples: "np.ndarray") -> "np.ndarray":
 
 # _SPEECH_RATE is no longer a real synthesizer setting (OmniVoice has no
 # words-per-minute knob) -- it's kept as a words/minute estimate purely for
-# ui.py's speech-bubble display-duration math (see ui_speech.py), which
+# the speech-bubble display-duration math (see ui_speech.py), which
 # needs *some* rate to guess how long spoken text will take.
 _SPEECH_RATE = 165
 
@@ -914,7 +914,7 @@ def say(
     emotion's chosen body action, state-machine tier, and 0-1 strength,
     carried onto the shared performance timeline so the renderer plays the
     body as the audio starts (intensity also scales the voice delivery
-    toward neutral, see nikki/voice_delivery.py). A caller that passes a
+    toward neutral, see nikki/interaction/voice_delivery.py). A caller that passes a
     mood for delivery/pacing ONLY (e.g. the interview's "curious" pacing)
     simply omits them -- the timeline then has no body, which is the
     point: the plan is explicit, never inferred."""

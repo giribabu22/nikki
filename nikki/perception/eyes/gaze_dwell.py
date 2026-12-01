@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from nikki.core.config import GAZE_DWELL_SECONDS
-from nikki.perception.eyes.gaze_target import GazeCursorPosition, GazeTarget
+from nikki.perception.eyes.gaze_target import GazeCursorPosition
 
 GAZE_ENTER = "gaze_enter"
 GAZE_STABLE = "gaze_stable"

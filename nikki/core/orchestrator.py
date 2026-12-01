@@ -42,7 +42,6 @@ class Turn:
     said: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     status: str | None = None  # the last listen's stt.last_status
-    reply_reason: str | None = None
     error: str | None = None
     ended: float | None = None
 
@@ -115,12 +114,6 @@ class Trace:
             if self._current is not None:
                 self._current.notes.append(what)
 
-    def set_turn_reason(self, reason: str) -> None:
-        """Attach a one-sentence explanation to the active turn's reply."""
-        with self._lock:
-            if self._current is not None:
-                self._current.reply_reason = one_sentence(reason)
-
     @contextlib.contextmanager
     def reason_scope(self, reason: str, source: str = "turn"):
         """Attach a truthful default reason for any speech emitted on this
@@ -157,8 +150,6 @@ class Trace:
                 reason, source = matched
             elif getattr(self._thread_reason, "stack", None):
                 reason, source = self._thread_reason.stack[-1]
-            elif self._current is not None and self._current.reply_reason:
-                reason, source = self._current.reply_reason, self._current.trigger
             elif self._current is not None and self._current.heard:
                 reason = one_sentence(f"I said that in reply to {quote_snippet(self._current.heard[-1])}")
                 source = self._current.trigger
@@ -199,10 +190,6 @@ class Trace:
     def unprompted(self, limit: int = 10) -> list[tuple[float, str, str | None]]:
         with self._lock:
             return list(self._unprompted)[-limit:]
-
-    def last_utterance(self) -> Utterance | None:
-        with self._lock:
-            return self._utterances[-1] if self._utterances else None
 
     def explain_last_utterance(self) -> str:
         """One-sentence true answer to 'Why did you say that?'."""

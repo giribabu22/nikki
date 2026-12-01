@@ -15,7 +15,7 @@ richer table as input):
             which are still inside their recency window.
 
 This is pure consumption: no new sensor code, no polling added to ui.py.
-The coarse needs->mood nudge from Phase 2b (nikki/mood_bias.py) was the
+The coarse needs->mood nudge from Phase 2b (nikki/ai/mood_bias.py) was the
 earlier single-override take on the same idea; mood_bias still owns the glow
 tint, while mood *choice* now goes through this module.
 """
@@ -107,7 +107,7 @@ def assemble_weights(
     so the table needn't sum to exactly 1.
 
     `extra_bias` (Character 2.0 Phase 2): an optional mood->weight dict from
-    nikki/emotional_events.py's EmotionalEventTracker.bias_weights() --
+    nikki/ai/emotional_events.py's EmotionalEventTracker.bias_weights() --
     discrete interaction events (tap, praise, game_win, teased, ...) tilting
     the pick, on top of the ambient hour/needs/sensor shifts above. Additive
     and optional so every existing caller/test keeps working unchanged.

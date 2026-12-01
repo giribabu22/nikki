@@ -119,21 +119,6 @@ def list_available_cameras(max_index: int = 2) -> list[dict]:
     return found
 
 
-def grab_test_frame(index: int = 0, backend_name: str | None = None) -> tuple[bool, object | None]:
-    """Capture a single frame from the specified camera index for previewing."""
-    with camera_turn(timeout=2.0) as free:
-        if not free:
-            return False, None
-        cam = open_camera(target_index=index, backend=backend_name)
-        if cam is None:
-            return False, None
-        try:
-            ok, frame = cam.read()
-            return ok, frame if ok else None
-        finally:
-            cam.release()
-
-
 # One user of the camera at a time inside Nikki. The presence scan peeks every
 # minute; if the face check opened the camera during a peek, the configured
 # index was busy and open_camera() moved on to the next one -- on many

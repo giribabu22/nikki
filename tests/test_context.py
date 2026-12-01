@@ -1,5 +1,4 @@
-"""Tests for nikki/context.py -- the Phase 4 unified desktop context."""
-import pytest
+"""Tests for nikki/ai/context.py -- the Phase 4 unified desktop context."""
 
 from nikki.ai.context import APP_REACTIONS, DesktopContext, app_awareness_enabled, app_name_for, classify_focus, reaction_for
 

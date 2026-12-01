@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
-import math
 from pathlib import Path
 import random
 from typing import Any, Dict, List, Optional, Tuple
@@ -928,7 +927,6 @@ def gold_opportunity_summary_text(
 
 
 import threading
-import time
 
 class GoldWatcher:
     """Background watcher thread that checks gold buying opportunities periodically.

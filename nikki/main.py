@@ -1,4 +1,4 @@
-"""Entry point. Launches the floating tap-to-talk bubble (nikki/ui.py) --
+"""Entry point. Launches the floating tap-to-talk bubble (nikki/ui/bubble.py) --
 Nikki's only interface now. The earlier always-listening console loop is
 gone: that design polled the microphone in a loop forever, which is why the
 mic-in-use indicator used to flicker on/off every few seconds. Tap-to-talk
@@ -125,7 +125,7 @@ def main() -> None:
     # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.
     local_brain.start()
 
-    # Pre-warm STT (Whisper) and TTS (OmniVoice) in parallel background threads
+    # Pre-warm STT (Whisper) and TTS in parallel background threads
     # so weights are loaded concurrently while Qt and 3D assets initialize.
     # On a low-memory machine only the ears are pre-warmed: loading both at
     # once (next to the local brain) is the startup peak that swaps an 8 GB

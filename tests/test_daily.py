@@ -1,4 +1,4 @@
-"""Tests for nikki/daily.py -- morning briefing, evening recap, and the
+"""Tests for nikki/companion/daily.py -- morning briefing, evening recap, and the
 break/health-nudge session tracker."""
 import threading
 from datetime import datetime, timedelta

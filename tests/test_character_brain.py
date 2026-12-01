@@ -1,4 +1,4 @@
-"""Tests for nikki/character_brain.py -- Phase 4 (Character 2.0 plan), the
+"""Tests for nikki/ai/character_brain.py -- Phase 4 (Character 2.0 plan), the
 decide_app_focus vertical slice (plan section 28). Pure/dataclass-driven,
 no Qt needed."""
 from nikki.ai import character_brain

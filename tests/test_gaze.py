@@ -11,7 +11,6 @@ Tests:
 8. Blinking suppression (confidence zero on blink, no jump in position).
 9. Integration with GestureController (face landmarks update gaze cursor & publish dwell events).
 """
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +21,6 @@ from nikki.perception.eyes import (
     GAZE_ENTER,
     GAZE_EXIT,
     GAZE_STABLE,
-    CalibrationPoint,
     EyeState,
     GazeCalibration,
     GazeCursorPosition,
@@ -38,10 +36,7 @@ from nikki.perception.eyes import (
     compute_gaze_confidence,
 )
 from nikki.perception.eyes.eye_landmarks import (
-    LEFT_EYE_EAR_POINTS,
     LEFT_IRIS_CENTER,
-    REFINED_LANDMARK_COUNT,
-    RIGHT_EYE_EAR_POINTS,
     RIGHT_IRIS_CENTER,
 )
 from nikki.perception.gesture_event import GESTURE_EVENT, GESTURE_GAZE_DWELL, SOURCE_EYE

@@ -1,9 +1,8 @@
-"""Tests for the Interview Dashboard's pure state (nikki/ui_interview_dashboard.py's
+"""Tests for the Interview Dashboard's pure state (nikki/ui/ui_interview_dashboard.py's
 DashboardModel) -- the interview_* bus event handlers, factored out of the
 QDialog paint code the same way DebugHUD splits _debug_hud_lines (pure) from
 show_lines (paint), per tests/test_debug_hud.py's "no real Qt widgets"
 convention. InterviewDashboard itself (the QDialog) is not display-tested."""
-from types import SimpleNamespace
 
 from nikki.companion.interview import InterviewConfig
 from nikki.ui.ui_interview_dashboard import DashboardModel

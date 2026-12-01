@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from nikki.core import debug_log, orchestrator
+from nikki.core import debug_log
 from nikki.core.orchestrator import CompanionOrchestrator, Trace
 from nikki.interaction import tts
 

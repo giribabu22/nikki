@@ -1,10 +1,10 @@
 """Semantic memory (Phase 6 of the Character 2.0 plan): "facts Nikki has
 learned" -- "user likes X", "user works with Y", "user prefers Z" -- kept
-distinct from habit memory (nikki/memory.py, repeated *behavior* patterns
+distinct from habit memory (nikki/ai/memory.py, repeated *behavior* patterns
 like "VS Code around 9am") and relationship memory (nikki/
 relationship_memory.py, one-time milestones). A fact is a (subject,
 predicate, value) triple plus the shared MemoryRecord safeguards
-(nikki/memory_record.py): source, confidence, importance, created_at,
+(nikki/ai/memory_record.py): source, confidence, importance, created_at,
 last_used_at.
 
 Facts were originally explicitly told only -- parse_remember_command() is a

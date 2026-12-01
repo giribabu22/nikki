@@ -1,13 +1,13 @@
 """User-customizable appearance (avatar/skin, outfit accessory, size, walking
 speed).
 
-The sprite sheet (nikki/sprites.py) is one fixed, hand-drawn character with
+The sprite sheet (nikki/avatar/sprites.py) is one fixed, hand-drawn character with
 no accessory-layer art -- adding a real wardrobe (hats/clothes/seasonal
 outfits as actual art) is an art task, out of scope here. What this module
 gives instead is the real, working plumbing: a persisted preference store
 (same JSON pattern as personality.py/needs.py) plus a couple of simple
 accessories drawn procedurally with QPainter primitives directly over the
-sprite frame (see ui.py's _paint_accessories) rather than new PNGs, so
+sprite frame (see ui_animation.py's _paint_accessories) rather than new PNGs, so
 "appearance customization" is a real, visible, user-controlled feature
 today instead of a config field nothing reads.
 

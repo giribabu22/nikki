@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_speech.py's _say_ambient passes mood/
+"""Regression test: nikki/ui/ui_speech.py's _say_ambient passes mood/
 personality traits AND the Performance Controller's body action + priority
 through to tts.say (Character 2.0 Phase 10 + the performance-sync work)
 instead of a bare tts.say(text). tts.say itself is stubbed so no real

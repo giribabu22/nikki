@@ -1,4 +1,4 @@
-"""Tests for nikki/user_controls.py -- Phase 13 (Character 2.0 plan) user
+"""Tests for nikki/interaction/user_controls.py -- Phase 13 (Character 2.0 plan) user
 experience controls."""
 import pytest
 

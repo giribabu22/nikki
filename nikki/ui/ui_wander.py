@@ -226,7 +226,7 @@ class WanderMixin:
         if not self._is_idle_tier() or self._falling or not self.isVisible():
             self._wander_timer.start(2_000)
             return
-        # Character 2.0 Phase 3 gap-fill: EXPLORE/OBSERVE goals (nikki/goals.py,
+        # Character 2.0 Phase 3 gap-fill: EXPLORE/OBSERVE goals (nikki/ai/goals.py,
         # via _on_daily_life_tick) set this once to nudge this call toward
         # curiosity-flavored targets instead of a plain wander -- consumed
         # here so it never leaks into the wander cycle after this one.

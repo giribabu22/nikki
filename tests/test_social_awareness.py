@@ -1,4 +1,4 @@
-"""Tests for nikki/social_awareness.py -- Phase 8 (Character 2.0 plan)
+"""Tests for nikki/ai/social_awareness.py -- Phase 8 (Character 2.0 plan)
 interaction policy."""
 from nikki.ai import social_awareness
 

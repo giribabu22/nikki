@@ -1,4 +1,4 @@
-"""Tests for nikki/window_watch.py -- the Phase 12 window-move watcher.
+"""Tests for nikki/perception/window_watch.py -- the Phase 12 window-move watcher.
 
 Covers the pure diff (moved_windows), the watcher's first-poll seeding
 (silent), exactly-one-event-per-moved-window, no events on unchanged

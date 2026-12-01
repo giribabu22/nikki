@@ -1,4 +1,4 @@
-"""Tests for the clipboard helpers in nikki/system_control.py. The rest of
+"""Tests for the clipboard helpers in nikki/interaction/system_control.py. The rest of
 that module is thin pyautogui/ctypes wrappers not worth mocking; clipboard
 read/copy has actual branching logic worth covering.
 

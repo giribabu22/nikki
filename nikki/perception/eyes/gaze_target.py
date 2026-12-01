@@ -7,7 +7,7 @@ Defines:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 
 @dataclass(frozen=True)
@@ -46,9 +46,6 @@ class VirtualGazeCursor:
     def register_target(self, target: GazeTarget) -> None:
         self._targets.append(target)
 
-    def clear_targets(self) -> None:
-        self._targets.clear()
-
     def update(
         self,
         pixel_x: int,
@@ -77,7 +74,3 @@ class VirtualGazeCursor:
         )
         self._current_pos = pos
         return pos
-
-    @property
-    def current_position(self) -> Optional[GazeCursorPosition]:
-        return self._current_pos

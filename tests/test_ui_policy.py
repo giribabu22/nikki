@@ -14,7 +14,8 @@ def _win(process, pid=4242, title="x"):
 
 def test_default_allowlist(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
-    assert ui_policy.allowed_apps() == {"notepad", "explorer", "code"}
+    assert ui_policy.allowed_apps() == set(ui_policy.DEFAULT_APPS)
+    assert {"notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh"} == set(ui_policy.DEFAULT_APPS)
 
 
 def test_allowlist_from_env(monkeypatch):

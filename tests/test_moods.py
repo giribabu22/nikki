@@ -1,4 +1,4 @@
-"""Tests for nikki/moods.py -- the 12-mood vocabulary."""
+"""Tests for nikki/ai/moods.py -- the 12-mood vocabulary."""
 from nikki.ai import moods
 
 

@@ -4,7 +4,7 @@ performance, and one object owns the timing.
 Two layers live here:
 
 1. The performance TIMELINE (text + voice on one real clock). OmniVoice
-   (nikki/tts.py) gives no word/phoneme alignment data -- `model.generate()`
+   (nikki/interaction/tts.py) gives no word/phoneme alignment data -- `model.generate()`
    returns only raw audio (`list[numpy.ndarray]`). So this module
    *estimates* per-word timing, proportional to word length, scaled against
    the real measured audio duration (known only after generation finishes)

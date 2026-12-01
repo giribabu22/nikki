@@ -1,10 +1,9 @@
-"""Tests for the Nikki Performance Controller (nikki/performance.py) -- the
+"""Tests for the Nikki Performance Controller (nikki/avatar/performance.py) -- the
 \"one response = one synchronized performance\" layer: an emotion selects the
 voice mood, body action, drawn-face expression, and priority tier together,
 and the shared timeline carries the body/priority to the renderer. Pure, no
 Qt/torch -- mirrors tests/test_performance.py's conventions.
 """
-import pytest
 
 from nikki.ai import moods
 from nikki.avatar import reactions

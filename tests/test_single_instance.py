@@ -2,7 +2,6 @@
 refuses a second `python main.py` launch while an earlier one is still
 alive. Driven against a tmp_path lock file and a mocked psutil.Process so
 nothing touches a real process table."""
-import sys
 
 import psutil
 import pytest

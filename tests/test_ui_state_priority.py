@@ -1,7 +1,7 @@
 """Tests for the state-machine priority gate wired into
-ReactionsMixin._apply_status (nikki/ui_reactions.py) and the new
+ReactionsMixin._apply_status (nikki/ui/ui_reactions.py) and the new
 _on_llm_emotion subscriber that ties an LLM reply's emotion tag to mood --
-see nikki/state_machine.py and the "Nikki: State Machine + Priority System"
+see nikki/core/state_machine.py and the "Nikki: State Machine + Priority System"
 plan.
 
 Same "construct via __new__, don't instantiate real Qt widgets" approach as

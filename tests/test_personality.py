@@ -1,4 +1,4 @@
-"""Tests for nikki/personality.py -- the Phase 2 birth-chart traits."""
+"""Tests for nikki/ai/personality.py -- the Phase 2 birth-chart traits."""
 import json
 
 import pytest

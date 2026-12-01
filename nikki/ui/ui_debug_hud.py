@@ -2,7 +2,7 @@
 updating "NIKKI DEBUG" panel -- the plan's own field layout (state/mood/
 needs/affection/relationship/context/goal/last event/decision/reason),
 replacing the Phase 0 QMessageBox snapshot's "reopen the menu to refresh"
-limitation. Modeled on SpeechBubble (nikki/ui_speech.py): a separate
+limitation. Modeled on SpeechBubble (nikki/ui/ui_speech.py): a separate
 frameless/translucent/always-on-top QWidget, refreshed by polling on the
 existing anim tick (see MenuMixin._poll_debug_hud) -- no new timer."""
 from __future__ import annotations

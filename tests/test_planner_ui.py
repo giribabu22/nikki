@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nikki.ai import planner as planner_mod
 from nikki.ai import threads
 from nikki.ai.planner import AIPlanner, TOOL_DEFINITIONS, tool_definitions, tool_result_content
 from nikki.automation import commands, ui_automation, ui_intents
@@ -69,8 +68,9 @@ def _names(tools):
 
 def test_ui_tools_hidden_when_the_feature_is_off(monkeypatch):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "false")
-    assert tool_definitions() == TOOL_DEFINITIONS
-    assert "click_control" not in _names(TOOL_DEFINITIONS)
+    offered = _names(tool_definitions())
+    assert _names(TOOL_DEFINITIONS) <= offered
+    assert not offered & {"list_windows", "inspect_window", "click_control", "type_into_control", "read_control"}
 
 
 def test_ui_tools_offered_when_on_and_name_the_allowed_apps(on):

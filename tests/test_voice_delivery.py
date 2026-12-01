@@ -1,4 +1,4 @@
-"""Tests for nikki/voice_delivery.py -- Phase 10 (Character 2.0 plan)
+"""Tests for nikki/interaction/voice_delivery.py -- Phase 10 (Character 2.0 plan)
 voice delivery (speed/gain only, never a different voice)."""
 from nikki.interaction import voice_delivery
 

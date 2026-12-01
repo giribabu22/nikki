@@ -1,5 +1,5 @@
 """Regression tests for two bugs found in the game_win/game_loss reactions
-(nikki/ui.py + nikki/reactions.py):
+(nikki/ui/ui_reactions.py + nikki/avatar/reactions.py):
 
 1. Both lines were routed through Bubble._say_ambient, which enforces a
    shared AMBIENT_SPEECH_GAP_S (2.5 min) minimum gap between ANY two

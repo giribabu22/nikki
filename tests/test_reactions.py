@@ -1,4 +1,4 @@
-"""Tests for nikki/reactions.py -- the Phase 9 declarative reaction registry.
+"""Tests for nikki/avatar/reactions.py -- the Phase 9 declarative reaction registry.
 
 Every ported entry must produce the same output the old hardcoded ui.py
 logic did (regression table, one case per migrated reaction): the line pools

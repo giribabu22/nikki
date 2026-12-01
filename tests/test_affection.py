@@ -1,4 +1,4 @@
-"""Tests for nikki/affection.py -- persistent relationship memory."""
+"""Tests for nikki/ai/affection.py -- persistent relationship memory."""
 import json
 from datetime import date
 

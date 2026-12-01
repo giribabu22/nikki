@@ -183,7 +183,6 @@ def describe_plan(plan: DayPlan, now: datetime, limit: int = 4) -> str:
 
 # -- keeping the plan and carrying what slipped (P6.5) --------------------------
 
-import json
 from pathlib import Path
 
 from nikki.core.config import DATA_DIR

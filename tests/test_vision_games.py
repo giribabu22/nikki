@@ -1,4 +1,4 @@
-"""Tests for nikki/vision_games.py's classify_hand() -- the pure hand-shape
+"""Tests for nikki/perception/vision_games.py's classify_hand() -- the pure hand-shape
 classifier behind camera-based Rock Paper Scissors and Quick Draw. Pure
 logic only (no camera/mediapipe involved): landmarks are faked as plain
 namespaces with .x/.y, same 21-point layout MediaPipe's hand model uses."""

@@ -38,7 +38,7 @@ any of it.
   This watches session_watch's last-unlock time -- only that: the last
   time you unlocked the laptop (or woke it, per Windows' event log when
   Nikki was closed) -- and fires "long_session" once past config.LONG_SESSION_HOURS
-  (default 5). Deliberately NOT idle-gated in ui.py's handler and walks to
+  (default 5). Deliberately NOT idle-gated in the Bubble's handler and walks to
   the mouse cursor (reusing the existing cursor-follow wander behavior) --
   the whole point is to interrupt rather than wait politely. Fires once per
   boot: a persisted marker keyed by the boot time itself (data/

@@ -1,4 +1,4 @@
-"""Tests for nikki/tts.py's Nikki-performance-sync additions (is_speaking/
+"""Tests for nikki/interaction/tts.py's Nikki-performance-sync additions (is_speaking/
 stop_speaking, and the current_performance/playback_started_at module
 state) -- driven directly against the module-level state, monkeypatching
 sd.stop so nothing touches real audio or loads the model."""

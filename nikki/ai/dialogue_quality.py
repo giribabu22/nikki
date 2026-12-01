@@ -30,13 +30,11 @@ This module provides the `CommunicationQualityEvaluator` engine (and backward-co
 """
 from __future__ import annotations
 
-import math
 import random
 import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 _DEFAULT_WINDOW_S = 1800.0  # ~30 min
 _DEFAULT_HISTORY_TURNS = 20

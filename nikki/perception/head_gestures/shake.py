@@ -38,7 +38,6 @@ from typing import Sequence
 
 from nikki.perception.gesture_confidence import clamp01, weighted_blend
 from nikki.perception.gesture_event import GESTURE_SHAKE, SOURCE_HEAD, GestureEvent
-from nikki.perception.gesture_state import CONFIDENCE_CANDIDATE
 from nikki.perception.head_motion_history import HeadMotionSample
 
 # A shake must clear this confidence to count as detected -- same tier

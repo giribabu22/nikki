@@ -12,7 +12,6 @@ IDLE -> TRACKING -> CANDIDATE -> STABLE -> LOST
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
 
 
 class GazeState(str, Enum):

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import time
 import os
-import random
 import webbrowser
 
 import requests
@@ -45,7 +44,7 @@ _weather_cache: dict[str, tuple[float, str]] = {}
 
 def weather_line(place: str) -> str | None:
     """Same wttr.in fetch as weather() but silent -- returns the line instead
-    of speaking it, so nikki/daily.py's morning briefing can fold it into a
+    of speaking it, so nikki/companion/daily.py's morning briefing can fold it into a
     longer spoken summary without a separate, overlapping utterance.
 
     A reading under ten minutes old is reused rather than refetched. wttr.in
@@ -388,6 +387,3 @@ def my_ip() -> str | None:
     except (requests.RequestException, ValueError):
         tts.say("Sorry, I couldn't reach the IP lookup service.")
         return None
-
-
-

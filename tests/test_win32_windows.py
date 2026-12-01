@@ -1,4 +1,4 @@
-"""Tests for nikki/win32_windows.py -- the shared EnumWindows helper
+"""Tests for nikki/perception/win32_windows.py -- the shared EnumWindows helper
 extracted out of window_avoid.py and window_watch.py (they used to each
 hand-roll an identical callback). Only the import-failure/empty-result
 path is testable without a live Windows desktop; the real enumeration

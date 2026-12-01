@@ -7,7 +7,6 @@ vanishes and hops down on purpose when it stops being a seat.
 
 Same "construct via __new__, no real Qt widgets" approach as the other
 ui_*.py wiring tests, with a scripted window and a fake timer."""
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -422,5 +421,3 @@ def test_perch_problem_rejects_maximized_window(monkeypatch):
     b = _bare_bubble(monkeypatch)
     reason = b._perch_problem(WINDOW, maximized=True)
     assert reason == "That window fills the screen, so there's no edge to sit on."
-
-

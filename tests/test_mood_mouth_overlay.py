@@ -1,7 +1,7 @@
 """Tests for the mood-mouth overlay (_draw_mood_mouth / the gate in
 _paint_accessories) -- see moods.BASE_CLIP collapsing 8 of the 12 moods
 onto the same idle sprite pose, and FACE_MOUTH's smile/frown/o/neutral
-vocabulary in nikki/moods.py. Extended to cover walk/run/the held sit pose
+vocabulary in nikki/ai/moods.py. Extended to cover walk/run/the held sit pose
 too (not just idle) so the mood stays legible while wandering or sitting,
 not only standing still. Same "construct via __new__, fake painter that
 just records calls" approach as the other ui_animation.py regression tests

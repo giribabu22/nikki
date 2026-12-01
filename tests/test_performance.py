@@ -1,4 +1,4 @@
-"""Tests for nikki/performance.py -- Nikki's speech-performance timeline
+"""Tests for nikki/avatar/performance.py -- Nikki's speech-performance timeline
 (estimated word timings + progressive text reveal). Pure, no Qt/torch."""
 import pytest
 

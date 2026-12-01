@@ -1,4 +1,4 @@
-"""Tests for nikki/activities.py -- the Phase 8 idle activities library."""
+"""Tests for nikki/companion/activities.py -- the Phase 8 idle activities library."""
 import random
 
 from nikki.companion.activities import ACTIVITIES, activity_weights, pick_activity

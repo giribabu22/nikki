@@ -1,15 +1,13 @@
-"""Tests for nikki/voice_interrupt.py -- the opt-in voice-triggered
+"""Tests for nikki/interaction/voice_interrupt.py -- the opt-in voice-triggered
 interrupt (NIKKI_VOICE_INTERRUPT). Drives VoiceInterruptListener._callback
 directly with synthetic numpy frames (constant-amplitude "silence"/"tone"
 arrays), never touching a real sounddevice.InputStream -- same
 "never touch real hardware" convention as test_presence.py. start()/stop()
 are tested for their own logic (guard against double-start, exception
 safety) with sounddevice.InputStream monkeypatched to a fake."""
-import threading
 import time
 
 import numpy as np
-import pytest
 
 from nikki.interaction import voice_interrupt
 

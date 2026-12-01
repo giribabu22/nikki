@@ -1,8 +1,7 @@
 from __future__ import annotations
-import socket, time
+import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
-import pytest, requests
+import requests
 from nikki.ai import character, llm
 from nikki.companion import info
 from nikki.interaction import system_control, tts

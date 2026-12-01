@@ -1,5 +1,4 @@
 import threading
-import pytest
 from nikki.ai.conversation import (
     _AMBIENT_KEEP_S,
     _MAX_TURNS,

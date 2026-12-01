@@ -12,7 +12,6 @@ Covers:
 import pytest
 
 from nikki.perception import gestures
-from nikki.perception.gesture_event import GESTURE_CLICK, GESTURE_DRAG_END, GESTURE_DRAG_START
 from tests.test_gestures import FIST, OPEN, PINCH, RELAXED, _Rig
 
 

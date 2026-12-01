@@ -208,9 +208,6 @@ class SpeechArbiter:
         self._lock = threading.Lock()
         self.last_verdict: SpeechVerdict | None = None
 
-    def attach_trace(self, trace) -> None:
-        self._trace = trace
-
     def check(self, request: SpeechRequest, signals: SpeechSignals) -> SpeechVerdict:
         """Pure gate check without registering an expected utterance reason."""
         return self._decide(request, signals)

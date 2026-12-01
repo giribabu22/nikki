@@ -1,4 +1,4 @@
-"""Tests for nikki/bus.py -- the Phase 0 event bus.
+"""Tests for nikki/core/bus.py -- the Phase 0 event bus.
 
 The bus is Qt-backed (a QObject with one internal Signal) so publish() is
 thread-safe across the worker/Qt-main-thread split, but these tests only

@@ -5,8 +5,8 @@ forever." One small dataclass + retention helpers, reused by
 semantic_memory.py and episodic_memory.py so both stores enforce the same
 safeguards instead of each reinventing them.
 
-Deliberately not a rewrite of nikki/memory.py (habit memory, already built
-and tested) or nikki/relationship_memory.py (milestones, Phase 5) -- those
+Deliberately not a rewrite of nikki/ai/memory.py (habit memory, already built
+and tested) or nikki/ai/relationship_memory.py (milestones, Phase 5) -- those
 already are two of the plan's four memory categories in everything but
 name. This module plus semantic_memory.py/episodic_memory.py fill in the
 other two (facts, specific events).

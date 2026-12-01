@@ -10,7 +10,7 @@ from nikki.ai.character_brain import AgentSignals, decide_next, hold_reason
 from nikki.automation import commands
 from nikki.core import speech_arbiter
 from nikki.core.bus import EventBus
-from nikki.core.orchestrator import CompanionOrchestrator, Trace
+from nikki.core.orchestrator import CompanionOrchestrator
 from nikki.core.speech_arbiter import SpeechArbiter, SpeechRequest, SpeechSignals
 from nikki.core.state import NikkiState
 from nikki.interaction import tts

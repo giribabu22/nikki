@@ -41,8 +41,3 @@ def preview(text: str, ai: bool = True) -> Route:
     if suggestion is not None and not social_cues.classify(lowered):
         return Route("did_you_mean", suggestion)
     return Route("ai" if ai else "fallback", None)
-
-
-def is_command_route(route: Route) -> bool:
-    """True when a command (or mute) would act on the sentence."""
-    return route.stage in ("mute", "intent")

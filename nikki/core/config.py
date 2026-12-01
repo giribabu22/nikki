@@ -176,7 +176,7 @@ CAMERA_FULL_SPEED = os.getenv("NIKKI_CAMERA_FULL_SPEED", "true").strip().lower()
 GESTURE_CURSOR_SPEED = float(os.getenv("NIKKI_GESTURE_CURSOR_SPEED", "1.0"))
 GESTURE_DEADZONE_DEG = float(os.getenv("NIKKI_GESTURE_DEADZONE_DEG", "2.5"))
 
-# Daily-help features (nikki/daily.py): a home location for the morning
+# Daily-help features (nikki/companion/daily.py): a home location for the morning
 # briefing's weather line (blank = briefing skips weather rather than
 # guessing), and how long a continuous work session runs before Nikki
 # suggests a break.
@@ -192,7 +192,7 @@ LONG_SESSION_HOURS = float(os.getenv("NIKKI_LONG_SESSION_HOURS", "5"))
 # Which avatar the pet wears by default (sprites.py). "nikki" is the
 # built-in hand-drawn character; "milo"/"coco"/"pip" are procedurally
 # generated skins shipped in nikki/assets/skins/ (regenerate or author new
-# ones with `python -m nikki.make_avatar`). Only a startup default -- the
+# ones with `python -m nikki.avatar.make_avatar`). Only a startup default -- the
 # right-click Appearance > Avatar menu switches at runtime and the choice
 # persists in data/appearance.json, so this env var just seeds the first run.
 SKIN = os.getenv("NIKKI_SKIN", "nikki").strip().lower()
@@ -206,7 +206,7 @@ SKIN = os.getenv("NIKKI_SKIN", "nikki").strip().lower()
 # used to queue up and get spoken back-to-back with no pause -- this is a
 # second, global gate shared across all of them. Reminders, guard alerts,
 # focus-mode notices, and daily briefings/recaps are deliberately NOT
-# subject to this gate (see ui.py's _say_ambient call sites) -- they're
+# subject to this gate (see ui_speech.py's _say_ambient call sites) -- they're
 # either time-critical or already rare enough that throttling them would
 # only risk silently dropping something you actually needed to hear.
 AMBIENT_SPEECH_GAP_S = float(os.getenv("NIKKI_AMBIENT_SPEECH_GAP_S", "150"))
@@ -233,4 +233,3 @@ AI_TOOLS = os.getenv("NIKKI_AI_TOOLS", "true").strip().lower() == "true"
 
 # Intent & safety confirmation timeout
 INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
-

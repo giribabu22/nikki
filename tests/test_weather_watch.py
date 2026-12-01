@@ -1,4 +1,4 @@
-"""Tests for nikki/weather_watch.py -- weather-driven visuals (umbrella on
+"""Tests for nikki/companion/weather_watch.py -- weather-driven visuals (umbrella on
 rain, sunglasses on sunny days) and the ambient reaction events.
 
 Covers the pure classification (classify_condition), the watcher's seeding

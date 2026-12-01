@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
 
-from nikki.ai import session_journal, threads
+from nikki.ai import threads
 from nikki.ai.memory import MemoryStore
 from nikki.ai.semantic_memory import SemanticMemoryStore
 from nikki.ai.session_journal import SessionJournal

@@ -13,9 +13,9 @@ there's always a spoken-passphrase fallback (NIKKI_FALLBACK_PASSPHRASE in
 .env) so a bad match can never permanently lock you out -- it just means
 Nikki won't know your name for that session.
 
-Multiple people can be enrolled by name (`python -m nikki.face_auth "Prem"`).
-identify() returns the matched person's name (or None), which main.py uses
-to greet whoever it first sees by name.
+Multiple people can be enrolled by name (`python -m nikki.interaction.face_auth "Prem"`).
+identify_or_passphrase() returns the matched person's name (or None), which
+bubble.py uses to greet whoever it first sees by name.
 
 No raw face photos are kept on disk. Captured crops used to be written to
 data/face_auth/samples/<name>/*.png so a full retrain could re-read
@@ -148,7 +148,7 @@ def _train_or_update(faces: list[np.ndarray], label_ids: list[int]) -> None:
 
 
 def enroll(name: str, num_samples: int = 20) -> None:
-    """Run via `python -m nikki.face_auth "Name"` facing the camera to enroll
+    """Run via `python -m nikki.interaction.face_auth "Name"` facing the camera to enroll
     that person. Safe to run again later for a different name -- it adds to
     the shared model rather than replacing it.
 
@@ -300,16 +300,9 @@ def learn_face(name: str, seconds: float = _LEARN_SECONDS, wanted: int = _LEARN_
     return len(faces), MATCHED
 
 
-def identify(timeout_seconds: float = 3.0) -> str | None:
-    """Try to match a face against everyone enrolled, for up to
-    timeout_seconds. Returns the matched name, or None on no match / any
-    camera or model problem -- callers fall back to the passphrase rather
-    than treating this as fatal."""
-    return identify_detailed(timeout_seconds)[0]
-
-
 def identify_detailed(timeout_seconds: float = 3.0) -> tuple[str | None, str]:
-    """identify(), plus why it failed: (name, MATCHED) or (None, one of
+    """Match a face against everyone enrolled, for up to timeout_seconds:
+    (name, MATCHED) or (None, one of
     NO_MODEL/NO_CAMERA/NO_FACE/NO_MATCH). The closest distance seen goes to
     the debug log, so a threshold that is too strict for your lighting
     shows up there (NIKKI_FACE_THRESHOLD raises it)."""
@@ -383,7 +376,7 @@ def identify_or_passphrase(listen_fn) -> str | None:
 
     if not MODEL_FILE.exists():
         tts.say("No face is enrolled yet, so I can't check the camera.")
-        print('Enroll one with: python -m nikki.face_auth "Your Name"')
+        print('Enroll one with: python -m nikki.interaction.face_auth "Your Name"')
     else:
         name, reason = identify_detailed()
         if name:
@@ -412,6 +405,6 @@ def identify_or_passphrase(listen_fn) -> str | None:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print('Usage: python -m nikki.face_auth "Your Name"')
+        print('Usage: python -m nikki.interaction.face_auth "Your Name"')
         sys.exit(1)
     enroll(sys.argv[1])

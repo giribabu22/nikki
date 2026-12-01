@@ -1,4 +1,4 @@
-"""Tests for nikki/routine.py -- the Phase 7 daily routine scheduler."""
+"""Tests for nikki/ai/routine.py -- the Phase 7 daily routine scheduler."""
 from nikki.ai.routine import RoutineScheduler, _QUIPS, _fake_hour, bucket_for_hour, transition_quip
 
 

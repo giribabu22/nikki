@@ -1,4 +1,4 @@
-"""Tests for nikki/dev_watch.py -- build success/failure and
+"""Tests for nikki/companion/dev_watch.py -- build success/failure and
 downloads-completed reactions.
 
 Covers the pure classification/diff functions, the watcher's seeding

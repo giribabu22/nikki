@@ -228,14 +228,3 @@ class NotesStore:
             self._publish("notes_updated", kind=removed_kind, action="removed", id=key)
             return True
         return False
-
-    def clear_done(self) -> int:
-        with self._lock:
-            before = len(self._items)
-            self._items = [i for i in self._items if not (i.get("kind") == "todo" and i.get("done"))]
-            removed = before - len(self._items)
-            if removed:
-                self._save()
-        if removed:
-            self._publish("notes_updated", kind="todo", action="cleared_done")
-        return removed

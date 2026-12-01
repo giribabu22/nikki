@@ -1,4 +1,4 @@
-"""Tests for nikki/mood_weighting.py -- the Phase 3 context-driven mood engine."""
+"""Tests for nikki/ai/mood_weighting.py -- the Phase 3 context-driven mood engine."""
 import pytest
 
 from nikki.ai import moods

@@ -1,6 +1,6 @@
 """Voice reminders/timers: "remind me in 10 minutes to stretch." Parsing the
 relative time is separated from storage/firing so it's independently
-testable, same split as nikki/games.py.
+testable, same split as nikki/companion/games.py.
 
 Reminders persist to data/reminders.json (same "plain JSON file, best-effort
 save" pattern as affection.py/meetings.py) so a restart doesn't lose one set
@@ -17,7 +17,7 @@ Daily-help additions (additive, existing entries/behavior unchanged):
     the interval so it comes back around (skipping straight to the next
     future slot if the app was closed through more than one interval).
   - Fired reminders (time-based or app-triggered) are appended to a small
-    "fired today" log (data/reminders_fired.json) so nikki/daily.py's
+    "fired today" log (data/reminders_fired.json) so nikki/companion/daily.py's
     end-of-day recap has something to read -- due() only ever removes/
     reschedules, it never kept history before this.
   - App-triggered reminders ("remind me when I open vs code to commit") are

@@ -1,4 +1,4 @@
-"""Tests for nikki/semantic_memory.py -- Phase 6 (Character 2.0 plan)
+"""Tests for nikki/ai/semantic_memory.py -- Phase 6 (Character 2.0 plan)
 semantic memory (facts)."""
 import pytest
 

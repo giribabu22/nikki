@@ -22,7 +22,7 @@ The pet:
   - an actual interaction is shown by the pet itself -- no generic
     recording/loading bubble: while listening it leans in with a soft
     breathing glow tinted by its mood and live sound waves (driven by
-    nikki/audio_level.py off actual mic input); while thinking it glows
+    nikki/perception/audio_level.py off actual mic input); while thinking it glows
     warm with a thought cloud and drifting sparkles, gently swaying as it
     mulls it over
   - has a matching system tray icon, and a right-click menu (also reachable
@@ -115,7 +115,7 @@ from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
 from nikki.ui import ui_setup
 from nikki.ui.ui_interview_dashboard import InterviewDashboard
 from nikki.ui.ui_chat_bar import QuickChatBar
-from nikki.ui.ui_speech import SpeechBubble, SpeechMixin, _SPEECH_DISPLAY_MAX_S, _SPEECH_DISPLAY_MIN_S, _SPEECH_DISPLAY_PAD_S, _speech_display_seconds
+from nikki.ui.ui_speech import SpeechBubble, SpeechMixin
 from nikki.ui.ui_perch import PerchMixin
 from nikki.ui.ui_wander import WanderMixin, _MOOD_CHANGE_MS
 
@@ -187,7 +187,7 @@ class BrowserWorker:
         # history and the session journal (via nikki_said).
         tts.add_said_listener(self.state.record_spoken)
         # Character 2.0 gesture pipeline: gesture control publishes
-        # "hand_frame" (nikki/hand_frame.py) on every processed camera frame
+        # "hand_frame" (nikki/perception/hand_frame.py) on every processed camera frame
         # once running, so other features can subscribe instead of opening
         # their own camera/MediaPipe session -- see gestures.py's
         # attach_bus() docstring for why this can't happen at construction.
@@ -1029,7 +1029,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # Phase 2a: refresh the tray tooltip's needs summary on the 60s tick.
         worker.bus.subscribe("background_tick", self._refresh_tray_tooltip)
         # Character 2.0 Phase 3: re-evaluate the current autonomous goal on
-        # the same tick (see nikki/daily_life.py) -- reuses the existing 60s
+        # the same tick (see nikki/ai/daily_life.py) -- reuses the existing 60s
         # cadence rather than a new timer.
         worker.bus.subscribe("background_tick", self._on_daily_life_tick)
         # Phase 4: react to the aggregated context events (a toast arrived,
@@ -1095,7 +1095,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         # gesture it earns, the apology when a teasing sulk resolves.
         self._wire_emotion(worker.bus)
         # Phase 9: every reaction event routes through the one declarative
-        # table dispatcher (nikki/reactions.py). The notification event used
+        # table dispatcher (nikki/avatar/reactions.py). The notification event used
         # to have its own handler; proximity/music/presence used to be
         # handled inline in per-tick checks -- all of that is one table now.
         for _event in reactions.REACTIONS:

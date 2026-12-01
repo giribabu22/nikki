@@ -10,13 +10,12 @@ Verifies:
 7. Central config: HCI thresholds and env overrides.
 8. Table test: help section phrases map to expected intents.
 """
-from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from nikki.ai import context, threads
-from nikki.ai.threads import OpenThread, ThreadStore
+from nikki.ai.threads import ThreadStore
 from nikki.automation import commands
 from nikki.core import config
 from nikki.core.intents import (
@@ -40,7 +39,6 @@ from nikki.perception.gesture_event import (
     GESTURE_ZOOM,
     GestureEvent,
     SOURCE_HEAD,
-    SOURCE_HAND,
 )
 from nikki.perception.gestures import GestureController
 

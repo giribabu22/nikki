@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_speech.py's _poll_speech now progressively
+"""Regression tests: nikki/ui/ui_speech.py's _poll_speech now progressively
 reveals text driven by tts's real performance timeline (Nikki performance
 sync) instead of showing the full line the instant tts.last_said changes.
 Same "construct via __new__" approach as the other ui_speech.py regression

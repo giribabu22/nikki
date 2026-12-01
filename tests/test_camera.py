@@ -1,4 +1,4 @@
-"""Tests for nikki/camera.py's open_camera() -- covers the "no camera could
+"""Tests for nikki/perception/camera.py's open_camera() -- covers the "no camera could
 be opened" path (returns None, not a guaranteed-invalid VideoCapture(-1),
 so callers can tell "no camera" apart from "camera opened" instead of
 spinning cam.read() forever -- see gestures.py's early-return on None) and

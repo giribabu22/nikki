@@ -10,14 +10,10 @@ from datetime import datetime
 from typing import Any
 
 from nikki.ai import history as transcript, llm, social_cues, talk_report, threads
-from nikki.ai.affection import describe_score
-from nikki.ai.mood_weighting import describe_context
-from nikki.ai.needs import describe_needs
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
 from nikki.core import config, guard, updater, version
-from nikki.core.config import HOME_LOCATION, PROJECTS_DIR
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import face_auth, stt, system_control, tts
 from nikki.mind import tasks

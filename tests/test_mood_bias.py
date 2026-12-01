@@ -1,7 +1,7 @@
-"""Tests for nikki/mood_bias.py -- the needs->listening-glow tint (Phase 2b).
+"""Tests for nikki/ai/mood_bias.py -- the needs->listening-glow tint (Phase 2b).
 
 The needs->mood nudge that used to live in this module was superseded by
-Phase 3's context-driven mood engine (nikki/mood_weighting.py, tested in
+Phase 3's context-driven mood engine (nikki/ai/mood_weighting.py, tested in
 tests/test_mood_weighting.py); only the glow tint remains here.
 """
 import pytest

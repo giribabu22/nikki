@@ -4,7 +4,7 @@ path) consumes llm.stream_complete_with_history()'s (sentence, emotion)
 stream and calls tts.perform() per sentence, which is the single place
 that resolves an emotion into the shared NikkiPerformance timeline (voice
 mood, body action, priority tier, intensity) that tts.py/ui_speech.py/
-ui_animation.py all read off together -- see nikki/performance.py.
+ui_animation.py all read off together -- see nikki/avatar/performance.py.
 
 Only the two real I/O boundaries are mocked: the LLM HTTP call itself
 (replaced by a canned stream) and tts.say (replaced by a recorder) so no

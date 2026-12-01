@@ -1,4 +1,4 @@
-"""Tests for nikki/info.py's who_is() -- rewritten to use Wikipedia's REST
+"""Tests for nikki/companion/info.py's who_is() -- rewritten to use Wikipedia's REST
 summary API (stable, documented, no key) instead of scraping Google's
 search-result HTML for a CSS class Google renames often enough that lookup
 was effectively broken more often than not."""

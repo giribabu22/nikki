@@ -62,7 +62,7 @@ _SLEEPY_MAX = 95.0
 # Note: "ignored" is published by ui.py only when affection's multi-day grace
 # decay actually applies, so the stress bump from ignoring is a rare, coarse
 # signal -- ordinary idle minutes drift via tick() instead.
-# "took_break" (daily-help addition, nikki/daily.py): fired when the user
+# "took_break" (daily-help addition, nikki/companion/daily.py): fired when the user
 # tells Nikki they stepped away/stretched, either after a break_suggested
 # nudge or unprompted -- undoes a chunk of the long-session buildup.
 _EVENT_DELTAS = {

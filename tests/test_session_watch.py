@@ -1,4 +1,4 @@
-"""Tests for nikki/session_watch.py -- OS session awareness (lock/unlock,
+"""Tests for nikki/companion/session_watch.py -- OS session awareness (lock/unlock,
 wake-from-sleep, input-idle time).
 
 Covers the pure classification (is_locked), the watcher's first-poll

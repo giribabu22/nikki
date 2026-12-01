@@ -5,7 +5,7 @@ built-in sheet).
 
 Run it to (re)generate the shipped skins into assets/skins/:
 
-    python -m nikki.make_avatar
+    python -m nikki.avatar.make_avatar
 
 Each character is a soft kawaii blob -- same design language as the original
 hand-drawn Nikki (flat colors, no outlines, big eyes, blush cheeks, tiny

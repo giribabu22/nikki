@@ -1,4 +1,4 @@
-"""Tests for nikki/emotional_events.py -- Phase 2 (Character 2.0 plan)
+"""Tests for nikki/ai/emotional_events.py -- Phase 2 (Character 2.0 plan)
 event -> mood-bias engine. Pure/clock-injectable, no Qt bus needed except
 for the one subscribe_to wiring test."""
 import pytest

@@ -1,4 +1,4 @@
-"""Tests for nikki/dialogue_quality.py -- Phase 11 (Character 2.0 plan)
+"""Tests for nikki/ai/dialogue_quality.py -- Phase 11 (Character 2.0 plan)
 dialogue quality (repetition avoidance + memory callbacks)."""
 import random
 

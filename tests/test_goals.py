@@ -1,4 +1,4 @@
-"""Tests for nikki/goals.py -- Phase 3 (Character 2.0 plan) goal registry."""
+"""Tests for nikki/ai/goals.py -- Phase 3 (Character 2.0 plan) goal registry."""
 import random
 
 from nikki.ai import goals

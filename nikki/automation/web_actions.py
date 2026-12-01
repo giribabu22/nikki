@@ -36,7 +36,7 @@ from nikki.core.config import DEFAULT_MEET_LINK
 _SONG_PATTERN = re.compile(r"(?:play songs in youtube music|play some|play|music)\s*(?:some|a|an|the|music|song)?\s*(.*)", re.IGNORECASE)
 
 # How many song changes count as a "long listening session" before Nikki
-# comments unprompted again (see poll_song_change/ui.py's background tick).
+# comments unprompted again (see poll_song_change/bubble.py's background tick).
 _LONG_LISTENING_SONGS = 4
 
 # The one YouTube Music tab Nikki drives, tracked explicitly instead of

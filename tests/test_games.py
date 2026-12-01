@@ -1,5 +1,4 @@
-"""Tests for nikki/games.py -- voice mini-games (pure logic, fake I/O)."""
-import random
+"""Tests for nikki/companion/games.py -- voice mini-games (pure logic, fake I/O)."""
 
 from nikki.companion import games
 

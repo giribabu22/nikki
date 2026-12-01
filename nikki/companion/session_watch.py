@@ -249,13 +249,6 @@ def get_last_unlocked_time(fallback_fn=None) -> float:
         return time.time()
 
 
-def set_last_unlocked_time(ts: float | None) -> None:
-    """Set the last unlocked timestamp (useful for testing or overrides)."""
-    global _last_unlocked_at, _is_locked
-    _last_unlocked_at = ts
-    _is_locked = False if ts is not None else True
-
-
 def reset_screen_session_for_tests() -> None:
     """Reset module-level unlock tracking state for tests."""
     global _last_unlocked_at, _is_locked

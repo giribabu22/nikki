@@ -316,38 +316,6 @@ def decide_app_focus(
     )
 
 
-def decide_proximity(
-    signals: BrainSignals,
-    state: Any = None,
-    context: dict | None = None,
-    arbiter: speech_arbiter.SpeechArbiter | None = None,
-) -> BehaviorDecision | None:
-    """Proactive opportunity when user cursor or presence comes close."""
-    return decide_proactive_opportunity(
-        "proximity",
-        signals,
-        state=state,
-        context=context or {"status": signals.status},
-        arbiter=arbiter,
-    )
-
-
-def decide_ambient_beat(
-    signals: AgentSignals,
-    state: Any = None,
-    context: dict | None = None,
-    arbiter: speech_arbiter.SpeechArbiter | None = None,
-) -> BehaviorDecision | None:
-    """Proactive opportunity during ambient idle beats."""
-    return decide_proactive_opportunity(
-        "ambient_beat",
-        signals,
-        state=state,
-        context=context or {"focus_mode": signals.focus_mode},
-        arbiter=arbiter,
-    )
-
-
 # -- M2 (docs/NIKKI_MASTER_PLAN.md): one decision for everything unprompted --
 
 

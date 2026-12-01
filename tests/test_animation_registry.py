@@ -1,4 +1,4 @@
-"""Tests for nikki/animation_registry.py -- Phase 12 (Character 2.0 plan)
+"""Tests for nikki/avatar/animation_registry.py -- Phase 12 (Character 2.0 plan)
 animation catalog/audit. The key guarantee: every entry marked IMPLEMENTED
 that references a sprites.py clip constant by name must resolve to a real
 attribute on the sprites module right now, so this catalog can't silently

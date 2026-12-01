@@ -1,4 +1,4 @@
-"""Tests for nikki/llm.py -- the Phase 11 contextual-AI fallback.
+"""Tests for nikki/ai/llm.py -- the Phase 11 contextual-AI fallback.
 
 Covers the pure parts (available() gating, build_context payload shape),
 the mocked HTTP call (success + every failure path returns None), and the

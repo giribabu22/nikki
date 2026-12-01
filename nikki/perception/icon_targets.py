@@ -9,7 +9,7 @@ hiding behind the icons". It's a new *target category* alongside the
 bottom-corner shuffle and the vertical side patrol, not a new animation:
 ui.py picks the spot from here and walks to it like any other target.
 
-Selection is best-effort like ui.py's _free_spot: a few random candidates
+Selection is best-effort like ui_wander.py's _free_spot: a few random candidates
 inside the icon zone, and it settles for the last one if every candidate
 sits on another app's window (window avoidance is never allowed to block
 the pet from moving).
@@ -51,7 +51,7 @@ def pick_icon_spot(
 ) -> tuple[int, int]:
     """A spot inside the icon zone that doesn't sit on another app's window
     (best-effort: up to a few candidates, then settle for the last one, the
-    same shape as ui.py's _free_spot). `rects` is injectable for tests and
+    same shape as ui_wander.py's _free_spot). `rects` is injectable for tests and
     defaults to window_avoid.blocked_rects()."""
     rng = rng or random
     (x_lo, x_hi), (y_lo, y_hi) = icon_zone(screen_w, screen_h, pet_w, pet_h)

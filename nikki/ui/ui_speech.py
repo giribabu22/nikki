@@ -11,14 +11,13 @@ from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from nikki.ai import character_brain, dialogue_quality, goals, social_awareness
+from nikki.ai import dialogue_quality, goals, social_awareness
 from nikki.avatar import performance, sprites
 from nikki.companion import activities, jokes, session_watch
 from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_BODY_ACTIONS
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
-from nikki.core.config import AMBIENT_SPEECH_GAP_S
 from nikki.ai.moods import QUIPS as _QUIPS
 
 _SPEECH_DISPLAY_MIN_S = 2.0  # floor -- even "Hi!" needs a moment to be readable
@@ -212,7 +211,7 @@ class SpeechMixin:
         """random.choice(pool), but excludes whatever line was said last
         (when the pool has another option) so a 2-3 line quip pool doesn't
         visibly repeat itself back to back. Character 2.0 Phase 11: also
-        prefers lines nikki/dialogue_quality.py's DialogueHistory hasn't
+        prefers lines nikki/ai/dialogue_quality.py's DialogueHistory hasn't
         seen recently (a longer, session-wide window on top of the
         immediate-last-line rule) -- still never goes silent, since
         pick_fresh() falls back to the full pool if every option was said
@@ -249,7 +248,7 @@ class SpeechMixin:
         quip_cause = "I made a casual remark because we were hanging out with nothing else going on."
         if random.random() < 0.3:
             # Character 2.0 Phase 11: an occasional personal callback
-            # (nikki/dialogue_quality.py) built from a known fact
+            # (nikki/ai/dialogue_quality.py) built from a known fact
             # (semantic_memory.py, Phase 6) -- "prefer callbacks when
             # memory supports them" -- before falling through to the
             # existing joke/activity/idle-antic sources.
@@ -348,7 +347,7 @@ class SpeechMixin:
     def _poll_speech(self) -> None:
         """Anything Nikki says, from anywhere in the app, shows up here.
         Nikki performance sync: when tts.py has a real performance timeline
-        for the current line (nikki/performance.py -- built right after
+        for the current line (nikki/avatar/performance.py -- built right after
         audio generation finishes, from the actual measured duration), the
         bubble reveals text progressively in step with real playback
         instead of showing the full line all at once. Falls back to the

@@ -1,4 +1,4 @@
-"""Tests for ui.py's _speech_display_seconds: how long the speech bubble
+"""Tests for ui_speech.py's _speech_display_seconds: how long the speech bubble
 stays up used to be a flat 4s regardless of text length, so a one-word quip
 lingered and a long reply got cut off mid-read. This ties the on-screen time
 to how long tts.say() actually takes to speak the text (same
@@ -7,7 +7,7 @@ QWidget/QApplication needed -- importing nikki.ui itself is import-safe
 (consistent with how the rest of this module is only sanity-checked, not
 UI-tested, elsewhere in the suite)."""
 from nikki.interaction import tts
-from nikki.ui import bubble as ui
+from nikki.ui import ui_speech as ui
 
 
 def test_short_text_uses_the_floor():

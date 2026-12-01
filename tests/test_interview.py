@@ -1,4 +1,4 @@
-"""Tests for nikki/interview.py -- Interview Buddy.
+"""Tests for nikki/companion/interview.py -- Interview Buddy.
 
 Covers the pure parts (config parsing, heuristic feedback/summary, store
 round-trip, recall_line) and the offline (no LLM key) end-to-end loop, using

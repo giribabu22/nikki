@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 import math
 import random
-from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor, QMouseEvent
@@ -431,7 +430,6 @@ class Avatar3DView(QQuickWidget):
         self._last_action: str | None = None
         self._last_status: str | None = None
         self._last_facing: int = 1
-        self._last_tilt: float = 0.0
         self._ready_signaled = False
         self._frame_swapped_connected = False
 
@@ -487,8 +485,6 @@ class Avatar3DView(QQuickWidget):
                 if self._last_status:
                     root.setProperty("avatarStatus", self._last_status)
                 root.setProperty("facing", 1 if self._last_facing >= 0 else -1)
-                if self._last_tilt:
-                    root.setProperty("tiltAngle", self._last_tilt)
                 # compact=True tells the scene to frame her with feet at the
                 # window's bottom edge (the desktop-pet tight framing).
                 root.setProperty("compact", True)
@@ -578,12 +574,6 @@ class Avatar3DView(QQuickWidget):
         root = self._root()
         if root is not None:
             root.setProperty("facing", self._last_facing)
-
-    def set_tilt(self, tilt_angle: float) -> None:
-        self._last_tilt = tilt_angle
-        root = self._root()
-        if root is not None:
-            root.setProperty("tiltAngle", tilt_angle)
 
     # This window takes its own mouse input (it is not click-through), so every
     # event is handed to the companion Bubble, which owns tap/drag/menu.

@@ -49,7 +49,7 @@ def _state(**overrides):
 
 def _wired_bubble(bus: EventBus):
     """A bare Bubble (no real Qt init) wired to `bus` the same way
-    ui.py's Bubble.__init__ wires the real one for reactions: every event
+    bubble.py's Bubble.__init__ wires the real one for reactions: every event
     in reactions.REACTIONS routes to _dispatch_reaction. This is the piece
     that makes these tests genuinely end-to-end rather than unit tests of
     _dispatch_reaction in isolation -- a bus.publish() here exercises the

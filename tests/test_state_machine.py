@@ -1,4 +1,4 @@
-"""Tests for nikki/state_machine.py -- the priority-tier gate that formalizes
+"""Tests for nikki/core/state_machine.py -- the priority-tier gate that formalizes
 what used to be scattered `status != "idle"` guards across ui_wander.py and
 ui_reactions.py."""
 from nikki.core import state_machine

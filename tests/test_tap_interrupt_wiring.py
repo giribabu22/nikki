@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_drag.py's _on_tapped now interrupts
+"""Regression tests: nikki/ui/ui_drag.py's _on_tapped now interrupts
 in-progress speech (Nikki performance sync) instead of only ever requiring
 full idle. Same "construct via __new__, no real Qt widgets" approach as
 the other ui_*.py regression tests."""

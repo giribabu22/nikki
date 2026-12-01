@@ -8,7 +8,7 @@ Emotional Cause/Effect, Character Brain, ...) can be compared against this
 Two independent things happen on every log() call:
   1. The event is always appended to an in-memory ring buffer (`recent`),
      regardless of NIKKI_DEBUG -- cheap (a dict + deque append), and it's
-     what powers the live "show internal state" panel (nikki/ui_menu.py)
+     what powers the live "show internal state" panel (nikki/ui/ui_menu.py)
      without needing a restart or a file tail.
   2. It's only written to data/debug.log when NIKKI_DEBUG=true -- the
      opt-in, same pattern every other feature flag in config.py follows.

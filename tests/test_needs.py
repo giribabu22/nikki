@@ -1,4 +1,4 @@
-"""Tests for nikki/needs.py -- the Phase 1 needs vector."""
+"""Tests for nikki/ai/needs.py -- the Phase 1 needs vector."""
 import json
 
 import pytest

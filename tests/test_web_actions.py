@@ -1,4 +1,4 @@
-"""Tests for nikki/web_actions.py -- the tracked-page song-change counter
+"""Tests for nikki/automation/web_actions.py -- the tracked-page song-change counter
 (poll_song_change/reset_music_session) that drives the "long_listening"
 comment. Playwright itself isn't exercised here -- these are pure logic
 tests against a fake page-like object."""

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 
 from nikki.perception.camera import camera_turn, open_camera
 
@@ -40,13 +39,13 @@ def _detect_face_once(gestures=None) -> bool:
     of them. Best-effort: any camera/OpenCV problem returns False rather
     than raising into the polling loop.
 
-    gestures: the app's GestureController (nikki/gestures.py), or None.
+    gestures: the app's GestureController (nikki/perception/gestures.py), or None.
     When it's actively running, this borrows its already-open camera's
     latest frame (GestureController.latest_frame()) and runs face detection
     on that, instead of opening a second cv2.VideoCapture on the same
     device -- most webcam drivers don't support two concurrent readers
     cleanly, which used to mean this scan skipped entirely for as long as
-    gesture control was on (see ui.py's PresenceMonitor construction). If
+    gesture control was on (see bubble.py's PresenceMonitor construction). If
     gesture control hasn't produced a cached frame yet, this cycle just
     reports no-face-seen rather than falling through to opening a second
     camera handle -- the next 60s scan will very likely have one."""

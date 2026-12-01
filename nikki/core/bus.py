@@ -54,7 +54,7 @@ Phase 0 events:
 Phase 9: the reaction *response* events (proximity/music/presence/
 notification/drag/teased/click/double_click/meeting_started) are consumed by
 one dispatcher in ui.py that consults the declarative table in
-nikki/reactions.py -- later phases add rows to that table, never new
+nikki/avatar/reactions.py -- later phases add rows to that table, never new
 if-branches in ui.py.
 """
 from __future__ import annotations

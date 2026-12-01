@@ -1,4 +1,4 @@
-"""Tests for nikki/appearance.py -- persisted appearance preferences
+"""Tests for nikki/avatar/appearance.py -- persisted appearance preferences
 (manual accessory, size, walking speed)."""
 import json
 

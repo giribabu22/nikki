@@ -164,23 +164,17 @@ from nikki.perception.eyes import (
     GazeStateMachine,
     GazeState,
     CalibrationSession,
-    GazeCalibration,
     load_calibration,
     save_calibration,
     VirtualGazeCursor,
     GazeDwellDetector,
     GAZE_DWELL,
-    GAZE_ENTER,
-    GAZE_EXIT,
-    GAZE_STABLE,
-    DwellEvent,
     WinkBlinkDetector,
-    WinkEvent,
 )
 from nikki.perception.aircursor_settings import AirCursorSettings
-from nikki.perception.cursor_dwell import CursorDwellController, CursorDwellEvent
-from nikki.perception.head_gestures import HeadTiltScrollController, TiltScrollEvent
-from nikki.perception.mouth_gesture import MouthGestureDetector, MouthEvent
+from nikki.perception.cursor_dwell import CursorDwellController
+from nikki.perception.head_gestures import HeadTiltScrollController
+from nikki.perception.mouth_gesture import MouthGestureDetector
 from nikki.perception.gesture_event import (
     SOURCE_EYE,
     SOURCE_FACE,
@@ -188,9 +182,6 @@ from nikki.perception.gesture_event import (
     GESTURE_WINK_LEFT,
     GESTURE_WINK_RIGHT,
     GESTURE_DOUBLE_BLINK,
-    GESTURE_DOUBLE_CLICK,
-    GESTURE_CURSOR_DWELL,
-    GESTURE_EMERGENCY_PAUSE,
     GESTURE_MOUTH_OPEN,
     GESTURE_SMILE,
 )
@@ -998,12 +989,6 @@ class GestureController:
         self._sim_cursor_pos: tuple[int, int] = (_SCREEN_W // 2, _SCREEN_H // 2)
         self._reset_tracking()
 
-    def attach_state(self, state) -> None:
-        self.state = state
-        a11y = getattr(state, "accessibility", None)
-        if a11y is not None:
-            self.set_large_target(bool(getattr(a11y, "large_target", False)))
-
     def _reset_tracking(self) -> None:
         """Fresh per-run hand/cursor state -- a previous run's pinch, drag
         or cooldown must not leak into a new start(). The T021 lifecycle
@@ -1146,7 +1131,7 @@ class GestureController:
             return None if self._last_frame is None else self._last_frame.copy()
 
     def attach_bus(self, bus: "EventBus") -> None:
-        """Called once at startup (see ui.py's BrowserWorker.__init__, same
+        """Called once at startup (see bubble.py's BrowserWorker.__init__, same
         place state.bus is attached) so _run can publish "hand_frame" without
         this module needing a bus at construction time -- GestureController
         is built in NikkiState.__init__, before the bus exists."""
@@ -1528,7 +1513,7 @@ class GestureController:
     def _update_gaze(self, landmarks, now: float) -> None:
         """Processes one frame of eye landmarks for gaze estimation, state tracking, and dwell."""
         if landmarks is None:
-            state = self._gaze_state_machine.step(present=False, confidence=0.0)
+            self._gaze_state_machine.step(present=False, confidence=0.0)
             self._latest_gaze = None
             self._feed_calibration(0.0, 0.0, 0.0, now)  # keeps the session's clock moving
             return
@@ -1762,13 +1747,6 @@ class GestureController:
     @property
     def gaze_state(self) -> GazeState:
         return self._gaze_state_machine.state
-
-    def update_head_pose(self, yaw: float, pitch: float, roll: float, now: float) -> list[GestureEvent]:
-        """Feed head pose angles directly to the coordinator (used in live step and tests)."""
-        events = self._head_coordinator.update(yaw, pitch, roll, now)
-        for event in events:
-            self._on_head_gesture(event)
-        return events
 
     def _update_cursor(self, angles: tuple[float, float] | None, now: float) -> None:
         """One frame of head steering. angles is head_pose.steering_angles()

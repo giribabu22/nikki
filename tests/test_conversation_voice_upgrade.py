@@ -10,10 +10,9 @@ Covers:
 7. Smart Assistance: intelligent tool routing vs conversational responses, eliminating robotic suggestions.
 8. Performance: response speed, synchronization, and error handling.
 """
-import math
 import pytest
 
-from nikki.avatar.avatar_3d import AvatarDriver, _ACTIONS, _SELF_ENDING
+from nikki.avatar.avatar_3d import AvatarDriver, _ACTIONS
 from nikki.avatar.performance import build_performance, mouth_open, mouth_viseme_level
 from nikki.ai import emotion_rules, llm, smalltalk, social_cues
 from nikki.ai.dialogue_quality import DialogueHistory

@@ -1,5 +1,5 @@
 """Camera-based gesture reading for Rock Paper Scissors and Quick Draw --
-reuses the same MediaPipe Hands + cv2 pattern as nikki/gestures.py (hand-
+reuses the same MediaPipe Hands + cv2 pattern as nikki/perception/gestures.py (hand-
 gesture mouse control), just classifying a static hand SHAPE per frame
 instead of tracking fingertip position for cursor movement.
 

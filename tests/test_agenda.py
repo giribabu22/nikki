@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from nikki.ai import character_brain, goals, threads
+from nikki.ai import goals, threads
 from nikki.ai.agenda import Agenda, Availability, compose
 from nikki.ai.character_brain import AgentSignals, decide_next
 

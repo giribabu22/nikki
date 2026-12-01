@@ -75,7 +75,7 @@ class ReactionsMixin:
 
     def _publish_proximity(self) -> None:
         """Detects the cursor close to the pet and publishes the event; the
-        reaction table (nikki/reactions.py) owns cooldown and the line."""
+        reaction table (nikki/avatar/reactions.py) owns cooldown and the line."""
         if not self._ambient_gate_open():
             return
         center = self.mapToGlobal(QPoint(self.width() // 2, self.height() // 2))
@@ -354,14 +354,14 @@ class ReactionsMixin:
 
     def _on_daily_life_tick(self, **_ignored) -> None:
         """Character 2.0 Phase 3: re-evaluates the current autonomous goal
-        (nikki/goals.py, via NikkiState.daily_life) on the same 60s tick
+        (nikki/ai/goals.py, via NikkiState.daily_life) on the same 60s tick
         everything else uses -- no new timer. Every goal now gets one
         concrete, low-risk consequence by reusing existing, already-tested
         behavior under the exact guard _on_long_session already uses for
         the same "walk over" move: GET_ATTENTION (approach the cursor),
         DANCE (the same flourish the music reaction plays), PEEK_AT_WINDOW
         (Character 2.0 Phase 9: an occasional curiosity line via
-        nikki/signature_behaviors.py, no wander-system changes), REST (sits
+        nikki/avatar/signature_behaviors.py, no wander-system changes), REST (sits
         in place -- the same sit_down/_settle_sitting the wander system
         already uses on its own dice roll), NAP (the same sleepy pose
         _on_idle_state plays for an OS-idle nap), PLAY/STAY_NEAR_USER (pin
@@ -412,7 +412,7 @@ class ReactionsMixin:
             # Character 2.0 Phase 9: the one signature-behavior "curiosity"
             # call site -- PEEK_AT_WINDOW was signal-only since Phase 3;
             # this doesn't touch the wander system, just occasionally says
-            # a curiosity line (nikki/signature_behaviors.py) on the goal.
+            # a curiosity line (nikki/avatar/signature_behaviors.py) on the goal.
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
             # She's peeking at the focused window: when she knows the app,
             # say so, so the line is about something you can see.
@@ -526,7 +526,7 @@ class ReactionsMixin:
         tier and above the line warms up a notch (see memory.habit_line's
         `friend` flag). Low urgency and short-lived: the brain holds it
         through a conversation or focused work (the interaction policy,
-        nikki/social_awareness.py) and lets it expire after ten minutes --
+        nikki/ai/social_awareness.py) and lets it expire after ten minutes --
         flavor commentary only matters around when the habit happens."""
         friend = self.worker.state.affection.unlocked_for("friend")
         line = memory.habit_line(event or "", value or "", friend=friend)

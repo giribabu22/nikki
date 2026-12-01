@@ -1,4 +1,4 @@
-"""Tests for nikki/music_sense.py -- pycaw music detection (logic only)."""
+"""Tests for nikki/companion/music_sense.py -- pycaw music detection (logic only)."""
 import sys
 
 from nikki.companion import music_sense

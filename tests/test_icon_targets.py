@@ -1,11 +1,10 @@
-"""Tests for nikki/icon_targets.py -- the Phase 12 desktop-icon peek/hide
+"""Tests for nikki/perception/icon_targets.py -- the Phase 12 desktop-icon peek/hide
 wander-target picker. The roadmap's automated requirement: icon-type
 targets are chosen at the expected frequency (roll) and respect
 window_avoid.blocked_rects() (pick falls back when the zone is blocked).
 """
 import random
 
-from nikki.perception import icon_targets
 from nikki.perception.icon_targets import icon_zone, pick_icon_spot, roll_icon_peek
 
 

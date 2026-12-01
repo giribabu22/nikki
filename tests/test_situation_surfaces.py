@@ -6,7 +6,7 @@ from nikki.ai import llm
 from nikki.ai.session_journal import SessionJournal
 from nikki.automation import commands
 from nikki.interaction import tts
-from nikki.mind import beliefs, situation
+from nikki.mind import situation
 from nikki.mind.beliefs import BeliefStore
 
 import time

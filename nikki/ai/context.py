@@ -25,7 +25,7 @@ declarative APP_REACTIONS table proves the pipe end to end; Phase 9 grows
 it into a full reaction registry.
 
 DesktopContext.focus_mode (see classify_focus below) is the coarse activity
-bucket ui.py's Bubble uses to decide whether to wander normally, settle into
+bucket bubble.py's Bubble uses to decide whether to wander normally, settle into
 a quiet sit (music actually playing, via the always-on MusicMonitor -- no
 app-awareness opt-in needed for that part -- or a recognized video site in
 focus), go fully silent (an exclusive-fullscreen game/video), or just stay

@@ -1,8 +1,8 @@
 """Episodic memory (Phase 6 of the Character 2.0 plan): "specific events" --
 "yesterday we played Quick Draw, you won three times" -- kept distinct from
-habit memory (nikki/memory.py, *repeated* patterns) and semantic memory
-(nikki/semantic_memory.py, facts). An episode is a short, human-readable
-summary plus the shared MemoryRecord safeguards (nikki/memory_record.py).
+habit memory (nikki/ai/memory.py, *repeated* patterns) and semantic memory
+(nikki/ai/semantic_memory.py, facts). An episode is a short, human-readable
+summary plus the shared MemoryRecord safeguards (nikki/ai/memory_record.py).
 
 Auto-captured from bus events that already exist (game_win/game_loss,
 milestone_reached, interview_ended) -- no new event plumbing needed. Game

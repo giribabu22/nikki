@@ -1,4 +1,4 @@
-"""Tests for nikki/episodic_memory.py -- Phase 6 (Character 2.0 plan)
+"""Tests for nikki/ai/episodic_memory.py -- Phase 6 (Character 2.0 plan)
 episodic memory (specific events)."""
 import pytest
 from PySide6.QtCore import QCoreApplication

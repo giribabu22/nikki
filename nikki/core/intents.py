@@ -30,7 +30,6 @@ from enum import Enum
 import contextlib
 from typing import Any, Callable
 
-from nikki.ai import threads
 from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.perception.gesture_event import (
@@ -158,9 +157,6 @@ class IntentRegistry:
 
     def get(self, name: str) -> Intent | None:
         return self._intents.get(name)
-
-    def list_intents(self) -> list[Intent]:
-        return list(self._intents.values())
 
     def _get_sorted_intents(self) -> list[Intent]:
         if self._sorted_intents is None:

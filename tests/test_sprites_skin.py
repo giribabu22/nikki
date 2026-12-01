@@ -1,8 +1,8 @@
-"""Tests for the avatar/skin system (nikki/sprites.py set_skin + the
+"""Tests for the avatar/skin system (nikki/avatar/sprites.py set_skin + the
 generated assets under nikki/assets/skins/ + appearance.py's skin store).
 
 The generated skins are real files in the repo, produced by
-`python -m nikki.make_avatar`; the per-skin tests skip cleanly if a fresh
+`python -m nikki.avatar.make_avatar`; the per-skin tests skip cleanly if a fresh
 checkout doesn't have them (a deleted-assets machine should never fail the
 suite).
 """

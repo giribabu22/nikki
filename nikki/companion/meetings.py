@@ -180,7 +180,7 @@ def all_today_agenda(now: datetime | None = None) -> list[dict]:
 
 def today_agenda(now: datetime | None = None) -> list[dict]:
     """Read-only: today's valid meetings not yet ended, soonest first (for
-    nikki/daily.py's morning briefing). Merges data/meetings.json and any
+    nikki/companion/daily.py's morning briefing). Merges data/meetings.json and any
     read-only .ics calendar feed without mutating either."""
     now = now or datetime.now()
     local = []

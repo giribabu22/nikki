@@ -1,4 +1,4 @@
-"""Tests for nikki/signature_behaviors.py -- Phase 9 (Character 2.0 plan)
+"""Tests for nikki/avatar/signature_behaviors.py -- Phase 9 (Character 2.0 plan)
 signature character behaviors."""
 import random
 

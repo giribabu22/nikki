@@ -8,7 +8,6 @@ Usage: python scripts/watch_gesture_events.py
 Ctrl+C to stop.
 """
 import sys
-import time
 
 from PySide6.QtWidgets import QApplication
 

@@ -1,6 +1,5 @@
-"""Intent dispatch -- the cross-platform, Playwright-based replacement for
-service/alg.py's NikkiCondition. Same trigger phrases as the original where
-practical."""
+"""Intent dispatch: routes what the user says or types to an intent handler,
+a tool plan, or a conversational reply."""
 from __future__ import annotations
 
 import contextlib
@@ -14,35 +13,25 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import quote_plus
 
 from nikki.ai import history, llm, local_brain, smalltalk, social_cues, threads
-from nikki.automation import app_launcher, calc, quiet, web_actions
-from nikki.companion import daily, games, info, interview, jokes, meetings, reminders
-from nikki.core import debug_log, guard, speech_arbiter
+from nikki.automation import app_launcher, quiet
+from nikki.companion import daily, games, info, interview, jokes, reminders
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import stt, system_control, tts
-from nikki.perception import hand_play, presence, vision_games
-from nikki.ai.conversation import ConversationContext
+from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner
-from nikki.ai.affection import describe_score
 from nikki.automation.browser import Browser
-from nikki.core.config import AI_TOOLS, PROJECTS_DIR, HOME_LOCATION, OWNER_NAME
-from nikki.ai.mood_weighting import describe_context
-from nikki.ai.needs import describe_needs
-from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command, passive_memory_enabled
+from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
+from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import REGISTRY, ActionResult, respond, Risk
+from nikki.core.intents import REGISTRY, respond, Risk
 from nikki.automation import command_intents, learning_intents, planning_intents
-
-# Phase 0: the pet's state lives in nikki/state.py now (one object holding
-# the existing stores). `State` is kept as an alias so any existing call
-# site importing it keeps working.
-State = NikkiState
 
 
 _ASK_MARKERS = ("ask nikki", "ask niki")
 
-# Grouped example phrases for the Help window (ui.py's right-click menu) and
+# Grouped example phrases for the Help window (ui_menu.py's right-click menu) and
 # the spoken "help" command below -- one source of truth so the two never
 # drift apart. Games marked * are gated at the Close Friend relationship
 # tier (see _play_gated_game); Nikki explains that in person if you try one

@@ -13,11 +13,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nikki.ai import agenda, llm, threads
-from nikki.ai.planner import AIPlanner, PlanResult, TOOL_DEFINITIONS
+from nikki.ai import agenda, threads
+from nikki.ai.planner import AIPlanner, TOOL_DEFINITIONS
 from nikki.automation import commands
 from nikki.automation.command_intents import register_all_intents
-from nikki.core.intents import ActionResult, REGISTRY, Risk
 from nikki.core.state import NikkiState
 
 

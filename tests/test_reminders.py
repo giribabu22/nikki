@@ -1,4 +1,4 @@
-"""Tests for nikki/reminders.py -- duration parsing and reminder storage."""
+"""Tests for nikki/companion/reminders.py -- duration parsing and reminder storage."""
 from datetime import datetime, timedelta
 
 from nikki.companion import reminders

@@ -1,4 +1,4 @@
-"""Tests for nikki/window_avoid.py -- window rect overlap logic."""
+"""Tests for nikki/perception/window_avoid.py -- window rect overlap logic."""
 from nikki.perception import window_avoid
 
 

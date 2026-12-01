@@ -1,4 +1,4 @@
-"""Tests for nikki/daily_life.py -- Phase 3 (Character 2.0 plan) goal
+"""Tests for nikki/ai/daily_life.py -- Phase 3 (Character 2.0 plan) goal
 scheduler. Clock-injectable, no Qt/timer needed."""
 import random
 

@@ -1,5 +1,4 @@
-"""Tests for nikki/special_days.py -- birthday + fixed-date holiday awareness."""
-import json
+"""Tests for nikki/companion/special_days.py -- birthday + fixed-date holiday awareness."""
 from datetime import date
 
 from nikki.companion import special_days

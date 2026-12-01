@@ -1,4 +1,4 @@
-"""Dev utility: `python -m nikki.camera_probe` -- opens each camera index in
+"""Dev utility: `python -m nikki.perception.camera_probe` -- opens each camera index in
 turn and shows a live preview window labeled with its index, so you can see
 which index is actually your external webcam (vs. the laptop's built-in one)
 before setting NIKKI_CAMERA_INDEX in .env. Not imported by the app itself.

@@ -1,4 +1,4 @@
-"""Tests for nikki/emotion_rules.py -- Phase 2 (Character 2.0 plan)
+"""Tests for nikki/ai/emotion_rules.py -- Phase 2 (Character 2.0 plan)
 declarative event -> emotional-response rules."""
 from nikki.ai import affection, emotion_rules, needs
 

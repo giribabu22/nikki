@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_menu.py's _quit_with_farewell (Character 2.0
+"""Regression test: nikki/ui/ui_menu.py's _quit_with_farewell (Character 2.0
 Phase 9) now occasionally picks a signature goodbye line instead of always
 _FAREWELL_LINES. Same "construct via __new__, no real Qt widgets" approach
 as the other ui_*.py regression tests -- threading.Thread and

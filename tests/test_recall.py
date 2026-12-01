@@ -1,6 +1,6 @@
 """P4.1-P4.3: one recall over every store, "continue from yesterday", and the
 inspector's forget-by-topic."""
-from datetime import datetime, timedelta
+from datetime import datetime
 from types import SimpleNamespace
 
 from nikki.ai.episodic_memory import EpisodicMemoryStore

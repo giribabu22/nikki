@@ -1,7 +1,6 @@
 """Tests for the Gold Opportunity analysis module."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
 
 import pytest
 

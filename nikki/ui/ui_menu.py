@@ -19,7 +19,7 @@ from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
 from nikki.core import crash_reporter, debug_log, latency, resources, settings, updater, version
-from nikki.interaction import face_auth, tts, user_controls
+from nikki.interaction import face_auth, tts
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
 from nikki.ai.context import activity_insights_enabled, app_awareness_enabled
@@ -500,7 +500,7 @@ class MenuMixin:
         will eventually reason over -- current status/mood, the needs
         vector, affection score/level, personality traits, guard/focus
         flags -- plus the most recent logged mood/need/affection/state/
-        reaction/memory/speech events (nikki/debug_log.py), so behavior
+        reaction/memory/speech events (nikki/core/debug_log.py), so behavior
         before and after a character-system change can actually be compared
         instead of guessed at."""
         state = self.worker.state

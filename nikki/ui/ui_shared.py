@@ -1,4 +1,4 @@
-"""Cross-cutting constants + helpers shared by ui.py's mixin modules (kept
+"""Cross-cutting constants + helpers shared by the Bubble's mixin modules (kept
 here rather than duplicated so each mixin file that needs one of these
 imports the same single source of truth)."""
 from __future__ import annotations

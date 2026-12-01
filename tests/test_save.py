@@ -1,4 +1,4 @@
-"""Tests for nikki/save.py -- the Phase 13 unified save system.
+"""Tests for nikki/core/save.py -- the Phase 13 unified save system.
 
 The roadmap's automated requirements: (1) an atomic write survives a
 simulated crash mid-write (the old file stays intact, no torn half-write),

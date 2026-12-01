@@ -9,7 +9,7 @@ from nikki.ai.planner import AIPlanner
 from nikki.ai.threads import ThreadStore
 from nikki.automation import commands
 from nikki.core import intents
-from nikki.core.intents import ActionResult, Intent, IntentRegistry, Risk
+from nikki.core.intents import ActionResult, Intent, IntentRegistry
 
 
 def _speech(monkeypatch):

@@ -1,6 +1,6 @@
 """Weather-driven visuals & ambient reactions -- "opens a tiny umbrella when
 it's raining" / "wears sunglasses on sunny days" -- built on the same
-wttr.in fetch nikki/info.py's morning-briefing weather lookup already uses,
+wttr.in fetch nikki/companion/info.py's morning-briefing weather lookup already uses,
 just polled in the background and classified into a condition Nikki can
 react to visually, instead of weather only ever being a spoken lookup on
 request.

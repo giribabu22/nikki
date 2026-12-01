@@ -1,4 +1,4 @@
-"""Tests for nikki/stt.py -- specifically that a missing/unavailable
+"""Tests for nikki/interaction/stt.py -- specifically that a missing/unavailable
 microphone degrades gracefully (returns None, same as every other listen
 failure mode) instead of raising and crashing the worker thread. PyAudio
 (underneath sr.Microphone) can raise OSError either from the constructor or

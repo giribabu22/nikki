@@ -1,4 +1,4 @@
-"""Tests for nikki/debug_log.py -- Phase 0 (Character 2.0 plan) instrumentation.
+"""Tests for nikki/core/debug_log.py -- Phase 0 (Character 2.0 plan) instrumentation.
 
 The in-memory ring buffer (`recent`) is always populated regardless of
 NIKKI_DEBUG (cheap, powers the live debug panel); file logging only happens

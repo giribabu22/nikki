@@ -19,7 +19,7 @@ import tempfile
 from ctypes import wintypes
 from pathlib import Path
 
-from nikki.core.config import DATA_DIR, PROJECT_ROOT, WRITABLE_ROOT
+from nikki.core.config import DATA_DIR, WRITABLE_ROOT
 
 STORE_PATH = DATA_DIR / "secrets.json"
 ENV_PATH = WRITABLE_ROOT / ".env"

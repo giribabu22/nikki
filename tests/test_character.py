@@ -1,4 +1,4 @@
-"""Tests for nikki/character.py -- Phase 1 (Character 2.0 plan) identity.
+"""Tests for nikki/ai/character.py -- Phase 1 (Character 2.0 plan) identity.
 
 Unlike personality.py's per-install randomized birth chart, CharacterIdentity
 is fixed: these tests mostly pin that fact (same object, same fields, no

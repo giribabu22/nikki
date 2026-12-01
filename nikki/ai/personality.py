@@ -9,7 +9,7 @@ pet's baseline character and never changes.
 Personality deliberately adds no new animations and no new state machine. It
 is a read-only multiplier layer: each trait-derived factor scales an
 *existing* behavior knob (SIT_CHANCE, WANDER_PAUSE_MS, REVERSAL_CHANCE from
-moods.py, plus ui.py's drag-annoy threshold and cursor-follow frequency),
+moods.py, plus ui_drag.py's drag-annoy threshold and cursor-follow frequency),
 e.g. sit_chance * (1 + Lazy). moods.py itself is untouched -- the factors
 are applied where ui.py reads the knobs.
 
@@ -160,7 +160,7 @@ class Personality:
 
     def talkative_quip_interval_factor(self) -> float:
         """Talkative pets wait less between unprompted idle remarks: the
-        random quip-timer interval (nikki/ui.py's _QUIP_MS) * this -- down
+        random quip-timer interval (nikki/ui/ui_speech.py's _QUIP_MS) * this -- down
         to half the wait at max talkative."""
         return factor(self._traits["talkative"], boost=False)
 

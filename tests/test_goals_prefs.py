@@ -6,7 +6,7 @@ import pytest
 from nikki.automation import commands
 from nikki.companion.notes import NotesStore
 from nikki.interaction import tts
-from nikki.mind import user_goals, work_prefs
+from nikki.mind import work_prefs
 from nikki.mind.user_goals import GoalStore
 
 

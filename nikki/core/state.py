@@ -74,7 +74,7 @@ class NikkiState:
         # layer. Needs drift over time; Personality never changes.
         self.personality = Personality()
         # User-customizable appearance (right-click menu): manual outfit
-        # accessory, size, walking speed. Read by ui.py's paint/wander code;
+        # accessory, size, walking speed. Read by the Bubble's paint/wander code;
         # never mutated here.
         self.appearance = Appearance()
         # Phase 3: when the sensor events (music / notification / battery_low)
@@ -89,7 +89,7 @@ class NikkiState:
         # Character 2.0 Phase 2's event -> mood-bias tracker, now owned by
         # the engine so one subscription feeds both layers.
         self.emotional_events = self.emotion.bias
-        # Character 2.0 Phase 3: which autonomous goal (nikki/goals.py) the
+        # Character 2.0 Phase 3: which autonomous goal (nikki/ai/goals.py) the
         # pet is currently pursuing -- re-evaluated on the same 60s tick
         # (see BrowserWorker's background_tick subscription in ui.py).
         self.daily_life = DailyLifeScheduler()
@@ -205,7 +205,7 @@ class NikkiState:
         # active.
         self.guard_mode = False
         self.focus_until: datetime | None = None
-        # Set by ui.py's BrowserWorker to its LevelMeter -- lets a
+        # Set by bubble.py's BrowserWorker to its LevelMeter -- lets a
         # multi-turn voice game (commands.py's _game_listen) drive the same
         # mic-waveform animation a tapped listen gets, instead of the pet
         # just sitting in one static pose for the whole game. None (no
@@ -251,7 +251,7 @@ class NikkiState:
         )
 
     def record_spoken(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
-        """tts said-listener, registered by ui.py's BrowserWorker: every line
+        """tts said-listener, registered by bubble.py's BrowserWorker: every line
         Nikki speaks -- replies, ambient remarks, reminders -- joins the
         conversation history and goes out on the bus as nikki_said for the
         session journal."""

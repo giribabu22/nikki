@@ -7,7 +7,7 @@ import pytest
 
 from nikki.automation import commands
 from nikki.perception.eyes import calibration as cal
-from nikki.perception.eyes.calibration import CALIBRATION_TARGETS, CalibrationSession, GazeCalibration
+from nikki.perception.eyes.calibration import CALIBRATION_TARGETS, CalibrationSession
 from nikki.perception.gestures import GestureController
 from nikki.ui import bubble, ui_gaze_calibration
 

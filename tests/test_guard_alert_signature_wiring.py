@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_guard_alert (Character 2.0
+"""Regression test: nikki/ui/ui_reactions.py's _on_guard_alert (Character 2.0
 Phase 9 gap-fill) now occasionally prefixes a signature "surprise" line
 ahead of the actual guard-alert text, instead of always speaking the same
 fixed sentence -- "surprise" previously had no call site since every other

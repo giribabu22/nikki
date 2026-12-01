@@ -1,6 +1,4 @@
 """Tests for action speed tuning and movement synchronization."""
-from PySide6.QtCore import QPoint
-import pytest
 
 from nikki.ai import moods
 from nikki.avatar.ui_animation import _ACTION_FRAME_MS

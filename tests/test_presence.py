@@ -1,4 +1,4 @@
-"""Tests for nikki/presence.py -- face-detection-only presence scan."""
+"""Tests for nikki/perception/presence.py -- face-detection-only presence scan."""
 import sys
 
 from nikki.perception import presence

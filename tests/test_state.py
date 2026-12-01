@@ -1,4 +1,4 @@
-"""Tests for nikki/state.py -- the unified NikkiState object (Phase 0 audit
+"""Tests for nikki/core/state.py -- the unified NikkiState object (Phase 0 audit
 gap: this store previously had no direct test coverage).
 
 Note: NikkiState() uses default store paths (data/affection.json, ...).
@@ -8,7 +8,6 @@ writes data/personality.json -- harmless, the file is gitignored and the
 chart is random anyway."""
 import pytest
 
-from nikki.automation import commands
 from nikki.core.config import BREAK_INTERVAL_MIN
 from nikki.companion.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
 from nikki.avatar.appearance import Appearance
@@ -62,12 +61,6 @@ def test_state_bus_starts_unattached():
     state = NikkiState()
     assert state.bus is None
     assert state.on_quit is None
-
-
-def test_commands_state_is_nikki_state_alias():
-    # Phase 0 ported commands.State onto state.NikkiState; the alias must
-    # stay in place so existing call sites importing State keep working.
-    assert commands.State is NikkiState
 
 
 def test_a_turn_dropped_from_the_live_window_becomes_an_episodic_memory():

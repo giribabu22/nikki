@@ -226,7 +226,7 @@ def take_screenshot() -> None:
         pyautogui.screenshot(str(path))
     except Exception:
         # A screen-capture failure (no display access, a locked session,
-        # etc.) used to raise past this function -- ui.py's job loop would
+        # etc.) used to raise past this function -- bubble.py's job loop would
         # swallow it silently and the user would just never hear anything.
         tts.say("Sorry, I couldn't take a screenshot just now.")
         return
@@ -305,16 +305,6 @@ def save_file(target_app: str = "") -> bool:
         return True
     except Exception:
         tts.say("I couldn't trigger save.")
-        return False
-
-
-def scroll_screen(direction: str = "down", amount: int = 5) -> bool:
-    """Scroll down or up in the active window."""
-    try:
-        clicks = -amount if direction.lower() in ("down", "d", "bottom") else amount
-        pyautogui.scroll(clicks * 120)
-        return True
-    except Exception:
         return False
 
 

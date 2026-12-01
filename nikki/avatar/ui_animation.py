@@ -13,7 +13,7 @@ from nikki.ai import goals, mood_bias, moods
 from nikki.avatar import sprites
 from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_BODY_ACTIONS
 from nikki.ai.moods import FACE_MOUTH, FACE_SLEEPY_EYES, GLOW as _LISTEN_GLOW
-from nikki.ui.ui_shared import _ANIM_TICK_MS, _CELEBRATE_DURATION_S, _COLORS, _SIZE, _SPRITE_H, _SPRITE_W
+from nikki.ui.ui_shared import _ANIM_TICK_MS, _CELEBRATE_DURATION_S, _COLORS, _SIZE
 
 _ACTION_FRAME_MS = {
     "idle": 750,
@@ -551,7 +551,7 @@ class AnimationMixin:
 
     def _paint_sound_waves(self, painter: QPainter) -> None:
         """A few soft arcs off the pet's forward side, their radius pulsing
-        with the live mic level (nikki/audio_level.py) so they dance with
+        with the live mic level (nikki/perception/audio_level.py) so they dance with
         the person actually speaking."""
         level = self.worker.level_meter.level
         side = 1 if self._facing > 0 else -1

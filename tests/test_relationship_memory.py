@@ -1,4 +1,4 @@
-"""Tests for nikki/relationship_memory.py -- Phase 5 (Character 2.0 plan)
+"""Tests for nikki/ai/relationship_memory.py -- Phase 5 (Character 2.0 plan)
 relationship milestones."""
 import json
 

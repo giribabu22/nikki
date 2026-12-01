@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_app_focused now decides
+"""Regression test: nikki/ui/ui_reactions.py's _on_app_focused now decides
 through character_brain.decide_app_focus instead of its own inline
 cooldown/gate logic (Character 2.0 Phase 4). Pins that the externally
 visible behavior -- speaks a line, respects the cooldown, checks app

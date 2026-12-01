@@ -14,12 +14,11 @@ from __future__ import annotations
 import random
 
 from nikki.ai.needs import Needs
-from nikki.ai.personality import Personality
 
 # The activity registry. Each entry is data: name, spoken lines, a (min,
 # max) duration in seconds (the pet "holds" the activity for this long),
 # and a base weight. No new sprites -- activities reuse the existing
-# sit/idle poses via ui.py's flourish mechanism.
+# sit/idle poses via the Bubble's flourish mechanism.
 ACTIVITIES = [
     {
         "name": "reading",

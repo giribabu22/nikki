@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_speech.py's _pick_varied now routes through
+"""Regression tests: nikki/ui/ui_speech.py's _pick_varied now routes through
 NikkiState.dialogue_history.pick_fresh (Character 2.0 Phase 11), and
 _maybe_quip's antic branch can occasionally speak a semantic-memory
 callback line instead of its usual sources. Same "construct via __new__"

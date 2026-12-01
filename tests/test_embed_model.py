@@ -88,6 +88,34 @@ def test_the_real_model_knows_synonyms_and_unrelated_words():
     assert embed.similarity("same text", "same text") == pytest.approx(1.0, abs=1e-5)
 
 
+def test_a_cache_with_only_the_old_torch_weights_is_not_fetched(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    (tmp_path / "tokenizer.json").write_text("{}")
+    (tmp_path / "model.safetensors").write_bytes(b"")  # what an older Nikki fetched
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: str(tmp_path))
+    assert embed_model._snapshot() is None
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx" / "model.onnx").write_bytes(b"")
+    assert embed_model._snapshot() == str(tmp_path)
+
+
+@pytest.mark.skipif(not _cached(), reason="run scripts/fetch_embed_model.py to enable")
+def test_the_real_model_loads_without_torch():
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; from nikki.mind import embed_model, embed;"
+        "assert embed_model.install();"
+        "print(round(embed.similarity('car', 'I drive a vehicle to work'), 3),"
+        " [m for m in ('torch', 'transformers') if m in sys.modules])"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().endswith("[]"), out.stdout
+
+
 def test_a_low_memory_machine_skips_the_model_unless_asked(monkeypatch):
     from nikki.core import resources
 

@@ -524,3 +524,11 @@ it was torch and OmniVoice.
 
 Measured after, all in one process (Michelle + Kokoro + Whisper tiny.en):
 811 MB peak RAM, 2.2 GB committed, no VRAM; install ~1 GB instead of ~16 GB.
+
+Then, on 2026-12-01, *memory recall without torch*. The recall model
+(all-MiniLM-L6-v2) was the last default feature still importing torch
+whenever torch happened to be installed. It now runs the publisher's ONNX
+export on onnxruntime (`nikki/mind/embed_model.py`): identical vectors
+(cosine 1.00000), 0.6 s to load instead of 38 s, ~130 MB of RAM instead of
+~650 MB. The `embeddings` extra is gone; re-run
+`python scripts/fetch_embed_model.py` once to fetch the ONNX file.

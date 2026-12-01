@@ -1,12 +1,19 @@
 """A real sentence-embedding model for memory recall (replaces the hashed
 matcher in embed.py when it is installed).
 
-all-MiniLM-L6-v2 (Apache-2.0, 22M parameters, ~91 MB), run on the CPU so it
+all-MiniLM-L6-v2 (Apache-2.0, 22M parameters), the model publisher's own
+ONNX export (onnx/model.onnx, ~87 MB), run with onnxruntime on the CPU so it
 never competes with the voice model for the GPU. It is pinned to one
 revision. At runtime this loads from the local Hugging Face cache ONLY: the
 app never downloads anything by itself. Run scripts/fetch_embed_model.py once
 to put it there. Without it (or if loading fails for any reason) recall keeps
 using the offline hashed matcher.
+
+Why ONNX and not torch + transformers (measured 2026-12-01, same sentences):
+the vectors are identical (cosine 1.00000 against the torch model), but
+loading takes 0.6 s instead of 38 s and ~130 MB of RAM instead of ~650 MB,
+and it needs no torch at all -- onnxruntime (Kokoro) and tokenizers
+(faster-whisper) are already part of the light install.
 
 Memory text is embedded on this machine; nothing is sent anywhere.
 """
@@ -22,7 +29,9 @@ from nikki.core import resources
 
 REPO = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
-_FILES = ["*.json", "*.txt", "model.safetensors"]
+_TOKENIZER = "tokenizer.json"
+_MODEL = "onnx/model.onnx"
+_FILES = [_TOKENIZER, _MODEL]
 _MAX_TOKENS = 128
 MODEL_FLOOR = 0.25  # related pairs score ~0.3-0.6, unrelated under ~0.15
 
@@ -35,17 +44,19 @@ def fetch() -> str:
     """Download the pinned model into the local cache (explicit, on request)."""
     from huggingface_hub import snapshot_download
 
-    return snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES, ignore_patterns=["data_config.json"])
+    return snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES)
 
 
 def _snapshot() -> str | None:
     try:
         from huggingface_hub import snapshot_download
 
-        return snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES,
-                                 ignore_patterns=["data_config.json"], local_files_only=True)
+        path = snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES, local_files_only=True)
     except Exception:
         return None
+    # A cache filled by an older Nikki holds the torch weights but not the
+    # ONNX file; that is "not fetched" (recall keeps the hashed matcher).
+    return path if all(os.path.isfile(os.path.join(path, name)) for name in _FILES) else None
 
 
 def _load():
@@ -58,13 +69,20 @@ def _load():
             _failed = True
             return None
         try:
-            import torch
-            from transformers import AutoModel, AutoTokenizer
+            import onnxruntime as ort
+            from tokenizers import Tokenizer
 
-            tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
-            model = AutoModel.from_pretrained(path, local_files_only=True).eval()
-            torch.set_num_threads(min(2, torch.get_num_threads()))  # leave the CPU to everything else
-            _loaded = (tokenizer, model, torch)
+            tokenizer = Tokenizer.from_file(os.path.join(path, _TOKENIZER))
+            tokenizer.enable_truncation(_MAX_TOKENS)
+            tokenizer.no_padding()  # its config pads every input to 128 tokens; one text needs none
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = min(2, os.cpu_count() or 1)  # leave the CPU to everything else
+            options.inter_op_num_threads = 1
+            session = ort.InferenceSession(
+                os.path.join(path, _MODEL), options, providers=["CPUExecutionProvider"]
+            )
+            inputs = frozenset(i.name for i in session.get_inputs())
+            _loaded = (tokenizer, session, inputs)
         except Exception:
             _failed = True
         return _loaded
@@ -82,13 +100,16 @@ def _embed_cached(text: str) -> tuple[float, ...]:
     loaded = _load()
     if loaded is None:
         raise RuntimeError("embedding model not available")
-    tokenizer, model, torch = loaded
-    batch = tokenizer([text], padding=True, truncation=True, max_length=_MAX_TOKENS, return_tensors="pt")
-    with torch.no_grad():
-        hidden = model(**batch).last_hidden_state
-    mask = batch["attention_mask"].unsqueeze(-1).to(hidden.dtype)
-    pooled = (hidden * mask).sum(1) / mask.sum(1).clamp(min=1e-9)  # mean pooling, as the model was trained
-    vec = pooled[0].numpy()
+    tokenizer, session, inputs = loaded
+    encoding = tokenizer.encode(text)
+    ids = np.asarray([encoding.ids], dtype=np.int64)
+    mask = np.asarray([encoding.attention_mask], dtype=np.int64)
+    feeds = {"input_ids": ids, "attention_mask": mask}
+    if "token_type_ids" in inputs:
+        feeds["token_type_ids"] = np.zeros_like(ids)
+    hidden = session.run(None, feeds)[0]  # (1, tokens, 384): the last hidden state
+    weights = mask[..., None].astype(hidden.dtype)
+    vec = (hidden * weights).sum(1)[0] / max(float(weights.sum()), 1e-9)  # mean pooling, as the model was trained
     norm = float(np.linalg.norm(vec))
     return tuple((vec / norm if norm else vec).tolist())
 
@@ -103,8 +124,8 @@ _started = False
 def _mode() -> str:
     """NIKKI_EMBED_MODEL: "auto" (use the cached model), "on" (the same, but
     also on a low-memory machine) or "off". Unset means auto -- except on a
-    low-memory machine (core/resources.py), where torch plus the model is a
-    few hundred MB the PC can't spare and recall keeps the hashed matcher."""
+    low-memory machine (core/resources.py), where the model's ~130 MB is
+    left to the voice and recall keeps the hashed matcher."""
     value = os.getenv("NIKKI_EMBED_MODEL", "").strip().lower()
     if value in ("auto", "on", "off"):
         return value
@@ -113,7 +134,7 @@ def _mode() -> str:
 
 def ensure_background() -> None:
     """Load the model on a background thread the first time fuzzy recall is
-    used, so no recall ever waits on the ~10 s import. Idempotent."""
+    used, so no recall ever waits on the load. Idempotent."""
     global _started
     if _mode() == "off":
         return

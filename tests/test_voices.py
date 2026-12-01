@@ -83,6 +83,8 @@ class _FakePrompt:
 
 def test_a_bad_design_is_redrawn_before_it_is_saved(monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "torch", type("T", (), {"from_numpy": staticmethod(lambda a: a)}))
+    monkeypatch.setattr(tts, "OmniVoice", _FakeModel)
+    monkeypatch.setattr(tts, "VoiceClonePrompt", _FakePrompt)
     voice = tts.Voice("female, young adult, moderate pitch", tmp_path / "v.pt")
     good = _speech_like()
     model = _FakeModel([_drone(), _drone(), good])

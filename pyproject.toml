@@ -31,8 +31,6 @@ classifiers = [
 dependencies = [
     "faster-whisper>=1.2.1",
     "onnxruntime>=1.20",
-    # The memory-recall model's tokenizer and cache (both also come with
-    # faster-whisper; listed because nikki/mind/embed_model.py imports them).
     "tokenizers>=0.15",
     "huggingface-hub>=0.23",
     # Kokoro's text-to-phoneme front end. Both are GPL-3.0 (Nikki is MIT):

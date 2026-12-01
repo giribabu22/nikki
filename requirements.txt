@@ -91,7 +91,5 @@ uiautomation==2.0.29
 # model import:
 #   pip install litert-lm-api==0.19.0
 #
-# Neural memory recall (NIKKI_EMBED_RECALL) needs nothing extra: its model
-# runs on onnxruntime with tokenizers (from faster-whisper). Fetch it once
-# with `python scripts/fetch_embed_model.py`; without it an offline matcher
-# is used.
+# Neural memory recall (NIKKI_EMBED_RECALL) needs nothing extra: fetch its
+# model once with `python scripts/fetch_embed_model.py`.

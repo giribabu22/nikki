@@ -9,12 +9,6 @@ app never downloads anything by itself. Run scripts/fetch_embed_model.py once
 to put it there. Without it (or if loading fails for any reason) recall keeps
 using the offline hashed matcher.
 
-Why ONNX and not torch + transformers (measured 2026-12-01, same sentences):
-the vectors are identical (cosine 1.00000 against the torch model), but
-loading takes 0.6 s instead of 38 s and ~130 MB of RAM instead of ~650 MB,
-and it needs no torch at all -- onnxruntime (Kokoro) and tokenizers
-(faster-whisper) are already part of the light install.
-
 Memory text is embedded on this machine; nothing is sent anywhere.
 """
 from __future__ import annotations
@@ -54,8 +48,6 @@ def _snapshot() -> str | None:
         path = snapshot_download(REPO, revision=REVISION, allow_patterns=_FILES, local_files_only=True)
     except Exception:
         return None
-    # A cache filled by an older Nikki holds the torch weights but not the
-    # ONNX file; that is "not fetched" (recall keeps the hashed matcher).
     return path if all(os.path.isfile(os.path.join(path, name)) for name in _FILES) else None
 
 
@@ -74,7 +66,7 @@ def _load():
 
             tokenizer = Tokenizer.from_file(os.path.join(path, _TOKENIZER))
             tokenizer.enable_truncation(_MAX_TOKENS)
-            tokenizer.no_padding()  # its config pads every input to 128 tokens; one text needs none
+            tokenizer.no_padding()
             options = ort.SessionOptions()
             options.intra_op_num_threads = min(2, os.cpu_count() or 1)  # leave the CPU to everything else
             options.inter_op_num_threads = 1
@@ -107,7 +99,7 @@ def _embed_cached(text: str) -> tuple[float, ...]:
     feeds = {"input_ids": ids, "attention_mask": mask}
     if "token_type_ids" in inputs:
         feeds["token_type_ids"] = np.zeros_like(ids)
-    hidden = session.run(None, feeds)[0]  # (1, tokens, 384): the last hidden state
+    hidden = session.run(None, feeds)[0]
     weights = mask[..., None].astype(hidden.dtype)
     vec = (hidden * weights).sum(1)[0] / max(float(weights.sum()), 1e-9)  # mean pooling, as the model was trained
     norm = float(np.linalg.norm(vec))

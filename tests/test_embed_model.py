@@ -92,7 +92,7 @@ def test_a_cache_with_only_the_old_torch_weights_is_not_fetched(tmp_path, monkey
     import huggingface_hub
 
     (tmp_path / "tokenizer.json").write_text("{}")
-    (tmp_path / "model.safetensors").write_bytes(b"")  # what an older Nikki fetched
+    (tmp_path / "model.safetensors").write_bytes(b"")
     monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: str(tmp_path))
     assert embed_model._snapshot() is None
     (tmp_path / "onnx").mkdir()

@@ -3,9 +3,8 @@
 Run:  python scripts/fetch_embed_model.py
 
 Pinned to a fixed revision of sentence-transformers/all-MiniLM-L6-v2
-(Apache-2.0): its tokenizer and the publisher's ONNX export, run with
-onnxruntime (no torch). Afterwards set NIKKI_EMBED_RECALL=true to use it; the
-app itself never downloads models silently.
+(Apache-2.0). Afterwards set NIKKI_EMBED_RECALL=true to use it; the app itself
+never downloads models silently.
 """
 import sys
 from pathlib import Path

@@ -74,7 +74,7 @@ Want the face-match gate? Enroll first, *then* turn it on. Flipping
 `NIKKI_FALLBACK_PASSPHRASE` set, can lock the pet out with no way back in:
 
 ```bash
-python -m nikki.face_auth "Your Name"
+python -m nikki.interaction.face_auth "Your Name"
 ```
 
 Then set `NIKKI_AUTH_REQUIRED=true` and `NIKKI_FALLBACK_PASSPHRASE=...` in `.env`.
@@ -248,26 +248,26 @@ clip for it. Generated from the code, so this table is always current.
 | Action | When she does it | Michelle | Robot | CloneX* | Anime Nikki* |
 |---|---|---|---|---|---|
 | `idle` | standing around; her resting pose for most moods | `idle` | `Idle` | `idle` | `Idle` |
-| `walk` | wandering to a new spot, following your cursor | `walk` | `Walking` | `walk` | `Walk` |
-| `run` | chasing your cursor (play) | `run` | `Running` | `run` | `Run` |
-| `dance` | music is playing, "Hold a pose > Dance", the DANCE activity | `dance` | `Dance` | `dance` once | `Cheer` once |
-| `sit_down` | settling in after a walk, resting, keeping you company (once -- then she stays seated) | `sit` | `Sitting` | `idle` | `SitDown` once |
-| `sitting` | seated: resting, on top of your window, while music/video plays | `sit` | `Sitting` | `idle` | `SitIdle` |
-| `stand_up` | getting up after a sit (once) | `idle` | `Standing` once | `idle` | `StandUp` once |
+| `walk` | wandering to a new spot, following your cursor | `sim_walk` | `Walking` | `walk` | `Walk` |
+| `run` | chasing your cursor (play) | `sim_run` | `Running` | `run` | `Run` |
+| `dance` | music is playing, "Hold a pose > Dance", the DANCE activity | `sim_dance` | `Dance` | `dance` once | `Cheer` once |
+| `sit_down` | settling in after a walk, resting, keeping you company (once -- then she stays seated) | `sit` | `Sitting` | `sit` | `SitDown` once |
+| `sitting` | seated: resting, on top of your window, while music/video plays | `sit` | `Sitting` | `sit` | `SitIdle` |
+| `stand_up` | getting up after a sit (once) | `idle` | `Standing` once | `stand` | `StandUp` once |
 | `wave` | hello / goodbye, waving at her with your hand | `wave` once | `Wave` once | `wave` once | `Wave` once |
 | `cheer` | you won a game, you finished something, a line said excitedly | `cheer` once | `Jump` once | `cheer` once | `Cheer` once |
-| `bow` | a little flourish after an idle remark | `happy` once | `Yes` once | `turn` once | `Expression_happy` once |
-| `thank_you` | you praised or thanked her | `happy` once | `Yes` once | `wave` once | `Expression_happy` once |
-| `tease` | playful teasing, catching your cursor | `shy` once | `No` once | `idle` | `Expression_shy` once |
-| `sad` | being ignored (a sulk), a sad line | `pose` | `No` once | `idle` | `Expression_sad` once |
-| `apology` | making up after she was grumpy with you | `pose` | `No` once | `idle` | `Expression_sad` once |
-| `stretch` | waking up, a stretch/yawn moment | `cheer` once | `Jump` once | `cheer` once | `Cheer` once |
-| `sleepy` | napping (you're away / OS idle, "good night") | `sit_sleep` | `Sitting` | `idle` | `SitIdle` |
-| `shocked` | a startled reaction | `surprise` once | `Idle` | `idle` | `Expression_surprised` once |
-| `grumpy` | after being teased (grumpy mood) | `pose` | `Idle` | `idle` | `Expression_angry` once |
+| `bow` | a little flourish after an idle remark | `bow` once | `Yes` once | `turn` once | `Expression_happy` once |
+| `thank_you` | you praised or thanked her | `thank_you` once | `Yes` once | `wave` once | `Expression_happy` once |
+| `tease` | playful teasing, catching your cursor | `tilt_head` once | `No` once | `shy` once | `Expression_shy` once |
+| `sad` | being ignored (a sulk), a sad line | `pose` | `No` once | `turn` once | `Expression_sad` once |
+| `apology` | making up after she was grumpy with you | `apology` once | `No` once | `turn` once | `Expression_sad` once |
+| `stretch` | waking up, a stretch/yawn moment | `stretch` once | `Jump` once | `cheer` once | `Cheer` once |
+| `sleepy` | napping (you're away / OS idle, "good night") | `sit_sleep` | `Sitting` | `sit` | `SitIdle` |
+| `shocked` | a startled reaction | `surprise` once | `Jump` once | `surprise` once | `Expression_surprised` once |
+| `grumpy` | after being teased (grumpy mood) | `sulk` | `Idle` | `turn` once | `Expression_angry` once |
 | `turn` | a glance over her shoulder, turning around | turns her body | turns her body | turns her body | turns her body |
 | `dead` | Quick Draw -- you got her! | `pose` | `Death` | `idle` | `SitIdle` |
-| `talk` | the start of a line that has no gesture of its own | `happy` once | (glow only) | (glow only) | `Expression_happy` once |
+| `talk` | the start of a line that has no gesture of its own | `talk` once | (glow only) | `happy` once | `Expression_happy` once |
 
 \* not in the public repo (see THIRD_PARTY_NOTICES.md) -- used when installed locally.
 "once" = plays once, then she goes back to her resting pose.
@@ -295,12 +295,12 @@ and each mode decides how she carries herself:
 | `handled` | in your hands | you (eye contact) | -- | no | no |
 | `performing` | in the middle of a moment | you (eye contact) | -- | no | no |
 | `asleep` | napping | down | -- | no | no |
-| `attentive` | paying attention to you | you (eye contact) | every 5-10s: look_at_user, glance, wave | no | no |
+| `attentive` | paying attention to you | you (eye contact) | every 25-50s: look_at_user, glance, wave | no | no |
 | `focus` | keeping quiet while you focus | where she's going | every 60-120s: glance | no | no |
-| `playing` | playing | your cursor | every 7-14s: hop, look_at_user, look_around, wave | yes | yes |
+| `playing` | playing | your cursor | every 20-45s: hop, look_at_user, look_around, wave | yes | yes |
 | `exploring` | exploring | where she's going | -- | yes | yes |
-| `resting` | resting | your cursor when it's near | every 25-50s: glance, stretch, look_at_user | yes | yes |
-| `present` | hanging out | your cursor when it's near | every 14-30s: glance, look_around, look_at_user, hop, stretch, wave | yes | yes |
+| `resting` | resting | your cursor when it's near | every 30-60s: glance, stretch, look_at_user | yes | yes |
+| `present` | hanging out | your cursor when it's near | every 45-90s: glance, look_around, look_at_user, hop, stretch, wave | yes | yes |
 <!-- END:modes -->
 
 Full design: [docs/CHARACTER.md](docs/CHARACTER.md), "Behavior Director".
@@ -388,6 +388,15 @@ The same lists the in-app **Help** window shows (right-click > Help).
 
 Tap her (or press **Ctrl+Alt+N**) and say any of these.
 
+<details><summary><b>Screen & Vision</b> (4)</summary>
+
+- "look at my screen / what's on my screen"
+- "what is this error / explain this error"
+- "help me with this code / fix this code"
+- "can you see my screen"
+
+</details>
+
 <details><summary><b>Interview Buddy</b> (6)</summary>
 
 - "start interview <topic>  (e.g. 'start a 30 minute senior system design interview')"
@@ -472,6 +481,19 @@ Tap her (or press **Ctrl+Alt+N**) and say any of these.
 - "what's my IP"
 - "search <query>"
 - "ask nikki <anything>"
+
+</details>
+
+<details><summary><b>Automation & System (MCP)</b> (8)</summary>
+
+- "wifi status / what's my wifi signal"
+- "ping <host> (e.g. ping google.com)"
+- "flush dns"
+- "system health / health check"
+- "search files <pattern> in <directory>"
+- "set brightness to <level>"
+- "organize downloads"
+- "backup <folder>"
 
 </details>
 
@@ -567,14 +589,15 @@ Tap her (or press **Ctrl+Alt+N**) and say any of these.
 
 <details><summary><b>Talking to Nikki</b></summary>
 
-- Show/Hide -- toggle Nikki's visibility
-- Type to Nikki... -- type instead of speaking
+- Show/Hide -- toggle Nikki's visibility on desktop
+- Chat with Nikki (Type)... -- double-click Nikki or click here to type messages
+- Look at My Screen -- inspect active window (code, errors, questions)
 - Mute -- stop Nikki listening/speaking
 - Ctrl+Alt+N, from any app -- talk without tapping her, or cut her off mid-sentence (change it with NIKKI_TALK_HOTKEY)
 - Keep listening after I answer -- after she replies, the mic stays open a few seconds for your next sentence, so one tap carries a back-and-forth; stay quiet or say "that's all" to end it. When she asks you something herself (a reminder, a break), she listens for your answer too
-- Help -- this window
+- Help -- this searchable guide of everything Nikki can do
 - Day View & Notes... -- today's calendar meetings, to-dos, notes, and what Nikki noticed
-- Setup... -- your name, home city, calendar (.ics), AI key and the optional switches, including working inside apps
+- Setup & API Keys... -- your name, home city, calendar (.ics), AI key, vision model, and privacy switches
 - Feature Status -- see which optional features are configured on
 
 </details>
@@ -795,7 +818,7 @@ docs/            design notes, plans, audits, changelog
 ```
 
 <!-- BEGIN:modules -->
-<details><summary><b>nikki/ai/</b> (36 modules)</summary>
+<details><summary><b>nikki/ai/</b> (38 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -806,13 +829,14 @@ docs/            design notes, plans, audits, changelog
 | [`context.py`](nikki/ai/context.py) | Unified desktop context. |
 | [`conversation.py`](nikki/ai/conversation.py) | Multi-turn conversation context for Nikki. |
 | [`daily_life.py`](nikki/ai/daily_life.py) | Daily-life goal scheduler. |
-| [`dialogue_quality.py`](nikki/ai/dialogue_quality.py) | Dialogue quality |
+| [`dialogue_quality.py`](nikki/ai/dialogue_quality.py) | Communication Quality & Anti-Repetition Intelligence. |
 | [`emotion_engine.py`](nikki/ai/emotion_engine.py) | The emotion engine |
 | [`emotion_rules.py`](nikki/ai/emotion_rules.py) | Declarative event -> emotional-response rules |
 | [`emotional_events.py`](nikki/ai/emotional_events.py) | Emotional event engine. |
 | [`episodic_memory.py`](nikki/ai/episodic_memory.py) | Episodic memory |
 | [`goals.py`](nikki/ai/goals.py) | Autonomous goal registry |
 | [`history.py`](nikki/ai/history.py) | What was said, and a running word-frequency count. |
+| [`intelligence.py`](nikki/ai/intelligence.py) | Unified Communication Intelligence Layer for Nikki. |
 | [`llm.py`](nikki/ai/llm.py) | Optional contextual AI fallback. |
 | [`local_brain.py`](nikki/ai/local_brain.py) | Starts, watches and stops the on-device brain (local_llm_server.py) when NIKKI_LLM_BACKEND=local, and tells llm.py whether it's there to talk to. |
 | [`local_llm_server.py`](nikki/ai/local_llm_server.py) | Nikki's on-device brain |
@@ -822,6 +846,7 @@ docs/            design notes, plans, audits, changelog
 | [`mood_weighting.py`](nikki/ai/mood_weighting.py) | Context-driven mood engine. |
 | [`moods.py`](nikki/ai/moods.py) | The pet's mood vocabulary -- 12 moods (the original four plus eight new ones), each fully described by the data below and mapped onto sprite clips |
 | [`needs.py`](nikki/ai/needs.py) | Multi-need pet state. |
+| [`ollama_manager.py`](nikki/ai/ollama_manager.py) | Ollama Manager |
 | [`personality.py`](nikki/ai/personality.py) | Birth-chart personality. |
 | [`planner.py`](nikki/ai/planner.py) | Nikki AI Planner and Autonomous Tool Execution (Milestone 6). |
 | [`reflection.py`](nikki/ai/reflection.py) | Learning from conversation |
@@ -838,7 +863,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/automation/</b> (11 modules)</summary>
+<details><summary><b>nikki/automation/</b> (15 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -846,30 +871,38 @@ docs/            design notes, plans, audits, changelog
 | [`browser.py`](nikki/automation/browser.py) | Playwright replacement for the old Selenium driver setup. |
 | [`calc.py`](nikki/automation/calc.py) | Safe spoken-arithmetic calculator |
 | [`command_intents.py`](nikki/automation/command_intents.py) | Declarative intent definitions and registrations for Nikki commands. |
-| [`commands.py`](nikki/automation/commands.py) | Intent dispatch -- the cross-platform, Playwright-based replacement for service/alg.py's NikkiCondition. |
+| [`commands.py`](nikki/automation/commands.py) | Intent dispatch |
 | [`learning_intents.py`](nikki/automation/learning_intents.py) | Voice commands for learning and career (P8 of docs/NIKKI_INTELLIGENCE_PLAN.md). |
 | [`planning_intents.py`](nikki/automation/planning_intents.py) | Voice commands for planning (P6 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
+| [`quiet.py`](nikki/automation/quiet.py) | "Be quiet" in the ways people actually say it. |
+| [`route_preview.py`](nikki/automation/route_preview.py) | Where would this sentence go? |
+| [`routing_eval.py`](nikki/automation/routing_eval.py) | Score the router against labelled phrases (tests/fixtures/routing_cases.jsonl). |
 | [`ui_automation.py`](nikki/automation/ui_automation.py) | Seeing and using the controls inside a desktop app's window through Windows UI Automation. |
 | [`ui_intents.py`](nikki/automation/ui_intents.py) | Voice intents for working inside app windows |
 | [`ui_policy.py`](nikki/automation/ui_policy.py) | What UI automation may touch, and what may leave the machine. |
 | [`web_actions.py`](nikki/automation/web_actions.py) | The handful of flows that genuinely need to click things in a live page -- ported from Selenium to Playwright. |
+| [`window_controller.py`](nikki/automation/window_controller.py) | Targeted Window & Desktop Browser Controller for Nikki. |
 
 </details>
 
-<details><summary><b>nikki/avatar/</b> (11 modules)</summary>
+<details><summary><b>nikki/avatar/</b> (15 modules)</summary>
 
 | Module | What it does |
 |---|---|
 | [`animation_registry.py`](nikki/avatar/animation_registry.py) | Animation registry / audit. |
 | [`appearance.py`](nikki/avatar/appearance.py) | User-customizable appearance (avatar/skin, outfit accessory, size, walking speed). |
 | [`avatar_3d.py`](nikki/avatar/avatar_3d.py) | Real-time 3D avatar view for Nikki using QtQuick3D and QQuickWidget. |
+| [`body_log.py`](nikki/avatar/body_log.py) | Body log (E0 of docs/NIKKI_EMBODIMENT_PLAN.md) |
 | [`director.py`](nikki/avatar/director.py) | Behavior Director |
 | [`expressions.py`](nikki/avatar/expressions.py) | Mood -> facial expression weights for a 3D model with morph targets. |
 | [`make_avatar.py`](nikki/avatar/make_avatar.py) | Procedural avatar generator -- draws brand-new pet characters as full sprite sheets matching the format sprites.py loads (individual 96x104 PNG frames, one per cell, plus a manifest.json with the same fields as the built-in sheet). |
+| [`motion.py`](nikki/avatar/motion.py) | How she moves |
 | [`performance.py`](nikki/avatar/performance.py) | Nikki Performance Controller |
+| [`posture.py`](nikki/avatar/posture.py) | Her feeling in her whole body (E1 of docs/NIKKI_EMBODIMENT_PLAN.md). |
 | [`reactions.py`](nikki/avatar/reactions.py) | Generalized reaction registry. |
 | [`signature_behaviors.py`](nikki/avatar/signature_behaviors.py) | Signature Character Behaviors |
 | [`sprites.py`](nikki/avatar/sprites.py) | Sprite-based character animation, loaded from nikki/assets/sprites/ -- individual PNG frames sliced out of the 8x8 grid in preview.png (see the slicing done during development; empty grid cells were dropped, 51 of 64 cells had content). |
+| [`talk_gestures.py`](nikki/avatar/talk_gestures.py) | A talking body (E2 of docs/NIKKI_EMBODIMENT_PLAN.md) |
 | [`ui_animation.py`](nikki/avatar/ui_animation.py) | Bubble mixin |
 
 </details>
@@ -895,15 +928,16 @@ docs/            design notes, plans, audits, changelog
 | [`reminders.py`](nikki/companion/reminders.py) | Voice reminders/timers |
 | [`session_watch.py`](nikki/companion/session_watch.py) | OS session awareness |
 | [`special_days.py`](nikki/companion/special_days.py) | Birthday and holiday awareness |
-| [`weather_watch.py`](nikki/companion/weather_watch.py) | Weather-driven visuals & ambient reactions -- "opens a tiny umbrella when it's raining" / "wears sunglasses on sunny days" -- built on the same wttr.in fetch nikki/info.py's morning-briefing weather lookup already uses, just polled in the background and classified into a condition Nikki can react to visually, instead of weather only ever being a spoken lookup on request. |
+| [`weather_watch.py`](nikki/companion/weather_watch.py) | Weather-driven visuals & ambient reactions -- "opens a tiny umbrella when it's raining" / "wears sunglasses on sunny days" -- built on the same wttr.in fetch nikki/companion/info.py's morning-briefing weather lookup already uses, just polled in the background and classified into a condition Nikki can react to visually, instead of weather only ever being a spoken lookup on request. |
 
 </details>
 
-<details><summary><b>nikki/core/</b> (22 modules)</summary>
+<details><summary><b>nikki/core/</b> (26 modules)</summary>
 
 | Module | What it does |
 |---|---|
 | [`_cleanup_procs.py`](nikki/core/_cleanup_procs.py) | Temporary helper |
+| [`app_log.py`](nikki/core/app_log.py) | Always-on, size-capped application log (data/nikki.log). |
 | [`bus.py`](nikki/core/bus.py) | App-wide event bus. |
 | [`config.py`](nikki/core/config.py) | Cross-platform paths and settings. |
 | [`crash_reporter.py`](nikki/core/crash_reporter.py) | Opt-in crash reporting with automatic scrubbing. |
@@ -916,9 +950,12 @@ docs/            design notes, plans, audits, changelog
 | [`latency.py`](nikki/core/latency.py) | How long each stage of a spoken turn takes, for the debug HUD. |
 | [`model_downloader.py`](nikki/core/model_downloader.py) | GUI-friendly Model Downloader for zero-terminal first-run setup. |
 | [`orchestrator.py`](nikki/core/orchestrator.py) | The Companion Orchestrator |
+| [`permissions.py`](nikki/core/permissions.py) | Windows OS permissions and user privacy access controls for Nikki. |
 | [`power.py`](nikki/core/power.py) | Full CPU speed for the camera loops, despite Windows power throttling. |
 | [`profile.py`](nikki/core/profile.py) | Who the user is |
+| [`resources.py`](nikki/core/resources.py) | How much machine there is, as one answer everything heavy can ask. |
 | [`save.py`](nikki/core/save.py) | Unified save helpers. |
+| [`settings.py`](nikki/core/settings.py) | The registry of every NIKKI_* setting |
 | [`single_instance.py`](nikki/core/single_instance.py) | Single-instance guard. |
 | [`speech_arbiter.py`](nikki/core/speech_arbiter.py) | Unified Speak-or-Not Arbiter |
 | [`state.py`](nikki/core/state.py) | Unified pet state. |
@@ -928,7 +965,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/interaction/</b> (10 modules)</summary>
+<details><summary><b>nikki/interaction/</b> (13 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -936,7 +973,9 @@ docs/            design notes, plans, audits, changelog
 | [`face_auth.py`](nikki/interaction/face_auth.py) | Face-based access gate -- and now, face-based identification. |
 | [`follow_up.py`](nikki/interaction/follow_up.py) | Keep the conversation going |
 | [`kokoro_voice.py`](nikki/interaction/kokoro_voice.py) | Nikki's default voice -- Kokoro-82M, a small neural TTS model (Apache-2.0) run through ONNX Runtime on the CPU, with no torch and no GPU. |
+| [`light_voice.py`](nikki/interaction/light_voice.py) | A light voice |
 | [`stt.py`](nikki/interaction/stt.py) | Speech-to-text. |
+| [`stt_filter.py`](nikki/interaction/stt_filter.py) | Drop what Whisper invents from background sound. |
 | [`system_control.py`](nikki/interaction/system_control.py) | OS-level utility commands |
 | [`talk_hotkey.py`](nikki/interaction/talk_hotkey.py) | Talk from anywhere |
 | [`tts.py`](nikki/interaction/tts.py) | Text-to-speech. |
@@ -946,7 +985,7 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/mind/</b> (16 modules)</summary>
+<details><summary><b>nikki/mind/</b> (17 modules)</summary>
 
 | Module | What it does |
 |---|---|
@@ -956,6 +995,7 @@ docs/            design notes, plans, audits, changelog
 | [`decide.py`](nikki/mind/decide.py) | Recommendations (P6.8 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
 | [`digests.py`](nikki/mind/digests.py) | Daily digests (P2.5 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
 | [`embed.py`](nikki/mind/embed.py) | Fuzzy recall vectors (P4.5 of docs/NIKKI_INTELLIGENCE_PLAN.md). |
+| [`embed_model.py`](nikki/mind/embed_model.py) | A real sentence-embedding model for memory recall (replaces the hashed matcher in embed.py when it is installed). |
 | [`insights.py`](nikki/mind/insights.py) | Roll-ups over days (P6.7, P9 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
 | [`learning.py`](nikki/mind/learning.py) | Learning & career (P8 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
 | [`projects.py`](nikki/mind/projects.py) | Project intelligence (P5 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
@@ -969,15 +1009,19 @@ docs/            design notes, plans, audits, changelog
 
 </details>
 
-<details><summary><b>nikki/perception/</b> (21 modules)</summary>
+<details><summary><b>nikki/perception/</b> (28 modules)</summary>
 
 | Module | What it does |
 |---|---|
 | [`accessibility.py`](nikki/perception/accessibility.py) | Accessibility Mode settings, large-target scaling, and cursor/web helpers. |
+| [`aircursor_settings.py`](nikki/perception/aircursor_settings.py) | Settings and interaction parameters for Camera-based AirCursor hands-free control. |
 | [`audio_level.py`](nikki/perception/audio_level.py) | Live microphone amplitude meter, used only to drive the bubble's waveform animation while listening -- it has nothing to do with speech recognition itself. |
 | [`camera.py`](nikki/perception/camera.py) | One place to open the configured camera (NIKKI_CAMERA_INDEX, NIKKI_CAMERA_BACKEND) -- face_auth.py, presence.py, gestures.py, and vision_games.py all open a camera and should all respect the same settings instead of each hardcoding cv2.VideoCapture(0). |
 | [`camera_probe.py`](nikki/perception/camera_probe.py) | Dev utility |
+| [`cursor_dwell.py`](nikki/perception/cursor_dwell.py) | Dwell click controller for head-steered OS mouse cursor. |
 | [`cursor_play.py`](nikki/perception/cursor_play.py) | Telling playing-with-her apart from the cursor just passing by. |
+| [`dpi.py`](nikki/perception/dpi.py) | Windows reports window rectangles in physical pixels; Qt places widgets in logical ones. |
+| [`face_expression.py`](nikki/perception/face_expression.py) | Your facial expression, from the FaceMesh landmarks the camera loop already computes every frame (gestures.py) -- no extra camera, model or cost. |
 | [`fusion.py`](nikki/perception/fusion.py) | Multimodal fusion |
 | [`gesture_confidence.py`](nikki/perception/gesture_confidence.py) | Unified 0-1 gesture confidence score, blending three signals that today are each handled ad hoc, per gesture type, in gestures.py |
 | [`gesture_event.py`](nikki/perception/gesture_event.py) | Normalized, cross-source gesture snapshot, published on the EventBus as "gesture_event" -- the common shape every input source (hand, head, eye) that wants to drive a discrete action funnels through, so a consumer (a future gesture-fusion/intent engine, logging, avatar reactions) can react to "a click happened" without caring whether it came from a hand pinch, a future head nod, or a future gaze+pinch combo. |
@@ -989,24 +1033,30 @@ docs/            design notes, plans, audits, changelog
 | [`head_motion_history.py`](nikki/perception/head_motion_history.py) | Gesture-agnostic temporal head-motion tracking |
 | [`head_pose.py`](nikki/perception/head_pose.py) | Head pose (yaw/pitch/roll, in degrees) extracted from the SAME MediaPipe FaceMesh landmarks gestures.py's _run already computes every frame for head-steered cursor control -- this module does not open its own FaceMesh session or camera; callers pass in the landmark list _run already has. |
 | [`icon_targets.py`](nikki/perception/icon_targets.py) | Desktop-icon peek/hide wander targets. |
+| [`mouth_gesture.py`](nikki/perception/mouth_gesture.py) | Mouth opening gesture detector for hands-free computer control. |
 | [`presence.py`](nikki/perception/presence.py) | Ambient room-presence detection |
-| [`vision_games.py`](nikki/perception/vision_games.py) | Camera-based gesture reading for Rock Paper Scissors and Quick Draw -- reuses the same MediaPipe Hands + cv2 pattern as nikki/gestures.py (hand- gesture mouse control), just classifying a static hand SHAPE per frame instead of tracking fingertip position for cursor movement. |
+| [`proactive_vision.py`](nikki/perception/proactive_vision.py) | Seeing your screen. |
+| [`screen_inspector.py`](nikki/perception/screen_inspector.py) | Structural screen inspection using Windows APIs and UI Automation. |
+| [`vision_games.py`](nikki/perception/vision_games.py) | Camera-based gesture reading for Rock Paper Scissors and Quick Draw -- reuses the same MediaPipe Hands + cv2 pattern as nikki/perception/gestures.py (hand- gesture mouse control), just classifying a static hand SHAPE per frame instead of tracking fingertip position for cursor movement. |
 | [`win32_windows.py`](nikki/perception/win32_windows.py) | Shared win32gui window enumeration -- window_avoid.py and window_watch.py each used to hand-roll their own EnumWindows callback with identical filtering (visible, non-minimized, not our own process, not the desktop/ taskbar shell); this is that one implementation, reused by both instead of duplicated. |
 | [`window_avoid.py`](nikki/perception/window_avoid.py) | Window-avoidance for wander targeting, via win32gui (Windows only). |
 | [`window_watch.py`](nikki/perception/window_watch.py) | Window-move detection. |
 
 </details>
 
-<details><summary><b>nikki/ui/</b> (23 modules)</summary>
+<details><summary><b>nikki/ui/</b> (28 modules)</summary>
 
 | Module | What it does |
 |---|---|
 | [`bubble.py`](nikki/ui/bubble.py) | Floating desktop pet / tap-to-talk bubble. |
+| [`theme.py`](nikki/ui/theme.py) | Design tokens |
 | [`ui_accessibility_wizard.py`](nikki/ui/ui_accessibility_wizard.py) | Accessibility Mode Calibration Wizard. |
 | [`ui_agenda.py`](nikki/ui/ui_agenda.py) | Bubble mixin |
+| [`ui_app_window.py`](nikki/ui/ui_app_window.py) | Nikki App Layer |
 | [`ui_avatar_3d.py`](nikki/ui/ui_avatar_3d.py) | Bubble mixin |
 | [`ui_chat_bar.py`](nikki/ui/ui_chat_bar.py) | Quick floating chat input bar for Nikki -- lets users communicate by typing seamlessly alongside or instead of voice. |
 | [`ui_chat_history.py`](nikki/ui/ui_chat_history.py) | Conversation history dialog for Nikki -- lets users review recent dialogue. |
+| [`ui_confirmation_dialog.py`](nikki/ui/ui_confirmation_dialog.py) | Interactive UI Confirmation Dialog for High-Risk MCP Operations in Nikki. |
 | [`ui_dashboard.py`](nikki/ui/ui_dashboard.py) | Reflection dashboard (P9.2 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
 | [`ui_day_view.py`](nikki/ui/ui_day_view.py) | Day View & Notes window |
 | [`ui_debug_hud.py`](nikki/ui/ui_debug_hud.py) | DebugHUD widget (Character 2.0 Phase 14) |
@@ -1018,10 +1068,12 @@ docs/            design notes, plans, audits, changelog
 | [`ui_help.py`](nikki/ui/ui_help.py) | Help window |
 | [`ui_interview_dashboard.py`](nikki/ui/ui_interview_dashboard.py) | Interview Dashboard |
 | [`ui_menu.py`](nikki/ui/ui_menu.py) | Bubble mixin |
-| [`ui_model_downloader.py`](nikki/ui/ui_model_downloader.py) | GUI Model Downloader dialog |
+| [`ui_model_downloader.py`](nikki/ui/ui_model_downloader.py) | GUI Model Downloader dialog — zero-terminal voice & speech setup. |
+| [`ui_perch.py`](nikki/ui/ui_perch.py) | Bubble mixin |
+| [`ui_permissions_dialog.py`](nikki/ui/ui_permissions_dialog.py) | Windows OS Permission & Consent Dialog for Nikki. |
 | [`ui_reactions.py`](nikki/ui/ui_reactions.py) | Bubble mixin |
 | [`ui_setup.py`](nikki/ui/ui_setup.py) | First-run setup |
-| [`ui_shared.py`](nikki/ui/ui_shared.py) | Cross-cutting constants + helpers shared by ui.py's mixin modules (kept here rather than duplicated so each mixin file that needs one of these imports the same single source of truth). |
+| [`ui_shared.py`](nikki/ui/ui_shared.py) | Cross-cutting constants + helpers shared by the Bubble's mixin modules (kept here rather than duplicated so each mixin file that needs one of these imports the same single source of truth). |
 | [`ui_speech.py`](nikki/ui/ui_speech.py) | SpeechBubble widget + the Bubble speech/idle-remark behavior (quips, fidgets, the floating text balloon) -- split out of ui.py verbatim. |
 | [`ui_wander.py`](nikki/ui/ui_wander.py) | Bubble mixin |
 

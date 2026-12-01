@@ -9,7 +9,7 @@ description = "AI Desktop Companion - Nikki"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
-  { name = "Nikki Contributors", email = "support@freebuff.com" },
+  { name = "Nikki Contributors" },
 ]
 keywords = ["ai", "desktop-companion", "voice", "chatbot"]
 classifiers = [

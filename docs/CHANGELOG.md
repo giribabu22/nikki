@@ -8,15 +8,15 @@ body language and per-model voices ("3D avatar" below, and the README).
 
 - **Dependencies**: the old `requirements.txt`/`Pipfile` were full `pip
   freeze` dumps of an entire Ubuntu desktop (`apturl`, `systemd-python`,
-  `dbus-python`, `python-apt`, ...). [requirements.txt](requirements.txt)
+  `dbus-python`, `python-apt`, ...). [requirements.txt](../requirements.txt)
   here only lists what the code actually imports, at current versions.
 - **Cross-platform**: no `dbus` import, no `os.system('sudo apt-get ...')`
   fallback chains, no hardcoded `/home/prem/...` paths. Paths come from
-  [nikki/core/config.py](nikki/core/config.py) and resolve relative to the project or
+  [nikki/core/config.py](../nikki/core/config.py) and resolve relative to the project or
   to `.env` settings.
 - **Selenium -> Playwright**, for the flows that truly need to click a live
   page (YouTube Music play, Google Meet join, book search). See the docstring
-  at the top of [nikki/automation/browser.py](nikki/automation/browser.py) for why this is lighter
+  at the top of [nikki/automation/browser.py](../nikki/automation/browser.py) for why this is lighter
   to operate (no chromedriver binary to manage, less boilerplate,
   auto-waiting). The old demo-blog flow was removed -- its Heroku target
   (exploring-blog-app.herokuapp.com) died when Heroku killed free dynos in
@@ -38,7 +38,7 @@ body language and per-model voices ("3D avatar" below, and the README).
   (the old CSS class it depended on, `wKIIs`, is a webpack-generated name
   that Google changes often). The scrape still exists as an explicit,
   best-effort "collect my meetings" action -- see
-  [nikki/companion/meetings.py](nikki/companion/meetings.py).
+  [nikki/companion/meetings.py](../nikki/companion/meetings.py).
 - **Instagram DM / blog-comment automation from the old `assistant_Nikki.py`
   was dropped**, not ported. That file turned out to be an earlier, abandoned
   draft that `start.py` never actually imported -- `module/lib.py` +
@@ -47,7 +47,7 @@ body language and per-model voices ("3D avatar" below, and the README).
 
 ## New in v2: face gate, hand-gesture mouse, open-any-app
 
-- **Face gate + greet-by-name** ([nikki/interaction/face_auth.py](nikki/interaction/face_auth.py)):
+- **Face gate + greet-by-name** ([nikki/interaction/face_auth.py](../nikki/interaction/face_auth.py)):
   OpenCV's built-in LBPH recognizer (via `opencv-contrib-python`) checks who's
   in frame on startup before Nikki responds to anything, if
   `NIKKI_AUTH_REQUIRED=true` -- and if it recognizes an enrolled face, Nikki
@@ -63,10 +63,10 @@ body language and per-model voices ("3D avatar" below, and the README).
   common source of Windows install failures; LBPH ships in
   `opencv-contrib-python` as a prebuilt wheel.
   Multiple people can be enrolled, each under their own name, and are all
-  recognized against one shared model: `python -m nikki.face_auth "Name"`,
+  recognized against one shared model: `python -m nikki.interaction.face_auth "Name"`,
   or right-click the bubble -> "Re-enroll face" to add someone without a
   terminal.
-- **Head-steered mouse + hand-gesture clicks** ([nikki/perception/gestures.py](nikki/perception/gestures.py)):
+- **Head-steered mouse + hand-gesture clicks** ([nikki/perception/gestures.py](../nikki/perception/gestures.py)):
   MediaPipe FaceMesh + hand-tracking + `pyautogui`. Turning/tilting your head
   away from center steers the cursor joystick-style (further off-center =
   faster, centered = stopped); the hand handles everything else at the same
@@ -84,43 +84,43 @@ body language and per-model voices ("3D avatar" below, and the README).
   Pinned to `mediapipe==0.10.18` -- mediapipe 1.0+ removed the
   `solutions.hands` API this module uses in favor of a new Task API, so
   don't casually bump this dependency without a rewrite.
-- **Open any installed app by name** ([nikki/automation/app_launcher.py](nikki/automation/app_launcher.py)):
+- **Open any installed app by name** ([nikki/automation/app_launcher.py](../nikki/automation/app_launcher.py)):
   indexes your Start Menu shortcuts (same list the Windows key search uses)
   and fuzzy-matches what you say. "Nikki, open chrome" / "Nikki, open vs code".
 
 ## New in v3: it remembers you, has more moods, and reacts to the room
 
-- **Relationship memory** ([nikki/ai/affection.py](nikki/ai/affection.py)): a
+- **Relationship memory** ([nikki/ai/affection.py](../nikki/ai/affection.py)): a
   persistent affection score (data/affection.json) that grows when you tap
   it, have conversations, win mini-games, or say "good job", and slowly
   cools if it's ignored for days. It only ever colors *flavor* (greetings,
   "how do you feel" answers, a mood weighting nudge) -- never access
   control. Ask "do you love me" to hear where things stand.
-- **12 moods instead of 4** ([nikki/ai/moods.py](nikki/ai/moods.py)): excited,
+- **12 moods instead of 4** ([nikki/ai/moods.py](../nikki/ai/moods.py)): excited,
   silly, grumpy, nervous, content, proud, grateful, and shocked join the
   original happy/curious/sleepy/playful -- each mapped onto the *existing*
   sprite clips (excited paces in place via the walk clip; content/sleepy
   lounge via the sleepy clip), with its own glow tint, walk speed, sit
   chance, and idle remarks. Hour-weighted mood drift is all in one table.
-- **Dances to music** ([nikki/companion/music_sense.py](nikki/companion/music_sense.py)): pycaw
+- **Dances to music** ([nikki/companion/music_sense.py](../nikki/companion/music_sense.py)): pycaw
   watches audio sessions; when a song is actually playing and the pet is
   idle, it sometimes does a little jig (walk clip sped up) and says a line.
   Never during a conversation or a walk, and at most every couple of
   minutes. Windows only; degrades to off elsewhere.
-- **Birthday + holiday awareness** ([nikki/companion/special_days.py](nikki/companion/special_days.py)):
+- **Birthday + holiday awareness** ([nikki/companion/special_days.py](../nikki/companion/special_days.py)):
   set `NIKKI_BIRTHDAY=MM-DD` and it greets you on the day; a fixed-date
   holiday calendar (New Year, Valentine's, Christmas, ...) plus Easter
   (computed exactly) and a small lookup table of Diwali/Eid dates gets a
   line too -- see "New in v4" below for the movable-feast details. Said
   once per day, tracked in data/celebrated.json.
-- **Voice mini-games** ([nikki/companion/games.py](nikki/companion/games.py)): "guess the
+- **Voice mini-games** ([nikki/companion/games.py](../nikki/companion/games.py)): "guess the
   number", "rock paper scissors", "trivia", and "word guess" (hangman-style),
   spoken end to end. Winning earns affection.
-- **Window-avoidance while wandering** ([nikki/perception/window_avoid.py](nikki/perception/window_avoid.py)):
+- **Window-avoidance while wandering** ([nikki/perception/window_avoid.py](../nikki/perception/window_avoid.py)):
   wander targets prefer spots that don't sit on top of another app's
   window (win32gui), retried a few times before settling -- best-effort,
   never something that blocks moving. Windows only.
-- **Ambient presence scan** ([nikki/perception/presence.py](nikki/perception/presence.py)):
+- **Ambient presence scan** ([nikki/perception/presence.py](../nikki/perception/presence.py)):
   opt-in (`NIKKI_PRESENCE_SCAN=true`), face-*detection-only* -- nothing
   stored or recognized, just "is anyone in the room", so the pet can say
   "Oh, hi there!" when you walk in. OFF by default; skips while gesture
@@ -131,29 +131,29 @@ body language and per-model voices ("3D avatar" below, and the README).
   tap settles back to idle in a few seconds instead of holding the mic open
   forever (also what keeps the voice mini-games from hanging).
 
-All of these are tested with a small pytest suite under [tests/](tests/) (`pip
+All of these are tested with a small pytest suite under [tests/](../tests/) (`pip
 install pytest` if you haven't; run `.venv/Scripts/python -m pytest tests/`).
 
 ## New in v4: reminders, more games, movable feasts, clipboard, notifications
 
-- **Voice reminders/timers** ([nikki/companion/reminders.py](nikki/companion/reminders.py)):
+- **Voice reminders/timers** ([nikki/companion/reminders.py](../nikki/companion/reminders.py)):
   "remind me in 10 minutes to stretch" (either order -- "remind me to check
   the oven in an hour" works too). Persisted to data/reminders.json so a
   restart doesn't drop one; the once-a-minute background tick fires anything
   due and speaks it, so a sub-minute reminder can land up to that tick's
   granularity late.
-- **Two more mini-games** ([nikki/companion/games.py](nikki/companion/games.py)): "play trivia"
+- **Two more mini-games** ([nikki/companion/games.py](../nikki/companion/games.py)): "play trivia"
   (a few general-knowledge questions, loose-match answers) and "word guess"
   / "hangman" (guess a word one letter at a time).
-- **Movable-feast holidays** ([nikki/companion/special_days.py](nikki/companion/special_days.py)):
+- **Movable-feast holidays** ([nikki/companion/special_days.py](../nikki/companion/special_days.py)):
   Easter is computed exactly (Gauss's algorithm -- it's just date
   arithmetic); Diwali and Eid al-Fitr are genuinely lunar, so rather than
   pull in an ephemeris dependency, `MOVABLE_FEASTS` is a plain lookup table
   of their published dates for a few nearby years -- it just goes quiet
   once a year runs off the end of the table.
-- **Clipboard voice commands** ([nikki/interaction/system_control.py](nikki/interaction/system_control.py)):
+- **Clipboard voice commands** ([nikki/interaction/system_control.py](../nikki/interaction/system_control.py)):
   "read my clipboard" / "copy <text>".
-- **OS-notification reactions** ([nikki/companion/notifications.py](nikki/companion/notifications.py)):
+- **OS-notification reactions** ([nikki/companion/notifications.py](../nikki/companion/notifications.py)):
   opt-in (`NIKKI_NOTIFICATIONS=true`), Windows-only, and genuinely optional
   -- it needs the `winrt-Windows.UI.Notifications.Management` /
   `winrt-Windows.Foundation` packages (commented out in requirements.txt,
@@ -166,21 +166,21 @@ install pytest` if you haven't; run `.venv/Scripts/python -m pytest tests/`).
 
 ## New in v5+v6: an event bus, needs, personality, habits, and the rest of the living-companion roadmap
 
-All 14 roadmap phases ([PHASE_AUDIT.md](docs/PHASE_AUDIT.md)) are implemented. Phases 0-7
+All 14 roadmap phases are implemented. Phases 0-7
 built the architectural spine and the state that later phases consume; v6
 (Phases 8-13) is where the pet actually *does* more with it all.
 
 ### The spine (Phases 0-7) -- invisible but load-bearing
 
-- **One state object + one event bus** ([nikki/core/state.py](nikki/core/state.py),
-  [nikki/core/bus.py](nikki/core/bus.py)): every store lives on a single `NikkiState`
+- **One state object + one event bus** ([nikki/core/state.py](../nikki/core/state.py),
+  [nikki/core/bus.py](../nikki/core/bus.py)): every store lives on a single `NikkiState`
   and talks through a Qt-backed `publish`/`subscribe` bus, so later features
   subscribe instead of adding polling `if`s into the anim tick.
-- **Needs vector** ([nikki/ai/needs.py](nikki/ai/needs.py)): Energy, Curiosity,
+- **Needs vector** ([nikki/ai/needs.py](../nikki/ai/needs.py)): Energy, Curiosity,
   Confidence, Stress, Playfulness, Sleepiness, Excitement drift toward
   rest on the existing 60s tick and react to taps/drags/game wins -- the
   "how do you feel" answer and a mood-weighting input.
-- **Personality birth chart** ([nikki/ai/personality.py](nikki/ai/personality.py)):
+- **Personality birth chart** ([nikki/ai/personality.py](../nikki/ai/personality.py)):
   ten fixed traits rolled once per install (persisted), multiplying existing
   behavior knobs -- every install behaves a little differently, with no new
   animations. All ten are wired to a knob: lazy/explorer/mischievous/curious
@@ -189,41 +189,41 @@ built the architectural spine and the state that later phases consume; v6
   (reaction-game threshold), shy (dials curious/mischievous back down further
   -- follows the cursor less, gets flustered by handling sooner), and smart
   (notices a newly-focused app and comments on it sooner).
-- **Context-weighted mood** ([nikki/ai/mood_weighting.py](nikki/ai/mood_weighting.py)):
+- **Context-weighted mood** ([nikki/ai/mood_weighting.py](../nikki/ai/mood_weighting.py)):
   `moods.pick_mood()` still gets its hour table, now tilted by needs and
   recent sensor events (music playing, a notification, low battery).
-- **Unified desktop context** ([nikki/ai/context.py](nikki/ai/context.py)):
+- **Unified desktop context** ([nikki/ai/context.py](../nikki/ai/context.py)):
   one aggregation point republishes the existing sensors' state changes as
   deduplicated bus events, and adds opt-in foreground-app awareness
   (`NIKKI_APP_AWARENESS=true`) so it knows VS Code vs. a browser is focused.
-- **Habit memory** ([nikki/ai/memory.py](nikki/ai/memory.py)): an append-only
+- **Habit memory** ([nikki/ai/memory.py](../nikki/ai/memory.py)): an append-only
   event log learns routines ("every day at 2pm you open Figma") over a
   configurable window (`NIKKI_HABIT_WINDOW_DAYS`, default 14) and speaks a
   line when one recurs.
-- **Relationship unlocks** (extensions to [nikki/ai/affection.py](nikki/ai/affection.py)):
+- **Relationship unlocks** (extensions to [nikki/ai/affection.py](../nikki/ai/affection.py)):
   the existing 5 tiers now gate content -- Friend+ warms habit lines,
   Best Friend earns a nickname. Ask "relationship status" for the exact
   level.
-- **Daily routine scheduler** ([nikki/ai/routine.py](nikki/ai/routine.py)):
+- **Daily routine scheduler** ([nikki/ai/routine.py](../nikki/ai/routine.py)):
   one wake/sleep quip per hour-bucket transition (the same buckets
   `moods.py` uses; `NIKKI_FAKE_HOUR` fakes the clock for testing).
 
 ### New in v6 (Phases 8-13)
 
-- **Idle activities** ([nikki/companion/activities.py](nikki/companion/activities.py)): reading /
+- **Idle activities** ([nikki/companion/activities.py](../nikki/companion/activities.py)): reading /
   light exercise / drawing moments mixed into idle chatter, weighted by
   personality (Explorer reads less) and needs (drained Energy skips the
   exercise).
-- **One declarative reaction registry** ([nikki/avatar/reactions.py](nikki/avatar/reactions.py)):
+- **One declarative reaction registry** ([nikki/avatar/reactions.py](../nikki/avatar/reactions.py)):
   proximity/music/presence/notification/pickup lines plus new
   click->jump, double-click->surprised, and meeting->quiet-mode all live in
   one table consulted by a single dispatcher -- new reactions are table
   rows, never new `if` branches.
-- **Three more voice mini-games** ([nikki/companion/games.py](nikki/companion/games.py)):
+- **Three more voice mini-games** ([nikki/companion/games.py](../nikki/companion/games.py)):
   hide-and-seek, memory cards, and reaction time join the original four.
   They unlock at Close Friend (a Phase 6 tier gate), matching the vision
   doc.
-- **Optional contextual AI fallback** ([nikki/ai/llm.py](nikki/ai/llm.py)): *only*
+- **Optional contextual AI fallback** ([nikki/ai/llm.py](../nikki/ai/llm.py)): *only*
   the "I'm still learning that one" fallback may reach an LLM, and only
   with `NIKKI_LLM_API_KEY` set (any OpenAI-style endpoint;
   `NIKKI_LLM_BASE_URL`/`NIKKI_LLM_MODEL` configure it; a plain `http://` URL
@@ -237,8 +237,8 @@ built the architectural spine and the state that later phases consume; v6
   purpose -- even for a phrase a canned command would otherwise catch (say
   the phrase without "ask nikki" to keep the fast path). With no AI brain
   available it explains that it's off instead of pretending.
-- **Optional on-device brain** ([nikki/ai/local_llm_server.py](nikki/ai/local_llm_server.py),
-  [nikki/ai/local_brain.py](nikki/ai/local_brain.py)): set `NIKKI_LLM_BACKEND=local`
+- **Optional on-device brain** ([nikki/ai/local_llm_server.py](../nikki/ai/local_llm_server.py),
+  [nikki/ai/local_brain.py](../nikki/ai/local_brain.py)): set `NIKKI_LLM_BACKEND=local`
   and that same AI path runs on Gemma 4 E2B on your own GPU through
   [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) -- no key, and no
   conversation leaves the PC. Nikki starts it as a background process at
@@ -257,12 +257,12 @@ built the architectural spine and the state that later phases consume; v6
   `NIKKI_LOCAL_LLM_DEVICE=cpu` works without a GPU at ~3 s per reply.
   Gemma 4 E4B also runs but was slower, starved the voice model of GPU
   time and once claimed an action it never took, so E2B is the default.
-- **Physics-ish touches** ([nikki/perception/window_watch.py](nikki/perception/window_watch.py),
-  [nikki/perception/icon_targets.py](nikki/perception/icon_targets.py)): a window moving nearby
+- **Physics-ish touches** ([nikki/perception/window_watch.py](../nikki/perception/window_watch.py),
+  [nikki/perception/icon_targets.py](../nikki/perception/icon_targets.py)): a window moving nearby
   makes it lose its balance (reuses the existing hop visual), and wanders
   sometimes become a desktop-icon peek -- a new target category beside the
   corner shuffle and side patrol, still avoiding other windows' rects.
-- **Atomic saves** ([nikki/core/save.py](nikki/core/save.py)): all eight JSON stores
+- **Atomic saves** ([nikki/core/save.py](../nikki/core/save.py)): all eight JSON stores
   (affection, needs, personality, habits, reminders, celebrated, meetings,
   word-frequency) now save via write-temp-then-rename, so a crash mid-write
   can never leave a truncated `data/*.json`. File paths and shapes are
@@ -270,8 +270,8 @@ built the architectural spine and the state that later phases consume; v6
 
 ## New in v7: alternate avatars (skins)
 
-- **Pick who the pet is** ([nikki/avatar/make_avatar.py](nikki/avatar/make_avatar.py),
-  [nikki/avatar/sprites.py](nikki/avatar/sprites.py)): three procedurally generated
+- **Pick who the pet is** ([nikki/avatar/make_avatar.py](../nikki/avatar/make_avatar.py),
+  [nikki/avatar/sprites.py](../nikki/avatar/sprites.py)): three procedurally generated
   characters ship in `nikki/assets/skins/` -- **milo** (a teal cat with a
   swishing tail), **coco** (a mint bunny), and **pip** (an orange chick) --
   each a full 102-frame sheet in the exact same 96x104 format and action-row
@@ -285,14 +285,14 @@ built the architectural spine and the state that later phases consume; v6
   (used when the pet's mood turns grumpy). Switch live via right-click
   **Appearance > Avatar** (persisted in `data/appearance.json`);
   `NIKKI_SKIN` in `.env` seeds the startup default.
-- **Make your own**: `python -m nikki.make_avatar` regenerates the shipped
+- **Make your own**: `python -m nikki.avatar.make_avatar` regenerates the shipped
   skins from their color/species configs, and adding a new character is one
   config entry (body/belly/cheek colors + ears/tail/beak) plus a re-run.
 
 ## 3D avatar
 
-- **She's 3D by default** ([nikki/ui/ui_avatar_3d.py](nikki/ui/ui_avatar_3d.py),
-  [nikki/avatar/avatar_3d.py](nikki/avatar/avatar_3d.py)): a QtQuick3D model
+- **She's 3D by default** ([nikki/ui/ui_avatar_3d.py](../nikki/ui/ui_avatar_3d.py),
+  [nikki/avatar/avatar_3d.py](../nikki/avatar/avatar_3d.py)): a QtQuick3D model
   in the pet window -- **Michelle** by default, or CloneX, Anime Nikki, or
   the Robot -- picked under right-click **Appearance > Avatar** alongside the
   2D skins (picking a skin switches back to 2D). Everything else is the same
@@ -302,14 +302,14 @@ built the architectural spine and the state that later phases consume; v6
   spoken line's body action all show up in 3D. Her voice drives her too: a
   line with no body action opens with a nod, and the glow pulses with the
   speech rhythm while the audio plays.
-- **A voice for each model** ([nikki/interaction/tts.py](nikki/interaction/tts.py) `VOICES`):
+- **A voice for each model** ([nikki/interaction/tts.py](../nikki/interaction/tts.py) `VOICES`):
   Michelle speaks as a natural young woman, CloneX lower and calmer, the
   Robot in a bright little voice with a metallic ring; the anime Nikki and
   the 2D skins keep the original Nikki voice. Each new voice is designed
   once (OmniVoice voice design, re-drawn if it comes out as noise rather
   than speech) and saved to `data/voice_prompt_<model>.pt` so it never
   drifts; delete that file to get a fresh one.
-- **Connected, human-paced behavior** ([nikki/avatar/director.py](nikki/avatar/director.py)):
+- **Connected, human-paced behavior** ([nikki/avatar/director.py](../nikki/avatar/director.py)):
   one Behavior Director works out what she's doing as a whole -- talking
   with you, resting, exploring, playing, paying attention to you after a
   chat... -- and every gesture, fidget, walk and idle remark asks it first,
@@ -323,8 +323,8 @@ built the architectural spine and the state that later phases consume; v6
 
 ## New in v8: hand play
 
-- **Play with Nikki using your hands** ([nikki/perception/hand_play.py](nikki/perception/hand_play.py),
-  [nikki/ui/ui_hand_play.py](nikki/ui/ui_hand_play.py)): the four modes of
+- **Play with Nikki using your hands** ([nikki/perception/hand_play.py](../nikki/perception/hand_play.py),
+  [nikki/ui/ui_hand_play.py](../nikki/ui/ui_hand_play.py)): the four modes of
   the [3D Model Playground](https://github.com/collidingScopes/3d-model-playground)
   (MIT), adapted to a 2D desktop pet, on top of a hand-driven mouse.
 - **Your hand is the mouse**: moving your hand moves the real cursor
@@ -373,7 +373,7 @@ built the architectural spine and the state that later phases consume; v6
 ## New in v9: working inside your apps (off by default)
 
 - **Nikki can see and use the controls inside a window**
-  ([nikki/automation/ui_automation.py](nikki/automation/ui_automation.py)),
+  ([nikki/automation/ui_automation.py](../nikki/automation/ui_automation.py)),
   through Windows UI Automation: the buttons, menus, tabs, fields and folder
   items of Notepad, File Explorer and VS Code. She acts through each
   control's own "press" or "set text" action, never by moving your mouse,
@@ -418,8 +418,8 @@ built the architectural spine and the state that later phases consume; v6
   the report; "Click or type something..." opens the typing bar for the
   rest. Help lists all of it under **Inside Apps**.
 - Details, safety rules and test results:
-  [docs/NIKKI_UI_AUTOMATION_PLAN.md](docs/NIKKI_UI_AUTOMATION_PLAN.md) and
-  [docs/NIKKI_UI_AUTOMATION_AUDIT.md](docs/NIKKI_UI_AUTOMATION_AUDIT.md).
+  [docs/NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) and
+  [docs/NIKKI_UI_AUTOMATION_AUDIT.md](NIKKI_UI_AUTOMATION_AUDIT.md).
 
 ## 2026-11-12: a behaviour pass from the real session journal, then six upgrades
 

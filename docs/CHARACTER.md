@@ -40,7 +40,7 @@ EmotionalEventTracker` subscribes to those events on the bus, cooldown-gates
 repeats, and exposes a decaying `bias_weights()` that mood_weighting.
 assemble_weights() folds in (its new, optional `extra_bias` parameter) --
 so a genuinely recent cause can tilt the very next mood pick, and every
-accepted event is logged (nikki/debug_log.py) so "why is she happy/grumpy
+accepted event is logged (nikki/core/debug_log.py) so "why is she happy/grumpy
 right now" is always traceable to a recent event or ordinary drift, never a
 coin flip.
 
@@ -344,12 +344,12 @@ path everything else uses. affection.py also gained a declarative
 `RELATIONSHIP_STYLE`/`style_for()` reference table (formality, how often
 she teases *you*, whether personal callbacks are in-bounds, celebration
 intensity per tier) -- documented now, not yet consumed by any dialogue
-logic, same seam nikki/character.py's identity used in Phase 1.
+logic, same seam nikki/ai/character.py's identity used in Phase 1.
 
 ## Memory 2.0 — semantic + episodic ([nikki/ai/semantic_memory.py](../nikki/ai/semantic_memory.py), [nikki/ai/episodic_memory.py](../nikki/ai/episodic_memory.py), [nikki/ai/memory_record.py](../nikki/ai/memory_record.py))
 
 Character 2.0 Phase 6. The plan's four memory categories: habit memory
-(nikki/memory.py, already built) and relationship memory (nikki/
+(nikki/ai/memory.py, already built) and relationship memory (nikki/
 relationship_memory.py, Phase 5) already covered two of them in everything
 but name; this phase adds the other two, sharing one safeguard dataclass
 (`MemoryRecord`: source, confidence, importance, created_at, last_used_at)
@@ -435,28 +435,6 @@ isn't an answer closes the question and runs as a normal request; a bare
 question is open, or within 90 seconds of the last exchange, a tap skips
 the greeting -- she doesn't say hello again mid-conversation.
 
-## Micro behaviors ([nikki/avatar/micro_behaviors.py](../nikki/avatar/micro_behaviors.py))
-
-**Superseded by the Behavior Director** (below): `_maybe_fidget` now asks
-`director.fidget_due`, which picks from the current mode's fidgets with the
-same mood/trait leaning. The registry is kept (and tested) but no longer
-called. What follows is how it worked.
-
-Character 2.0 Phase 7. A small registry of brief idle flourishes -- GLANCE
-(the existing "turn" clip), HOP (the same bounce flourish reactions.py's
-click/petted entries already use), LOOK_AROUND (a slower double-glance,
-still just the turn clip) -- each weighted by mood and personality trait
-(the same boost/reduce shape personality.py's own knob multipliers use),
-with an independent per-behavior cooldown. Wired into the existing fidget
-timer (ui_speech.py's `_maybe_fidget`, a 12-30s tic between the much longer
-quip/wander timers): instead of always playing the same glance, it now
-picks among these, so idle Nikki reads as varied without becoming chaotic
--- zero new art, only the selection logic is new. blink and cursor-tracking
-already exist as independent mechanisms and don't go through this picker;
-most of the plan's other example names (stretch, yawn, scratch_head, peek,
-hide, ...) would need new art or a riskier change to the wander/sit system
-and are left for a later expansion of this same registry.
-
 ## Social awareness / interaction policy ([nikki/ai/social_awareness.py](../nikki/ai/social_awareness.py))
 
 Character 2.0 Phase 8. Maps context.py's existing focus_mode (fullscreen/
@@ -474,16 +452,16 @@ interruptions), SUBTLE (music/late-night/normal use), ENGAGED (idle/away,
 with one tested, documented policy. The idle-quip interval itself now
 scales by tier too (shorter while ENGAGED, longer while SUPPRESSED) --
 Nikki gets literally chattier when you're available and quieter when
-you're not. Also backs off nikki/memory.py's habit-line and nikki/
+you're not. Also backs off nikki/ai/memory.py's habit-line and nikki/
 routine.py's wake/sleep-quip reactions, both pure flavor. Deliberately
 *not* wired into the once-a-day morning briefing/evening recap
-(nikki/daily.py) -- those mark themselves "already announced today" the
+(nikki/companion/daily.py) -- those mark themselves "already announced today" the
 instant they're due, so a stricter gate risks silently losing a whole day's
 briefing.
 
 ## Signature behaviors ([nikki/avatar/signature_behaviors.py](../nikki/avatar/signature_behaviors.py))
 
-Character 2.0 Phase 9. Draws from nikki/character.py's `signature_phrases`
+Character 2.0 Phase 9. Draws from nikki/ai/character.py's `signature_phrases`
 (defined in Phase 1, unconsumed until now) to occasionally -- a
 personality-weighted chance, talkative/curious/mischievous pets leaning in
 more -- color four existing moments with one of Nikki's own signature
@@ -532,7 +510,7 @@ small chance inside the antic branch) turns a known semantic-memory fact
 you like pizza.") instead of generic chatter, and only when there's
 actually a fact to call back to -- never invents one. The plan's other two
 dialogue rules ("shorter lines during focused work" / "more playful during
-relaxed periods") are already covered by nikki/social_awareness.py's
+relaxed periods") are already covered by nikki/ai/social_awareness.py's
 interaction-policy tiers (Phase 8), which throttle *how often* Nikki
 speaks during focused work rather than needing a second, separate
 line-length categorization of every pool.
@@ -613,7 +591,7 @@ Previously the speech bubble showed the *full* line the instant
 it for a word-count-based guess (`_speech_display_seconds`). Now: OmniVoice
 gives no word/phoneme alignment (`generate()` returns raw audio only, no
 timing metadata -- checked directly against the installed package, not
-assumed), so `nikki/tts.py` computes the real audio duration right after
+assumed), so `nikki/interaction/tts.py` computes the real audio duration right after
 generation finishes and builds a `performance.NikkiPerformance` (estimated
 per-word timings, proportional to word length) anchored to the moment
 `sd.play()` actually starts (`tts.playback_started_at`). `ui_speech.py`'s

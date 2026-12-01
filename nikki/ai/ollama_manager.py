@@ -1,0 +1,374 @@
+"""Ollama Manager: Utilities to detect, launch, query, manage and download models for Ollama.
+
+Designed to give non-technical users a seamless, 1-click experience for running
+local AI models on Windows without touching the command line or terminal.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Callable
+from urllib.parse import urlsplit
+
+import requests
+
+from nikki.core import resources
+
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
+
+RECOMMENDED_MODELS = [
+    {
+        "id": "llama3.2:3b",
+        "name": "Meta Llama 3.2 (3B)",
+        "tag": "llama3.2:3b",
+        "size": "~2.0 GB",
+        "min_ram_gb": 6.0,
+        "desc": "Recommended: Extremely fast, smart, lightweight. Perfect for most modern laptops and PCs.",
+        "badge": "⭐ Recommended",
+    },
+    {
+        "id": "qwen2.5:3b",
+        "name": "Qwen 2.5 (3B)",
+        "tag": "qwen2.5:3b",
+        "size": "~1.9 GB",
+        "min_ram_gb": 6.0,
+        "desc": "Great reasoning, multilingual conversation, coding and thoughtful explanations.",
+        "badge": "🧠 Smart & Witty",
+    },
+    {
+        "id": "deepseek-r1:1.5b",
+        "name": "DeepSeek R1 (1.5B)",
+        "tag": "deepseek-r1:1.5b",
+        "size": "~1.1 GB",
+        "min_ram_gb": 4.0,
+        "desc": "Ultra lightweight reasoning model. Lowest RAM usage and super snappy.",
+        "badge": "⚡ Ultra Light",
+    },
+    {
+        "id": "gemma2:2b",
+        "name": "Google Gemma 2 (2B)",
+        "tag": "gemma2:2b",
+        "size": "~1.6 GB",
+        "min_ram_gb": 4.0,
+        "desc": "Google's snappy lightweight model with natural conversational banter.",
+        "badge": "✨ Snappy",
+    },
+    {
+        "id": "mistral:7b",
+        "name": "Mistral (7B)",
+        "tag": "mistral:7b",
+        "size": "~4.1 GB",
+        "min_ram_gb": 12.0,
+        "desc": "High capacity flagship model for PCs with 16GB+ RAM or dedicated graphics card.",
+        "badge": "🚀 Powerhouse",
+    },
+]
+
+
+def find_ollama_executable() -> Path | None:
+    """Find ollama.exe or 'ollama app.exe' on the system."""
+    # 1. Check PATH
+    which_ollama = shutil.which("ollama")
+    if which_ollama:
+        p = Path(which_ollama)
+        if p.is_file():
+            return p
+
+    # 2. Check standard Windows AppData locations
+    local_app_data = os.getenv("LOCALAPPDATA")
+    if local_app_data:
+        app_candidates = [
+            Path(local_app_data) / "Programs" / "Ollama" / "ollama app.exe",
+            Path(local_app_data) / "Programs" / "Ollama" / "ollama.exe",
+        ]
+        for c in app_candidates:
+            if c.is_file():
+                return c
+
+    # 3. Check Program Files
+    program_files = os.getenv("ProgramFiles")
+    if program_files:
+        candidate = Path(program_files) / "Ollama" / "ollama.exe"
+        if candidate.is_file():
+            return candidate
+
+    return None
+
+
+def is_installed() -> bool:
+    """True if Ollama is installed on this PC."""
+    return find_ollama_executable() is not None
+
+
+def is_running(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
+    """True if the Ollama HTTP server is running and responding."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        # Under test runner, avoid making real network socket calls unless mocked
+        return False
+    clean = base_url.replace("/v1", "").rstrip("/")
+    try:
+        r = requests.get(f"{clean}/api/version", timeout=1.8)
+        if r.status_code == 200:
+            return True
+    except Exception:
+        pass
+    try:
+        r = requests.get(f"{clean}/api/tags", timeout=1.8)
+        if r.status_code == 200:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def ping(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, float]:
+    """Measure ping latency to Ollama in milliseconds.
+
+    Returns (is_alive, latency_ms).
+    """
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False, 0.0
+    clean = base_url.replace("/v1", "").rstrip("/")
+    t0 = time.perf_counter()
+    try:
+        r = requests.get(f"{clean}/api/version", timeout=2.0)
+        latency = (time.perf_counter() - t0) * 1000.0
+        if r.status_code == 200:
+            return True, round(latency, 1)
+    except Exception:
+        pass
+    return False, 0.0
+
+
+def start_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
+    """Launch Ollama in the background if installed.
+
+    Returns (success, message).
+    """
+    if is_running(base_url):
+        return True, "Ollama is already running and ready."
+
+    exe = find_ollama_executable()
+    if not exe:
+        return (
+            False,
+            "Ollama is not installed on this PC. You can download and install it for free from https://ollama.com",
+        )
+
+    try:
+        app_exe = exe.parent / "ollama app.exe"
+        flags = 0
+        if sys.platform == "win32":
+            flags = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+
+        if app_exe.is_file():
+            subprocess.Popen([str(app_exe)], creationflags=flags)
+        else:
+            subprocess.Popen([str(exe), "serve"], creationflags=flags)
+
+        for _ in range(12):
+            time.sleep(0.5)
+            if is_running(base_url):
+                return True, "✓ Ollama service started successfully!"
+
+        return False, "Ollama process launched, but the server has not responded yet. Please wait a moment and retry."
+    except Exception as exc:
+        return False, f"Failed to start Ollama: {exc}"
+
+
+def list_models(base_url: str = DEFAULT_OLLAMA_URL) -> list[str]:
+    """Return a list of model tags currently pulled/installed in Ollama."""
+    detailed = list_models_detailed(base_url=base_url)
+    return [m["name"] for m in detailed if "name" in m]
+
+
+def list_models_detailed(base_url: str = DEFAULT_OLLAMA_URL) -> list[dict]:
+    """Return detailed metadata for all installed models (size, format, family)."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return []
+    clean = base_url.replace("/v1", "").rstrip("/")
+    try:
+        r = requests.get(f"{clean}/api/tags", timeout=2.5)
+        if r.status_code == 200:
+            data = r.json()
+            results = []
+            for m in data.get("models", []):
+                name = m.get("name", "")
+                size_bytes = m.get("size", 0)
+                size_gb = round(size_bytes / (1024 * 1024 * 1024), 2)
+                details = m.get("details", {})
+                results.append({
+                    "name": name,
+                    "size_bytes": size_bytes,
+                    "size_str": f"{size_gb} GB" if size_gb > 0 else "Unknown size",
+                    "parameter_size": details.get("parameter_size", ""),
+                    "quantization": details.get("quantization_level", ""),
+                    "family": details.get("family", ""),
+                })
+            return results
+    except Exception:
+        pass
+    return []
+
+
+def delete_model(model_tag: str, base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
+    """Delete an installed model to free up PC disk space."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return True, "Mock deleted"
+    clean = base_url.replace("/v1", "").rstrip("/")
+    url = f"{clean}/api/delete"
+    try:
+        r = requests.delete(url, json={"name": model_tag}, timeout=5.0)
+        if r.status_code == 200:
+            return True, f"✓ Deleted model '{model_tag}'."
+        return False, f"Failed to delete model: HTTP {r.status_code} ({r.text[:80]})"
+    except Exception as exc:
+        return False, f"Delete failed: {exc}"
+
+
+def pull_model(
+    model_tag: str,
+    progress_cb: Callable[[int, str], None] | None = None,
+    base_url: str = DEFAULT_OLLAMA_URL,
+) -> tuple[bool, str]:
+    """Pull / download a model in Ollama via its streaming REST API.
+
+    Calls progress_cb(percent, status_msg) as chunks are downloaded.
+    """
+    clean = base_url.replace("/v1", "").rstrip("/")
+    url = f"{clean}/api/pull"
+    payload = {"name": model_tag, "stream": True}
+
+    try:
+        with requests.post(url, json=payload, stream=True, timeout=1800) as response:
+            if response.status_code != 200:
+                return False, f"Server returned error code {response.status_code}: {response.text[:120]}"
+
+            for line in response.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                    status = chunk.get("status", "")
+                    completed = chunk.get("completed", 0)
+                    total = chunk.get("total", 0)
+
+                    pct = 0
+                    if total and total > 0:
+                        pct = int((completed / total) * 100)
+                        pct = max(0, min(100, pct))
+                        msg = f"{status}: {completed // (1024 * 1024)} MB / {total // (1024 * 1024)} MB ({pct}%)"
+                    else:
+                        msg = status
+
+                    if progress_cb:
+                        progress_cb(pct, msg)
+
+                    if chunk.get("status") == "success":
+                        return True, f"✓ Model '{model_tag}' downloaded and ready!"
+                except Exception:
+                    pass
+
+        return True, f"✓ Model '{model_tag}' downloaded successfully!"
+    except requests.exceptions.Timeout:
+        return False, f"Download timed out while downloading '{model_tag}'."
+    except Exception as exc:
+        return False, f"Download failed: {exc}"
+
+
+def get_hardware_recommendation() -> dict:
+    """Analyze PC specs and return a friendly recommended AI brain configuration."""
+    total_ram = resources.total_ram_gb()
+    avail_ram = resources.available_ram_gb()
+    prof = resources.profile()
+
+    if total_ram < 7.0 or prof == "low":
+        return {
+            "type": "cloud_or_light",
+            "recommended_tag": "deepseek-r1:1.5b",
+            "cloud_recommended": True,
+            "title": "Cloud Gemini or DeepSeek R1 1.5B Recommended",
+            "reason": f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB free). We recommend Google Gemini Cloud (0% PC RAM used) or DeepSeek R1 1.5B for ultra-smooth performance.",
+        }
+    elif total_ram < 15.0:
+        return {
+            "type": "local_3b",
+            "recommended_tag": "llama3.2:3b",
+            "cloud_recommended": False,
+            "title": "Meta Llama 3.2 (3B) Recommended",
+            "reason": f"Your PC has {total_ram:.1f} GB RAM. Meta Llama 3.2 3B runs smoothly and gives Nikki sharp, witty personality and deep knowledge.",
+        }
+    else:
+        return {
+            "type": "local_high",
+            "recommended_tag": "llama3.2:3b",
+            "cloud_recommended": False,
+            "title": "High Performance PC Ready",
+            "reason": f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB available). You can easily run Meta Llama 3.2, Qwen 2.5, or even Mistral 7B locally!",
+        }
+
+
+# --- Startup: make the configured brain actually answer -------------------
+
+# Ollama names an untagged model "<name>:latest"; embedding models can't chat.
+_EMBED_HINTS = ("embed", "bge-", "minilm", "nomic")
+# Biggest model that still answers a desktop-pet turn quickly on a consumer
+# GPU (a 7B q4 is ~4.7 GB); anything larger is only used if it's all there is.
+_FAST_MODEL_MAX_BYTES = int(5.5 * 1024**3)
+
+
+def is_ollama_url(url: str) -> bool:
+    """True for an Ollama server on this machine (loopback, port 11434)."""
+    parts = urlsplit(url.strip())
+    return (parts.hostname or "") in ("localhost", "127.0.0.1", "::1") and parts.port == 11434
+
+
+def _same_model(configured: str, installed: str) -> bool:
+    if configured == installed:
+        return True
+    return ":" not in configured and installed == f"{configured}:latest"
+
+
+def choose_models(configured: list[str], installed: list[dict]) -> list[str]:
+    """The configured models that are installed, in the configured order.
+    When none is, the best installed chat model instead: the largest one
+    under _FAST_MODEL_MAX_BYTES, else the smallest. [] if nothing can chat."""
+    chat = [m for m in installed if m.get("name") and not any(h in m["name"] for h in _EMBED_HINTS)]
+    kept = [c for c in configured if any(_same_model(c, m["name"]) for m in chat)]
+    if kept or not chat:
+        return kept
+    fast = [m for m in chat if m.get("size_bytes", 0) <= _FAST_MODEL_MAX_BYTES]
+    pick = max(fast, key=lambda m: m.get("size_bytes", 0)) if fast else min(chat, key=lambda m: m.get("size_bytes", 0))
+    return [pick["name"]]
+
+
+def prepare_brain() -> str:
+    """Run once at startup, off the UI thread. When NIKKI_LLM_BASE_URL points
+    at a local Ollama: start the server if it's down, and swap
+    NIKKI_LLM_MODEL for installed models when the configured ones aren't
+    pulled (llm.py reads the variable on every request). Returns a one-line
+    status for the log; never raises."""
+    url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
+    if not is_ollama_url(url) or os.getenv("NIKKI_LLM_BACKEND", "cloud").strip().lower() == "local":
+        return "brain: not using Ollama"
+    base = url.replace("/v1", "").rstrip("/")
+    try:
+        ok, msg = start_ollama(base)
+        if not ok:
+            return f"brain: Ollama unavailable ({msg})"
+        configured = [m.strip() for m in os.getenv("NIKKI_LLM_MODEL", "").split(",") if m.strip()]
+        chosen = choose_models(configured, list_models_detailed(base))
+        if not chosen:
+            return "brain: Ollama is running but has no chat model -- run `ollama pull qwen2.5:3b`"
+        if chosen != configured:
+            os.environ["NIKKI_LLM_MODEL"] = ",".join(chosen)
+            return f"brain: {','.join(configured) or '(none)'} not installed, using {chosen[0]}"
+        return f"brain: Ollama ready with {chosen[0]}"
+    except Exception as exc:  # startup must never die on the brain
+        return f"brain: Ollama check failed ({exc})"

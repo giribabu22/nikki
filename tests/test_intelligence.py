@@ -1,0 +1,262 @@
+"""Comprehensive tests for nikki/ai/intelligence.py.
+
+Covers generate_conversational_response (streaming and synchronous),
+evaluate_proactive_opportunity (silence vs speaking), honest_offline_response,
+anti-repetition integration, and memory context gathering.
+"""
+from types import SimpleNamespace
+
+from nikki.ai import intelligence, llm, local_brain, moods
+from nikki.ai.dialogue_quality import CommunicationQualityEvaluator
+
+
+class DummyConversation:
+    def __init__(self):
+        self.history = []
+        self.spoken = []
+
+    def build_history(self):
+        return list(self.history)
+
+    def add_user(self, text):
+        self.history.append({"role": "user", "content": text})
+
+    def add_spoken(self, text):
+        self.spoken.append(text)
+        self.history.append({"role": "assistant", "content": text})
+
+
+class DummyState:
+    def __init__(self, mood="curious", muted=False):
+        self.mood = mood
+        self.muted = muted
+        self.conversation = DummyConversation()
+        self.affection = SimpleNamespace(level="close friend")
+        self.needs = SimpleNamespace(snapshot=lambda: {"energy": 70, "stress": 20, "curiosity": 85})
+        self.memory = SimpleNamespace(events_since=lambda _ts: [("tap", "", 1.0), ("app_focused", "vscode", 2.0)])
+        self.dialogue_quality = CommunicationQualityEvaluator()
+        self.bus = SimpleNamespace(publish=lambda *a, **k: None)
+
+
+# ---------------------------------------------------------------------------
+# honest_offline_response
+# ---------------------------------------------------------------------------
+
+def test_honest_offline_response_when_initializing(monkeypatch):
+    monkeypatch.setattr(local_brain, "enabled", lambda: True)
+    monkeypatch.setattr(local_brain, "ready", lambda: False)
+
+    state = DummyState()
+    res = intelligence.honest_offline_response(state)
+
+    assert isinstance(res, intelligence.ConversationalResponse)
+    assert isinstance(res.speech, str) and len(res.speech) > 0
+    assert "initializing" in res.speech.lower() or "loading" in res.speech.lower() or "warming" in res.speech.lower() or "waking" in res.speech.lower()
+    assert res.emotion in moods.MOODS
+    assert res.body_action in intelligence.VALID_BODY_ACTIONS
+    assert str(res) == res.speech
+    assert res["speech"] == res.speech
+
+
+def test_honest_offline_response_when_disabled(monkeypatch):
+    monkeypatch.setattr(local_brain, "enabled", lambda: False)
+    monkeypatch.setattr(local_brain, "ready", lambda: False)
+
+    state = DummyState()
+    res = intelligence.honest_offline_response(state)
+
+    assert isinstance(res, intelligence.ConversationalResponse)
+    assert "offline" in res.speech.lower() or "resting" in res.speech.lower()
+    assert res.emotion in moods.MOODS
+    assert res.body_action in intelligence.VALID_BODY_ACTIONS
+
+
+# ---------------------------------------------------------------------------
+# generate_conversational_response (sync)
+# ---------------------------------------------------------------------------
+
+def test_generate_conversational_response_offline_fallback(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: False)
+    monkeypatch.setattr(local_brain, "enabled", lambda: True)
+    monkeypatch.setattr(local_brain, "ready", lambda: False)
+
+    state = DummyState()
+    res = intelligence.generate_conversational_response(state, "hello there")
+
+    assert isinstance(res, intelligence.ConversationalResponse)
+    assert res.speech
+    assert res.emotion
+    assert res.body_action
+
+
+def test_generate_conversational_response_sync_success(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake_chat(messages, **kwargs):
+        return '{"speech": "Hey! Doing great today.", "emotion": "happy", "body_action": "jump"}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    state = DummyState()
+    res = intelligence.generate_conversational_response(state, "how are you?", stream=False)
+
+    assert isinstance(res, intelligence.ConversationalResponse)
+    assert res.speech == "Hey! Doing great today."
+    assert res.emotion == "happy"
+    assert res.body_action == "jump"
+    assert res["speech"] == "Hey! Doing great today."
+    assert str(res) == "Hey! Doing great today."
+    # Spoken line recorded in conversation
+    assert "Hey! Doing great today." in state.conversation.spoken
+
+
+def test_generate_conversational_response_refines_repetition(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    # Provide a response that has a boilerplate assistance ending
+    def fake_chat(messages, **kwargs):
+        return '{"speech": "The weather is lovely outside. Let me know if you need anything!", "emotion": "happy"}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    state = DummyState()
+    # Pre-record a closer in evaluator to trigger closer removal
+    state.dialogue_quality.record("First turn. Let me know if you need anything!")
+
+    res = intelligence.generate_conversational_response(state, "how is the weather?", stream=False)
+
+    # Boilerplate assistance offer is stripped out
+    assert "Let me know if you need anything" not in res.speech
+    assert "weather is lovely outside" in res.speech
+    assert res.emotion == "happy"
+    assert res.body_action == "jump"  # resolved from performance matrix for happy
+
+
+# ---------------------------------------------------------------------------
+# generate_conversational_response (streaming)
+# ---------------------------------------------------------------------------
+
+def test_generate_conversational_response_stream(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake_stream(spoken_text, context, history, evaluator=None):
+        yield "", "excited"
+        yield "I just found a great song!", None
+        yield "You should check it out.", None
+
+    monkeypatch.setattr(llm, "stream_complete_with_history", fake_stream)
+
+    state = DummyState()
+    generator = intelligence.generate_conversational_response(state, "what music is good?", stream=True)
+
+    chunks = list(generator)
+    assert len(chunks) == 2
+
+    # Check first chunk properties & dict access
+    c0 = chunks[0]
+    assert isinstance(c0, intelligence.ConversationalChunk)
+    assert c0.speech == "I just found a great song!"
+    assert c0.emotion == "excited"
+    assert c0.body_action == "cheer"  # resolved from excited emotion
+    assert c0["speech"] == "I just found a great song!"
+
+    # Check tuple unpacking compatibility
+    sentence, emo = c0
+    assert sentence == "I just found a great song!"
+    assert emo == "excited"
+
+    # Check second chunk
+    c1 = chunks[1]
+    assert c1.speech == "You should check it out."
+    assert c1.emotion == "excited"
+
+    # Check recorded into evaluator
+    assert state.dialogue_quality.recently_said("I just found a great song! You should check it out.")
+
+
+def test_generate_conversational_response_stream_offline(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: False)
+    monkeypatch.setattr(local_brain, "enabled", lambda: False)
+
+    state = DummyState()
+    generator = intelligence.generate_conversational_response(state, "hi", stream=True)
+    chunks = list(generator)
+
+    assert len(chunks) == 1
+    assert "offline" in chunks[0].speech.lower() or "resting" in chunks[0].speech.lower()
+
+
+# ---------------------------------------------------------------------------
+# evaluate_proactive_opportunity
+# ---------------------------------------------------------------------------
+
+def test_evaluate_proactive_muted_returns_none():
+    state = DummyState(muted=True)
+    res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "Spotify"})
+    assert res is None
+
+
+def test_evaluate_proactive_fullscreen_returns_none():
+    state = DummyState()
+    res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "VLC", "focus_mode": "fullscreen"})
+    assert res is None
+
+
+def test_evaluate_proactive_in_meeting_returns_none():
+    state = DummyState()
+    res = intelligence.evaluate_proactive_opportunity(state, "calendar_beat", {"in_meeting": True})
+    assert res is None
+
+
+def test_evaluate_proactive_llm_chooses_silence(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake_chat(messages, **kwargs):
+        return '{"should_speak": false, "speech": "", "emotion": null}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    state = DummyState()
+    res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "notepad"})
+    assert res is None
+
+
+def test_evaluate_proactive_llm_chooses_to_speak(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake_chat(messages, **kwargs):
+        return '{"should_speak": true, "speech": "Back to coding, nice!", "emotion": "happy", "body_action": "jump"}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    state = DummyState()
+    res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "code", "cooldown_s": 0})
+
+    assert res is not None
+    assert isinstance(res, intelligence.ProactiveSpeech)
+    assert res.speech == "Back to coding, nice!"
+    assert res.emotion == "happy"
+    assert res.body_action == "jump"
+    # String representation
+    assert str(res) == "Back to coding, nice!"
+    # Dict access
+    assert res["speech"] == "Back to coding, nice!"
+    assert res["emotion"] == "happy"
+    assert res.get("body_action") == "jump"
+
+
+def test_evaluate_proactive_suppresses_repetitive_comment(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def fake_chat(messages, **kwargs):
+        return '{"should_speak": true, "speech": "Working on code again!", "emotion": "curious"}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    state = DummyState()
+    # Pre-record the exact line
+    state.dialogue_quality.record("Working on code again!")
+
+    res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "code", "cooldown_s": 0})
+    # Due to exact repetition check, it drops the comment rather than annoying user
+    assert res is None

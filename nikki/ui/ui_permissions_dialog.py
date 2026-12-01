@@ -1,0 +1,161 @@
+"""Windows OS Permission & Consent Dialog for Nikki.
+
+Presents an explicit, transparent permissions consent screen asking the user
+for Windows OS access: controlling windows, accessing browser tabs, personal info,
+microphone, camera, and screen analysis.
+"""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from nikki.core import permissions
+from nikki.ui import theme
+
+
+class WindowsPermissionsDialog(QDialog):
+    """First-run or on-demand Windows OS permissions prompt."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Windows OS Permissions & Privacy — Nikki")
+        self.resize(540, 560)
+        self.setMinimumSize(480, 480)
+        self.setModal(True)
+
+        self._checkboxes: dict[str, QCheckBox] = {}
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        pal = theme.current()
+        self.setStyleSheet(
+            f"QDialog {{ background-color: {pal.surface_alt}; color: {pal.text}; font-family: 'Segoe UI', sans-serif; }}"
+            f"QPushButton {{ background-color: {pal.control}; color: {pal.text}; border: 1px solid {pal.border}; border-radius: 6px; padding: 7px 16px; font-weight: 500; }}"
+            f"QPushButton:hover {{ background-color: {pal.control_hover}; border-color: {pal.accent}; }}"
+            f"QPushButton:pressed {{ background-color: {pal.accent}; color: {pal.on_accent}; }}"
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 20, 20, 20)
+        root.setSpacing(14)
+
+        # Header
+        header = QVBoxLayout()
+        header.setSpacing(4)
+        title = QLabel("🛡️ Windows OS Access & Permissions")
+        title.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {pal.nikki};")
+        header.addWidget(title)
+
+        subtitle = QLabel(
+            "Nikki needs your permission to interact with Windows, manage windows, "
+            "read browser tabs, and provide voice/vision features. You can change these anytime in the Nikki Hub."
+        )
+        subtitle.setWordWrap(True)
+        subtitle.setStyleSheet(f"color: {pal.text_muted}; font-size: 12px; line-height: 1.4;")
+        header.addWidget(subtitle)
+        root.addLayout(header)
+
+        # Permissions list in a scroll area
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(10)
+
+        current_perms = permissions.get_all_permissions()
+
+        for key, meta in permissions.PERMISSION_METADATA.items():
+            card = QFrame()
+            card.setStyleSheet(
+                f"QFrame {{ background-color: {pal.surface}; border: 1px solid {pal.border}; border-radius: 8px; padding: 10px; }}"
+            )
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(8, 6, 8, 6)
+            card_layout.setSpacing(4)
+
+            top_row = QHBoxLayout()
+            top_row.setSpacing(8)
+
+            chk = QCheckBox(f"{meta['icon']}  {meta['title']}")
+            chk.setStyleSheet(f"font-weight: bold; font-size: 13px; color: {pal.text};")
+            chk.setChecked(current_perms.get(key, False))
+            self._checkboxes[key] = chk
+            top_row.addWidget(chk, 1)
+
+            cat_badge = QLabel(meta["category"])
+            cat_badge.setStyleSheet(
+                f"background: {pal.control}; color: {pal.text_muted}; font-size: 10px; padding: 2px 6px; border-radius: 4px;"
+            )
+            top_row.addWidget(cat_badge)
+            card_layout.addLayout(top_row)
+
+            desc = QLabel(meta["description"])
+            desc.setWordWrap(True)
+            desc.setStyleSheet(f"color: {pal.text_muted}; font-size: 11px; margin-left: 24px;")
+            card_layout.addWidget(desc)
+
+            content_layout.addWidget(card)
+
+        content_layout.addStretch()
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
+
+        # Bottom buttons
+        btn_bar = QHBoxLayout()
+        btn_bar.setSpacing(10)
+
+        select_all_btn = QPushButton("Select All")
+        select_all_btn.clicked.connect(self._select_all)
+        btn_bar.addWidget(select_all_btn)
+
+        btn_bar.addStretch()
+
+        deny_all_btn = QPushButton("Deny Optional")
+        deny_all_btn.clicked.connect(self._deny_optional)
+        btn_bar.addWidget(deny_all_btn)
+
+        confirm_btn = QPushButton("Confirm & Grant Access")
+        confirm_btn.setStyleSheet(
+            f"QPushButton {{ background-color: {pal.accent}; color: {pal.on_accent}; font-weight: bold; padding: 8px 18px; border-radius: 6px; }}"
+            f"QPushButton:hover {{ background-color: {pal.accent_hover}; }}"
+        )
+        confirm_btn.clicked.connect(self._on_confirm)
+        btn_bar.addWidget(confirm_btn)
+
+        root.addLayout(btn_bar)
+
+    def _select_all(self) -> None:
+        for chk in self._checkboxes.values():
+            chk.setChecked(True)
+
+    def _deny_optional(self) -> None:
+        for key, chk in self._checkboxes.items():
+            if key in ("camera_access", "screen_inspection"):
+                chk.setChecked(False)
+            else:
+                chk.setChecked(True)
+
+    def _on_confirm(self) -> None:
+        res = {key: chk.isChecked() for key, chk in self._checkboxes.items()}
+        permissions.save_permissions(res)
+        permissions.mark_prompted()
+        self.accept()
+
+
+def prompt_permissions_if_needed(parent=None) -> bool:
+    """Show the Windows OS permissions dialog if the user hasn't been prompted yet."""
+    if not permissions.has_been_prompted():
+        dlg = WindowsPermissionsDialog(parent=parent)
+        return dlg.exec() == QDialog.Accepted
+    return True

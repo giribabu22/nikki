@@ -7,8 +7,6 @@ publishing, and the no-configured-location gate."""
 from nikki.companion.weather_watch import WeatherWatcher, classify_condition
 
 
-# -- pure classification -----------------------------------------------------
-
 def test_classify_condition_rain_words():
     for text in ("Light rain", "RAIN", "Heavy drizzle", "Thunderstorm", "Sleet showers"):
         assert classify_condition(text) == "rain", text
@@ -30,8 +28,6 @@ def test_classify_condition_unclassified_or_empty():
     assert classify_condition("") is None
     assert classify_condition(None) is None
 
-
-# -- watcher: seeding / publishing --------------------------------------------
 
 class _FakeBus:
     def __init__(self):
@@ -58,7 +54,7 @@ def test_condition_change_publishes_state_and_specific_event():
     bus = _FakeBus()
     box = {"text": "Cloudy"}
     watcher = WeatherWatcher(bus, place="London", fetch_fn=lambda place: box["text"])
-    watcher.check()  # seed: unclassified
+    watcher.check()
     box["text"] = "Heavy rain"
     watcher.check()
     assert ("weather_state", {"condition": "rain"}) in bus.events
@@ -68,7 +64,7 @@ def test_condition_change_publishes_state_and_specific_event():
 def test_unchanged_condition_publishes_nothing():
     bus = _FakeBus()
     watcher = WeatherWatcher(bus, place="London", fetch_fn=lambda place: "Sunny")
-    watcher.check()  # seed
+    watcher.check()
     watcher.check()
     assert bus.events == []
 
@@ -77,7 +73,7 @@ def test_transition_to_unclassified_publishes_state_but_no_specific_event():
     bus = _FakeBus()
     box = {"text": "Sunny"}
     watcher = WeatherWatcher(bus, place="London", fetch_fn=lambda place: box["text"])
-    watcher.check()  # seed: sunny
+    watcher.check()
     box["text"] = "Overcast"
     watcher.check()
     assert ("weather_state", {"condition": None}) in bus.events
@@ -101,13 +97,7 @@ def test_poll_minutes_default_and_override(monkeypatch):
     assert weather_watch.poll_minutes() == 5.0
 
 
-# -- start()/stop() lifecycle -------------------------------------------
-
-
 def test_stop_resets_thread_so_a_later_start_actually_restarts():
-    # Regression: stop() used to set the shutdown Event but never reset
-    # self._thread to None or join it -- a later start() call saw
-    # self._thread is not None and silently no-opped.
     watcher = WeatherWatcher(place="London", poll_min=0.001, fetch_fn=lambda place: None)
     watcher.start()
     assert watcher._thread is not None

@@ -118,7 +118,7 @@ def test_forget_matching_removes_from_facts_episodes_and_beliefs_only(tmp_path):
     assert state.semantic_memory.facts_for("likes") == ["pizza"]
     assert recall.recall(state, "nikki", now=NOON, stores=("fact", "episode", "belief")) == []
     assert recall.forget_matching(state, "  ") == {"facts": 0, "memories": 0, "guesses": 0}
-    assert state.digests.load(datetime.fromtimestamp(DAY).date()) is not None  # digests are left to "forget today/everything"
+    assert state.digests.load(datetime.fromtimestamp(DAY).date()) is not None
 
 
 def test_the_users_own_commands_are_not_recalled_as_memories(tmp_path):

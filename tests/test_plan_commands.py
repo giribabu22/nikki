@@ -31,9 +31,9 @@ def test_unfinished_planned_tasks_slip_once_per_day_and_done_ones_do_not(tmp_pat
     a, b = notes.add_todo("write report"), notes.add_todo("review pr")
     store.save(_plan_with(notes, {a["id"], b["id"]}, D1))
     notes.complete_todo(a["id"])
-    assert store.finalize(notes, D1) == []  # same day: nothing slipped yet
+    assert store.finalize(notes, D1) == []
     assert store.finalize(notes, D2) == [b["id"]]
-    assert store.finalize(notes, D2) == []  # counted once
+    assert store.finalize(notes, D2) == []
     assert notes.pending_todos()[0]["carried_over"] == 1
 
 
@@ -53,8 +53,8 @@ def test_three_strikes_ask_once_a_day(tmp_path):
     for day, plan_day in ((D2, D1), (D3, D2), (D4, D3)):
         store.save(_plan_with(notes, {a["id"]}, plan_day))
         asked.append([t.id for t in day_plan.rollover(state, day)])
-    assert asked == [[], [], [a["id"]]]  # the third slip triggers the question
-    assert day_plan.rollover(state, D4) == []  # not twice the same day
+    assert asked == [[], [], [a["id"]]]
+    assert day_plan.rollover(state, D4) == []
     question = day_plan.strike_question(day_plan.Task.from_item(notes.pending_todos()[0]))
     assert "stubborn task has slipped 3 days" in question
 

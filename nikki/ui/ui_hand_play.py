@@ -24,13 +24,9 @@ from nikki.perception import hand_play
 from nikki.perception.gestures import _SCREEN_W
 from nikki.ui.ui_shared import _ANIM_TICK_MS
 
-_HAND_POSE_HOLD_S = 600.0  # an animate-mode pose holds this long, or until she's picked up / hand play stops
-_GRAB_ASSIST_PX = 40  # a pinch this close to her (logical px) still counts as on her
+_HAND_POSE_HOLD_S = 600.0
+_GRAB_ASSIST_PX = 40
 
-# Animate mode's pose carousel: (action name, sprites attribute, hold the
-# last frame instead of looping). Looked up with getattr at call time since
-# sprites.set_skin() swaps the module-level lists; clips the current skin
-# lacks (the built-in sheet has no rows 8+) are skipped.
 _HAND_POSES = (
     ("idle", "IDLE", False),
     ("happy", "HAPPY", False),
@@ -55,9 +51,6 @@ _HAND_POSES = (
     ("sleepy", "SLEEPY", False),
 )
 
-# One color per mode for the glow under her feet -- the playground tints the
-# tracked hand per mode the same way; here it's the only on-screen sign of
-# the active mode, since Nikki has no camera preview.
 _MODE_COLORS = {
     "drag": QColor(66, 133, 244),
     "rotate": QColor(251, 188, 5),
@@ -79,17 +72,14 @@ _MODE_MENU_LABELS = (
 
 
 class HandPlayMixin:
-    # Class-level defaults so the paths shared with the rest of the pet
-    # (paintEvent, the menu sync) work on any Bubble, including the bare
-    # ones the tests build with __new__.
-    _hand_play_mode: str | None = None  # active mode while hand play runs, else None
+    _hand_play_mode: str | None = None
     _hand_target_timer: QTimer | None = None
-    _hand_hover = False  # the cursor is close enough that a pinch would catch her
-    _hand_scale_base: float | None = None  # size_scale when the current two-hand resize started
+    _hand_hover = False
+    _hand_scale_base: float | None = None
     _hand_scale_now = 1.0
     _hand_pose_index = 0
-    _hand_play_toggle = None  # the menu's Start/Stop hand play QAction
-    _hand_play_actions: dict | None = None  # mode -> the mode submenu's QAction
+    _hand_play_toggle = None
+    _hand_play_actions: dict | None = None
 
     def _init_hand_play(self) -> None:
         bus = self.worker.bus
@@ -100,8 +90,6 @@ class HandPlayMixin:
         bus.subscribe(hand_play.HAND_PLAY_ANIMATE_EVENT, self._on_hand_animate)
         self._hand_target_timer = QTimer(self)
         self._hand_target_timer.timeout.connect(self._report_hand_target)
-
-    # -- Mode / lifecycle ------------------------------------------------------
 
     def _on_hand_play_mode(self, mode: str | None = None) -> None:
         self._hand_play_mode = mode
@@ -120,7 +108,7 @@ class HandPlayMixin:
             self._hand_target_timer.stop()
         self._finish_hand_scale()
         if self._forced_clip is not None:
-            self._cancel_forced_pose()  # an animate-mode pose ends with hand play
+            self._cancel_forced_pose()
         if reason == "no_camera":
             threading.Thread(target=tts.say, args=("I couldn't open the camera for hand play.",), daemon=True).start()
         elif reason == "no_mediapipe":
@@ -154,8 +142,6 @@ class HandPlayMixin:
             self._hand_hover = near
             self.update()
 
-    # -- Rotate ----------------------------------------------------------------
-
     def _on_hand_turn(self, direction: int = 1) -> None:
         if direction == self._facing or self._drag_offset is not None:
             return
@@ -172,11 +158,9 @@ class HandPlayMixin:
         else:
             _finish_turn()
 
-    # -- Scale -----------------------------------------------------------------
-
     def _on_hand_scale(self, factor: float = 1.0, done: bool = False) -> None:
         if done and self._hand_scale_base is None:
-            return  # both hands pinched but never actually resized -- keep her preset size
+            return
         if self._hand_scale_base is None:
             self._hand_scale_base = self.worker.state.appearance.size_scale
         low, high = CUSTOM_SCALE_RANGE
@@ -203,8 +187,6 @@ class HandPlayMixin:
         self.move(self.x() + (old_w - width) // 2, self.y() + old_h - height)
         self.update()
 
-    # -- Animate ---------------------------------------------------------------
-
     def _hand_pose_clips(self) -> list[tuple[str, list[str]]]:
         clips = []
         for name, attr, hold_last in _HAND_POSES:
@@ -219,14 +201,12 @@ class HandPlayMixin:
             return
         self._hand_pose_index = (self._hand_pose_index + step) % len(clips)
         name, frames = clips[self._hand_pose_index]
-        self._halt_activity()  # also ends any previous forced pose, restoring its mute
+        self._halt_activity()
         self._sitting = False
         self._forced_action = name
         self._forced_clip = frames
         self._forced_until = time.monotonic() + _HAND_POSE_HOLD_S
         self._apply_forced_pose()
-
-    # -- Menu ------------------------------------------------------------------
 
     def _build_hand_play_menu(self, menu: QMenu) -> None:
         """A top-level Start/Stop toggle shaped like gesture control's (and
@@ -258,7 +238,7 @@ class HandPlayMixin:
         """Starts hand play in this mode, or just switches if it's running."""
         state = self.worker.state
         if state.gestures.running:
-            state.gestures.stop()  # both need the camera, and both drive the real cursor
+            state.gestures.stop()
         state.hand_play.start(mode)
         self._sync_hand_play_menu()
 
@@ -267,19 +247,15 @@ class HandPlayMixin:
             return
         hand = self.worker.state.hand_play
         running = hand.running
-        # When off, the picker shows the mode the toggle will start in.
         self._hand_play_actions[hand.mode].setChecked(True)
         self._hand_play_toggle.setChecked(running)
         self._hand_play_toggle.setText(f"Stop hand play ({hand.mode} mode)" if running else "Start hand play")
-
-    # -- Paint -----------------------------------------------------------------
 
     def _paint_hand_play_marker(self, painter: QPainter) -> None:
         color = _MODE_COLORS.get(self._hand_play_mode)
         if color is None:
             return
         glow = QColor(color)
-        # Brighter and wider while a pinch would catch her -- the aiming cue.
         glow.setAlpha(235 if self._hand_hover else 150)
         spread = 0.85 if self._hand_hover else 0.6
         width, height = self.width(), self.height()

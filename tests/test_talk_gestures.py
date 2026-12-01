@@ -14,7 +14,7 @@ def test_words_pick_the_gesture():
     assert [g.kind for g in _plan("I made you some tea.", 2.0)][0] == "self"
     assert any(g.kind == "shrug" for g in _plan("Hmm, maybe later, not right now.", 2.5))
     assert _plan("Let me explain how it works.", 2.5)[0].kind == "open"
-    assert _plan("Where did you put the file?", 2.0)[0].kind == "open"  # a question opens up
+    assert _plan("Where did you put the file?", 2.0)[0].kind == "open"
     assert {g.kind for g in _plan("The weather today is lovely and calm outside.", 3.0)} == {"beat"}
 
 
@@ -23,7 +23,7 @@ def test_short_lines_get_nothing_and_gestures_are_spaced():
     plan = _plan("Really, this is amazing, totally amazing, absolutely the best, wonderful, incredible.", 6.0)
     starts = [g.start_s for g in plan]
     assert all(b - a >= G.MIN_GAP_S for a, b in zip(starts, starts[1:]))
-    assert all(g.end_s <= 6.0 + 0.3 for g in plan)  # nothing still moving after she stops
+    assert all(g.end_s <= 6.0 + 0.3 for g in plan)
 
 
 def test_beats_alternate_hands():

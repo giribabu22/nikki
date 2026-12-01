@@ -31,7 +31,7 @@ def test_other_apps_are_lowered_while_listening_and_restored(monkeypatch, tmp_pa
     with audio_duck.ducked() as count:
         assert count == 1
         assert spotify.level == 0.8 * audio_duck.DUCK_LEVEL
-        assert audio_duck.DUCKED_FILE.exists()  # a crash here can be undone next start
+        assert audio_duck.DUCKED_FILE.exists()
     assert spotify.level == 0.8
     assert not audio_duck.DUCKED_FILE.exists()
 
@@ -72,7 +72,7 @@ def test_leftover_volumes_are_restored_at_startup(monkeypatch, tmp_path):
 
 def test_each_listen_starts_from_the_quiet_room_threshold(monkeypatch):
     monkeypatch.setattr(stt, "_baseline_threshold", 120.0)
-    stt._recognizer.energy_threshold = 3900.0  # left high by a listen next to loud music
+    stt._recognizer.energy_threshold = 3900.0
     seen = {}
 
     class _Mic:

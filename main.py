@@ -16,7 +16,7 @@ def _reexec_venv_if_needed() -> None:
     Compares paths only: the old check imported torch here, which cost ~2.5 s
     on the main thread before any window could appear."""
     if getattr(sys, "frozen", False):
-        return  # a frozen build has no .venv; nikki.main sets up its DLL paths
+        return
     base_dir = os.path.dirname(os.path.abspath(__file__))
     venv_dir = os.path.join(base_dir, ".venv")
     venv_py = os.path.join(venv_dir, "Scripts", "python.exe")
@@ -27,7 +27,7 @@ def _reexec_venv_if_needed() -> None:
 
 _reexec_venv_if_needed()
 
-from nikki.main import main  # noqa: E402 -- after the venv hand-over, on purpose
+from nikki.main import main
 
 if __name__ == "__main__":
     main()

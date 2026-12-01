@@ -27,7 +27,7 @@ def test_meetings_are_fixed_and_tasks_never_overlap_them():
     assert titles(plan, "meeting") == ["standup"]
     blocks = [b for b in plan.blocks]
     for first, second in zip(blocks, blocks[1:]):
-        assert first.end <= second.start  # no overlaps anywhere
+        assert first.end <= second.start
     standup = next(b for b in plan.blocks if b.kind == "meeting")
     assert (standup.start, standup.end) == (at(10), at(10, 30))
     assert plan.overflow == ()
@@ -59,9 +59,9 @@ def test_long_task_is_split_into_deep_blocks():
 def test_what_does_not_fit_is_overflow_not_squeezed():
     plan = day_plan.build_plan(at(15), [], [T("a", "big", 60, priority=tasks.HIGH), T("b", "medium", 60), T("c", "small", 30)], PREFS)
     placed = [b for b in plan.blocks if b.kind == "task"]
-    assert sum(b.minutes for b in placed) <= 120  # only 15:00-17:00 is left
+    assert sum(b.minutes for b in placed) <= 120
     assert {t.id for t in plan.overflow} | plan.task_ids() == {"a", "b", "c"}
-    assert plan.overflow  # something had to wait
+    assert plan.overflow
     assert all(b.end <= at(17) for b in plan.blocks)
 
 
@@ -82,7 +82,7 @@ def test_small_task_fills_a_gap_a_big_one_could_not():
     meetings = [{"name": "sync", "start": "09:45", "end": "11:00"}]
     plan = day_plan.build_plan(at(9), meetings, [T("big", "long task", 60, priority=tasks.HIGH), T("tiny", "quick reply", 30)], PREFS)
     by_title = {b.title: b for b in plan.blocks}
-    assert by_title["quick reply"].end <= at(9, 45)  # the 45-minute gap before the sync
+    assert by_title["quick reply"].end <= at(9, 45)
     assert by_title["long task"].start >= at(11)
 
 
@@ -124,7 +124,7 @@ def test_random_days_keep_the_invariants():
         plan = day_plan.build_plan(now, meetings, open_tasks, prefs)
 
         ordered = list(plan.blocks)
-        mine = [b for b in ordered if b.kind != "meeting"]  # calendars can double-book; we must not add to it
+        mine = [b for b in ordered if b.kind != "meeting"]
         for b in mine:
             for other in ordered:
                 if other is not b:

@@ -77,10 +77,9 @@ def _threshold_from_env() -> float:
         return 70.0
 
 
-_CONFIDENCE_THRESHOLD = _threshold_from_env()  # LBPH: lower distance = better match
+_CONFIDENCE_THRESHOLD = _threshold_from_env()
 _MIN_RECOMMENDED_SAMPLES = 5
 
-# Why a check didn't match, so she can say something true about it.
 MATCHED, NO_MODEL, NO_CAMERA, NO_FACE, NO_MATCH = "matched", "no_model", "no_camera", "no_face", "no_match"
 _FAILURE_LINES = {
     NO_CAMERA: "I can't get the camera right now.",
@@ -192,7 +191,7 @@ def enroll(name: str, num_samples: int = 20) -> None:
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
             break
-        if key == 32:  # space
+        if key == 32:
             if box is None:
                 print("  no face detected in frame, try again")
                 continue
@@ -239,9 +238,6 @@ def display_name(label: str | None) -> str | None:
     return label if any(c.isupper() for c in label) else label.title()
 
 
-# The last time someone was verified, and how: (label or None, monotonic
-# time, "face" | "passphrase" | "windows"). "learn my face" is only allowed
-# right after a verification, so nobody can teach her a stranger's face.
 last_verified: tuple[str | None, float, str] | None = None
 _LEARN_WINDOW_S = 180.0
 
@@ -259,10 +255,9 @@ def recently_verified(now: float | None = None, within_s: float = _LEARN_WINDOW_
 
 
 _LEARN_SAMPLES = 15
-# How long a face check waits for the presence scan to put the camera down.
 _CAMERA_WAIT_S = 5.0
 _LEARN_SECONDS = 8.0
-_LEARN_GAP_S = 0.25  # between captured photos, so they differ a little
+_LEARN_GAP_S = 0.25
 
 
 def learn_face(name: str, seconds: float = _LEARN_SECONDS, wanted: int = _LEARN_SAMPLES) -> tuple[int, str]:
@@ -318,8 +313,6 @@ def identify_detailed(timeout_seconds: float = 3.0) -> tuple[str | None, str]:
     matched_name: str | None = None
     best: float | None = None
     faces_seen = 0
-    # Waits for the presence scan to finish a peek, instead of open_camera()
-    # skipping the busy camera for the next index (an IR camera, often).
     with camera_turn(timeout=_CAMERA_WAIT_S) as free:
         cam = open_camera() if free else None
         if cam is None or not cam.isOpened():

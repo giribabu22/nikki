@@ -16,16 +16,13 @@ from pathlib import Path
 from nikki.core.config import HISTORY_FILE, WORD_FREQ_FILE
 from nikki.core.save import load_json, save_json_atomic
 
-# The transcript is a convenience log, not an archive: past this size the
-# oldest lines are dropped so it can't grow without bound.
 MAX_HISTORY_BYTES = 1_000_000
 
 
 def _load_counts() -> Counter:
-    # Phase 13: unified save helper returns {} on missing/corrupt files.
     data = load_json(WORD_FREQ_FILE, {})
     if not isinstance(data, dict):
-        return Counter()  # corrupt shape -> start clean
+        return Counter()
     return Counter(data)
 
 
@@ -36,7 +33,7 @@ def _trim(path: Path, max_bytes: int) -> None:
         return
     with path.open("rb") as f:
         f.seek(size - max_bytes // 2)
-        f.readline()  # the cut usually lands mid-line
+        f.readline()
         tail = f.read()
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(tail)
@@ -60,8 +57,8 @@ def record(spoken_text: str | None) -> None:
     try:
         _trim(HISTORY_FILE, MAX_HISTORY_BYTES)
     except OSError:
-        pass  # a failed trim just retries on the next line
+        pass
 
     counts = _load_counts()
     counts.update(spoken_text.split())
-    save_json_atomic(WORD_FREQ_FILE, dict(counts.most_common()))  # Phase 13
+    save_json_atomic(WORD_FREQ_FILE, dict(counts.most_common()))

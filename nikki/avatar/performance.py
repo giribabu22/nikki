@@ -36,22 +36,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-# -- emotion -> performance matrix ------------------------------------------
-#
-# What each emotion selects for a spoken line, all at once:
-#   expression  drawn-face expression (the vocabulary ui_animation.py's
-#               fallback face painter already understands)
-#   body        one-shot sprite action to play as the line starts, or None
-#               ("jump" is the paint-only happy hop, works on every sheet)
-#   priority    state_machine tier the flourish holds: "reacting" means the
-#               body must play out uninterrupted (a celebration, a sulk, a
-#               startled recoil); "ambient" lines never demand that.
-#   intensity   0.0-1.0, how strongly the emotion comes through -- scales
-#               voice delivery toward neutral and the happy-hop height.
-#
-# Bodies reuse only clips that already exist (generated skins ship all of
-# them; the built-in sheet degrades gracefully -- the renderer guards each
-# on sprites.<CLIP> being available).
 EMOTION_SPECS: dict[str, dict] = {
     "happy":      {"expression": "smile",   "body": "jump",      "priority": "ambient",   "intensity": 0.6},
     "excited":    {"expression": "smile",   "body": "cheer",     "priority": "reacting",  "intensity": 0.9},
@@ -146,8 +130,6 @@ def plan_for(
         intensity=spec["intensity"] if intensity is None else intensity,
     )
 
-# Extra weight per word so a one-letter word ("I", "a") still gets a
-# perceptible slice of time instead of reading as instantaneous.
 _FIXED_OVERHEAD_CHARS = 3.0
 
 
@@ -164,16 +146,9 @@ class NikkiPerformance:
     words: tuple[WordTiming, ...]
     duration_s: float
     mood: str | None = None
-    # The plan's body action + priority + intensity ride on the SAME
-    # timeline object as the word timings, so the renderer's one poll of
-    # the shared clock gets voice, text reveal, AND the emotion's body
-    # action together.
     body: str | None = None
     priority: str | None = None
     intensity: float | None = None
-    # Loudness of the real synthesized audio, ENVELOPE_HZ values per second
-    # (0-1, see speech_envelope). Empty when only the text is known; the
-    # mouth then falls back to the estimated word clock.
     envelope: tuple[float, ...] = ()
 
 
@@ -219,19 +194,9 @@ def build_performance(
     )
 
 
-# -- lip sync from the real audio ---------------------------------------------
-# The mouth follows how loud her voice actually is, frame by frame, instead
-# of guessing syllables from letter counts: pauses, commas and stressed
-# words all show up because they are in the audio.
-ENVELOPE_HZ = 50  # one mouth value per 20 ms, faster than the UI tick
-# Quieter than this share of the line's loud parts counts as a closed mouth
-# (breaths, the tail of a word).
+ENVELOPE_HZ = 50
 _ENVELOPE_GATE = 0.12
-# Lips close a little slower than they open: each frame keeps this share of
-# the previous level when the voice drops, so the mouth doesn't flicker --
-# and still shuts within ~60 ms, inside an ordinary gap between words.
 _ENVELOPE_RELEASE = 0.45
-# The 2D face's open/closed mouth flips at this level.
 MOUTH_OPEN_LEVEL = 0.3
 
 
@@ -293,8 +258,6 @@ def revealed_text(performance: NikkiPerformance, elapsed_s: float) -> str:
     return " ".join(w.word for w in performance.words if w.start_s <= elapsed_s)
 
 
-# The mouth closes for this share of each word's slice at either end, so
-# word boundaries read as distinct shapes rather than one long open "o".
 _WORD_EDGE = 0.12
 _LETTERS_PER_SYLLABLE = 3
 
@@ -336,7 +299,6 @@ def mouth_viseme_level(performance: NikkiPerformance, elapsed_s: float) -> float
             letters = sum(ch.isalpha() for ch in word.word)
             syllables = max(1, round(letters / _LETTERS_PER_SYLLABLE))
             inner = (position - _WORD_EDGE) / (1.0 - 2 * _WORD_EDGE)
-            # Cycle through syllables with smooth sine peak
             phase = (inner * syllables * 2) % 2
             if 0.0 <= phase <= 1.0:
                 return round(float(math.sin(phase * math.pi)), 3)

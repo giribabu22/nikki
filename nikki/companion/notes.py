@@ -18,7 +18,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 NOTES_FILE = config.NOTES_FILE
 
-# Optional per-to-do fields a plan uses (see nikki/mind/tasks.py).
 TASK_FIELDS = ("priority", "estimate_min", "due", "project", "carried_over", "strike_day")
 
 _NOTE_PREFIX_RE = re.compile(
@@ -84,7 +83,7 @@ def parse_complete_todo(text: str) -> str | None:
         return None
     target = (m.group(1) or m.group(2) or m.group(3) or "").strip().strip('"').strip()
     if target.lower().startswith("my goal"):
-        return None  # a goal, not a to-do
+        return None
     return target or None
 
 

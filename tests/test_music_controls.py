@@ -44,7 +44,7 @@ def test_skip_track_presses_the_players_buttons(monkeypatch):
 
 def test_skip_track_reports_false_without_a_tracked_tab_or_button(monkeypatch):
     monkeypatch.setattr(web_actions, "_music_page", None)
-    assert web_actions.skip_track(object()) is False  # never touches the browser
+    assert web_actions.skip_track(object()) is False
     monkeypatch.setattr(web_actions, "_music_page", _Page(broken={".next-button"}))
     assert web_actions.skip_track(object()) is False
 

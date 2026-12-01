@@ -39,8 +39,8 @@ def test_thread_closed_records_the_outcome_via_context(log):
     bus.publish("thread_closed", thread="suggestion", outcome="no", context={"suggestion": sid})
     assert log.get(sid)["outcome"] == "dismissed"
     bus.publish("thread_closed", thread="suggestion", outcome="yes", context={"suggestion": sid})
-    assert log.get(sid)["outcome"] == "dismissed"  # the first answer stands
-    bus.publish("thread_closed", thread="break_offer", outcome="yes")  # no context: not a suggestion
+    assert log.get(sid)["outcome"] == "dismissed"
+    bus.publish("thread_closed", thread="break_offer", outcome="yes")
     other = _offer(log, "break_offer", T + 10 * H)
     bus.publish("thread_closed", thread="break_offer", outcome="yes", context={"suggestion": other})
     assert log.get(other)["outcome"] == "accepted"
@@ -58,7 +58,7 @@ def test_real_thread_store_carries_the_suggestion_context(log):
     assert log.get(sid)["outcome"] == "accepted"
     sid2 = _offer(log, "debug_offer", T + 20 * H)
     store.open(threads.SUGGESTION, "q", {"suggestion": sid2}, now=T)
-    assert store.active(now=T + 10_000) is None  # expired unanswered
+    assert store.active(now=T + 10_000) is None
     assert log.get(sid2)["outcome"] == "ignored"
 
 
@@ -83,7 +83,7 @@ def test_sweep_marks_unshown_expired_and_long_unanswered(log):
 
 def test_two_dismissals_block_a_kind_for_a_day_three_for_three(log):
     _offer(log, "focus_offer", T, "dismissed")
-    assert log.blocked("focus_offer", T + 5 * H) is None  # one no is not a pattern
+    assert log.blocked("focus_offer", T + 5 * H) is None
     _offer(log, "focus_offer", T + 5 * H, "ignored")
     assert log.blocked("focus_offer", T + 20 * H) == "restraint"
     assert log.blocked("focus_offer", T + 30 * H) is None
@@ -99,16 +99,16 @@ def test_an_accept_resets_the_streak_and_snooze_is_neutral(log):
     assert log.blocked("focus_offer", T + 50 * H) is None
     _offer(log, "focus_offer", T + 50 * H, "dismissed")
     _offer(log, "focus_offer", T + 55 * H, "snoozed")
-    assert log.blocked("focus_offer", T + 60 * H) is None  # one dismissal plus a snooze
+    assert log.blocked("focus_offer", T + 60 * H) is None
 
 
 def test_gaps_global_per_kind_and_per_key(log):
     _offer(log, "debug_offer", T, "accepted")
-    assert log.blocked("focus_offer", T + 10 * 60) == "global_gap"  # nothing within 20 minutes
+    assert log.blocked("focus_offer", T + 10 * 60) == "global_gap"
     assert log.blocked("focus_offer", T + 30 * 60) is None
     assert log.blocked("debug_offer", T + 5 * H) == "kind_gap"
     assert log.blocked("debug_offer", T + 13 * H) is None
-    assert log.blocked("debug_offer", T + 5 * H, speech_factor=0.5) == "kind_gap"  # chattier never drops below half
+    assert log.blocked("debug_offer", T + 5 * H, speech_factor=0.5) == "kind_gap"
     _offer(log, "meeting_prep", T + 20 * H, key="standup@10:00")
     assert log.blocked("meeting_prep", T + 21 * H, key="standup@10:00") == "already_offered"
     assert log.blocked("meeting_prep", T + 21 * H, key="retro@15:00") is None
@@ -128,8 +128,8 @@ def test_muting_a_kind_all_suggestions_and_the_env_switch(log, monkeypatch):
 def test_report_counts_shown_outcomes_per_kind(log):
     _offer(log, "focus_offer", T, "accepted")
     _offer(log, "focus_offer", T + 5 * H, "dismissed")
-    _offer(log, "focus_offer", T + 10 * H)  # shown, no answer yet
-    _offer(log, "debug_offer", T + 15 * H, shown=False)  # never shown: not counted
+    _offer(log, "focus_offer", T + 10 * H)
+    _offer(log, "debug_offer", T + 15 * H, shown=False)
     report = log.report(30, now=T + 16 * H)
     assert report == {"focus_offer": {"shown": 3, "accepted": 1, "dismissed": 1, "snoozed": 0, "ignored": 0, "waiting": 1}}
     assert log.last_shown_kind() == "focus_offer"

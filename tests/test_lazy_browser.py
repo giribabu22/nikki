@@ -80,11 +80,6 @@ def test_failed_launch_raises_and_is_retried_next_use():
 
 
 def test_background_tick_paths_do_not_launch_the_browser(monkeypatch):
-    # The per-tick browser users: meeting auto-join (no meeting due, since
-    # the test data dir has no meetings.json) and the music song-change
-    # poll (reads its own tracked tab, never the browser). A missing
-    # meetings.json makes meetings.py speak a one-time setup hint -- stub
-    # it, or the test loads the real voice model and talks out loud.
     monkeypatch.setattr(meetings.tts, "say", lambda *_a, **_k: None)
     monkeypatch.setattr(meetings, "_warned_no_file", False)
     made = []
@@ -92,9 +87,6 @@ def test_background_tick_paths_do_not_launch_the_browser(monkeypatch):
     assert meetings.check_and_join_due(lazy) is None
     assert web_actions.poll_song_change(lazy) is False
     assert made == []
-
-
-# -- BrowserWorker._run_job: failure handling per job ------------------------
 
 
 def _bare_worker():
@@ -112,7 +104,7 @@ def test_browser_failure_is_spoken_and_the_worker_carries_on(monkeypatch):
         raise BrowserUnavailable("OSError: chromium missing")
 
     worker._run_command = needs_browser
-    worker._run_job(LazyBrowser(), "command", ["play some music"])  # must not raise
+    worker._run_job(LazyBrowser(), "command", ["play some music"])
     assert said == ["Sorry, I couldn't open the browser for that one."]
 
 
@@ -125,5 +117,5 @@ def test_other_job_errors_stay_silent_and_contained(monkeypatch):
         raise ValueError("unrelated bug")
 
     worker._browser_tick = broken_tick
-    worker._run_job(LazyBrowser(), "tick", [])  # must not raise
+    worker._run_job(LazyBrowser(), "tick", [])
     assert said == []

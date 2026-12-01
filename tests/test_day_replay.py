@@ -27,7 +27,7 @@ def _lock(dt, locked):
 
 def _bad_day():
     entries = []
-    for i in range(6):  # bouncing VS Code <-> Nikki's own window, remarked on each time
+    for i in range(6):
         entries += [_focus(i * 70, "vs code"), _say(i * 70 + 1, "Coding time!"), _focus(i * 70 + 30, "python"),
                     _say(i * 70 + 31, "Oh, python!")]
     entries += [_lock(500, True), _lock(502, False), _lock(600, True), _lock(601, False)]
@@ -69,11 +69,8 @@ def test_fixed_lines_repeating_across_days_are_not_copies():
 
 def test_replaying_the_bad_day_through_todays_code():
     replayed = {f.check: f for f in day_replay.replay(_bad_day())}
-    # Her own window ("python") is never named, and VS Code once, not six times.
     assert "at most 1 with today's code" in replayed["app_remarks"].message
-    # Two-second locks no longer read as leaving the desk.
     assert replayed["lock_reactions"].message.endswith("0 with today's code")
-    # "I'm bored" goes to the chat, with her own answer if the AI is down.
     rows = replayed["user_lines"].examples
     assert rows[0].startswith("'nothing yaar I am feeling boring' -> chat / offline: Bored")
 

@@ -24,12 +24,9 @@ from nikki.core.config import MEETINGS_FILE
 from nikki.core.save import load_json, save_json_atomic
 
 
-_warned_no_file = False  # say the setup hint once, not every tick
+_warned_no_file = False
 _warned_malformed = False
 
-# Sentinel default for load_json: a *missing* file and a *corrupt* file
-# must be told apart from a valid-but-empty list ([] is a perfectly valid
-# meetings state, e.g. right after you clear the file by hand).
 _MISSING = object()
 
 
@@ -41,8 +38,6 @@ def _load() -> list[dict]:
     global _warned_no_file, _warned_malformed
     if not MEETINGS_FILE.exists():
         if not _warned_no_file:
-            # Console only (M8): this ran on the first 60s tick of every
-            # start, so it was spoken unprompted every single time.
             print(
                 "Nikki: no meetings saved -- add data/meetings.json or say "
                 "'collect my meetings' to grab them from Google Meet.",
@@ -50,8 +45,6 @@ def _load() -> list[dict]:
             )
             _warned_no_file = True
         return []
-    # Phase 13: the unified save helper does the file I/O; the sentinel
-    # default keeps the missing-vs-corrupt-vs-empty distinction intact.
     data = load_json(MEETINGS_FILE, _MISSING)
     if data is _MISSING or not isinstance(data, list):
         if not _warned_malformed:
@@ -62,7 +55,7 @@ def _load() -> list[dict]:
 
 
 def _save(meetings: list[dict]) -> None:
-    save_json_atomic(MEETINGS_FILE, meetings)  # Phase 13: atomic write
+    save_json_atomic(MEETINGS_FILE, meetings)
 
 
 def _valid(meeting) -> bool:
@@ -102,7 +95,7 @@ def current_meeting(now: datetime | None = None) -> str | None:
     return None
 
 
-MAX_JOIN_ATTEMPTS = 3  # per meeting per day; one try per background tick (~1 min apart)
+MAX_JOIN_ATTEMPTS = 3
 
 
 def check_and_join_due(browser: Browser) -> str | None:
@@ -133,7 +126,7 @@ def check_and_join_due(browser: Browser) -> str | None:
             continue
         attempts = int(meeting.get("attempts") or 0) if meeting.get("attempts_on") == today else 0
         if attempts >= MAX_JOIN_ATTEMPTS:
-            continue  # gave up on this one today
+            continue
         if attempts == 0:
             tts.say(f"You have the {meeting['name']} meeting, joining now.")
         attempts += 1

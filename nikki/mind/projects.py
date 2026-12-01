@@ -88,7 +88,6 @@ class ProjectRegistry:
             kept = [e for e in entries if not (isinstance(e, dict) and e.get("name", "").lower() == name.lower())]
             if len(kept) == len(entries):
                 return False
-            # keep the name as a plain project key: the title matching still works
             keep_name = next((e["name"] for e in entries if isinstance(e, dict) and e.get("name", "").lower() == name.lower()), name)
             save_json_atomic(self._path, kept + [keep_name])
         return True
@@ -109,9 +108,6 @@ class ProjectRegistry:
             entries = [e for e in self._entries() if isinstance(e, str)]
             save_json_atomic(self._path, entries)
         return removed
-
-
-# -- git signals ------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -149,8 +145,6 @@ def git_signals(root: str) -> GitSignals | None:
     if not Path(root).is_dir():
         return None
     top = (_git(root, "rev-parse", "--show-toplevel") or "").strip()
-    # The folder must be a repository of its own: a plain folder that merely
-    # sits inside some other repo must not report that repo's state.
     if not top or Path(top).resolve() != Path(root).resolve():
         return None
     branch = (_git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip() or None
@@ -188,9 +182,6 @@ def signals_for(registry: ProjectRegistry, name: str | None) -> GitSignals | Non
 
 def clear_cache() -> None:
     _cache.clear()
-
-
-# -- what a project is like, and what comes next ----------------------------------
 
 
 def _mentions(text: str, name: str) -> bool:

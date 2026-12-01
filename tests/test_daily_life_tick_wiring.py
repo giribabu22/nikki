@@ -156,7 +156,7 @@ def test_daily_life_tick_skips_visible_consequence_while_wandering():
 
 
 def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always clears the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken
@@ -165,7 +165,7 @@ def test_daily_life_tick_peek_at_window_may_speak_a_curiosity_line(monkeypatch):
 
 
 def test_daily_life_tick_peek_at_window_silent_above_chance_roll(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.999)
     b = _bare_bubble(check=lambda signals, **_kwargs: goals.PEEK_AT_WINDOW)
     b._on_daily_life_tick()
     assert b._spoken == []
@@ -188,8 +188,6 @@ def test_peek_line_names_the_window_she_is_peeking_at(monkeypatch):
 
 
 def test_curiosity_pool_has_no_reply_or_alarm_lines():
-    # Live log: "Interesting. Tell me more." / "I'm picking up something
-    # unusual." while nobody had said anything.
     from nikki.ai import character
     from nikki.avatar import reactions
 

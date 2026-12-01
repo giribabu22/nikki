@@ -14,9 +14,6 @@ from __future__ import annotations
 import random
 import re
 
-# (pattern, replies). First match wins, so specific lines come first.
-# A reply may use {thing} (what they're watching/playing) and {part} (the
-# part of the day: morning/afternoon/evening/night).
 _RULES: list[tuple[re.Pattern, tuple[str, ...]]] = []
 
 
@@ -137,7 +134,6 @@ def _part_of_day(hour: int) -> str:
 
 def _clean_thing(raw: str) -> str:
     words = raw.strip().split()
-    # "naruto now", "naruto tonight yaar": the thing, not the filler after it.
     stop = {"now", "tonight", "today", "yaar", "bro", "later", "again", "with", "on", "and", "for"}
     kept = []
     for word in words:

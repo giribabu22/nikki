@@ -43,9 +43,6 @@ def _disable_tts(monkeypatch):
     return spoken
 
 
-# -- RFC 5545 .ics parser & read-only calendar feed --------------------------
-
-
 def test_parse_ics_handles_unfolding_utc_all_day_rrule_and_cancelled():
     target = datetime(2026, 11, 12, 9, 0)
     local_tz = datetime.now().astimezone().tzinfo
@@ -124,7 +121,6 @@ def test_webcal_source_is_normalized_cached_and_read_only(monkeypatch):
     assert calls == ["https://example.com/team.ics"]
     assert [e["name"] for e in events] == ["Webcal Sync"]
 
-    # Second read uses cache.
     assert [e["name"] for e in calendar_ics.all_today_events()] == ["Webcal Sync"]
     assert len(calls) == 1
 
@@ -169,9 +165,6 @@ def test_brief_me_names_todays_real_calendar_meetings(tmp_path, monkeypatch):
     assert "1:1 with Maya at 14:30" in briefing
     assert "Send roadmap notes" in briefing
     assert "Architecture Review" in ics_path.read_text(encoding="utf-8")
-
-
-# -- Notes & to-do capture + Day View visible list ---------------------------
 
 
 def test_notes_parsers_and_store_round_trip(tmp_path):

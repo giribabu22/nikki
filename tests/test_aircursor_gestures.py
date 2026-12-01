@@ -68,13 +68,11 @@ def test_dwell_click_fires_on_head_steady():
     gc.aircursor_settings.dwell_duration_s = 0.5
     gc.aircursor_settings.dwell_radius_px = 30
 
-    # User keeps head steady at angles (0, 0)
     now = 100.0
     for _ in range(25):
         gc._update_cursor((0.0, 0.0), now)
         now += 1 / 30
 
-    # Dwell click should have fired (press + release)
     assert mouse.count("press") >= 1
     assert mouse.count("release") >= 1
 
@@ -85,11 +83,10 @@ def test_head_tilt_scrolls():
     gc.aircursor_settings.tilt_scroll_pitch_deg = 10.0
     gc.aircursor_settings.tilt_scroll_interval_s = 0.05
 
-    # Upward pitch (looking UP = +20 deg)
     gc._update_cursor((0.0, 20.0), now=10.0)
     assert mouse.count("scroll") == 1
     call = [c for c in mouse.calls if c[0] == "scroll"][0]
-    assert call[1] > 0  # scrolled up
+    assert call[1] > 0
 
 
 def test_head_shake_toggles_tracking_pause():
@@ -97,17 +94,14 @@ def test_head_shake_toggles_tracking_pause():
     gc = gestures.GestureController(mouse=mouse)
     assert not gc._tracking_paused_by_gesture
 
-    # Fire head shake event
     ev = GestureEvent(source=SOURCE_HEAD, gesture=GESTURE_SHAKE, timestamp=10.0, confidence=0.9)
     gc._on_head_gesture(ev)
 
     assert gc._tracking_paused_by_gesture is True
 
-    # While paused, head cursor updates should halt
     gc._update_cursor((15.0, 0.0), now=11.0)
     assert mouse.count("move") == 0
 
-    # Second shake resumes tracking
     gc._on_head_gesture(ev)
     assert gc._tracking_paused_by_gesture is False
 
@@ -118,31 +112,24 @@ def test_wink_in_update_gaze_triggers_clicks():
     gc.aircursor_settings.wink_min_s = 0.15
     gc.aircursor_settings.wink_max_s = 0.60
 
-    # 1. Both open
     face_open = _synthetic_face_landmarks(left_height=0.03, right_height=0.03)
     gc._update_gaze(face_open, now=1.0)
 
-    # 2. Right eye closes (right_height=0.002, left_height=0.03) for 0.3s
     face_right_wink = _synthetic_face_landmarks(left_height=0.03, right_height=0.002)
     gc._update_gaze(face_right_wink, now=1.1)
     gc._update_gaze(face_right_wink, now=1.2)
     gc._update_gaze(face_right_wink, now=1.35)
 
-    # 3. Eye re-opens at 1.40s
     gc._update_gaze(face_open, now=1.40)
 
-    # Right eye wink -> Left click (press + release)
     assert mouse.count("press") == 1
     assert mouse.count("release") == 1
 
-    # 4. Left eye closes (left_height=0.002, right_height=0.03) for 0.25s
     face_left_wink = _synthetic_face_landmarks(left_height=0.002, right_height=0.03)
     gc._update_gaze(face_left_wink, now=2.0)
     gc._update_gaze(face_left_wink, now=2.15)
     gc._update_gaze(face_left_wink, now=2.25)
 
-    # Re-open
     gc._update_gaze(face_open, now=2.30)
 
-    # Left eye wink -> Right click
     assert mouse.count("right_click") == 1

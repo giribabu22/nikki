@@ -60,11 +60,6 @@ def test_one_shot_body_actions_extends_the_gesture_set_with_cheer_and_wave():
 
 
 def test_one_shot_action_lists_are_the_single_source_of_truth():
-    # Regression: these used to be the same literal tuple hand-copied in
-    # four places (ui_reactions.py, ui_speech.py x2, ui_animation.py) --
-    # a new one-shot action added to one copy could be missed in another,
-    # silently reintroducing the overwrite race the guard exists to
-    # prevent. Pins that all four call sites import from here instead.
     import inspect
 
     from nikki.avatar import ui_animation

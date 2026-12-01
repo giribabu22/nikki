@@ -17,8 +17,6 @@ def _signals(**overrides):
 
 
 def test_running_goal_can_continue_despite_its_cooldown():
-    # EXPLORE's cooldown (300 s) outlasts its duration, so before this it
-    # could never be the pick when its time ran out.
     sig = _signals()
     last_fired = {"EXPLORE": 0.0}
     picks = {
@@ -52,7 +50,7 @@ def test_carrying_on_publishes_no_change_and_starts_a_fresh_stretch():
     sched._current_goal = "WANDER"
     sched._goal_started_at = 0.0
     sched._current_duration = 60.0
-    sig = _signals(curiosity=10.0, playfulness=10.0)  # low curiosity and play: WANDER is the only option
+    sig = _signals(curiosity=10.0, playfulness=10.0)
     assert sched.check(sig, now=120.0) is None
     assert published == []
     assert sched._goal_started_at == 120.0
@@ -66,5 +64,5 @@ def test_fewer_activity_changes_over_two_hours():
 
     normal = sum(changes(i) for i in range(20)) / 20
     working = sum(changes(i, hour=17, focus_mode="music", working=True) for i in range(20)) / 20
-    assert normal < 35  # was ~48 per two hours
-    assert working < 15  # was ~31
+    assert normal < 35
+    assert working < 15

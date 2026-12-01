@@ -43,14 +43,9 @@ from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
 _POLL_S = 2.0
-_SLEEP_GAP_FACTOR = 3.0  # a poll gap this many times the interval counts as "the PC was asleep"
-# ...but never less than this: a busy machine can stall the poll thread for
-# several seconds (voice synthesis, a big build), which is not a sleep.
+_SLEEP_GAP_FACTOR = 3.0
 _MIN_SLEEP_GAP_S = 60.0
 _LOCK_PROCESSES = ("logonui.exe", "lockapp.exe")
-# A lock only gets a reaction ("stepped away" / "welcome back") once it has
-# lasted this long. A shorter one is still a real unlock for the "since you
-# unlocked" clock -- it is just not worth a greeting.
 LOCK_GRACE_S = 30.0
 
 SCREEN_SESSION_FILE = DATA_DIR / "screen_session.json"
@@ -116,7 +111,7 @@ def _idle_seconds() -> float | None:
         return None
 
 
-idle_seconds = _idle_seconds  # the public name: ui_agenda.py waits for a lull in your typing
+idle_seconds = _idle_seconds
 
 
 def is_locked(process_name: str | None) -> bool:
@@ -141,11 +136,6 @@ def record_lock(ts: float | None = None) -> None:
     save_json_atomic(SCREEN_SESSION_FILE, {"unlocked_at": None, "locked": True})
 
 
-# Windows' own record of the last time you got back into the laptop, for
-# unlocks that happened while Nikki wasn't running: the Security log's
-# "workstation unlocked" (4801, only when that audit is on and readable)
-# and the System log's "resumed from sleep" (Power-Troubleshooter 1),
-# which always ends at the lock screen.
 _OS_UNLOCK_QUERIES = (
     ("Security", "*[System[EventID=4801]]"),
     ("System", "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]"),
@@ -171,7 +161,7 @@ def _latest_event_time(channel: str, xpath: str) -> float | None:
         stamp = re.sub(r"(\.\d{6})\d*", r"\1", match.group(1)).replace("Z", "+00:00")
         return datetime.fromisoformat(stamp).timestamp()
     except Exception:
-        return None  # no pywin32, no access, no such event: Windows can't tell us
+        return None
 
 
 def os_last_unlock_time() -> float | None:
@@ -277,9 +267,9 @@ class SessionWatcher:
         self._clock = clock
         self._wall_clock = wall_clock
         self._locked: bool | None = None
-        self._lock_seen_at: float | None = None  # when an unconfirmed lock was first seen
+        self._lock_seen_at: float | None = None
         self._idle: bool | None = None
-        self._raw_locked = False  # the lock screen is up right now, confirmed or not
+        self._raw_locked = False
         self._os_fn = os_last_unlock_time
         self._last_poll: float | None = None
         self._stop = threading.Event()
@@ -318,7 +308,6 @@ class SessionWatcher:
 
         raw_locked = is_locked(self._process_fn())
         if self._raw_locked and not raw_locked and self._locked is False:
-            # A short lock that never got confirmed: still a real unlock.
             record_unlock(self._wall_clock())
         self._raw_locked = raw_locked
         locked = self._debounced_lock(raw_locked, now)
@@ -374,4 +363,4 @@ class SessionWatcher:
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

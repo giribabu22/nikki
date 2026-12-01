@@ -34,9 +34,6 @@ def agenda():
     return Agenda()
 
 
-# -- exit checks -------------------------------------------------------------------
-
-
 def test_held_while_locked_then_merged_at_unlock(agenda):
     _reminder(agenda, "stretch", now=T0)
     _reminder(agenda, "drink water", now=T0 + 60)
@@ -48,7 +45,7 @@ def test_held_while_locked_then_merged_at_unlock(agenda):
 
     delivery, held = decide_next(_signals(now=later, last_return_at=later), agenda.pending(later))
     assert delivery.text == "While you were away, you had reminders: stretch, and drink water."
-    assert delivery.thread == (threads.REMINDER_ACK, {"what": "drink water"})  # "done/later" answers the last one
+    assert delivery.thread == (threads.REMINDER_ACK, {"what": "drink water"})
     assert held == {}
 
 
@@ -57,7 +54,7 @@ def test_survives_a_meeting(agenda):
     delivery, held = decide_next(_signals(now=T0 + 30, in_meeting=True), agenda.pending(T0 + 30))
     assert delivery is None and set(held.values()) == {"meeting"}
     delivery, _ = decide_next(_signals(now=T0 + 1800), agenda.pending(T0 + 1800))
-    assert delivery.text == "Earlier, you had a reminder: send the notes."  # waited out a meeting, not an absence
+    assert delivery.text == "Earlier, you had a reminder: send the notes."
 
 
 def test_low_value_lines_expire_instead_of_piling_up(agenda):
@@ -65,9 +62,6 @@ def test_low_value_lines_expire_instead_of_piling_up(agenda):
     assert agenda.pending(T0 + 599) != []
     assert agenda.pending(T0 + 601) == []
     assert agenda.stats["expired"] == 1
-
-
-# -- hold reasons --------------------------------------------------------------------
 
 
 def test_nothing_starts_mid_conversation(agenda):
@@ -108,7 +102,7 @@ def test_chatter_waits_out_the_gap_which_the_preset_scales(agenda):
     agenda.propose("habit", "Looks like Figma time!", 0.3, 600, now=T0)
     _, held = decide_next(_signals(since_unprompted_s=60.0), agenda.pending(T0))
     assert set(held.values()) == {"chatter_gap"}
-    very_social = 0.3  # a chattier preset shortens the gap: 150s * 0.3 = 45s
+    very_social = 0.3
     delivery, _ = decide_next(_signals(since_unprompted_s=60.0, speech_factor=very_social), agenda.pending(T0))
     assert delivery is not None
 
@@ -125,9 +119,6 @@ def test_after_away_line_waits_for_an_actual_return(agenda):
     assert set(held.values()) == {"waiting_for_return"}
     delivery, _ = decide_next(_signals(now=T0 + 600, last_return_at=T0 + 500), agenda.pending(T0 + 600))
     assert delivery.text == "Welcome back."
-
-
-# -- picking and merging -------------------------------------------------------------
 
 
 def test_most_urgent_goes_first_and_the_rest_wait_a_beat(agenda):
@@ -151,9 +142,6 @@ def test_a_fresh_single_reminder_reads_plainly():
     assert compose([p], T0 + 5) == "Reminder: stretch."
 
 
-# -- the store -------------------------------------------------------------------------
-
-
 def test_identical_line_is_not_queued_twice(agenda):
     agenda.propose("habit", "Looks like Figma time!", 0.3, 600, now=T0)
     assert agenda.propose("habit", "Looks like Figma time!", 0.3, 600, now=T0 + 1) is None
@@ -163,7 +151,7 @@ def test_identical_line_is_not_queued_twice(agenda):
 def test_stats_count_deliveries_merges_and_holds(agenda):
     a, b = _reminder(agenda, "stretch"), _reminder(agenda, "water")
     agenda.note_holds({a.pid: "away", b.pid: "away"})
-    agenda.note_holds({a.pid: "away", b.pid: "away"})  # same two, a later beat: not double counted
+    agenda.note_holds({a.pid: "away", b.pid: "away"})
     agenda.delivered([a, b])
     assert agenda.stats == {"proposed": 2, "delivered": 1, "merged": 1, "expired": 0, "held": 2}
     assert agenda.pending(T0) == []
@@ -184,9 +172,6 @@ def test_proposal_added_is_published():
     assert events == [("proposal_added", {"source": "habit"})]
 
 
-# -- availability ----------------------------------------------------------------------
-
-
 def test_availability_tracks_lock_idle_and_return():
     av = Availability()
     assert av.present
@@ -195,12 +180,9 @@ def test_availability_tracks_lock_idle_and_return():
     av._update("locked", False, now=T0 + 600)
     assert av.present and av.last_return_at == T0 + 600
     av._update("idle", True, now=T0 + 700)
-    assert not av.away and not av.present  # idle isn't certainly away
+    assert not av.away and not av.present
     av._update("idle", False, now=T0 + 900)
     assert av.last_return_at == T0 + 900
-
-
-# -- the SUPPORT_FOCUS goal -------------------------------------------------------------
 
 
 def _goal_signals(focus_mode="coding", focus_minutes=30.0):
@@ -228,7 +210,7 @@ def test_a_second_question_waits_until_the_first_is_answered(agenda):
                              thread=(threads.MEETING_CHECKIN, {"meeting": "standup"}))
     agenda.propose("milestone", "That's ten games!", 0.4, 3600, now=T0)
     delivery, held = decide_next(_signals(question_pending=True), agenda.pending(T0))
-    assert delivery.proposals[0].source == "milestone"  # plain lines still go
+    assert delivery.proposals[0].source == "milestone"
     assert held == {checkin.pid: "question_pending"}
 
 
@@ -239,7 +221,7 @@ def test_she_waits_for_a_lull_in_your_typing():
     proposal = agenda.pending(T0)[0]
     assert hold_reason(proposal, _signals(input_quiet_s=0.4)) == "mid_typing"
     assert hold_reason(proposal, _signals(input_quiet_s=TYPING_PAUSE_S + 0.1)) is None
-    assert hold_reason(proposal, _signals(input_quiet_s=None)) is None  # unknown: no hold
+    assert hold_reason(proposal, _signals(input_quiet_s=None)) is None
 
 
 def test_urgent_lines_do_not_wait_for_typing():

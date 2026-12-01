@@ -21,7 +21,6 @@ from nikki.perception import gesture_tuning, hand_play, presence, vision_games, 
 from nikki.perception.camera import camera_turn
 
 
-# "what are you doing / up to / thinking" is small talk, not "what are you?".
 _SMALLTALK_WHAT_ARE_YOU = re.compile(r"\bwhat(?:'s| is| are)? (?:you|u) (?:doing|up to|thinking|working on|watching|listening)\b", re.IGNORECASE)
 
 
@@ -32,13 +31,8 @@ def _asks_about_nikki(text: str) -> bool:
     return any(p in lowered for p in ("who are you", "what are you", "tell me about yourself", "who made you", "who created you"))
 
 
-# "rock paper scissor", "stone paper scissors" (the Indian name), "rps".
 _RPS_RE = re.compile(r"\b(?:rock|stone)[\s,-]*paper[\s,-]*scissors?\b|\brps\b", re.IGNORECASE)
 
-# Where she goes and where she stays (handled by the pet on the Qt thread via
-# the "companion_request" bus event; see ui_wander.py / ui_perch.py).
-# Each is the whole short command ("come here and tell me a joke" is a joke
-# request, not a follow request), with an optional polite lead-in and tail.
 _LEAD = r"^(?:(?:hey|ok|okay|please|nikki|can you|could you|will you|would you|you can|just)[, ]+)*"
 _TAIL = r"(?: please| now| for a (?:bit|while|second)| around| everywhere| here| there)*[ .!?]*$"
 _FOLLOW_ME_RE = re.compile(
@@ -101,8 +95,6 @@ def learn_face_label(text: str, last_verified, user_name: str | None, enrolled: 
     return by_lower.get(wanted.lower(), wanted.lower() or "owner")
 
 
-# "Look at my screen", "what is this error?", "help me with this code": she
-# looks at the window you're working in (perception/proactive_vision.py).
 _VISION_RE = re.compile(
     r"\b(?:look at|check|see|read|scan|analy[sz]e)\s+(?:my|the|this)\s+(?:screen|window|terminal|tab|tabs)\b"
     r"|\bwhat(?:'?s| is)\s+on\s+(?:my|the)\s+(?:screen|display)\b"
@@ -116,7 +108,6 @@ _VISION_RE = re.compile(
 )
 _LOOKING_LINES = ("Let me take a look.", "Okay, looking.", "One sec, let me see.")
 
-# Polite openers that may precede an imperative ("can you open notepad").
 _LEAD_IN = (
     r"^(?:(?:ok(?:ay)?|hey|hi|nikki|niki|please|just|now|then|and|so|can you|could you|would you|will you|"
     r"i want you to|i need you to|go ahead and|let'?s|you can)[ ,]+)*"
@@ -131,13 +122,9 @@ _STOP_MUSIC_RE = re.compile(
 )
 _WEATHER_ASK_RE = re.compile(r"\b(?:what'?s|what is|how'?s|how is|check|today|outside|current|tell me)\b")
 _PROJECT_NAME_RE = re.compile(r"\b(?:called|named|name it|for)\s+(?P<name>[\w][\w .-]{0,40})$", re.IGNORECASE)
-# "what time is it in tokyo" (SYSTEM_TIME used to answer with the local time).
 _TIME_IN_RE = re.compile(r"\btime (?:is it |now |right now )?(?:in|at) (?!home\b)[a-z]")
-# "open github.com": a domain is a website, not an app name.
 _DOMAIN_RE = re.compile(r"\b(?:open|go to|visit)\s+(?:https?://)?(?:www\.)?[\w-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|app)\b")
 _CURRENCY_WORDS_RE = re.compile(r"\b(?:dollars?|rupees?|euros?|pounds?|yen|usd|eur|gbp|inr|jpy|aud|dirhams?|yuan)\b")
-# Focus mode asked for -- not any sentence containing "focus"/"focusing"
-# ("we are only focusing on the MDP model for now" turned it on).
 _FOCUS_RE = re.compile(
     r"\bfocus (?:mode|time|session|timer|for \d|for (?:a|an|one|two|half|ten|fifteen|twenty|thirty|forty|sixty))\b"
     r"|\b(?:do not disturb|dnd)\b"
@@ -167,7 +154,7 @@ def register_all_intents(cmd_mod: Any) -> None:
                 res = intelligence.generate_conversational_response(state, text, history=history_msgs, stream=False)
                 if res:
                     if isinstance(res, dict) and res.get("offline"):
-                        pass  # the model didn't answer: fall through to _ai_reply / _report_offline
+                        pass
                     elif isinstance(res, dict):
                         speech = res.get("speech", "")
                         emotion = res.get("emotion") or emotion_hint or getattr(state, "mood", None)
@@ -205,19 +192,13 @@ def register_all_intents(cmd_mod: Any) -> None:
 
         return ActionResult(intent=default_intent)
 
-    # ── Core Multimodal Intents (M4) ─────────────────────────────────────────
-
-    # A spoken yes/no never finds a thread here (commands.handle took it
-    # already); these branches are for the gesture -> intent map
-    # (intents.GESTURE_TO_INTENT), where a nod or shake calls the handler
-    # directly and answers the pending question as a spoken one would.
     def _handle_confirm(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
         if active and active.expects in ("yes_no", "confirm", "done_or_later"):
             cmd_mod.handle("yes", None, state)
             return ActionResult(intent="CONFIRM", speech="")
         tts.perform("Sounds good!", "content")
-        return ActionResult(intent="CONFIRM")  # already spoken above
+        return ActionResult(intent="CONFIRM")
 
     def _handle_cancel(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
@@ -231,12 +212,10 @@ def register_all_intents(cmd_mod: Any) -> None:
         words = cleaned.split()
         if len(words) > 3:
             return False
-        # "and also okay", "but okay" carry on a sentence; they don't answer one.
         if words and words[0].strip(",.!?") in ("and", "also", "but", "so", "then"):
             return False
         if any(w in cleaned for w in ("focus", "reminder", "guard", "hand play", "interview", "gesture", "music", "app", "game", "mode")):
             return False
-        # "please" alone is a yes; "please open chrome" is a request.
         rest = " ".join(w for w in words if w.strip(",.!?") != "please")
         if rest and rest != cleaned and threads.parse_yes_no(rest) is not True and not all(
             w.strip(",.!?") in ("do", "it", "go", "ahead", "on", "nikki") for w in rest.split()
@@ -250,10 +229,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         cleaned = t.strip().lower()
         if len(cleaned.split()) > 3:
             return False
-        # "Nothing much", "nothing bro", "nothing at all" answer "what are you
-        # doing?" -- small talk, not "cancel". (An open yes/no question is
-        # resolved before intents are matched, so a "nothing" reply there
-        # still counts as a no.)
         if cleaned.startswith("nothing") and len(cleaned.split()) > 1:
             return False
         if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "follow", "window", "disturb")):
@@ -280,8 +255,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         handler=_handle_cancel,
     ))
 
-    # ── Explicit AI Query ───────────────────────────────────────────────────
-
     def _handle_ask_nikki(state, text, **_kw):
         ask_question = cmd_mod._ask_question(text.lower(), text)
         if not ask_question:
@@ -304,8 +277,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         matcher=lambda t: cmd_mod._ask_question(t, t) is not None,
         handler=_handle_ask_nikki,
     ))
-
-    # ── System & Desktop ─────────────────────────────────────────────────────
 
     def _matches_system_time(t: str) -> bool:
         clean = t.lower().strip()
@@ -370,9 +341,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="SYSTEM_UPTIME")
 
     def _wants_lock(t):
-        # Whole words: it runs on voice without asking first, and plain
-        # substrings matched "clock", "block", "unlock", "screenshot" and
-        # "upcoming" (pc) -- "set an alarm clock on my computer" locked the PC.
         return bool(re.search(r"\block\b", t) and re.search(r"\b(?:screen|computer|pc|laptop)\b", t))
 
     def _handle_lock(state, text, **_kw):
@@ -409,7 +377,7 @@ def register_all_intents(cmd_mod: Any) -> None:
                          reason="I said that because the screen capture failed.")
             return ActionResult(intent="VISION_ANALYZE_SCREEN", ok=False)
         conv = getattr(state, "conversation", None)
-        history_msgs = conv.build_history()[:-1] if conv is not None else []  # the question itself goes with the picture
+        history_msgs = conv.build_history()[:-1] if conv is not None else []
         answer: list[str | None] = [None]
 
         def ask() -> None:
@@ -440,8 +408,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="SYSTEM_VOLUME_MUTE")
 
     def _handle_media_next(state, text, browser=None, **_kw):
-        # The tracked YouTube Music tab first (its own button), else the
-        # system media key.
         if browser is None or not web_actions.skip_track(browser, "next"):
             system_control.media_next()
         return ActionResult(intent="MEDIA_NEXT")
@@ -486,8 +452,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="MEDIA_PREVIOUS", description="Play previous track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "previous track" in t or "previous song" in t or "last track" in t or "last song" in t or ("go back" in t and "track" in t), handler=_handle_media_previous))
     REGISTRY.register(Intent(name="CLIPBOARD_READ", description="Read clipboard contents", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "clipboard" in t and any(w in t for w in ("read", "what's on", "what is on")), handler=_handle_clipboard_read))
     REGISTRY.register(Intent(name="CLIPBOARD_COPY", description="Copy text to clipboard", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: t.startswith("copy "), handler=_handle_clipboard_copy))
-
-    # ── MCP Local Automation Tools ──────────────────────────────────────────
 
     def _clean_mcp_output(raw: str) -> str:
         clean = re.sub(r"<tool_output[^>]*>", "", raw)
@@ -775,8 +739,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         handler=_handle_mcp_diagnose_error,
     ))
 
-    # ── Reminders ────────────────────────────────────────────────────────────
-
     def _handle_remind_recurring(state, text, **_kw):
         parsed = reminders.parse_recurring_reminder(text)
         if parsed is None:
@@ -865,8 +827,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SNOOZE_REMINDER", description="Snooze the last reminder", risk=Risk.MEDIUM, priority=65, category="Reminders", matcher=["snooze"], handler=_handle_snooze))
     REGISTRY.register(Intent(name="CANCEL_REMINDER", description="Cancel a pending reminder", risk=Risk.MEDIUM, priority=65, category="Reminders", matcher=lambda t: any(w in t for w in ("cancel", "delete", "remove")) and "reminder" in t, handler=_handle_cancel_reminder))
     REGISTRY.register(Intent(name="LIST_REMINDERS", description="List pending reminders", risk=Risk.LOW, priority=65, category="Reminders", matcher=lambda t: ("list" in t and "reminder" in t) or "what are my reminders" in t or "my reminders" in t, handler=_handle_list_reminders))
-
-    # ── Info & Web ───────────────────────────────────────────────────────────
 
     def _handle_who_is(state, text, **_kw):
         idx = text.lower().find("who is")
@@ -984,7 +944,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         import re
         t_l = text.lower()
 
-        # Check if setting target price
         if "target" in t_l and any(c.isdigit() for c in t_l):
             m = re.search(r'(\d+(?:,\d+)*(?:\.\d+)?)', t_l)
             if m:
@@ -992,7 +951,6 @@ def register_all_intents(cmd_mod: Any) -> None:
                 info.set_gold_target_price(val)
                 return ActionResult(intent="GOLD_PRICE", detail=f"target_{val}")
 
-        # Check if setting city
         if any(prefix in t_l for prefix in ("set gold city", "change gold city", "gold city to")):
             m = re.search(r'(?:gold city to|set gold city|change gold city)\s+([a-zA-Z\s]+)', t_l)
             if m:
@@ -1000,7 +958,6 @@ def register_all_intents(cmd_mod: Any) -> None:
                 info.set_gold_city(city)
                 return ActionResult(intent="GOLD_PRICE", detail=f"city_{city}")
 
-        # Detect carat
         carat = None
         if any(w in t_l for w in ("22k", "22 carat", "22 karat", "916")):
             carat = "22k"
@@ -1009,14 +966,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         elif any(w in t_l for w in ("18k", "18 carat", "18 karat", "750")):
             carat = "18k"
 
-        # Detect city in text
         location = None
         for known_city in ("hyderabad", "mumbai", "delhi", "bangalore", "bengaluru", "chennai", "kolkata", "kerala", "dubai", "ahmedabad", "pune", "jaipur"):
             if known_city in t_l:
                 location = known_city.title()
                 break
 
-        # Detect weight calculation (e.g. 8 grams, 1 tola, 1 pavan)
         weight_grams = None
         if "tola" in t_l:
             weight_grams = 10.0
@@ -1150,8 +1105,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WEB_SEARCH", description="Search Google or web", risk=Risk.LOW, priority=55, category="Info & Web", matcher=lambda t: "search" in t or "google" in t, handler=_handle_web_search))
     REGISTRY.register(Intent(name="OPEN_EMAIL", description="Open your email client", risk=Risk.MEDIUM, priority=65, category="Info & Web", matcher=lambda t: "open" in t and any(w in t for w in ("email", "mail", "gmail", "outlook")), handler=_handle_open_email))
 
-    # ── Apps & Launching ─────────────────────────────────────────────────────
-
     def _handle_open_app(state, text, **_kw):
         t_l = text.lower()
         target = text[t_l.find("open ") + 5 :].strip()
@@ -1169,9 +1122,6 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="open_app", detail=target, is_action=False, ok=False)
 
     def _handle_create_project(state, text, **_kw):
-        # "create a new project called demo": the name is already in the
-        # sentence. It used to be ignored -- she listened for 6 s in silence
-        # and, hearing nothing, said nothing at all.
         named = _PROJECT_NAME_RE.search(text)
         name = named.group("name").strip(" .!?") if named else ""
         if not name:
@@ -1484,8 +1434,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal", risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run, handler=_handle_terminal_execute))
     REGISTRY.register(Intent(name="TERMINAL_INTERRUPT", description="Send Ctrl+C to cancel a running command in terminal", risk=Risk.LOW, priority=72, category="Apps", matcher=_match_terminal_interrupt, handler=_handle_terminal_interrupt))
 
-    # ── Desktop Browser Controls (Chrome, Edge, Brave) ───────────────────────
-
     _DESKTOP_TAB_RE = re.compile(
         r"^(?:please\s+)?(?:switch\s+to\s+(?:the\s+)?(?P<tab>.+?)\s+tab(?:\s+in\s+(?P<b1>.+?))?|open\s+tab\s+(?P<tab2>.+?))[\s.?!]*$",
         re.IGNORECASE,
@@ -1667,8 +1615,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="DESKTOP_BROWSER_REOPEN_TAB", description="Reopen the last closed tab in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_reopen_tab, handler=_handle_desktop_browser_reopen_tab))
     REGISTRY.register(Intent(name="DESKTOP_BROWSER_ZOOM", description="Zoom in or out in the desktop browser", risk=Risk.LOW, priority=75, category="Browser & Web", matcher=_match_desktop_browser_zoom, handler=_handle_desktop_browser_zoom))
 
-    # ── Music & Media ────────────────────────────────────────────────────────
-
     _CONTEXTUAL_SONG_RE = re.compile(
         r"\b(?:that|this|his|her|their)\s+(?:song|songs|track|tracks|music|album|albums)\b|"
         r"\b(?:that\s+song|that\s+track|that|it|him|her)\b|"
@@ -1735,8 +1681,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="STOP_MUSIC", description="Toggle or stop music playback", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: bool(_STOP_MUSIC_RE.search(t)) or any(re.search(rf"\b{p}\b", t) for p in ("stop music", "playback", "pause")), handler=_handle_stop_music))
     REGISTRY.register(Intent(name="YOUTUBE_SEARCH", description="Search YouTube for videos", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "youtube" in t, handler=_handle_youtube_search))
     REGISTRY.register(Intent(name="BOOK_SEARCH", description="Search for a book", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: " book " in f" {t} " and ("read" in t or "open" in t), handler=_handle_book_search))
-
-    # ── Interview Buddy ──────────────────────────────────────────────────────
 
     def _handle_stop_interview(state, text, **_kw):
         if hasattr(state, "interview_stop_event"):
@@ -1807,8 +1751,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="REVISE_LAST_INTERVIEW", description="Quick 5-minute refresher on last topic", risk=Risk.MEDIUM, priority=75, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("revise", "review")) and any(w in t for w in ("last", "previous")), handler=_handle_revise_interview))
     REGISTRY.register(Intent(name="START_INTERVIEW", description="Start a mock technical interview", risk=Risk.MEDIUM, priority=70, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("start", "mock", "practice", "interview me")), handler=_handle_start_interview))
 
-    # ── Games ────────────────────────────────────────────────────────────────
-
     def _handle_hide_and_seek(state, text, **_kw):
         def _play():
             if state.bus is not None:
@@ -1846,8 +1788,6 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_rps(state, text, **_kw):
         def _capture():
-            # Read right after "shoot!", briefly; wait for the presence
-            # peek to put the camera down rather than open another one.
             with camera_turn(timeout=2.0) as free:
                 return vision_games.read_gesture(timeout_s=3.0) if free else None
 
@@ -1873,8 +1813,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="GAME_RPS", description="Play rock paper scissors using camera", risk=Risk.LOW, priority=65, category="Games", matcher=lambda t: _RPS_RE.search(t) is not None, handler=_handle_rps))
     REGISTRY.register(Intent(name="GAME_TRIVIA", description="Play trivia quiz", risk=Risk.LOW, priority=65, category="Games", matcher=["trivia"], handler=_handle_trivia))
     REGISTRY.register(Intent(name="GAME_WORD_GUESS", description="Word guess or hangman", risk=Risk.LOW, priority=65, category="Games", matcher=["word guess", "guess the word", "hangman"], handler=_handle_word_guess))
-
-    # ── Companion & Daily ────────────────────────────────────────────────────
 
     def _handle_log_water(state, text, **_kw):
         count = daily.log_water()
@@ -1925,7 +1863,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         said_before = tts.last_said_at
         joined = meetings.check_and_join_due(browser)
         if not joined and tts.last_said_at == said_before:
-            # Nothing on now: say so (it used to stay silent, which looks broken).
             tts.say("You don't have a meeting on right now. Add your meetings in data/meetings.json and I'll join them when they start.")
         return ActionResult(intent="MEETING_JOIN", detail=joined or "")
 
@@ -1975,7 +1912,6 @@ def register_all_intents(cmd_mod: Any) -> None:
             digests = getattr(state, "digests", None)
             claim = notes.parse_finished_claim(text)
             if claim and digests is not None:
-                # "I finished X" with no matching to-do is still an outcome worth keeping.
                 digests.add_accomplishment(claim)
                 tts.perform(f"I didn't have a to-do for that, so I've noted that you finished {claim}. Well done.", "happy")
                 return ActionResult(intent="ACCOMPLISHMENT", detail=claim, is_action=False)
@@ -2025,8 +1961,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="MEETING_JOIN", description="Join due Google Meet meeting", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: "meeting" in t and ("join" in t or "create" in t), handler=_handle_meeting_join))
     REGISTRY.register(Intent(name="MEETING_COLLECT", description="Collect meeting details from browser", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: "collect" in t and "meeting" in t, handler=_handle_meeting_collect))
     REGISTRY.register(Intent(name="JOKE", description="Tell a random joke", risk=Risk.LOW, priority=60, category="Companion", matcher=["joke"], handler=_handle_joke))
-
-    # ── Memory & Privacy ─────────────────────────────────────────────────────
 
     def _handle_remember(state, text, **_kw):
         from nikki.core import permissions
@@ -2178,7 +2112,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(recall.describe_continuation(recall.continue_from(state, now), datetime.fromtimestamp(now).date()))
         bus = getattr(state, "bus", None)
         if bus is not None:
-            bus.publish("open_day_view")  # the plan and open to-dos, next to what she just said
+            bus.publish("open_day_view")
         return ActionResult(intent="CONTINUE_FROM_YESTERDAY")
 
     def _handle_recall_about(state, text, match_info=None, **_kw):
@@ -2189,7 +2123,6 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="RECALL_ABOUT")
 
     def _handle_correct_last(state, text, match_info=None, **_kw):
-        # The matcher saw lowercased text; take the value from the original so names keep their case.
         said = re.search(r"(?:it's|it is|i meant|wrong|correction)[,:]?\s+(?:it's |it is |i meant )?(?P<v>.+)$", text, re.I)
         value = re.sub(r"[^\w' .,-]+", "", said.group("v") if said else "").strip(" .")[:80]
         fixed = state.semantic_memory.correct_last(value) if value else None
@@ -2232,8 +2165,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="CLEAR_RELATIONSHIP", description="Clear relationship milestone history", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["clear relationship history"], handler=_handle_clear_relationship))
     REGISTRY.register(Intent(name="CLEAR_HABITS", description="Clear learned habits and event history", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["clear habit history"], handler=_handle_clear_habits))
     REGISTRY.register(Intent(name="EPISODIC_SUMMARY", description="Summary of recent past activities", risk=Risk.LOW, priority=60, category="Memory", matcher=["what have we done", "what did we do", "what have we been up to"], handler=_handle_episodic_summary))
-
-    # ── Controls & Gestures ──────────────────────────────────────────────────
 
     def _handle_focus_mode(state, text, **_kw):
         duration = reminders.parse_duration(text)
@@ -2340,8 +2271,6 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("Eye calibration uses the camera through gesture control. "
                     "Say 'start gesture control' first, then ask me again.")
             return ActionResult(intent="CALIBRATE_GAZE", ok=False)
-        # Instructions first: say() blocks until they're spoken, so the
-        # first dot's timing doesn't run while Nikki is still talking.
         tts.say("Let's calibrate your eyes. Keep your head still and look at each orange dot until it moves.")
         state.gestures.start_gaze_calibration()
         return ActionResult(intent="CALIBRATE_GAZE")
@@ -2396,7 +2325,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="DOWNLOAD_MODELS", description="Open the GUI model downloader", risk=Risk.LOW, priority=70, category="General", matcher=["download models", "download voice models", "model downloader"], handler=_handle_download_models))
     REGISTRY.register(Intent(name="TALK_REPORT", description="How often Nikki spoke up on her own", risk=Risk.LOW, priority=70, category="Just Talking", matcher=lambda t: any(p in t for p in ("how chatty", "how much have you talked", "how much do you talk", "talking too much", "talk report")), handler=_handle_talk_report))
     REGISTRY.register(Intent(name="WHY_SAID_THAT", description="Explain the true reason Nikki spoke her previous line", risk=Risk.LOW, priority=85, category="Just Talking", matcher=_WHY_SAID_RE, handler=_handle_why_said_that))
-    # -- M7: voice + gaze ("click this", "switch to this window") ------------
 
     def _gaze_point_or_explain(state):
         """Where the user is looking, or None after saying what's missing."""
@@ -2517,10 +2445,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="CALIBRATE_GAZE", description="Calibrate eye tracking with five on-screen dots", risk=Risk.LOW, priority=76, category="Gesture Control", matcher=lambda t: "calibrat" in t and any(w in t for w in ("eye", "gaze")), handler=_handle_calibrate_gaze))
     REGISTRY.register(Intent(name="GESTURE_CONTROL", description="Toggle hands-free head, eye and gesture control", risk=Risk.MEDIUM, priority=65, category="Gesture Control", matcher=["gesture", "air cursor", "aircursor", "hands-free cursor", "hands free mouse", "dwell click"], handler=_handle_gesture_control))
 
-    # -- M9: inside app windows ("click save in notepad") ------------------
     ui_intents.register_ui_intents()
-
-    # ── Social & Conversational Communication ──────────────────────────────
 
     def _handle_thank_you(state, text, **_kw):
         if getattr(state, "affection", None):
@@ -2557,8 +2482,6 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_ok(state, text, **_kw):
         return _delegate_conversational(state, text, "CONVERSATIONAL_OK", emotion_hint="content")
-
-    # ── Identity & Lifecycle ─────────────────────────────────────────────────
 
     def _handle_name(state, text, **_kw):
         return _delegate_conversational(state, text, "NAME_TELL")
@@ -2647,8 +2570,6 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_bye(state, text, **_kw):
         tts.perform(f"Bye {cmd_mod._user_name(state)}, talk soon.", "happy", body="wave")
         state.muted = True
-        # The conversation itself is kept: "bye" ends a session, not the
-        # friendship -- build_history marks the gap when you come back.
         if getattr(state, "threads", None) is not None:
             state.threads.clear()
         return ActionResult(intent="BYE")

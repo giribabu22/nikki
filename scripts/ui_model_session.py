@@ -30,8 +30,6 @@ real_env = dotenv_values(REPO / ".env")
 PRIVATE = [v.strip() for v in (real_env.get("NIKKI_OWNER_NAME"), real_env.get("NIKKI_HOME_LOCATION"),
                                os.environ.get("USERNAME")) if v and len(v.strip()) >= 3]
 VALUE, FOLDER = "SYNTHVALUE7731", "SYNTHFOLDER2026"
-# Checked against the JSON text, where a real backslash is escaped: a drive
-# path shows as ':\\' + '\\' (r":\\"), an escaped newline only as ":\n".
 MARKERS = [VALUE, FOLDER, "AppData", r"\\Users\\", r":\\"] + PRIVATE
 
 os.environ.update(
@@ -39,19 +37,19 @@ os.environ.update(
     NIKKI_OWNER_NAME="Test User",
     NIKKI_HOME_LOCATION="",
     NIKKI_APP_AWARENESS="false",
-    NIKKI_PASSIVE_MEMORY="false",  # keeps the background reflection pass (not M9) out of this session
+    NIKKI_PASSIVE_MEMORY="false",
     NIKKI_UI_AUTOMATION="true",
     NIKKI_UI_APPS="powershell,explorer",
 )
 sys.path.insert(0, str(REPO))
 os.chdir(REPO)
 
-import requests  # noqa: E402
+import requests
 
 requests_log: list[dict] = []
 _real_post = requests.post
 
-if os.getenv("DRY_RUN") == "1":  # nothing leaves the machine: a stub answers every request
+if os.getenv("DRY_RUN") == "1":
     class _StubResponse:
         status_code = 200
         text = ""
@@ -74,7 +72,7 @@ if os.getenv("DRY_RUN") == "1":  # nothing leaves the machine: a stub answers ev
         def __exit__(self, *a):
             return False
 
-    _real_post = lambda url, **kwargs: _StubResponse()  # noqa: E731
+    _real_post = lambda url, **kwargs: _StubResponse()
 
 
 class Blocked(Exception):
@@ -104,16 +102,16 @@ def gated_post(url, **kwargs):
 
 requests.post = gated_post
 
-from nikki.interaction import tts  # noqa: E402
+from nikki.interaction import tts
 
-tts._HAS_OMNIVOICE = False  # no audio; say() still notifies listeners
+tts._HAS_OMNIVOICE = False
 tts._LIGHT_VOICE = False
 tts._OMNIVOICE_MISSING = "model session"
 
-from nikki.ai import llm  # noqa: E402
-from nikki.automation import commands, ui_automation  # noqa: E402
-from nikki.core.state import NikkiState  # noqa: E402
-from nikki.perception import win32_windows  # noqa: E402
+from nikki.ai import llm
+from nikki.automation import commands, ui_automation
+from nikki.core.state import NikkiState
+from nikki.perception import win32_windows
 
 assert llm.available(), "no NIKKI_LLM_API_KEY configured"
 transcript: list[tuple[str, str]] = []
@@ -155,7 +153,7 @@ try:
         transcript.append(("user", text))
         commands.handle(text, None, state)
 
-    say("read the notes in nikki test form")  # local: no model involved
+    say("read the notes in nikki test form")
     say("Which apps can you work inside right now?")
     say("What buttons are in the Nikki Test Form window? Just tell me, don't click anything.")
     say("Could you go into the project_alpha folder in File Explorer for me?")

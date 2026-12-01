@@ -68,8 +68,8 @@ class ScreenInspection:
     active_app: str = ""
     active_text: str = ""
     active_tabs: list[str] = field(default_factory=list)
-    open_windows: list[tuple[str, str]] = field(default_factory=list)  # (app_label, window_title)
-    terminal_info: tuple[str, str] | None = None  # (title, recent_lines)
+    open_windows: list[tuple[str, str]] = field(default_factory=list)
+    terminal_info: tuple[str, str] | None = None
     browser_tabs: list[str] = field(default_factory=list)
     controls: list[str] = field(default_factory=list)
     detected_errors: list[str] = field(default_factory=list)
@@ -110,7 +110,6 @@ class ScreenInspection:
         """Deterministic spoken fallback when LLM is unavailable or offline."""
         q = user_question.lower()
 
-        # Specific terminal question
         if any(w in q for w in ("terminal", "console", "powershell", "cmd")):
             if self.terminal_info:
                 title, text = self.terminal_info
@@ -119,21 +118,18 @@ class ScreenInspection:
                 return f"In your terminal ({title}), the latest output shows: {last_line[:80]}."
             return "I don't see any open terminal windows right now."
 
-        # Specific tabs question
         if "tab" in q:
             all_tabs = list(dict.fromkeys(self.active_tabs + self.browser_tabs))
             if all_tabs:
                 return f"You have tabs open for: {', '.join(all_tabs[:5])}."
             return "I don't see any open tabs in your active window or browser right now."
 
-        # Specific error question
         if any(w in q for w in ("error", "bug", "traceback", "issue", "fail", "wrong")):
             if self.detected_errors:
                 return f"I see an error on your screen: {self.detected_errors[0]}."
             if self.terminal_info:
                 return f"Checking your terminal ({self.terminal_info[0]}): the latest output is {self.terminal_info[1][:100]}."
 
-        # General screen description
         if not self.active_app and not self.open_windows:
             return "I looked at your screen, but I don't see any active application windows in front right now."
 
@@ -167,7 +163,6 @@ def get_foreground_window() -> WindowInfo | None:
     except Exception:
         pass
 
-    # Topmost user window
     all_wins = win32_windows.list_windows(include_minimized=False)
     return all_wins[0] if all_wins else None
 
@@ -198,7 +193,6 @@ def inspect_screen() -> ScreenInspection:
     browser_tabs: list[str] = []
     all_text_for_errors = [active_title]
 
-    # Inspect active window controls/text if UI Automation is available
     if active_win and ui_automation.available():
         try:
             res = ui_automation.inspect_window(active_win)
@@ -211,7 +205,6 @@ def inspect_screen() -> ScreenInspection:
         except Exception as exc:
             debug_log.log("screen_inspector", action="inspect_active", error=type(exc).__name__)
 
-    # Terminal inspection (active or background)
     terminal_win = None
     if active_win and active_win.process in TERMINAL_PROCESSES:
         terminal_win = active_win
@@ -223,7 +216,6 @@ def inspect_screen() -> ScreenInspection:
 
     if terminal_win and ui_automation.available():
         try:
-            # If active, we may already have text
             term_text = active_text if terminal_win == active_win else ""
             if not term_text:
                 res = ui_automation.inspect_window(terminal_win)
@@ -238,7 +230,6 @@ def inspect_screen() -> ScreenInspection:
         except Exception as exc:
             debug_log.log("screen_inspector", action="inspect_terminal", error=type(exc).__name__)
 
-    # Browser tabs inspection (if active is not browser, check first background browser)
     browser_win = None
     if active_win and active_win.process in BROWSER_PROCESSES:
         browser_win = active_win
@@ -259,7 +250,6 @@ def inspect_screen() -> ScreenInspection:
         except Exception as exc:
             debug_log.log("screen_inspector", action="inspect_browser", error=type(exc).__name__)
 
-    # Find errors
     combined_text = "\n".join(all_text_for_errors)
     detected_errors = _find_errors(combined_text)
 

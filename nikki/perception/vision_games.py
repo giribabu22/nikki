@@ -25,14 +25,8 @@ def _get_cv2():
     return cv2
 
 
-# mediapipe loads lazily when a game's tracker is built (see below).
-
 from nikki.perception.camera import open_camera
 
-# (tip, pip) landmark indices per non-thumb finger, MediaPipe's hand model.
-# The thumb is deliberately left out -- it doesn't fold the same way the
-# other four do, and rock/paper/scissors/gun are already fully distinguished
-# by these four alone (0 extended / 4 extended / index+middle / index only).
 _FINGERS = {
     "index": (8, 6),
     "middle": (12, 10),
@@ -40,9 +34,6 @@ _FINGERS = {
     "pinky": (20, 18),
 }
 
-# True while a camera game is actively reading frames -- checked by
-# presence.py's ambient scan (via its skip_if gate, wired in ui.py) so a
-# background presence check doesn't fight a game for the one webcam.
 camera_busy = False
 
 
@@ -120,7 +111,7 @@ def read_gesture(timeout_s: float = 6.0, stable_frames: int = 4, now_fn=None) ->
     global camera_busy
     from nikki.perception.gestures import mediapipe_installed
 
-    if not mediapipe_installed():  # an optional extra: the caller asks by voice instead
+    if not mediapipe_installed():
         return None
     now = now_fn or time.monotonic
     session = _CameraSession()

@@ -22,7 +22,7 @@ def test_very_long_text_is_capped_at_the_ceiling():
 def test_medium_text_scales_with_word_count_and_speech_rate():
     text = " ".join(["word"] * 20)
     expected = 20 / tts._SPEECH_RATE * 60 + ui._SPEECH_DISPLAY_PAD_S
-    assert ui._SPEECH_DISPLAY_MIN_S < expected < ui._SPEECH_DISPLAY_MAX_S  # sanity: lands strictly between the clamps
+    assert ui._SPEECH_DISPLAY_MIN_S < expected < ui._SPEECH_DISPLAY_MAX_S
     assert ui._speech_display_seconds(text) == expected
 
 

@@ -30,8 +30,6 @@ class MockJournal:
         self.actions = []
 
     def record(self, kind, summary, data=None, now=None):
-        # Same signature as SessionJournal.record (the fake used to invent a
-        # record_action method the real journal doesn't have).
         self.actions.append(((data or {}).get("intent", summary), data or {}))
 
     def tail(self, limit=10):
@@ -65,7 +63,7 @@ def test_planner_executes_low_risk_tool(monkeypatch):
         def raise_for_status(self):
             pass
 
-    monkeypatch.setattr(requests, "get", lambda *a, **k: _Wttr())  # a canned wttr.in reply, not the real one
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Wttr())
     state = NikkiState()
     journal = MockJournal()
     state.journal = journal
@@ -98,7 +96,6 @@ def test_planner_high_risk_tool_strictly_prohibited():
     state = NikkiState()
     planner = AIPlanner(state)
 
-    # Fake a high-risk tool call
     with patch.object(planner, "_map_tool_to_command", return_value="clear all memory"):
         res = planner.execute_tool("forget_all", {})
         assert res.ok is False
@@ -165,7 +162,6 @@ def test_planner_multi_step_execution(monkeypatch):
     state.journal = journal
     planner = AIPlanner(state)
 
-    # Mock response 1: tool call to set_reminder
     mock_resp_1 = MagicMock()
     mock_resp_1.status_code = 200
     mock_resp_1.json.return_value = {
@@ -183,7 +179,6 @@ def test_planner_multi_step_execution(monkeypatch):
         }]
     }
 
-    # Mock response 2: final speech
     mock_resp_2 = MagicMock()
     mock_resp_2.status_code = 200
     mock_resp_2.json.return_value = {

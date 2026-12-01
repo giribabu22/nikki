@@ -52,7 +52,7 @@ def test_inspector_lists_what_it_knows_and_leaves_what_about_me_alone(run):
     said = run("what do you remember about nikki")
     assert said.startswith("About nikki, I have 1 thing:") and "planner" in said and "something you told me" in said
     run.state.semantic_memory.remember("likes", "pizza")
-    assert "pizza" in run("what do you remember about me")  # the existing command still owns "me"
+    assert "pizza" in run("what do you remember about me")
 
 
 def test_inspector_unknown_topic(run):

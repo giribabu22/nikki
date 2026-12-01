@@ -62,7 +62,6 @@ class InteractiveConfirmationDialog(QDialog):
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(16)
 
-        # Header with icon
         header = QHBoxLayout()
         header.setSpacing(12)
 
@@ -85,13 +84,11 @@ class InteractiveConfirmationDialog(QDialog):
         header.addStretch()
         layout.addLayout(header)
 
-        # Main message
         msg_label = QLabel(self._message)
         msg_label.setWordWrap(True)
         msg_label.setStyleSheet(f"font-size: 13px; color: {pal.text}; line-height: 1.4;")
         layout.addWidget(msg_label)
 
-        # Details Card (if parameters provided)
         if self._details:
             card = QFrame()
             card.setProperty("class", "detailCard")
@@ -112,7 +109,6 @@ class InteractiveConfirmationDialog(QDialog):
 
             layout.addWidget(card)
 
-        # Buttons
         button_box = QHBoxLayout()
         button_box.setSpacing(10)
         button_box.addStretch()
@@ -200,10 +196,8 @@ def request_ui_confirmation(
 
     app = QApplication.instance()
     if app is None:
-        # Running headless / non-GUI test environment
         return True
 
-    # If already on GUI thread, show dialog synchronously
     if app.thread() == QThread.currentThread():
         dlg = InteractiveConfirmationDialog(
             title=title,
@@ -214,6 +208,5 @@ def request_ui_confirmation(
         res = dlg.exec()
         return res == QDialog.Accepted and dlg.confirmed
 
-    # Called from background thread: dispatch to main thread safely
     helper = _get_helper(app)
     return helper.ask_from_thread(title, message, details, is_destructive)

@@ -57,7 +57,7 @@ def find_pyinstaller() -> list[str] | None:
     if which:
         return [which]
     try:
-        import PyInstaller  # noqa: F401
+        import PyInstaller
         return [sys.executable, "-m", "PyInstaller"]
     except ImportError:
         return None
@@ -67,23 +67,19 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
     """Populate portable extras into dist folder (README, batch launchers, .env.example, license, icon, data template)."""
     if not dist_dir.is_dir():
         return
-    # 1. Copy .env.example
     env_ex = root / ".env.example"
     if env_ex.is_file():
         shutil.copy2(env_ex, dist_dir / ".env.example")
 
-    # 2. Copy LICENSE and THIRD_PARTY_NOTICES.md
     for f in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         src = root / f
         if src.is_file():
             shutil.copy2(src, dist_dir / f)
 
-    # 3. Copy nikki.ico
     ico = root / "nikki" / "assets" / "nikki.ico"
     if ico.is_file():
         shutil.copy2(ico, dist_dir / "nikki.ico")
 
-    # 4. Create Launch_Nikki.bat
     launch_bat = dist_dir / "Launch_Nikki.bat"
     launch_bat.write_text(
         "@echo off\r\n"
@@ -93,7 +89,6 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
         encoding="utf-8",
     )
 
-    # 5. Create Launch_App_Hub.bat
     hub_bat = dist_dir / "Launch_App_Hub.bat"
     hub_bat.write_text(
         "@echo off\r\n"
@@ -103,7 +98,6 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
         encoding="utf-8",
     )
 
-    # 6. Create portable.txt
     portable_txt = dist_dir / "portable.txt"
     portable_txt.write_text(
         "# Nikki Portable Marker\r\n"
@@ -111,7 +105,6 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
         encoding="utf-8",
     )
 
-    # 7. Create README.txt with quickstart instructions
     readme_txt = dist_dir / "README.txt"
     readme_content = (
         "===============================================================================\r\n"
@@ -145,7 +138,6 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
     )
     readme_txt.write_text(readme_content, encoding="utf-8")
 
-    # 8. Create pre-seeded data/ folder with appearance.json, models_ready.json, nikki_voice_prompt.pt
     data_dir = dist_dir / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     app_json = data_dir / "appearance.json"

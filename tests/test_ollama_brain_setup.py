@@ -17,7 +17,7 @@ def test_is_ollama_url():
     assert om.is_ollama_url("http://127.0.0.1:11434/v1")
     assert om.is_ollama_url("http://localhost:11434")
     assert not om.is_ollama_url("https://openrouter.ai/api/v1")
-    assert not om.is_ollama_url("http://127.0.0.1:1234/v1")  # LM Studio
+    assert not om.is_ollama_url("http://127.0.0.1:1234/v1")
 
 
 def test_installed_configured_models_are_kept_in_order():
@@ -29,7 +29,6 @@ def test_untagged_name_matches_latest():
 
 
 def test_missing_model_falls_back_to_largest_fast_chat_model():
-    # llama3.2 isn't pulled: the 7B (under the size cap) wins over the 14B; embed models never chat
     assert om.choose_models(["llama3.2"], INSTALLED) == ["qwen2.5:7b-instruct"]
 
 

@@ -20,8 +20,8 @@ import random
 
 from nikki.perception import window_avoid
 
-_ICON_GRID_W_FRACTION = 0.30  # icons occupy roughly the left third of the screen
-_ICON_GRID_H_FRACTION = 0.45  # ...and roughly the top half
+_ICON_GRID_W_FRACTION = 0.30
+_ICON_GRID_H_FRACTION = 0.45
 
 
 def icon_zone(screen_w: int, screen_h: int, pet_w: int, pet_h: int) -> tuple[tuple[int, int], tuple[int, int]]:

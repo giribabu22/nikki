@@ -53,7 +53,6 @@ def test_emotion_rules_for_friendly_bonding():
 def test_build_context_generates_late_night_caring_signal(monkeypatch):
     """At 4 AM (like pre-dawn work sessions), build_context includes late-night caring advice."""
     state = NikkiState()
-    # Mock datetime hour to 4 AM
     class MockDatetime:
         @classmethod
         def now(cls):
@@ -91,4 +90,4 @@ def test_system_prompt_emphasizes_true_friendship():
     assert "health" in llm._SYSTEM_PROMPT
     assert "empathy" in llm._SYSTEM_PROMPT
     assert "Validate their feelings" in llm._SYSTEM_PROMPT
-    assert "How can I help you?" in llm._SYSTEM_PROMPT  # strictly forbidden list
+    assert "How can I help you?" in llm._SYSTEM_PROMPT

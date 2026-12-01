@@ -21,7 +21,6 @@ from nikki.core.intents import ActionResult, REGISTRY, Risk
 _MAX_PLANNER_STEPS = 5
 
 
-# Tools exposed to the OpenAI function calling schema
 TOOL_DEFINITIONS = [
     {
         "type": "function",
@@ -565,9 +564,6 @@ TOOL_DEFINITIONS = [
 ]
 
 
-# M9 (docs/NIKKI_UI_AUTOMATION_PLAN.md): working inside app windows. Offered
-# only while NIKKI_UI_AUTOMATION is on. Deliberately no "read" tool: field
-# contents never go to the model -- the user can ask Nikki to read aloud.
 def _ui_tool_definitions() -> list[dict]:
     apps = ", ".join(sorted(ui_policy.allowed_apps())) or "none"
     app_param = {"type": "string", "description": f"The app, e.g. 'notepad'. Only these work: {apps}"}
@@ -677,10 +673,6 @@ class AIPlanner:
         self.browser = browser
 
     def _say(self, text: str) -> None:
-        # Through the Orchestrator's speech gateway when the state carries
-        # one (BrowserWorker wires this); plain tts.say otherwise -- same
-        # fallback respond() uses (nikki/core/intents.py). Pacing-only, no
-        # mood: never perform(), these two lines never carried a body action.
         orchestrator = getattr(self.state, "orchestrator", None)
         (orchestrator.say if orchestrator is not None else tts.say)(text)
 
@@ -688,14 +680,13 @@ class AIPlanner:
         """Executes a single tool through the Intent Registry or agenda/thread subsystems."""
         journal = getattr(self.state, "journal", None)
 
-        # 1. AI Scheduling and Asking abstractions
         if tool_name == "ask_user":
             q = args.get("question", "")
             if getattr(self.state, "threads", None):
                 self.state.threads.open(threads.AI_QUESTION, q, context={"source": "ai_planner"})
             if journal:
                 journal.record("action", f"ask_user: {q}", {"intent": "ask_user", "detail": q})
-            self._say(q)  # the question has to be heard for the next tap to answer it
+            self._say(q)
             return ActionResult(intent="ASK_USER", ok=True, speech=q)
 
         if tool_name == "propose_later":
@@ -717,13 +708,11 @@ class AIPlanner:
         if tool_name == "list_windows":
             return self._list_windows()
 
-        # The model may not start a destructive click; the user has to say it.
         if tool_name == "click_control" and ui_policy.is_destructive(str(args.get("control", ""))):
             return ActionResult(intent="UI_CLICK_CONTROL", ok=False,
                                 data={"for_model": {"error": "destructive_needs_user",
                                                     "hint": "Ask the user to say this click themselves."}})
 
-        # 2. Check if this tool is handled by the MCP subsystem
         try:
             from nikki.core.mcp import MCPClient
             client = MCPClient.get_instance()
@@ -744,23 +733,16 @@ class AIPlanner:
         except Exception as e:
             debug_log.log("planner", action="mcp_error", tool=tool_name, error=str(e))
 
-        # 3. Map tool to Intent Registry command text
         command_text = self._map_tool_to_command(tool_name, args)
         if not command_text:
             return ActionResult(intent=tool_name, ok=False, speech=f"Unknown tool {tool_name}")
 
-        # Intent lookup to check risk level
         matched = REGISTRY.match(command_text)
         if matched:
             intent, match_info = matched
-            # Prohibit HIGH risk intents from AI planner outright
             if intent.risk == Risk.HIGH:
                 return ActionResult(intent=intent.name, ok=False, speech="This action is restricted.")
 
-            # MEDIUM risk requires confirmation thread. An intent's own
-            # confirm_prompt words it ("Should I click Save in Notepad?");
-            # None from it means nothing would happen, so dispatch below
-            # runs the handler, which explains.
             if intent.risk == Risk.MEDIUM:
                 if intent.confirm_prompt is not None:
                     q = REGISTRY.confirm_question(intent, command_text, match_info)
@@ -774,11 +756,8 @@ class AIPlanner:
                     self._say(q)
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
-        # Dispatch execution
         res = REGISTRY.dispatch(self.state, command_text, browser=self.browser, source="ai_planner")
         if res is None:
-            # Nothing matched: tell the model it failed rather than letting
-            # it believe (and tell the user) the action happened.
             return ActionResult(intent=tool_name, ok=False, speech=f"I couldn't do '{command_text}'.")
         if journal:
             journal.record("action", f"planner {tool_name}: {command_text}",
@@ -833,8 +812,6 @@ class AIPlanner:
         elif tool_name == "click_control":
             return f"click {args.get('control', '')} in {args.get('app', '')}"
         elif tool_name == "type_into_control":
-            # Quoted, so the text survives the round trip through the
-            # command parser even when it contains "into" or "in".
             control, app = args.get("control"), args.get("app", "")
             target = f"the {control} in {app}" if control else app
             return f'type "{args.get("text", "")}" into {target}'
@@ -942,7 +919,6 @@ class AIPlanner:
         this utterance when commands.handle recorded it."""
         result = PlanResult()
         if not llm.available():
-            # Inert without API key
             return result
 
         context_payload = llm.build_context(self.state, query=user_prompt)
@@ -962,20 +938,15 @@ class AIPlanner:
 
         messages = [{"role": "system", "content": system_instruction}, *(history or [])]
         last = history[-1] if history else None
-        # endswith: build_history may prefix a turn with "[2 hours later] ".
         if not last or last.get("role") != "user" or not last.get("content", "").endswith(user_prompt):
             messages.append({"role": "user", "content": user_prompt})
 
         for step_idx in range(_MAX_PLANNER_STEPS):
-            # Room for a real answer, and a temperature that still picks
-            # tools reliably without sounding flat. Transport, retry and
-            # logging are llm's (chat_with_tools).
             message = llm.chat_with_tools(messages, tool_definitions(user_prompt), max_tokens=300, temperature=0.6)
             if message is None:
                 result.ok = False
                 break
             try:
-                # If model requested tool calls
                 tool_calls = message.get("tool_calls")
                 if tool_calls:
                     messages.append(message)
@@ -996,7 +967,6 @@ class AIPlanner:
                             "content": json.dumps(tool_result_content(action_res)),
                         })
                 else:
-                    # Final assistant speech ("content": null is no speech).
                     result.final_speech = (message.get("content") or "").strip()
                     break
             except Exception as exc:

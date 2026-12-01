@@ -22,11 +22,6 @@ from nikki.core import debug_log
 from nikki.core.speech_arbiter import SpeechArbiter, one_sentence, quote_snippet
 from nikki.interaction import tts
 
-# The 60 s behavioural tick (see BrowserWorker.submit_tick). The other ten
-# timers bubble.py creates for itself -- animation, blink, wander, mood,
-# gesture polling, window follow -- are tied deeply into Bubble's own
-# painting and physics state; folding those into the schedule too is a
-# separate, larger migration, not attempted here.
 TICK_MS = 60_000
 
 
@@ -41,7 +36,7 @@ class Turn:
     heard: list[str] = field(default_factory=list)
     said: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    status: str | None = None  # the last listen's stt.last_status
+    status: str | None = None
     error: str | None = None
     ended: float | None = None
 
@@ -254,27 +249,6 @@ class CompanionOrchestrator:
     def _on_said(self, text: str, mood: str | None, priority: str | None) -> None:
         self.trace.said(text, mood, priority)
 
-    # The two doors spoken lines pass through -- today a direct,
-    # behaviour-preserving forward to tts.say/perform (every call already
-    # reaches the trace through the said-listener hook regardless of which
-    # door it came in by). Deliberately TWO methods, mirroring tts.say and
-    # tts.perform exactly, rather than one method that branches on whether a
-    # mood was given: tts.say(text, mood=X) is pacing/pitch ONLY, no body
-    # action, while tts.perform(text, emotion=X) resolves a body, priority
-    # and intensity FROM that emotion (see tts.py's module docstring --
-    # "a mood alone must not imply a body action"). Collapsing those into
-    # one method would make a migrated call site silently gain a body
-    # flourish it never had. A migration is a pure rename: `tts.say(...)` to
-    # `orchestrator.say(...)`, `tts.perform(...)` to `orchestrator.perform(...)`.
-    #
-    # The point of having these doors at all is so the speak-or-not gate
-    # merge (Phase 2's consolidation of the eight overlapping gates:
-    # state_machine tiers, reactions cooldowns, the ambient gap,
-    # social_awareness, character_brain.hold_reason, agenda TTLs,
-    # dialogue_quality, the Behavior Director) adds its check here, once,
-    # instead of at each remaining direct-tts call site. Callers migrate one
-    # at a time, as the plan calls for -- this is not a mass rewrite of
-    # command_intents.py.
     def say(self, text: str, mood: str | None = None, *, reason: str | None = None, source: str = "reply", **kwargs):
         if reason:
             self.trace.expect_reason(text, reason, source)

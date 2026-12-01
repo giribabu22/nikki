@@ -48,16 +48,13 @@ def test_scheduler_starts_on_wander():
 
 def test_check_returns_none_while_current_goal_still_holding_duration():
     scheduler = DailyLifeScheduler(rng=random.Random(0))
-    # First check picks a goal and sets a duration -- calling again
-    # immediately (same `now`) must not re-pick.
     scheduler.check(_signals(), now=0.0)
     assert scheduler.check(_signals(), now=0.01) is None
 
 
 def test_check_picks_nap_once_sleepy_and_duration_elapses():
     scheduler = DailyLifeScheduler(rng=_PreferNapRng())
-    scheduler.check(_signals(), now=0.0)  # seed at WANDER's duration
-    # Force past any WANDER duration (max 180s) with a very sleepy signal.
+    scheduler.check(_signals(), now=0.0)
     result = scheduler.check(_signals(sleepiness=90.0), now=1000.0)
     assert result == goals.NAP
     assert scheduler.current_goal == goals.NAP
@@ -102,8 +99,6 @@ def test_goal_does_not_flip_every_tick_at_stable_signals():
     scheduler = DailyLifeScheduler(rng=random.Random(0))
     scheduler.check(_signals(), now=0.0)
     first_goal = scheduler.current_goal
-    # Ticks 60s apart (background_tick cadence) shouldn't all immediately
-    # flip the goal -- it should hold for at least its picked duration.
     changed_immediately = scheduler.check(_signals(), now=60.0)
     assert changed_immediately is None
     assert scheduler.current_goal == first_goal

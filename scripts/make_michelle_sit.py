@@ -24,10 +24,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import blend_3d_models  # noqa: E402
-import retarget_michelle_clips as R  # noqa: E402
+import blend_3d_models
+import retarget_michelle_clips as R
 
-BREATH_MS = 4200  # one slow breath: out, in, out
+BREATH_MS = 4200
 
 
 def _unit(v) -> np.ndarray:
@@ -55,17 +55,16 @@ def _mirror(v) -> list[float]:
     return [-v[0], v[1], v[2]]
 
 
-# Bone -> the direction (world) from this joint to its child joint.
 _LEFT = {
-    "LeftUpLeg": (0.22, 0.70, 0.68),  # knees drawn up, a little apart
-    "LeftLeg": (-0.02, -0.72, 0.69),  # shins down to feet flat near her
-    "LeftFoot": (0.02, -0.15, 0.99),  # feet flat on the ground
-    "LeftArm": (0.18, -0.55, 0.82),  # arms forward...
-    "LeftForeArm": (-0.10, 0.05, 0.99),  # ...forearms resting across her knees
+    "LeftUpLeg": (0.22, 0.70, 0.68),
+    "LeftLeg": (-0.02, -0.72, 0.69),
+    "LeftFoot": (0.02, -0.15, 0.99),
+    "LeftArm": (0.18, -0.55, 0.82),
+    "LeftForeArm": (-0.10, 0.05, 0.99),
 }
 _SLEEP_LEFT = {
     **_LEFT,
-    "LeftArm": (0.10, -0.45, 0.89),  # arms folded over her knees, head down on them
+    "LeftArm": (0.10, -0.45, 0.89),
     "LeftForeArm": (-0.55, 0.10, 0.83),
 }
 
@@ -89,8 +88,8 @@ _CHILD = {
     "RightArm": "RightForeArm", "RightForeArm": "RightHand",
 }
 
-SIT_HIPS_Y = 17.0  # world height of the hips node when seated on the ground
-SIT_HIPS_Z = -8.0  # sits back a little, so her knees and feet stay in frame
+SIT_HIPS_Y = 17.0
+SIT_HIPS_Z = -8.0
 
 
 def build_pose(bones, order, root, base_local, targets, breath: float):
@@ -104,7 +103,7 @@ def build_pose(bones, order, root, base_local, targets, breath: float):
         if b in targets and b in _CHILD and _CHILD[b] in bones:
             target = np.array(targets[b], dtype=float)
             if breath and b in ("Spine1", "Neck"):
-                target = target + np.array([0, 0, -0.03 * breath])  # chest rises: a touch more upright
+                target = target + np.array([0, 0, -0.03 * breath])
             if breath and b in ("LeftArm", "RightArm"):
                 target = target + np.array([0, 0.02 * breath, 0])
             current = R.qrot(g, bones[_CHILD[b]][1])
@@ -116,9 +115,9 @@ def build_pose(bones, order, root, base_local, targets, breath: float):
     return local
 
 
-PERCH_HIPS_Y = 62.0  # world height of the hips when sitting on a ledge, feet hanging below
+PERCH_HIPS_Y = 62.0
 PERCH_HIPS_Z = -4.0
-PERCH_SWING_MS = 4800  # one slow swing of the legs, forward and back
+PERCH_SWING_MS = 4800
 
 
 def _perch_targets(swing: float) -> dict[str, tuple]:

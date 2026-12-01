@@ -38,7 +38,6 @@ class ConnectionManager:
             if self.config.env:
                 env.update(self.config.env)
 
-            # Ensure PYTHONPATH contains project root so nikki modules are found
             project_root = str(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
             existing_pythonpath = env.get("PYTHONPATH", "")
             env["PYTHONPATH"] = f"{project_root};{existing_pythonpath}" if existing_pythonpath else project_root
@@ -87,8 +86,7 @@ class ConnectionManager:
         """Call a tool on the active session and return the text result."""
         session = await self.connect()
         response = await session.call_tool(name, arguments)
-        
-        # Extract text content
+
         output_parts: list[str] = []
         for item in response.content:
             text = getattr(item, "text", None)

@@ -19,7 +19,7 @@ class LevelMeter:
         self._lock = threading.Lock()
         self._stream: sd.InputStream | None = None
 
-    def _callback(self, indata, frames, time_info, status) -> None:  # noqa: ARG002 (sounddevice callback signature)
+    def _callback(self, indata, frames, time_info, status) -> None:
         rms = float(np.sqrt(np.mean(np.square(indata))))
         with self._lock:
             self._level = min(rms * 15.0, 1.0)

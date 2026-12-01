@@ -26,7 +26,7 @@ _MIN_CHUNK_MIN = 15
 class Block:
     start: datetime
     end: datetime
-    kind: str  # meeting | task | break
+    kind: str
     title: str
     task_id: str | None = None
 
@@ -123,7 +123,7 @@ def build_plan(
     placed: list[Block] = []
     overflow_chunks: list[tuple[Task, int, str]] = []
     cursors = [s for s, _ in free]
-    run_min = [0] * len(free)  # minutes worked in a row, per free interval
+    run_min = [0] * len(free)
 
     for task, minutes, title in chunks:
         need = timedelta(minutes=minutes)
@@ -144,7 +144,6 @@ def build_plan(
         else:
             overflow_chunks.append((task, minutes, title))
 
-    # A chunk that only missed its slot because of a break may still fit a gap without one.
     still_over: list[tuple[Task, int, str]] = []
     for task, minutes, title in overflow_chunks:
         need = timedelta(minutes=minutes)
@@ -181,15 +180,13 @@ def describe_plan(plan: DayPlan, now: datetime, limit: int = 4) -> str:
     return text.strip() or "Your day is clear."
 
 
-# -- keeping the plan and carrying what slipped (P6.5) --------------------------
-
 from pathlib import Path
 
 from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
 PLAN_FILE = DATA_DIR / "day_plan.json"
-STRIKES = 3  # carried this many days in a row -> ask drop / shrink / keep
+STRIKES = 3
 
 
 def plan_lines(plan: DayPlan) -> list[str]:

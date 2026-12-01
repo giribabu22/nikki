@@ -27,9 +27,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import blend_3d_models  # noqa: E402
-import make_michelle_sit as S  # noqa: E402
-import retarget_michelle_clips as R  # noqa: E402
+import blend_3d_models
+import make_michelle_sit as S
+import retarget_michelle_clips as R
 
 
 def _unit(v) -> np.ndarray:
@@ -52,7 +52,7 @@ def convert(clip: dict, bones, order, root) -> tuple[list[float], list[dict], li
     rest_s = {b: _unit(v) for b, v in clip["rest_dirs"].items()}
     base = {b: bones[b][2] for b in bones}
     hips_rest = _hips_world_rest(bones, root)
-    k = hips_rest[1] / clip["rest_hip_height_m"]  # metres -> Michelle's units
+    k = hips_rest[1] / clip["rest_hip_height_m"]
     times, poses, hips = [], [], []
     for f in clip["frames"]:
         targets = {}
@@ -111,7 +111,6 @@ def main() -> int:
     if not name.startswith("sim"):
         sys.exit("sandbox clip names must start with 'sim' (keeps them apart from the hand-made clips)")
     action = args.action or "".join("_" + c.lower() if c.isupper() else c for c in name).lstrip("_")
-    # Built-in timeline names in Michelle.qml that would collide if a sim clip reuses them:
     builtin_timeline_names = {t[0] for t in R.TIMELINES if not t[0].startswith("sim")}
     if action in builtin_timeline_names and not action.startswith("sim_"):
         action = f"sim_{action}"

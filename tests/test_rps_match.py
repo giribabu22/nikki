@@ -23,7 +23,7 @@ def _play(captures, heard=(), picks=("scissors", "scissors", "scissors", "scisso
         capture = None
     else:
         captures = list(captures)
-        capture = lambda: captures.pop(0) if captures else None  # noqa: E731
+        capture = lambda: captures.pop(0) if captures else None
     won = games.rock_paper_scissors_match(capture, lambda: heard.pop(0) if heard else None, said.append, rng=_Rng(picks))
     return won, said
 
@@ -37,7 +37,7 @@ def test_counts_down_before_reading_your_hand():
         return "rock"
 
     games.rock_paper_scissors_match(capture, lambda: None, said.append, rng=_Rng(["scissors"] * 5))
-    assert order[0][1] == "Rock, paper, scissors... shoot!"  # never before the countdown
+    assert order[0][1] == "Rock, paper, scissors... shoot!"
 
 
 def test_best_of_three_with_the_score():

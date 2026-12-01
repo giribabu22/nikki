@@ -19,25 +19,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# FaceMesh indices (same topology gestures.py/head_pose.py use).
 MOUTH_LEFT, MOUTH_RIGHT = 61, 291
 UPPER_LIP = 13
 EYE_LEFT_OUTER, EYE_RIGHT_OUTER = 33, 263
 
-SMILE_HOLD_S = 0.7  # a passing twitch isn't a smile
-SMILE_COOLDOWN_S = 120.0  # she smiles back, she doesn't keep reacting
-_LEARN_FRAMES = 45  # ~1.5 s of your face before anything counts
-_BASELINE_ALPHA = 0.02  # how fast your neutral face is re-learned (lighting, posture)
-_WIDTH_GAIN = 0.10  # mouth this much wider than neutral (eye-distance units) ...
-_LIFT_GAIN = 0.03  # ... or corners this much higher -- either, strongly enough
-_SCORE_ON = 1.0  # combined score that counts as smiling
-_SCORE_OFF = 0.6  # and that ends it (hysteresis: no flicker at the edge)
+SMILE_HOLD_S = 0.7
+SMILE_COOLDOWN_S = 120.0
+_LEARN_FRAMES = 45
+_BASELINE_ALPHA = 0.02
+_WIDTH_GAIN = 0.10
+_LIFT_GAIN = 0.03
+_SCORE_ON = 1.0
+_SCORE_OFF = 0.6
 
 
 @dataclass(frozen=True)
 class MouthShape:
-    width: float  # mouth width / eye distance
-    lift: float  # corner height above the upper lip's centre / eye distance (up = positive)
+    width: float
+    lift: float
 
 
 def mouth_shape(landmarks) -> MouthShape | None:
@@ -59,7 +58,7 @@ def mouth_shape(landmarks) -> MouthShape | None:
         return None
     width = ((rx - lx) ** 2 + (ry - ly) ** 2) ** 0.5 / eyes
     corners_y = (ly + ry) / 2
-    return MouthShape(width=width, lift=(uy - corners_y) / eyes)  # image y grows downward
+    return MouthShape(width=width, lift=(uy - corners_y) / eyes)
 
 
 class ExpressionTracker:
@@ -112,7 +111,7 @@ class ExpressionTracker:
             return []
         self._smile_since = None
         if self.score < _SCORE_OFF:
-            self._learn(shape, alpha=_BASELINE_ALPHA)  # only a resting face teaches "neutral"
+            self._learn(shape, alpha=_BASELINE_ALPHA)
         return []
 
     def _learn(self, shape: MouthShape, alpha: float) -> None:

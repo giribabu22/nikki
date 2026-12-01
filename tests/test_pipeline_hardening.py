@@ -24,9 +24,6 @@ from nikki.interaction import tts
 from nikki.ui import bubble as ui
 
 
-# -- Recorded when heard ---------------------------------------------------------
-
-
 class _FakeModel:
     def __init__(self, fail_on=None):
         self.fail_on = fail_on
@@ -46,7 +43,7 @@ def voice(monkeypatch):
         monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
         monkeypatch.setattr(tts, "_worker_thread", None)
         monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
-        monkeypatch.setattr(tts, "_queue", queue.Queue())  # other tests' workers wait on the old one
+        monkeypatch.setattr(tts, "_queue", queue.Queue())
         played = []
         monkeypatch.setattr(tts.sd, "play", lambda *_a: played.append(tts.current_performance.text))
         monkeypatch.setattr(tts.sd, "wait", lambda: time.sleep(play_s))
@@ -63,7 +60,7 @@ def test_a_line_is_recorded_as_it_starts_playing_not_when_queued(voice):
     played, heard = voice(play_s=0.2)
     first = tts.say("First line of the reply.", wait=False)
     second = tts.say("Second line of the reply.", wait=False)
-    assert heard == []  # queued, not said yet
+    assert heard == []
     assert first.wait(5)
     assert heard[0] == "First line of the reply."
     assert second.wait(5)
@@ -78,9 +75,9 @@ def test_a_line_dropped_by_an_interruption_never_enters_the_history(voice):
     deadline = time.monotonic() + 5
     while not played and time.monotonic() < deadline:
         time.sleep(0.01)
-    tts.stop_speaking()  # cut off during the first line
+    tts.stop_speaking()
     assert first.wait(5) and second.wait(5)
-    assert heard == ["First line of the reply."]  # she started saying it; the second was never heard
+    assert heard == ["First line of the reply."]
 
 
 def test_a_line_that_fails_to_synthesize_is_not_recorded(voice):
@@ -98,7 +95,7 @@ def test_no_speaker_still_counts_as_said(voice, monkeypatch):
 
     monkeypatch.setattr(tts.sd, "play", no_device)
     tts.say("You can still read this one.")
-    assert heard == ["You can still read this one."]  # the bubble showed it
+    assert heard == ["You can still read this one."]
 
 
 def test_a_playback_error_after_starting_records_the_line_once(voice, monkeypatch):
@@ -110,9 +107,6 @@ def test_a_playback_error_after_starting_records_the_line_once(voice, monkeypatc
     monkeypatch.setattr(tts.sd, "wait", dies)
     tts.say("Halfway through this line.")
     assert heard == ["Halfway through this line."]
-
-
-# -- Planner on llm's transport -----------------------------------------------------
 
 
 class _Resp:
@@ -171,9 +165,6 @@ def test_planner_http_error_fails_cleanly(monkeypatch):
     assert planner.AIPlanner(_planner_state()).plan_and_run("hi").ok is False
 
 
-# -- Never send the key in the clear -------------------------------------------------
-
-
 @pytest.mark.parametrize("url, allowed", [
     ("https://api.openai.com/v1", True),
     ("http://localhost:11434/v1", True),
@@ -208,12 +199,9 @@ def test_an_insecure_endpoint_sends_nothing(monkeypatch):
     assert sent == []
 
 
-# -- Debug log stays readable while music plays ----------------------------------------
-
-
 def _bare_bubble():
     b = ui.Bubble.__new__(ui.Bubble)
-    b.status = "thinking"  # not idle, so proximity/music are always gated out
+    b.status = "thinking"
     b._drag_offset = None
     b._is_wandering = False
     b._dancing_until = 0.0
@@ -224,7 +212,7 @@ def _bare_bubble():
 def test_per_tick_refusals_are_logged_once():
     b = _bare_bubble()
     debug_log.recent.clear()
-    for _ in range(90):  # three seconds of ticks with music on and the cursor nearby
+    for _ in range(90):
         b._dispatch_reaction("music")
         b._dispatch_reaction("proximity")
     refusals = [e for e in debug_log.recent if e["category"] == "reaction"]

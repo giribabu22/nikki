@@ -21,7 +21,6 @@ def _assert_one_sentence(text: str) -> None:
     stripped = text.strip()
     assert stripped
     assert stripped[-1] in ".!?"
-    # No multi-sentence breaks inside the explanation.
     body = stripped[:-1]
     assert ". " not in body and "? " not in body and "! " not in body
 
@@ -46,9 +45,6 @@ def _disable_real_tts(monkeypatch):
     monkeypatch.setattr(tts, "say", fake_say)
     monkeypatch.setattr(tts, "perform", lambda text, emotion=None, **kw: fake_say(text, mood=emotion, **kw))
     return spoken
-
-
-# -- SpeechArbiter gate consolidation ----------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -128,9 +124,6 @@ def test_character_brain_hold_reason_matches_speech_arbiter():
     )
     assert verdict.allow is False and verdict.code == "user_focused"
     _assert_one_sentence(verdict.reason)
-
-
-# -- "Why did you say that?" exit test ---------------------------------------
 
 
 def test_why_did_you_say_that_before_any_speech_is_honest(monkeypatch):
@@ -239,7 +232,6 @@ def test_why_did_you_say_that_explains_ambient_reaction_and_followup_question(mo
         _assert_one_sentence(first_answer)
         assert "cursor" in first_answer.lower()
 
-        # Asking a second time explains why she just gave the explanation.
         commands.handle("why did you say that", browser=None, state=state)
         second_answer = spoken[-1]
         _assert_one_sentence(second_answer)

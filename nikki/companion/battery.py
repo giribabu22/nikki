@@ -14,9 +14,7 @@ import psutil
 
 from nikki.interaction import tts
 
-# Plugging in below this is worth a "good call"; above it, silence.
 _MENTION_PLUG_IN_BELOW = 30
-# Unplugging at or below this is worth a heads-up; above it, silence.
 _MENTION_UNPLUG_AT_OR_BELOW = 40
 _LOW_AT_OR_BELOW = 15
 
@@ -35,8 +33,6 @@ _LOW = [
 _FULL = [
     "By the way, the battery's fully charged. You can unplug the charger whenever.",
 ]
-# The full-charge note is routine: it waits until she hasn't spoken for this
-# long, instead of tacking itself onto the end of whatever she just said.
 _LULL_S = 30.0
 
 
@@ -45,7 +41,7 @@ class BatteryMonitor:
         self._plugged: bool | None = None
         self._low_warned = False
         self._full_warned = False
-        self._saw_charging = False  # plugged in below 100% during this charging cycle
+        self._saw_charging = False
 
     def check(self) -> None:
         battery = psutil.sensors_battery()
@@ -57,7 +53,7 @@ class BatteryMonitor:
             self._plugged = battery.power_plugged
         elif battery.power_plugged != self._plugged:
             self._plugged = battery.power_plugged
-            self._full_warned = False  # a new charging cycle
+            self._full_warned = False
             self._saw_charging = False
             if self._plugged and percent < _MENTION_PLUG_IN_BELOW:
                 tts.say(random.choice(_CHARGING).format(percent=percent))
@@ -72,8 +68,6 @@ class BatteryMonitor:
 
         if battery.power_plugged and percent < 100:
             self._saw_charging = True
-        # Once per charging cycle she watched happen -- before this dedupe, a
-        # laptop parked at 100% got reminded every 60s background tick, all day.
         if (
             battery.power_plugged and percent >= 100 and self._saw_charging
             and not self._full_warned and self._lull()

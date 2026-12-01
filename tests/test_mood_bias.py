@@ -18,7 +18,7 @@ def needs(tmp_path):
 def test_glow_tint_brightens_with_excitement(needs):
     base = (100, 150, 200)
     needs._values["excitement"] = 90.0
-    needs._values["stress"] = 30.0  # resting stress, so no dimming
+    needs._values["stress"] = 30.0
     tinted = glow_tint(base, needs)
     assert tinted[0] > base[0]
     assert all(0 <= c <= 255 for c in tinted)

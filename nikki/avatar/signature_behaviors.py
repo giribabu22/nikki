@@ -38,8 +38,6 @@ _BASE_CHANCE = {
     "curiosity": 0.5,
 }
 
-# category -> (trait, "boost"|"reduce") -- same personality.factor() shape
-# used throughout the codebase's other trait multipliers.
 _TRAIT_BIAS = {
     "greeting": ("talkative", "boost"),
     "goodbye": ("talkative", "boost"),

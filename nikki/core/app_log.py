@@ -33,7 +33,7 @@ def setup(path: Path | None = None, level: int = logging.WARNING) -> logging.Log
             target, maxBytes=MAX_BYTES, backupCount=BACKUPS, encoding="utf-8", delay=True
         )
     except OSError:
-        return log  # logging must never stop the app from starting
+        return log
     handler._nikki_app_log = True  # type: ignore[attr-defined]
     handler.setFormatter(logging.Formatter(_FORMAT))
     handler.setLevel(level)

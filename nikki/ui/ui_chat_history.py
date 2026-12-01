@@ -34,7 +34,6 @@ class ConversationHistoryDialog(QDialog):
         main_layout.setContentsMargins(18, 16, 18, 16)
         main_layout.setSpacing(10)
 
-        # Header bar
         header = QHBoxLayout()
         self._title = QLabel("Recent Dialogue")
         self._title.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {self._pal.text};")
@@ -52,7 +51,6 @@ class ConversationHistoryDialog(QDialog):
 
         main_layout.addLayout(header)
 
-        # Search filter bar
         self._search_input = QLineEdit()
         self._search_input.setPlaceholderText("Search past dialogue...")
         self._search_input.setClearButtonEnabled(True)
@@ -64,7 +62,6 @@ class ConversationHistoryDialog(QDialog):
         self._search_input.textChanged.connect(self._filter_turns)
         main_layout.addWidget(self._search_input)
 
-        # Scrollable messages area
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setStyleSheet(
@@ -152,7 +149,6 @@ class ConversationHistoryDialog(QDialog):
             time_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
             top_row.addWidget(time_lbl)
 
-        # Quick copy button
         copy_btn = QPushButton("Copy")
         copy_btn.setFixedSize(42, 20)
         copy_btn.setCursor(Qt.PointingHandCursor)

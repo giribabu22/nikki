@@ -25,10 +25,8 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CONFIG_FILE = DATA_DIR / "gold_config.json"
 HISTORY_FILE = DATA_DIR / "gold_price_history.json"
 
-# Used as baseline fallback when live market fetch fails or runs offline
 BASELINE_PRICE = 8450.0
 
-# Only the latest price can come from the web; earlier days without records are simulated
 SIMULATION_NOTE = (
     "Only the price itself is live; the history behind the trend and score is simulated, "
     "so this isn't real buying advice."
@@ -49,11 +47,11 @@ DEFAULT_GOLD_CONFIG: Dict[str, Any] = {
 }
 
 CARAT_MULTIPLIERS: Dict[str, float] = {
-    "24k": 1.0,           # 24/24 (99.9% pure bullion)
-    "22k": 22.0 / 24.0,   # ~0.91667 (91.6% hallmark jewellery)
-    "18k": 18.0 / 24.0,   # 0.75 (75.0% diamond jewellery)
-    "14k": 14.0 / 24.0,   # ~0.58333 (58.3% daily wear)
-    "10k": 10.0 / 24.0,   # ~0.41667
+    "24k": 1.0,
+    "22k": 22.0 / 24.0,
+    "18k": 18.0 / 24.0,
+    "14k": 14.0 / 24.0,
+    "10k": 10.0 / 24.0,
 }
 
 CITY_MARKET_DIFFERENTIALS: Dict[str, Dict[str, Any]] = {
@@ -608,21 +606,18 @@ def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     current_price = history[-1]["price"]
 
-    # 1. 30-day low factor (0 - 25 points)
     low_30d = time_lows["low_30d"]["price"]
     high_30d = peaks["high_30d"]["peak_price"]
     range_30d = max(1.0, high_30d - low_30d)
     pos_30d = (current_price - low_30d) / range_30d
     score_30d_low = max(0.0, min(25.0, (1.0 - pos_30d) * 25.0))
 
-    # 2. 52-week (1-year) low factor (0 - 20 points)
     low_1y = time_lows["low_1y"]["price"]
     high_1y = peaks["all_time_high"]["peak_price"]
     range_1y = max(1.0, high_1y - low_1y)
     pos_1y = (current_price - low_1y) / range_1y
     score_1y_low = max(0.0, min(20.0, (1.0 - pos_1y) * 20.0))
 
-    # 3. Daily price drop factor (0 - 20 points)
     drop_pct = daily_drops["drop_pct"]
     if drop_pct >= 5.0:
         score_daily_drop = 20.0
@@ -637,15 +632,12 @@ def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         score_daily_drop = 0.0
 
-    # 4. Multi-day / monthly drop factor (0 - 15 points)
     drop_30d_pct = peaks["high_30d"]["drop_pct"]
     score_multi_drop = max(0.0, min(15.0, (drop_30d_pct / 10.0) * 15.0))
 
-    # 5. Moving Average discount factor (0 - 15 points)
     buy_signals_count = ma_signals.get("total_buy_signals", 0)
     score_ma = buy_signals_count * 5.0
 
-    # 6. Trend factor (0 - 5 points)
     ma30 = ma_signals["ma30"]["ma_price"]
     trend_down = current_price < ma30
     score_trend = 5.0 if trend_down else 1.0
@@ -761,7 +753,6 @@ def evaluate_gold_notifications(
     daily_drops = get_daily_price_drops(history)
     score_data = calculate_smart_buy_score(history)
 
-    # 1. New 30-day low trigger
     if time_lows["low_30d"]["at_low"] or time_lows["low_30d"]["above_low_pct"] <= 0.1:
         notifications.append({
             "type": "NEW_30D_LOW",
@@ -770,7 +761,6 @@ def evaluate_gold_notifications(
             "message": f"Gold reached a 30-day low of ₹{time_lows['low_30d']['price']}/g.",
         })
 
-    # 2. Daily price drop trigger
     if daily_drops["drop_pct"] >= drop_thresh:
         notifications.append({
             "type": "SIGNIFICANT_DAILY_DROP",
@@ -779,7 +769,6 @@ def evaluate_gold_notifications(
             "message": f"Gold price fell {daily_drops['drop_pct']}% in a single day to ₹{current_price}/g.",
         })
 
-    # 3. High Buy Score trigger
     score = score_data["score"]
     if score >= score_thresh:
         notifications.append({
@@ -789,7 +778,6 @@ def evaluate_gold_notifications(
             "message": f"Gold Smart Buy Score is {score}/100 ({score_data['category']}). Excellent time to consider buying.",
         })
 
-    # 4. Below target price trigger
     if tgt is not None and current_price <= tgt:
         diff = round(tgt - current_price, 2)
         notifications.append({

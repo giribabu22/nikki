@@ -42,16 +42,8 @@ SEMANTIC_MEMORY_FILE = DATA_DIR / "semantic_memory.json"
 
 _PASSIVE_MEMORY_ENV = "NIKKI_PASSIVE_MEMORY"
 
-# A fact is never forgotten just for being old *unless* it's this unused for
-# this long AND below the importance floor is_stale() checks -- see
-# prune_stale(). Facts default to a fairly high importance (see remember())
-# since "the user told me this directly" is a strong signal, so most facts
-# never hit this in practice; it exists so a long-abandoned or superseded
-# fact can still eventually be pruned rather than accumulating forever.
-_DEFAULT_MAX_UNUSED_S = 180 * 86400  # ~6 months
+_DEFAULT_MAX_UNUSED_S = 180 * 86400
 
-# (keywords, predicate) -- first match wins; a phrase matching none of these
-# still becomes a "note" fact rather than being dropped.
 _VERB_PREDICATES = (
     (("decided to", "decided on", "chose", "went with", "picked", "settled on"), "decision"),
     (("learned that", "learned", "found out that"), "lesson"),
@@ -79,7 +71,7 @@ def parse_remember_command(text: str) -> tuple[str, str] | None:
         return None
     rest = text[idx + len(marker) :].strip(" .!?")
     if not rest or rest.lower() == "i":
-        return None  # "remember that i" / "remember that" with nothing else -- no content to store
+        return None
     rest_l = rest.lower()
     for keywords, predicate in _VERB_PREDICATES:
         for kw in keywords:
@@ -97,11 +89,6 @@ def passive_memory_enabled() -> bool:
     return os.getenv(_PASSIVE_MEMORY_ENV, "false").strip().lower() == "true"
 
 
-# (compiled pattern, predicate) -- deliberately narrow: stable
-# self-disclosure shapes only (name/job/location/pet), each captured group
-# trimmed at the first clause boundary so a run-on sentence doesn't get
-# swallowed whole. No "I'm/I feel X" pattern on purpose -- that shape is
-# dominated by transient mood statements ("I'm so tired"), not facts.
 _PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmy name is ([a-z][\w' -]{1,40})", re.I), "name"),
     (re.compile(r"\bi'?m called ([a-z][\w' -]{1,40})", re.I), "name"),
@@ -114,8 +101,6 @@ _PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmy (?:dog|cat|pet)'s name is ([\w' -]{1,40})", re.I), "pet_name"),
     (re.compile(r"\bmy (?:dog|cat|pet) is named ([\w' -]{1,40})", re.I), "pet_name"),
 )
-# Decisions and lessons keep their reason ("... because it works offline"),
-# so they are cut at sentence punctuation only, not at clause words.
 _PASSIVE_REASONED: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\b(?:i|we)(?:'ve)? decided to ([\w' ,-]{3,140})", re.I), "decision"),
     (re.compile(r"\bi(?:'ll| will) go with ([\w' ,-]{3,140})", re.I), "decision"),
@@ -175,11 +160,6 @@ class SemanticMemoryStore:
         self._path = path
         self._lock = threading.Lock()
         self._facts: list[dict] = self._load()
-        # subject/predicate/value(lower) -> index in self._facts, so
-        # remember()'s "is this a duplicate?" check is a dict lookup instead
-        # of a linear scan over every stored fact. Rebuilt wholesale after
-        # any operation that removes/reorders entries (forget*) -- those are
-        # already O(n) by nature, so an O(n) rebuild alongside them is free.
         self._index: dict[tuple[str, str, str], int] = self._build_index()
 
     def _build_index(self) -> dict[tuple[str, str, str], int]:

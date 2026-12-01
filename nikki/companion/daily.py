@@ -76,7 +76,7 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     a needs-based focus suggestion into one spoken briefing. Closes with a
     JARVIS-style prompt so the user knows Nikki is ready to go."""
     now = now or datetime.now()
-    day_str = now.strftime("%A, %B %d")  # e.g. "Sunday, August 17"
+    day_str = now.strftime("%A, %B %d")
     user_name = None
     if hasattr(state, "semantic_memory") and state.semantic_memory is not None:
         names = state.semantic_memory.facts_for("name")
@@ -85,7 +85,6 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     greeting = f"Good morning, {user_name}! It's {day_str}." if user_name else f"Good morning! It's {day_str}."
     parts = [greeting]
 
-    # Meetings
     agenda = meetings.today_agenda(now)
     if agenda:
         names = ", ".join(f"{m['name']} at {m['start']}" for m in agenda[:3])
@@ -94,7 +93,6 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     else:
         parts.append("Your calendar is clear today.")
 
-    # Reminders: count + speak the first one
     pending = state.reminders.pending(now)
     if pending:
         first = pending[0]
@@ -105,7 +103,6 @@ def morning_briefing(state, now: datetime | None = None) -> str:
         else:
             parts.append(f"You have {len(pending)} reminders pending. {first_text}")
 
-    # Open to-dos (if any)
     notes_store = getattr(state, "notes", None)
     if notes_store is not None and hasattr(notes_store, "pending_todos"):
         open_todos = notes_store.pending_todos()
@@ -120,22 +117,16 @@ def morning_briefing(state, now: datetime | None = None) -> str:
         names = ", ".join(i["text"] for i in carried[:2])
         parts.append(f"{len(carried)} carried over from yesterday: {names}. I'll fit them in first.")
 
-    # Weather (if configured)
     weather_line = _weather_line()
     if weather_line:
         parts.append(f"Weather: {weather_line}.")
 
-    # Battery — only call it out when critical (below 30% and discharging)
     battery = psutil.sensors_battery()
     if battery is not None and not battery.power_plugged and battery.percent < 30:
         parts.append(f"Heads up: battery is down to {int(battery.percent)} percent. Might want to plug in.")
 
-    # M3: yesterday, from the session journal and interview history. (The
-    # old needs-based lines read Nikki's own stress/energy out as if they
-    # were the user's, and are gone.)
     parts.extend(_yesterday_lines(state, now))
 
-    # JARVIS-style closing prompt
     parts.append("That's your briefing. What are we starting with?")
 
     return " ".join(parts)
@@ -173,9 +164,6 @@ def _yesterday_lines(state, now: datetime) -> list[str]:
     return lines
 
 
-# What the day's feelings (the journal's emotion_update entries) add up to,
-# for the recap: the cause she reacted to most warmly, in one line. Only
-# causes worth thanking you for -- never "you teased me five times".
 _RECAP_FEELINGS = {
     "user_accomplished": "I was really proud of you for getting things done.",
     "build_success": "I was really proud of you for getting things done.",
@@ -237,9 +225,6 @@ def evening_recap(state, now: datetime | None = None) -> str:
 
     fired = state.reminders.fired_today(now)
     if fired:
-        # A recurring reminder ("every minute to stretch") can fire dozens
-        # of times a day -- collapse repeats into one "text (Nx)" entry
-        # each instead of reading out every single occurrence.
         counts = Counter(fired)
         summary = ", ".join(
             f"{what} ({count}x)" if count > 1 else what for what, count in counts.items()

@@ -47,42 +47,26 @@ from nikki.interaction.tts import sd
 
 _ENV = "NIKKI_VOICE_INTERRUPT"
 _SAMPLE_RATE = 16_000
-_SPIKE_MULTIPLIER = 2.5  # current level must exceed the rolling baseline by this much
-_MIN_SPIKE_S = 0.35  # sustained above-baseline duration before it counts as "someone's talking"
-_BASELINE_ALPHA = 0.05  # exponential-moving-average smoothing for the adaptive baseline
-_MIN_ABS_RMS = 0.01  # floor so near-silence rounding noise can never itself count as a spike
+_SPIKE_MULTIPLIER = 2.5
+_MIN_SPIKE_S = 0.35
+_BASELINE_ALPHA = 0.05
+_MIN_ABS_RMS = 0.01
 
-# -- echo-aware mode (a reference signal is given) --------------------------
-BLOCK_S = 0.02  # 20 ms input blocks: steady timing for the sustain check
-# Over this long, sustained, beyond what her voice + the room explain = you.
+BLOCK_S = 0.02
 MIN_SPIKE_S = 0.2
-# How far above what her voice and the room explain the mic must be. Tuned
-# by simulation (her bleed 0.02-0.2 RMS, +-35% jitter, 20-40 ms echo delay):
-# no self-triggers, ~0.26 s average to catch someone talking over her.
 ECHO_MARGIN = 1.8
 NOISE_MARGIN = 2.0
-# Her gaps between words briefly read as "not over"; the sustain timer only
-# drains at this share of real time there instead of resetting.
 _SUSTAIN_LEAK = 0.25
-# Her voice heard this long (while clearly speaking) before it may fire.
 CALIBRATION_S = 0.6
-_LEARN_ALPHA = 0.08  # EMA weight for noise/coupling updates
-_REVERB_BLOCKS = 2  # expected bleed uses her loudest level of the last 40 ms
-_SPEAKING_REF = 0.3  # reference above this: she's clearly mid-word (learn coupling)
-_QUIET_REF = 0.05  # reference below this: she's silent (learn the room)
+_LEARN_ALPHA = 0.08
+_REVERB_BLOCKS = 2
+_SPEAKING_REF = 0.3
+_QUIET_REF = 0.05
 
-# -- handing what you said to speech recognition ------------------------------
-# The words that interrupted her were spoken before any listen() opened. The
-# listener keeps the last _RING_S of mic audio; when it fires, its still-open
-# stream becomes a HandoffSource that the next listen reads from -- the audio
-# from PREROLL_S before you started, then live, with no gap -- so "wait,
-# actually, make it Friday" arrives whole. Unclaimed after HANDOFF_CLAIM_S, it
-# closes. Only with the default microphone (no NIKKI_MIC), so the handoff and
-# a normal listen hear the same device.
 _RING_S = 1.5
 PREROLL_S = 0.25
 HANDOFF_CLAIM_S = 3.0
-_READ_WAIT_S = 0.5  # a read with nothing new gives up after this (as silence)
+_READ_WAIT_S = 0.5
 
 
 def enabled() -> bool:
@@ -110,19 +94,15 @@ class VoiceInterruptListener:
         self._on_trigger = on_trigger
         self._spike_multiplier = spike_multiplier
         self._min_spike_s = min_spike_s
-        # Echo-aware mode: reference() is her own voice level now (0-1).
-        # What it learns survives from line to line (same room, same mic).
         self._reference = reference
         self._noise: float | None = None
         self._coupling = 0.0
         self._calibrated_s = 0.0
         self._recent_ref: deque = deque(maxlen=_REVERB_BLOCKS)
         self._over_s = 0.0
-        # Recent mic audio (16-bit PCM, one entry per block) and where the
-        # sound that fired started, for the handoff.
         self._ring: deque = deque(maxlen=max(1, int(_RING_S / BLOCK_S)))
-        self._blocks_seen = 0  # blocks ever added to the ring (it rolls)
-        self._spike_start_block: int | None = None  # in _blocks_seen numbering
+        self._blocks_seen = 0
+        self._spike_start_block: int | None = None
         self._stream_sink: dict | None = None
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
@@ -131,7 +111,7 @@ class VoiceInterruptListener:
         self._triggered = False
         self._generation: int | None = None
 
-    def _callback(self, indata, frames, time_info, status) -> None:  # noqa: ARG002 (sounddevice callback signature)
+    def _callback(self, indata, frames, time_info, status) -> None:
         rms = float(np.sqrt(np.mean(np.square(indata))))
         if self._reference is not None:
             self._ring.append(_pcm16(indata))
@@ -143,7 +123,7 @@ class VoiceInterruptListener:
             if self._triggered:
                 return
             if self._baseline <= 0.0:
-                self._baseline = rms  # seed the baseline on the very first block
+                self._baseline = rms
             else:
                 self._baseline = (1 - _BASELINE_ALPHA) * self._baseline + _BASELINE_ALPHA * rms
             is_spike = rms > _MIN_ABS_RMS and rms > self._baseline * self._spike_multiplier
@@ -187,7 +167,6 @@ class VoiceInterruptListener:
             else:
                 self._over_s = max(0.0, self._over_s - block_s * _SUSTAIN_LEAK)
             if not over and self._over_s == 0.0:
-                # Nobody talking over her: learn from it.
                 if loudest < _QUIET_REF:
                     self._noise += _LEARN_ALPHA * (rms - self._noise)
                 elif ref > _SPEAKING_REF:
@@ -209,7 +188,7 @@ class VoiceInterruptListener:
         16-bit PCM -- what you'd said by the time she stopped."""
         with self._lock:
             blocks = list(self._ring)
-            first = self._blocks_seen - len(blocks)  # number of the oldest block still held
+            first = self._blocks_seen - len(blocks)
             spike = self._spike_start_block if self._spike_start_block is not None else self._blocks_seen
         start = max(0, spike - int(PREROLL_S / BLOCK_S) - first)
         return b"".join(blocks[start:])
@@ -254,8 +233,6 @@ class VoiceInterruptListener:
             self._ring.clear()
             self._blocks_seen = 0
             self._spike_start_block = None
-        # Each stream feeds this listener until detach() points it at a
-        # HandoffSource instead.
         sink: dict = {"sink": None}
 
         def callback(indata, frames, time_info, status):
@@ -271,9 +248,6 @@ class VoiceInterruptListener:
             self._stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, blocksize=blocksize, callback=callback)
             self._stream.start()
         except Exception:
-            # No input device, device busy in exclusive mode, etc -- the
-            # interrupt just doesn't fire this window; never worth failing
-            # the speech itself over.
             self._stream = None
 
     def stop(self) -> None:
@@ -308,7 +282,7 @@ class HandoffSource(sr.AudioSource):
         self._buffer = bytearray(preroll)
         self._cond = threading.Condition()
         self._closed = False
-        self.stream = self  # what speech_recognition reads from
+        self.stream = self
         self._expiry = threading.Timer(HANDOFF_CLAIM_S, self._expire)
         self._expiry.daemon = True
         self._expiry.start()
@@ -328,7 +302,6 @@ class HandoffSource(sr.AudioSource):
                 return b""
             chunk = bytes(self._buffer[:wanted])
             del self._buffer[:wanted]
-        # A late device: keep the recognizer's clock running with silence.
         return chunk + b"\0" * (wanted - len(chunk))
 
     def _expire(self) -> None:

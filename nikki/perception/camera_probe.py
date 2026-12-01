@@ -14,8 +14,8 @@ import sys
 
 import cv2
 
-_MAX_INDEX = 5  # probe 0..5; more than almost anyone will ever have plugged in
-_PREVIEW_SECONDS = 4  # per index, per backend -- long enough to glance and compare
+_MAX_INDEX = 5
+_PREVIEW_SECONDS = 4
 
 
 def _try_open(index: int, backend, backend_name: str) -> None:

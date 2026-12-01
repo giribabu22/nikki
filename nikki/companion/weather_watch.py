@@ -27,7 +27,7 @@ import threading
 from nikki.core.config import HOME_LOCATION
 
 _POLL_MIN_DEFAULT = 30.0
-_UNSET = object()  # distinguishes "never polled yet" from a real None (unclassified) condition
+_UNSET = object()
 
 _RAIN_WORDS = ("rain", "drizzle", "shower", "thunderstorm", "sleet")
 _SNOW_WORDS = ("snow", "blizzard", "flurr")
@@ -94,7 +94,7 @@ class WeatherWatcher:
 
     def start(self) -> None:
         if self._thread is not None or not self._place:
-            return  # no configured location -- nothing to poll
+            return
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -110,7 +110,7 @@ class WeatherWatcher:
             return
         text = self._fetch_fn(self._place)
         if text is None:
-            return  # a failed fetch just tries again next poll
+            return
         condition = classify_condition(text)
         if condition == self._condition:
             return
@@ -129,4 +129,4 @@ class WeatherWatcher:
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

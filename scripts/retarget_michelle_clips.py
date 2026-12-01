@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import blend_3d_models  # noqa: E402  (sibling script)
+import blend_3d_models
 
 ASSETS = Path(__file__).resolve().parent.parent / "nikki" / "assets" / "3d"
 XBOT_QML = ASSETS / "xbot" / "Xbot.qml"
@@ -33,7 +33,6 @@ MICHELLE_QML = ASSETS / "michelle" / "Michelle.qml"
 XBOT_ANIM = ASSETS / "xbot" / "animations"
 MICHELLE_ANIM = ASSETS / "michelle" / "animations"
 
-# Michelle clip name -> Xbot timeline objectName
 CLIPS = {
     "agree": "agree",
     "headShake": "headShake",
@@ -44,21 +43,14 @@ CLIPS = {
     "walk": "walk",
 }
 
-# Michelle.qml timelines: (clip file suffix, [(anim id, actions, mode, from, to)]).
-# mode: "loop" repeats, "once" plays then hands back to "idle", "hold" plays and
-# stays on the last frame. The samba ("dance") is Michelle's own clip; wave and
-# cheer play the parts of it where her arms go up.
 TIMELINES = [
     ("idle", [("idle", ["idle", "stand", "listen"], "loop", None, None)]),
     ("walk", [("walk", ["walk"], "loop", None, None)]),
     ("run", [("run", ["run"], "loop", None, None)]),
     ("sad", [("pose", ["pose", "sad_pose"], "hold", None, None)]),
-    # Built from her own skeleton by scripts/make_michelle_sit.py (no source clip).
     ("sit", [("sit", ["sit", "SitIdle", "sitting"], "loop", None, None)]),
     ("sitSleep", [("sit_sleep", ["sit_sleep"], "loop", None, None)]),
     ("perch", [("perch", ["perch"], "loop", None, None)]),
-    # Built from her own skeleton by scripts/make_michelle_moves.py (E3 of
-    # docs/NIKKI_EMBODIMENT_PLAN.md): actions that used to borrow a clip.
     ("bow", [("bow", ["bow"], "once", None, None)]),
     ("thankYou", [("thank_you", ["thank_you"], "once", None, None)]),
     ("stretch", [("stretch", ["stretch"], "once", None, None)]),
@@ -83,8 +75,6 @@ TIMELINES = [
     ]),
 ]
 
-# Clips imported from the physics sandbox (scripts/import_sim_clip.py) are
-# listed here, so rewriting the timelines from any clip script keeps them.
 SIM_CLIPS_FILE = MICHELLE_ANIM / "sim_clips.json"
 
 
@@ -97,16 +87,12 @@ def sim_timelines() -> list[tuple]:
 
 TIMELINES += sim_timelines()
 
-# The pose clips are 2 keys over 67 ms (neutral -> pose): ease into the pose
-# over this long instead, so it reads as a move and stays on screen.
 POSE_MS = 1500
 
 QAD_MAGIC = b"\x72QTimelineKeyframes"
 QAD_VEC3 = 0x1013
 QAD_QUAT = 0x1015
 
-
-# --- .qad (CBOR) keyframe files ------------------------------------------------
 
 def read_qad(path: Path) -> tuple[int, list[tuple[float, int, list[float]]]]:
     data = path.read_bytes()
@@ -144,8 +130,6 @@ def write_qad(path: Path, mtype: int, keys: list[tuple[float, list[float]]]) -> 
     path.write_bytes(bytes(out))
 
 
-# --- quaternions (w, x, y, z) ---------------------------------------------------
-
 def qmul(a, b):
     aw, ax, ay, az = a
     bw, bx, by, bz = b
@@ -175,8 +159,6 @@ def slerp(a, b, t):
     th = np.arccos(d)
     return (np.sin((1 - t) * th) * a + np.sin(t * th) * b) / np.sin(th)
 
-
-# --- skeletons from the balsam-generated QML ------------------------------------
 
 def parse_skeleton(qml: Path):
     """Return {bone: (parent_bone|None, position, rotation)} for mixamorig nodes."""
@@ -239,8 +221,6 @@ def globals_of(bones, order, root_rot, local_rot):
         g[b] = qmul(g[p] if p else root_rot, local_rot[b])
     return g
 
-
-# --- Xbot clip sampling ---------------------------------------------------------
 
 def xbot_clip_tracks(clip: str):
     """{(bone, 'rotation'|'position'): keys} for the Xbot timeline with objectName `clip`."""
@@ -312,9 +292,6 @@ def write_timelines(bone_ids: list[str]) -> None:
     """Replace everything after the first '// Animations:' marker in Michelle.qml."""
     text = MICHELLE_QML.read_text(encoding="utf-8")
     head = text[:text.index("    // Animations:")]
-    # One Timeline per animation (wave and cheer get their own copy of the
-    # samba's keyframes): scripts/blend_3d_models.py pairs each timeline
-    # with exactly one animation to crossfade between them.
     out = [head + "    // Animations: one Timeline per action, picked by currentAction.\n"]
     for suffix, anims in TIMELINES:
         end = clip_end(suffix)

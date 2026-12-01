@@ -98,8 +98,6 @@ class EventBus(QObject):
         with self._lock:
             callbacks = list(self._subscribers.get(event_name, ()))
         for callback in callbacks:
-            # One failing subscriber must not starve the others subscribed to
-            # the same event, or raise out of publish() / Qt's signal delivery.
             try:
                 callback(**payload)
             except Exception as exc:

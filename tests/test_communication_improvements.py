@@ -20,7 +20,6 @@ def test_state(monkeypatch):
     monkeypatch.setattr(command_intents.tts, "say", lambda text, **kw: said.append(text))
     monkeypatch.setattr(command_intents.tts, "perform", lambda text, emotion=None, **kw: performed.append((text, emotion or kw.get("mood"))))
 
-    # Dynamic intelligence response generator
     def mock_gen_resp(state, spoken_text, context=None, history=None, stream=False):
         low = spoken_text.lower()
         if "thank" in low:

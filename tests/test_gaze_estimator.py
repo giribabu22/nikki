@@ -22,12 +22,11 @@ def test_estimate_gaze_center_stays_center():
 
 def test_estimate_gaze_averages_both_eyes_when_both_open():
     estimate = gaze_estimator.estimate_gaze(_iris(left_x=0.4, right_x=0.6), _eyes(), timestamp=1.0)
-    assert estimate.x == pytest.approx(0.5, abs=1e-6)  # (0.4+0.6)/2 = 0.5, unchanged by GAZE_GAIN since already centered
+    assert estimate.x == pytest.approx(0.5, abs=1e-6)
 
 
 def test_estimate_gaze_gain_expands_deviation_from_center():
     estimate = gaze_estimator.estimate_gaze(_iris(left_x=0.6, right_x=0.6), _eyes(), timestamp=1.0, gain=2.0)
-    # raw 0.6 -> 0.5 + (0.6-0.5)*2.0 = 0.7
     assert estimate.x == pytest.approx(0.7, abs=1e-6)
 
 
@@ -37,8 +36,6 @@ def test_estimate_gaze_is_clamped_to_zero_one():
 
 
 def test_estimate_gaze_ignores_a_closed_eye():
-    # Left eye reads far off-center but is closed (noise, not signal) --
-    # only the open right eye should drive the estimate.
     estimate = gaze_estimator.estimate_gaze(
         _iris(left_x=0.9, right_x=0.5), _eyes(left_open=False, right_open=True), timestamp=1.0, gain=1.0
     )

@@ -84,9 +84,6 @@ def test_who_is_network_failure_is_graceful(monkeypatch):
     assert "failed" in said[0].lower()
 
 
-# -- translate(): distinct network-failure vs generic-failure messages -----
-
-
 class _FakeTranslator:
     def __init__(self, result=None, exc=None):
         self._result = result

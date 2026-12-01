@@ -26,7 +26,7 @@ def test_record_appends_entry(store):
 
 def test_entries_since_excludes_old_entries(store):
     store.record("game_win", "played a game and won", now=0.0)
-    entries = store.entries_since(100.0, now=1000.0)  # cutoff = 900, entry at 0 is too old
+    entries = store.entries_since(100.0, now=1000.0)
     assert entries == []
 
 
@@ -175,9 +175,6 @@ def test_persists_across_instances(tmp_path):
 
 
 def test_record_appends_a_single_line_without_rewriting_the_file(tmp_path):
-    # The DSA fix: record() must append one JSON line, not rewrite the
-    # whole file -- confirmed here by checking line count grows by exactly
-    # one per record() call.
     path = tmp_path / "episodic.json"
     store = EpisodicMemoryStore(path=path)
     store.record("game_win", "played a game and won")
@@ -187,10 +184,6 @@ def test_record_appends_a_single_line_without_rewriting_the_file(tmp_path):
 
 
 def test_loads_a_legacy_json_array_file(tmp_path):
-    # Backward compat: an existing install's episodic_memory.json from
-    # before the JSONL switch is a single JSON array, not one-object-per-
-    # line -- it must still load correctly rather than silently losing
-    # whatever was already saved.
     import json
 
     path = tmp_path / "episodic.json"

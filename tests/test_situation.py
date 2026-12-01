@@ -50,7 +50,7 @@ def test_observed_inferred_confirmed_are_kept_apart(tmp_path):
 def test_no_project_means_no_guess_and_never_pretends():
     s = situation.assess([_ctx(0, "chrome")], _now(30))
     assert s.guess is None and s.project is None
-    assert "enough" not in situation.describe(s)  # it still reports what it can see
+    assert "enough" not in situation.describe(s)
     empty = situation.assess([], _now(30))
     assert empty.focus_state == "unknown"
     assert "don't have enough" in situation.describe(empty)

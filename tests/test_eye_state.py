@@ -44,7 +44,6 @@ def test_eye_aspect_ratio_matches_height_over_width():
 
 def test_eye_aspect_ratio_zero_width_is_zero_not_a_crash():
     lm = _landmarks()
-    # Collapse the left eye's horizontal span to zero.
     outer, _, _, inner, _, _ = LEFT_EYE_EAR_POINTS
     lm[inner] = lm[outer]
     assert eye_state.eye_aspect_ratio(lm, LEFT_EYE_EAR_POINTS) == 0.0
@@ -83,9 +82,6 @@ def test_compute_eye_state_confidence_is_high_when_clearly_open_or_closed():
 
 
 def test_compute_eye_state_confidence_is_low_near_the_threshold():
-    # width=0.10 (the _landmarks default) -> EAR == height / width, so
-    # height=0.02 lands EAR exactly at EAR_OPEN_THRESHOLD (0.2): maximally
-    # ambiguous, minimal confidence.
     borderline = eye_state.compute_eye_state(_landmarks(left_height=0.02, right_height=0.02), timestamp=1.0)
     clearly_open = eye_state.compute_eye_state(_landmarks(left_height=0.05, right_height=0.05), timestamp=1.0)
     assert borderline.confidence < clearly_open.confidence

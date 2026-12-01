@@ -37,9 +37,6 @@ def _local_up(monkeypatch, up=True):
         local_brain._ready.set()
 
 
-# -- local_brain -------------------------------------------------------------------
-
-
 def test_local_mode_is_off_by_default():
     assert not local_brain.enabled()
     assert not local_brain.ready()
@@ -59,7 +56,7 @@ def test_mark_unhealthy_stops_routing_until_the_next_health_check(monkeypatch):
     _local_up(monkeypatch)
     local_brain.mark_unhealthy()
     assert not local_brain.ready()
-    assert local_brain._recheck.is_set()  # the watcher re-checks right away
+    assert local_brain._recheck.is_set()
 
 
 def test_start_reuses_a_server_already_running(monkeypatch):
@@ -97,7 +94,7 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
 
     class _Proc:
         def poll(self):
-            return 0  # already "exited", so stop() has nothing to terminate
+            return 0
 
     def _popen(cmd, **kwargs):
         spawned.append(cmd)
@@ -113,9 +110,6 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
     assert cmd[cmd.index("--model") + 1] == str(model)
     assert cmd[cmd.index("--port") + 1] == "9555"
     assert cmd[cmd.index("--parent-pid") + 1] == str(local_brain.os.getpid())
-
-
-# -- llm routing -------------------------------------------------------------------
 
 
 def test_cloud_only_is_unchanged_when_local_mode_is_off(monkeypatch):
@@ -151,7 +145,6 @@ def test_local_failure_falls_back_to_the_cloud_and_marks_local_down(monkeypatch)
 
     monkeypatch.setattr(requests, "post", _post)
     assert llm.chat([{"role": "user", "content": "hi"}]) == "cloud"
-    # The local brain got its usual one retry, then the cloud answered.
     assert [u.startswith(local_brain.base_url()) for u in sent] == [True, True, False]
     assert not local_brain.ready()
 
@@ -191,7 +184,6 @@ def test_stream_falls_back_when_the_local_brain_refuses(monkeypatch):
 
 
 def test_an_abandoned_stream_closes_the_connection(monkeypatch):
-    # Closing it is what tells the local brain to stop generating.
     _local_up(monkeypatch)
     resp = _FakeResponse(lines=[b'data: {"choices": [{"delta": {"content": "one "}}]}',
                                 b'data: {"choices": [{"delta": {"content": "two"}}]}'])
@@ -230,8 +222,6 @@ def test_the_cloud_gets_no_format_reminder(monkeypatch):
     (_, messages), = sent
     assert messages[-1] == {"role": "user", "content": "the camera"}
 
-
-# -- hybrid mode: cloud first, on-device when the cloud is failing -------------------
 
 def _hybrid(monkeypatch, local_up=True):
     _local_up(monkeypatch, up=local_up)

@@ -22,7 +22,7 @@ def test_progress_comes_from_linked_todos_not_screen_time(tmp_path):
     notes = NotesStore(tmp_path / "n.json")
     store = GoalStore(tmp_path / "g.json")
     goal = store.set("week", "finish the planner module")
-    assert store.progress(goal, notes) is None  # nothing linked yet: unknown, not 0
+    assert store.progress(goal, notes) is None
     done = notes.add_todo("write planner tests")
     notes.add_todo("review planner docs")
     notes.add_todo("buy milk")

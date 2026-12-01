@@ -49,16 +49,12 @@ class EmotionRule:
     behavior_bias: str | None = None
     cooldown_s: float = 0.0
     explain: str = ""
-    reaction: str | None = None  # the mood she shows right away; None = drift bias only
-    intensity: float = 0.5  # 0-1, how strongly (before context/personality scaling)
-    hold_s: float = 0.0  # how long the reaction lasts before decaying to baseline
+    reaction: str | None = None
+    intensity: float = 0.5
+    hold_s: float = 0.0
 
 
-# Mood-bias magnitudes are deliberately the same small scale as
-# mood_weighting.py's existing _EVENT_MOODS (~0.04-0.10) -- they tilt the
-# next weighted mood pick, they don't override it.
 EMOTION_RULES: dict[str, EmotionRule] = {
-    # -- positive ------------------------------------------------------
     "tap": EmotionRule(
         mood_bias={"happy": 0.08, "excited": 0.05},
         behavior_bias="engage",
@@ -98,7 +94,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         cooldown_s=120.0,
         explain="music started playing",
     ),
-    # -- negative --------------------------------------------------------
     "teased": EmotionRule(
         mood_bias={"grumpy": 0.10, "nervous": 0.05},
         behavior_bias="withdraw",
@@ -134,7 +129,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.5,
         hold_s=300.0,
     ),
-    # -- neutral / contextual --------------------------------------------
     "app_focused": EmotionRule(
         mood_bias={"curious": 0.05},
         cooldown_s=60.0,
@@ -156,7 +150,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         cooldown_s=1800.0,
         explain="the weather changed",
     ),
-    # -- direct interaction with her body (bus events) -------------------
     "petted": EmotionRule(
         mood_bias={"happy": 0.08, "content": 0.04},
         behavior_bias="engage",
@@ -203,7 +196,7 @@ EMOTION_RULES: dict[str, EmotionRule] = {
     ),
     "fell": EmotionRule(
         mood_bias={"shocked": 0.03},
-        cooldown_s=60.0,  # the second drop in a minute isn't a fresh shock
+        cooldown_s=60.0,
         explain="she was dropped and fell",
         reaction="shocked",
         intensity=0.7,
@@ -235,7 +228,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.45,
         hold_s=30.0,
     ),
-    # -- presence (emotion_engine.py maps idle_state/session_locked here) --
     "user_left": EmotionRule(
         mood_bias={"sleepy": 0.05, "content": 0.03},
         behavior_bias="withdraw",
@@ -245,7 +237,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.4,
         hold_s=1800.0,
     ),
-    # -- social cues from what you said (social_cues.py) -------------------
     "user_greeted": EmotionRule(
         mood_bias={"happy": 0.08, "excited": 0.04},
         behavior_bias="engage",
@@ -305,8 +296,6 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         cooldown_s=60.0,
         explain="you said good night",
         reaction="sleepy",
-        # Decisive: she mutes herself on it, so the sleep has to win over
-        # whatever she was feeling (even a game win's excitement).
         intensity=0.95,
         hold_s=3600.0,
     ),

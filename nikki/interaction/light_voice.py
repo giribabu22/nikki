@@ -19,10 +19,9 @@ import sys
 
 import numpy as np
 
-# SAPI's SpeechAudioFormatType values for 16-bit mono PCM, by sample rate.
 _FORMAT_FOR_RATE = {16000: 18, 22050: 22, 24000: 26, 32000: 30, 44100: 34, 48000: 38}
-_PREFERRED_VOICES = ("zira", "hazel", "aria", "jenny")  # her voice is a woman's
-_MIN_RATE, _MAX_RATE = -10, 10  # SAPI's speaking-rate range; 0 is normal
+_PREFERRED_VOICES = ("zira", "hazel", "aria", "jenny")
+_MIN_RATE, _MAX_RATE = -10, 10
 
 
 def installed() -> bool:
@@ -102,6 +101,6 @@ class LightVoice:
         stream.Format.Type = _FORMAT_FOR_RATE[self.sample_rate]
         voice.AudioOutputStream = stream
         voice.Rate = rate_for(speed)
-        voice.Speak(text, 0)  # synchronous, into the stream: nothing is played here
+        voice.Speak(text, 0)
         pcm = np.frombuffer(bytes(stream.GetData()), dtype=np.int16)
         return [pcm.astype(np.float32) / 32768.0]

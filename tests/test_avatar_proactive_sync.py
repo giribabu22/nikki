@@ -46,10 +46,6 @@ def _brain_signals(**overrides) -> BrainSignals:
     return BrainSignals(**defaults)
 
 
-# =========================================================================
-# 1. Proactive Synchronization & SpeechArbiter Focus Gating
-# =========================================================================
-
 def test_speech_arbiter_gates_user_in_meeting():
     sigs = _brain_signals(in_meeting=True)
     available, reason = check_user_availability(sigs)
@@ -73,7 +69,6 @@ def test_speech_arbiter_gates_fullscreen_gaming_or_video():
 
 
 def test_speech_arbiter_gates_rapid_typing():
-    # Typing pause is 2.5s; input 0.8s ago means user is actively typing
     sigs_typing = _brain_signals(input_quiet_s=0.8)
     available, reason = check_user_availability(sigs_typing)
     assert available is False
@@ -129,10 +124,6 @@ def test_decide_app_focus_uses_dynamic_llm_reasoning():
         assert decision.body_action == "cheer"
 
 
-# =========================================================================
-# 2. Dynamic Reaction Speech Delegation in reactions.py
-# =========================================================================
-
 def test_resolve_reaction_speech_delegates_to_dynamic_llm():
     entry = reactions.REACTIONS["welcomed_back"][0]
     ctx = {"status": "idle", "now": 1000.0}
@@ -152,8 +143,6 @@ def test_resolve_reaction_speech_respects_llm_silence():
     entry = reactions.REACTIONS["proximity"][0]
     ctx = {"status": "idle", "now": 1000.0}
     with patch.object(intelligence, "evaluate_proactive_opportunity", return_value=None):
-        # When LLM decides silence (None), resolve_reaction_speech returns fallback
-        # or when explicitly instructed should_speak: False
         silent_speech = {"should_speak": False}
         with patch.object(intelligence, "evaluate_proactive_opportunity", return_value=silent_speech):
             line, emotion, body = reactions.resolve_reaction_speech("proximity", entry, ctx)
@@ -170,10 +159,6 @@ def test_resolve_reaction_speech_offline_fallback():
         assert body == "celebrate"
 
 
-# =========================================================================
-# 3. Avatar Synchronization across 3D Models & 2D Sprites
-# =========================================================================
-
 def test_avatar_3d_actions_all_models_support_llm_body_cues():
     models = ["michelle", "human", "girl", "robot"]
     llm_actions = ["nod", "agree", "jump", "bounce", "celebrate", "sulk", "shrug", "wave", "cheer", "dance"]
@@ -183,13 +168,11 @@ def test_avatar_3d_actions_all_models_support_llm_body_cues():
         for act in llm_actions:
             resolved = driver.action_for(act)
             assert resolved, f"Model {model_name} failed to resolve action {act}"
-            # Ensure it didn't fall back to idle for known gestures
             if act in ("nod", "jump", "bounce", "celebrate", "wave", "cheer"):
                 assert resolved != driver.idle, f"Model {model_name} gave idle for {act}"
 
 
 def test_avatar_3d_morph_targets_for_transient_emotions():
-    # Robot morph targets follow mood & transient emotion
     props_surprised = expressions.scene_properties("surprised")
     assert props_surprised["expressionSurprised"] > 0.5
     assert props_surprised["expressionAngry"] == 0.0
@@ -205,19 +188,16 @@ def test_avatar_3d_mouth_sync_and_listening_nods():
     driver = avatar_3d.AvatarDriver("michelle")
     now = 100.0
 
-    # User starts speaking loudly
     driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle",
         mic_level=0.5, now=now,
     )
-    # User continues speaking for 0.9s (LISTEN_MIN_TALK_S is 0.8s)
     driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle",
         mic_level=0.5, now=now + 0.9,
     )
-    # User pauses for 0.6s (LISTEN_PAUSE_S is 0.5s) -> listening nod triggered!
     res = driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle",
@@ -226,13 +206,12 @@ def test_avatar_3d_mouth_sync_and_listening_nods():
     assert driver._nods >= 1
     assert res.get("nodCount", 0) >= 1
 
-    # While Nikki speaks: voiceLevel and talkBob follow mouth_level
     res_speech = driver.frame(
         action="idle", status="speaking", facing=1, tilt=0.0, hop=0.0,
         voice_live=True, mouth_open=True, mouth_level=0.8, playing="idle",
         mic_level=0.0, now=now + 2.0,
     )
-    assert res_speech["avatarStatus"] == "idle"  # speech glows via voiceLevel, not a status
+    assert res_speech["avatarStatus"] == "idle"
     assert res_speech["voiceLevel"] > 0.5
     assert res_speech["talkBob"] > 0.0
 
@@ -241,41 +220,35 @@ def test_avatar_3d_aura_synchronization():
     driver = avatar_3d.AvatarDriver("michelle")
     now = 100.0
 
-    # Listening -> avatarStatus is "listening"
     res_listen = driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle", now=now,
     )
     assert res_listen["avatarStatus"] == "listening"
 
-    # Thinking -> avatarStatus is "thinking"
     res_think = driver.frame(
         action="idle", status="thinking", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle", now=now + 1.0,
     )
     assert res_think["avatarStatus"] == "thinking"
 
-    # Speaking -> avatarStatus is "speaking"
     res_speak = driver.frame(
         action="idle", status="speaking", facing=1, tilt=0.0, hop=0.0,
         voice_live=True, mouth_open=True, playing="idle", now=now + 2.0,
     )
-    assert res_speak["avatarStatus"] == "idle"  # speech glows via voiceLevel, not a status
+    assert res_speak["avatarStatus"] == "idle"
 
 
 def test_performance_plan_for_expanded_emotions_and_body_actions():
-    # Thoughtful
     p1 = performance.plan_for("Hmm, that is an intriguing problem.", emotion="thoughtful")
     assert p1.expression == "neutral"
     assert p1.body == "turn"
     assert p1.intensity == 0.5
 
-    # Empathetic
     p2 = performance.plan_for("I understand how you feel.", emotion="empathetic")
     assert p2.expression == "smile"
     assert p2.body == "thank_you"
     assert p2.intensity == 0.6
 
-    # Explicit body action with alias mapping
     p3 = performance.plan_for("Great job!", emotion="happy", body="celebrate")
-    assert p3.body == "cheer"  # mapped from celebrate
+    assert p3.body == "cheer"

@@ -42,5 +42,5 @@ def test_unwritable_location_does_not_raise(tmp_path):
     _cleanup()
     blocker = tmp_path / "file"
     blocker.write_text("x")
-    app_log.setup(blocker / "sub" / "nikki.log")  # parent is a file: mkdir fails
+    app_log.setup(blocker / "sub" / "nikki.log")
     _cleanup()

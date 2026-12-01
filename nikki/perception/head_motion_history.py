@@ -37,7 +37,7 @@ DIRECTION_UP = "up"
 DIRECTION_DOWN = "down"
 
 DEFAULT_WINDOW_SIZE = 30
-DEFAULT_SMOOTHING_ALPHA = 1.0  # 1.0 = no smoothing, matches gestures.py's _smooth_delta convention
+DEFAULT_SMOOTHING_ALPHA = 1.0
 DEFAULT_DIRECTION_DEADZONE_DEG_PER_S = 5.0
 
 
@@ -62,19 +62,19 @@ class HeadMotionSnapshot:
     yaw: float
     pitch: float
     roll: float
-    yaw_velocity: float  # degrees/second
+    yaw_velocity: float
     pitch_velocity: float
     roll_velocity: float
-    yaw_delta: float  # latest sample - oldest sample currently in the window
+    yaw_delta: float
     pitch_delta: float
     roll_delta: float
-    yaw_amplitude: float  # max - min within the window
+    yaw_amplitude: float
     pitch_amplitude: float
     roll_amplitude: float
-    duration: float  # seconds spanned by the window (latest.timestamp - oldest.timestamp)
+    duration: float
     sample_count: int
-    yaw_direction: str  # DIRECTION_LEFT / DIRECTION_RIGHT / DIRECTION_NEUTRAL
-    pitch_direction: str  # DIRECTION_UP / DIRECTION_DOWN / DIRECTION_NEUTRAL
+    yaw_direction: str
+    pitch_direction: str
 
 
 def _direction(velocity: float, deadzone: float, positive: str, negative: str) -> str:

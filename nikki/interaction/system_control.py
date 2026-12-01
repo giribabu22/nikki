@@ -132,10 +132,10 @@ def say_top_processes() -> None:
     procs = []
     for proc in psutil.process_iter(["pid", "name", "cpu_percent"]):
         try:
-            proc.cpu_percent(interval=None)   # seed the counter
+            proc.cpu_percent(interval=None)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
-    time.sleep(0.5)  # let the kernel accumulate a real delta
+    time.sleep(0.5)
     for proc in psutil.process_iter(["pid", "name", "cpu_percent"]):
         try:
             cpu = proc.cpu_percent(interval=None)
@@ -181,7 +181,6 @@ def say_full_status() -> None:
 
     lines = [f"System report. CPU at {cpu:.0f} percent, RAM at {mem.percent:.0f} percent ({mem.available // (1024**3)} GB free)."]
 
-    # Disk: summarise all drives in one sentence
     disk_parts = []
     for partition in psutil.disk_partitions(all=False):
         try:
@@ -193,12 +192,10 @@ def say_full_status() -> None:
     if disk_parts:
         lines.append("Disk: " + ", ".join(disk_parts) + ".")
 
-    # Battery
     if battery is not None:
         batt_state = "charging" if battery.power_plugged else "on battery"
         lines.append(f"Battery at {int(battery.percent)} percent, {batt_state}.")
 
-    # Network
     try:
         start = time.perf_counter()
         with socket.create_connection(("8.8.8.8", 53), timeout=2):
@@ -225,9 +222,6 @@ def take_screenshot() -> None:
     try:
         pyautogui.screenshot(str(path))
     except Exception:
-        # A screen-capture failure (no display access, a locked session,
-        # etc.) used to raise past this function -- bubble.py's job loop would
-        # swallow it silently and the user would just never hear anything.
         tts.say("Sorry, I couldn't take a screenshot just now.")
         return
     tts.say("Screenshot saved.")
@@ -264,9 +258,6 @@ def read_clipboard() -> None:
     try:
         text = (pyperclip.paste() or "").strip()
     except pyperclip.PyperclipException:
-        # No clipboard mechanism available (rare, but real on some minimal
-        # Linux setups pyperclip also has to support) -- used to raise
-        # past this function with no spoken feedback at all.
         tts.say("Sorry, I can't access the clipboard on this system.")
         return
     if not text:

@@ -52,17 +52,17 @@ from nikki.perception.win32_windows import WindowInfo
 
 _ENABLED_ENV = "NIKKI_UI_AUTOMATION"
 
-READ_TIMEOUT_S = 6.0  # a cold VS Code walk is ~1.3 s, twice with the warm-up retry
-ACTION_TIMEOUT_S = 8.0  # find + menu search + act + verify
-_VERIFY_WINDOW_S = 1.5  # how long a click gets to visibly change something
+READ_TIMEOUT_S = 6.0
+ACTION_TIMEOUT_S = 8.0
+_VERIFY_WINDOW_S = 1.5
 _VERIFY_POLL_S = 0.15
 
 _CHROMIUM_CLASS = "Chrome_WidgetWin_1"
-_CHROMIUM_COLD_MAX = 25  # a walk this small of a Chromium window means "tree not built yet"
+_CHROMIUM_COLD_MAX = 25
 _CHROMIUM_WARMUP_S = 1.5
 
-_MAX_DEPTH = 30  # VS Code nests ~30 deep
-_MAX_NODES = 3000  # VS Code has ~1,700 controls
+_MAX_DEPTH = 30
+_MAX_NODES = 3000
 _LIST_LIMIT = 60
 _MAX_MENUS_SEARCHED = 6
 _MENU_OPEN_S = 0.4
@@ -71,8 +71,6 @@ _MATCH_CUTOFF = 0.6
 _AMBIGUOUS_MARGIN = 0.05
 _MAX_READ_CHARS = 2000
 
-# Control types worth naming to a person or a planner; the rest (Text,
-# Group, Pane, Image, ...) are layout.
 ACTIONABLE_TYPES = frozenset({
     "Button", "CheckBox", "ComboBox", "DataItem", "Document", "Edit",
     "Hyperlink", "ListItem", "MenuItem", "RadioButton", "SplitButton",
@@ -80,34 +78,29 @@ ACTIONABLE_TYPES = frozenset({
 })
 _TEXT_TARGETS = ("Document", "Edit")
 _CLICK_PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse")
-# Both spellings: Windows names its own caption buttons in the display
-# language ("Minimise" on en-GB/en-IN).
 _WINDOW_CHROME = frozenset({"close", "minimize", "maximize", "minimise", "maximise", "restore"})
-# Scrollbar parts: real buttons, but listing them buries everything useful
-# (they were the first six "controls" in File Explorer).
 _SCROLLBAR_PARTS = frozenset({"line up", "line down", "line left", "line right", "page up", "page down",
                               "page left", "page right", "column left", "column right"})
 
-# VS Code-style names carry their shortcut: "Toggle Panel (Ctrl+J)".
 _SHORTCUT_SUFFIX = re.compile(r"\s*\((?:ctrl|alt|shift|win|f\d+)\b[^)]*\)?\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class ControlInfo:
     name: str
-    control_type: str  # "Button", "Edit", ... (ControlTypeName without "Control")
+    control_type: str
     automation_id: str
     enabled: bool
     is_password: bool
     depth: int
-    class_name: str = ""  # e.g. Explorer's breadcrumb items, which ui_policy keeps from the model
+    class_name: str = ""
 
 
 @dataclass
 class UIResult:
     ok: bool
-    message: str  # one short, speakable sentence
-    verified: bool = False  # the effect was observed afterwards, not just requested
+    message: str
+    verified: bool = False
     data: dict[str, Any] = field(default_factory=dict)
 
 
@@ -128,9 +121,6 @@ def _uia():
     return uiautomation
 
 
-# -- Helper thread -----------------------------------------------------------
-
-
 class _Helper:
     def __init__(self) -> None:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
@@ -140,7 +130,7 @@ class _Helper:
         try:
             apartment = _uia().UIAutomationInitializerInThread()
         except Exception:
-            apartment = contextlib.nullcontext()  # the job itself will report the import error
+            apartment = contextlib.nullcontext()
         with apartment:
             while True:
                 job = self._jobs.get()
@@ -151,7 +141,7 @@ class _Helper:
                     continue
                 try:
                     fut.set_result(fn())
-                except BaseException as exc:  # noqa: BLE001 -- handed to the waiting caller
+                except BaseException as exc:
                     fut.set_exception(exc)
 
     def submit(self, fn: Callable[[], UIResult]) -> Future:
@@ -175,10 +165,8 @@ def _explain(exc: BaseException) -> str:
     if isinstance(exc, _WindowGone):
         return "That window closed."
     text = str(exc).lower()
-    # E_ACCESSDENIED (0x80070005): an elevated window, unreachable from a normal process.
     if "-2147024891" in text or "access is denied" in text:
         return "That window is running as administrator, so I can't reach inside it."
-    # UIA_E_ELEMENTNOTAVAILABLE (0x80040201) and friends: the control went away mid-call.
     if "-2147220991" in text or "not available" in text or "element" in text:
         return "That control went away before I could use it."
     return "Something went wrong reading that window."
@@ -230,9 +218,6 @@ def _resolve(window: str | int | WindowInfo) -> WindowInfo | None:
     return matches[0] if matches else None
 
 
-# -- Reading the tree (helper thread only) ----------------------------------
-
-
 class _WindowGone(Exception):
     pass
 
@@ -241,7 +226,7 @@ class _WindowGone(Exception):
 class _Node:
     info: ControlInfo
     control: Any
-    order: int  # position in the depth-first walk
+    order: int
 
 
 def _type_name(control: Any) -> str:
@@ -273,7 +258,7 @@ def _walk_once(root: Any) -> list[_Node]:
                 class_name=getattr(control, "ClassName", "") or "",
             )
         except Exception:
-            continue  # vanished mid-walk
+            continue
         if info.name or info.control_type in _TEXT_TARGETS:
             nodes.append(_Node(info, control, walked))
         if walked >= _MAX_NODES:
@@ -295,9 +280,6 @@ def _pattern(control: Any, name: str) -> Any:
         return control.GetPattern(getattr(_uia().PatternId, f"{name}Pattern"))
     except Exception:
         return None
-
-
-# -- Matching ----------------------------------------------------------------
 
 
 def _norm(text: str) -> str:
@@ -435,9 +417,6 @@ def _find_in_menus(win: WindowInfo, nodes: list[_Node], name: str,
     return None, [], None
 
 
-# -- Acting and verifying ----------------------------------------------------
-
-
 def _activate(control: Any) -> str | None:
     pattern = _pattern(control, "Invoke")
     if pattern is not None:
@@ -453,7 +432,7 @@ def _activate(control: Any) -> str | None:
         return "select"
     pattern = _pattern(control, "ExpandCollapse")
     if pattern is not None:
-        if int(pattern.ExpandCollapseState) == 0:  # Collapsed
+        if int(pattern.ExpandCollapseState) == 0:
             pattern.Expand()
         else:
             pattern.Collapse()
@@ -500,9 +479,6 @@ def _same_text(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-# -- Public API --------------------------------------------------------------
-
-
 def list_controls(window: str | int | WindowInfo, limit: int = _LIST_LIMIT) -> UIResult:
     """The named, actionable controls in a window (buttons, menu items,
     tabs, fields, list items, ...), in tree order, at most `limit`."""
@@ -527,7 +503,6 @@ def inspect_window(window: str | int | WindowInfo, limit: int = 15) -> UIResult:
         nodes = _walk(win)
         tabs = [n.info.name for n in nodes if n.info.control_type == "TabItem" and n.info.name]
 
-        # Extract text: look for Document or Edit, or in terminal Text
         text = ""
         for n in nodes:
             if n.info.control_type in _TEXT_TARGETS or n.info.control_type == "Text":
@@ -630,15 +605,11 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
                 refusal = UIResult(False, f"I found {node.info.name}, but it isn't something I can click.",
                                    data={"error": "not_clickable", "control": asdict(node.info)})
         if refusal is not None:
-            if opened_menu is not None:  # don't leave a menu hanging open after saying no
+            if opened_menu is not None:
                 with contextlib.suppress(Exception):
                     opened_menu.Collapse()
             return refusal
         label = node.info.name
-        # Focus landing on the pressed control itself is the press, not its
-        # effect (a do-nothing Win32 button takes focus when invoked). Built
-        # from the walk, not the live control: a click that navigates (an
-        # Explorer folder) makes the control vanish.
         pressed = (node.info.name, f"{node.info.control_type}Control")
 
         def changed() -> bool:
@@ -730,7 +701,7 @@ def read_control(window: str | int | WindowInfo, name: str | None = None) -> UIR
             if tp is not None:
                 value = tp.DocumentRange.GetText(_MAX_READ_CHARS + 1)
         if not value and node.info.control_type not in _TEXT_TARGETS:
-            value = node.info.name  # a label or button reads as what it says
+            value = node.info.name
         value = value or ""
         label = node.info.name or "the text box"
         message = f"Read {label}." if value else f"{label} is empty."

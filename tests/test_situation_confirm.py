@@ -29,7 +29,7 @@ def _state(tmp_path, minutes=40, availability=None):
 
 
 def test_refresh_proposes_one_question_with_a_thread_then_not_again(tmp_path):
-    state = _state(tmp_path, minutes=24)  # past the ask floor, not yet deep
+    state = _state(tmp_path, minutes=24)
     situation.refresh(state, NOW)
     proposals = state.agenda.pending(now=NOW)
     assert len(proposals) == 1 and proposals[0].source == "situation"
@@ -37,7 +37,7 @@ def test_refresh_proposes_one_question_with_a_thread_then_not_again(tmp_path):
     assert proposals[0].text.endswith("Is that right?") and "working on nikki" in proposals[0].text
     state.agenda.delivered(proposals)
     situation.refresh(state, NOW + 60)
-    assert state.agenda.pending(now=NOW + 60) == []  # asked within a day
+    assert state.agenda.pending(now=NOW + 60) == []
     assert state.situation.project == "nikki"
 
 

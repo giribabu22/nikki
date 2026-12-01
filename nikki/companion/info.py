@@ -28,8 +28,6 @@ from nikki.interaction import tts
 
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Nikki-assistant/2.0)"}
-# "translate X" target language. Default was hardcoded to Telugu (the
-# original project's audience); now configurable via .env, default kept.
 _TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "te")
 
 
@@ -38,7 +36,7 @@ def open_search(query: str) -> None:
     webbrowser.open(f"https://www.google.com/search?q={requests.utils.quote(query)}")
 
 
-_WEATHER_TTL_S = 600.0  # the briefing, "what's the weather" and the day view share one fetch
+_WEATHER_TTL_S = 600.0
 _weather_cache: dict[str, tuple[float, str]] = {}
 
 
@@ -102,7 +100,6 @@ def who_is(query: str) -> str | None:
         if not extract:
             tts.say(f"I couldn't find anything on {query}.")
             return None
-        # Trim to at most 2 sentences so the reply stays concise.
         sentences = [s.strip() for s in extract.split(".") if s.strip()]
         summary = ". ".join(sentences[:2]) + "."
         tts.say(summary)
@@ -120,7 +117,6 @@ def time_in(place: str) -> str | None:
     if not place:
         tts.say("Time in where?")
         return None
-    # Primary: worldtimeapi.org fuzzy search
     try:
         resp = requests.get(
             f"https://worldtimeapi.org/api/timezone/{requests.utils.quote(place.replace(' ', '_'))}",
@@ -131,7 +127,6 @@ def time_in(place: str) -> str | None:
             data = resp.json()
             dt_str = data.get("datetime", "")
             if dt_str:
-                # datetime format: "2024-08-17T14:30:00.123456+05:30"
                 from datetime import datetime
                 try:
                     dt = datetime.fromisoformat(dt_str)
@@ -142,7 +137,6 @@ def time_in(place: str) -> str | None:
                     pass
     except requests.RequestException:
         pass
-    # Fallback: Google scrape via BeautifulSoup
     if BeautifulSoup is None:
         tts.say("Time lookup requires beautifulsoup4 to be installed.")
         return None
@@ -173,7 +167,6 @@ def news_today() -> str | None:
     spoken summary of up to 3 distinct headlines."""
     headlines: list[str] = []
 
-    # Primary: GNews public RSS feed (no API key, reliable)
     try:
         resp = requests.get(
             "https://gnews.io/api/v4/top-headlines?lang=en&country=in&max=5&apikey=demo",
@@ -188,7 +181,6 @@ def news_today() -> str | None:
     except requests.RequestException:
         pass
 
-    # Fallback: NDTV scrape
     if not headlines and BeautifulSoup is not None:
         try:
             resp = requests.get("https://www.ndtv.com/latest", headers=_HEADERS, timeout=8)
@@ -230,9 +222,6 @@ def translate(word: str, target: str | None = None) -> str | None:
         return result
 
     except requests.exceptions.RequestException:
-        # Distinct from the generic case below -- this is the one failure
-        # mode that's actually actionable ("check your connection"), same
-        # pattern as who_is/weather's network-vs-nothing-found split.
         tts.say("Sorry, I couldn't reach the translation service -- check your connection.")
         return None
     except Exception:

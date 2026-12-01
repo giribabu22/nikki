@@ -94,7 +94,6 @@ class MCPClient:
 
         server_name = self.tool_to_server.get(name)
         if not server_name:
-            # Fallback to the first available connection (e.g. windows_automation)
             server_name = next(iter(self.connections.keys()), "windows_automation")
 
         executor = self._executors.get(server_name)

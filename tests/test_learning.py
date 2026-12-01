@@ -29,14 +29,14 @@ def test_next_exercise_follows_the_roadmap_order_and_skips_covered():
     second = learning.next_exercise("numpy", ["Array Creation"], 60)
     assert second.subtopic == "indexing and slicing"
     assert learning.next_exercise("numpy", [s for s, _t, _m in learning.roadmap("numpy")], 60) is None
-    assert learning.next_exercise("haskell", [], 60) is None  # no roadmap, no invented exercise
+    assert learning.next_exercise("haskell", [], 60) is None
 
 
 def test_the_exercise_fits_the_time_you_have():
     covered = ["array creation", "indexing and slicing"]
-    assert learning.next_exercise("numpy", covered, 25).subtopic == "broadcasting"  # 25 min
+    assert learning.next_exercise("numpy", covered, 25).subtopic == "broadcasting"
     short = learning.next_exercise("numpy", covered, 15)
-    assert short.fits is False and short.minutes == 25  # nothing fits: the shortest, flagged
+    assert short.fits is False and short.minutes == 25
     assert "longer than the time you have" in learning.describe_exercise(short, covered)
 
 
@@ -48,7 +48,7 @@ def test_interview_weak_areas_move_a_matching_subtopic_first():
 
 def test_your_own_roadmap_steps_come_first_and_persist():
     learning.add_subtopic("numpy", "views and copies", "Show that a slice is a view and a fancy index is a copy.", 20)
-    learning.add_subtopic("numpy", "Views and Copies")  # no duplicates
+    learning.add_subtopic("numpy", "Views and Copies")
     assert [r[0] for r in learning.roadmap("np")][:2] == ["views and copies", "array creation"]
     assert learning.next_exercise("numpy", [], 60).text.startswith("Show that a slice is a view")
 
@@ -58,7 +58,7 @@ def test_store_only_adds_topics_when_told_and_tracks_coverage(tmp_path):
     assert store.topics() == []
     store.start("NumPy")
     store.cover("np", "array creation", now=1000.0)
-    store.cover("np", "Array Creation", now=2000.0)  # same subtopic: once
+    store.cover("np", "Array Creation", now=2000.0)
     assert store.get("numpy").covered_names == ["array creation"]
     assert store.cover("rust", "x") is None
     store.pause("numpy")
@@ -132,7 +132,7 @@ def test_finished_a_todo_still_goes_to_the_todo_list(run):
     run.state.notes.add_todo("write report")
     assert run("i finished the write report") == "Checked off: write report."
     assert "haven't given you an exercise recently" in run("i finished the exercise")
-    assert run("i finished the report for acme") != "Marked the report as covered in acme."  # not a learning topic
+    assert run("i finished the report for acme") != "Marked the report as covered in acme."
 
 
 def test_exercise_with_no_topic_or_no_roadmap(run):
@@ -196,7 +196,7 @@ def test_learning_next_is_built_from_the_learning_store_and_blocked_by_open_plan
     item = notes.add_todo("write report")
     midnight = datetime.combine(now.date(), datetime.min.time())
     plans.save(day_plan.DayPlan(now.date(), (day_plan.Block(midnight, midnight, "task", "write report", item["id"]),), (), 0))
-    assert triggers.build_context(state, now).free_minutes_now == 0  # planned work is still open: no learning nudge
+    assert triggers.build_context(state, now).free_minutes_now == 0
 
 
 def test_weekly_review_has_a_career_and_a_learning_line(tmp_path):

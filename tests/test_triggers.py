@@ -34,7 +34,7 @@ def test_meeting_prep_only_when_soon_and_there_is_something_to_prep_with():
     assert "mentions Nexus" in s.why and dict(s.extra) == {"meeting": "Nexus standup", "project": "Nexus"}
     by_task = triggers.meeting_prep(_ctx(meetings=meetings, open_task_texts=["write standup notes"]))
     assert by_task is not None and "open task" in by_task.why
-    assert triggers.meeting_prep(_ctx(meetings=meetings)) is None  # nothing related
+    assert triggers.meeting_prep(_ctx(meetings=meetings)) is None
     far = [{"name": "Nexus sync", "start": "16:30", "end": "17:00"}]
     assert triggers.meeting_prep(_ctx(meetings=far, tracked_projects=["Nexus"])) is None
     started = [{"name": "Nexus sync", "start": "14:45", "end": "15:30"}]
@@ -64,7 +64,7 @@ def test_milestone_nudge_needs_history_a_goal_and_a_quiet_stretch():
     assert s.evidence[0] == "no Nexus activity since 2026-11-08" and dict(s.extra) == {"project": "Nexus"}
     assert triggers.milestone_nudge(_ctx(tracked_projects=["Nexus"], horizon_goals=["ship Nexus v2"], project_last_active={"Nexus": date(2026, 11, 11)})) is None
     assert triggers.milestone_nudge(_ctx(tracked_projects=["Nexus"], horizon_goals=["learn rust"], project_last_active={"Nexus": date(2026, 11, 1)})) is None
-    assert triggers.milestone_nudge(_ctx(tracked_projects=["Nexus"], horizon_goals=["ship Nexus"], project_last_active={})) is None  # never seen: no claim
+    assert triggers.milestone_nudge(_ctx(tracked_projects=["Nexus"], horizon_goals=["ship Nexus"], project_last_active={})) is None
 
 
 def test_deep_focus_lets_only_a_stuck_build_through():
@@ -115,6 +115,6 @@ def test_learning_next_needs_a_topic_free_time_and_nothing_practised_today():
 def test_free_minutes_run_to_the_next_meeting_and_are_capped():
     now = datetime(2026, 11, 12, 14, 0)
     assert triggers._free_minutes(now, [{"name": "m", "start": "14:40", "end": "15:00"}], 18.0) == 40
-    assert triggers._free_minutes(now, [], 18.0) == 90  # capped
-    assert triggers._free_minutes(now, [{"name": "past", "start": "09:00", "end": "10:00"}], 14.5) == 30  # ends with the work day
+    assert triggers._free_minutes(now, [], 18.0) == 90
+    assert triggers._free_minutes(now, [{"name": "past", "start": "09:00", "end": "10:00"}], 14.5) == 30
     assert triggers._free_minutes(datetime(2026, 11, 12, 19, 0), [], 18.0) == 0

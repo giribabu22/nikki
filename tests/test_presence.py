@@ -15,7 +15,7 @@ def test_enabled_when_set(monkeypatch):
 
 
 def test_detect_face_once_false_without_cv2(monkeypatch):
-    monkeypatch.setitem(sys.modules, "cv2", None)  # forces ImportError
+    monkeypatch.setitem(sys.modules, "cv2", None)
     assert presence._detect_face_once() is False
 
 
@@ -87,7 +87,7 @@ def test_detect_face_once_falls_back_to_own_camera_when_gestures_not_running(mon
             return True
 
         def read(self):
-            return False, None  # no frames -- just proves the own-camera path was taken, not the reuse path
+            return False, None
 
         def release(self):
             return None

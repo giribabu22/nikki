@@ -54,29 +54,25 @@ EXPLORING = "exploring"
 RESTING = "resting"
 PRESENT = "present"
 
-# Fidgets the Bubble knows how to execute (ui_director.py's _do_fidget).
-GLANCE = "glance"  # a quick look away and back
-LOOK_AROUND = "look_around"  # a slower look both ways
-LOOK_AT_USER = "look_at_user"  # turns to you
+GLANCE = "glance"
+LOOK_AROUND = "look_around"
+LOOK_AT_USER = "look_at_user"
 HOP = "hop"
 STRETCH = "stretch"
-WAVE = "wave"  # a little wave at you -- the same clip her performances use
+WAVE = "wave"
 
-BEAT_GAP_S = 5.0  # no two flourishes closer than this, from whichever systems
-SETTLE_S = 2.0  # a newly entered mode gets this long before any ambient flourish
-REPEAT_S = 60.0  # the same flourish doesn't come back sooner (a hop sooner)
+BEAT_GAP_S = 5.0
+SETTLE_S = 2.0
+REPEAT_S = 60.0
 REPEAT_HOP_S = 15.0
-ATTENTIVE_S = 20.0  # how long she stays with you after a chat / being handled
-ARRIVE_LOOK_S = (1.2, 2.2)  # after a walk ends, when she looks over at you
+ATTENTIVE_S = 20.0
+ARRIVE_LOOK_S = (1.2, 2.2)
 
 _ALL_FLOURISHES = frozenset({
     GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE,
     "bow", "cheer", "celebrate", "thank_you", "tease", "sad", "apology", "spin", "huff", "dance",
 })
 
-# Ambient unprompted flourishes: calm, human micro-actions. Theatrical or dramatic
-# actions (dance, spin, cheer, celebrate) are strictly reactive or LLM-commanded,
-# never triggered as unprompted idle ambient fidgets.
 _AMBIENT_PRESENT_FLOURISHES = frozenset({
     GLANCE, LOOK_AROUND, LOOK_AT_USER, HOP, STRETCH, WAVE, "thank_you", "bow",
 })
@@ -84,16 +80,13 @@ _AMBIENT_PRESENT_FLOURISHES = frozenset({
 
 @dataclass(frozen=True)
 class ModeProfile:
-    label: str  # how the debug HUD / tray tooltip says it: "Nikki is <label>"
-    flourishes: frozenset[str]  # ambient flourishes that fit this mode
-    fidget_s: tuple[float, float] | None  # seconds between fidgets; None = she keeps still
-    fidgets: tuple[str, ...]  # the fidgets that fit, most typical first
-    wander: bool  # may set off on a walk
-    quips: bool  # may make an unprompted remark
-    face_user: bool  # keeps turned toward you
-    # Where her eyes go (avatar_3d.py's AvatarDriver): "user" (eye contact),
-    # "cursor", "near_cursor" (the pointer when it's near her), "ahead" (the
-    # clip leads), "down".
+    label: str
+    flourishes: frozenset[str]
+    fidget_s: tuple[float, float] | None
+    fidgets: tuple[str, ...]
+    wander: bool
+    quips: bool
+    face_user: bool
     look: str = "near_cursor"
 
 
@@ -128,10 +121,8 @@ PROFILES: dict[str, ModeProfile] = {
     ),
 }
 
-# Highest priority first: her mode is the first one whose signals hold.
 MODE_ORDER = (CONVERSING, HANDLED, PERFORMING, ASLEEP, ATTENTIVE, FOCUS, PLAYING, EXPLORING, RESTING, PRESENT)
 
-# How a mood leans her fidgets (multiplier on the fidget's base weight).
 _MOOD_FIDGET_BIAS: dict[str, dict[str, float]] = {
     "playful": {HOP: 3.0, LOOK_AROUND: 1.5, WAVE: 1.5},
     "excited": {HOP: 3.0, WAVE: 2.0},
@@ -146,8 +137,6 @@ _MOOD_FIDGET_BIAS: dict[str, dict[str, float]] = {
     "grumpy": {GLANCE: 1.5, HOP: 0.1, LOOK_AT_USER: 0.3, WAVE: 0.1},
 }
 
-# How her personality leans them (personality.py traits, 0-1): a trait that
-# boosts scales 1x-2x, one that reduces 1x-0.5x.
 _TRAIT_FIDGET_BIAS: dict[str, dict[str, str]] = {
     GLANCE: {"curious": "boost"},
     LOOK_AROUND: {"curious": "boost", "explorer": "boost", "shy": "reduce"},
@@ -157,8 +146,6 @@ _TRAIT_FIDGET_BIAS: dict[str, dict[str, str]] = {
     WAVE: {"talkative": "boost", "shy": "reduce"},
 }
 
-# Coding isn't here: she already stays off your window then (ui_wander.py),
-# and a little life at the edge of the screen is welcome while you work.
 _FOCUS_MODES = frozenset({"music", "video", "fullscreen"})
 _PLAY_GOALS = frozenset({goals.PLAY, goals.GET_ATTENTION, goals.DANCE})
 _REST_GOALS = frozenset({goals.REST, goals.SUPPORT_FOCUS, goals.STAY_NEAR_USER})
@@ -168,18 +155,18 @@ _REST_GOALS = frozenset({goals.REST, goals.SUPPORT_FOCUS, goals.STAY_NEAR_USER})
 class DirectorSignals:
     """The pet's state for one tick -- plain data the Bubble assembles."""
 
-    status: str = "idle"  # Bubble.status
-    voice_live: bool = False  # her line's audio is playing
+    status: str = "idle"
+    voice_live: bool = False
     dragging: bool = False
     petting: bool = False
     falling: bool = False
-    performing: bool = False  # celebrating / dancing / playing dead / a pose you picked from the menu
+    performing: bool = False
     napping: bool = False
-    focus_mode: str = "normal"  # DesktopContext.focus_mode
+    focus_mode: str = "normal"
     wandering: bool = False
-    cursor_play: bool = False  # following / chasing / running from the cursor
+    cursor_play: bool = False
     sitting: bool = False
-    goal: str | None = None  # NikkiState.daily_life.current_goal
+    goal: str | None = None
     mood: str = "happy"
 
 
@@ -221,8 +208,8 @@ class BehaviorDirector:
         self._last_fidget: str | None = None
         self._next_fidget_at: float | None = None
         self._arrive_look_at: float | None = None
-        self.fidget_scale = 1.0  # user_controls' fidget frequency: >1 fidgets more often
-        self.recent: list[tuple[float, str, bool]] = []  # (time, beat, reactive), newest last
+        self.fidget_scale = 1.0
+        self.recent: list[tuple[float, str, bool]] = []
 
     @property
     def profile(self) -> ModeProfile:
@@ -234,17 +221,12 @@ class BehaviorDirector:
         if mode == self.mode:
             return False
         if self.mode in (CONVERSING, HANDLED) and mode not in (CONVERSING, HANDLED):
-            # Done talking / put down: stay with you a moment before
-            # wandering back into her day -- and re-derive, since this
-            # makes ATTENTIVE the answer unless something outranks it.
             self._attentive_until = now + ATTENTIVE_S
             mode = mode_for(signals, attentive=True)
         self.mode = mode
         self.mode_since = now
         self._schedule_fidget(now)
         return True
-
-    # -- beats -----------------------------------------------------------------
 
     def admit(self, beat: str, now: float, *, reactive: bool = False) -> bool:
         """May this flourish play now? Reactive beats always may (and are
@@ -283,8 +265,6 @@ class BehaviorDirector:
         self.recent.append((now, beat, reactive))
         del self.recent[:-12]
 
-    # -- autonomous rhythm -------------------------------------------------------
-
     def _schedule_fidget(self, now: float, delay: float | None = None) -> None:
         span = self.profile.fidget_s
         if span is None:
@@ -299,8 +279,6 @@ class BehaviorDirector:
         the mode, leaned by mood and personality, never the same one twice
         running."""
         if self._arrive_look_at is not None and now >= self._arrive_look_at:
-            # Just got somewhere: look over at you first (the mode changed as
-            # she stopped walking, so this skips the settling rule).
             self._arrive_look_at = None
             if LOOK_AT_USER in self.profile.flourishes and now - self._last_beat_at >= BEAT_GAP_S:
                 self._record(LOOK_AT_USER, now, False)
@@ -308,7 +286,7 @@ class BehaviorDirector:
                 return LOOK_AT_USER
         if self._next_fidget_at is None:
             if self.profile.fidget_s is not None:
-                self._schedule_fidget(now)  # first ask in a mode that fidgets (e.g. at startup)
+                self._schedule_fidget(now)
             return None
         if now < self._next_fidget_at:
             return None
@@ -318,7 +296,7 @@ class BehaviorDirector:
         traits = traits or {}
 
         def weight(i: int, fidget: str) -> float:
-            w = (len(options) - i) * bias.get(fidget, 1.0)  # earlier = more typical of the mode
+            w = (len(options) - i) * bias.get(fidget, 1.0)
             for trait, direction in _TRAIT_FIDGET_BIAS.get(fidget, {}).items():
                 value = traits.get(trait, 0.0)
                 w *= 1.0 + value if direction == "boost" else 1.0 - 0.5 * value

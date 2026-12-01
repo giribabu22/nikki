@@ -9,7 +9,6 @@ from nikki.interaction import tts
 def _setup(monkeypatch, tmp_path, results):
     path = tmp_path / "meetings.json"
     monkeypatch.setattr(meetings, "MEETINGS_FILE", path)
-    # A window covering the whole day, so the test never depends on the clock.
     meetings._save([{"name": "standup", "start": "00:00", "end": "23:59", "link": "https://x", "joined_on": None}])
     spoken, calls = [], []
     monkeypatch.setattr(tts, "say", lambda text, *a, **k: spoken.append(text))
@@ -28,8 +27,8 @@ def test_failed_join_is_retried_then_recorded_once_it_succeeds(monkeypatch, tmp_
     assert meetings._load()[0]["joined_on"] is None
     assert meetings.check_and_join_due(object()) == "standup"
     assert meetings._load()[0]["joined_on"] == date.today().isoformat()
-    assert calls == [False, False]  # neither try was the last one: no failure line yet
-    assert spoken.count("You have the standup meeting, joining now.") == 1  # announced once, not per retry
+    assert calls == [False, False]
+    assert spoken.count("You have the standup meeting, joining now.") == 1
 
 
 def test_gives_up_after_the_attempt_cap_and_says_so_on_the_last_try(monkeypatch, tmp_path):

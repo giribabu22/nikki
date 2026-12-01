@@ -28,21 +28,10 @@ from nikki.interaction import tts
 from nikki.automation.browser import Browser
 from nikki.core.config import DEFAULT_MEET_LINK
 
-# "play songs in youtube music <song>", "play <song>", "music <song>" --
-# then leading filler ("some"/"a"/"the"/"music"/"song") is stripped so
-# "play some music, thriller" searches for "thriller", not "some music,
-# thriller". The old pattern had a stray "needle" alternative and kept the
-# filler words.
 _SONG_PATTERN = re.compile(r"(?:play songs in youtube music|play some|play|music)\s*(?:some|a|an|the|music|song)?\s*(.*)", re.IGNORECASE)
 
-# How many song changes count as a "long listening session" before Nikki
-# comments unprompted again (see poll_song_change/bubble.py's background tick).
 _LONG_LISTENING_SONGS = 4
 
-# The one YouTube Music tab Nikki drives, tracked explicitly instead of
-# re-found by title each call -- title-matching could land on/close the
-# wrong tab if a previous search left a stray tab around, which is what let
-# an old song keep playing while a "new" search silently opened elsewhere.
 _music_page = None
 _current_song: str | None = None
 _last_seen_title: str | None = None
@@ -68,16 +57,10 @@ def play_song(browser: Browser, spoken_text: str) -> None:
 
     match = _SONG_PATTERN.search(spoken_text)
     song = match.group(1) if match else spoken_text
-    song = song.strip(" .,;:!?")  # drop trailing speech noise
+    song = song.strip(" .,;:!?")
     if not song:
-        # Bare "play some music"/"music"/"play" -- the filler group already
-        # swallowed the only word, so don't fire an empty search query.
         song = "music"
 
-    # Reuse the one tracked tab (navigating it away kills whatever was
-    # playing) instead of hunting for "the youtube music tab" by title --
-    # that lookup could match/close a stray leftover tab and leave the
-    # actually-playing one running underneath a fresh search.
     if _music_page is not None and not _music_page.is_closed():
         page = _music_page
         page.goto(f"https://music.youtube.com/search?q={quote_plus(song)}")
@@ -102,8 +85,8 @@ def play_song(browser: Browser, spoken_text: str) -> None:
         pass
 
     _current_song = song
-    _last_seen_title = None  # re-seed on the next poll rather than comparing against the search page's title
-    _songs_played = 0  # a fresh explicit request starts a new listening session
+    _last_seen_title = None
+    _songs_played = 0
 
 
 def poll_song_change(browser: Browser) -> bool:
@@ -153,8 +136,6 @@ def toggle_playback(browser: Browser) -> None:
         tts.say("No YouTube Music tab is open.")
         return
     page.bring_to_front()
-    # Press the player's own button: the Space key types a space instead when
-    # the page's search box has focus (which it does right after a search).
     try:
         page.locator("#play-pause-button").click(timeout=2_000)
     except _pw_timeout():
@@ -165,8 +146,6 @@ def skip_track(browser: Browser, direction: str = "next") -> bool:
     """Next/previous track in the YouTube Music tab. False when there's no
     such tab or its button can't be pressed -- the caller then falls back to
     the system media key, which controls whichever app has media focus."""
-    # Only the tab Nikki already drives: searching other tabs by title would
-    # launch a lazily-started browser just to skip a track in another app.
     page = _music_page
     if page is None or page.is_closed():
         return False
@@ -178,11 +157,8 @@ def skip_track(browser: Browser, direction: str = "next") -> bool:
     return True
 
 
-# The Meet tab Nikki last opened: a retry reloads it instead of stacking a
-# second tab on top of the first (the join button often just needs a reload
-# -- the lobby loads slowly or the page lands on a "check your devices" step).
 _meet_page = None
-_MEET_ATTEMPTS = 2  # tries inside one join_meet call (the second reloads the tab)
+_MEET_ATTEMPTS = 2
 
 
 def _click_join(page) -> bool:
@@ -226,7 +202,7 @@ def join_meet(browser: Browser, link: str | None = None, *, report_failure: bool
                 return True
             if attempt + 1 < _MEET_ATTEMPTS:
                 page.reload()
-    except Exception as exc:  # a dead page/navigation error is a failed try, not a crash
+    except Exception as exc:
         print(f"Nikki: Google Meet join attempt failed: {exc}", flush=True)
         _meet_page = None
     if report_failure:
@@ -242,9 +218,6 @@ def open_book_search(browser: Browser, book: str) -> None:
     except _pw_timeout():
         pass
 
-
-
-# -- Phase 3: Hands-free browsing helpers for Accessibility Mode -------------
 
 _KNOWN_SITES = {
     "google": "https://www.google.com",

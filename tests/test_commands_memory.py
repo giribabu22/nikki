@@ -171,9 +171,6 @@ def test_remember_without_recognized_verb_still_stores_a_note(tmp_path, monkeypa
     assert state.semantic_memory.facts_for("note") == ["was born in Texas"]
 
 
-# -- Phase 6 gap-fill: passive fact extraction from ordinary conversation --
-
-
 def test_passive_memory_off_by_default_does_not_store_facts(tmp_path, monkeypatch):
     monkeypatch.delenv("NIKKI_PASSIVE_MEMORY", raising=False)
     _patch_common(monkeypatch)
@@ -191,7 +188,7 @@ def test_passive_memory_enabled_stores_an_inferred_fact_from_plain_chat(tmp_path
     assert len(facts) == 1
     assert facts[0]["predicate"] == "name"
     assert facts[0]["value"] == "Alex"
-    assert facts[0]["source"] == "inferred"  # distinguishable from an explicitly-told fact
+    assert facts[0]["source"] == "inferred"
 
 
 def test_passive_memory_never_speaks_and_never_blocks_normal_dispatch(tmp_path, monkeypatch):
@@ -199,7 +196,5 @@ def test_passive_memory_never_speaks_and_never_blocks_normal_dispatch(tmp_path, 
     said = _patch_common(monkeypatch)
     state = _state(tmp_path)
     commands.handle("what do you remember about me? by the way I work at Acme", None, state)
-    # The normal command still ran (the "what do you remember" branch spoke)
-    # even though passive extraction also fired as a silent side effect.
     assert said.lines
     assert state.semantic_memory.facts_for("works_at") == ["Acme"]

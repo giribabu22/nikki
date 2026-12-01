@@ -21,9 +21,6 @@ import time
 from nikki.core import debug_log
 from nikki.ai.emotion_rules import EMOTION_RULES, full_effect, rule_for
 
-# How long a single accepted event keeps coloring the mood-bias table
-# before it fully decays away (seconds, wall-clock via time.monotonic --
-# same clock mood_weighting.RecentEvents uses).
 _BIAS_WINDOW_S = 300.0
 
 
@@ -35,7 +32,7 @@ class EmotionalEventTracker:
         self._window_s = window_s
         self._lock = threading.Lock()
         self._last_fired: dict[str, float] = {}
-        self._active: dict[str, tuple[float, dict[str, float]]] = {}  # event -> (fired_at, mood_bias)
+        self._active: dict[str, tuple[float, dict[str, float]]] = {}
 
     def apply_event(self, event: str, now: float | None = None) -> bool:
         """Applies `event`'s rule if one exists and its cooldown has

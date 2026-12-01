@@ -13,8 +13,8 @@ ROOTS = ("nikki", "nexus-alpha", "ab")
 def test_matches_title_segment_and_whole_word():
     assert context.project_key_for("planner.py - nikki - Visual Studio Code", ROOTS) == "nikki"
     assert context.project_key_for("nexus-alpha: issues - Google Chrome", ROOTS) == "nexus-alpha"
-    assert context.project_key_for("nikkis recipes - Chrome", ROOTS) is None  # not a whole word
-    assert context.project_key_for("ab - notes", ROOTS) is None  # names under 3 chars are ignored
+    assert context.project_key_for("nikkis recipes - Chrome", ROOTS) is None
+    assert context.project_key_for("ab - notes", ROOTS) is None
 
 
 def test_no_roots_or_title_means_no_key():
@@ -64,7 +64,7 @@ def test_context_publishes_project_and_journal_cuts_segments(tmp_path):
     app.current_project = "nexus-alpha"
     ctx._poll_app()
     app.current_project = "nikki"
-    ctx._poll_app()  # same app, new project
+    ctx._poll_app()
 
     entries = journal.recent(10, kinds=("context",))
     assert [(e.data.get("app"), e.data.get("project")) for e in entries] == [

@@ -135,7 +135,7 @@ def rock_paper_scissors(listen_fn, say_fn, rng=None) -> bool:
     rng = rng or random
     moves = {"rock": "rock", "paper": "paper", "scissors": "scissors"}
     say_fn("Rock, paper, or scissors? Say your move.")
-    for _ in range(3):  # a few tries to catch a fumbled answer
+    for _ in range(3):
         choice = None
         for word in moves:
             if word in (listen_fn() or "").lower():
@@ -241,11 +241,9 @@ def rock_paper_scissors_match(capture_fn, listen_fn, say_fn, rng=None, first_to:
     return False
 
 
-# --- Phase 10 games (Close-Friend gate in commands.py) --------------------
-
 _NUMBER_NAMES = {value: name for name, value in _NUMBER_WORDS.items()}
 _HIDING_SPOTS = ["behind the bookshelf", "under the desk", "in the closet", "behind the curtains"]
-_MEMORY_POOL = [1, 2, 3, 4]  # spoken as one/two/three/four
+_MEMORY_POOL = [1, 2, 3, 4]
 
 
 def parse_number_sequence(text: str | None) -> list[int]:
@@ -377,7 +375,7 @@ def target_shoot_camera(watch_fn, say_fn, window: tuple[float, float] = (0.4, 2.
     say_fn("Quick draw! I'll say Target -- then point your finger like a gun, not too early, not too late.")
     say_fn("Target!")
     low, high = window
-    elapsed = watch_fn(max_wait_s=high + 1.0)  # a little slack past the window so "too slow" is distinguishable from "never happened"
+    elapsed = watch_fn(max_wait_s=high + 1.0)
     if elapsed is None:
         say_fn("You didn't take the shot!")
         return False

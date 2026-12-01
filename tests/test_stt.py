@@ -36,10 +36,8 @@ def test_listen_returns_none_when_microphone_constructor_fails(monkeypatch, caps
     assert "no microphone" in capsys.readouterr().out.lower()
 
 
-# -- listening behaviour, driven with a synthetic microphone ---------------------
-
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
+import numpy as np
+import pytest
 
 _RATE, _CHUNK = 16_000, 512
 
@@ -54,8 +52,6 @@ def _isolated_recognizer(monkeypatch):
     monkeypatch.setattr(stt, "_device_resolved", False)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", stt._recognizer.energy_threshold)
     monkeypatch.setattr(stt, "_baseline_threshold", None)
-    # The Google path (stubbed) unless a test installs a fake local model;
-    # preload() is a no-op so nothing can start loading the real one.
     monkeypatch.setattr(stt, "STT_BACKEND", "google")
     monkeypatch.setattr(stt, "_whisper_model", None)
     monkeypatch.setattr(stt, "_whisper_failed", None)
@@ -93,14 +89,10 @@ class _FakeMic(sr.AudioSource):
 def _answer_loudness_in(audio):
     samples = np.frombuffer(audio.frame_data, "<i2").astype(float)
     blocks = samples[: len(samples) // 800 * 800].reshape(-1, 800)
-    return (np.sqrt((blocks ** 2).mean(axis=1)) > 1000).sum() * 800 / _RATE  # seconds of answer captured
+    return (np.sqrt((blocks ** 2).mean(axis=1)) > 1000).sum() * 800 / _RATE
 
 
 def test_a_prompt_answer_is_heard_in_full(monkeypatch):
-    # Regression: every listen() used to spend its first 0.4 s calibrating
-    # to "background noise" -- an answer given right after Nikki's question
-    # was swallowed by that and raised the threshold above the speaker's
-    # own voice, so it was never heard (games, the interview, quick taps).
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "mars")
@@ -145,16 +137,13 @@ def test_no_microphone_is_reported_as_no_mic(monkeypatch):
 
 
 def test_the_speech_threshold_stays_within_sane_bounds():
-    stt._recognizer.energy_threshold = 0.01  # e.g. dragged down by a noise-gated headset's silence
+    stt._recognizer.energy_threshold = 0.01
     assert stt._recognizer.energy_threshold == stt._MIN_ENERGY
-    stt._recognizer.energy_threshold = 1e6  # e.g. pushed up by music during the last listen
+    stt._recognizer.energy_threshold = 1e6
     assert stt._recognizer.energy_threshold == stt._MAX_ENERGY
 
 
 def test_a_near_silent_mic_still_ends_a_phrase_promptly(monkeypatch):
-    # Noise-suppressing headsets send almost exact silence between words.
-    # Without a threshold floor, the dynamic adjustment sank to ~0, any
-    # flicker counted as speech, and every listen ran its full time limit.
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.5, noise_rms=0.5))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "yes")
@@ -182,9 +171,6 @@ def test_calibrate_warns_when_the_mic_sends_silence(monkeypatch, capsys):
 def test_calibrate_without_a_microphone_returns_none(monkeypatch):
     monkeypatch.setattr(sr, "Microphone", _broken_microphone_ctor)
     assert stt.calibrate() is None
-
-
-# -- picking the microphone (NIKKI_MIC) --------------------------------------------
 
 
 class _FakePyAudio:
@@ -226,11 +212,9 @@ def test_a_configured_mic_is_the_one_opened(monkeypatch):
     assert opened == [{"device_index": 2}]
 
 
-# -- local recognition (faster-whisper), with a fake model --------------------------
-
-import sys  # noqa: E402
-import threading  # noqa: E402
-from types import SimpleNamespace  # noqa: E402
+import sys
+import threading
+from types import SimpleNamespace
 
 
 class _FakeWhisper:
@@ -262,7 +246,7 @@ def test_the_local_model_hears_the_phrase_as_16k_float_audio(monkeypatch):
     assert stt.last_status == "heard"
     samples, kwargs = model.calls[0]
     assert samples.dtype == np.float32 and float(np.abs(samples).max()) <= 1.0
-    assert 0.5 * _RATE < len(samples) < 4 * _RATE  # the captured phrase, not the whole 12 s
+    assert 0.5 * _RATE < len(samples) < 4 * _RATE
     assert kwargs["language"] == "en" and kwargs["vad_filter"] is True
     assert stt.last_transcribe_s is not None and stt.last_transcribe_s >= 0
 
@@ -285,12 +269,12 @@ def test_when_the_local_model_cannot_load_google_is_used(monkeypatch):
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "mars")
     assert stt.listen() == "mars"
-    assert stt.ready() is True  # nothing left to wait for
+    assert stt.ready() is True
 
 
 def test_a_missing_package_is_reported_once_and_remembered(monkeypatch, capsys):
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
-    monkeypatch.setitem(sys.modules, "faster_whisper", None)  # `from faster_whisper import` raises ImportError
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
     monkeypatch.setitem(sys.modules, "torch", None)
     assert stt._load_whisper() is None
     assert "isn't installed" in stt._whisper_failed
@@ -308,11 +292,11 @@ def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys)
 
         def transcribe(self, samples, **kwargs):
             if self.device == "cuda":
-                raise RuntimeError("cudnn_ops64_9.dll missing")  # the real failure comes at first use
+                raise RuntimeError("cudnn_ops64_9.dll missing")
             return iter(()), None
 
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
-    monkeypatch.setattr(stt, "STT_DEVICE", "cuda")  # the GPU is opt-in
+    monkeypatch.setattr(stt, "STT_DEVICE", "cuda")
     monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
     monkeypatch.setitem(sys.modules, "torch", None)
@@ -384,7 +368,7 @@ def test_ready_starts_the_load_once_and_reports_when_it_is_usable(monkeypatch):
     monkeypatch.setattr(stt, "_load_whisper", lambda: (loads.append(1), done.set()))
 
     assert stt.ready() is False
-    assert stt.ready() is False  # a second tap doesn't start a second load
+    assert stt.ready() is False
     assert done.wait(2) and loads == [1]
 
     monkeypatch.setattr(stt, "_whisper_model", object())

@@ -38,9 +38,6 @@ def _hold(session, hands, frames, on_target=False):
     return events
 
 
-# -- the pinch as a real mouse button --------------------------------------------
-
-
 def test_pinch_off_nikki_is_a_mouse_press_in_every_mode():
     for mode in hand_play.MODES:
         s = HandPlaySession(mode)
@@ -52,8 +49,6 @@ def test_pinch_off_nikki_is_a_mouse_press_in_every_mode():
 
 
 def test_drag_mode_pinch_on_nikki_is_a_mouse_press_too():
-    # The real press lands on her window, so ui_drag.py's mouse handlers
-    # pick her up and carry her as the pointer moves.
     s = HandPlaySession("drag")
     s.step([_pinch(0.5, 0.5)], on_target=True)
     assert s.mouse_down
@@ -86,9 +81,6 @@ def test_a_pinch_held_through_a_mode_switch_needs_a_fresh_pinch():
     assert s.cursor_frozen
 
 
-# -- rotate ----------------------------------------------------------------------
-
-
 def test_rotate_on_nikki_freezes_the_pointer_and_turns_on_a_full_swipe():
     s = HandPlaySession("rotate")
     assert s.step([_pinch(0.5, 0.5)], on_target=True) == []
@@ -98,9 +90,6 @@ def test_rotate_on_nikki_freezes_the_pointer_and_turns_on_a_full_swipe():
     assert s.step([_pinch(0.5, 0.5)]) == [(HAND_PLAY_TURN_EVENT, {"direction": -1})]
     s.step([_open(0.5, 0.5)])
     assert not s.cursor_frozen
-
-
-# -- animate ---------------------------------------------------------------------
 
 
 def test_animate_swipe_up_is_next_and_down_is_previous():
@@ -119,15 +108,12 @@ def test_animate_long_swipe_steps_more_than_once():
     assert _names(steps) == [HAND_PLAY_ANIMATE_EVENT] * 4
 
 
-# -- scale -----------------------------------------------------------------------
-
-
 def test_scale_starts_on_nikki_and_follows_the_two_hand_spread():
     s = HandPlaySession("scale")
     s.step([_pinch(0.4, 0.5)], on_target=True)
     assert s.cursor_frozen
-    assert s.step([_pinch(0.4, 0.5), _pinch(0.6, 0.5)]) == []  # span 0.2 recorded
-    events = s.step([_pinch(0.3, 0.5), _pinch(0.7, 0.5)])  # span 0.4
+    assert s.step([_pinch(0.4, 0.5), _pinch(0.6, 0.5)]) == []
+    events = s.step([_pinch(0.3, 0.5), _pinch(0.7, 0.5)])
     assert _names(events) == [HAND_PLAY_SCALE_EVENT]
     assert abs(events[0][1]["factor"] - 2.0) < 1e-9
     assert events[0][1]["done"] is False
@@ -137,12 +123,12 @@ def test_scale_dropping_to_one_hand_finishes_the_resize():
     s = HandPlaySession("scale")
     s.step([_pinch(0.4, 0.5)], on_target=True)
     s.step([_pinch(0.4, 0.5), _pinch(0.6, 0.5)])
-    s.step([_pinch(0.45, 0.5), _pinch(0.55, 0.5)])  # factor 0.5
+    s.step([_pinch(0.45, 0.5), _pinch(0.55, 0.5)])
     events = s.step([_pinch(0.45, 0.5)])
     assert _names(events) == [HAND_PLAY_SCALE_EVENT]
     assert abs(events[0][1]["factor"] - 0.5) < 1e-9
     assert events[0][1]["done"] is True
-    assert s.cursor_frozen  # still pinching on her
+    assert s.cursor_frozen
     s.step([])
     assert not s.cursor_frozen
 
@@ -155,7 +141,7 @@ def test_scale_ignores_tiny_jitter_and_too_close_hands():
     t = HandPlaySession("scale")
     t.step([_pinch(0.5, 0.5)], on_target=True)
     assert t.step([_pinch(0.5, 0.5), _pinch(0.51, 0.5)]) == []
-    assert t.step([_pinch(0.5, 0.5), _pinch(0.6, 0.5)]) == []  # first real span becomes the start
+    assert t.step([_pinch(0.5, 0.5), _pinch(0.6, 0.5)]) == []
 
 
 def test_scale_off_nikki_is_just_a_click():
@@ -163,9 +149,6 @@ def test_scale_off_nikki_is_just_a_click():
     s.step([_pinch(0.4, 0.5)], on_target=False)
     assert s.mouse_down
     assert s.step([_pinch(0.3, 0.5), _pinch(0.7, 0.5)]) == []
-
-
-# -- held shapes -----------------------------------------------------------------
 
 
 def test_each_action_shape_fires_its_event_once_per_hold():
@@ -186,7 +169,6 @@ def test_action_shapes_need_the_full_hold():
 
 
 def test_a_moving_hand_never_fires_a_shape():
-    # Moving the pointer with an open hand must not make her wave.
     s = HandPlaySession()
     assert _hold(s, [_open(0.5, 0.5, "paper", still=False)], hand_play._ACTION_HOLD_FRAMES * 3) == []
 
@@ -194,10 +176,10 @@ def test_a_moving_hand_never_fires_a_shape():
 def test_shape_actions_have_a_cooldown():
     s = HandPlaySession()
     first = _hold(s, [_open(0.5, 0.5, "rock")], hand_play._ACTION_HOLD_FRAMES)
-    s.step([])  # hand drops, a new hold starts
+    s.step([])
     second = _hold(s, [_open(0.5, 0.5, "gun")], hand_play._ACTION_HOLD_FRAMES)
     assert _names(first) == [HAND_PLAY_FIST_EVENT]
-    assert second == []  # still inside the cooldown
+    assert second == []
     s.step([])
     third = _hold(s, [_open(0.5, 0.5, "gun")], hand_play._ACTION_COOLDOWN_FRAMES)
     assert _names(third) == [HAND_PLAY_POINT_EVENT]
@@ -205,7 +187,7 @@ def test_shape_actions_have_a_cooldown():
 
 def test_shapes_are_ignored_while_pinching_or_clicking():
     s = HandPlaySession()
-    s.step([_pinch(0.3, 0.5)])  # mouse press
+    s.step([_pinch(0.3, 0.5)])
     assert _hold(s, [_pinch(0.3, 0.5), _open(0.7, 0.5, "paper")], hand_play._ACTION_HOLD_FRAMES * 2) == []
 
 
@@ -224,9 +206,6 @@ def test_peace_sign_is_ignored_mid_gesture():
     s.step([_pinch(0.3, 0.5)], on_target=True)
     _hold(s, [_pinch(0.3, 0.5), _pinch(0.7, 0.5), _open(0.5, 0.2, "scissors")], hand_play._MODE_SWITCH_FRAMES * 2)
     assert s.mode == "scale"
-
-
-# -- mode switching ----------------------------------------------------------------
 
 
 def test_set_mode_mid_gesture_releases_then_announces():
@@ -257,9 +236,6 @@ def test_mode_for_phrase():
     assert hand_play.mode_for_phrase("switch to animation mode") == "animate"
     assert hand_play.mode_for_phrase("size mode") == "scale"
     assert hand_play.mode_for_phrase("turn up the volume") is None
-
-
-# -- pure helpers ------------------------------------------------------------------
 
 
 def test_pointer_gain_speeds_up_with_hand_speed():
@@ -297,11 +273,9 @@ def test_index_reaching_tells_a_pinch_from_a_fist():
 def test_pinch_debounce_engages_fast_and_lets_go_slowly():
     d = hand_play._PinchDebounce()
     assert [d.update(True) for _ in range(hand_play._DEBOUNCE_FRAMES)][-1] is True
-    # One or two open frames mid-carry (blur) don't let go...
     assert d.update(False) is True
     assert d.update(True) is True
     assert [d.update(False) for _ in range(hand_play._RELEASE_FRAMES - 1)][-1] is True
-    # ...but a real release does.
     assert d.update(False) is False
 
 
@@ -318,12 +292,9 @@ def test_glide_eases_toward_the_target_and_settles_exactly():
     for _ in range(40):
         pos = hand_play.glide_step(pos, (100.0, 50.0))
         path.append(pos)
-    assert 0 < path[0][0] < 100  # moved part of the way, not all of it
-    assert all(b[0] >= a[0] for a, b in zip(path, path[1:]))  # never overshoots back
+    assert 0 < path[0][0] < 100
+    assert all(b[0] >= a[0] for a, b in zip(path, path[1:]))
     assert path[-1] == (100.0, 50.0)
-
-
-# -- controller (no camera) --------------------------------------------------------
 
 
 def test_controller_set_mode_while_stopped_changes_the_starting_mode():

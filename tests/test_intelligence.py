@@ -38,10 +38,6 @@ class DummyState:
         self.bus = SimpleNamespace(publish=lambda *a, **k: None)
 
 
-# ---------------------------------------------------------------------------
-# honest_offline_response
-# ---------------------------------------------------------------------------
-
 def test_honest_offline_response_when_initializing(monkeypatch):
     monkeypatch.setattr(local_brain, "enabled", lambda: True)
     monkeypatch.setattr(local_brain, "ready", lambda: False)
@@ -70,10 +66,6 @@ def test_honest_offline_response_when_disabled(monkeypatch):
     assert res.emotion in moods.MOODS
     assert res.body_action in intelligence.VALID_BODY_ACTIONS
 
-
-# ---------------------------------------------------------------------------
-# generate_conversational_response (sync)
-# ---------------------------------------------------------------------------
 
 def test_generate_conversational_response_offline_fallback(monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: False)
@@ -106,35 +98,27 @@ def test_generate_conversational_response_sync_success(monkeypatch):
     assert res.body_action == "jump"
     assert res["speech"] == "Hey! Doing great today."
     assert str(res) == "Hey! Doing great today."
-    # Spoken line recorded in conversation
     assert "Hey! Doing great today." in state.conversation.spoken
 
 
 def test_generate_conversational_response_refines_repetition(monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: True)
 
-    # Provide a response that has a boilerplate assistance ending
     def fake_chat(messages, **kwargs):
         return '{"speech": "The weather is lovely outside. Let me know if you need anything!", "emotion": "happy"}'
 
     monkeypatch.setattr(llm, "chat", fake_chat)
 
     state = DummyState()
-    # Pre-record a closer in evaluator to trigger closer removal
     state.dialogue_quality.record("First turn. Let me know if you need anything!")
 
     res = intelligence.generate_conversational_response(state, "how is the weather?", stream=False)
 
-    # Boilerplate assistance offer is stripped out
     assert "Let me know if you need anything" not in res.speech
     assert "weather is lovely outside" in res.speech
     assert res.emotion == "happy"
-    assert res.body_action == "jump"  # resolved from performance matrix for happy
+    assert res.body_action == "jump"
 
-
-# ---------------------------------------------------------------------------
-# generate_conversational_response (streaming)
-# ---------------------------------------------------------------------------
 
 def test_generate_conversational_response_stream(monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: True)
@@ -152,25 +136,21 @@ def test_generate_conversational_response_stream(monkeypatch):
     chunks = list(generator)
     assert len(chunks) == 2
 
-    # Check first chunk properties & dict access
     c0 = chunks[0]
     assert isinstance(c0, intelligence.ConversationalChunk)
     assert c0.speech == "I just found a great song!"
     assert c0.emotion == "excited"
-    assert c0.body_action == "cheer"  # resolved from excited emotion
+    assert c0.body_action == "cheer"
     assert c0["speech"] == "I just found a great song!"
 
-    # Check tuple unpacking compatibility
     sentence, emo = c0
     assert sentence == "I just found a great song!"
     assert emo == "excited"
 
-    # Check second chunk
     c1 = chunks[1]
     assert c1.speech == "You should check it out."
     assert c1.emotion == "excited"
 
-    # Check recorded into evaluator
     assert state.dialogue_quality.recently_said("I just found a great song! You should check it out.")
 
 
@@ -185,10 +165,6 @@ def test_generate_conversational_response_stream_offline(monkeypatch):
     assert len(chunks) == 1
     assert "offline" in chunks[0].speech.lower() or "resting" in chunks[0].speech.lower()
 
-
-# ---------------------------------------------------------------------------
-# evaluate_proactive_opportunity
-# ---------------------------------------------------------------------------
 
 def test_evaluate_proactive_muted_returns_none():
     state = DummyState(muted=True)
@@ -237,9 +213,7 @@ def test_evaluate_proactive_llm_chooses_to_speak(monkeypatch):
     assert res.speech == "Back to coding, nice!"
     assert res.emotion == "happy"
     assert res.body_action == "jump"
-    # String representation
     assert str(res) == "Back to coding, nice!"
-    # Dict access
     assert res["speech"] == "Back to coding, nice!"
     assert res["emotion"] == "happy"
     assert res.get("body_action") == "jump"
@@ -254,9 +228,7 @@ def test_evaluate_proactive_suppresses_repetitive_comment(monkeypatch):
     monkeypatch.setattr(llm, "chat", fake_chat)
 
     state = DummyState()
-    # Pre-record the exact line
     state.dialogue_quality.record("Working on code again!")
 
     res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "code", "cooldown_s": 0})
-    # Due to exact repetition check, it drops the comment rather than annoying user
     assert res is None

@@ -32,10 +32,7 @@ def _bare_bubble():
     b.mood = "content"
     b._personality = SimpleNamespace(traits=lambda: {})
     b._drag_offset = None
-    b._action = "idle"  # real Bubble.__init__ always sets this; needed now that
-    # sprites.CHEER is populated on the built-in skin too (nikki was
-    # regenerated with rows 8-16), so _execute_reaction's celebrate branch
-    # actually reaches the `self._action not in (...)` check below.
+    b._action = "idle"
     b._is_wandering = False
     b._dancing_until = 0.0
     b._last_reaction = {}
@@ -56,10 +53,10 @@ def test_game_win_then_game_loss_back_to_back_both_speak(monkeypatch):
 
     b = _bare_bubble()
     b._dispatch_reaction("game_win")
-    b._dispatch_reaction("game_loss")  # immediately after -- well within AMBIENT_SPEECH_GAP_S
-    time.sleep(0.05)  # both lines are spoken on a daemon thread
+    b._dispatch_reaction("game_loss")
+    time.sleep(0.05)
 
-    assert len(spoken) == 2  # neither line should be swallowed by the ambient gate
+    assert len(spoken) == 2
 
 
 def test_game_win_sets_bounce_and_celebrating(monkeypatch):
@@ -79,9 +76,6 @@ def test_game_loss_sets_bounce_but_not_celebrating(monkeypatch):
 
 
 def test_confetti_pieces_stay_within_widget_bounds():
-    # Regression for the clipping bug: every piece's starting position must
-    # land inside [0, w] x [0, h] for a widget the exact size of a sprite
-    # frame, or Qt clips it and it never renders.
     w = h = 64
     for dx_frac, start_dy_frac, _color in ui.Bubble._CONFETTI_PIECES:
         x = w * 0.5 + w * dx_frac

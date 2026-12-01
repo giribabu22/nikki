@@ -30,7 +30,7 @@ from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 EPISODIC_MEMORY_FILE = DATA_DIR / "episodic_memory.json"
 
-_DEFAULT_MAX_AGE_S = 90 * 86400  # ~90 days
+_DEFAULT_MAX_AGE_S = 90 * 86400
 _MIN_IMPORTANCE_TO_KEEP = 0.8
 
 _KIND_SUMMARIES = {

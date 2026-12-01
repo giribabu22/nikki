@@ -16,7 +16,7 @@ from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
 WEEKLY_MARKER = DATA_DIR / "weekly_review.json"
-_REVIEW_WEEKDAY = 6  # Sunday
+_REVIEW_WEEKDAY = 6
 _REVIEW_HOUR = 18
 
 

@@ -41,14 +41,10 @@ def _monotonic_samples(direction: str, amplitude=15.0, duration=0.5, n=8):
 
 def _stationary_samples(n=8, duration=0.5, jitter=0.0):
     timestamps = [i * (duration / (n - 1)) for i in range(n)]
-    # deterministic small alternating jitter instead of random, so the test is reproducible
     return [
         HeadMotionSample(yaw=0.0, pitch=jitter if i % 2 == 0 else -jitter, roll=0.0, timestamp=t)
         for i, t in enumerate(timestamps)
     ]
-
-
-# -- accept cases -----------------------------------------------------------
 
 
 def test_clean_nod_is_detected():
@@ -93,14 +89,8 @@ def test_detect_nod_returns_a_gesture_event_with_expected_fields():
     assert event.timestamp == samples[-1].timestamp
 
 
-# -- reject cases -------------------------------------------------------
-
-
 def test_partial_nod_that_does_not_return_to_baseline_is_rejected_or_low_confidence():
-    # Down excursion of 18 but only recovers to half-way back -- a real
-    # nod returns to neutral; a partial one shouldn't cleanly pass.
     samples = _nod_samples(amplitude=18.0, duration=0.5, n=12)
-    # overwrite the tail so it stalls at -9 instead of returning to baseline
     stalled = list(samples[:-3]) + [
         HeadMotionSample(yaw=0.0, pitch=-9.0, roll=0.0, timestamp=samples[-3].timestamp),
         HeadMotionSample(yaw=0.0, pitch=-9.0, roll=0.0, timestamp=samples[-2].timestamp),
@@ -109,7 +99,7 @@ def test_partial_nod_that_does_not_return_to_baseline_is_rejected_or_low_confide
     result = evaluate_nod(stalled)
     assert result.is_nod is False
     assert result.confidence < NOD_CONFIDENCE_THRESHOLD
-    assert result.confidence > 0.0  # graceful degradation, not a hard gate rejection
+    assert result.confidence > 0.0
 
 
 def test_downward_only_movement_is_rejected():
@@ -127,8 +117,6 @@ def test_upward_only_movement_is_rejected():
 
 
 def test_slow_look_down_and_up_is_rejected_as_too_slow():
-    # Same overall shape as a nod, but stretched out slowly -- must fail
-    # the peak-velocity gate even though duration is still within bounds.
     samples = _nod_samples(amplitude=10.0, duration=1.8, n=24)
     result = evaluate_nod(samples)
     assert result.is_nod is False
@@ -150,9 +138,6 @@ def test_noisy_pitch_is_rejected():
 
 
 def test_stationary_head_is_rejected():
-    # A perfectly flat trajectory has no interior turning point at all
-    # (every sample ties for the minimum), so this hits the reversal gate
-    # rather than the excursion gate -- either way, it must be rejected.
     samples = _stationary_samples(jitter=0.0)
     result = evaluate_nod(samples)
     assert result.is_nod is False
@@ -178,16 +163,6 @@ def test_detect_nod_returns_none_for_a_rejected_trajectory():
     assert detect_nod(samples) is None
 
 
-# -- repeated / duplicate handling -------------------------------------
-#
-# detect_nod/evaluate_nod are pure and stateless (see module docstring) --
-# NOT firing a duplicate event for the SAME sustained nod, and correctly
-# firing again for a genuinely SECOND nod, is a cooldown/edge-triggering
-# concern for whatever drives this off a live stream later (Day 10), not
-# something this module tracks itself. These tests pin the boundary: this
-# layer is deterministic per-window, nothing more.
-
-
 def test_same_window_evaluated_twice_gives_identical_results():
     samples = _nod_samples(amplitude=18.0, duration=0.5)
     first = evaluate_nod(samples)
@@ -202,14 +177,8 @@ def test_two_separate_nod_windows_each_detected_independently():
     assert detect_nod(second_nod) is not None
 
 
-# -- irregular timestamps -------------------------------------------------
-
-
 def test_irregular_timestamps_are_still_detected_correctly():
     base = _nod_samples(amplitude=18.0, duration=0.5, n=12)
-    # re-time the same pitch shape with uneven spacing (dense near the
-    # turning point, sparse at the edges) instead of the uniform grid
-    # _nod_samples produces by default.
     uneven_fracs = [0.0, 0.02, 0.05, 0.35, 0.45, 0.5, 0.55, 0.65, 0.95, 0.98, 0.99, 1.0]
     resampled = [
         HeadMotionSample(yaw=s.yaw, pitch=s.pitch, roll=s.roll, timestamp=frac * 0.5)
@@ -218,9 +187,6 @@ def test_irregular_timestamps_are_still_detected_correctly():
     result = evaluate_nod(resampled)
     assert result.is_nod is True
     assert result.duration == pytest.approx(0.5)
-
-
-# -- confidence shape -----------------------------------------------------
 
 
 def test_confidence_increases_monotonically_with_amplitude():

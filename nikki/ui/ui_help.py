@@ -75,7 +75,6 @@ class HelpDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
 
-        # Left column: Search and topics list
         left = QVBoxLayout()
         left.setSpacing(8)
 
@@ -94,7 +93,6 @@ class HelpDialog(QDialog):
         left_widget.setLayout(left)
         layout.addWidget(left_widget)
 
-        # Right column: Formatted detail view
         right = QVBoxLayout()
         right.setSpacing(8)
 
@@ -132,7 +130,6 @@ class HelpDialog(QDialog):
         self._section_list.clear()
         query = filter_text.strip().lower()
 
-        # Voice commands
         voice_items = []
         for section, phrases in HELP_SECTIONS:
             matching = [p for p in phrases if not query or query in section.lower() or query in p.lower()]
@@ -144,7 +141,6 @@ class HelpDialog(QDialog):
             for section, phrases, category in voice_items:
                 self._add_section(section, phrases, category)
 
-        # Menu features
         menu_items = []
         for section, phrases in MENU_HELP_SECTIONS:
             matching = [p for p in phrases if not query or query in section.lower() or query in p.lower()]
@@ -156,7 +152,6 @@ class HelpDialog(QDialog):
             for section, phrases, category in menu_items:
                 self._add_section(section, phrases, category)
 
-        # Auto-select the first section
         for row in range(self._section_list.count()):
             item = self._section_list.item(row)
             if item.data(Qt.UserRole) is not None:

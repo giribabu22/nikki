@@ -36,9 +36,9 @@ def _window_rects() -> list[tuple[int, int, int, int]]:
     screens = dpi.screen_specs()
     for _title, rect in win32_windows.enumerate_windows():
         left, top, right, bottom = rect
-        if right - left < 60 or bottom - top < 40:  # skip slivers/frames
+        if right - left < 60 or bottom - top < 40:
             continue
-        rects.append(dpi.rect_to_logical(rect, screens))  # the pet's coordinates are Qt's logical ones
+        rects.append(dpi.rect_to_logical(rect, screens))
     return rects
 
 

@@ -18,11 +18,11 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Setting:
     name: str
-    kind: str                  # "bool" | "int" | "float" | "str"
+    kind: str
     default: object
     group: str
     summary: str
-    privacy: str = ""          # "" | "senses" (camera/mic/screen) | "cloud" (data leaves the PC)
+    privacy: str = ""
 
 
 def _s(name, kind, default, group, summary, privacy=""):
@@ -30,7 +30,6 @@ def _s(name, kind, default, group, summary, privacy=""):
 
 
 _TABLE = [
-    # Brain
     _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, local (on-device first) or hybrid (cloud first, on-device when it fails)", "cloud"),
     _s("NIKKI_LLM_BASE_URL", "str", None, "Brain", "Chat endpoint; https or localhost only (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_MODEL", "str", None, "Brain", "Model name, or a comma list tried in order (default in ai/llm.py)", "cloud"),
@@ -44,7 +43,6 @@ _TABLE = [
     _s("NIKKI_EMBED_RECALL", "bool", False, "Brain", "Fuzzy memory recall (uses the embedding model when cached, else the offline matcher)"),
     _s("NIKKI_EMBED_MODEL", "str", "auto", "Brain", "auto uses the cached embedding model (scripts/fetch_embed_model.py); off never loads it; unset is off on a low-memory PC"),
     _s("NIKKI_THINKING_SOUNDS", "bool", True, "Brain", "Short filler sound while a reply is being prepared"),
-    # Voice
     _s("NIKKI_STT_BACKEND", "str", "whisper", "Voice", "Speech recognition backend", "senses"),
     _s("NIKKI_STT_MODEL", "str", "base.en", "Voice",
        "Whisper model size (default base.en on the CPU, tiny.en on a low-memory PC, small.en on the GPU)", "senses"),
@@ -62,7 +60,6 @@ _TABLE = [
     _s("NIKKI_CONVERSATION_MODE", "bool", True, "Voice", "Keep listening for a follow-up after she answers", "senses"),
     _s("NIKKI_TALK_HOTKEY", "str", "ctrl+alt+n", "Voice", "Global talk hotkey, or off"),
     _s("NIKKI_TRANSLATE_TARGET", "str", "te", "Voice", "Default translation language code"),
-    # Sensing
     _s("NIKKI_PROACTIVE_VISION", "bool", False, "Sensing", "Look at your screen unprompted and comment", "cloud"),
     _s("NIKKI_APP_AWARENESS", "bool", False, "Sensing", "Notice which app is in front", "senses"),
     _s("NIKKI_PRESENCE_SCAN", "bool", False, "Sensing", "Use the camera to notice you are there", "senses"),
@@ -73,14 +70,12 @@ _TABLE = [
     _s("NIKKI_ACTIVITY_INSIGHTS", "bool", False, "Sensing", "Summarise what you worked on (app names only)", "senses"),
     _s("NIKKI_UI_AUTOMATION", "bool", False, "Sensing", "Read and use controls in allowed apps", "senses"),
     _s("NIKKI_UI_APPS", "str", "notepad,explorer,code", "Sensing", "Apps UI automation may touch"),
-    # Camera
     _s("NIKKI_CAMERA_INDEX", "int", 0, "Camera", "Which camera"),
     _s("NIKKI_CAMERA_BACKEND", "str", "", "Camera", "OpenCV capture backend"),
     _s("NIKKI_CAMERA_WIDTH", "int", 640, "Camera", "Capture width"),
     _s("NIKKI_CAMERA_HEIGHT", "int", 480, "Camera", "Capture height"),
     _s("NIKKI_CAMERA_FPS", "int", 30, "Camera", "Capture frame rate"),
     _s("NIKKI_CAMERA_FULL_SPEED", "bool", True, "Camera", "Run the camera at full speed while gestures are on"),
-    # Face and gestures
     _s("NIKKI_AUTH_REQUIRED", "bool", False, "Security", "Require face or passphrase to use Nikki"),
     _s("NIKKI_FALLBACK_PASSPHRASE", "str", None, "Security", "Spoken fallback when the face does not match"),
     _s("NIKKI_FACE_THRESHOLD", "float", 70.0, "Security", "LBPH match distance (lower is stricter)"),
@@ -95,7 +90,6 @@ _TABLE = [
     _s("NIKKI_HEAD_SHAKE_COOLDOWN_STEPS", "int", 24, "Gestures", "Shake cooldown (frames)"),
     _s("NIKKI_ACCESSIBILITY_MODE", "str", "", "Accessibility", "Force accessibility mode on or off"),
     _s("NIKKI_LARGE_TARGET_MODE", "str", "", "Accessibility", "Force large click targets on or off"),
-    # Companion
     _s("NIKKI_OWNER_NAME", "str", "Boss", "Companion", "What she calls you"),
     _s("NIKKI_BIRTHDAY", "str", "", "Companion", "Your birthday (MM-DD)"),
     _s("NIKKI_HOME_LOCATION", "str", "", "Companion", "City for weather and gold rates"),
@@ -116,7 +110,6 @@ _TABLE = [
     _s("NIKKI_BUILD_STATUS_FILE", "str", "", "Companion", "File a build writes its result to"),
     _s("NIKKI_PROJECTS_DIR", "str", None, "Companion", "Folder containing your projects"),
     _s("NIKKI_DOWNLOADS_DIR", "str", "", "Companion", "Downloads folder to watch"),
-    # System
     _s("NIKKI_THEME", "str", "", "System", "light or dark; empty follows Windows"),
     _s("NIKKI_DATA_DIR", "str", None, "System", "Where all state is stored"),
     _s("NIKKI_DEBUG", "bool", False, "System", "Write data/debug.log"),

@@ -57,22 +57,21 @@ def test_normal_synthesis_and_playback_completes(monkeypatch):
     monkeypatch.setattr(tts.sd, "wait", lambda: None)
     worker, finished = _enqueue_and_wait()
     assert finished is True
-    time.sleep(0.05)  # let the worker loop back around to _queue.get()
-    assert worker.is_alive()  # still running, ready for the next item
+    time.sleep(0.05)
+    assert worker.is_alive()
 
 
 def test_playback_failure_still_completes_done_and_survives(monkeypatch):
-    # The bug this guards against: no speaker connected -- sd.play() raises.
     def _boom(*a, **k):
         raise OSError("no default output device")
 
     monkeypatch.setattr(tts.sd, "play", _boom)
     monkeypatch.setattr(tts.sd, "wait", lambda: None)
     worker, finished = _enqueue_and_wait()
-    assert finished is True  # done.set() fired -- say()'s caller isn't stuck
+    assert finished is True
     time.sleep(0.05)
-    assert worker.is_alive()  # the worker thread survived the exception
-    assert tts.playback_started_at is None  # state was cleaned up, not left stuck "speaking"
+    assert worker.is_alive()
+    assert tts.playback_started_at is None
 
 
 def test_synthesis_failure_still_completes_done_and_survives(monkeypatch):
@@ -89,15 +88,11 @@ def test_synthesis_failure_still_completes_done_and_survives(monkeypatch):
 
 
 def test_worker_processes_a_second_item_after_a_playback_failure(monkeypatch):
-    # The real-world consequence check: a failure on one line must not
-    # strand every *subsequent* say() call either.
     monkeypatch.setattr(tts.sd, "play", lambda *a, **k: (_ for _ in ()).throw(OSError("no output device")))
     monkeypatch.setattr(tts.sd, "wait", lambda: None)
     worker, first_done = _enqueue_and_wait(text="first line")
     assert first_done is True
 
-    # Second call reuses the same (still-alive) worker thread via the
-    # queue -- no need to start a new one.
     second_done = threading.Event()
     tts._queue.put(("second line", 1.0, 1.0, None, None, None, 1.0, second_done))
     assert second_done.wait(timeout=5.0) is True

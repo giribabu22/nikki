@@ -14,11 +14,10 @@ def test_infer_creates_inferred_and_refreshes_instead_of_duplicating(tmp_path):
 def test_only_confirm_makes_a_belief_confirmed(tmp_path):
     store = BeliefStore(tmp_path / "b.jsonl")
     b = store.infer("project:nikki", "working on nikki", 0.99)
-    assert b.status == beliefs.INFERRED  # even at 0.99
+    assert b.status == beliefs.INFERRED
     assert store.confirmed() == []
     store.confirm(b.id)
     assert [x.claim for x in store.confirmed()] == ["working on nikki"]
-    # a stored "confirmed" status that nobody confirmed is demoted on load
     (tmp_path / "evil.jsonl").write_text(
         '{"subject": "s", "claim": "c", "status": "observed", "confidence": 1}\n', encoding="utf-8"
     )
@@ -39,7 +38,7 @@ def test_ask_candidate_needs_confidence_and_cooldown(tmp_path):
     strong = store.infer("b", "strong", 0.7)
     assert store.ask_candidate(now=1000.0).id == strong.id
     store.mark_asked(strong.id, now=1000.0)
-    assert store.ask_candidate(now=1000.0 + 3600) is None  # asked within a day; weak is below the floor
+    assert store.ask_candidate(now=1000.0 + 3600) is None
     assert store.ask_candidate(now=1000.0 + 25 * 3600).id == strong.id
     assert weak.confidence < beliefs.ASK_FLOOR
 

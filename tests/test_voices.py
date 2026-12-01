@@ -37,7 +37,7 @@ def test_every_3d_model_has_a_voice_and_the_anime_nikki_keeps_hers():
     for model, _label in MODELS:
         assert ui_avatar_3d._MODEL_VOICES[model] in tts.VOICES
     assert ui_avatar_3d._MODEL_VOICES["girl"] == tts.DEFAULT_VOICE
-    assert tts.VOICES[tts.DEFAULT_VOICE].prompt_file == tts._VOICE_PROMPT_FILE  # her saved voice, untouched
+    assert tts.VOICES[tts.DEFAULT_VOICE].prompt_file == tts._VOICE_PROMPT_FILE
 
 
 def test_each_voice_saves_to_its_own_file():
@@ -57,7 +57,7 @@ def test_robotize_keeps_length_and_level_but_changes_the_sound():
 def test_speech_check_tells_speech_from_a_drone():
     assert tts._sounds_like_speech(_speech_like())
     assert not tts._sounds_like_speech(_drone())
-    assert not tts._sounds_like_speech(_speech_like(0.1))  # too short to judge
+    assert not tts._sounds_like_speech(_speech_like(0.1))
 
 
 class _FakeModel:

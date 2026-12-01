@@ -57,9 +57,6 @@ def _bubble(**state_overrides):
     return b
 
 
-# -- the beat loop -------------------------------------------------------------------
-
-
 def test_a_beat_speaks_the_pick_and_opens_its_question_first():
     b = _bubble()
     b.worker.state.agenda.propose(
@@ -82,7 +79,7 @@ def test_nothing_is_said_while_the_screen_is_locked():
     assert b.spoken == []
     assert b.worker.state.agenda.last_holds == {"away": 1}
     b.worker.state.availability._update("locked", False)
-    b._run_agenda()  # the unlock event triggers a beat
+    b._run_agenda()
     assert b.spoken == ["Reminder: stretch."]
 
 
@@ -93,7 +90,7 @@ def test_meeting_and_mute_signals_reach_the_brain():
     assert b.spoken == [] and b.worker.state.agenda.last_holds == {"meeting": 1}
 
     b.worker.state.meeting = None
-    b.worker.state.muted = True  # "focus mode for 30 minutes"
+    b.worker.state.muted = True
     b._run_agenda()
     assert b.spoken == [] and b.worker.state.agenda.last_holds == {"muted": 1}
 
@@ -108,7 +105,7 @@ def test_approach_gesture_walks_over_while_speaking():
 
 def test_a_spacing_hold_schedules_another_look():
     b = _bubble()
-    b._last_ambient_speech_at = time.monotonic()  # just spoke
+    b._last_ambient_speech_at = time.monotonic()
     b.worker.state.agenda.propose("briefing", "Good morning!", 0.7, 3600)
     b._run_agenda()
     assert b.spoken == [] and b.retries == [ui_agenda._RETRY_BEAT_MS]
@@ -121,9 +118,6 @@ def test_a_finished_conversation_triggers_a_beat():
     assert b.spoken == []
     b._on_status_for_agenda("idle")
     assert b.spoken == ["We've played ten games!"]
-
-
-# -- meetings ------------------------------------------------------------------------
 
 
 def test_meeting_end_lifts_its_quiet_mode_and_checks_in():
@@ -150,7 +144,7 @@ def test_quiet_mode_only_claims_a_mute_it_switched_on():
     b._execute_reaction(entry, {})
     assert (b.worker.state.muted, b.worker.state.muted_by_meeting) == (True, True)
 
-    b2 = _bubble(muted=True)  # already muted by the user
+    b2 = _bubble(muted=True)
     b2._say_ambient = lambda *_a, **_k: False
     b2._execute_reaction(entry, {})
     assert b2.worker.state.muted_by_meeting is False
@@ -158,7 +152,7 @@ def test_quiet_mode_only_claims_a_mute_it_switched_on():
 
 def test_ambient_remarks_stay_silent_in_a_meeting(monkeypatch):
     b = _bubble(meeting="Standup")
-    del b._speak_unprompted  # use the real path
+    del b._speak_unprompted
     spoken = []
     monkeypatch.setattr(ui.SpeechMixin, "_speak_unprompted", lambda self, text, mood=None, reason="": spoken.append(text))
     assert b._say_ambient("Ooh, nice song!") is False
@@ -181,7 +175,7 @@ def test_worker_tracks_the_meeting_window(monkeypatch):
     assert w.state.meeting == "Standup"
     assert w.bus.events == [("meeting_started", {"text": "Standup"})]
 
-    now_playing["name"] = None  # the scheduled end passed
+    now_playing["name"] = None
     w._track_meeting(joined=None)
     assert w.state.meeting is None
     assert w.bus.events[-1] == ("meeting_ended", {"text": "Standup"})
@@ -200,9 +194,6 @@ def test_current_meeting_reads_the_schedule(monkeypatch, tmp_path):
     assert meetings.current_meeting(datetime(2026, 10, 30, 9, 50)) is None
 
 
-# -- goal-aware quips ------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "goal, pool",
     [(goals.NAP, "sleepy"), (goals.REST, "sleepy"), (goals.PLAY, "playful"), (goals.EXPLORE, "curious"),
@@ -211,9 +202,6 @@ def test_current_meeting_reads_the_schedule(monkeypatch, tmp_path):
 def test_quips_follow_what_she_is_doing(goal, pool):
     b = _bubble(daily_life=SimpleNamespace(current_goal=goal))
     assert b._quip_pool() == pool
-
-
-# -- answers that schedule or record ----------------------------------------------------
 
 
 @pytest.fixture
@@ -258,6 +246,6 @@ def test_a_new_question_waits_while_the_last_one_is_fresh():
     assert b.retries == [ui_agenda._RETRY_BEAT_MS]
 
     state.threads.clear()
-    state.threads.open(threads.BREAK_OFFER, "Want a break?", now=time.time() - 600)  # long unanswered: move on
+    state.threads.open(threads.BREAK_OFFER, "Want a break?", now=time.time() - 600)
     b._run_agenda()
     assert b.spoken == ["How did Standup go?"]

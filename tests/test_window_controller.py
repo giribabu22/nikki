@@ -105,48 +105,39 @@ def test_browser_controls(mock_win, monkeypatch):
 
     monkeypatch.setattr("nikki.interaction.system_control.pyautogui", fake_pag)
 
-    # 1. New Tab
     ok, msg = window_controller.new_browser_tab(url="https://github.com", browser_app="chrome")
     assert ok is True
     assert ("ctrl", "t") in hotkeys
     assert "https://github.com" in writes
 
-    # 2. Close Tab
     ok, msg = window_controller.close_browser_tab("chrome")
     assert ok is True
     assert ("ctrl", "w") in hotkeys
 
-    # 3. Refresh Page
     ok, msg = window_controller.refresh_browser("chrome")
     assert ok is True
     assert ("ctrl", "r") in hotkeys
 
-    # 4. Zoom Browser
     ok, msg = window_controller.zoom_browser("in", "chrome")
     assert ok is True
     assert ("ctrl", "+") in hotkeys
 
-    # 5. Next Tab
     ok, msg = window_controller.next_browser_tab("chrome")
     assert ok is True
     assert ("ctrl", "tab") in hotkeys
 
-    # 6. Previous Tab
     ok, msg = window_controller.previous_browser_tab("chrome")
     assert ok is True
     assert ("ctrl", "shift", "tab") in hotkeys
 
-    # 7. Browser Back
     ok, msg = window_controller.browser_go_back("chrome")
     assert ok is True
     assert ("alt", "left") in hotkeys
 
-    # 8. Browser Forward
     ok, msg = window_controller.browser_go_forward("chrome")
     assert ok is True
     assert ("alt", "right") in hotkeys
 
-    # 9. Reopen Closed Tab
     ok, msg = window_controller.reopen_browser_tab("chrome")
     assert ok is True
     assert ("ctrl", "shift", "t") in hotkeys
@@ -194,28 +185,23 @@ def test_planner_multi_step_execution(mock_win, mock_terminal, monkeypatch):
     fake_pag.press = MagicMock()
     monkeypatch.setattr("nikki.interaction.system_control.pyautogui", fake_pag)
 
-    # Step 1: Focus PowerShell
     res1 = planner.execute_tool("focus_window", {"app_name": "powershell"})
     assert res1.ok is True
     assert res1.intent == "WINDOW_FOCUS"
 
-    # Step 2: Run terminal command (Safety gate: Risk.MEDIUM triggers confirmation thread)
     res2 = planner.execute_tool("run_terminal_command", {"command": "git status"})
     assert res2.intent == "CONFIRM_REQUIRED"
     assert "terminal" in res2.speech.lower()
 
-    # When confirmed by user dispatch:
     from nikki.core.intents import REGISTRY
     res2_confirmed = REGISTRY.dispatch(state, "in terminal run git status")
     assert res2_confirmed.ok is True
     assert res2_confirmed.intent == "TERMINAL_EXECUTE"
 
-    # Step 3: Snap PowerShell to the left
     res3 = planner.execute_tool("snap_window", {"app_name": "powershell", "side": "left"})
     assert res3.ok is True
     assert res3.intent == "WINDOW_SNAP"
 
-    # Step 4: Switch to GitHub browser tab
     monkeypatch.setattr(window_controller, "switch_browser_tab", lambda query, browser_app="chrome": (True, f"Switched to {query} tab."))
     res4 = planner.execute_tool("switch_browser_tab", {"tab_name": "github"})
     assert res4.ok is True

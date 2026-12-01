@@ -62,7 +62,6 @@ class GazeStateMachine:
                 self._state = GazeState.LOST
             return self._state
 
-        # Valid tracking
         self._lost_streak = 0
         self._tracking_streak += 1
 

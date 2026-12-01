@@ -26,11 +26,11 @@ def _at(hour, minute=0, days_ago=0):
 
 
 def _seed(journal, days_ago=0):
-    r = lambda kind, summary, data, h, m=0: journal.record(kind, summary, data, now=_at(h, m, days_ago))  # noqa: E731
+    r = lambda kind, summary, data, h, m=0: journal.record(kind, summary, data, now=_at(h, m, days_ago))
     r("action", "plan_today: the auth bug", {"intent": "plan_today", "detail": "the auth bug"}, 9, 5)
     r("context", "focused VS Code", {"app": "VS Code"}, 9, 10)
-    r("context", "focused Chrome", {"app": "Chrome"}, 10, 0)  # VS Code: 50 min, capped at 30
-    r("segment", "screen locked", {"locked": True}, 10, 20)  # Chrome: 20 min
+    r("context", "focused Chrome", {"app": "Chrome"}, 10, 0)
+    r("segment", "screen locked", {"locked": True}, 10, 20)
     r("event", "meeting started: Standup", {"event": "meeting_started"}, 11)
     r("episode", "dsa interview, scored 62/100", {"event": "interview_ended", "topic": "dsa", "score": 62}, 15)
     r("episode", "won trivia", {"event": "game_win", "game": "trivia"}, 16)
@@ -39,9 +39,6 @@ def _seed(journal, days_ago=0):
     r("action", "snooze_reminder: call mom", {"intent": "snooze_reminder", "detail": "call mom"}, 18)
     r("action", "took_break", {"intent": "took_break"}, 19)
     r("user_said", "hi", {}, 19, 5)
-
-
-# -- day summary -------------------------------------------------------------------
 
 
 def test_summarize_day(tmp_path):
@@ -61,7 +58,7 @@ def test_summarize_day(tmp_path):
 
 def test_yesterday_is_read_from_its_file(tmp_path):
     _seed(SessionJournal(tmp_path, now=T), days_ago=1)
-    fresh = SessionJournal(tmp_path, now=T + 2 * 86400)  # yesterday's file no longer in memory
+    fresh = SessionJournal(tmp_path, now=T + 2 * 86400)
     s = session_journal.day_summary(fresh, (NOW - timedelta(days=1)).date(), now=T)
     assert s["plan"] == "the auth bug"
 
@@ -69,9 +66,6 @@ def test_yesterday_is_read_from_its_file(tmp_path):
 @pytest.mark.parametrize("minutes, text", [(7, "about 5 minutes"), (40, "about 40 minutes"), (95, "about 1.5 hours"), (60, "about 1 hour")])
 def test_describe_minutes(minutes, text):
     assert session_journal.describe_minutes(minutes) == text
-
-
-# -- recap & briefing -----------------------------------------------------------------
 
 
 def _state(tmp_path, **extra):
@@ -108,9 +102,6 @@ def test_morning_briefing_remembers_yesterday_and_drops_the_stress_line(tmp_path
     assert "You snoozed call mom yesterday and never got back to it." in text
     assert "Yesterday's dsa interview scored 62 out of 100. Say 'practice my weak topic' to warm up on arrays." in text
     assert "stress" not in text.lower()
-
-
-# -- welcome back ----------------------------------------------------------------------
 
 
 def test_welcome_back_line_from_the_journal(tmp_path):
@@ -153,9 +144,6 @@ def test_a_short_absence_does_not(tmp_path):
     assert b.worker.state.agenda.pending() == []
 
 
-# -- remembered name ------------------------------------------------------------------
-
-
 def test_goodbye_uses_the_name_she_was_told(tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
@@ -165,9 +153,6 @@ def test_goodbye_uses_the_name_she_was_told(tmp_path, monkeypatch):
     state = SimpleNamespace(muted=False, bus=None, semantic_memory=memory)
     commands.handle("bye", None, state)
     assert said == ["Bye Giri, talk soon."]
-
-
-# -- Interview Buddy --------------------------------------------------------------------
 
 
 class _Scripted:
@@ -213,25 +198,21 @@ def test_every_answer_is_saved_as_it_happens(tmp_path, offline):
     listen = _Scripted(["one", "two", "three", "four"], on_listen=lambda: seen.append(
         [len(s["answers"]) for s in interview.InterviewStore(tmp_path / "i.json").sessions()]))
     interview.run_interview(interview.InterviewConfig(topic="python", duration_min=15), listen, lambda *_a: None, store)
-    assert seen[:3] == [[], [1], [2]]  # reloaded from disk before each next answer
+    assert seen[:3] == [[], [1], [2]]
 
 
 def test_weakest_topic_weights_recent_sessions():
     store = interview.InterviewStore.__new__(interview.InterviewStore)
     store._sessions = [
         {"topic": "dsa", "score": 30, "scored_by": "llm"},
-        {"topic": "dsa", "score": 90, "scored_by": "llm"},  # recent: improved a lot
+        {"topic": "dsa", "score": 90, "scored_by": "llm"},
         {"topic": "sql", "score": 60, "scored_by": "llm"},
     ]
-    # Plain average would say dsa (60) ties sql; weighted (90 recent, 30 old) -> 70 > 60.
     assert store.weakest_topic() == "sql"
 
 
-# -- weekday-aware habits ----------------------------------------------------------------
-
-
 def _weekday_ts(target_weekday, hour, weeks_ago=0):
-    d = datetime(2026, 10, 26) - timedelta(weeks=weeks_ago)  # a Monday
+    d = datetime(2026, 10, 26) - timedelta(weeks=weeks_ago)
     return (d + timedelta(days=target_weekday)).replace(hour=hour).timestamp()
 
 
@@ -240,12 +221,12 @@ def test_a_weekday_routine_is_not_announced_on_a_weekend(tmp_path):
     store = MemoryStore(bus=SimpleNamespace(publish=lambda n, **p: events.append(n)),
                         path=tmp_path / "e.jsonl", habits_path=tmp_path / "h.json", window_days=30)
     for weeks_ago in (0, 1):
-        for day in range(5):  # Mon-Fri at 9
+        for day in range(5):
             store._append("app_focused", "zoom", _weekday_ts(day, 9, weeks_ago))
     store.analyze(now=_weekday_ts(4, 20))
     (habit,) = store.habits()
     assert habit["days"] == "weekdays"
-    store._maybe_fire("app_focused", "zoom", _weekday_ts(5, 9, -1))  # a Saturday
+    store._maybe_fire("app_focused", "zoom", _weekday_ts(5, 9, -1))
     assert events.count("habit_detected") == 0
-    store._maybe_fire("app_focused", "zoom", _weekday_ts(0, 9, -1))  # next Monday
+    store._maybe_fire("app_focused", "zoom", _weekday_ts(0, 9, -1))
     assert events.count("habit_detected") == 1

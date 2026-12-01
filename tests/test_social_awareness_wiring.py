@@ -108,7 +108,7 @@ def test_maybe_quip_silent_while_coding():
 
 
 def test_maybe_quip_speaks_while_normal(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.9)  # skip the joke/activity antic branch
+    monkeypatch.setattr("random.random", lambda: 0.9)
     b = _bare_speech_bubble(focus_mode="normal")
     b._maybe_quip()
     assert b._spoken

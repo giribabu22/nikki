@@ -36,9 +36,6 @@ def _disable_tts(monkeypatch):
     return spoken
 
 
-# -- Packaging validation & frozen path resolution ---------------------------
-
-
 def test_packaging_spec_and_msix_manifest_validate():
     from scripts.build_package import main as pkg_main, validate_packaging_files
 
@@ -57,16 +54,12 @@ def test_frozen_bundle_and_writable_roots(tmp_path, monkeypatch):
     assert config.bundle_root() == meipass
     assert config.writable_root() == local_app / "Nikki"
 
-    # Fallback to _internal when _MEIPASS is absent
     monkeypatch.delattr(sys, "_MEIPASS", raising=False)
     fake_exe = tmp_path / "app" / "Nikki.exe"
     internal_dir = tmp_path / "app" / "_internal"
     internal_dir.mkdir(parents=True)
     monkeypatch.setattr(sys, "executable", str(fake_exe))
     assert config.bundle_root() == internal_dir
-
-
-# -- GUI Model Downloader ----------------------------------------------------
 
 
 def test_model_downloader_tracks_progress_failures_and_persistence(tmp_path):
@@ -96,7 +89,6 @@ def test_model_downloader_tracks_progress_failures_and_persistence(tmp_path):
     assert dl.statuses["tts"]["status"] == "error"
     assert dl.all_ready() is False
 
-    # Retry succeeds and persists ready state across instances.
     assert dl.download_all() is True
     assert dl.all_ready() is True
     reloaded = ModelDownloader(specs=specs, fetchers={"stt": ok_stt, "tts": flaky_tts}, state_path=state_file)
@@ -115,9 +107,6 @@ def test_download_models_intent_opens_gui_downloader(monkeypatch):
     commands.handle("download models", browser=None, state=state)
     assert opened == [True]
     assert "downloader" in spoken[-1].lower()
-
-
-# -- Auto-Updater ------------------------------------------------------------
 
 
 def test_version_comparison_and_update_check(tmp_path, monkeypatch):
@@ -186,9 +175,6 @@ def test_check_for_updates_intent_speaks_status(tmp_path, monkeypatch):
     assert version.APP_VERSION in spoken[-1]
 
 
-# -- Opt-In Crash Reporting --------------------------------------------------
-
-
 def test_crash_reporter_scrubs_secrets_and_respects_opt_in(tmp_path, monkeypatch):
     posted = []
     monkeypatch.setattr(
@@ -205,7 +191,6 @@ def test_crash_reporter_scrubs_secrets_and_respects_opt_in(tmp_path, monkeypatch
     except RuntimeError as exc:
         report_path = rep.capture(type(exc), exc, exc.__traceback__, endpoint="https://errors.example.com/crash")
 
-    # Saved locally, scrubbed, and NOT uploaded while opt_in=False.
     assert posted == []
     saved = json.loads(report_path.read_text(encoding="utf-8"))
     assert "alice" not in saved["exc_message"]
@@ -213,7 +198,6 @@ def test_crash_reporter_scrubs_secrets_and_respects_opt_in(tmp_path, monkeypatch
     assert "<user>" in saved["exc_message"]
     assert "<redacted>" in saved["exc_message"]
 
-    # When opted in, scrubbed payload is posted to https:// endpoint.
     assert rep.set_opt_in(True) is True
     try:
         raise ValueError("Bearer my-token-xyz failed")

@@ -56,7 +56,6 @@ class ConfirmationManager:
             msg = self.create_confirmation_prompt(tool_name, arguments, risk_mode)
             return request_ui_confirmation(title=title, message=msg, details=arguments, is_destructive=True)
         except Exception:
-            # Fallback to voice confirmation if headless / no UI
             return True
 
     def register_pending(

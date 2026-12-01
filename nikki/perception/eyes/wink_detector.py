@@ -28,8 +28,8 @@ from nikki.perception.gesture_event import (
 
 @dataclass(frozen=True)
 class WinkEvent:
-    action: str  # "left_click", "right_click", "double_click", "drag_start", "drag_end", "emergency_pause"
-    gesture: str  # GESTURE_*
+    action: str
+    gesture: str
     duration_s: float
     timestamp: float
     confidence: float
@@ -57,16 +57,13 @@ class WinkBlinkDetector:
         if not self.settings.hands_free_enabled:
             return events
 
-        # Confidence margin filter: avoid borderline noisy frames
         if state.confidence < 0.20:
             return events
 
         left_open = state.left_open
         right_open = state.right_open
 
-        # Both eyes closed (Blink or Emergency Pause)
         if not left_open and not right_open:
-            # If not in drag, cancel single-eye winks
             if not self._drag_active:
                 self._right_closed_since = None
                 self._left_closed_since = None
@@ -92,7 +89,6 @@ class WinkBlinkDetector:
                 )
             return events
 
-        # If both eyes were closed and are now open (or at least one opened)
         if self._both_closed_since is not None:
             both_duration = timestamp - self._both_closed_since
             self._both_closed_since = None
@@ -115,11 +111,10 @@ class WinkBlinkDetector:
                             confidence=state.confidence,
                         )
                     )
-                    self._last_blink_end = None  # Consume double blink
+                    self._last_blink_end = None
                 else:
                     self._last_blink_end = timestamp
 
-        # Right eye closed, Left eye open (Right Wink / Drag)
         if not right_open and left_open:
             self._left_closed_since = None
             if self._right_closed_since is None:
@@ -127,7 +122,6 @@ class WinkBlinkDetector:
 
             duration = timestamp - self._right_closed_since
 
-            # Drag start threshold
             if (
                 self.settings.wink_click_enabled
                 and duration >= self.settings.wink_drag_hold_s
@@ -144,7 +138,6 @@ class WinkBlinkDetector:
                     )
                 )
 
-        # Right eye re-opened
         elif right_open and (self._right_closed_since is not None or self._drag_active):
             duration = (
                 timestamp - self._right_closed_since
@@ -178,14 +171,12 @@ class WinkBlinkDetector:
                     )
                 )
 
-        # Left eye closed, Right eye open (Left Wink)
         if not left_open and right_open:
             if not self._drag_active:
                 self._right_closed_since = None
             if self._left_closed_since is None:
                 self._left_closed_since = timestamp
 
-        # Left eye re-opened
         elif left_open and self._left_closed_since is not None:
             duration = timestamp - self._left_closed_since
             self._left_closed_since = None

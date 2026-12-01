@@ -30,7 +30,6 @@ from nikki.automation import commands, route_preview
 from nikki.core.intents import REGISTRY
 from nikki.interaction import tts
 
-# intent -> phrases a person would say for it (the first is also executed).
 PHRASES: dict[str, list[str]] = {
     "ABOUT_NIKKI": ["tell me about yourself"],
     "ACCESSIBILITY_OFF": ["turn off accessibility mode"],
@@ -202,7 +201,6 @@ PHRASES: dict[str, list[str]] = {
     "DESKTOP_BROWSER_PREV_TAB": ["previous tab"],
     "DESKTOP_BROWSER_REOPEN_TAB": ["reopen tab"],
     "DESKTOP_BROWSER_ZOOM": ["browser zoom in"],
-    # learning
     "ADD_SUBTOPIC": ["add closures to my python roadmap"],
     "LEARNING_COVERED": ["i covered closures in python"],
     "LEARNING_COVERED_LAST": ["i finished the exercise"],
@@ -211,7 +209,6 @@ PHRASES: dict[str, list[str]] = {
     "LEARNING_PROGRESS": ["how is my learning going"],
     "PAUSE_LEARNING": ["pause learning python"],
     "START_LEARNING": ["i want to learn python"],
-    # planning
     "ACCEPT_SUGGESTED_TASKS": ["accept the suggested tasks"],
     "ACHIEVE_GOAL": ["i achieved my goal of running 5k"],
     "CLEAR_SUGGESTED_TASKS": ["clear the suggested tasks"],
@@ -238,13 +235,11 @@ PHRASES: dict[str, list[str]] = {
     "USER_GOALS_STATUS": ["what are my goals"],
     "WEEKLY_REVIEW": ["weekly review"],
     "WORK_PREFS": ["what are my work preferences"],
-    # inside apps
     "UI_CLICK_CONTROL": ["click the save button in notepad"],
     "UI_LIST_CONTROLS": ["what buttons are in notepad"],
     "UI_READ_CONTROL": ["read the title in notepad"],
     "UI_REPORT": ["ui report"],
     "UI_TYPE_INTO": ["type hello into notepad"],
-    # MCP local automation
     "MCP_WIFI_STATUS": ["wifi status"],
     "MCP_FLUSH_DNS": ["flush dns"],
     "MCP_PING": ["ping google.com"],
@@ -285,8 +280,6 @@ def _all_cases():
     return [(name, phrase) for name, phrases in sorted(PHRASES.items()) for phrase in phrases]
 
 
-# Never executed here, not even stubbed: locking the screen in the middle of
-# a test run locks the user out of their PC.
 NOT_EXECUTED = {"SYSTEM_LOCK"}
 
 
@@ -305,9 +298,6 @@ def test_phrase_reaches_its_intent(name, phrase):
     assert not commands._keyword_overreach(phrase.lower()), f"{phrase!r} is dropped as keyword overreach"
     route = route_preview.preview(phrase, ai=False)
     assert route.stage == "intent" and route.detail == name, f"{phrase!r} routes to {route}"
-
-
-# ---------------------------------------------------------------- sandbox --
 
 
 class _Recorder:
@@ -360,16 +350,12 @@ def sandbox(monkeypatch, tmp_path):
     from nikki.automation import app_launcher
 
     monkeypatch.setattr(app_launcher, "launch", lambda *a, **k: (rec(a), True)[1], raising=False)
-    # Threads an intent starts (camera loops, games, timers) are recorded,
-    # not run: their own tests cover them, and a real camera must not open.
     monkeypatch.setattr(threading.Thread, "start", lambda self: rec(("thread", self.name)))
     monkeypatch.setattr(commands.history, "record", lambda *a, **k: None)
     from nikki.perception import gesture_tuning, gestures
     monkeypatch.setattr(gesture_tuning, "GESTURE_TUNING_FILE", tmp_path / "gesture_tuning.json")
     monkeypatch.setattr(gestures, "_HEAD_MAX_SPEED", gestures._HEAD_MAX_SPEED)
     monkeypatch.setattr(gestures, "_HEAD_DEADZONE_DEG", gestures._HEAD_DEADZONE_DEG)
-    # A handler that raises is caught by dispatch ("Sorry, that one didn't
-    # work."); keep the error so the test can fail on it.
     import traceback
 
     from nikki.core import intents as intents_mod
@@ -411,7 +397,7 @@ def live_state(tmp_path):
 def test_handler_runs_and_answers(name, sandbox, live_state):
     phrase = PHRASES[name][0]
     spoken: list[str] = []
-    listener = lambda text, mood=None, priority=None: spoken.append(text)  # noqa: E731
+    listener = lambda text, mood=None, priority=None: spoken.append(text)
     tts._said_listeners.append(listener)
     try:
         result = REGISTRY.dispatch(live_state, phrase, browser=_Browser(), source="voice")
@@ -419,8 +405,6 @@ def test_handler_runs_and_answers(name, sandbox, live_state):
         tts._said_listeners.remove(listener)
     assert result is not None, f"{phrase!r} matched nothing"
     answered = bool(spoken) or bool(getattr(result, "speech", "")) or result.follow_up is not None
-    # A UI-only action (opening a window, a pet move) may answer with its body
-    # instead of words; it must still report that it ran.
     acted = bool(sandbox.calls) or getattr(result, "is_action", False) or bool(getattr(result, "detail", ""))
     _dump(name, phrase, spoken, result, sandbox)
     assert answered or acted, f"{name}: {phrase!r} ran but said and did nothing (result={result})"

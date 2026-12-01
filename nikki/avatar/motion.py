@@ -21,18 +21,17 @@ from __future__ import annotations
 
 import math
 
-# -- following ---------------------------------------------------------------------
 
-STANDOFF_PX = 130.0  # how far from the cursor (centre to centre) she stops while following
-CATCH_PX = 46.0  # ...and when chasing it, where the pounce happens
-LEAVE_SLACK_PX = 150.0  # she moves again once the cursor is this much farther than STANDOFF_PX
-SLOW_ZONE_PX = 170.0  # within this much of the stand-off she eases down
-HURRY_FROM_PX = 200.0  # beyond this distance she walks faster than her mood's pace
+STANDOFF_PX = 130.0
+CATCH_PX = 46.0
+LEAVE_SLACK_PX = 150.0
+SLOW_ZONE_PX = 170.0
+HURRY_FROM_PX = 200.0
 MAX_SPEED_MULT = 3.6
-RUN_ABOVE_PX = 450.0  # farther than this she breaks into a run...
-WALK_BELOW_PX = 220.0  # ...and settles back to a walk once nearer than this
-RUN_MIN_MULT = 2.3  # a run is never slower than this many times her walking pace
-ACCEL = 0.16  # share of the gap to the wanted speed closed per animation tick
+RUN_ABOVE_PX = 450.0
+WALK_BELOW_PX = 220.0
+RUN_MIN_MULT = 2.3
+ACCEL = 0.16
 ARRIVE_TOL_PX = 14.0
 
 
@@ -122,8 +121,6 @@ def facing_toward(me_cx: float, point_x: float, current: int = 1) -> int:
     return 1 if point_x > me_cx else -1
 
 
-# -- hopping -----------------------------------------------------------------------
-
 HOP_MIN_S = 0.5
 HOP_MAX_S = 1.2
 
@@ -135,7 +132,7 @@ def hop_duration(distance: float) -> float:
 def hop_height(start_y: float, end_y: float, distance: float) -> float:
     """How far above the straight line the arc peaks: a real jump when
     going up, a small step when dropping down."""
-    rise = start_y - end_y  # positive when the landing is higher on screen
+    rise = start_y - end_y
     base = 56.0 + min(distance, 600.0) * 0.08
     if rise > 0:
         return base + rise * 0.35
@@ -163,9 +160,6 @@ def ease_toward(current: float, target: float, rate: float = 0.3, snap: float = 
     if abs(target - current) <= snap:
         return target
     return current + (target - current) * rate
-
-
-# -- perching on a window ----------------------------------------------------------
 
 
 def perch_position(

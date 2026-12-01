@@ -20,9 +20,6 @@ def _settle(director, signals=DirectorSignals(), now=100.0):
     return now + d.SETTLE_S + d.BEAT_GAP_S + 1
 
 
-# -- modes ---------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("signals,mode", [
     (DirectorSignals(), d.PRESENT),
     (DirectorSignals(status="listening"), d.CONVERSING),
@@ -62,9 +59,6 @@ def test_observe_reports_changes_only():
     assert director.mode == d.EXPLORING and director.mode_since == 1.0
 
 
-# -- staying with you after a chat ---------------------------------------------
-
-
 def test_after_talking_she_stays_attentive_then_goes_back_to_her_day():
     director = _director()
     director.observe(DirectorSignals(status="speaking"), 10.0)
@@ -87,9 +81,6 @@ def test_something_more_urgent_still_outranks_attentive():
     director.observe(DirectorSignals(status="speaking"), 1.0)
     director.observe(DirectorSignals(status="reacting"), 2.0)
     assert director.mode == d.PERFORMING
-
-
-# -- beats -----------------------------------------------------------------------
 
 
 def test_reactive_beats_always_play():
@@ -117,8 +108,8 @@ def test_a_new_mode_settles_before_ambient_flourishes():
 def test_beats_from_different_systems_are_spaced():
     director = _director()
     now = _settle(director)
-    director.admit("thank_you", now, reactive=True)  # e.g. praise
-    assert director.reason_to_skip(d.GLANCE, now + 1) == "too soon after the last beat"  # e.g. a fidget
+    director.admit("thank_you", now, reactive=True)
+    assert director.reason_to_skip(d.GLANCE, now + 1) == "too soon after the last beat"
     assert director.reason_to_skip(d.GLANCE, now + d.BEAT_GAP_S) is None
 
 
@@ -138,9 +129,6 @@ def test_a_trick_is_the_least_recent_one():
     assert director.least_recent(["spin", "wave", "dance"]) == "dance"
     director.admit("dance", 3.0, reactive=True)
     assert director.least_recent(["spin", "wave", "dance"]) == "spin"
-
-
-# -- fidgets ---------------------------------------------------------------------
 
 
 def _due(director, now, mood="content", traits=None):
@@ -204,7 +192,7 @@ def test_arriving_somewhere_she_looks_over_at_you_first():
     director = _director()
     director.observe(DirectorSignals(wandering=True), 0.0)
     director.arrived(10.0)
-    director.observe(DirectorSignals(), 10.0)  # the walk ended: a new mode, still settling
+    director.observe(DirectorSignals(), 10.0)
     fidget, at = _due(director, 10.0)
     assert fidget == d.LOOK_AT_USER
     assert 10.0 + d.ARRIVE_LOOK_S[0] - 1 <= at <= 10.0 + d.ARRIVE_LOOK_S[1] + 1

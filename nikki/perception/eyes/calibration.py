@@ -18,9 +18,9 @@ from nikki.core.save import load_json, save_json_atomic
 
 @dataclass(frozen=True)
 class CalibrationPoint:
-    target_x: float  # Normalized target position on screen (0.0 to 1.0)
+    target_x: float
     target_y: float
-    gaze_x: float    # Measured raw normalized gaze estimate (0.0 to 1.0)
+    gaze_x: float
     gaze_y: float
 
 
@@ -61,7 +61,6 @@ class GazeCalibration:
         if len(self.points) < 2:
             return
 
-        # Simple linear regression for x and y axes
         gaze_xs = [p.gaze_x for p in self.points]
         target_xs = [p.target_x for p in self.points]
         gaze_ys = [p.gaze_y for p in self.points]
@@ -102,7 +101,6 @@ class GazeCalibration:
     ) -> Tuple[int, int]:
         """Maps normalized gaze coordinate (0.0 - 1.0) to screen pixel coordinates (x, y)."""
         if not self._is_calibrated:
-            # Fallback to direct uncalibrated scaling
             norm_x = max(0.0, min(1.0, gaze_x))
             norm_y = max(0.0, min(1.0, gaze_y))
             return int(norm_x * screen_width), int(norm_y * screen_height)
@@ -145,17 +143,12 @@ class GazeCalibration:
         return calib
 
 
-# -- the calibration session (M5, G010) ---------------------------------------
-
 GAZE_CALIBRATION_FILE = DATA_DIR / "gaze_calibration.json"
 
-_SETTLE_S = 0.8  # eyes travel to the new dot before anything counts
-_COLLECT_S = 1.5  # then this long of samples per dot
+_SETTLE_S = 0.8
+_COLLECT_S = 1.5
 _MIN_CONFIDENCE = 0.5
 _MIN_SAMPLES = 8
-# Measured gaze must spread at least this much between the left and right
-# dots -- if it doesn't, the camera didn't really see the eyes move and the
-# fit would be noise.
 _MIN_GAZE_SPAN = 0.02
 
 
@@ -175,7 +168,7 @@ class CalibrationSession:
         self.targets = tuple(targets)
         self.index = 0
         self.points: List[CalibrationPoint] = []
-        self.failed: Optional[str] = None  # name of the dot that failed, or "no_eye_movement"
+        self.failed: Optional[str] = None
         self._target_started: Optional[float] = None
         self._samples: List[Tuple[float, float]] = []
         self._retried: set = set()

@@ -36,12 +36,7 @@ ACCESSORIES = (None, "hat", "bowtie")
 SIZE_SCALES = {"small": 0.75, "normal": 1.0, "large": 1.35}
 SPEED_SCALES = {"slow": 0.7, "normal": 1.0, "fast": 1.5}
 AVATAR_MODES = ("3d", "2d")
-# Keys of avatar_3d.MODELS -- repeated here (a test keeps them in step) so
-# loading preferences never imports QtQuick.
 AVATAR_3D_MODELS = ("michelle", "human", "girl", "robot")
-# Hand play's two-hand pinch resize (ui_hand_play.py) lands on any size in
-# this range, not just a menu preset -- stored as size "custom" plus the
-# exact scale.
 CUSTOM_SIZE = "custom"
 CUSTOM_SCALE_RANGE = (0.5, 2.0)
 
@@ -60,9 +55,6 @@ class Appearance:
         data = load_json(path, {})
         self._data = dict(_DEFAULTS)
         if not (isinstance(data, dict) and "avatar_mode" in data):
-            # No saved choice yet: a 4 GB machine starts with the 2D avatar
-            # (the 3D scene and its models are hundreds of MB); she can still
-            # be switched to 3D from the menu, and that choice is kept.
             from nikki.core import resources
 
             if resources.tiny_machine():

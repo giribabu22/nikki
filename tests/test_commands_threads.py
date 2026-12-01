@@ -62,9 +62,6 @@ def _closed(env):
     return env.bus.named("thread_closed")
 
 
-# -- "Weather where?" ------------------------------------------------------------
-
-
 def test_weather_without_a_place_asks_and_the_next_tap_answers(env):
     commands.handle("what's the weather today", None, env.state)
     assert env.said == ["Weather where? Tell me a city."]
@@ -107,9 +104,6 @@ def test_never_mind_drops_the_question(env):
     assert _closed(env) == [{"thread": threads.WEATHER_PLACE, "outcome": "cancelled"}]
 
 
-# -- break offer -------------------------------------------------------------------
-
-
 def test_yes_to_a_break_offer_takes_the_break(env):
     env.state.threads.open(threads.BREAK_OFFER, "Want to take a quick stretch or water break?")
     commands.handle("yeah sure", None, env.state)
@@ -130,9 +124,6 @@ def test_ignoring_a_break_offer_runs_the_new_request(env, monkeypatch):
     commands.handle("tell me a joke", None, env.state)
     assert env.said == ["A joke."]
     assert env.events == []
-
-
-# -- morning plan ------------------------------------------------------------------
 
 
 def test_briefing_opens_the_plan_question(env, monkeypatch):
@@ -156,12 +147,9 @@ def test_a_command_as_the_plan_answer_just_runs(env, monkeypatch):
     assert opened == ["vs code"]
 
 
-# -- reminder acknowledgment -------------------------------------------------------
-
-
 def test_a_due_reminder_is_proposed_with_its_ack_question(env):
     reminders.propose(env.state, "stretch")
-    assert env.said == []  # M2: the agenda says it when you can hear it
+    assert env.said == []
     assert env.bus.named("reminder_fired") == [{"what": "stretch"}]
     (proposal,) = env.state.agenda.pending()
     assert proposal.text == "Reminder: stretch."
@@ -194,11 +182,8 @@ def test_plain_later_defaults_to_ten_minutes(env):
     assert env.snoozed == [("drink water", timedelta(minutes=10))]
 
 
-# -- session end -------------------------------------------------------------------
-
-
 def test_bye_drops_open_questions(env, monkeypatch):
     env.state.threads.open(threads.BREAK_OFFER, "Want a break?")
-    commands.handle("bye", None, env.state)  # not a yes/no -> moves on to the goodbye
+    commands.handle("bye", None, env.state)
     assert env.state.threads.active() is None
     assert env.state.muted is True

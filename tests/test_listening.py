@@ -14,8 +14,6 @@ from nikki.interaction import follow_up, talk_hotkey, tts
 from nikki.ui import bubble as ui
 from nikki.ui.ui_menu import MenuMixin
 
-# -- Closing phrases ------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("text", ["that's all", "That's all, Nikki.", "never mind", "stop listening", "nothing"])
 def test_quiet_closers(text):
@@ -40,9 +38,6 @@ def test_on_by_default_and_switchable(monkeypatch):
     assert follow_up.enabled_by_default()
     monkeypatch.setenv(follow_up.ENV, "false")
     assert not follow_up.enabled_by_default()
-
-
-# -- The conversation loop ----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -91,7 +86,7 @@ def test_one_tap_carries_a_back_and_forth(worker):
     _talk(worker, "what time is it", "and the date", "should I take a break")
     assert worker.handled == ["what time is it", "and the date", "should I take a break"]
     assert worker.listens == [ui._TAP_LISTEN_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S]
-    assert worker.said == []  # the closing silence is quiet: no "I didn't hear anything"
+    assert worker.said == []
     assert worker.events[-1] == ("state_changed", "idle")
     assert worker.w._in_conversation is False
 
@@ -102,8 +97,6 @@ def test_answering_her_question_needs_no_second_tap(worker):
 
 
 def test_silence_after_a_tap_gets_one_nudge_then_ends_quietly(worker):
-    # Live logs: "I didn't hear anything." after 7 of ~22 taps, often from
-    # someone who just hadn't started talking within 5 s.
     _talk(worker)
     assert worker.handled == [] and worker.said == ["I'm listening."]
     assert worker.listens == [ui._TAP_LISTEN_S, ui._TAP_RETRY_S]
@@ -151,10 +144,7 @@ def test_talking_over_her_mid_conversation_adds_no_stray_listen(worker):
     assert queued == []
     worker.w._in_conversation = False
     worker.w._on_interrupted("voice")
-    assert queued == ["tap"]  # outside a conversation, talking over her still starts a listen
-
-
-# -- Menu toggle and the hotkey's handler -----------------------------------------------------
+    assert queued == ["tap"]
 
 
 def test_menu_toggle_switches_it_for_the_session():
@@ -169,10 +159,7 @@ def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():
     fake = SimpleNamespace(isVisible=lambda: False, show=lambda: calls.append("show"),
                            bring_to_top=lambda: calls.append("top"), _on_tapped=lambda: calls.append("tap"))
     ui.Bubble._on_talk_hotkey(fake)
-    assert calls == ["show", "top", "tap"]  # back above any window covering her
-
-
-# -- The hotkey itself --------------------------------------------------------------------------
+    assert calls == ["show", "top", "tap"]
 
 
 @pytest.mark.parametrize("spec, expected", [
@@ -180,7 +167,7 @@ def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():
     ("Ctrl + Shift + Space", (0x6, 0x20)),
     ("alt+f9", (0x1, 0x78)),
     ("win+`", (0x8, 0xC0)),
-    ("n", None),  # no modifier: would swallow a letter everywhere
+    ("n", None),
     ("ctrl+alt", None),
     ("ctrl+alt+n+m", None),
     ("ctrl+banana", None),
@@ -205,7 +192,7 @@ def test_off_or_invalid_never_registers():
 
 @pytest.mark.skipif(os.name != "nt", reason="Win32 RegisterHotKey")
 def test_real_registration_press_and_conflict():
-    spec = "ctrl+alt+shift+f24"  # nobody's real shortcut
+    spec = "ctrl+alt+shift+f24"
     pressed = threading.Event()
     first = talk_hotkey.TalkHotkey(pressed.set, spec)
     if not first.start():
@@ -215,25 +202,22 @@ def test_real_registration_press_and_conflict():
         second = talk_hotkey.TalkHotkey(lambda: None, spec)
         assert not second.start()
         assert second.status.startswith("taken by another app")
-        # What Windows sends when the keys are pressed.
         ctypes.windll.user32.PostThreadMessageW(first._thread_id, talk_hotkey._WM_HOTKEY,
                                                 talk_hotkey._HOTKEY_ID, 0)
         assert pressed.wait(timeout=3)
     finally:
         first.stop()
     assert not first._thread.is_alive()
-    again = talk_hotkey.TalkHotkey(lambda: None, spec)  # released on stop
+    again = talk_hotkey.TalkHotkey(lambda: None, spec)
     assert again.start()
     again.stop()
 
 
-# -- Answering her own questions without a tap -------------------------------------------------
+import queue
 
-import queue  # noqa: E402
-
-from nikki.ai import threads  # noqa: E402
-from nikki.ai.threads import ThreadStore  # noqa: E402
-from nikki.core.bus import EventBus  # noqa: E402
+from nikki.ai import threads
+from nikki.ai.threads import ThreadStore
+from nikki.core.bus import EventBus
 
 
 @pytest.fixture
@@ -269,7 +253,7 @@ def test_her_question_queues_a_listen_for_the_answer(asking):
 @pytest.mark.parametrize("blocker", ["in_conversation", "muted", "mode_off"])
 def test_no_answer_listen_when(asking, blocker):
     if blocker == "in_conversation":
-        asking.w._in_conversation = True  # the follow-up listen already covers it
+        asking.w._in_conversation = True
     elif blocker == "muted":
         asking.w.state.muted = True
     else:
@@ -309,7 +293,7 @@ def test_already_answered_question_does_not_open_the_mic(asking):
     asking.open_question["active"] = None
     asking.w._listen_for_answer(browser=None)
     assert asking.listens == []
-    assert asking.events == []  # no listening/idle flicker either
+    assert asking.events == []
 
 
 def test_unverified_user_gets_no_answer_listen(asking):

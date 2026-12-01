@@ -27,7 +27,7 @@ def test_fuzzy_recall_is_off_by_default_and_admits_near_misses_when_on(tmp_path,
     memory.remember("works_on", "the planner module")
     state = SimpleNamespace(semantic_memory=memory)
     monkeypatch.delenv("NIKKI_EMBED_RECALL", raising=False)
-    assert recall.recall(state, "plannr") == []  # a typo shares no keyword
+    assert recall.recall(state, "plannr") == []
     monkeypatch.setenv("NIKKI_EMBED_RECALL", "true")
     assert [r.text for r in recall.recall(state, "plannr")] == ["works on: the planner module"]
     assert recall.recall(state, "zebra") == []
@@ -46,7 +46,7 @@ def test_model_context_carries_what_only_other_stores_know(tmp_path):
     context = llm.build_context(state, query="how is the quarterly report going")
     assert context["recalled"] == ["talked about the quarterly report deadline (episode)"]
     assert "relevant from memory: talked about the quarterly report deadline (episode)" in llm._format_context(context)
-    assert llm.build_context(state)["recalled"] == []  # no query, no recall
+    assert llm.build_context(state)["recalled"] == []
 
 
 @pytest.fixture

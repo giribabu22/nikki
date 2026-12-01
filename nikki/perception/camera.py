@@ -119,10 +119,6 @@ def list_available_cameras(max_index: int = 2) -> list[dict]:
     return found
 
 
-# One user of the camera at a time inside Nikki. The presence scan peeks every
-# minute; if the face check opened the camera during a peek, the configured
-# index was busy and open_camera() moved on to the next one -- on many
-# laptops the infrared Windows Hello camera, where no face ever matches.
 _CAMERA_LOCK = threading.Lock()
 
 

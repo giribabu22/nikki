@@ -18,10 +18,8 @@ from __future__ import annotations
 
 EXPRESSIONS = ("angry", "surprised", "sad")
 
-# Models whose scene exposes expressionAngry/expressionSurprised/expressionSad.
 EXPRESSION_MODELS = frozenset({"robot"})
 
-# mood -> partial weights (0-1); unlisted expressions are 0, unknown moods neutral.
 MOOD_EXPRESSION: dict[str, dict[str, float]] = {
     "grumpy": {"angry": 0.75},
     "angry": {"angry": 1.0},
@@ -41,7 +39,6 @@ MOOD_EXPRESSION: dict[str, dict[str, float]] = {
     "neutral": {},
 }
 
-# Scene property each expression drives.
 PROPERTY_FOR = {"angry": "expressionAngry", "surprised": "expressionSurprised", "sad": "expressionSad"}
 
 

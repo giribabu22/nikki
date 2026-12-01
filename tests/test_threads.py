@@ -84,9 +84,6 @@ def test_works_without_a_bus():
     assert s.take().kind == threads.BREAK_OFFER
 
 
-# -- parsers -------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -97,11 +94,11 @@ def test_works_without_a_bus():
         ("no", False),
         ("not now", False),
         ("nah I'm good", False),
-        ("no thanks, okay", False),  # negatives win
+        ("no thanks, okay", False),
         ("maybe", None),
         ("I'm not sure", None),
         ("what's the weather in Delhi", None),
-        ("nobody", None),  # word boundary: "no" inside a word doesn't count
+        ("nobody", None),
     ],
 )
 def test_parse_yes_no(text, expected):
@@ -132,7 +129,7 @@ def test_parse_done_or_later(text, expected):
         ("never mind", True),
         ("cancel", True),
         ("forget it", True),
-        ("cancel my reminder about stretching", False),  # a real request, not dropping the question
+        ("cancel my reminder about stretching", False),
         ("Hyderabad", False),
     ],
 )

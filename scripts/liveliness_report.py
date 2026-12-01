@@ -27,12 +27,12 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from nikki.avatar import avatar_3d, body_log  # noqa: E402
-from nikki.core.config import DATA_DIR  # noqa: E402
+from nikki.avatar import avatar_3d, body_log
+from nikki.core.config import DATA_DIR
 
 ASLEEP_MODES = {"asleep"}
 IDLE_CLIPS = {"idle", "Idle", "listen"}
-FEEL_WINDOW_S = 10.0  # a body change later than this doesn't count as a response
+FEEL_WINDOW_S = 10.0
 
 
 def vocabulary(model: str) -> dict:
@@ -43,7 +43,7 @@ def vocabulary(model: str) -> dict:
     for action, clip in actions.items():
         by_clip[clip].append(action)
     shared = {clip: sorted(a) for clip, a in by_clip.items() if len(a) > 1}
-    n_shared = sum(len(a) for a in shared.values()) - len(shared)  # one per clip is its "owner"
+    n_shared = sum(len(a) for a in shared.values()) - len(shared)
     return {"actions": len(actions), "clips": len(by_clip), "aliased": n_shared, "shared": shared}
 
 
@@ -76,7 +76,6 @@ def session_metrics(body: list[dict], journal: list[dict], end_ts: float | None 
     hours = max(awake_s / 3600.0, 1e-9)
     idle_s = sum(d for e, _t, d in awake if e.get("clip") in IDLE_CLIPS and not e.get("talking"))
 
-    # longest stretch of consecutive idle spans while awake
     longest = run = 0.0
     for e, _t, d in awake:
         if e.get("clip") in IDLE_CLIPS:
@@ -85,13 +84,10 @@ def session_metrics(body: list[dict], journal: list[dict], end_ts: float | None 
         else:
             run = 0.0
 
-    # body changes = a different action or clip (not mood/talking flips)
     changes = [body[i]["ts"] for i in range(1, len(body))
                if (body[i]["action"], body[i]["clip"]) != (body[i - 1]["action"], body[i - 1]["clip"])]
 
     said = [j["ts"] for j in journal if j.get("kind") == "nikki_said"]
-    # a line "has body" when her clip is something other than idle, or her
-    # hands are gesturing (talk_gestures.py), at any point while it plays
     talk_spans = [(t, t + d, e) for e, t, d in spans if e.get("talking")]
     lines_with_body = 0
     for s in said:

@@ -27,7 +27,7 @@ class TestRollingWindow:
             ctx.add_user(f"msg {i}")
         history = ctx.build_history()
         assert len(history) == _MAX_TURNS
-        assert history[-1]["content"] == f"msg {_MAX_TURNS + 4}"  # oldest dropped, newest kept
+        assert history[-1]["content"] == f"msg {_MAX_TURNS + 4}"
 
     def test_blank_assistant_excluded(self):
         ctx = ConversationContext()
@@ -83,7 +83,7 @@ class TestAddSpoken:
     def test_merge_window_follows_the_latest_sentence(self):
         ctx = ConversationContext()
         ctx.add_user("tell me a long one", now=99.0)
-        for i in range(4):  # a long reply: each sentence restarts the window
+        for i in range(4):
             ctx.add_spoken(f"S{i}.", now=100.0 + i * (_MERGE_WINDOW_S - 1))
         assert [m["content"] for m in ctx.build_history()][1:] == ["S0. S1. S2. S3."]
 
@@ -159,7 +159,7 @@ class TestPersistence:
         path = tmp_path / "conversation.jsonl"
         ConversationContext(path).add_user("hello", now=10.0)
         again = ConversationContext(path)
-        again.add_spoken("Nice song!", now=11.0)  # not a reply to last run's turn
+        again.add_spoken("Nice song!", now=11.0)
         assert [m["role"] for m in again.build_history()] == ["user"]
 
     def test_clear_wipes_the_file_too(self, tmp_path):
@@ -233,14 +233,14 @@ class TestTurnDroppedCallback:
 
         ctx = ConversationContext(on_turn_dropped=boom)
         for i in range(_MAX_TURNS + 3):
-            ctx.add_user(f"msg {i}")  # must not raise
+            ctx.add_user(f"msg {i}")
 
         history = ctx.build_history()
         assert len(history) == _MAX_TURNS
         assert history[-1]["content"] == f"msg {_MAX_TURNS + 2}"
 
     def test_no_callback_configured_is_the_existing_behaviour(self):
-        ctx = ConversationContext()  # on_turn_dropped defaults to None
+        ctx = ConversationContext()
         for i in range(_MAX_TURNS + 3):
-            ctx.add_user(f"msg {i}")  # must not raise
+            ctx.add_user(f"msg {i}")
         assert len(ctx.build_history()) == _MAX_TURNS

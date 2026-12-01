@@ -10,11 +10,7 @@ class _FakeBus:
         self.events.append((event_name, payload))
 
 
-# -- bucket boundaries mirror moods.py exactly ------------------------------
-
 def test_bucket_for_hour_boundaries():
-    # Same boundaries as moods.weights_for_hour(): night 23-5, morning 6-10,
-    # midday 11-16, evening 17-20, late_evening 21-22.
     assert bucket_for_hour(0) == "night"
     assert bucket_for_hour(5) == "night"
     assert bucket_for_hour(6) == "morning"
@@ -48,11 +44,9 @@ def test_buckets_match_moods_partition():
     assert sorted(bucket_hours.values()) == sorted(mood_groups.values())
 
 
-# -- exactly one event per boundary crossing --------------------------------
-
 def test_first_check_is_silent_seed():
     bus = _FakeBus()
-    s = RoutineScheduler(bus=bus, now_fn=lambda: 8)  # morning
+    s = RoutineScheduler(bus=bus, now_fn=lambda: 8)
     s.check()
     assert bus.events == []
 
@@ -61,7 +55,7 @@ def test_exactly_one_event_per_boundary_crossing():
     bus = _FakeBus()
     s = RoutineScheduler(bus=bus, now_fn=lambda: 0)
     transitions = []
-    for hour in (5, 5, 6, 7, 11, 16, 17):  # 5=night, 6=morning, 11=midday, 17=evening
+    for hour in (5, 5, 6, 7, 11, 16, 17):
         s._now_fn = lambda h=hour: h
         s.check()
         transitions.extend(e for e in bus.events if e[0] == "routine_transition")
@@ -75,10 +69,10 @@ def test_exactly_one_event_per_boundary_crossing():
 
 def test_no_duplicate_events_within_same_bucket():
     bus = _FakeBus()
-    s = RoutineScheduler(bus=bus, now_fn=lambda: 10)  # morning
-    s.check()  # seed
+    s = RoutineScheduler(bus=bus, now_fn=lambda: 10)
+    s.check()
     bus.events.clear()
-    for _ in range(10):  # ten ticks, same bucket
+    for _ in range(10):
         s.check()
     assert bus.events == []
 
@@ -90,10 +84,10 @@ def test_wraparound_night_boundary():
     s = RoutineScheduler(bus=bus, now_fn=lambda: 23)
     s.check()
     bus.events.clear()
-    s._now_fn = lambda: 0  # still night
+    s._now_fn = lambda: 0
     s.check()
     assert bus.events == []
-    s._now_fn = lambda: 6  # morning
+    s._now_fn = lambda: 6
     s.check()
     assert bus.events == [("routine_transition", {"from_bucket": "night", "to_bucket": "morning"})]
 
@@ -103,8 +97,6 @@ def test_check_returns_current_bucket():
     assert s.check() == "midday"
 
 
-# -- quips ------------------------------------------------------------------
-
 def test_transition_quip_membership():
     for bucket in ("morning", "midday", "evening", "late_evening", "night"):
         assert transition_quip(bucket) in _QUIPS[bucket]
@@ -113,8 +105,6 @@ def test_transition_quip_membership():
 def test_transition_quip_unknown_bucket_has_fallback():
     assert isinstance(transition_quip("unknown"), str)
 
-
-# -- fake hour debug clock --------------------------------------------------
 
 def test_fake_hour_env_override(monkeypatch):
     monkeypatch.setenv("NIKKI_FAKE_HOUR", "14")

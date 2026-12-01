@@ -10,8 +10,6 @@ import json
 from nikki.core.save import load_json, save_json_atomic
 
 
-# -- load_json -------------------------------------------------------------
-
 def test_load_json_missing_returns_default(tmp_path):
     missing = tmp_path / "nope.json"
     assert load_json(missing, []) == []
@@ -26,8 +24,6 @@ def test_load_json_corrupt_returns_default(tmp_path):
 
 
 def test_load_json_wrong_type_still_returns_value(tmp_path):
-    # load_json only promises JSON parsing, not shape validation -- the
-    # stores validate shape themselves (e.g. reminders checks isinstance).
     wrong = tmp_path / "wrong.json"
     wrong.write_text('"just a string"', encoding="utf-8")
     assert load_json(wrong, []) == "just a string"
@@ -38,8 +34,6 @@ def test_load_json_valid_round_trip(tmp_path):
     save_json_atomic(p, {"score": 12.5, "list": [1, 2, 3]})
     assert load_json(p, {}) == {"score": 12.5, "list": [1, 2, 3]}
 
-
-# -- save_json_atomic ------------------------------------------------------
 
 def test_atomic_save_writes_file(tmp_path):
     p = tmp_path / "data.json"
@@ -62,11 +56,6 @@ def test_atomic_survives_crash_before_rename(tmp_path):
     save_json_atomic(p, {"v": "old"})
     before = p.read_bytes()
 
-    # The atomic write's failure path unlinks the temp on ANY exception
-    # before the rename, so simulate the crash as an exception thrown from
-    # os.replace (the last step before the file is final). The helper
-    # swallows OSError, so the observable contract is what we assert: old
-    # bytes intact, no temp left behind.
     import nikki.core.save as save_mod
 
     real_replace = save_mod.os.replace
@@ -76,13 +65,11 @@ def test_atomic_survives_crash_before_rename(tmp_path):
 
     save_mod.os.replace = _boom
     try:
-        save_json_atomic(p, {"v": "new"})  # crash swallowed, best-effort
+        save_json_atomic(p, {"v": "new"})
     finally:
         save_mod.os.replace = real_replace
 
-    # Contract: old file untouched by the failed write...
     assert p.read_bytes() == before
-    # ...and no stray temp files accumulate in the directory.
     assert [f.name for f in tmp_path.iterdir()] == ["data.json"]
 
 
@@ -94,12 +81,10 @@ def test_atomic_save_creates_parent_dirs(tmp_path):
 
 
 def test_atomic_save_swallows_io_error(tmp_path):
-    # A path that can't be created (a file in the way of the parent dir)
-    # must not raise -- best-effort persistence.
     blocker = tmp_path / "blocker"
     blocker.write_text("I am a file", encoding="utf-8")
     impossible = blocker / "data.json"
-    save_json_atomic(impossible, {"x": 1})  # should not raise
+    save_json_atomic(impossible, {"x": 1})
 
 
 def test_atomic_save_no_tmp_left_on_success(tmp_path):
@@ -108,8 +93,6 @@ def test_atomic_save_no_tmp_left_on_success(tmp_path):
     leftovers = [f.name for f in tmp_path.iterdir() if f.name != "data.json"]
     assert leftovers == []
 
-
-# -- store integration: the JSON shapes stay compatible --------------------
 
 def test_affection_file_shape_is_unchanged(tmp_path):
     """The affection store writes the same JSON it always did -- only the

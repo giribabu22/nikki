@@ -13,9 +13,6 @@ import pytest
 from nikki.ai import local_llm_server as srv
 
 
-# -- message translation --------------------------------------------------------
-
-
 def test_text_messages_pass_through():
     out = srv.translate_messages([
         {"role": "system", "content": "be nikki"},
@@ -57,12 +54,8 @@ def test_malformed_messages_raise(messages):
         srv.translate_messages(messages)
 
 
-# -- sampling and limits ---------------------------------------------------------
-
-
 def test_sampling_defaults_turn_sampling_on_with_a_fresh_seed():
     a, b = srv.sampling_for({}), srv.sampling_for({})
-    # top_k is what switches the runtime off greedy decoding.
     assert a["top_k"] == srv._DEFAULT_TOP_K and a["top_p"] == srv._DEFAULT_TOP_P
     assert a["temperature"] == srv._DEFAULT_TEMPERATURE
     assert a["seed"] != b["seed"]
@@ -86,9 +79,6 @@ def test_resolve_model_accepts_a_path_or_an_imported_id(tmp_path):
     path = tmp_path / "custom.litertlm"
     assert srv.resolve_model(str(path)) == path
     assert srv.resolve_model("gemma4-e2b") == srv.MODELS_DIR / "gemma4-e2b" / "model.litertlm"
-
-
-# -- the HTTP layer, against a fake brain ----------------------------------------
 
 
 class FakeBrain:

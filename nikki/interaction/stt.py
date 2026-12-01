@@ -30,19 +30,9 @@ from nikki.core import debug_log, latency
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
 from nikki.interaction import audio_duck, stt_filter, tts
 
-# The energy threshold (16-bit RMS) is kept within these bounds however it's
-# set -- by calibrate(), or by listen()'s own dynamic adjustment. Without a
-# floor, a mic that delivers near-perfect silence between words (noise-
-# suppressing headsets do) drags the threshold to ~0 and every flicker of
-# noise "starts" a phrase, so each listen runs its full time limit. Without
-# a ceiling, one listen next to loud music can leave the bar so high the
-# next one can't hear an ordinary voice. Typical speech is several hundred
-# to a few thousand; a quiet room tens.
 _MIN_ENERGY = 40.0
 _MAX_ENERGY = 4000.0
 _CALIBRATION_S = 0.6
-# Ambient energy below this is digital silence, not a quiet room -- a muted
-# or disconnected mic, or the wrong default device.
 _SILENT_ENERGY = 1.0
 
 
@@ -61,34 +51,21 @@ class _Recognizer(sr.Recognizer):
 
 
 _recognizer = _Recognizer()
-# The quiet-room threshold calibrate() measured. Each listen starts from it:
-# the recognizer's own adjustment while waiting for speech can climb next
-# to loud music, and must not leave the next listen unable to hear you.
 _baseline_threshold: float | None = None
-# One mic user at a time: calibrate() and listen() must not interleave.
 _mic_lock = threading.Lock()
 
-# What the most recent listen() ended with, for callers that want to react
-# differently to "nobody spoke" vs "spoke but couldn't be understood":
-# "heard", "silence", "unclear", "network", "no_mic", or None before any
-# listen. Written and read on the same (worker) thread in practice.
 last_status: str | None = None
 
 _device_index: int | None = None
 _device_resolved = False
 
-# -- local transcription ----------------------------------------------------------
 
-# Whisper invents words for breath and silence ("Thank you.", "you"). With
-# its VAD filter on little gets through; a segment the model itself doubts
-# was speech is dropped as well.
 _NO_SPEECH_PROB = 0.6
 
 _whisper_model = None
-_whisper_failed: str | None = None  # why the local model is unavailable, once known
+_whisper_failed: str | None = None
 _whisper_lock = threading.Lock()
 _preload_started = False
-# How long the last transcription took, for the latency readout.
 last_transcribe_s: float | None = None
 
 
@@ -116,7 +93,7 @@ def _load_whisper():
         try:
             if gpu:
                 try:
-                    import torch  # noqa: F401 -- puts its cuDNN/cuBLAS DLLs where CTranslate2 looks for them
+                    import torch
                 except (ImportError, OSError):
                     pass
             from faster_whisper import WhisperModel
@@ -130,9 +107,8 @@ def _load_whisper():
         for device, compute_type in attempts:
             try:
                 model = WhisperModel(STT_MODEL, device=device, compute_type=compute_type)
-                # A GPU whose libraries are missing fails here, not at load.
                 list(model.transcribe(np.zeros(8000, dtype=np.float32), language="en")[0])
-            except Exception as exc:  # noqa: BLE001 -- whatever went wrong, the next device may work
+            except Exception as exc:
                 reason = f"{type(exc).__name__}: {exc}"
                 continue
             _whisper_model = model
@@ -254,8 +230,6 @@ def _resolve_device() -> int | None:
     if MIC_DEVICE.isdigit() and int(MIC_DEVICE) in {i for i, _ in inputs}:
         _device_index = int(MIC_DEVICE)
     else:
-        # Windows lists each mic once per audio API; the first match is the
-        # MME entry, the same API sr.Microphone uses for the default device.
         _device_index = next((i for i, name in inputs if MIC_DEVICE.lower() in name.lower()), None)
     if _device_index is None:
         names = ", ".join(sorted({name for _, name in inputs}))
@@ -338,8 +312,6 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     preload()
     with _mic_lock:
         try:
-            # Measured with other apps' music turned down: the bar is for
-            # the quiet room, not for whatever was playing at startup.
             with audio_duck.ducked(), _microphone() as source:
                 chunks = max(1, int(duration * source.SAMPLE_RATE / source.CHUNK))
                 ambient = float(np.mean([_energy(source.stream.read(source.CHUNK)) for _ in range(chunks)]))
@@ -361,11 +333,7 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     return ambient
 
 
-# Set by cancel_listen(): the listen in progress stops at its next chunk of
-# audio. Cleared when a listen starts, so it never cancels a later one.
 _cancel_requested = threading.Event()
-# Set by finish_listen(): the active listen stops recording and returns the audio
-# collected so far for transcription immediately.
 _finish_requested = threading.Event()
 
 
@@ -449,8 +417,6 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
             _recognizer.energy_threshold = _baseline_threshold
         try:
             try:
-                # Other apps' sound turned down while the mic is open, so
-                # music doesn't drown out (or out-threshold) your voice.
                 with audio_duck.ducked(), (source if source is not None else _microphone()) as mic:
                     if getattr(mic, "stream", None) is not None:
                         mic.stream = _CancellableStream(mic.stream, _cancel_requested, _finish_requested)
@@ -462,13 +428,6 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 last_status = "cancelled"
                 return None
             except OSError as exc:
-                # No microphone connected/available -- sr.Microphone()'s constructor
-                # (PyAudio underneath) raises this instead of one of SpeechRecognition's
-                # own exceptions, so it fell through uncaught before and crashed the
-                # worker thread. Degrades the same way a timeout does (None, no TTS)
-                # rather than speaking it here, since this can fire many times in a
-                # row (e.g. every turn of a voice game); callers that want to say so
-                # check last_status.
                 print(f"Nikki: no microphone available ({exc})", flush=True)
                 last_status = "no_mic"
                 return None
@@ -478,7 +437,7 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 return None
         finally:
             _recognizer.pause_threshold = previous_pause_threshold
-    phrase_ended = time.monotonic()  # the mic just closed: the user stopped talking
+    phrase_ended = time.monotonic()
     text = _transcribe(audio)
     if text is None:
         return None

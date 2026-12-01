@@ -68,11 +68,6 @@ class _LazySoundDevice:
 
 sd: Any = _LazySoundDevice()
 
-# torch and OmniVoice are NOT imported here. Importing them costs seconds
-# on the main thread and hundreds of MB of RAM before she has said a word
-# (and this module is imported by stt.py and most of the UI). They are
-# imported by _import_voice_stack(), on the voice worker's thread, the first
-# time a line is actually synthesized. Here we only check they're installed.
 torch = None  # type: ignore[assignment]
 OmniVoice = None  # type: ignore[assignment,misc]
 VoiceClonePrompt = None  # type: ignore[assignment,misc]
@@ -126,28 +121,9 @@ from nikki.core import debug_log, latency, resources
 from nikki.interaction import kokoro_voice, light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
 
-# Strips characters that read badly out loud rather than sensibly: markdown/
-# emphasis-style symbols (asterisks around "*yawn*", backticks, carets),
-# and other decorative characters -- but keeps normal sentence punctuation
-# (.,!?'-:;()) and every actual letter/digit, including non-Latin scripts
-# (translate() can produce Telugu, etc.), since those are real content, not
-# decoration. Underscore/slash/pipe/backslash are word *separators*
-# ("Hello_World", "and/or") that get turned into a space rather than
-# deleted outright -- deleting them would merge the words on either side
-# into one mispronounced run-together word instead.
 _SEPARATOR_RE = re.compile(r"[_/|\\]")
-# A stage direction -- "*peeks up at you*", "*yawn*" -- is something she
-# does, not something she says: dropped whole (her body plays it), instead
-# of losing only the asterisks and reading "peeks up at you" aloud.
 _STAGE_DIRECTION_RE = re.compile(r"\*[^*\n]{1,60}\*")
 _SYMBOL_RE = re.compile(r"[*~^`#@<>{}\[\]+=]")
-# Emoji/pictograph ranges, plus the variation-selector block (the invisible
-# modifier that turns a base glyph into its emoji-colored form, e.g. the
-# "️" hiding after a plain cloud character) -- without that block, a
-# stripped emoji can still leave an invisible leftover character behind.
-# SAPI5 usually just silently skips emoji rather than crashing, but
-# stripping them avoids the rare glyph it does try to sound out, and keeps
-# last_said (the speech-bubble text) free of stray boxes/tofu.
 _EMOJI_RE = re.compile(
     "[" "\U0001f300-\U0001faff" "\U00002600-\U000027bf" "\U0001f1e6-\U0001f1ff" "\U0000fe00-\U0000fe0f" "]+",
     flags=re.UNICODE,
@@ -158,23 +134,12 @@ def _clean_for_speech(text: str) -> str:
     if not isinstance(text, (str, bytes)):
         text = str(text)
     cleaned = _STAGE_DIRECTION_RE.sub(" ", text)
-    # A curly apostrophe mangled somewhere upstream ("I\ufffdm") reads as
-    # noise; it was almost always an apostrophe.
     cleaned = cleaned.replace("\ufffd", "'")
     cleaned = _EMOJI_RE.sub("", cleaned)
     cleaned = _SEPARATOR_RE.sub(" ", cleaned)
     cleaned = _SYMBOL_RE.sub("", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
-# Windows consoles default to an encoding (cp1252-ish) that can't represent
-# every character Nikki might say -- wttr.in weather replies include emoji,
-# for example. A plain print() of such text raises UnicodeEncodeError inside
-# this worker thread, killing it; say() then blocks forever on its done
-# event and the pet looks alive but never speaks again. Reconfigure stdout/
-# stderr once so logging can never crash; characters the console can't show
-# degrade to "?" instead. Also, when launched via pythonw (double-click, no
-# console) sys.stdout/stderr are None and any print() would crash the same
-# way -- point them at devnull so logging is always a no-op there.
 for _name in ("stdout", "stderr"):
     _stream = getattr(sys, _name)
     if _stream is None:
@@ -185,26 +150,13 @@ for _name in ("stdout", "stderr"):
     except (AttributeError, ValueError, OSError):
         pass
 
-# (text, speed, gain, mood, body, priority, intensity, done) -- body/
-# priority/intensity are the performance plan's (nikki/avatar/performance.py),
-# carried onto the same timeline object the UI polls so voice, text reveal,
-# and the emotion's body action all come off one clock.
 _queue: "queue.Queue[tuple[str, float, float, str | None, str | None, str | None, float, threading.Event]]" = queue.Queue()
 _worker_thread: threading.Thread | None = None
 _lock = threading.Lock()
 
-# Plain string assignment/read is atomic under the GIL, so this needs no
-# lock of its own -- used by the "repeat that" voice command.
 last_said: str | None = None
-# time.monotonic() when her last line started playing -- for routine notices
-# that should wait for a lull instead of landing right after a reply.
 last_said_at = 0.0
 
-# Called as fn(text, mood, priority) for every line say() accepts, on the
-# caller's thread, before playback. This is the one place every spoken line
-# passes through -- command replies, ambient remarks, reminders, companion
-# modules that speak for themselves -- so NikkiState.record_spoken hooks in
-# here to keep the session journal and conversation history complete.
 _said_listeners: list = []
 
 
@@ -222,23 +174,12 @@ def _notify_said(text: str, mood: str | None, priority: str | None) -> None:
     for fn in list(_said_listeners):
         try:
             fn(text, mood, priority)
-        except Exception as exc:  # a broken listener must never cost the line itself
+        except Exception as exc:
             print(f"Nikki: speech listener failed ({type(exc).__name__}: {exc})", flush=True)
 
 
-# Interruption is a turn-level state, not a one-line one: a streamed reply
-# is several say() calls, and cutting off the sentence that happens to be
-# playing used to leave the rest of the reply queued up behind it -- she'd
-# stop, then carry straight on. Set by stop_speaking(); while set, say()
-# drops new lines and the worker skips anything it already synthesized.
-# BrowserWorker clears it at each job boundary (clear_interrupt), so it
-# only ever silences the turn that was interrupted.
 _interrupted = threading.Event()
-# Called as fn(source) -- "tap" or "voice" -- when the user cuts Nikki off.
 _interrupt_listeners: list = []
-# say() calls currently queued, synthesizing or playing: "is she in the
-# middle of saying something", including the gap while the next sentence
-# of a reply is still being generated (is_speaking() is False there).
 _in_flight = 0
 _in_flight_lock = threading.Lock()
 
@@ -257,10 +198,6 @@ def interrupted() -> bool:
     return _interrupted.is_set()
 
 
-# -- What an interruption left unsaid ---------------------------------------
-# When she's cut off, the line she was in the middle of and every line
-# dropped unplayed after it are kept for a while, so "go on" can pick the
-# point back up (commands.py) and the model knows it was interrupted.
 RESUME_WINDOW_S = 180.0
 _cut_off: list[str] = []
 _cut_off_at: float | None = None
@@ -333,34 +270,15 @@ def is_busy() -> bool:
     playing."""
     return _in_flight > 0
 
-# Nikki performance timeline (nikki/avatar/performance.py): set right before
-# sd.play() (real playback start), not before generation -- generation
-# (GPU diffusion) can take real time, and anchoring here is what lets
-# ui_speech.py's speech bubble reveal text in sync with actual audio
-# instead of the instant last_said changes. Same GIL-atomic-assignment, no-
-# lock-needed reasoning as last_said above.
 current_performance: "performance.NikkiPerformance | None" = None
 playback_started_at: float | None = None
-# How long after sd.play() the sound actually leaves the speaker (the output
-# stream's buffering). The mouth runs this far behind playback_started_at
-# so it moves with what you hear, not with what was queued.
 output_latency_s: float = 0.0
 
-# Bumped each time a new line starts playing; a voice-interrupt trigger
-# captures the generation at listen-start time and stop_speaking() checks
-# it before acting. Without this, a trigger detected right as one line
-# ends and the next begins can fire *after* the worker has already moved on
-# to sd.play()-ing the next line, stopping the wrong (unrelated) utterance.
 _playback_generation = 0
 _generation_lock = threading.Lock()
 
-# Voice Design attributes describing Nikki's character voice -- picked to
-# give a cute, kid-like quality: high pitch for a bright/young tone, and a
-# slightly livelier pace. Must be drawn from OmniVoice's fixed instruct
-# vocabulary (see the ValueError a model.generate() call raises for the full
-# list) -- "medium pitch" is NOT valid; "high pitch" and "moderate pitch" are.
 _VOICE_INSTRUCT = "female, high pitch"
-_SPEECH_SPEED = 1.0  # natural default pace -- the high pitch already adds energy
+_SPEECH_SPEED = 1.0
 _BOOTSTRAP_LINE = "Hi, I'm Nikki! It's so nice to meet you, teehee!"
 _VOICE_PROMPT_FILE = DATA_DIR / "nikki_voice_prompt.pt"
 
@@ -375,29 +293,17 @@ class Voice:
     instruct: str
     prompt_file: Path
     effect: str | None = None
-    # The same character in Kokoro (the default voice): a preset or a blend
-    # of presets ("af_heart:70,af_sky:30") and a base pitch factor.
     kokoro: str = kokoro_voice.DEFAULT_VOICE
     kokoro_pitch: float = 1.0
 
 
-# Her voice follows the avatar she's wearing (ui_avatar_3d.py calls
-# set_voice): "nikki" is the original saved voice -- the 2D skins and the
-# anime 3D Nikki keep it -- and each other 3D model gets a voice that suits
-# it, designed the first time it's needed.
 DEFAULT_VOICE = "nikki"
 VOICES: dict[str, Voice] = {
-    # Nikki: bright and a little young -- Kokoro's best voice with some of
-    # its youngest-sounding one mixed in, nudged up in pitch.
     DEFAULT_VOICE: Voice(_VOICE_INSTRUCT, _VOICE_PROMPT_FILE, kokoro="af_heart:70,af_sky:30", kokoro_pitch=1.04),
-    # Michelle: a realistic young woman -- a natural adult voice. (Adding an
-    # accent made voice design fail 2 times in 3 -- a drone, not speech.)
     "michelle": Voice("female, young adult, moderate pitch", DATA_DIR / "voice_prompt_michelle.pt", kokoro="af_bella"),
-    # CloneX: sleek and composed -- a calm, lower voice.
     "clonex": Voice(
         "female, young adult, low pitch", DATA_DIR / "voice_prompt_clonex.pt", kokoro="bf_emma", kokoro_pitch=0.97
     ),
-    # The robot: a bright little voice with a metallic ring.
     "robot": Voice(
         "female, child, high pitch", DATA_DIR / "voice_prompt_robot.pt", effect="robot",
         kokoro="af_sky", kokoro_pitch=1.08,
@@ -405,8 +311,8 @@ VOICES: dict[str, Voice] = {
 }
 _voice_name = DEFAULT_VOICE
 
-_ROBOT_RING_HZ = 55.0  # ring modulation: the metallic buzz
-_ROBOT_COMB_S = 0.006  # a short comb echo: the tinny "inside a can" resonance
+_ROBOT_RING_HZ = 55.0
+_ROBOT_COMB_S = 0.006
 
 
 def set_voice(name: str | None) -> str:
@@ -434,16 +340,10 @@ def _robotize(samples: "np.ndarray") -> "np.ndarray":
     peak = float(np.abs(out).max()) or 1.0
     return (out * (float(np.abs(samples).max()) / peak)).astype(samples.dtype)
 
-# _SPEECH_RATE is no longer a real synthesizer setting (OmniVoice has no
-# words-per-minute knob) -- it's kept as a words/minute estimate purely for
-# the speech-bubble display-duration math (see ui_speech.py), which
-# needs *some* rate to guess how long spoken text will take.
 _SPEECH_RATE = 165
 
-_NUM_DIFFUSION_STEPS = 16  # fewer steps trades some quality for latency
-_SAMPLE_RATE = 24000  # OmniVoice always generates at 24kHz
-# The real device and dtype are chosen by _import_voice_stack(), once torch
-# is actually loaded.
+_NUM_DIFFUSION_STEPS = 16
+_SAMPLE_RATE = 24000
 _DEVICE = "cpu"
 _DTYPE = None
 
@@ -463,13 +363,7 @@ def _wants_light_voice() -> bool:
     return resources.is_low() or not _HAS_OMNIVOICE
 
 
-# Decided once at import (tests switch it off next to _HAS_OMNIVOICE); the
-# worker also switches it on if OmniVoice turns out not to load.
 _LIGHT_VOICE = _wants_light_voice()
-# Kokoro, the default voice, wins over both when it's wanted
-# (kokoro_voice.wanted(): installed, and NIKKI_TTS_BACKEND isn't
-# light/omnivoice). Decided once at import like _LIGHT_VOICE; the worker
-# switches it off (to the light voice) if Kokoro can't be loaded.
 _KOKORO_VOICE = kokoro_voice.wanted()
 
 
@@ -524,7 +418,7 @@ def _load_kokoro(progress_cb=None) -> "kokoro_voice.KokoroVoice":
         model.generate("Hi.")
     except kokoro_voice.KokoroUnavailable as exc:
         raise VoiceStackUnavailable(str(exc)) from exc
-    except Exception as exc:  # a broken install shows up on the first line, not at import
+    except Exception as exc:
         raise VoiceStackUnavailable(f"Kokoro failed ({type(exc).__name__}: {exc})") from exc
     print("Nikki: using the Kokoro voice", flush=True)
     return model
@@ -567,16 +461,14 @@ def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> Vo
     a later voice is designed silently, since a line may be playing."""
     voice = voice or VOICES[DEFAULT_VOICE]
     if isinstance(model, light_voice.LightVoice):
-        return None  # one built-in voice: nothing to clone or design
+        return None
     if isinstance(model, kokoro_voice.KokoroVoice):
-        return model.style(voice.kokoro, voice.kokoro_pitch)  # preset voices: nothing to design either
+        return model.style(voice.kokoro, voice.kokoro_pitch)
     if not _import_voice_stack():
         raise VoiceStackUnavailable(str(_OMNIVOICE_MISSING))
     if voice.prompt_file.exists():
         return VoiceClonePrompt.load(str(voice.prompt_file))
     print(f"Nikki: no saved voice yet for {voice.prompt_file.stem} -- picking one now...", flush=True)
-    # Voice design is a random draw and occasionally yields a drone instead
-    # of speech; that voice would be saved and used forever, so re-draw.
     for _attempt in range(_DESIGN_ATTEMPTS):
         try:
             audio = model.generate(
@@ -610,8 +502,6 @@ def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> Vo
 
 
 _DESIGN_ATTEMPTS = 4
-# Speech crosses zero ~3-30% of samples; a designed voice that came out as a
-# hum or drone sits far below (measured: 0.000-0.018 vs 0.06-0.18 for speech).
 _SPEECH_ZERO_CROSSING = (0.03, 0.35)
 
 
@@ -646,31 +536,17 @@ def _worker() -> None:
         model = _load_model()
     except VoiceStackUnavailable as exc:
         if light_voice.installed():
-            # Kokoro or OmniVoice is installed but won't load (no network
-            # for the first download, a broken install): speak with the
-            # light voice rather than not at all.
             print(f"Nikki: {'Kokoro' if _KOKORO_VOICE else 'OmniVoice'} couldn't be loaded ({exc})", flush=True)
             _KOKORO_VOICE = False
             _LIGHT_VOICE = True
             model = _load_model()
         else:
-            # say() skips speech from here on (_HAS_OMNIVOICE is now False);
-            # the lines already queued must not leave their callers waiting.
             _KOKORO_VOICE = False
             print(f"Nikki: TTS unavailable ({exc}) -- skipping speech", flush=True)
             _drain_unspoken()
             return
     prompts: dict = {}
-    _prompt_for(model, DEFAULT_VOICE, prompts)  # her own voice is ready before the first line
-    # Opt-in (NIKKI_VOICE_INTERRUPT): one listener instance, its input
-    # stream started/stopped around each line's playback so the mic is
-    # only ever hot while Nikki is actually speaking -- checked once here,
-    # not per line, since the env var isn't expected to change mid-run.
-    # on_trigger stays voice_interrupt's normal zero-arg callback contract;
-    # it reads interrupt_listener.generation (set fresh by each line's
-    # start() call below) at fire time, rather than the trigger carrying a
-    # captured generation of its own -- see stop_speaking()'s docstring for
-    # why the generation check matters at all.
+    _prompt_for(model, DEFAULT_VOICE, prompts)
     def _on_voice_interrupt() -> None:
         stop_speaking(interrupt_listener.generation if interrupt_listener is not None else None, source="voice")
 
@@ -678,25 +554,19 @@ def _worker() -> None:
         voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt, reference=voice_level_now)
         if voice_interrupt.enabled() else None
     )
-    # Synthesis runs on this thread and playback on its own, so the next
-    # line of a reply is generated while this one plays instead of in a
-    # silent gap after it. One synthesized line waits at most.
     playback: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
     threading.Thread(target=_play_loop, args=(playback, interrupt_listener), name="nikki-tts-play", daemon=True).start()
-    # Only the heavy model is worth unloading; the light voice costs nothing.
     idle_s = 0.0 if isinstance(model, light_voice.LightVoice) else _idle_unload_s()
     while True:
         try:
             item = _queue.get(timeout=idle_s) if (idle_s > 0 and model is not None) else _queue.get()
         except queue.Empty:
-            # Unused for a while (muted, or just a quiet stretch): drop the
-            # model and its voices; her next line loads them again.
             model = None
             prompts.clear()
             _free_voice_memory()
             print("Nikki: voice model unloaded after a quiet spell (it reloads when she next speaks)", flush=True)
             continue
-        if item is None:  # shutdown signal (tests; nothing in the app sends it)
+        if item is None:
             return
         text, speed, gain, mood, body, priority, intensity, done = item
         if model is None:
@@ -708,22 +578,8 @@ def _worker() -> None:
                 continue
         print(f"Nikki: {text}", flush=True)
         synth_started = time.monotonic()
-        voice_name = _voice_name  # the avatar she's wearing as this line is made
-        # Voice delivery's third knob: a per-mood pitch instruct ("high
-        # pitch"/"low pitch") passed ALONGSIDE the clone prompt, so the
-        # tone shifts without replacing the voice identity. None (most
-        # moods, and every mood-less call) = the clone's natural pitch,
-        # exactly the pre-tone generate() call.
+        voice_name = _voice_name
         instruct = voice_delivery.instruct_for(mood)
-        # The whole body below is wrapped so done.set() always fires, no
-        # matter what fails -- say() blocks on done.wait(), and this queue
-        # item is already dequeued, so any unhandled exception here used to
-        # both kill the worker thread AND strand the caller waiting forever
-        # on an event that would never come (worse than losing one line: a
-        # dead worker silently swallows every future say() call queued
-        # behind it too, since _ensure_worker() only restarts a thread that
-        # has actually exited, not one hung mid-item). Once the line is
-        # handed to the playback thread, setting done is its job.
         handed_off = False
         try:
             voice_prompt = _prompt_for(model, voice_name, prompts)
@@ -757,7 +613,6 @@ def _worker() -> None:
                 else:
                     raise
             if _interrupted.is_set():
-                # Cut off while this line was still being synthesized.
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 _note_dropped(text)
                 continue
@@ -777,9 +632,6 @@ def _worker() -> None:
             playback.put((text, samples, duration_s, mood, body, priority, intensity, done))
             handed_off = True
         except Exception as exc:
-            # Synthesis failed outright (both the primary and instruct-less
-            # retry raised) -- log and move on to the next queued line
-            # rather than taking the whole worker down with it.
             debug_log.log("tts", action="synthesize", status="error", error=type(exc).__name__)
             print(f"Nikki: speech synthesis failed ({type(exc).__name__}) for {text!r}", flush=True)
         finally:
@@ -793,11 +645,11 @@ def _announce_said(done) -> None:
     global last_said, last_said_at
     said = getattr(done, "said", None)
     if said is not None:
-        done.said = None  # once, even if playback fails after starting
+        done.said = None
         shown, recorded, mood, priority = said
         last_said = shown
         last_said_at = time.monotonic()
-        if recorded:  # record_as="": heard, but not part of the conversation
+        if recorded:
             _notify_said(recorded, mood, priority)
 
 
@@ -829,13 +681,12 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
         text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
         try:
             if _interrupted.is_set():
-                # Cut off while this line was waiting its turn.
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 _note_dropped(text)
                 continue
             try:
                 envelope = performance.speech_envelope(samples, _SAMPLE_RATE)
-            except Exception:  # lip sync is a nicety; the line still plays
+            except Exception:
                 envelope = ()
             current_performance = performance.build_performance(
                 text, duration_s, mood, body, priority, intensity, envelope=envelope
@@ -850,25 +701,15 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
             try:
                 sd.play(samples, _SAMPLE_RATE)
                 output_latency_s = _stream_latency()
-                # After play() returns the audio is already running, so a
-                # listener's disk write (the conversation history) can't
-                # delay it.
                 _announce_said(done)
                 sd.wait()
             except Exception as exc:
-                # No speaker/audio device, driver error mid-playback, etc --
-                # the line just doesn't get heard, same "degrade, don't
-                # crash" treatment as every other hardware-absence case
-                # (camera.py's open_camera() returning None, stt.py's
-                # OSError-on-no-microphone). The bubble still showed it, so
-                # it still counts as said.
                 debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
                 print(f"Nikki: audio playback failed ({type(exc).__name__}) -- speaker unavailable?", flush=True)
                 _announce_said(done)
             finally:
                 if interrupt_listener is not None:
                     if interrupt_listener.triggered and voice_interrupt.handoff_allowed():
-                        # What you said over her goes to the next listen.
                         voice_interrupt.offer_handoff(interrupt_listener.detach())
                     interrupt_listener.stop()
         except Exception as exc:
@@ -929,17 +770,14 @@ def say(
             last_said = cleaned
             if record_as != "":
                 _notify_said(cleaned if record_as is None else record_as, mood, priority)
-            latency.playing()  # printing the line is this mode's "started talking"
+            latency.playing()
         return None
     cleaned = _clean_for_speech(text)
     if not cleaned:
-        return None  # nothing left to say once decoration/symbols are stripped
+        return None
     _ensure_worker()
     speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits, intensity)
     gain = voice_delivery.gain_multiplier(mood, traits, intensity)
-    # Recorded (last_said, said-listeners) when it starts playing, not here:
-    # a line dropped by an interruption, or one that fails to synthesize,
-    # was never heard and mustn't enter the conversation history.
     done = _Done(said=(cleaned, cleaned if record_as is None else record_as, mood, priority))
     with _in_flight_lock:
         _in_flight += 1
@@ -974,8 +812,6 @@ def perform(
     only (e.g. the interview's "curious" questions) keep calling say()
     directly for precisely that reason: a mood alone must not imply a
     body action."""
-    # Only a non-blocking call passes `wait`, so the ordinary call reaches
-    # say() exactly as it always has.
     extra = {} if wait else {"wait": False}
     if emotion is None:
         return say(text, traits=traits, **extra)
@@ -1027,7 +863,6 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
             if generation != _playback_generation:
                 return
     if playback_started_at is not None or is_busy():
-        # Something was actually cut: remember it for "go on".
         playing = current_performance.text if (playback_started_at is not None and current_performance is not None) else None
         _start_cut_off(playing, time.monotonic())
     _interrupted.set()

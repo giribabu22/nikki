@@ -17,13 +17,6 @@ from nikki.perception.eyes.eye_landmarks import (
 )
 from nikki.perception.eyes.eye_state import EAR_OPEN_THRESHOLD, eye_aspect_ratio
 
-# How far above EAR_OPEN_THRESHOLD an eye needs to be for its iris reading
-# to count as fully confident -- narrower than "fully open", so a normally
-# relaxed (not wide-open) eye still scores near 1.0; an eye closing toward
-# EAR_OPEN_THRESHOLD (where eye_state.py's own openness classification
-# itself becomes ambiguous) ramps iris confidence down toward 0 over the
-# same range, instead of staying falsely confident until the instant
-# eye_state.py calls the eye "closed".
 _IRIS_CONFIDENCE_RAMP = 0.08
 
 

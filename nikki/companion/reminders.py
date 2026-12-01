@@ -39,9 +39,6 @@ from nikki.core.save import load_json, save_json_atomic
 REMINDERS_FILE = DATA_DIR / "reminders.json"
 REMINDERS_FIRED_FILE = DATA_DIR / "reminders_fired.json"
 
-# How many days of fired-reminder history to keep around -- just enough for
-# an end-of-day recap the same evening; older entries are pruned on save so
-# the file can't grow forever.
 _FIRED_LOG_RETENTION_DAYS = 2
 
 _NUMBER_WORDS = {
@@ -58,9 +55,6 @@ _UNIT_SECONDS = {
 
 _DURATION_RE = re.compile(r"(\d+|[a-z-]+)\s*(second|minute|hour|sec|min|hr)s?\b")
 
-# "remind me every day/hour to X" -- a small, separate vocabulary from the
-# relative-duration one above, since "every" reminders describe an interval
-# ("every day") rather than a single offset ("in 10 minutes").
 _EVERY_RE = re.compile(r"\bevery\s+(\d+|[a-z-]+)?\s*(day|hour|minute|min)s?\b")
 _EVERY_UNIT_SECONDS = {"day": 86400, "hour": 3600, "minute": 60, "min": 60}
 
@@ -79,8 +73,6 @@ def parse_duration(text: str | None) -> timedelta | None:
             amount = int(amount_str)
         if amount is None:
             continue
-        # the regex group only captures the unit's singular stem (drops a
-        # trailing 's'); map back through the units that start with it.
         seconds_per = next((v for k, v in _UNIT_SECONDS.items() if k.startswith(unit)), None)
         if seconds_per is None:
             continue
@@ -103,8 +95,6 @@ def parse_reminder(text: str) -> tuple[str, timedelta] | None:
     duration = parse_duration(rest)
     if duration is None:
         return None
-    # Strip the duration phrase itself and the leading "in"/trailing "to" glue
-    # words so what's left is just the reminder's subject.
     what = _DURATION_RE.sub("", rest)
     what = re.sub(r"\bin\b|\bto\b|\band\b", " ", what, flags=re.IGNORECASE)
     what = re.sub(r"\s+", " ", what).strip(" .,")
@@ -152,8 +142,6 @@ def parse_app_reminder(text: str) -> tuple[str, str] | None:
     if m_idx == -1:
         return None
     after = rest[m_idx + len(marker) :].strip()
-    # after looks like "vs code to commit" or, with the other word order,
-    # the "to X" may have come before "when I open" instead -- handle both.
     before = rest[:m_idx].strip(" ,.")
     to_idx = after.lower().find(" to ")
     if to_idx != -1:
@@ -168,9 +156,6 @@ def parse_app_reminder(text: str) -> tuple[str, str] | None:
     return what, app
 
 
-# A due reminder is the user's own request: urgent enough to interrupt
-# coding (agenda.URGENT), and kept for half a day so a long absence can't
-# lose it.
 REMINDER_URGENCY = 0.9
 _REMINDER_TTL_S = 12 * 3600.0
 
@@ -207,12 +192,11 @@ class ReminderStore:
         self._lock = threading.Lock()
 
     def _load(self) -> list[dict]:
-        # Phase 13: unified save helper returns [] on missing/corrupt files.
         data = load_json(self._path, [])
         return data if isinstance(data, list) else []
 
     def _save(self, reminders: list[dict]) -> None:
-        save_json_atomic(self._path, reminders)  # Phase 13: atomic write
+        save_json_atomic(self._path, reminders)
 
     def add(self, what: str, due_in: timedelta, now: datetime | None = None) -> str:
         """Adds a one-shot reminder. Returns its id (mainly useful for
@@ -268,7 +252,7 @@ class ReminderStore:
             fired, remaining = [], []
             for entry in reminders:
                 if "due" not in entry:
-                    remaining.append(entry)  # app-triggered; not this method's concern
+                    remaining.append(entry)
                     continue
                 try:
                     due_at = datetime.fromisoformat(entry["due"])
@@ -285,11 +269,6 @@ class ReminderStore:
                         next_due += timedelta(seconds=repeat_seconds)
                     remaining.append({**entry, "due": next_due.isoformat()})
             if fired:
-                # A recurring entry rescheduling to a new "due" can leave
-                # remaining the same LENGTH as reminders (one popped, one
-                # requeued) -- a length-only check would silently skip
-                # persisting the new due date, so any firing at all forces
-                # a save.
                 self._save(remaining)
             for entry in fired:
                 self._log_fired(entry["what"], now)
@@ -377,8 +356,6 @@ class ReminderStore:
             if removed:
                 self._save(remaining)
             return removed
-
-    # -- fired-reminder log (feeds the end-of-day recap) --------------------
 
     def _load_fired(self) -> list[dict]:
         data = load_json(self._fired_path, [])

@@ -23,7 +23,7 @@ def test_floor_follows_the_embedder():
     assert embed.floor() == embed.HASHED_FLOOR
     embed.set_embedder(lambda t: np.array([1.0, 0.0]), floor=0.25)
     assert embed.floor() == 0.25
-    embed.set_embedder(lambda t: np.array([1.0, 0.0]))  # a model that gave no floor
+    embed.set_embedder(lambda t: np.array([1.0, 0.0]))
     assert embed.floor() == embed.HASHED_FLOOR
 
 
@@ -58,7 +58,7 @@ def test_a_missing_model_changes_nothing(monkeypatch):
 
 
 def test_recall_finds_a_synonym_with_a_semantic_model(tmp_path, monkeypatch):
-    vectors = {"car": [1.0, 0.0], "vehicle": [0.9, 0.436], "biryani": [0.0, 1.0]}  # matched by substring
+    vectors = {"car": [1.0, 0.0], "vehicle": [0.9, 0.436], "biryani": [0.0, 1.0]}
 
     def fake(text):
         return np.array(next((v for k, v in vectors.items() if k in text.lower()), [0.0, 0.0]))
@@ -126,6 +126,6 @@ def test_a_low_memory_machine_skips_the_model_unless_asked(monkeypatch):
         assert embed_model._mode() == expected
     resources.profile.cache_clear()
     monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", "low")
-    monkeypatch.setenv("NIKKI_EMBED_MODEL", "on")  # an explicit choice wins
+    monkeypatch.setenv("NIKKI_EMBED_MODEL", "on")
     assert embed_model._mode() == "on"
     resources.profile.cache_clear()

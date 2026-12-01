@@ -89,8 +89,6 @@ def test_shocked_draws_an_ellipse_not_an_arc():
 
 
 def test_performance_mood_overrides_ambient_mood():
-    # A shocked line spoken while ambient mood is happy should draw the
-    # shocked 'o', not the happy smile -- same override _paint_face uses.
     b = _fake_bubble_sized("happy", )
     b._performance_mood = "shocked"
     p = _RecordingPainter()
@@ -100,9 +98,6 @@ def test_performance_mood_overrides_ambient_mood():
 
 
 def test_sitting_uses_its_own_calibrated_mouth_offset():
-    # The held sit pose is shorter/squatter than idle/walk (make_avatar.py
-    # row 4's last frame) -- reusing idle's mouth fraction there lands the
-    # mouth up near the eyes instead, so _draw_mood_mouth special-cases it.
     b_idle = _fake_bubble_sized("happy", action="idle")
     b_sit = _fake_bubble_sized("happy", action="sitting")
     p_idle, p_sit = _RecordingPainter(), _RecordingPainter()

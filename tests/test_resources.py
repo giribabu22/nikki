@@ -39,7 +39,7 @@ def test_pick_returns_the_value_for_the_profile(monkeypatch):
         resources.profile.cache_clear()
         monkeypatch.setenv("NIKKI_PERFORMANCE_PROFILE", forced)
         assert resources.pick(1, 2, 3) == expected
-    assert resources.pick(1, 2) == 2  # high defaults to balanced
+    assert resources.pick(1, 2) == 2
 
 
 def _model(_tmp_path, size_bytes: int):
@@ -62,7 +62,7 @@ def test_local_brain_loads_when_there_is_room_or_on_the_gpu(tmp_path, monkeypatc
     monkeypatch.setattr(resources, "available_ram_gb", lambda: 12.0)
     assert local_brain._not_enough_memory(path) is None
     monkeypatch.setattr(resources, "available_ram_gb", lambda: 1.5)
-    monkeypatch.setattr(local_brain, "_device", lambda: "gpu")  # weights live in VRAM
+    monkeypatch.setattr(local_brain, "_device", lambda: "gpu")
     assert local_brain._not_enough_memory(path) is None
 
 
@@ -70,4 +70,4 @@ def test_unknown_free_memory_never_blocks_the_brain(tmp_path, monkeypatch):
     monkeypatch.setattr(local_brain, "_device", lambda: "cpu")
     monkeypatch.setattr(resources, "available_ram_gb", lambda: 0.0)
     assert local_brain._not_enough_memory(_model(tmp_path, 3 * 2**30)) is None
-    assert local_brain._not_enough_memory(SimpleNamespace()) is None  # nothing to measure
+    assert local_brain._not_enough_memory(SimpleNamespace()) is None

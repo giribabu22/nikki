@@ -35,9 +35,6 @@ BROWSER_ALIASES = ("chrome", "google chrome", "msedge", "edge", "brave", "firefo
 TERMINAL_ALIASES = ("terminal", "windows terminal", "powershell", "cmd", "command prompt", "pwsh")
 
 
-# ── Targeted Window Controls ────────────────────────────────────────────────
-
-
 def focus_target(target: str) -> Tuple[bool, str]:
     """Bring target application window to front and restore if minimized."""
     target_clean = target.strip().lower()
@@ -220,7 +217,6 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
         except Exception:
             pass
 
-    # Fallback to notepad
     try:
         import subprocess
         subprocess.Popen(["notepad.exe", full_path])
@@ -229,9 +225,6 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
         return True, f"Opened {os.path.basename(full_path)} in Notepad."
     except Exception as exc:
         return False, f"Could not open file: {str(exc)}"
-
-
-# ── Desktop Browser Controls (Chrome, Edge, Brave) ──────────────────────────
 
 
 def _resolve_browser_window(browser_app: str = "chrome") -> Optional[WindowInfo]:
@@ -254,7 +247,6 @@ def switch_browser_tab(tab_query: str, browser_app: str = "chrome") -> Tuple[boo
     if not win:
         return False, "I couldn't find an open browser window."
 
-    # Bring browser to front first
     win32_windows.focus_window(win.hwnd)
     time.sleep(0.1)
 
@@ -262,7 +254,6 @@ def switch_browser_tab(tab_query: str, browser_app: str = "chrome") -> Tuple[boo
     if not query_clean:
         return False, "Which tab would you like to switch to?"
 
-    # Attempt UI Automation selection on TabItem controls
     selected = False
     if ui_automation.available():
         try:
@@ -290,7 +281,6 @@ def switch_browser_tab(tab_query: str, browser_app: str = "chrome") -> Tuple[boo
     if selected:
         return True, f"Switched to '{tab_query}' tab."
 
-    # Fallback: Chrome/Edge Tab Search popup (Ctrl+Shift+A)
     try:
         from nikki.interaction.system_control import pyautogui
         pyautogui.hotkey("ctrl", "shift", "a")
@@ -310,7 +300,6 @@ def new_browser_tab(url: str = "", browser_app: str = "chrome") -> Tuple[bool, s
         win32_windows.focus_window(win.hwnd)
         time.sleep(0.1)
     else:
-        # Launch browser if not open
         import webbrowser
         webbrowser.open(url or "https://google.com")
         return True, f"Opened new browser tab{' for ' + url if url else ''}."

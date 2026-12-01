@@ -98,7 +98,6 @@ class SystemDoctorDialog(QDialog):
         layout.setSpacing(14)
         layout.setContentsMargins(18, 18, 18, 18)
 
-        # Header
         header = QHBoxLayout()
         icon = QLabel("🩺")
         icon.setStyleSheet("font-size: 28px;")
@@ -114,7 +113,6 @@ class SystemDoctorDialog(QDialog):
         header.addLayout(title_col, 1)
         layout.addLayout(header)
 
-        # Results container
         self._cards_layout = QVBoxLayout()
         self._cards_layout.setSpacing(8)
 
@@ -131,7 +129,6 @@ class SystemDoctorDialog(QDialog):
             self._cards_layout.addWidget(row["frame"])
         layout.addLayout(self._cards_layout)
 
-        # Auto-Fix Button & Progress
         self._progress = QProgressBar()
         self._progress.setVisible(False)
         self._progress.setFixedHeight(12)
@@ -184,14 +181,12 @@ class SystemDoctorDialog(QDialog):
 
         def _do_scan():
             results = {}
-            # 1. Mic
             try:
                 mics = stt.list_microphones()
                 results["mic"] = (True, f"Ready ({len(mics)} device(s))") if mics else (False, "No microphone detected")
             except Exception as e:
                 results["mic"] = (False, str(e)[:30])
 
-            # 2. Voice
             try:
                 backend = tts.voice_backend()
                 label = {"kokoro": "Kokoro", "omnivoice": "OmniVoice", "light": "Windows voice"}.get(backend)
@@ -199,14 +194,12 @@ class SystemDoctorDialog(QDialog):
             except Exception:
                 results["voice"] = (False, "Offline fallback")
 
-            # 3. STT
             try:
                 stt_ok = stt.ready()
                 results["stt"] = (True, f"Ready ({config.STT_MODEL})") if stt_ok else (False, "Needs warmup / download")
             except Exception as e:
                 results["stt"] = (False, str(e)[:30])
 
-            # 4. Brain
             try:
                 if ollama_manager.is_running():
                     alive, ping_ms = ollama_manager.ping()
@@ -228,14 +221,12 @@ class SystemDoctorDialog(QDialog):
             except Exception as e:
                 results["brain"] = (False, str(e)[:30])
 
-            # 5. Camera
             try:
                 cams = camera.list_available_cameras(max_index=1)
                 results["cam"] = (True, f"Ready ({len(cams)} camera(s))") if cams else (False, "No webcam found")
             except Exception:
                 results["cam"] = (False, "Camera unavailable")
 
-            # 6. Local Automation & MCP Tools
             try:
                 from nikki.core.mcp import MCPClient
                 client = MCPClient.get_instance()
@@ -244,7 +235,6 @@ class SystemDoctorDialog(QDialog):
             except Exception as e:
                 results["mcp"] = (False, f"Subsystem offline: {str(e)[:25]}")
 
-            # 7. PC Resources
             try:
                 total_ram = resources.total_ram_gb()
                 avail_ram = resources.available_ram_gb()
@@ -284,13 +274,11 @@ class SystemDoctorDialog(QDialog):
 
         def _do_fix():
             fixed_actions = []
-            # 1. Start Ollama if installed and stopped
             if ollama_manager.is_installed() and not ollama_manager.is_running():
                 ok, msg = ollama_manager.start_ollama()
                 if ok:
                     fixed_actions.append("Started Ollama Service")
 
-            # 2. Pre-warm Whisper if needed
             try:
                 stt.preload()
                 fixed_actions.append("Speech Recognition Loaded")
@@ -327,7 +315,6 @@ class InteractiveSetupWizard(QDialog):
         layout.setSpacing(14)
         layout.setContentsMargins(20, 20, 20, 20)
 
-        # Top Banner
         top_banner = QFrame()
         top_l = QHBoxLayout(top_banner)
         top_icon = QLabel("🌸")
@@ -344,7 +331,6 @@ class InteractiveSetupWizard(QDialog):
         top_l.addLayout(top_text, 1)
         layout.addWidget(top_banner)
 
-        # Step 1: Voice Tone
         s1 = QFrame()
         s1_l = QVBoxLayout(s1)
         s1_t = QLabel("Step 1: Hearing & Voice Test")
@@ -361,7 +347,6 @@ class InteractiveSetupWizard(QDialog):
         s1_l.addLayout(s1_btn_row)
         layout.addWidget(s1)
 
-        # Step 2: AI Brain Selection
         s2 = QFrame()
         s2_l = QVBoxLayout(s2)
         s2_t = QLabel("Step 2: Connect Nikki's Mind (AI Brain)")
@@ -385,7 +370,6 @@ class InteractiveSetupWizard(QDialog):
         s2_l.addLayout(s2_row)
         layout.addWidget(s2)
 
-        # Step 3: Finish
         layout.addStretch()
         finish_btn = QPushButton("Done! Start Chatting with Nikki ➤")
         finish_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: 800; padding: 10px 20px; font-size: 14px; border: none;")
@@ -402,7 +386,7 @@ class NikkiAppWindow(QMainWindow):
 
     frame_ready = Signal(object)
     speech_status_changed = Signal(str)
-    message_received = Signal(str, str)  # role, text
+    message_received = Signal(str, str)
     mic_test_finished = Signal(str)
     tts_progress_updated = Signal(int, str)
     tts_finished = Signal(bool, str)
@@ -413,7 +397,6 @@ class NikkiAppWindow(QMainWindow):
     deps_progress_updated = Signal(str)
     deps_finished = Signal(bool, str)
 
-    # Ollama signals
     ollama_status_checked = Signal(bool, str, list)
     ollama_pull_progress = Signal(int, str)
     ollama_pull_finished = Signal(bool, str)
@@ -440,13 +423,11 @@ class NikkiAppWindow(QMainWindow):
         self.resize(980, 740)
         self.setMinimumSize(860, 620)
 
-        # Camera preview timer & capture handle
         self._cam_timer = QTimer(self)
         self._cam_timer.timeout.connect(self._fetch_camera_frame)
         self._cam_capture: cv2.VideoCapture | None = None
         self._cam_preview_running = False
 
-        # Audio level timer for live meter
         self._mic_level_timer = QTimer(self)
         self._mic_level_timer.timeout.connect(self._poll_mic_level)
         self._mic_test_thread: threading.Thread | None = None
@@ -459,7 +440,6 @@ class NikkiAppWindow(QMainWindow):
         self._refresh_device_lists()
         self._sync_states_from_companion()
 
-        # Start periodic status check for models & Ollama if not running under pytest
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             QTimer.singleShot(800, self._check_all_model_statuses)
             QTimer.singleShot(1000, self._check_ollama_status_bg)
@@ -496,7 +476,6 @@ class NikkiAppWindow(QMainWindow):
         root_layout.setContentsMargins(18, 14, 18, 18)
         root_layout.setSpacing(12)
 
-        # Header bar
         header = QHBoxLayout()
         header.setSpacing(10)
 
@@ -511,7 +490,6 @@ class NikkiAppWindow(QMainWindow):
         self._status_badge.setStyleSheet("color: #10b981; font-weight: 700; font-size: 12px;")
         status_sub_row.addWidget(self._status_badge)
 
-        # Clickable Header Brain Status Pill
         self._header_brain_pill = QPushButton("🧠 Checking Brain...")
         self._header_brain_pill.setStyleSheet(
             "QPushButton { background: #1e293b; color: #94a3b8; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #334155; }"
@@ -528,7 +506,6 @@ class NikkiAppWindow(QMainWindow):
 
         header.addStretch()
 
-        # System Doctor Button
         self._doctor_btn = QPushButton("🩺 System Doctor")
         self._doctor_btn.setStyleSheet(
             "QPushButton { background-color: #1e293b; color: #38bdf8; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 1px solid #0284c7; }"
@@ -538,13 +515,11 @@ class NikkiAppWindow(QMainWindow):
         self._doctor_btn.clicked.connect(self._open_system_doctor)
         header.addWidget(self._doctor_btn)
 
-        # Desktop Avatar Visibility Toggle
         self._avatar_toggle_btn = QPushButton("👁️ Hide Desktop Avatar")
         self._avatar_toggle_btn.setToolTip("Show or hide the floating desktop avatar overlay")
         self._avatar_toggle_btn.clicked.connect(self._toggle_avatar_visibility)
         header.addWidget(self._avatar_toggle_btn)
 
-        # In-App Voice Talk Button
         self._talk_btn = QPushButton("🎙️ Talk")
         self._talk_btn.setStyleSheet(
             "QPushButton { background-color: #6366f1; color: #ffffff; font-weight: bold; padding: 9px 20px; border-radius: 9px; font-size: 13px; border: none; }"
@@ -554,7 +529,6 @@ class NikkiAppWindow(QMainWindow):
         self._talk_btn.clicked.connect(self._trigger_voice_talk)
         header.addWidget(self._talk_btn)
 
-        # Quit / Exit App Button
         self._quit_btn = QPushButton("✕ Exit App")
         self._quit_btn.setStyleSheet(
             "QPushButton { background-color: #1e293b; color: #94a3b8; font-weight: 600; padding: 9px 14px; border-radius: 9px; border: 1px solid #334155; }"
@@ -566,7 +540,6 @@ class NikkiAppWindow(QMainWindow):
 
         root_layout.addLayout(header)
 
-        # Tabs
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_assistant_tab(pal), "💬 Assistant & Chat")
         self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices & Hardware")
@@ -580,16 +553,12 @@ class NikkiAppWindow(QMainWindow):
         dlg.exec()
         self._check_all_model_statuses()
 
-    # --------------------------------------------------------------------------
-    # Tab 1: Assistant & Chat
-    # --------------------------------------------------------------------------
     def _build_assistant_tab(self, pal: theme.Palette) -> QWidget:
         tab = QWidget()
         layout = QHBoxLayout(tab)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(16)
 
-        # Left: Chat interaction
         chat_col = QVBoxLayout()
         chat_col.setSpacing(10)
 
@@ -621,7 +590,6 @@ class NikkiAppWindow(QMainWindow):
         )
         chat_col.addWidget(self._chat_history, 1)
 
-        # Suggestions chips
         chips_layout = QHBoxLayout()
         chips_layout.setSpacing(8)
         for label, prompt in [
@@ -642,7 +610,6 @@ class NikkiAppWindow(QMainWindow):
         chips_layout.addStretch()
         chat_col.addLayout(chips_layout)
 
-        # Message input row
         input_row = QHBoxLayout()
         input_row.setSpacing(10)
         self._chat_input = QLineEdit()
@@ -661,7 +628,6 @@ class NikkiAppWindow(QMainWindow):
 
         layout.addLayout(chat_col, 3)
 
-        # Right: Quick Avatar & Voice Controls
         avatar_col = QVBoxLayout()
         avatar_col.setSpacing(14)
 
@@ -669,31 +635,26 @@ class NikkiAppWindow(QMainWindow):
         grp_look_layout = QVBoxLayout(grp_look)
         grp_look_layout.setSpacing(10)
 
-        # Desktop Avatar Status info
         self._avatar_info_lbl = QLabel("Desktop Avatar: Visible")
         self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #10b981; font-size: 12px;")
         grp_look_layout.addWidget(self._avatar_info_lbl)
 
-        # AI Brain Status Info
         self._brain_status_lbl = QLabel("🧠 AI Brain: Checking...")
         self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #f59e0b;")
         grp_look_layout.addWidget(self._brain_status_lbl)
 
-        # 3D Model Picker
         grp_look_layout.addWidget(QLabel("3D Model Look:"))
         self._model_combo = QComboBox()
         self._model_combo.addItems(["michelle (Realistic 3D)", "human (CloneX 3D)", "girl (Anime 3D)", "robot (Robot 3D)"])
         self._model_combo.currentTextChanged.connect(self._on_change_3d_model)
         grp_look_layout.addWidget(self._model_combo)
 
-        # 2D Sprite Skin Picker
         grp_look_layout.addWidget(QLabel("2D Sprite Skin:"))
         self._skin_combo = QComboBox()
         self._skin_combo.addItems(["original", "classic", "winter", "cafe"])
         self._skin_combo.currentTextChanged.connect(self._on_change_skin)
         grp_look_layout.addWidget(self._skin_combo)
 
-        # Avatar Size Slider
         grp_look_layout.addWidget(QLabel("Avatar Size Scale:"))
         scale_box = QHBoxLayout()
         self._scale_slider = QSlider(Qt.Horizontal)
@@ -705,7 +666,6 @@ class NikkiAppWindow(QMainWindow):
         scale_box.addWidget(self._scale_lbl)
         grp_look_layout.addLayout(scale_box)
 
-        # Quick switches
         self._mute_chk = QCheckBox("Mute voice output (Silent mode)")
         self._mute_chk.toggled.connect(self._on_toggle_mute)
         grp_look_layout.addWidget(self._mute_chk)
@@ -716,7 +676,6 @@ class NikkiAppWindow(QMainWindow):
 
         avatar_col.addWidget(grp_look)
 
-        # Quick Actions & Props
         grp_actions = QGroupBox("Interactive Actions & Props")
         grp_act_layout = QGridLayout(grp_actions)
         grp_act_layout.setSpacing(8)
@@ -757,16 +716,12 @@ class NikkiAppWindow(QMainWindow):
         else:
             tts.say("Hello! I'm Nikki, ready whenever you are.")
 
-    # --------------------------------------------------------------------------
-    # Tab 2: Devices & Hardware (Microphone & Camera)
-    # --------------------------------------------------------------------------
     def _build_devices_tab(self, pal: theme.Palette) -> QWidget:
         tab = QWidget()
         layout = QHBoxLayout(tab)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(16)
 
-        # Left Box: Microphone Controls
         mic_grp = QGroupBox("🎙️ Microphone & Hearing Input")
         mic_layout = QVBoxLayout(mic_grp)
         mic_layout.setSpacing(12)
@@ -782,7 +737,6 @@ class NikkiAppWindow(QMainWindow):
         self._stt_backend_combo.currentIndexChanged.connect(self._on_stt_backend_changed)
         mic_layout.addWidget(self._stt_backend_combo)
 
-        # Live Level Meter with visualizer styling
         mic_layout.addWidget(QLabel("Live Microphone Input Level:"))
         self._mic_meter = QProgressBar()
         self._mic_meter.setRange(0, 100)
@@ -794,7 +748,6 @@ class NikkiAppWindow(QMainWindow):
         )
         mic_layout.addWidget(self._mic_meter)
 
-        # Test Mic Button & Readout
         test_mic_box = QHBoxLayout()
         self._test_mic_btn = QPushButton("🎤 Test Microphone (3s Speak Test)")
         self._test_mic_btn.setStyleSheet("font-weight: bold; background-color: #3b82f6; color: white;")
@@ -807,7 +760,6 @@ class NikkiAppWindow(QMainWindow):
         self._test_mic_result.setWordWrap(True)
         mic_layout.addWidget(self._test_mic_result)
 
-        # Refresh devices button
         refresh_mics_btn = QPushButton("🔄 Refresh Audio Devices")
         refresh_mics_btn.clicked.connect(self._refresh_mic_devices)
         mic_layout.addWidget(refresh_mics_btn)
@@ -815,12 +767,10 @@ class NikkiAppWindow(QMainWindow):
         mic_layout.addStretch()
         layout.addWidget(mic_grp, 1)
 
-        # Right Box: Camera Controls & Live Preview
         cam_grp = QGroupBox("📷 Camera & Vision Controls")
         cam_layout = QVBoxLayout(cam_grp)
         cam_layout.setSpacing(12)
 
-        # Device selection row
         cam_sel_row = QHBoxLayout()
         cam_sel_row.addWidget(QLabel("Camera Device:"))
         self._cam_combo = QComboBox()
@@ -828,7 +778,6 @@ class NikkiAppWindow(QMainWindow):
         cam_sel_row.addWidget(self._cam_combo, 1)
         cam_layout.addLayout(cam_sel_row)
 
-        # Backend selection row
         cam_backend_row = QHBoxLayout()
         cam_backend_row.addWidget(QLabel("Video System:"))
         self._cam_backend_combo = QComboBox()
@@ -837,11 +786,9 @@ class NikkiAppWindow(QMainWindow):
         cam_backend_row.addWidget(self._cam_backend_combo, 1)
         cam_layout.addLayout(cam_backend_row)
 
-        # Live Preview Screen
         self._cam_preview = _CameraPreviewWidget()
         cam_layout.addWidget(self._cam_preview)
 
-        # Preview Button & Status
         preview_btns = QHBoxLayout()
         self._cam_preview_btn = QPushButton("▶ Start Camera Preview")
         self._cam_preview_btn.setStyleSheet("font-weight: bold; background-color: #6366f1; color: white;")
@@ -853,7 +800,6 @@ class NikkiAppWindow(QMainWindow):
         preview_btns.addWidget(rescan_cam_btn)
         cam_layout.addLayout(preview_btns)
 
-        # Vision feature toggles
         self._gesture_chk = QCheckBox("Gesture Control (Move Nikki with head & hands)")
         self._gesture_chk.toggled.connect(self._on_toggle_gesture_control)
         cam_layout.addWidget(self._gesture_chk)
@@ -871,9 +817,6 @@ class NikkiAppWindow(QMainWindow):
 
         return tab
 
-    # --------------------------------------------------------------------------
-    # Tab 3: AI & Model Hub (Modules, Voices & LLMs)
-    # --------------------------------------------------------------------------
     def _build_models_tab(self, pal: theme.Palette) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -887,7 +830,6 @@ class NikkiAppWindow(QMainWindow):
         content_layout = QVBoxLayout(content)
         content_layout.setSpacing(14)
 
-        # Top Hero Status Card
         hero_card = QFrame()
         hero_card.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px;")
         hero_layout = QHBoxLayout(hero_card)
@@ -914,7 +856,6 @@ class NikkiAppWindow(QMainWindow):
 
         content_layout.addWidget(hero_card)
 
-        # Hardware Recommendation Banner
         hw_card = QFrame()
         hw_card.setStyleSheet("background-color: #0f172a; border: 1px solid #3b82f6; border-radius: 10px; padding: 12px;")
         hw_l = QHBoxLayout(hw_card)
@@ -934,9 +875,6 @@ class NikkiAppWindow(QMainWindow):
         hw_l.addLayout(hw_text_col, 1)
         content_layout.addWidget(hw_card)
 
-        # =========================================================================
-        # SECTION 1: AI BRAIN (LLM)
-        # =========================================================================
         llm_grp = QGroupBox("🧠 Nikki's AI Brain (Language & Intelligence)")
         llm_layout = QVBoxLayout(llm_grp)
         llm_layout.setSpacing(12)
@@ -947,7 +885,6 @@ class NikkiAppWindow(QMainWindow):
         llm_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         llm_layout.addWidget(llm_info)
 
-        # Provider Selector
         prov_row = QHBoxLayout()
         prov_lbl = QLabel("Choose Engine:")
         prov_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
@@ -964,7 +901,6 @@ class NikkiAppWindow(QMainWindow):
         prov_row.addWidget(self._llm_provider_combo, 1)
         llm_layout.addLayout(prov_row)
 
-        # Ollama Assistant Card
         self._ollama_card = QFrame()
         self._ollama_card.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 10px; padding: 12px;")
         ollama_card_layout = QVBoxLayout(self._ollama_card)
@@ -987,7 +923,6 @@ class NikkiAppWindow(QMainWindow):
         ollama_status_row.addWidget(self._download_ollama_site_btn)
         ollama_card_layout.addLayout(ollama_status_row)
 
-        # Quick 1-click model download buttons
         quick_dl_lbl = QLabel("One-Click Recommended Models for Ollama:")
         quick_dl_lbl.setStyleSheet("color: #cbd5e1; font-weight: 600; font-size: 12px;")
         ollama_card_layout.addWidget(quick_dl_lbl)
@@ -1015,7 +950,6 @@ class NikkiAppWindow(QMainWindow):
 
         ollama_card_layout.addLayout(quick_btns_layout)
 
-        # Model download progress
         self._ollama_dl_progress = QProgressBar()
         self._ollama_dl_progress.setVisible(False)
         ollama_card_layout.addWidget(self._ollama_dl_progress)
@@ -1027,7 +961,6 @@ class NikkiAppWindow(QMainWindow):
 
         llm_layout.addWidget(self._ollama_card)
 
-        # Standard Endpoint Fields
         url_row = QHBoxLayout()
         url_lbl = QLabel("API Base URL:")
         url_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
@@ -1037,7 +970,6 @@ class NikkiAppWindow(QMainWindow):
         url_row.addWidget(self._llm_url_input, 1)
         llm_layout.addLayout(url_row)
 
-        # Model Name / Tag + Auto-detect
         model_row = QHBoxLayout()
         model_lbl = QLabel("Model Tag / Name:")
         model_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
@@ -1052,7 +984,6 @@ class NikkiAppWindow(QMainWindow):
         model_row.addWidget(self._detect_models_btn)
         llm_layout.addLayout(model_row)
 
-        # API Key
         key_row = QHBoxLayout()
         key_lbl = QLabel("API Key / Password:")
         key_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
@@ -1068,7 +999,6 @@ class NikkiAppWindow(QMainWindow):
         key_row.addWidget(self._get_key_btn)
         llm_layout.addLayout(key_row)
 
-        # Action Buttons: Test Connection & Save
         btn_row = QHBoxLayout()
         self._test_llm_btn = QPushButton("🔗 Test Connection")
         self._test_llm_btn.setStyleSheet("background-color: #3b82f6; color: white; font-weight: bold; padding: 8px 18px;")
@@ -1082,12 +1012,10 @@ class NikkiAppWindow(QMainWindow):
         btn_row.addStretch()
         llm_layout.addLayout(btn_row)
 
-        # Status / Feedback label
         self._llm_feedback_lbl = QLabel("Ready to connect to local or cloud LLM")
         self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px; font-weight: 500;")
         llm_layout.addWidget(self._llm_feedback_lbl)
 
-        # Built-in Server controls (compact, for LiteRT)
         local_row = QHBoxLayout()
         self._local_brain_status_lbl = QLabel("Built-in LiteRT Server: Inactive")
         self._local_brain_status_lbl.setStyleSheet("color: #64748b; font-size: 11px;")
@@ -1101,9 +1029,6 @@ class NikkiAppWindow(QMainWindow):
 
         content_layout.addWidget(llm_grp)
 
-        # =========================================================================
-        # SECTION 2: VOICE SYNTHESIS (TTS)
-        # =========================================================================
         tts_grp = QGroupBox("🗣️ Voice Synthesis (Speech Output)")
         tts_layout = QVBoxLayout(tts_grp)
         tts_layout.setSpacing(8)
@@ -1134,9 +1059,6 @@ class NikkiAppWindow(QMainWindow):
         tts_layout.addWidget(self._tts_progress)
         content_layout.addWidget(tts_grp)
 
-        # =========================================================================
-        # SECTION 3: SPEECH RECOGNITION (STT)
-        # =========================================================================
         stt_grp = QGroupBox("👂 Offline Speech Recognition (Whisper STT)")
         stt_layout = QVBoxLayout(stt_grp)
         stt_layout.setSpacing(8)
@@ -1163,9 +1085,6 @@ class NikkiAppWindow(QMainWindow):
         stt_layout.addWidget(self._stt_progress)
         content_layout.addWidget(stt_grp)
 
-        # =========================================================================
-        # SECTION 4: MACHINE LEARNING LIBRARIES
-        # =========================================================================
         deps_grp = QGroupBox("📦 Machine Learning Packages & Libraries")
         deps_layout = QVBoxLayout(deps_grp)
         deps_layout.setSpacing(8)
@@ -1198,9 +1117,6 @@ class NikkiAppWindow(QMainWindow):
         layout.addWidget(scroll)
         return tab
 
-    # --------------------------------------------------------------------------
-    # Tab 4: Settings
-    # --------------------------------------------------------------------------
     def _build_settings_tab(self, pal: theme.Palette) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -1228,7 +1144,6 @@ class NikkiAppWindow(QMainWindow):
 
         layout.addWidget(grp_profile)
 
-        # Windows OS Permissions Group
         from nikki.core import permissions as perms_mod
         grp_perms = QGroupBox("🛡️ Windows OS Access & Permissions")
         perms_layout = QVBoxLayout(grp_perms)
@@ -1265,7 +1180,6 @@ class NikkiAppWindow(QMainWindow):
         self._tray_close_chk.setChecked(True)
         app_layout.addWidget(self._tray_close_chk)
 
-        # Open logs folder
         log_row = QHBoxLayout()
         open_logs_btn = QPushButton("📂 Open Logs & Data Folder")
         open_logs_btn.clicked.connect(self._on_open_logs)
@@ -1273,7 +1187,6 @@ class NikkiAppWindow(QMainWindow):
         log_row.addStretch()
         app_layout.addLayout(log_row)
 
-        # Full Shutdown / Quit button
         quit_row = QHBoxLayout()
         full_quit_btn = QPushButton("🛑 Shut Down / Exit Nikki Completely")
         full_quit_btn.setStyleSheet(
@@ -1290,9 +1203,6 @@ class NikkiAppWindow(QMainWindow):
 
         return tab
 
-    # --------------------------------------------------------------------------
-    # Tab 5: How to Use & Guide (For Normal / Non-Tech Users)
-    # --------------------------------------------------------------------------
     def _build_guide_tab(self, pal: theme.Palette) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -1306,7 +1216,6 @@ class NikkiAppWindow(QMainWindow):
         content_layout = QVBoxLayout(content)
         content_layout.setSpacing(16)
 
-        # Welcome Card with Setup Wizard Trigger
         welcome_frame = QFrame()
         welcome_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px;")
         welcome_layout = QVBoxLayout(welcome_frame)
@@ -1335,12 +1244,10 @@ class NikkiAppWindow(QMainWindow):
         welcome_layout.addWidget(welcome_desc)
         content_layout.addWidget(welcome_frame)
 
-        # 3-Step Setup Checklist for Non-Tech Users
         setup_box = QGroupBox("📋 3-Step Quick Setup Checklist")
         setup_layout = QVBoxLayout(setup_box)
         setup_layout.setSpacing(12)
 
-        # Step 1: Voice & Ears
         step1_frame = QFrame()
         step1_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
         step1_layout = QHBoxLayout(step1_frame)
@@ -1362,7 +1269,6 @@ class NikkiAppWindow(QMainWindow):
         step1_layout.addWidget(test_both_btn)
         setup_layout.addWidget(step1_frame)
 
-        # Step 2: AI Brain
         step2_frame = QFrame()
         step2_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
         step2_layout = QHBoxLayout(step2_frame)
@@ -1385,7 +1291,6 @@ class NikkiAppWindow(QMainWindow):
         step2_layout.addWidget(goto_brain_btn)
         setup_layout.addWidget(step2_frame)
 
-        # Step 3: Personalization
         step3_frame = QFrame()
         step3_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
         step3_layout = QHBoxLayout(step3_frame)
@@ -1409,7 +1314,6 @@ class NikkiAppWindow(QMainWindow):
 
         content_layout.addWidget(setup_box)
 
-        # Interactive "Things You Can Ask Nikki" Showcase
         examples_box = QGroupBox("💡 What Can You Say or Ask Nikki? (Click to Try)")
         examples_layout = QGridLayout(examples_box)
         examples_layout.setSpacing(12)
@@ -1472,12 +1376,9 @@ class NikkiAppWindow(QMainWindow):
         self._check_all_model_statuses()
 
     def _execute_guide_prompt(self, prompt: str) -> None:
-        self.tabs.setCurrentIndex(0)  # Switch to Assistant & Chat tab
+        self.tabs.setCurrentIndex(0)
         self._send_user_message(prompt)
 
-    # --------------------------------------------------------------------------
-    # Signals & State Sync
-    # --------------------------------------------------------------------------
     def _connect_signals(self) -> None:
         self.frame_ready.connect(self._cam_preview.update_frame)
         self.speech_status_changed.connect(self._on_speech_status_changed)
@@ -1492,7 +1393,6 @@ class NikkiAppWindow(QMainWindow):
         self.deps_progress_updated.connect(self._update_deps_progress)
         self.deps_finished.connect(self._on_bootstrapper_done)
 
-        # Ollama signals
         self.ollama_status_checked.connect(self._on_ollama_status_updated)
         self.ollama_pull_progress.connect(self._on_ollama_pull_progress)
         self.ollama_pull_finished.connect(self._on_ollama_pull_finished)
@@ -1522,11 +1422,9 @@ class NikkiAppWindow(QMainWindow):
                 self._scale_slider.setValue(int(app.size_scale * 100))
                 self._scale_lbl.setText(f"{app.size_scale:.1f}x")
 
-            # Check gesture status
             if hasattr(st, "gestures"):
                 self._gesture_chk.setChecked(st.gestures.running)
 
-        # Populate LLM configuration
         current_url = os.getenv("NIKKI_LLM_BASE_URL", "")
         current_model = os.getenv("NIKKI_LLM_MODEL", "")
         current_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
@@ -1548,7 +1446,6 @@ class NikkiAppWindow(QMainWindow):
         if current_key:
             self._api_key_input.setText(current_key)
 
-        # Update initial model readiness
         self._check_all_model_statuses()
 
     def _on_speech_status_changed(self, status: str) -> None:
@@ -1584,9 +1481,6 @@ class NikkiAppWindow(QMainWindow):
             )
         self._chat_history.append(html)
 
-    # --------------------------------------------------------------------------
-    # Avatar Visibility & Actions
-    # --------------------------------------------------------------------------
     def _toggle_avatar_visibility(self) -> None:
         if self._bubble is None:
             return
@@ -1694,9 +1588,6 @@ class NikkiAppWindow(QMainWindow):
         if self._worker:
             self._worker.conversation_mode = checked
 
-    # --------------------------------------------------------------------------
-    # Hardware: Microphone
-    # --------------------------------------------------------------------------
     def _refresh_mic_devices(self) -> None:
         self._mic_combo.blockSignals(True)
         self._mic_combo.clear()
@@ -1730,12 +1621,12 @@ class NikkiAppWindow(QMainWindow):
         self._mic_meter.setValue(0)
 
     def _on_tab_changed(self, index: int) -> None:
-        if index == 1:  # Devices & Hardware tab
+        if index == 1:
             self._start_mic_monitoring()
         else:
             if not hasattr(self, "_test_mic_btn") or self._test_mic_btn.isEnabled():
                 self._stop_mic_monitoring()
-        if index == 2:  # AI & Model Hub tab
+        if index == 2:
             self._check_all_model_statuses()
             if not os.environ.get("PYTEST_CURRENT_TEST"):
                 self._check_ollama_status_bg()
@@ -1788,9 +1679,6 @@ class NikkiAppWindow(QMainWindow):
         if hasattr(self, "tabs") and self.tabs.currentIndex() != 1:
             self._stop_mic_monitoring()
 
-    # --------------------------------------------------------------------------
-    # Hardware: Camera
-    # --------------------------------------------------------------------------
     def _refresh_camera_devices(self) -> None:
         self._cam_combo.blockSignals(True)
         self._cam_combo.clear()
@@ -1833,7 +1721,7 @@ class NikkiAppWindow(QMainWindow):
         self._cam_preview_running = True
         self._cam_preview_btn.setText("⏹ Stop Camera Preview")
         self._cam_preview_btn.setStyleSheet("font-weight: bold; background-color: #ef4444; color: white;")
-        self._cam_timer.start(33)  # ~30 FPS
+        self._cam_timer.start(33)
 
     def _stop_camera_preview(self) -> None:
         self._cam_timer.stop()
@@ -1870,9 +1758,6 @@ class NikkiAppWindow(QMainWindow):
     def _on_toggle_proactive_vision(self, checked: bool) -> None:
         os.environ["NIKKI_PROACTIVE_VISION"] = "true" if checked else "false"
 
-    # --------------------------------------------------------------------------
-    # AI & Model Hub & Ollama Engine
-    # --------------------------------------------------------------------------
     def _check_ollama_status_bg(self) -> None:
         def _check():
             running = ollama_manager.is_running()
@@ -1986,7 +1871,6 @@ class NikkiAppWindow(QMainWindow):
             QMessageBox.warning(self, "Download Failed", f"Could not download model:\n\n{msg}")
 
     def _check_all_model_statuses(self) -> None:
-        # TTS check
         try:
             from nikki.interaction import tts as tts_mod
             voice_avail = tts_mod.voice_available()
@@ -2005,7 +1889,6 @@ class NikkiAppWindow(QMainWindow):
         except Exception:
             self._tts_status_lbl.setText("Not downloaded / Offline fallback")
 
-        # STT check
         try:
             import huggingface_hub
             stt_cached = (
@@ -2023,7 +1906,6 @@ class NikkiAppWindow(QMainWindow):
         except Exception:
             self._stt_status_lbl.setText("Offline")
 
-        # Local LiteRT Brain check
         from nikki.ai import local_brain
         if local_brain.ready():
             self._local_brain_status_lbl.setText("✓ LiteRT Server Running (Port 9379)")
@@ -2034,7 +1916,6 @@ class NikkiAppWindow(QMainWindow):
             self._local_brain_status_lbl.setStyleSheet("color: #64748b;")
             self._toggle_local_brain_btn.setText("Start LiteRT Brain")
 
-        # Overall AI Brain Status Check
         from nikki.ai import llm
         cur_url = os.getenv("NIKKI_LLM_BASE_URL", "")
         cur_model = os.getenv("NIKKI_LLM_MODEL", "")
@@ -2140,7 +2021,7 @@ class NikkiAppWindow(QMainWindow):
         self._check_all_model_statuses()
 
     def _on_llm_provider_changed(self, index: int) -> None:
-        if index == 0:  # Ollama
+        if index == 0:
             self._llm_url_input.setText("http://127.0.0.1:11434/v1")
             cur = self._llm_model_input.text().strip()
             if not cur or "gemini" in cur:
@@ -2150,7 +2031,7 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(True)
             self._get_key_btn.setVisible(False)
-        elif index == 1:  # LM Studio
+        elif index == 1:
             self._llm_url_input.setText("http://127.0.0.1:1234/v1")
             cur = self._llm_model_input.text().strip()
             if not cur or "gemini" in cur:
@@ -2160,7 +2041,7 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
-        elif index == 2:  # Google Gemini
+        elif index == 2:
             self._llm_url_input.setText("https://generativelanguage.googleapis.com/v1beta/openai")
             self._llm_model_input.setText("gemini-2.5-flash")
             saved_key = keystore.get_secret("NIKKI_LLM_API_KEY") or ""
@@ -2169,12 +2050,12 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(True)
-        elif index == 3:  # Custom
+        elif index == 3:
             self._llm_feedback_lbl.setText("Custom OpenAI-compatible endpoint. Enter URL, model tag, and key.")
             self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
-        elif index == 4:  # Built-in LiteRT
+        elif index == 4:
             self._llm_url_input.setText("http://127.0.0.1:9379/v1")
             self._llm_model_input.setText("gemma4-e2b")
             self._api_key_input.setText("local")
@@ -2192,7 +2073,6 @@ class NikkiAppWindow(QMainWindow):
             models = []
             try:
                 import requests
-                # 1. Try Ollama native tags endpoint
                 clean_host = url.replace("/v1", "").rstrip("/")
                 try:
                     r = requests.get(f"{clean_host}/api/tags", timeout=2.5)
@@ -2202,7 +2082,6 @@ class NikkiAppWindow(QMainWindow):
                 except Exception:
                     pass
 
-                # 2. Try standard OpenAI /v1/models endpoint
                 if not models:
                     key = self._api_key_input.text().strip() or "none"
                     r = requests.get(f"{url.rstrip('/')}/models", headers={"Authorization": f"Bearer {key}"}, timeout=2.5)
@@ -2374,9 +2253,6 @@ class NikkiAppWindow(QMainWindow):
             self._deps_status_lbl.setText(f"❌ Installation failed: {err}")
             self._deps_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
 
-    # --------------------------------------------------------------------------
-    # Settings & Profile
-    # --------------------------------------------------------------------------
     def _on_save_profile(self) -> None:
         name = self._user_name_input.text().strip()
         city = self._city_input.text().strip()
@@ -2413,7 +2289,7 @@ class NikkiAppWindow(QMainWindow):
         else:
             QApplication.quit()
 
-    def closeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def closeEvent(self, event) -> None:
         if self._cam_preview_running:
             self._stop_camera_preview()
         if self._tray_close_chk.isChecked():

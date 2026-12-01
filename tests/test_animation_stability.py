@@ -39,13 +39,10 @@ def test_director_rejects_ambient_dance_in_present():
     """Director must reject ambient 'dance' when hanging out in PRESENT mode, but admit reactive."""
     director = BehaviorDirector()
     director.observe(DirectorSignals(), 0.0)
-    # Settle
     now = 10.0
-    # Ambient dance is skipped
     assert director.reason_to_skip("dance", now) is not None
     assert director.admit("dance", now, reactive=False) is False
 
-    # Reactive dance (explicit LLM command or user action) is admitted
     assert director.admit("dance", now, reactive=True) is True
 
 
@@ -53,8 +50,7 @@ def test_music_monitor_debounce_hysteresis(monkeypatch):
     """Audio sense requires sustained sound to start and sustained silence to stop."""
     monitor = MusicMonitor()
 
-    # Simulate polling sequence directly
-    samples = [True, False]  # Single pulse
+    samples = [True, False]
     sample_idx = [0]
 
     def mock_poll():
@@ -64,19 +60,15 @@ def test_music_monitor_debounce_hysteresis(monkeypatch):
 
     monkeypatch.setattr(monitor, "_poll_once", mock_poll)
 
-    # Test single spike:
-    # 1 sample of True is not enough for playing
     active_count = 0
     sample = monitor._poll_once()
     if sample:
         active_count = min(active_count + 1, 3)
     assert active_count == 1
-    # Needs active_count >= 2 for playing to become True
     assert active_count < 2
 
-    # 2 consecutive samples:
     active_count = 2
-    assert active_count >= 2  # confirmed playing
+    assert active_count >= 2
 
 
 class MockWanderHost(WanderMixin):
@@ -104,17 +96,14 @@ def test_quiet_sit_hysteresis(monkeypatch):
     now = 100.0
     monkeypatch.setattr(time, "monotonic", lambda: now)
 
-    # Enter quiet sit
     host._settle_quiet_sit()
     assert host._sitting is True
     assert host._sitting_quiet is True
     assert host._sat_down_at == 100.0
     assert host._stand_up_at >= 145.0
 
-    # 5 seconds later, focus mode changes (e.g. music blip ends)
     now = 105.0
     host._exit_quiet_sit_mode()
-    # Still sitting, standing was delayed via QTimer, not immediately executed
     assert host._sitting is True
     assert host._standing_scheduled is False
 
@@ -157,8 +146,6 @@ def test_seated_nikki_nods_instead_of_jumping_to_dance():
     host = MockReactionHost()
     host._on_daily_life_tick()
 
-    # Did not start standing dance
     assert host._action != "dance"
     assert host._dancing_until == 0.0
-    # Responded with seated nod
     assert host._seated_nod_called is True

@@ -11,24 +11,20 @@ from PySide6.QtCore import QPoint, Qt
 from nikki.interaction import stt, tts
 from nikki.ai.moods import WANDER_PAUSE_MS as _WANDER_PAUSE_MS
 
-_PET_HOLD_MS = 850  # press-and-hold this long without dragging to count as petting, not a tap
-_PET_JITTER_PX = 6  # movement below this during the hold still counts as "still"
-_DRAG_WINDOW_S = 45  # rolling window for counting how often it's been picked up
-_DRAG_ANNOY_THRESHOLD = 4  # picks-up within the window that counts as "being teased"
-_FALL_GRAVITY_PX = 2.2  # per-tick downward acceleration while falling back to the toolbar band
-_FALL_MAX_SPEED_PX = 30.0  # terminal velocity for the drop
-# Only a real drop gets the startled "Whoaaa!": set down just above the
-# taskbar band, she lands quietly. Each drop is measured from where she was let go.
+_PET_HOLD_MS = 850
+_PET_JITTER_PX = 6
+_DRAG_WINDOW_S = 45
+_DRAG_ANNOY_THRESHOLD = 4
+_FALL_GRAVITY_PX = 2.2
+_FALL_MAX_SPEED_PX = 30.0
 _STARTLING_FALL_PX = 200
-# After you let go, cursor movement near her is you moving on, not playing.
 _HANDLED_QUIET_S = 3.0
-# Velocity thresholds for physical mouse shove / flick:
-_SHOVE_FLICK_THRESHOLD_PX_S = 550.0  # release speed in px/s that counts as a flick/shove
-_HARD_SHOVE_THRESHOLD_PX_S = 1200.0  # release speed for deep balance recovery hold
+_SHOVE_FLICK_THRESHOLD_PX_S = 550.0
+_HARD_SHOVE_THRESHOLD_PX_S = 1200.0
 
 
 class DragMixin:
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
             if hasattr(self, "_chat_bar") and self._chat_bar is not None:
                 top_left = self.mapToGlobal(QPoint(0, 0))
@@ -37,7 +33,7 @@ class DragMixin:
                 return
         super().mouseDoubleClickEvent(event)
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MiddleButton:
             if hasattr(self, "_chat_bar") and self._chat_bar is not None:
                 top_left = self.mapToGlobal(QPoint(0, 0))
@@ -52,18 +48,14 @@ class DragMixin:
             if hasattr(self, "_glide_timer") and self._glide_timer.isActive():
                 self._glide_timer.stop()
             self._glide_vx = 0.0
-            self._falling = False  # picking it up mid-fall cancels the drop
+            self._falling = False
             self._fall_vel = 0.0
             detector = getattr(self, "_cursor_play", None)
             if detector is not None:
-                detector.reset()  # aiming at her to grab her isn't play either
-            # _halt_activity wakes her; a tap (not a drag) stretches awake.
+                detector.reset()
             self._napped_at_press = getattr(self, "_os_idle_napping", False)
             self._halt_activity()
             self._react_to_pickup()
-            # Petting: if the press turns into a held-still hold rather than
-            # a drag or a quick tap, _on_pet_hold fires a separate "petted"
-            # reaction and suppresses the tap-click on release.
             self._petted_this_press = False
             self._pet_timer.start(_PET_HOLD_MS)
 
@@ -82,20 +74,20 @@ class DragMixin:
         self._following = False
         self._follow_until = 0.0
         self._cursor_mode = None
-        self._peeking_icons = False  # picking it up cancels a desktop-icon peek walk
+        self._peeking_icons = False
         self._pending_window_sit = False
         self._pending_window_peek = False
-        self._sitting_on_window = False  # picking it up cancels a window-sit too
+        self._sitting_on_window = False
         self._cancel_hop()
         self._perch_hwnd = None
-        self._perch_token += 1  # a stay timer from the seat she was just lifted off must not fire
+        self._perch_token += 1
         self._set_follow_rate(fast=False)
         self._pending_quiet_sit = False
-        self._sitting_quiet = False  # picking it up cancels a quiet-sit too
+        self._sitting_quiet = False
         self._quiet_sit_reason = None
-        self._os_idle_napping = False  # picking it up wakes it from an OS-idle nap
+        self._os_idle_napping = False
         self._on_action_done = None
-        self._cancel_forced_pose()  # touching overrides any menu-forced pose back to normal
+        self._cancel_forced_pose()
 
     def _react_to_pickup(self) -> None:
         """First pick-up in a while publishes a "drag" event (mild reaction);
@@ -110,14 +102,12 @@ class DragMixin:
         if len(self._drag_times) == 1:
             self._annoyed_shown = False
             self.worker.bus.publish("drag")
-        # Phase 2: mischievous pets enjoy being picked up and tolerate more
-        # drags before the annoyed reaction kicks in.
         elif len(self._drag_times) >= int(_DRAG_ANNOY_THRESHOLD * self._personality.drag_annoy_factor()) and not self._annoyed_shown:
             self._annoyed_shown = True
             self.worker.state.affection.record("teased")
             self.worker.bus.publish("teased")
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event) -> None:
         if self._drag_offset is None:
             return
         now = time.monotonic()
@@ -127,19 +117,12 @@ class DragMixin:
         self._drag_history.append((now, pos))
         self._drag_history = [p for p in self._drag_history if now - p[0] <= 0.15]
 
-        # Real movement past a small jitter tolerance means this is an
-        # actual drag, not a held-still pet -- stop the pet-hold timer so it
-        # doesn't fire mid-drag.
         moved = (pos - self._press_pos).manhattanLength()
         if moved > _PET_JITTER_PX and self._pet_timer.isActive():
             self._pet_timer.stop()
         new_pos = pos - self._drag_offset
-        # The walk clip keeps playing while the pet is held -- keep it facing
-        # the actual drag direction so it never animates the wrong way while
-        # moving.
         if new_pos.x() != self.x():
             self._facing = 1 if new_pos.x() > self.x() else -1
-            # Dynamic tilt while dragged for responsive physical carry feel
             if len(self._drag_history) >= 2:
                 dt = now - self._drag_history[0][0]
                 if dt > 0.02:
@@ -151,11 +134,11 @@ class DragMixin:
         """The press has been held still (no real drag) for _PET_HOLD_MS --
         that reads as petting rather than a pickup-in-progress."""
         if self._drag_offset is None:
-            return  # already released before the timer fired
+            return
         self._petted_this_press = True
         self.worker.bus.publish("petted")
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event) -> None:
         if self._drag_offset is None:
             return
         self._pet_timer.stop()
@@ -166,7 +149,6 @@ class DragMixin:
         self._drag_tilt = 0.0
         self._handled_until = now + _HANDLED_QUIET_S
 
-        # Measure release velocity (px / s)
         vx, vy, speed = 0.0, 0.0, 0.0
         history = getattr(self, "_drag_history", [])
         if history and len(history) >= 2:
@@ -181,8 +163,6 @@ class DragMixin:
         zones = self._screen_zones()
         band_top, _band_bottom = zones["bottom_band"]
         if self.y() < band_top:
-            # Dropped above the toolbar band -- gravity takes over.
-            # If flicked vertically, give initial launch velocity:
             if speed >= 350.0:
                 if vy < -100.0:
                     self._fall_vel = max(-22.0, min(-8.0, vy * 0.022))
@@ -193,12 +173,11 @@ class DragMixin:
             from PySide6.QtWidgets import QApplication
             drag_thresh = max(10, QApplication.startDragDistance())
             if moved >= drag_thresh:
-                # Was it a fast shove or flick across the floor?
                 if speed >= _SHOVE_FLICK_THRESHOLD_PX_S:
                     self._on_pushed(vx, vy, speed, zones)
                 else:
                     self._pause_before_wandering()
-            elif not self._petted_this_press:  # tap
+            elif not self._petted_this_press:
                 self._on_tapped()
         self._napped_at_press = False
 
@@ -210,19 +189,16 @@ class DragMixin:
         push_times.append(now)
         self._push_times = push_times
 
-        # Directional reaction based on impulse vector
         if speed >= _HARD_SHOVE_THRESHOLD_PX_S:
-            action = "balance"  # intense jolt -> deep balance hold
+            action = "balance"
         elif abs(vx) >= abs(vy):
-            action = "stumble_side"  # lateral shove
+            action = "stumble_side"
             self._facing = 1 if vx > 0 else -1
         else:
-            action = "stumble_back"  # direct push
+            action = "stumble_back"
 
-        # Apply realistic physical inertia slide in the push direction
         self._start_shove_glide(vx * 0.045, zones)
 
-        # Repeated shoving irritates Nikki (agency & emotional response)
         if len(push_times) >= 3:
             self.mood = "grumpy"
             if hasattr(self.worker, "state"):
@@ -240,7 +216,7 @@ class DragMixin:
             try:
                 from PySide6.QtCore import QTimer
                 self._glide_timer = QTimer(self)
-                self._glide_timer.setInterval(16)  # ~60 fps
+                self._glide_timer.setInterval(16)
                 self._glide_timer.timeout.connect(self._step_shove_glide)
             except (RuntimeError, TypeError):
                 self._glide_timer = None
@@ -252,14 +228,14 @@ class DragMixin:
             if hasattr(self, "_glide_timer") and self._glide_timer.isActive():
                 self._glide_timer.stop()
             return
-        self._glide_vx *= 0.86  # friction deceleration
+        self._glide_vx *= 0.86
         new_x = int(self.x() + self._glide_vx)
         zones = getattr(self, "_glide_zones", None)
         if zones:
             new_x = min(max(new_x, zones["origin_x"]), zones["max_x"])
-        if new_x == self.x():  # hit screen border
+        if new_x == self.x():
             if abs(self._glide_vx) > 4.0:
-                self._glide_vx = -self._glide_vx * 0.35  # soft elastic rebound
+                self._glide_vx = -self._glide_vx * 0.35
                 self._facing = 1 if self._glide_vx > 0 else -1
             else:
                 self._glide_vx = 0.0
@@ -297,7 +273,6 @@ class DragMixin:
             self._handled_until = time.monotonic() + _HANDLED_QUIET_S
 
             fall_dist = self._fall_target_y - getattr(self, "_fall_from_y", self._fall_target_y)
-            # Physical landing action is ALWAYS executed in 3D:
             if getattr(self, "_avatar_3d", None):
                 from nikki.avatar import sprites
                 impact_hard = (fall_dist >= 180 or last_fall_vel >= 16.0)
@@ -313,7 +288,6 @@ class DragMixin:
                 except Exception:
                     pass
 
-            # Only high falls trigger startled vocalizations:
             if fall_dist >= _STARTLING_FALL_PX:
                 self.worker.bus.publish("fell", height=fall_dist)
             self._pause_before_wandering()
@@ -321,25 +295,14 @@ class DragMixin:
         self.move(self.x(), int(new_y))
 
     def _on_tapped(self) -> None:
-        # Nikki performance sync: tapping while she's actually mid-speech
-        # interrupts it (stops the audio, same as clicking during a
-        # sentence) regardless of Bubble.status -- the primary command-
-        # response path never leaves "thinking" while audio plays (say()
-        # runs synchronously inside handle()), so status alone can't tell
-        # "is she talking right now" the way tts.is_speaking() can.
         if tts.is_speaking() or tts.is_busy():
             tts.stop_speaking()
         elif getattr(self.worker, "_listening", False):
-            # Tapping while Nikki is actively listening finishes the phrase immediately
-            # so transcription starts without waiting for silence pause threshold:
             stt.finish_listen()
             return
         elif self.status != "idle":
-            return  # already mid listen/respond cycle, and not currently speaking
+            return
 
-        # Tapping Nikki to talk is an explicit user action, so it lifts a mute
-        # or focus timer -- except a meeting's mute, which stays until the
-        # meeting ends (ui_agenda) so a stray tap can't make her talk on a call.
         state = getattr(self.worker, "state", None)
         if state is not None and not getattr(state, "muted_by_meeting", False):
             state.muted = False
@@ -351,8 +314,6 @@ class DragMixin:
             self._napped_at_press = False
             self._wake_up()
         now = time.monotonic()
-        # Phase 9: a tap is also a "click" reaction (visual jump flourish);
-        # two taps within half a second count as a double-click.
         if now - self._last_tap_time < 0.5:
             self.worker.bus.publish("double_click")
         else:

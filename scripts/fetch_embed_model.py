@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from nikki.mind import embed_model  # noqa: E402
+from nikki.mind import embed_model
 
 if __name__ == "__main__":
     print(f"Fetching {embed_model.REPO} @ {embed_model.REVISION[:8]} ...")

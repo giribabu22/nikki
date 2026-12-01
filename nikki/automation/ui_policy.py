@@ -27,7 +27,6 @@ DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", 
 BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"})
 BLOCKED_PROCESSES = frozenset({"consent", "logonui", "credentialuibroker", "lockapp"})
 
-# Matched as whole words of a control's name ("don't save" -> "don t save").
 _DESTRUCTIVE = ("close", "delete", "discard", "don t save", "dont save", "remove", "clear",
                 "erase", "uninstall", "format", "reset", "sign out", "shut down", "restart",
                 "end task", "empty", "overwrite", "replace")
@@ -107,8 +106,6 @@ def is_destructive(name: str) -> bool:
     return any(f" {term} " in words for term in _DESTRUCTIVE)
 
 
-# Explorer's address bar as buttons, one per folder level: the full path,
-# user name included. Never shown to the model or read out in a summary.
 _PATH_CLASSES = frozenset({"FileExplorerExtensions.BreadcrumbBarItemControl"})
 
 

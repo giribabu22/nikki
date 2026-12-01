@@ -22,7 +22,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runnable from anywhere
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import mediapipe as mp
@@ -46,7 +46,7 @@ _STEERING_LANDMARKS = (
     head_pose._FOREHEAD,
     head_pose._NOSE_BASE,
 )
-_RATIO_MAX = 1.5  # right edge of the pinch bars, in hand-size units
+_RATIO_MAX = 1.5
 
 
 class _DiagnosticMouse:
@@ -125,7 +125,6 @@ def _draw_head(panel, telemetry, y: int) -> int:
         status, color = "calibrating...", _YELLOW
     else:
         yaw, pitch = offsets
-        # Drawn the way the cursor would go: a right turn right, looking up up.
         px = cx + int(gestures._clamp(yaw * gestures._YAW_SIGN / span, -1, 1) * box / 2)
         py = cy + int(gestures._clamp(pitch * gestures._PITCH_SIGN / span, -1, 1) * box / 2)
         moving = max(abs(yaw), abs(pitch)) > gestures._HEAD_DEADZONE_DEG
@@ -247,7 +246,7 @@ def main() -> int:
             now = time.monotonic()
             try:
                 hand_lm, face_lm = controller._step(frame, hands, face_mesh, now)
-            except pyautogui.FailSafeException:  # --live only: the real cursor hit a corner
+            except pyautogui.FailSafeException:
                 controller._release_all(now)
                 hand_lm = face_lm = None
                 record("fail-safe")

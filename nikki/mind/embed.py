@@ -22,7 +22,7 @@ _WORD_RE = re.compile(r"[a-z0-9']+")
 
 _custom: Callable[[str], np.ndarray] | None = None
 _custom_floor: float | None = None
-HASHED_FLOOR = 0.3  # cosine a near-miss needs with the offline matcher
+HASHED_FLOOR = 0.3
 
 
 def enabled() -> bool:

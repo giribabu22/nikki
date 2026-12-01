@@ -14,11 +14,11 @@ def affection(tmp_path):
 
 def test_defaults(affection):
     assert affection.score == 30.0
-    assert affection.level == "acquaintance"  # 30 >= 20, < 40
+    assert affection.level == "acquaintance"
 
 
 def test_levels():
-    a = Affection.__new__(Affection)  # skip file IO
+    a = Affection.__new__(Affection)
     for score, level in [(0, "stranger"), (19, "stranger"), (20, "acquaintance"),
                          (39, "acquaintance"), (40, "friend"), (59, "friend"),
                          (60, "close friend"), (79, "close friend"), (80, "best friend"), (100, "best friend")]:
@@ -27,10 +27,10 @@ def test_levels():
 
 
 def test_record_clamps_to_bounds(affection):
-    affection.record("teased")  # -3
+    affection.record("teased")
     assert affection.score == 27.0
     for _ in range(50):
-        affection.record("praise")  # +5 each
+        affection.record("praise")
     assert affection.score == 100.0
 
 
@@ -56,7 +56,7 @@ def test_decay_if_ignored(affection):
 
     affection.last_seen = date.today() - timedelta(days=5)
     affection.decay_if_ignored(grace_days=3)
-    assert affection.score == 78.0  # two ignored days applied
+    assert affection.score == 78.0
 
 
 def test_decay_noop_within_grace(affection):

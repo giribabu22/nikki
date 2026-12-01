@@ -34,11 +34,6 @@ class CharacterIdentity:
     likes: tuple[str, ...]
     dislikes: tuple[str, ...]
     quirks: tuple[str, ...]
-    # category (greeting/goodbye/thinking/surprise/curiosity -- the same
-    # categories Phase 9's signature behaviors use) -> a small line pool.
-    # Distinct from reactions.py's line pools: those are spoken responses to
-    # specific bus events; these are identity flavor a future Character
-    # Brain can layer on top of (or fall back to) regardless of the event.
     signature_phrases: dict[str, tuple[str, ...]] = field(default_factory=dict)
     favorite_behaviors: tuple[str, ...] = ()
     social_style: str = ""
@@ -97,9 +92,6 @@ NIKKI = CharacterIdentity(
             "Ooh, what's that?",
             "Wait, what's going on over there?",
             "I wonder what that is.",
-            # Not here: "Interesting. Tell me more." (sounds like a reply
-            # when nobody spoke) and "I'm picking up something unusual."
-            # (sounds like an alarm). Both turned up unprompted in a live run.
         ),
         "status": (
             "All systems normal.",

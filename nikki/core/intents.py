@@ -59,12 +59,12 @@ class ActionResult:
     intent: str
     ok: bool = True
     speech: str = ""
-    emotion: str = ""  # mood override for speech delivery
+    emotion: str = ""
     data: dict[str, Any] = field(default_factory=dict)
-    detail: str = ""  # detail string for action_done bus events (e.g. app name, reminder text)
-    is_action: bool = False  # if True, announces action_done on the bus
-    follow_up: tuple[str, str, dict] | None = None  # (kind, question, context) to open a thread
-    record_as: str | None = None  # recorded in history/journal instead of speech when speech is private
+    detail: str = ""
+    is_action: bool = False
+    follow_up: tuple[str, str, dict] | None = None
+    record_as: str | None = None
 
 
 @dataclass
@@ -79,8 +79,6 @@ class Intent:
     confirm_voice: bool = False
     confirm_prompt: Callable[[str, dict[str, Any]], str | None] | None = None
 
-
-# ── Multimodal Gesture -> Intent Mapping ─────────────────────────────────────
 
 GESTURE_TO_INTENT: dict[str, str] = {
     GESTURE_NOD: "CONFIRM",
@@ -103,8 +101,6 @@ def gesture_to_intent(gesture: str | GestureEvent) -> str | None:
     return GESTURE_TO_INTENT.get(g_name.upper())
 
 
-# ── Response Delivery (M1 moved to M4) ───────────────────────────────────────
-
 def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
     """Handle an ActionResult: speak in Nikki's current mood, publish action_done
     on the bus for actions with lasting effect, and open follow-up threads."""
@@ -113,19 +109,11 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
 
     bus = getattr(state, "bus", None)
 
-    # 1. Action announcement: only for actions with lasting effect (is_action=True or detail present)
     if result.is_action and bus is not None:
         bus.publish("action_done", intent=result.intent, detail=result.detail, ok=result.ok)
 
-    # 2. Spoken response in her current mood
     if result.speech:
-        # Delivery mood: the result's own emotion wins, else her current
-        # mood (NikkiState.mood -- there is no "current_mood" attribute).
         mood = result.emotion or getattr(state, "mood", None)
-        # Through the Orchestrator's speech gateway when state carries one
-        # (BrowserWorker wires this); plain tts.say otherwise, exactly as
-        # before -- this is a pacing-only mood (tts.say, never perform: see
-        # Orchestrator.say's docstring), so no body action is implied here.
         orchestrator = getattr(state, "orchestrator", None)
         say = orchestrator.say if orchestrator is not None else tts.say
         try:
@@ -136,13 +124,10 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
         except Exception as exc:
             debug_log.log("intent", action="respond_failed", error=str(exc))
 
-    # 3. Follow-up thread
     if result.follow_up and getattr(state, "threads", None):
         kind, question, ctx = result.follow_up
         state.threads.open(kind, question, context=ctx)
 
-
-# ── Intent Registry ──────────────────────────────────────────────────────────
 
 class IntentRegistry:
     def __init__(self) -> None:
@@ -174,7 +159,6 @@ class IntentRegistry:
             if matcher is None:
                 continue
 
-            # Callable matcher
             if callable(matcher):
                 res = matcher(cleaned)
                 if res is True:
@@ -182,13 +166,11 @@ class IntentRegistry:
                 elif isinstance(res, dict):
                     return candidate, res
 
-            # Regex pattern matcher
             elif isinstance(matcher, re.Pattern):
                 m = matcher.search(cleaned)
                 if m:
                     return candidate, m.groupdict()
 
-            # Sequence of keyword phrases matcher
             elif isinstance(matcher, (list, tuple, set)):
                 entry = self._compiled_matchers.get(candidate.name)
                 if entry is None or entry[1] is not matcher:
@@ -219,7 +201,7 @@ class IntentRegistry:
             return intent.confirm_prompt(text, match_info)
         except Exception as exc:
             debug_log.log("intent", action="confirm_prompt_failed", intent=intent.name, error=str(exc))
-            return default  # never skip the question because wording it failed
+            return default
 
     def dispatch(
         self,
@@ -241,8 +223,6 @@ class IntentRegistry:
 
         intent, match_info = matched
 
-        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires
-        # confirmation, and so does voice for confirm_voice intents.
         q = None
         if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
             q = self.confirm_question(intent, text, match_info)
@@ -268,7 +248,6 @@ class IntentRegistry:
                 respond(state, res, source=source)
             return res
 
-        # Execute handler
         if intent.handler:
             if intent.name == "WHY_SAID_THAT":
                 reason = "I said that because you asked why I spoke earlier."
@@ -285,11 +264,10 @@ class IntentRegistry:
                 except Exception as exc:
                     debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
                     failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
-                    respond(state, failed, source=source)  # never fail silently
+                    respond(state, failed, source=source)
                     return failed
 
         return None
 
 
-# Global intent registry instance
 REGISTRY = IntentRegistry()

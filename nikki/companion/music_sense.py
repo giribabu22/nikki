@@ -19,7 +19,7 @@ import os
 import threading
 
 _POLL_INTERVAL_S = 2.0
-_PEAK_THRESHOLD = 0.02  # pycaw peak is 0.0-1.0; filters small blips and background noise
+_PEAK_THRESHOLD = 0.02
 _SYSTEM_SESSION_NAMES = {"system", "microsoft sound mapper", "audio", ""}
 
 
@@ -96,7 +96,6 @@ class MusicMonitor:
         return False
 
     def _run(self) -> None:
-        # pycaw is a COM API; the thread that touches it must CoInitialize.
         try:
             from comtypes import CoInitialize, CoUninitialize
 

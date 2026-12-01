@@ -21,9 +21,9 @@ def test_apply_unknown_event_rejected():
 
 def test_apply_event_respects_cooldown():
     tracker = EmotionalEventTracker()
-    assert tracker.apply_event("praise", now=0.0) is True  # cooldown_s=30
-    assert tracker.apply_event("praise", now=5.0) is False  # too soon
-    assert tracker.apply_event("praise", now=31.0) is True  # cooldown elapsed
+    assert tracker.apply_event("praise", now=0.0) is True
+    assert tracker.apply_event("praise", now=5.0) is False
+    assert tracker.apply_event("praise", now=31.0) is True
 
 
 def test_bias_weights_reflects_accepted_event():
@@ -54,7 +54,6 @@ def test_bias_weights_combines_multiple_active_events():
     tracker.apply_event("tap", now=0.0)
     tracker.apply_event("praise", now=1.0)
     weights = tracker.bias_weights(now=1.0)
-    # both tap and praise bias "happy" -- combined, not overwritten
     assert weights["happy"] == pytest.approx(0.08 + 0.06, rel=0.05)
 
 

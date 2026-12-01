@@ -19,8 +19,8 @@ from contextlib import contextmanager
 from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
 
-DUCK_LEVEL = 0.2  # fraction of each app's own volume while she listens
-_PEAK_PLAYING = 0.01  # same "actually making sound" bar as music_sense
+DUCK_LEVEL = 0.2
+_PEAK_PLAYING = 0.01
 DUCKED_FILE = DATA_DIR / "ducked.json"
 
 

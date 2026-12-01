@@ -49,7 +49,6 @@ class TestGoldOpportunity(unittest.TestCase):
 
     def test_daily_price_drops(self):
         history = fetch_gold_price_history(days=30)
-        # Set all records prior to current hour to 10000.0, and current to 9600.0 (4% drop)
         for item in history[:-1]:
             item["price"] = 10000.0
         history[-1]["price"] = 9600.0
@@ -144,7 +143,6 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertEqual(reloaded["target_price"], 9100.0)
         self.assertEqual(reloaded["location"], "Mumbai")
 
-        # Restore
         save_gold_config({"target_price": 8500.0, "location": "Hyderabad"})
 
     def test_carat_conversions(self):
@@ -171,7 +169,6 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertIn("Dubai (UAE)", cities)
 
     def test_total_purchase_calculator(self):
-        # 8 grams of 22k gold at 8000/g with 10% making and 3% GST
         calc = calculate_gold_total(
             weight_grams=8.0,
             price_per_gram=8000.0,
@@ -185,7 +182,6 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertEqual(calc["making_charge_amount"], 6400.0)
         self.assertEqual(calc["subtotal"], 70400.0)
         self.assertEqual(calc["gst_amount"], 2112.0)
-        # 45 * 1.18 = 53.1
         self.assertEqual(calc["hallmark_fee"], 53.1)
         self.assertEqual(calc["grand_total"], 72565.1)
         self.assertIn("preset_breakdown", calc)
@@ -196,9 +192,6 @@ class TestGoldOpportunity(unittest.TestCase):
         summary = gold_opportunity_summary_text(weight_grams=8.0, carat="22k")
         self.assertIn("8g of 22K jewellery", summary)
         self.assertIn(gold_opportunity.SIMULATION_NOTE, summary)
-
-
-# -- honesty about what is live and what is simulated ------------------------------
 
 
 def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeypatch):
@@ -213,7 +206,7 @@ def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeyp
 
 
 def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price():
-    analysis = analyze_gold_opportunity()  # the autouse fixture makes the live fetch fail
+    analysis = analyze_gold_opportunity()
     summary = gold_opportunity_summary_text()
 
     assert analysis["price_is_live"] is False

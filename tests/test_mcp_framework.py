@@ -29,18 +29,15 @@ def test_schema_mapper():
 
 
 def test_permission_manager():
-    # Path traversal must be blocked
     ok, reason = PermissionManager.validate_tool_call("search_files", {"directory": "..\\..\\Windows"})
     assert not ok
     assert "traversal" in reason.lower()
 
-    # Host validation
     ok, _ = PermissionManager.validate_tool_call("ping_host", {"host": "google.com"})
     assert ok
     ok, reason = PermissionManager.validate_tool_call("ping_host", {"host": "google.com; rm -rf /"})
     assert not ok
 
-    # Process protection (PID 0, 4 or self)
     ok, _ = PermissionManager.validate_tool_call("kill_process", {"pid": 4})
     assert not ok
     ok, _ = PermissionManager.validate_tool_call("kill_process", {"pid": os.getpid()})
@@ -52,9 +49,7 @@ def test_risk_engine():
     assert RiskEngine.evaluate("search_files", {}) == RiskMode.READ_ONLY
     assert RiskEngine.evaluate("flush_dns_cache", {}) == RiskMode.REVERSIBLE
     assert RiskEngine.evaluate("kill_process", {"pid": 1234}) == RiskMode.DESTRUCTIVE
-    # Dry run should be READ_ONLY
     assert RiskEngine.evaluate("organize_downloads", {"dry_run": True}) == RiskMode.READ_ONLY
-    # Actual organize should be REVERSIBLE
     assert RiskEngine.evaluate("organize_downloads", {"dry_run": False}) == RiskMode.REVERSIBLE
 
 
@@ -86,14 +81,12 @@ def test_dynamic_tool_subsetting():
 
     registry.register_tools([mock_wifi, mock_search, mock_kill])
 
-    # Query about wifi should ONLY return network tools
     wifi_schemas = registry.get_dynamic_schemas("what is my wifi signal")
     names = [s["function"]["name"] for s in wifi_schemas]
     assert "get_wifi_details" in names
     assert "search_files" not in names
     assert "kill_process" not in names
 
-    # Query about files should return files
     file_schemas = registry.get_dynamic_schemas("find my resume pdf in downloads")
     file_names = [s["function"]["name"] for s in file_schemas]
     assert "search_files" in file_names
@@ -105,17 +98,14 @@ def test_mcp_client_integration():
         client = MCPClient()
         await client.initialize()
 
-        # Verify tools registered
         assert client.is_mcp_tool("detailed_system_summary")
         assert client.is_mcp_tool("get_wifi_details")
         assert client.is_mcp_tool("search_files")
 
-        # Call a read-only tool
         result = await client.call_tool_async("detailed_system_summary", {})
         assert "<tool_output" in result
         assert "CPU Load" in result or "System Health" in result
 
-        # Call with unconfirmed destructive action should request confirmation
         kill_result = await client.call_tool_async("kill_process", {"pid": 999999})
         assert "CONFIRMATION_REQUIRED" in kill_result
 
@@ -131,19 +121,16 @@ def test_planner_mcp_integration():
     state = NikkiState()
     planner = AIPlanner(state=state)
 
-    # 1. Test dynamic tool definition injection
     defs = tool_definitions("what is my wifi signal")
     names = [d["function"]["name"] for d in defs]
     assert "get_wifi_details" in names
 
-    # 2. Test planner executing read-only MCP tool
     res = planner.execute_tool("detailed_system_summary", {})
     assert res.ok
     assert res.intent == "MCP_DETAILED_SYSTEM_SUMMARY"
     assert "for_model" in res.data
     assert "<tool_output" in res.data["for_model"]
 
-    # 3. Test planner intercepting destructive MCP action for confirmation
     kill_res = planner.execute_tool("kill_process", {"pid": 999999})
     assert not kill_res.ok
     assert kill_res.intent == "CONFIRM_REQUIRED"
@@ -156,7 +143,6 @@ def test_mcp_fast_path_intents():
 
     state = NikkiState()
 
-    # Fast-path intent matching
     match_wifi = REGISTRY.match("wifi status")
     assert match_wifi is not None
     assert match_wifi[0].name == "MCP_WIFI_STATUS"
@@ -186,11 +172,9 @@ def test_mcp_confirmation_flow():
             "args": {},
         }
 
-    # Answering "yes" should execute confirmed MCP tool
     outcome = _answer_confirm("yes", "yes", DummyThread(), state)
     assert outcome == "yes"
 
-    # Answering "no" should cancel
     outcome_no = _answer_confirm("no", "no", DummyThread(), state)
     assert outcome_no == "no"
 
@@ -202,11 +186,9 @@ def test_process_disambiguation_and_multiserver():
 
     client = MCPClient.get_instance()
 
-    # 1. Test process search tool
     res = client.call_tool_sync("list_matching_processes", {"process_name": "python"})
     assert "PID" in res or "No active processes found" in res
 
-    # 2. Test intent matching for kill by name and backup
     match_kill_name = REGISTRY.match("kill python")
     assert match_kill_name is not None
     assert match_kill_name[0].name == "MCP_KILL_BY_NAME"
@@ -219,7 +201,6 @@ def test_process_disambiguation_and_multiserver():
     assert match_organize is not None
     assert match_organize[0].name == "MCP_ORGANIZE_DOWNLOADS"
 
-    # 3. Test multi-server registration capability
     custom_cfg = MCPServerConfig(
         name="custom_server",
         command="python",

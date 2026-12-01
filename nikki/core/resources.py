@@ -16,7 +16,6 @@ import functools
 import os
 
 _GB = float(2**30)
-# An "8 GB" PC reports ~7.6-7.9 GB, a "16 GB" one ~15.6-15.9.
 LOW_RAM_GB = 8.5
 BALANCED_RAM_GB = 16.5
 PROFILES = ("low", "balanced", "high")
@@ -42,12 +41,7 @@ def available_ram_gb() -> float:
         return 0.0
 
 
-# Free memory at startup below this steps the profile down one level: a
-# 16 GB laptop with 1.5 GB free swaps just like an 8 GB one if Nikki loads
-# her full-size models next to whatever is already open.
 PRESSURE_FREE_GB = 2.0
-# Below this much installed RAM (a 4 GB machine) even the low profile's
-# models are too big; tiny_machine() picks the smallest ones.
 TINY_RAM_GB = 6.0
 
 

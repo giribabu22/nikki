@@ -48,7 +48,7 @@ def _build(offset_min, ok):
 def test_build_loop_counts_failures_since_last_pass_in_window():
     entries = [_build(0, False), _build(5, True), _build(10, False), _build(15, False), _build(20, False)]
     assert activity.build_loop(entries, 30, T0 + 21 * 60) == 3
-    assert activity.build_loop(entries, 8, T0 + 21 * 60) == 2  # window cuts the older failure off
+    assert activity.build_loop(entries, 8, T0 + 21 * 60) == 2
     assert activity.build_loop(entries + [_build(21, True)], 30, T0 + 22 * 60) == 0
 
 
@@ -75,6 +75,5 @@ def test_coding_list_is_shared_with_focus_classification():
 def test_switch_rate_counts_app_changes_not_resumes():
     entries = [_ctx(0, "vs code"), _ctx(5, "terminal"), _ctx(10, "vs code"), _ctx(15, "chrome")]
     segs = activity.segments_from_journal(entries, until=T0 + 20 * 60)
-    # 3 changes inside 20 minutes -> 9 per hour
     assert activity.switch_rate(segs, 20, T0 + 20 * 60) == 9.0
     assert activity.switch_rate(segs[:1], 20, T0 + 5 * 60) == 0.0

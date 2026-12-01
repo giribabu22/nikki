@@ -22,21 +22,17 @@ import re
 from typing import Any
 
 ENV = "NIKKI_CONVERSATION_MODE"
-FOLLOW_UP_WAIT_S = 6.0  # how long she waits for you to *start* the next sentence
-QUESTION_ANSWER_WAIT_S = 7.5  # generous window when answering a direct question
+FOLLOW_UP_WAIT_S = 6.0
+QUESTION_ANSWER_WAIT_S = 7.5
 MAX_FOLLOW_UPS = 10
-# Listening for the answer to her own question: wait for her to start
-# asking (she usually already has), then to finish, then a breath.
 QUESTION_START_WAIT_S = 1.5
 QUESTION_SPEAK_MAX_S = 30.0
 AFTER_QUESTION_PAUSE_S = 0.3
 
-# End the conversation without being treated as a command.
 _QUIET_CLOSERS = frozenset({
     "that's all", "that is all", "that's it", "that is it", "stop listening", "never mind",
     "nevermind", "nothing", "no thanks", "no thank you", "i'm done", "im done", "done", "that will be all",
 })
-# Answered as usual (she says goodbye, you're welcome...), then the conversation ends.
 _ENDINGS = ("bye", "goodbye", "good night", "goodnight", "see you", "thanks", "thank you")
 
 _QUESTION_STARTERS = (

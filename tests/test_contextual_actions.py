@@ -38,15 +38,12 @@ def test_is_contextual_action_detection(chat_state):
     """
     conv = chat_state.conversation
 
-    # Without history: returns False
     assert commands._is_contextual_action("play his new song", conv) is False
     assert commands._is_contextual_action("play that song", conv) is False
 
-    # Seed conversation history
     conv.add_user("Do you like A. R. Rahman?")
     conv.add_spoken("Yes! He is an incredible composer, especially his Roja and Slumdog Millionaire scores.")
 
-    # Contextual music references
     assert commands._is_contextual_action("play his new song", conv) is True
     assert commands._is_contextual_action("play that song", conv) is True
     assert commands._is_contextual_action("can you play his songs", conv) is True
@@ -54,14 +51,12 @@ def test_is_contextual_action_detection(chat_state):
     assert commands._is_contextual_action("the actor we talked about new songs to play", conv) is True
     assert commands._is_contextual_action("play that movie's track", conv) is True
 
-    # Contextual tasks/actions
     assert commands._is_contextual_action("remind me about that tomorrow", conv) is True
     assert commands._is_contextual_action("look that up", conv) is True
     assert commands._is_contextual_action("search him on google", conv) is True
     assert commands._is_contextual_action("open that", conv) is True
     assert commands._is_contextual_action("what is the weather like there", conv) is True
 
-    # Standalone non-contextual direct commands should NOT be flagged as contextual
     assert commands._is_contextual_action("play bohemian rhapsody", conv) is False
     assert commands._is_contextual_action("open notepad", conv) is False
     assert commands._is_contextual_action("weather in tokyo", conv) is False
@@ -133,7 +128,6 @@ def test_contextual_music_request_in_conversation(chat_state, monkeypatch):
     monkeypatch.setattr(tts, "perform", fake_perform)
     monkeypatch.setattr(tts, "say", lambda text, **kw: performed_lines.append((text, "neutral", None)))
 
-    # Mock LLM Planner tool call resolving 'his new song' -> 'A. R. Rahman latest'
     mock_msg_tool = {
         "role": "assistant",
         "tool_calls": [{
@@ -158,21 +152,17 @@ def test_contextual_music_request_in_conversation(chat_state, monkeypatch):
 
     monkeypatch.setattr(llm, "chat_with_tools", mock_chat_with_tools)
 
-    # User says: "Can you play his new song?"
     commands.handle("Can you play his new song?", fake_browser, chat_state, source="voice")
 
-    # 1. Play song was called on YouTube Music with resolved artist
     assert len(played_songs) == 1
     assert "A. R. Rahman" in played_songs[0][1]
 
-    # 2. Conversational response with happy emotion and dance body action
     assert len(performed_lines) >= 1
     speech, emotion, body = performed_lines[-1]
     assert "A. R. Rahman" in speech
     assert emotion == "happy"
     assert body == "dance"
 
-    # 3. Spoken response recorded in conversation history
     assert any("A. R. Rahman" in msg.get("content", "") for msg in conv.build_history())
 
 

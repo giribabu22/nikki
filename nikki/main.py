@@ -23,7 +23,6 @@ def _reexec_venv_if_needed() -> None:
                 except Exception:
                     pass
                 os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
-        # Also include downloaded post-install packages if present (slim build)
         import tempfile
         for candidate in [
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Nikki", "packages"),
@@ -52,7 +51,6 @@ def _reexec_venv_if_needed() -> None:
 
 _reexec_venv_if_needed()
 
-# Ensure venv site-packages precedes root directory in sys.path to avoid root collision
 _base_dir = os.path.dirname(os.path.abspath(__file__))
 _site_packages = os.path.join(_base_dir, ".venv", "Lib", "site-packages")
 if os.path.isdir(_site_packages):
@@ -66,7 +64,6 @@ if _base_dir in sys.path:
     sys.path.remove(_base_dir)
     sys.path.append(_base_dir)
 
-# Suppress Qt's benign Windows DPI context warning when Win32/OpenCV initialized first
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 try:
@@ -77,7 +74,7 @@ try:
     _fmt.setStencilBufferSize(8)
     try:
         from nikki.core import resources as _resources
-        _fmt.setSamples(_resources.pick(low=0, balanced=4))  # 4x MSAA costs VRAM a small machine lacks
+        _fmt.setSamples(_resources.pick(low=0, balanced=4))
     except Exception:
         _fmt.setSamples(4)
     _fmt.setSwapInterval(1)
@@ -108,28 +105,16 @@ def main() -> None:
     single_instance.acquire_or_exit()
     app_log.setup()
     crash_reporter.get_reporter().install()
-    keystore.migrate_env_key()  # a plaintext key in .env moves to the encrypted store
+    keystore.migrate_env_key()
     keystore.load_into_environ()
 
-    # Lightweight distribution: check if AI packages need to be downloaded.
-    # On a slim install torch/ctranslate2 etc. are not bundled; the bootstrapper
-    # downloads them on first run via pip in the background while Nikki starts up.
     _run_bootstrapper_if_needed()
 
-    # Brain on a local Ollama: start the server and pick an installed model
-    # in the background, so her first reply isn't the offline fallback.
     import threading
     threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
 
-    # First, so the model loads (a few seconds, in its own process) while
-    # face auth and the UI come up. A no-op unless NIKKI_LLM_BACKEND=local.
     local_brain.start()
 
-    # Pre-warm STT (Whisper) and TTS in parallel background threads
-    # so weights are loaded concurrently while Qt and 3D assets initialize.
-    # On a low-memory machine only the ears are pre-warmed: loading both at
-    # once (next to the local brain) is the startup peak that swaps an 8 GB
-    # PC, so her voice loads on her first line instead.
     try:
         from nikki.core import resources
         from nikki.interaction import stt, tts
@@ -164,7 +149,6 @@ def _prepare_brain() -> None:
 def _run_bootstrapper_if_needed() -> None:
     """If this is a slim/lightweight install and ML packages are missing,
     trigger the in-app bootstrap downloader dialog."""
-    # Only run on a frozen slim build (the full dev build already has everything)
     bootstrap_script = None
     if getattr(sys, "frozen", False):
         bases = [
@@ -181,7 +165,7 @@ def _run_bootstrapper_if_needed() -> None:
                 break
 
     if bootstrap_script is None:
-        return  # dev mode or full bundle - nothing to do
+        return
 
     try:
         import importlib.util
@@ -189,7 +173,6 @@ def _run_bootstrapper_if_needed() -> None:
         bootstrap = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bootstrap)
         if bootstrap.needs_bootstrap():
-            # Show the model downloader dialog inside the app
             from nikki.ui.ui_model_downloader import _run_bootstrap_downloader
             _run_bootstrap_downloader(bootstrap)
     except Exception as exc:

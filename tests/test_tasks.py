@@ -7,7 +7,7 @@ from nikki.companion.notes import NotesStore
 from nikki.interaction import tts
 from nikki.mind import tasks
 
-FRI = date(2026, 11, 13)  # a Friday
+FRI = date(2026, 11, 13)
 THU = date(2026, 11, 12)
 
 
@@ -56,7 +56,7 @@ def test_score_orders_overdue_high_slipped_and_goal_linked_first():
 
     assert tasks.score(mk(due=date(2026, 11, 10)), THU) > tasks.score(mk(due=THU), THU) > tasks.score(mk(due=FRI), THU)
     assert tasks.score(mk(priority=tasks.HIGH), THU) > tasks.score(mk(), THU) > tasks.score(mk(priority=tasks.LOW), THU)
-    assert tasks.score(mk(carried_over=4), THU) == tasks.score(mk(carried_over=5), THU)  # capped
+    assert tasks.score(mk(carried_over=4), THU) == tasks.score(mk(carried_over=5), THU)
     assert tasks.score(mk(), THU, goal_linked=True) > tasks.score(mk(), THU)
 
 

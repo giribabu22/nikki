@@ -112,9 +112,6 @@ class _FakeBrowser:
         return self.page
 
 
-# -- Settings, persistence, and Large-Target Mode ----------------------------
-
-
 def test_accessibility_settings_persist_and_publish_bus_events(tmp_path):
     bus = EventBus()
     events = []
@@ -152,9 +149,6 @@ def test_gesture_controller_tracks_large_target_mode(tmp_path):
     assert gc.telemetry["large_target"] is True
 
 
-# -- Calibration Wizard ------------------------------------------------------
-
-
 def test_calibration_wizard_walks_through_all_steps_and_saves_state():
     state = NikkiState()
     recentered = []
@@ -178,7 +172,6 @@ def test_calibration_wizard_walks_through_all_steps_and_saves_state():
     assert wiz.data.target_hit is True
 
     assert wiz.next_step() == "gaze"
-    # Not running camera -> helpful fallback message instead of crashing.
     assert wiz.start_gaze_calibration() is False
     wiz.on_gaze_calibration_done(ok=True)
     assert wiz.data.gaze_calibrated is True
@@ -192,9 +185,6 @@ def test_calibration_wizard_walks_through_all_steps_and_saves_state():
     assert snap["calibrated_at"] is not None
 
 
-# -- Exit test: hands-free browsing task -------------------------------------
-
-
 def test_hands_free_tester_completes_browsing_task_without_mouse(monkeypatch):
     spoken = _disable_tts(monkeypatch)
     browser = _FakeBrowser()
@@ -206,7 +196,7 @@ def test_hands_free_tester_completes_browsing_task_without_mouse(monkeypatch):
 
     commands.handle("open website wikipedia.org", browser=browser, state=state)
     assert browser.page._url == "https://wikipedia.org"
-    assert browser.page.styles  # Large-Target CSS injected
+    assert browser.page.styles
 
     commands.handle("scroll down", browser=browser, state=state)
     assert any("scrollBy(0, 500)" in s for s in browser.page.scrolls)

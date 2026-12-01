@@ -83,11 +83,9 @@ def test_exact_duplicate_scoring():
 
 def test_repeated_opener_and_closer_penalty():
     evaluator = CommunicationQualityEvaluator()
-    # Populate history with multiple 'Sure thing' openers and boilerplate closers
     evaluator.record("Sure thing! I can help you with that. Hope this helps!", role="assistant")
     evaluator.record("Sure thing! I found the file. Let me know if you need anything else!", role="assistant")
 
-    # Evaluate candidate with the same opener and closer
     candidate = "Sure thing! Here is another update. Hope this helps!"
     result = evaluator.evaluate(candidate)
 
@@ -103,14 +101,11 @@ def test_evaluate_and_refine_auto_strips_patterns():
     evaluator.record("Oh, I really enjoy working on this.", role="assistant")
     evaluator.record("The summary is ready. Let me know if you need anything!", role="assistant")
 
-    # Candidate with repeated opener and boilerplate closer
     candidate = "Oh, we have finished the task. Let me know if you need anything!"
     refined, result = evaluator.evaluate_and_refine(candidate, auto_strip=True)
 
-    # Opener 'Oh, ' should be stripped and first char capitalized
     assert not refined.startswith("Oh")
     assert refined.startswith("We have finished the task.")
-    # Trailing boilerplate closer should be stripped
     assert "Let me know if you need anything!" not in refined
 
 
@@ -135,7 +130,6 @@ def test_backward_compatibility_dialogue_history():
     assert picked1 in pool
     assert history.recently_said(picked1, window_s=60.0, now=now)
 
-    # Next pick should avoid picked1
     remaining_pool = [line for line in pool if line != picked1]
     picked2 = history.pick_fresh(pool, window_s=60.0, now=now + 1.0)
     assert picked2 in remaining_pool

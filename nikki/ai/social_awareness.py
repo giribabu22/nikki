@@ -40,7 +40,6 @@ whole day silently going by with no briefing.
 """
 from __future__ import annotations
 
-# -- category vocabulary (plan section 12) -----------------------------
 
 WORKING = "WORKING"
 GAMING = "GAMING"
@@ -56,7 +55,6 @@ RELAXING = "RELAXING"
 LATE_NIGHT = "LATE_NIGHT"
 BUSY = "BUSY"
 
-# -- interaction policy tiers --------------------------------------------
 
 QUIET = "quiet"
 SUPPRESSED = "suppressed"
@@ -79,13 +77,8 @@ _POLICY = {
     AWAY: ENGAGED,
 }
 
-_LATE_NIGHT_HOURS = range(0, 6)  # midnight-5:59am
+_LATE_NIGHT_HOURS = range(0, 6)
 
-# How much _next_quip_delay_ms's base interval scales per tier -- lower
-# means quips come *more* often (the "more active when available" half of
-# the exit criteria); QUIET/SUPPRESSED barely matter since callers already
-# skip quipping outright at those tiers, but a value is defined for every
-# tier so the mapping stays total.
 _QUIP_INTERVAL_MULTIPLIER = {
     QUIET: 2.0,
     SUPPRESSED: 1.5,

@@ -60,13 +60,12 @@ def _fire(streams, user_level=0.3):
     listener = vi.VoiceInterruptListener(on_trigger=fired.set, reference=lambda: ref["v"])
     listener.start(generation=1)
     stream = streams[-1]
-    # 1.5 s of her voice (8 blocks on, 4 off), bleeding in at 0.05.
     previous = 0.0
     for i in range(75):
         ref["v"] = 1.0 if i % 12 < 8 else 0.0
         stream.callback(_block(0.003 + 0.05 * previous), BLOCK, None, None)
         previous = ref["v"]
-    onset = listener._blocks_seen  # your first block's number
+    onset = listener._blocks_seen
     while not fired.is_set():
         ref["v"] = 1.0
         stream.callback(_block(0.003 + 0.05 + user_level), BLOCK, None, None)
@@ -76,13 +75,13 @@ def _fire(streams, user_level=0.3):
 
 def test_the_preroll_starts_just_before_you_did(streams):
     listener, _stream, onset = _fire(streams)
-    assert len(listener._ring) == listener._ring.maxlen  # the ring has rolled
+    assert len(listener._ring) == listener._ring.maxlen
     pre = listener.preroll()
     blocks = len(pre) // (BLOCK * 2)
     spoken_blocks = listener._blocks_seen - onset
     assert blocks == spoken_blocks + int(vi.PREROLL_S / vi.BLOCK_S)
     first = np.frombuffer(pre[: BLOCK * 2], "<i2")
-    assert abs(int(first[0])) < 0.1 * 32767  # before you: just her bleed
+    assert abs(int(first[0])) < 0.1 * 32767
 
 
 def test_after_firing_the_stream_feeds_the_handoff_not_the_listener(streams):
@@ -90,9 +89,8 @@ def test_after_firing_the_stream_feeds_the_handoff_not_the_listener(streams):
     handoff = listener.detach()
     assert handoff is not None and listener._stream is None
     preroll_len = len(handoff._buffer)
-    stream.callback(_block(0.5), BLOCK, None, None)  # you, still talking
+    stream.callback(_block(0.5), BLOCK, None, None)
     assert len(handoff._buffer) == preroll_len + BLOCK * 2
-    # The preroll comes out first, then the live audio.
     out = handoff.read(preroll_len // 2)
     assert out == listener.preroll()
     live = np.frombuffer(handoff.read(BLOCK), "<i2")
@@ -123,7 +121,7 @@ def test_claiming_takes_it_once_and_keeps_it_open(streams, monkeypatch):
     handoff = vi.claim_handoff()
     assert handoff is not None and vi.claim_handoff() is None
     time.sleep(0.25)
-    assert not stream.closed  # claimed: the listen owns it now
+    assert not stream.closed
     handoff.close()
 
 
@@ -146,9 +144,6 @@ def test_a_read_with_nothing_new_returns_silence_not_a_hang(monkeypatch):
     assert time.monotonic() - started < 0.5
     handoff.close()
     assert handoff.read(100) == b""
-
-
-# -- the next listen reads it ----------------------------------------------------
 
 
 def test_listen_hears_what_was_said_over_her(monkeypatch):
@@ -176,8 +171,8 @@ def test_listen_hears_what_was_said_over_her(monkeypatch):
     monkeypatch.setattr(stt.audio_duck, "ducked", lambda: _Quiet())
     assert stt.listen(phrase_time_limit=6, timeout=3, source=handoff) == "make it friday"
     samples = np.frombuffer(captured[0].frame_data, "<i2").astype(float)
-    assert np.sqrt(np.mean(samples[: len(samples) // 2] ** 2)) > 1000  # the phrase itself, from the first syllable
-    assert stream.closed  # done with it: the stream is released
+    assert np.sqrt(np.mean(samples[: len(samples) // 2] ** 2)) > 1000
+    assert stream.closed
 
 
 def test_tts_hands_over_when_talked_over_with_the_default_mic(monkeypatch):

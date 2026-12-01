@@ -22,41 +22,30 @@ def _ctx(**overrides):
     return ctx
 
 
-# -- regression: ported entries match the old hardcoded behavior ------------
-
 def test_proximity_entry_is_the_old_reaction():
     entry = REACTIONS["proximity"][0]
     assert entry["lines"] == PROXIMITY_LINES
-    assert entry["cooldown_s"] == 600  # M8: was 25 (old _PROXIMITY_COOLDOWN_S); tuned from real-use data
+    assert entry["cooldown_s"] == 600
     assert entry["condition"] == "idle_and_not_dragging"
-    # Old code only reacted while idle and not being dragged.
     assert response_for("proximity", _ctx(status="listening")) is None
     assert response_for("proximity", _ctx(dragging=True)) is None
 
 
 def test_music_entry_is_dance_only_no_speech():
-    # Ambient reaction while music plays is now dance-only (no line) so
-    # Nikki stays quiet between songs -- the actual comment moved to
-    # "long_listening" (fires once per multi-song session, see below).
     entry = REACTIONS["music"][0]
     assert not entry.get("lines")
     assert entry["cooldown_s"] == 120
-    assert entry["chance"] == 0.4  # old random 0.4 gate
+    assert entry["chance"] == 0.4
     assert entry["animation"] == "dance"
-    # Old gates: idle, not dragging, not wandering, not already dancing.
     assert response_for("music", _ctx(status="listening")) is None
     assert response_for("music", _ctx(dragging=True)) is None
     assert response_for("music", _ctx(wandering=True)) is None
     assert response_for("music", _ctx(dancing=True)) is None
-    # Chance gate: roll above 0.4 means no dance this time.
     assert response_for("music", _ctx(roll=0.5)) is None
     assert response_for("music", _ctx(roll=0.2)) is not None
 
 
 def test_long_listening_entry_speaks_the_old_music_lines():
-    # The comment previously fired every ~2 minutes; now it's event-driven
-    # (published only after web_actions.poll_song_change crosses the
-    # long-listening song threshold) with the old MUSIC_LINES pool reused.
     entry = REACTIONS["long_listening"][0]
     assert entry["lines"] == MUSIC_LINES
     assert response_for("long_listening", _ctx()) is not None
@@ -67,7 +56,7 @@ def test_long_listening_entry_speaks_the_old_music_lines():
 def test_presence_entry_is_the_old_reaction():
     entry = REACTIONS["presence"][0]
     assert entry["lines"] == PRESENCE_LINES
-    assert entry["cooldown_s"] == 180  # old "at most every 3 minutes"
+    assert entry["cooldown_s"] == 180
     assert entry["condition"] == "idle_and_not_dragging"
     assert response_for("presence", _ctx(status="thinking")) is None
 
@@ -75,7 +64,7 @@ def test_presence_entry_is_the_old_reaction():
 def test_notification_entry_is_the_old_reaction():
     entry = REACTIONS["notification"][0]
     assert entry["prefix"] == NOTIFICATION_PREFIX
-    assert entry["cooldown_s"] == 15  # old _NOTIFICATION_COOLDOWN_S
+    assert entry["cooldown_s"] == 15
     assert entry["condition"] == "idle_and_not_dragging"
     assert response_for("notification", _ctx(status="listening")) is None
 
@@ -83,17 +72,14 @@ def test_notification_entry_is_the_old_reaction():
 def test_drag_and_teased_entries_are_the_old_lines():
     assert REACTIONS["drag"][0]["lines"] == DRAG_FIRST_LINES
     assert REACTIONS["teased"][0]["lines"] == DRAG_ANNOYED_LINES
-    # Drag/teased fire regardless of idle -- they happen while being held.
     assert response_for("drag", _ctx(status="idle")) is not None
     assert response_for("teased", _ctx(status="idle")) is not None
 
 
-# -- new entries ------------------------------------------------------------
-
 def test_click_entry_is_visual_jump():
     entry = REACTIONS["click"][0]
     assert entry["animation"] == "jump"
-    assert entry.get("lines") == []  # visual only, no speech
+    assert entry.get("lines") == []
 
 
 def test_double_click_entry_is_surprised():
@@ -107,7 +93,6 @@ def test_meeting_started_entry_is_quiet_mode():
     entry = REACTIONS["meeting_started"][0]
     assert entry["action"] == "quiet_mode"
     assert entry["lines"] == MEETING_STARTED_LINES
-    # A {text} placeholder formats the meeting name from the payload.
     assert any("{text}" in line for line in MEETING_STARTED_LINES)
 
 
@@ -115,11 +100,9 @@ def test_quick_draw_hit_entry_is_the_death_animation():
     entry = REACTIONS["quick_draw_hit"][0]
     assert entry["lines"] == DEATH_LINES
     assert entry["animation"] == "die"
-    # Getting hit should interrupt whatever's happening, same as
-    # build_success/build_failure -- not idle-gated, no cooldown.
     assert entry["cooldown_s"] == 0
     assert response_for("quick_draw_hit", _ctx(status="listening")) is not None
-    assert REVIVE_LINES  # sanity: the revive pool exists and isn't empty
+    assert REVIVE_LINES
 
 
 def test_game_win_entry_celebrates_and_is_not_idle_gated():
@@ -128,8 +111,6 @@ def test_game_win_entry_celebrates_and_is_not_idle_gated():
     assert entry["animation"] == "celebrate"
     assert entry["cooldown_s"] == 0
     assert response_for("game_win", _ctx(status="thinking")) is not None
-    # Direct consequence of a game just played -- must not be swallowed by
-    # the shared ambient-speech-gap gate the way flavor chatter is.
     assert entry["ambient"] is False
 
 
@@ -142,8 +123,6 @@ def test_game_loss_entry_trolls_and_is_not_idle_gated():
     assert entry["ambient"] is False
 
 
-# -- gating logic -----------------------------------------------------------
-
 def test_unknown_event_has_no_response():
     assert response_for("nonexistent_event", _ctx()) is None
 
@@ -152,8 +131,7 @@ def test_cooldown_blocks_repeated_firing():
     entry = REACTIONS["proximity"][0]
     now = 1000.0
     assert response_for("proximity", _ctx(now=now)) is not None
-    assert response_for("proximity", _ctx(now=now + 300, last={"proximity": now})) is None  # within 600s
-    # After the cooldown elapses, it fires again.
+    assert response_for("proximity", _ctx(now=now + 300, last={"proximity": now})) is None
     assert response_for("proximity", _ctx(now=now + 601, last={"proximity": now})) is not None
     assert entry["cooldown_s"] == 600
 
@@ -162,8 +140,6 @@ def test_no_cooldown_entries_fire_every_time():
     assert response_for("double_click", _ctx()) is not None
     assert response_for("double_click", _ctx(now=1001.0, last={"double_click": 1000.0})) is not None
 
-
-# -- condition predicates ---------------------------------------------------
 
 def test_condition_met_always():
     assert condition_met("always", {}) is True
@@ -209,7 +185,6 @@ def test_petted_entry_reacts_every_time_with_a_short_cooldown():
     assert entry["animation"] == "jump"
     assert entry["cooldown_s"] == 2
     assert response_for("petted", _ctx()) is not None
-    # No status/dragging gate -- petting can happen mid-hold.
     assert response_for("petted", _ctx(status="listening", dragging=True)) is not None
 
 
@@ -236,7 +211,7 @@ def test_chase_start_and_chase_caught_entries():
 
     caught_entry = REACTIONS["chase_caught"][0]
     assert caught_entry["lines"] == GOTCHA_LINES
-    assert caught_entry["animation"] == "jump"  # pounce -- reuses the click/petted bounce, no new animation code
+    assert caught_entry["animation"] == "jump"
     assert response_for("chase_caught", _ctx()) is not None
 
 
@@ -244,7 +219,7 @@ def test_welcomed_back_entry_greets_on_unlock_wake_or_idle_return():
     entry = REACTIONS["welcomed_back"][0]
     assert entry["lines"] == WELCOME_BACK_LINES
     assert entry["animation"] == "jump"
-    assert entry["cooldown_s"] == 600  # M8: was 60
+    assert entry["cooldown_s"] == 600
     assert response_for("welcomed_back", _ctx()) is not None
     assert response_for("welcomed_back", _ctx(status="listening")) is None
     assert response_for("welcomed_back", _ctx(dragging=True)) is None
@@ -253,7 +228,7 @@ def test_welcomed_back_entry_greets_on_unlock_wake_or_idle_return():
 def test_welcomed_back_cooldown_collapses_unlock_and_wake_into_one_greeting():
     now = 1000.0
     assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 1})) is None
-    assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 61})) is None  # M8: 600s now
+    assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 61})) is None
     assert response_for("welcomed_back", _ctx(now=now, last={"welcomed_back": now - 601})) is not None
 
 
@@ -262,7 +237,6 @@ def test_build_success_entry_cheers():
     assert entry["lines"] == BUILD_SUCCESS_LINES
     assert entry["animation"] == "jump"
     assert response_for("build_success", _ctx()) is not None
-    # Not idle-gated -- a build finishing interrupts a wander.
     assert response_for("build_success", _ctx(wandering=True)) is not None
 
 
@@ -294,7 +268,6 @@ def test_weather_reaction_entries():
 
 
 def test_reaction_rows_are_lists():
-    # The table shape is event_name -> list of entries (first match wins).
     for event, rows in REACTIONS.items():
         assert isinstance(rows, list) and rows
         assert isinstance(rows[0], dict)

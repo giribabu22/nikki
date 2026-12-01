@@ -5,7 +5,6 @@ from nikki.avatar import avatar_3d
 ANIM = Path(__file__).resolve().parent.parent / "nikki" / "assets" / "3d" / "michelle" / "animations"
 QML = ANIM.parent / "Michelle.qml"
 
-# action -> (clip it now plays, file suffix written by scripts/make_michelle_moves.py)
 MOVES = {
     "bow": ("bow", "bow"), "thank_you": ("thank_you", "thankYou"), "stretch": ("stretch", "stretch"),
     "shrug": ("shrug", "shrug"), "proud": ("proud", "proud"), "sulk": ("sulk", "sulk"), "grumpy": ("sulk", "sulk"),
@@ -27,7 +26,7 @@ def test_borrowing_actions_now_have_their_own_clip():
 def test_one_shot_moves_hand_back_to_idle_and_stances_hold():
     ending = avatar_3d._SELF_ENDING["michelle"]
     assert {"bow", "thank_you", "stretch", "shrug", "tilt_head", "tease", "celebrate", "talk", "apology", "jump", "bounce", "walk_start", "walk_stop"} <= ending
-    assert not {"proud", "sulk", "thoughtful"} & ending  # held until she's told otherwise
+    assert not {"proud", "sulk", "thoughtful"} & ending
 
 
 def test_walk_plays_the_physics_trained_clip():
@@ -124,18 +123,15 @@ def test_wander_uses_michelle_transitions():
                 on_done()
 
     c = DummyCompanion()
-    # 1. Walk in same direction -> should start with walk_start, then walk
     c._begin_walk(new_facing=1)
     assert c._actions_played == ["walk_start", "walk"]
     assert c._action == "walk"
 
-    # 2. Finish wander -> should ease out with walk_stop, then idle
     c._actions_played.clear()
     c._finish_wander()
     assert c._actions_played == ["walk_stop", "idle"]
     assert c._action == "idle"
 
-    # 3. Turning left (facing goes from 1 to -1) -> should play turn_left -> walk_start -> walk
     c._actions_played.clear()
     c._begin_walk(new_facing=-1)
     assert c._actions_played == ["turn_left", "walk_start", "walk"]

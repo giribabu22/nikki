@@ -26,7 +26,7 @@ class Result:
     expect: str
     route: Route
     ok: bool
-    kind: str  # "" | "missed" | "false"
+    kind: str
 
 
 def load_cases(path: Path) -> list[dict]:
@@ -40,7 +40,7 @@ def load_cases(path: Path) -> list[dict]:
 
 def _matches(expect: str, route: Route) -> bool:
     if expect == "free":
-        if route.stage == "intent":  # canned chat ("thank you") is talk, not a command
+        if route.stage == "intent":
             return route.detail in commands._CHAT_INTENTS
         return route.stage in ("conversation", "ai", "fallback")
     if expect == "mute":

@@ -23,12 +23,12 @@ def test_importing_tts_and_stt_does_not_import_torch():
 
 
 def test_a_voice_stack_that_fails_to_import_releases_queued_lines(monkeypatch):
-    monkeypatch.setattr(tts.light_voice, "installed", lambda: False)  # no light voice to fall back on
+    monkeypatch.setattr(tts.light_voice, "installed", lambda: False)
     monkeypatch.setattr(tts, "torch", None)
     monkeypatch.setattr(tts, "OmniVoice", None)
     monkeypatch.setattr(tts, "VoiceClonePrompt", None)
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
-    monkeypatch.setitem(sys.modules, "torch", None)  # "import torch" now raises ImportError
+    monkeypatch.setitem(sys.modules, "torch", None)
     waiting = tts._Done(said=None)
     with tts._in_flight_lock:
         monkeypatch.setattr(tts, "_in_flight", tts._in_flight + 1)
@@ -39,8 +39,8 @@ def test_a_voice_stack_that_fails_to_import_releases_queued_lines(monkeypatch):
     worker.join(timeout=10)
 
     assert not worker.is_alive()
-    assert waiting.is_set()  # nobody is left waiting on a line that can't be spoken
-    assert tts._HAS_OMNIVOICE is False  # say() takes its no-voice path from here on
+    assert waiting.is_set()
+    assert tts._HAS_OMNIVOICE is False
     assert not tts.is_busy()
 
 
@@ -59,7 +59,7 @@ def test_a_voice_stack_that_fails_to_import_falls_back_to_the_light_voice(monkey
     spoken = []
 
     class _Light(tts.light_voice.LightVoice):
-        def __init__(self, sample_rate):  # no COM: this is only the stand-in
+        def __init__(self, sample_rate):
             self.sample_rate = sample_rate
 
         def generate(self, text, speed=1.0, **_kwargs):
@@ -77,7 +77,7 @@ def test_a_voice_stack_that_fails_to_import_falls_back_to_the_light_voice(monkey
     monkeypatch.setattr(tts, "VoiceClonePrompt", None)
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
     monkeypatch.setattr(tts, "_LIGHT_VOICE", False)
-    monkeypatch.setitem(sys.modules, "torch", None)  # "import torch" fails
+    monkeypatch.setitem(sys.modules, "torch", None)
     monkeypatch.setattr(tts, "_play_loop", instant_playback)
     monkeypatch.setattr(tts, "_queue", queue.Queue())
     monkeypatch.setattr(tts, "_in_flight", 1)

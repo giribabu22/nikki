@@ -30,7 +30,7 @@ def test_windows_unlock_counts_as_verification(monkeypatch):
     w = _worker(monkeypatch, last_auth_ago=3 * 3600, away=False)
     w._on_auth_lock(locked=True)
     assert w._needs_reauth() is True
-    w._on_auth_lock(locked=False)  # signed back into Windows
+    w._on_auth_lock(locked=False)
     assert w._needs_reauth() is False
 
 

@@ -19,7 +19,6 @@ import json
 import tempfile
 from pathlib import Path
 
-# Ensure console logging never crashes on Windows cp1252 / OEM code pages
 for _s in (sys.stdout, sys.stderr):
     if _s is not None:
         try:
@@ -62,10 +61,6 @@ AI_PACKAGES_DIR = _writable_root() / "packages"
 STATE_FILE = _writable_root() / "bootstrap_done.json"
 
 
-# --- Helpers ----------------------------------------------------------------
-
-# --- Configuration ---------------------------------------------------------
-
 PACKAGES_CPU = [
     "torch==2.8.0",
     "torchaudio==2.8.0",
@@ -80,16 +75,9 @@ PACKAGES_CUDA = [
 ]
 CUDA_TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
 
-# A small machine (under ~8.5 GB RAM, no NVIDIA GPU) runs the low profile:
-# Whisper on ctranslate2 (no torch) and Windows' built-in voice instead of
-# OmniVoice. torch + torchaudio + transformers + omnivoice are ~1 GB of
-# download and disk it would never load, so it skips them.
 PACKAGES_LIGHT = [
     "ctranslate2>=4.4.0",
     "faster-whisper>=1.0.0",
-    # Kokoro, her default voice (nikki/interaction/kokoro_voice.py). The
-    # phonemizer + espeak-ng front end is GPL-3.0, so it's fetched here on
-    # the user's machine rather than bundled in the installer.
     "onnxruntime>=1.20",
     "phonemizer>=3.3",
     "espeakng-loader>=0.2.4",
@@ -141,8 +129,6 @@ OPTIONAL_PACKAGES = [
 ]
 
 
-# --- Helpers ----------------------------------------------------------------
-
 def mark_skipped() -> None:
     """Record that the user chose to skip post-install AI downloads."""
     _save_state(False, "skipped by user")
@@ -152,12 +138,10 @@ def _find_real_python() -> str | None:
     """Find a concrete, non-trampoline Python interpreter matching our major.minor."""
     v = f"{sys.version_info.major}.{sys.version_info.minor}"
 
-    # 1. If not frozen and sys.executable is a valid Python executable
     if not getattr(sys, "frozen", False):
         if sys.executable and os.path.isfile(sys.executable):
             return os.path.realpath(sys.executable)
 
-    # 2. Check uv-managed Python installations (resolve any NTFS junctions)
     appdata = os.environ.get("APPDATA", "")
     if appdata:
         uv_py = Path(appdata) / "uv" / "python"
@@ -170,7 +154,6 @@ def _find_real_python() -> str | None:
                 if exe_direct.is_file():
                     return os.path.realpath(str(exe_direct))
 
-    # 3. Check standard Python installation directories
     candidates = [
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python" / f"Python{sys.version_info.major}{sys.version_info.minor}" / "python.exe",
         Path(f"C:/Python{sys.version_info.major}{sys.version_info.minor}/python.exe"),
@@ -180,7 +163,6 @@ def _find_real_python() -> str | None:
         if c.is_file():
             return os.path.realpath(str(c))
 
-    # 4. Check PATH (skipping WindowsApps redirector and resolving realpath)
     import shutil
     for name in [f"python{v}", "python", "python3", "py"]:
         p = shutil.which(name)
@@ -200,7 +182,6 @@ def _find_installer() -> tuple[str, list[str]]:
     import shutil
     real_py = _find_real_python()
 
-    # 1. Prefer uv if available -- it's fast, robust, and handles downloads cleanly
     uv = shutil.which("uv")
     if not uv:
         for p in [
@@ -219,11 +200,9 @@ def _find_installer() -> tuple[str, list[str]]:
             cmd += ["--python", f"{sys.version_info.major}.{sys.version_info.minor}"]
         return ("uv", cmd)
 
-    # 2. Use pip with the real python interpreter
     if real_py:
         return ("pip", [real_py, "-m", "pip", "install"])
 
-    # Fallback to sys.executable or plain python
     py = sys.executable if not getattr(sys, "frozen", False) else (shutil.which("python") or "python")
     return ("pip", [py, "-m", "pip", "install"])
 
@@ -236,7 +215,6 @@ def _pip(args: list[str], progress_cb=None) -> bool:
         AI_PACKAGES_DIR.mkdir(parents=True, exist_ok=True)
         target_args = ["--target", str(AI_PACKAGES_DIR)]
 
-    # Strip duplicate 'install' from args if base_cmd already includes it
     clean_args = []
     has_install = "install" in base_cmd
     for a in args:
@@ -246,7 +224,6 @@ def _pip(args: list[str], progress_cb=None) -> bool:
 
     cmd = base_cmd + target_args + clean_args
 
-    # Clean PATH so PyInstaller _internal DLLs don't conflict with Python subprocess
     env = dict(os.environ)
     if getattr(sys, "frozen", False):
         bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
@@ -282,21 +259,18 @@ def _has_package(name: str) -> bool:
     base = name.split(">=")[0].split("==")[0].split("[")[0].strip()
     mod_name = base.replace("-", "_")
 
-    # 1. Try importing or checking spec
     try:
         if importlib.util.find_spec(mod_name) is not None:
             return True
     except Exception:
         pass
 
-    # 2. Check if installed in AI_PACKAGES_DIR
     if AI_PACKAGES_DIR.is_dir():
         for item in AI_PACKAGES_DIR.iterdir():
             stem = item.name.lower().replace("-", "_")
             if stem == mod_name.lower() or stem.startswith(f"{mod_name.lower()}-") or stem.startswith(f"{mod_name.lower()}."):
                 return True
 
-    # 3. Check via pip show on real Python
     real_py = _find_real_python()
     if real_py:
         try:
@@ -342,8 +316,6 @@ def _load_state() -> dict:
     except Exception:
         return {}
 
-
-# --- Main bootstrap ---------------------------------------------------------
 
 def bootstrap(progress_cb=None) -> bool:
     """Download and install all required AI dependencies.
@@ -399,7 +371,6 @@ def bootstrap(progress_cb=None) -> bool:
         core_pkgs = PACKAGES_CPU
         extra_index = None
 
-    # Check if all components are already present in the environment or AI_PACKAGES_DIR
     core_missing = [p for p in core_pkgs if not _has_package(p)]
     opt_missing = [p for p in optional_pkgs if not _has_package(p)]
 
@@ -417,7 +388,6 @@ def bootstrap(progress_cb=None) -> bool:
     else:
         log("[CPU] No NVIDIA GPU -- downloading CPU-only packages.", 10)
 
-    # Install core packages (torch, ctranslate2, faster-whisper) if missing
     if core_missing:
         args = ["install", "--upgrade"] + core_missing
         if extra_index:
@@ -432,7 +402,6 @@ def bootstrap(progress_cb=None) -> bool:
     else:
         log("[OK] Core AI packages already present.", 70)
 
-    # Install optional packages (transformers, omnivoice, sounddevice) if missing
     for pkg in opt_missing:
         log(f"[*] Installing optional package: {pkg}...", 80)
         _pip(["install", pkg], progress_cb=lambda line: log(line, 85))
@@ -444,12 +413,10 @@ def bootstrap(progress_cb=None) -> bool:
 
 def needs_bootstrap() -> bool:
     """Returns True if bootstrapping hasn't completed successfully yet."""
-    # Ensure AI_PACKAGES_DIR is in sys.path so downloaded packages can be imported
     if AI_PACKAGES_DIR.is_dir() and str(AI_PACKAGES_DIR) not in sys.path:
         sys.path.insert(0, str(AI_PACKAGES_DIR))
     state = _load_state()
     if not state.get("done"):
-        # Check if packages are already importable regardless of state file
         missing = []
         for pkg in _key_imports():
             try:
@@ -460,7 +427,6 @@ def needs_bootstrap() -> bool:
             _save_state(True, "verified present")
             return False
         return True
-    # Verify key packages actually importable
     missing = []
     for pkg in _key_imports():
         try:

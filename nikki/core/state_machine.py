@@ -40,8 +40,6 @@ REACTING = "reacting"
 _TIER_ORDER = (IDLE, AMBIENT, ATTENTION, CONVERSATION, REACTING)
 _TIER_RANK = {name: i for i, name in enumerate(_TIER_ORDER)}
 
-# Every Bubble.status value (existing + the new "speaking"/"reacting") maps
-# to a tier here.
 STATUS_TIER = {
     "idle": IDLE,
     "listening": CONVERSATION,

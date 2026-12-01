@@ -73,14 +73,12 @@ RECOMMENDED_MODELS = [
 
 def find_ollama_executable() -> Path | None:
     """Find ollama.exe or 'ollama app.exe' on the system."""
-    # 1. Check PATH
     which_ollama = shutil.which("ollama")
     if which_ollama:
         p = Path(which_ollama)
         if p.is_file():
             return p
 
-    # 2. Check standard Windows AppData locations
     local_app_data = os.getenv("LOCALAPPDATA")
     if local_app_data:
         app_candidates = [
@@ -91,7 +89,6 @@ def find_ollama_executable() -> Path | None:
             if c.is_file():
                 return c
 
-    # 3. Check Program Files
     program_files = os.getenv("ProgramFiles")
     if program_files:
         candidate = Path(program_files) / "Ollama" / "ollama.exe"
@@ -109,7 +106,6 @@ def is_installed() -> bool:
 def is_running(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
     """True if the Ollama HTTP server is running and responding."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
-        # Under test runner, avoid making real network socket calls unless mocked
         return False
     clean = base_url.replace("/v1", "").rstrip("/")
     try:
@@ -314,12 +310,7 @@ def get_hardware_recommendation() -> dict:
         }
 
 
-# --- Startup: make the configured brain actually answer -------------------
-
-# Ollama names an untagged model "<name>:latest"; embedding models can't chat.
 _EMBED_HINTS = ("embed", "bge-", "minilm", "nomic")
-# Biggest model that still answers a desktop-pet turn quickly on a consumer
-# GPU (a 7B q4 is ~4.7 GB); anything larger is only used if it's all there is.
 _FAST_MODEL_MAX_BYTES = int(5.5 * 1024**3)
 
 
@@ -370,5 +361,5 @@ def prepare_brain() -> str:
             os.environ["NIKKI_LLM_MODEL"] = ",".join(chosen)
             return f"brain: {','.join(configured) or '(none)'} not installed, using {chosen[0]}"
         return f"brain: Ollama ready with {chosen[0]}"
-    except Exception as exc:  # startup must never die on the brain
+    except Exception as exc:
         return f"brain: Ollama check failed ({exc})"

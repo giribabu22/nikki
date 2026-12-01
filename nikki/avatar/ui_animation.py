@@ -17,26 +17,22 @@ from nikki.ui.ui_shared import _ANIM_TICK_MS, _CELEBRATE_DURATION_S, _COLORS, _S
 
 _ACTION_FRAME_MS = {
     "idle": 750,
-    "walk": 130,  # relaxed, natural stride pacing (~7.7 fps)
-    "run": 90,   # Phase 12 gap-fill: chase mode -- faster than walk, but clear and readable
-    "dance": 105, # music reaction: rhythmic, smooth jig
+    "walk": 130,
+    "run": 90,
+    "dance": 105,
     "sleepy": 950,
     "turn": 110,
     "sit_down": 135,
     "stand_up": 135,
     "sitting": 750,
     "bow": 175,
-    "cheer": 125, # game-win celebration flourish
-    "wave": 160,  # farewell/greeting wave
-    # Character 2.0 Phase 12 gap-fill: one-shot gestures, generated skins
-    # only (built-in sheet still needs an artist -- ANIMATION_ART_SPEC.md).
+    "cheer": 125,
+    "wave": 160,
     "sad": 160,
     "thank_you": 160,
     "tease": 155,
     "apology": 160,
     "stretch": 155,
-    # Mood-idle poses (rows 17-24) -- tempo matches each pose's energy:
-    # nervous/silly read as jittery, proud/grateful as slow and composed.
     "happy": 240,
     "curious": 480,
     "playful": 190,
@@ -47,44 +43,20 @@ _ACTION_FRAME_MS = {
     "shocked": 200,
 }
 
-# Actions whose art doesn't already carry a mood-specific face -- see the
-# comment on _paint_accessories' _draw_mood_mouth call for why turn/
-# sit_down/stand_up/bow are excluded.
 _MOOD_NEUTRAL_ACTIONS = {"idle", "walk", "run", "sitting"}
 
-# Face-anchor fractions (of the widget's current height) for the default
-# standing pose, derived from make_avatar.py's own layout math (row 0,
-# col 0: bottom=94, body h=56, dy=0 -> body_top=38, eye_y=body_top+h*0.44
-# =62.64, mouth center ~eye_y+8.5=71.14, out of the 104-tall frame canvas)
-# and confirmed by rendering the generated frame with test gridlines at
-# each candidate fraction. Every head-anchored procedural overlay below
-# (hat/headphones/sunglasses/x-eyes/the mood mouth) reads off these instead
-# of guessing, since the accessories were originally tuned against the old
-# hand-drawn sheet's proportions -- swapping in the procedural "nikki" art
-# (make_avatar.py) shifted the head lower in the frame and left them all
-# floating above the actual head until this recalibration.
 _FACE_EYE_Y_FRAC = 0.60
 _FACE_MOUTH_Y_FRAC = 0.685
 _HEAD_TOP_Y_FRAC = 0.20
-# The same, for the 3D model in its compact framing (measured on Michelle).
 _HEAD_TOP_3D_FRAC = 0.09
 _FACE_3D_Y_FRAC = 0.17
 
-_BLINK_MS = (2_000, 6_000)  # (min, max) delay between blinks
+_BLINK_MS = (2_000, 6_000)
 _BLINK_DURATION_MS = 150
-_BOUNCE_DURATION_S = 0.8  # length of the happy hop after an answer finishes
+_BOUNCE_DURATION_S = 0.8
 
 
 class AnimationMixin:
-    # (dx_frac, start_dy_frac, color) for each confetti piece -- a fixed
-    # scatter that falls from near the top of the widget toward the bottom,
-    # procedural like the accessories above rather than new art. Kept
-    # strictly inside [0, w] x [0, h]: the Bubble widget is sized exactly to
-    # the sprite frame with no margin, so anything drawn above y=0 or
-    # outside x=[0, w] gets silently clipped by Qt and never actually
-    # renders -- an earlier version placed pieces above the pet's head
-    # (negative dy) and off the left/right edges, which is why the
-    # celebration looked like it wasn't showing up at all.
     _CONFETTI_PIECES = (
         (-0.35, 0.00, QColor(255, 90, 90)),
         (-0.18, 0.05, QColor(255, 200, 60)),
@@ -110,13 +82,13 @@ class AnimationMixin:
         self._blinking = False
         self._schedule_next_blink()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
-        self._paint_hand_play_marker(painter)  # under her feet, so drawn first
+        self._paint_hand_play_marker(painter)
         if self._avatar_3d is not None and self._drag_offset is None and not self._falling:
-            self._paint_ground_shadow(painter)  # under the 3D model (drawn on top of this widget)
+            self._paint_ground_shadow(painter)
 
         if self._avatar_3d is not None:
             if self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
@@ -129,10 +101,6 @@ class AnimationMixin:
             if self._celebrating():
                 self._draw_confetti(painter)
         elif self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
-            # The pet itself carries these states -- no red/yellow bubble.
-            # A soft breathing glow plus state-specific flourishes render
-            # whether or not sprite art is available (the drawn face gets
-            # the matching expressions), so the signal never gets weaker.
             self._paint_active(painter)
         elif self._use_sprites and self._action_frames:
             tilt = 90 if self._playing_dead() else (18 * self._facing if self._falling else 0)
@@ -189,10 +157,6 @@ class AnimationMixin:
 
     def _paint_sprite(self, painter: QPainter, tilt: float = 0.0, offset_y: int = 0) -> None:
         frame_file = self._action_frames[self._frame_index % len(self._action_frames)]
-        # walk/dance now use genuinely direction-specific art (see
-        # sprites.WALK_RIGHT/WALK_LEFT) and must never be mirrored; every
-        # other clip only has one drawn direction, so it still flips to face
-        # the way the pet's actually facing.
         directional_clip = self._action in ("walk", "dance")
         frame = sprites.pixmap(frame_file, flipped=(not directional_clip) and self._facing < 0)
         painter.save()
@@ -202,10 +166,6 @@ class AnimationMixin:
             painter.translate(-self.width() / 2, -self.height() / 2)
         if offset_y:
             painter.translate(0, offset_y)
-        # drawPixmap(QRect, QPixmap) scales the frame to fill the widget's
-        # current size -- a no-op at the default 1.0 size_scale (the widget
-        # is already resized to the frame's native size), and how a resized
-        # pet (appearance.py's size preference) actually gets bigger/smaller.
         painter.drawPixmap(self.rect(), frame)
         painter.restore()
         self._paint_accessories(painter)
@@ -224,9 +184,6 @@ class AnimationMixin:
             self._draw_bowtie(painter)
         if self.worker.context.music_playing:
             self._draw_headphones(painter)
-        # Weather-driven (weather_watch.py, NIKKI_HOME_LOCATION) -- live
-        # condition, not a stored preference, layered on top of whatever
-        # manual outfit/headphones are already showing.
         if self._weather_condition == "sunny":
             self._draw_sunglasses(painter)
         elif self._weather_condition == "rain":
@@ -240,19 +197,6 @@ class AnimationMixin:
             and self._action in _MOOD_NEUTRAL_ACTIONS
             and not self._playing_dead()
         ):
-            # The mood-idle poses (rows 17-24) only cover the *resting*
-            # pose -- walk/run/the held sit pose reuse the same generic
-            # face for every mood (moods.py's BASE_CLIP only ever swaps the
-            # resting clip). A small procedural mouth layered on top, same
-            # vocabulary as the non-sprite fallback face's FACE_MOUTH,
-            # keeps the mood legible while wandering or sitting too.
-            #
-            # Deliberately NOT extended to turn/sit_down/stand_up/bow: those
-            # are brief squash-and-settle one-shots where the character's
-            # actual on-canvas position shifts a lot frame to frame (see
-            # make_avatar.py rows 3/4/7's `scale`/`dy` math) -- a
-            # fixed-fraction overlay would drift off the shrunken/sunk face
-            # mid-transition instead of sitting on it.
             self._draw_mood_mouth(painter)
 
     def _draw_hat(self, painter: QPainter) -> None:
@@ -272,7 +216,7 @@ class AnimationMixin:
         painter.save()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(200, 40, 60)))
-        cx, cy = w * 0.5, h * 0.78  # sits at the neck/chest, below the mouth
+        cx, cy = w * 0.5, h * 0.78
         size = w * 0.12
         left = QPolygon([
             QPoint(int(cx - size), int(cy - size * 0.6)),
@@ -343,16 +287,10 @@ class AnimationMixin:
         mood = getattr(self, "_performance_mood", None) or self.mood
         mouth = FACE_MOUTH.get(mood, "neutral")
         if getattr(self, "_mouth_open", False):
-            mouth = "o"  # mid-syllable while she's talking (performance.mouth_open)
+            mouth = "o"
         if mouth == "neutral":
             return
         w, h = self.width(), self.height()
-        # The held sit pose (make_avatar.py row 4's last frame) is shorter
-        # and squatter than idle/walk (w 62 vs 54, h 42 vs 56, bottom 96 vs
-        # 94), which shifts its face noticeably lower in the frame -- reusing
-        # idle's _FACE_MOUTH_Y_FRAC there lands the mouth up around the eyes
-        # instead. Calibrated the same way (test gridlines against the
-        # rendered frame), not derived algebraically from the pose's params.
         mouth_y_frac = 0.78 if self._action == "sitting" else _FACE_MOUTH_Y_FRAC
         cx, cy = w * 0.5, h * mouth_y_frac
         mw, mh = w * 0.14, h * 0.07
@@ -423,34 +361,19 @@ class AnimationMixin:
         eye_w = 6
         listening = state == "listening"
         thinking = state == "thinking"
-        # While listening the pet blinks attentively -- brief, frequent
-        # blinks driven by the animation phase (the normal blink timer only
-        # runs while idle).
         blink_now = self._blinking or (listening and (self._phase % 3.2) < 0.5)
-        # Nikki Performance Controller: while a spoken line with its own
-        # emotion is live, the face wears THAT emotion (ui_speech.py's
-        # _poll_speech sets _performance_mood for the line's duration);
-        # otherwise the persistent mood as always -- so a shocked line is
-        # drawn with an 'o' mouth even when the ambient mood is happy.
         face_mood = getattr(self, "_performance_mood", None) or self.mood
         eye_h = 2 if (blink_now or face_mood in FACE_SLEEPY_EYES) else 8
 
         pupil_offset = 2 * self._facing
         pupil_dy = -2 if thinking else 0
         if not self._is_wandering and state is None:
-            # Phase 12 gap-fill ("look_at_window"): while pursuing the
-            # OBSERVE goal (goals.py, coding-context curiosity) and
-            # standing still, glance toward the active window instead of
-            # the cursor -- same clamped pupil-offset math as the ordinary
-            # cursor glance below, just pointed at a different target.
             window_rect = self._window_gaze_target()
             if window_rect is not None:
                 wleft, wtop, wright, wbottom = window_rect
                 window_center = self.mapFromGlobal(QPoint(int((wleft + wright) / 2), int((wtop + wbottom) / 2)))
                 pupil_offset = max(-2, min(2, (window_center.x() - cx) / 12))
             else:
-                # Glance toward the actual cursor while standing still --
-                # small, clamped offset, not literal eye tracking.
                 cursor = self.mapFromGlobal(QCursor.pos())
                 pupil_offset = max(-2, min(2, (cursor.x() - cx) / 12))
 
@@ -459,13 +382,12 @@ class AnimationMixin:
         for side in (-1, 1):
             ex, ey = cx + side * eye_dx, cy + eye_dy
             painter.drawEllipse(int(ex - eye_w / 2), int(ey - eye_h / 2), eye_w, eye_h)
-            if eye_h > 3:  # only draw a pupil when the eye isn't a closed/sleepy slit
+            if eye_h > 3:
                 painter.setBrush(QBrush(QColor(255, 255, 255)))
                 painter.drawEllipse(int(ex - 1 + pupil_offset), int(ey - 1 + pupil_dy), 2, 2)
                 painter.setBrush(QBrush(QColor(20, 20, 20)))
 
         if thinking:
-            # A small thoughtful 'o' mouth.
             painter.setBrush(QBrush(QColor(20, 20, 20)))
             painter.drawEllipse(int(cx - 2), int(cy + 6), 4, 4)
         else:
@@ -489,7 +411,6 @@ class AnimationMixin:
                     painter.setPen(Qt.NoPen)
                     painter.drawEllipse(int(cx - 3), int(cy + 5), 6, 7)
                 elif is_speaking_open:
-                    # As wide as her voice is loud (performance.mouth_level).
                     level = float(getattr(self, "_mouth_level", 1.0) or 0.0)
                     height = 3 + round(4 * min(max(level, 0.0), 1.0))
                     painter.setPen(Qt.NoPen)
@@ -510,18 +431,14 @@ class AnimationMixin:
         pulse = 1.5 + 1.3 * math.sin(self._phase * 1.4)
         glow_r = self.width() / 2 - 2 + pulse
         if listening:
-            # Listening glow is fresh blue (#64b5f6)
             accent = QColor(100, 181, 246, 75)
         elif thinking:
-            # Thinking keeps its warm amber (#ffd54f)
             accent = QColor(255, 205, 110, 75)
         else:
-            # Speaking glow reflects the mood glow
             base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW.get("happy", (255, 158, 196)))
             if hasattr(self, "worker") and hasattr(self.worker, "state") and hasattr(self.worker.state, "needs"):
                 base = mood_bias.glow_tint(base, self.worker.state.needs)
             accent = QColor(*base, 70)
-        # A soft glow that fades out at its edge, like light -- not a flat disc.
         gradient = QRadialGradient(self.width() / 2, self.height() / 2, glow_r)
         gradient.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 80))
         gradient.setColorAt(0.6, QColor(accent.red(), accent.green(), accent.blue(), 40))
@@ -533,13 +450,11 @@ class AnimationMixin:
             int(glow_r * 2), int(glow_r * 2),
         )
         if self._avatar_3d is not None:
-            pass  # drawn (and leaned/glowing) by the 3D scene, on top of this
+            pass
         elif self._use_sprites and self._action_frames:
             if listening:
-                # Lean slightly toward whoever it's listening to.
                 self._paint_sprite(painter, tilt=3.0 * self._facing)
             else:
-                # A gentle sway while it mulls the request over.
                 self._paint_sprite(painter, offset_y=int(1.5 * math.sin(self._phase * 2.0)))
         else:
             self._paint_face(painter, state=self.status)
@@ -556,7 +471,6 @@ class AnimationMixin:
         level = self.worker.level_meter.level
         side = 1 if self._facing > 0 else -1
         cx = self.width() / 2 + side * 15
-        # From her head: mid-frame on the sprite, up at her face on the 3D model.
         cy = self.height() * _FACE_3D_Y_FRAC if self._avatar_3d is not None else self.height() / 2 - 8
         base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW["happy"])
         painter.setPen(QPen(QColor(*base, 170), 2))
@@ -576,7 +490,6 @@ class AnimationMixin:
         classic 'thinking...' cue."""
         bw, bh = 22, 14
         bx = 2 if self._facing > 0 else self.width() - 2 - bw
-        # Beside her head: the 3D window keeps headroom above her hair.
         by = int(self.height() * _HEAD_TOP_3D_FRAC) if self._avatar_3d is not None else 2
         painter.setBrush(QBrush(QColor(255, 255, 255, 235)))
         painter.setPen(QPen(QColor(160, 160, 170, 200), 1))
@@ -619,8 +532,8 @@ class AnimationMixin:
             self._sync_action()
             self._advance_animation()
         self._poll_speech()
-        self._director_tick()  # her mode, from this tick's state (voice included)
-        self._sync_avatar_3d()  # after _poll_speech: a line's body action is already set
+        self._director_tick()
+        self._sync_avatar_3d()
         self._emotion_tick()
         self._poll_debug_hud()
         self._publish_proximity()
@@ -634,8 +547,6 @@ class AnimationMixin:
     def _celebrating(self) -> bool:
         return time.monotonic() < self._celebrating_until
 
-    # -- Sprite animation ---------------------------------------------------
-
     def _set_action(self, name: str, frames: list[str], on_done=None) -> None:
         """on_done=None means "loop forever" (idle/walk/sleepy/sitting); a
         callback means "play once, then call this" (turn/sit_down/stand_up/
@@ -646,14 +557,6 @@ class AnimationMixin:
         frame 0 each time; one-shot calls always restart, since callers only
         trigger those at a real event (a new wander, a quip), never per-tick.
         """
-        # Comparing frame-list *identity*, not just the action name, matters
-        # now that "walk" can mean either sprites.WALK_RIGHT or
-        # sprites.WALK_LEFT: a mid-walk direction change is still named
-        # "walk" both before and after, so a name-only guard would silently
-        # keep playing the old direction's frames forever once the pet
-        # turned around. Module-level clip constants (sprites.IDLE etc.) are
-        # the same list object every time they're passed in, so this still
-        # correctly no-ops repeated same-clip calls from _sync_action.
         if on_done is None and self._action == name and self._action_frames is frames:
             return
         self._action = name
@@ -670,13 +573,6 @@ class AnimationMixin:
         mid-clip) counts as finished and gets replaced by the right looping
         clip instead of looping the one-shot forever."""
         if self.status != "idle" or self._drag_offset is not None:
-            # The pet itself now carries the listening/thinking states
-            # visually, so stand in the neutral pose for them instead of
-            # freezing in whatever it was last doing -- but never interrupt
-            # a one-shot that's mid-playback (its on_done callback owns
-            # what happens next, e.g. a turn finishing into a walk), or the
-            # chain would be dropped and the pet could stop wandering.
-            # Being held stays frozen, as before.
             if (
                 self.status in ("listening", "thinking")
                 and self._drag_offset is None
@@ -684,7 +580,6 @@ class AnimationMixin:
             ):
                 self._set_action("idle", sprites.IDLE)
             elif self.status == "speaking":
-                # Never show walk/run or sleep while speaking without a performance body action
                 if self._action in ("walk", "run", "sleepy"):
                     self._set_action("idle", sprites.IDLE)
             return
@@ -697,29 +592,15 @@ class AnimationMixin:
             if time.monotonic() < self._forced_until:
                 self._apply_forced_pose()
                 return
-            self._cancel_forced_pose()  # timer's up -- fall through to the normal cycle below
+            self._cancel_forced_pose()
         if self._playing_dead():
-            # Stay frozen in the sit pose _execute_reaction set -- paintEvent
-            # tilts it and draws X eyes for the duration; _revive_from_death
-            # ends this on its own timer, not a per-tick check here.
             return
         if getattr(self, "_os_idle_napping", False) and sprites.SLEEPY:
-            # Asleep (idle nap, or after good night) stays asleep -- the
-            # mood pose below used to replace the nap on the very next tick.
             self._set_action("sleepy", sprites.SLEEPY)
             return
         if time.monotonic() < self._dancing_until and not self._is_wandering:
-            # Generated skins ship a real dance clip (arms up, bounce); the
-            # built-in sheet has none, so it falls back to the walk clip sped
-            # up -- same little jig either way.
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif self._is_wandering:
-            # Phase 12 gap-fill ("run"): a chase session already moves
-            # faster than a normal wander (_CHASE_SPEED_MULT, ui_wander.py)
-            # -- reuse the exact same WALK_RIGHT/WALK_LEFT frames, just
-            # cycled at "run"'s faster _ACTION_FRAME_MS, so the legs
-            # visibly keep pace with the higher ground speed instead of
-            # looking like a slide.
             if self._following and (self._cursor_mode == "chase" or getattr(self, "_gait", "walk") == "run"):
                 self._set_action("run", self._walk_clip())
             else:
@@ -736,14 +617,6 @@ class AnimationMixin:
                 else:
                     self._set_action("happy", sprites.HAPPY if sprites.HAPPY else sprites.IDLE)
             else:
-                # Every other mood points at its own dedicated pose
-                # (make_avatar.py rows 17-24) -- MOOD_CLIP_FRAMES is read
-                # live off the sprites module (not cached), so a skin swap
-                # mid-session picks up the new skin's frames immediately,
-                # same as every other clip constant here. A skin that
-                # hasn't been regenerated with rows 17-24 yet (or grumpy's
-                # row 11 on the built-in sheet before this pass) resolves
-                # an empty list and falls straight back to idle.
                 frames = self._MOOD_CLIP_FRAMES().get(base_clip) or []
                 if frames:
                     self._set_action(base_clip, frames)
@@ -786,4 +659,4 @@ class AnimationMixin:
             self._on_action_done = None
             callback()
         else:
-            self._frame_index = 0  # loop
+            self._frame_index = 0

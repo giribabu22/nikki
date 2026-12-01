@@ -40,7 +40,7 @@ class FakeSession:
 
 
 def _voices() -> dict[str, np.ndarray]:
-    table = lambda v: np.full((kv.MAX_PHONEMES, 1, 4), v, dtype=np.float32)  # noqa: E731
+    table = lambda v: np.full((kv.MAX_PHONEMES, 1, 4), v, dtype=np.float32)
     return {"af_heart": table(1.0), "af_sky": table(3.0), "bf_emma": table(5.0)}
 
 
@@ -53,16 +53,14 @@ def _voice(session=None, phonemize=None) -> kv.KokoroVoice:
     )
 
 
-# -- wanted / installed -----------------------------------------------------
-
 @pytest.mark.parametrize(
     ("backend", "installed", "tiny", "expected"),
     [
-        ("", True, False, True),  # auto, installed: the default voice
-        ("", True, True, False),  # auto on a tiny machine: the light voice
-        ("", False, False, False),  # not installed
-        ("kokoro", True, True, True),  # asked for outright
-        ("kokoro", False, False, False),  # asked for but missing
+        ("", True, False, True),
+        ("", True, True, False),
+        ("", False, False, False),
+        ("kokoro", True, True, True),
+        ("kokoro", False, False, False),
         ("omnivoice", True, False, False),
         ("light", True, False, False),
     ],
@@ -82,8 +80,6 @@ def test_variant_defaults_to_fp32_and_accepts_int8(monkeypatch):
     monkeypatch.setenv("NIKKI_KOKORO_MODEL", "bogus")
     assert kv.variant() == "fp32"
 
-
-# -- download -----------------------------------------------------------------
 
 def _pin(monkeypatch, payloads: dict[str, bytes]) -> None:
     """Point the model specs at small fake payloads with matching hashes."""
@@ -115,7 +111,7 @@ def test_download_fetches_missing_files_and_verifies_them(monkeypatch, tmp_path)
     assert not list(tmp_path.glob("*.part"))
 
     fetched.clear()
-    kv.download(which="fp32", model_dir=tmp_path, fetch=fetch)  # nothing missing: no network at all
+    kv.download(which="fp32", model_dir=tmp_path, fetch=fetch)
     assert fetched == []
 
 
@@ -148,8 +144,6 @@ def test_load_without_files_or_packages_is_unavailable(monkeypatch, tmp_path):
         kv.KokoroVoice(model_dir=tmp_path)
 
 
-# -- voices -------------------------------------------------------------------
-
 def test_parse_voice_single_and_blend():
     assert kv.parse_voice("af_heart") == [("af_heart", 1.0)]
     assert kv.parse_voice("af_heart:70, af_sky:30") == [("af_heart", 0.7), ("af_sky", 0.3)]
@@ -164,7 +158,7 @@ def test_style_blends_presets_by_weight_and_picks_language():
     assert np.allclose(blend.table, 0.75 * 1.0 + 0.25 * 3.0)
     assert blend.lang == "en-us"
     assert voice.style("bf_emma").lang == "en-gb"
-    assert voice.style("af_heart") is voice.style("af_heart")  # cached
+    assert voice.style("af_heart") is voice.style("af_heart")
 
 
 def test_unknown_voice_falls_back_to_the_default():
@@ -172,8 +166,6 @@ def test_unknown_voice_falls_back_to_the_default():
     assert np.allclose(voice.style("zz_nobody").table, 1.0)
     assert np.allclose(voice.style("not a : valid spec:x").table, 1.0)
 
-
-# -- text batching and audio helpers ------------------------------------------
 
 def test_short_text_is_one_batch():
     assert kv.split_phonemes("  hello   there. ") == ["hello there."]
@@ -185,7 +177,7 @@ def test_long_text_splits_at_sentences_within_the_limit_and_keeps_everything():
     batches = kv.split_phonemes(text, limit=100)
     assert all(0 < len(b) <= 100 for b in batches)
     assert " ".join(batches) == " ".join(text.split())
-    assert all(b.endswith(".") for b in batches)  # cut at sentence ends, not mid-sentence
+    assert all(b.endswith(".") for b in batches)
 
 
 def test_an_unbroken_run_is_sliced_rather_than_dropped():
@@ -207,8 +199,6 @@ def test_shift_pitch_resamples_by_the_factor():
     assert kv.shift_pitch(audio, 1.0) is audio
 
 
-# -- generate -----------------------------------------------------------------
-
 def test_generate_returns_float32_audio_with_padded_tokens_and_style_row():
     session = FakeSession()
     voice = _voice(session)
@@ -219,7 +209,7 @@ def test_generate_returns_float32_audio_with_padded_tokens_and_style_row():
     feed = session.feeds[0]
     tokens = feed["tokens"][0].tolist()
     assert tokens[0] == 0 and tokens[-1] == 0 and len(tokens) == len("hello there.") + 2
-    assert np.allclose(feed["style"], 3.0)  # af_sky's row
+    assert np.allclose(feed["style"], 3.0)
     assert float(feed["speed"][0]) == 1.0
 
 
@@ -235,8 +225,7 @@ def test_mood_pitch_instruct_keeps_the_length_and_slows_the_model():
     plain = voice.generate("good morning.", speed=1.0)[0]
     higher = voice.generate("good morning.", speed=1.0, instruct="high pitch")[0]
     assert float(session.feeds[1]["speed"][0]) == pytest.approx(1.0 / 1.06)
-    # The speech itself (not the trimmed silence around it) lasts as long.
-    spoken = lambda audio: int(np.count_nonzero(np.abs(audio) > 0.25))  # noqa: E731
+    spoken = lambda audio: int(np.count_nonzero(np.abs(audio) > 0.25))
     assert abs(spoken(higher) - spoken(plain)) <= 0.02 * spoken(plain)
 
 
@@ -298,8 +287,6 @@ def test_importing_tts_loads_none_of_kokoros_packages():
     assert [line for line in out.stdout.splitlines() if line.startswith("HEAVY=")] == ["HEAVY="]
 
 
-# -- tts.py: picking, loading, falling back -------------------------------------
-
 def test_every_avatar_voice_has_a_valid_kokoro_spec():
     for name, voice in tts.VOICES.items():
         assert kv.parse_voice(voice.kokoro), name
@@ -333,7 +320,7 @@ def test_load_model_prefers_kokoro_and_warms_it_up(monkeypatch):
     monkeypatch.setattr(kv, "load", lambda progress_cb=None, which=None: calls.append("load") or voice)
     assert tts._load_model() is voice
     assert calls == ["load"]
-    assert voice._session.feeds  # the warm-up line ran
+    assert voice._session.feeds
 
 
 def test_load_model_turns_kokoro_failure_into_voice_stack_unavailable(monkeypatch):
@@ -354,7 +341,7 @@ def test_each_avatar_gets_its_own_kokoro_style():
     robot = tts._load_or_bootstrap_voice(voice, tts.VOICES["robot"])
     assert isinstance(michelle, kv.KokoroStyle) and isinstance(robot, kv.KokoroStyle)
     assert robot.pitch == tts.VOICES["robot"].kokoro_pitch
-    nikki = tts._load_or_bootstrap_voice(voice)  # the default voice
+    nikki = tts._load_or_bootstrap_voice(voice)
     assert nikki.pitch == tts.VOICES[tts.DEFAULT_VOICE].kokoro_pitch
 
 
@@ -374,7 +361,7 @@ def test_worker_falls_back_to_the_light_voice_when_kokoro_cannot_load(monkeypatc
     monkeypatch.setattr(tts, "_load_kokoro", lambda progress_cb=None: (_ for _ in ()).throw(tts.VoiceStackUnavailable("offline")))
     monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
     monkeypatch.setattr(tts, "_queue", __import__("queue").Queue())
-    tts._queue.put(None)  # stop as soon as it's ready
+    tts._queue.put(None)
     tts._worker()
     assert loaded == [tts._SAMPLE_RATE]
     assert tts._KOKORO_VOICE is False and tts._LIGHT_VOICE is True

@@ -19,10 +19,10 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass
 class MemoryRecord:
-    content: str  # human-readable text -- what's actually remembered
-    source: str  # "voice" | "bus_event" | ... -- where this came from
-    confidence: float = 1.0  # 0-1, how sure this is correct/still true
-    importance: float = 0.5  # 0-1, weighed against age when pruning
+    content: str
+    source: str
+    confidence: float = 1.0
+    importance: float = 0.5
     created_at: float = field(default_factory=time.time)
     last_used_at: float = field(default_factory=time.time)
 

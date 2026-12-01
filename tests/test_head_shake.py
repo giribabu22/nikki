@@ -63,9 +63,6 @@ def _stationary_samples(n=8, duration=0.5, jitter=0.0):
     ]
 
 
-# -- accept cases -----------------------------------------------------------
-
-
 def test_clean_shake_is_detected():
     samples = _shake_samples(amplitude=18.0, duration=0.7)
     result = evaluate_shake(samples)
@@ -109,11 +106,7 @@ def test_detect_shake_returns_a_gesture_event_with_expected_fields():
     assert event.timestamp == samples[-1].timestamp
 
 
-# -- reject cases -------------------------------------------------------
-
-
 def test_single_left_right_turn_is_rejected_as_insufficient_reversals():
-    # Only one reversal (LEFT then RIGHT/settle) -- a real shake needs two.
     samples = _single_turn_samples(amplitude=18.0, duration=0.5)
     result = evaluate_shake(samples)
     assert result.is_shake is False
@@ -180,13 +173,6 @@ def test_detect_shake_returns_none_for_a_rejected_trajectory():
     assert detect_shake(samples) is None
 
 
-# -- repeated / duplicate handling -------------------------------------
-#
-# Same reasoning as test_head_nod.py: detect_shake/evaluate_shake are pure
-# and stateless -- duplicate suppression for a sustained shake is a Day 10
-# cooldown/edge-triggering concern, not something this layer tracks.
-
-
 def test_same_window_evaluated_twice_gives_identical_results():
     samples = _shake_samples(amplitude=18.0, duration=0.7)
     first = evaluate_shake(samples)
@@ -201,13 +187,9 @@ def test_two_separate_shake_windows_each_detected_independently():
     assert detect_shake(second_shake) is not None
 
 
-# -- irregular timestamps -------------------------------------------------
-
-
 def test_irregular_timestamps_are_still_detected_correctly():
     base = _shake_samples(amplitude=18.0, duration=0.7, n=16)
     uneven_fracs = [i / 15 for i in range(16)]
-    # perturb spacing without changing first/last -- dense in the middle
     uneven_fracs = sorted(set([0.0] + [f**1.3 for f in uneven_fracs[1:-1]] + [1.0]))
     resampled = [
         HeadMotionSample(yaw=s.yaw, pitch=s.pitch, roll=s.roll, timestamp=frac * 0.7)
@@ -215,9 +197,6 @@ def test_irregular_timestamps_are_still_detected_correctly():
     ]
     result = evaluate_shake(resampled)
     assert result.duration == pytest.approx(0.7)
-
-
-# -- confidence shape -----------------------------------------------------
 
 
 def test_confidence_increases_monotonically_with_amplitude():

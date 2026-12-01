@@ -44,7 +44,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# -- line pools, moved verbatim from ui.py (do not reword; tests pin them) --
 
 PROXIMITY_LINES = ["Oh, hi there!", "Oo, you're close!", "Hello!", "*peeks up at you*"]
 
@@ -68,12 +67,8 @@ DRAG_ANNOYED_LINES = [
     "Alright, alright, put me down!",
 ]
 
-# Dropped somewhere off the toolbar strip it's allowed to walk on -- gravity
-# takes over and it drops straight back down (ui_drag.py's _step_fall), landing
-# with the same squash-bounce as the click/jump flourish.
 FALL_LINES = ["Whoaaa!", "Oof!", "Down we go!", "Gravity wins again!"]
 
-# Shoved or flicked fast with the cursor on the desktop:
 PUSHED_LINES = [
     "Whoa!",
     "Hey! Watch it!",
@@ -91,7 +86,7 @@ PUSHED_GRUMPY_LINES = [
     "Okay, that's really not funny anymore.",
 ]
 
-CLICK_LINES = []  # click->jump is visual only, no line
+CLICK_LINES = []
 
 DOUBLE_CLICK_LINES = ["Whoa!", "A double click, huh?", "*startled*"]
 
@@ -120,16 +115,8 @@ PETTED_LINES = [
     "*leans into it*",
 ]
 
-# A game invitation, never a refusal: "Nope, not today!" came out of
-# nowhere in a live run and sounded like she was turning you down.
 RUN_AWAY_LINES = ["Catch me if you can!", "*bolts*", "Can't catch me!"]
 
-# Cursor-relational play (ui_wander.py's _try_start_follow/_settle_beside_cursor):
-# a chase session gets its own start line (mirrors run_away above, which
-# already announces a flee) and its own triumphant catch line (mirrors the
-# calm SIT_BESIDE_LINES below, which stays reserved for a plain follow
-# settling in beside the cursor) -- pursuing and catching should read
-# differently from casually keeping pace.
 CHASE_START_LINES = ["Come here, you!", "I'm gonna get you!", "*takes off after the cursor*"]
 
 GOTCHA_LINES = ["Gotcha!", "Got you!", "*pounces triumphantly*", "Ha! Caught you!"]
@@ -150,9 +137,6 @@ WEATHER_SNOW_LINES = ["Ooh, snow! *bundles up*", "Brr, it's snowing out there."]
 
 WEATHER_SUNNY_LINES = ["Sunny out! *puts on sunglasses*", "What a bright day!"]
 
-# Quick Draw (camera-based, see games.target_shoot_camera): a landed shot
-# publishes "quick_draw_hit" -- the death/revive flourish itself (tilt,
-# X eyes, freeze) lives in ui_reactions.py's "die" animation handling.
 DEATH_LINES = [
     "You got me! *dramatic collapse*",
     "Ugh... tell my charger... I loved her...",
@@ -167,11 +151,6 @@ REVIVE_LINES = [
     "Respawned! Try to miss next time.",
 ]
 
-# Any mini-game win/loss (commands.py's _play_game/_play_gated_game publish
-# game_win/game_loss on the bus for every game, not per-game) -- a little
-# celebration or good-natured trolling on top of whatever line the game
-# itself already said, same "layer a reaction on the bus event" pattern as
-# quick_draw_hit above.
 GAME_WIN_LINES = [
     "Woohoo, you win! *confetti explosion*",
     "Yes! Nailed it! Victory is yours!",
@@ -179,18 +158,10 @@ GAME_WIN_LINES = [
     "You got me! Nice work, champ!",
 ]
 
-# Gesture-control reactions (nikki/perception/gestures.py's held-shape -> reaction
-# bridge, see _GESTURE_REACTION_EVENTS there): a fist or a point held for
-# _GESTURE_REACTION_FRAMES while gesture control is running. "always"
-# rather than idle-gated, since holding a gesture on purpose is a deliberate
-# interaction, not idle-time ambient chatter.
 GESTURE_FIST_LINES = ["Ooh, a fist bump?", "*bumps back*", "Grabby hands!"]
 
 GESTURE_POINT_LINES = ["What are you pointing at?", "*looks where you're pointing*", "Ooh, over there?"]
 
-# Hand play's held shapes (nikki/perception/hand_play.py) -- deliberate
-# requests for an action, so their animations are the point and the lines
-# stay short.
 HAND_WAVE_LINES = ["Hi!", "Hello!", "*waves back*", "Hey there!"]
 HAND_FIST_LINES = ["Yeah!", "Woo!", "Let's go!"]
 HAND_THUMBS_UP_LINES = ["Thanks!", "Yay!", "*beams*", "Aww, thank you!"]
@@ -203,20 +174,12 @@ GAME_LOSS_LINES = [
     "I win this one -- don't feel too bad about it.",
 ]
 
-# -- the declarative table ------------------------------------------------
 
-# event_name -> list of entries (the first matching entry wins; today each
-# event has exactly one, kept as a list so later phases can layer more).
 REACTIONS = {
     "proximity": [
-        # M8: 600s (was 25) -- the first real-use journal showed cursor-play
-        # lines among the chattiest; once per ten minutes is plenty.
         {"lines": PROXIMITY_LINES, "cooldown_s": 600, "condition": "idle_and_not_dragging", "mood": "curious"},
     ],
     "music": [
-        # Ambient reaction while music plays -- dance only, no speech, so
-        # Nikki stays quiet between songs (see "long_listening" below for
-        # the one comment per multi-song session).
         {
             "cooldown_s": 120,
             "chance": 0.4,
@@ -224,10 +187,6 @@ REACTIONS = {
             "animation": "dance",
         },
     ],
-    # Fires once per _LONG_LISTENING_SONGS (web_actions.poll_song_change,
-    # polled from the worker's background tick) -- a short remark after a
-    # real listening session instead of chatter every couple of minutes.
-    # cooldown_s is just a safety net; the song-count gate is the real one.
     "long_listening": [
         {"lines": MUSIC_LINES, "cooldown_s": 60, "condition": "music_ok", "mood": "playful"},
     ],
@@ -247,8 +206,6 @@ REACTIONS = {
         {"lines": PUSHED_LINES, "cooldown_s": 3, "condition": "always", "animation": "stumble", "mood": "shocked"},
     ],
     "fell": [
-        # At most once a minute (line and landing together): moving her
-        # around repeatedly doesn't replay "Gravity wins again!".
         {"lines": FALL_LINES, "cooldown_s": 60, "condition": "always", "animation": "landing", "mood": "shocked"},
     ],
     "click": [
@@ -258,78 +215,41 @@ REACTIONS = {
         {"lines": DOUBLE_CLICK_LINES, "cooldown_s": 0, "condition": "always", "animation": "surprised", "mood": "shocked"},
     ],
     "meeting_started": [
-        # ambient False: said directly -- by the time it plays, the meeting
-        # is already in progress, and ambient lines stay silent in meetings.
         {"lines": MEETING_STARTED_LINES, "cooldown_s": 0, "condition": "always", "action": "quiet_mode", "mood": "content", "ambient": False},
     ],
-    # Phase 12 / E4: a window moved/resized nearby (WindowMoveWatcher) -- the
-    # pet loses its balance and stumbles (baked reaction from the physics sandbox).
     "window_moved": [
-        # M8: the stumble stays, the line goes -- moving windows is constant
-        # and "Careful with that window!" was the most repeated line in the
-        # first real-use journal (8 of 39 unprompted lines in 2.5 hours).
         {"cooldown_s": 15, "condition": "idle_and_not_dragging", "animation": "stumble", "mood": "shocked"},
     ],
-    # EMO-style: affection's multi-day grace decay actually applying means
-    # you've genuinely been away a while -- worth a visible reaction, not
-    # just a quieter number nobody sees. Long cooldown since "ignored" itself
-    # is already rare (see affection.py's grace period).
     "ignored": [
         {"lines": SULK_LINES, "cooldown_s": 3600, "condition": "idle_and_not_dragging", "animation": "sulk", "mood": "grumpy"},
     ],
-    # Cursor-relational play: a press-and-hold (not a quick tap/drag) reads
-    # as petting rather than pickup; reuses the same happy-hop flourish as
-    # the click reaction. Chase/run-away sessions (ui_wander.py's cursor-shadowing
-    # state machine) fire these on start/settle -- no new animation, just a
-    # line, same as drag/teased.
     "petted": [
         {"lines": PETTED_LINES, "cooldown_s": 2, "condition": "always", "animation": "jump", "mood": "happy"},
     ],
     "run_away": [
-        {"lines": RUN_AWAY_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},  # M8: was 0
+        {"lines": RUN_AWAY_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},
     ],
-    # Chase's own start/catch pair -- mirrors run_away above (announces the
-    # flee) and sit_beside below (announces a plain follow settling in), but
-    # for the pursuing side of cursor-relational play instead of fleeing or
-    # casually keeping pace. "jump" reuses the same bounce flourish as
-    # click/petted for the pounce, no new animation code.
     "chase_start": [
-        {"lines": CHASE_START_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},  # M8: was 0
+        {"lines": CHASE_START_LINES, "cooldown_s": 300, "condition": "always", "mood": "playful"},
     ],
     "chase_caught": [
         {"lines": GOTCHA_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "excited"},
     ],
     "sit_beside": [
-        {"lines": SIT_BESIDE_LINES, "cooldown_s": 300, "condition": "always", "mood": "happy"},  # M8: was 0
+        {"lines": SIT_BESIDE_LINES, "cooldown_s": 300, "condition": "always", "mood": "happy"},
     ],
-    # OS session awareness (session_watch.py, ui_reactions.py's _on_session_locked/
-    # _on_session_woke/_on_idle_state): fires on unlock, waking from sleep,
-    # or returning from an OS-idle nap -- "runs to greet you when you
-    # unlock" / "knows when you return". A shared cooldown means an unlock
-    # immediately followed by a wake-from-sleep event (very common -- they
-    # usually happen together) reads as one greeting, not two.
     "welcomed_back": [
-        {"lines": WELCOME_BACK_LINES, "cooldown_s": 600, "condition": "idle_and_not_dragging", "animation": "jump", "mood": "happy"},  # M8: was 60
+        {"lines": WELCOME_BACK_LINES, "cooldown_s": 600, "condition": "idle_and_not_dragging", "animation": "jump", "mood": "happy"},
     ],
-    # Dev-workflow delight (dev_watch.py, an opt-in build-status file):
-    # cheers a green build, looks disappointed at a red one -- not
-    # idle-gated, since a build finishing is exactly the kind of thing
-    # worth interrupting a wander for.
     "build_success": [
         {"lines": BUILD_SUCCESS_LINES, "cooldown_s": 0, "condition": "always", "animation": "jump", "mood": "excited"},
     ],
     "build_failure": [
         {"lines": BUILD_FAILURE_LINES, "cooldown_s": 0, "condition": "always", "animation": "sulk", "mood": "grumpy"},
     ],
-    # Opt-in downloads-folder watch (NIKKI_DOWNLOAD_WATCH=true).
     "download_completed": [
         {"prefix": DOWNLOAD_COMPLETED_PREFIX, "cooldown_s": 0, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],
-    # Weather-driven visuals (weather_watch.py, NIKKI_HOME_LOCATION) -- the
-    # accessory itself (umbrella/sunglasses) is drawn continuously by ui.py
-    # while the condition holds; this is just the one-shot ambient comment
-    # for newly entering that condition. Long cooldown as a safety net --
-    # the watcher itself only fires on a real condition change anyway.
     "weather_rain": [
         {"lines": WEATHER_RAIN_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging", "mood": "content"},
     ],
@@ -339,22 +259,9 @@ REACTIONS = {
     "weather_sunny": [
         {"lines": WEATHER_SUNNY_LINES, "cooldown_s": 1800, "condition": "idle_and_not_dragging", "mood": "happy"},
     ],
-    # Camera-based Quick Draw (games.target_shoot_camera, published by
-    # commands.py on a landed shot) -- not idle-gated: getting hit should
-    # interrupt whatever the pet's doing, same reasoning as build_success/
-    # build_failure above.
     "quick_draw_hit": [
         {"lines": DEATH_LINES, "cooldown_s": 0, "condition": "always", "animation": "die", "mood": "shocked"},
     ],
-    # Every mini-game's win/loss (see games.py) routes through commands.py's
-    # _play_game/_play_gated_game, which publish these two on the bus --
-    # not idle-gated, since finishing a game you were just playing should
-    # always get the flourish.
-    # ambient: False -- a game's win/loss is a direct consequence of
-    # something you just did, not idle flavor chatter, so it skips the
-    # shared ambient-speech gap (see _execute_reaction). Without this, two
-    # games played within AMBIENT_SPEECH_GAP_S of each other would silently
-    # drop the second one's celebrate/troll line.
     "game_win": [
         {"lines": GAME_WIN_LINES, "cooldown_s": 0, "condition": "always", "animation": "celebrate", "ambient": False, "mood": "excited"},
     ],
@@ -367,8 +274,6 @@ REACTIONS = {
     "gesture_point": [
         {"lines": GESTURE_POINT_LINES, "cooldown_s": 20, "condition": "always", "mood": "curious"},
     ],
-    # Hand play's held shapes. hand_play.py already spaces them ~2 s apart
-    # and fires once per hold, so the table only adds a short safety gap.
     "hand_play_wave": [
         {"lines": HAND_WAVE_LINES, "cooldown_s": 2, "condition": "always", "animation": "wave", "mood": "happy"},
     ],
@@ -391,8 +296,6 @@ def condition_met(name: str, ctx: dict) -> bool:
     if name == "idle_and_not_dragging":
         return ctx.get("status") == "idle" and not ctx.get("dragging", False)
     if name == "music_ok":
-        # dance only while idle, not being held, not mid-wander, not already
-        # dancing (same gates the old _check_music enforced inline)
         return (
             ctx.get("status") == "idle"
             and not ctx.get("dragging", False)
@@ -440,11 +343,9 @@ def resolve_reaction_speech(
         ctx_dict.update(payload)
     text = (payload or {}).get("text") or ctx_dict.get("text") or ""
 
-    # If the entry has no lines and no prefix, it is visual only (e.g. click -> jump)
     if not entry.get("prefix") and not entry.get("lines"):
         return None, entry.get("mood"), entry.get("animation")
 
-    # Try dynamic LLM generation via intelligence.evaluate_proactive_opportunity first
     try:
         from nikki.ai import intelligence
         if hasattr(intelligence, "evaluate_proactive_opportunity"):
@@ -452,7 +353,6 @@ def resolve_reaction_speech(
             if opp is not None:
                 should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
                 if not should_speak:
-                    # Autonomous brain chose silence
                     return None, None, None
                 speech = opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
                 if speech and str(speech).strip():
@@ -462,7 +362,6 @@ def resolve_reaction_speech(
     except Exception as exc:
         logger.debug("Dynamic speech evaluation for %s failed: %s", event, exc)
 
-    # Clean fallback when offline or during tests without mock
     if entry.get("prefix") and text:
         return f"{entry['prefix']}{text}", entry.get("mood"), entry.get("animation")
     if entry.get("lines"):

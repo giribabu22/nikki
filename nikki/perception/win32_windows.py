@@ -17,8 +17,6 @@ from dataclasses import dataclass
 
 _SHELL_CLASSES = ("Progman", "Shell_TrayWnd", "WorkerW")
 
-# Spoken app names -> process name (without .exe). Anything not listed is
-# matched against process names and titles as spoken.
 PROCESS_ALIASES = {
     "file explorer": "explorer",
     "files": "explorer",
@@ -42,7 +40,7 @@ PROCESS_ALIASES = {
 class WindowInfo:
     hwnd: int
     title: str
-    process: str  # lowercase exe name, e.g. "notepad.exe"; "" if unreadable
+    process: str
     pid: int
     class_name: str
     minimized: bool
@@ -54,12 +52,12 @@ def _top_level(include_minimized: bool) -> list[tuple[int, str, int, str, bool]]
     shell. Empty (never raises) without win32gui or if the walk fails."""
     try:
         import win32gui
-        import win32process  # GetWindowThreadProcessId lives here, not in win32gui
+        import win32process
     except ImportError:
         return []
     import ctypes
 
-    self_pid = ctypes.windll.kernel32.GetCurrentProcessId()  # noqa: PLW1508
+    self_pid = ctypes.windll.kernel32.GetCurrentProcessId()
     out: list[tuple[int, str, int, str, bool]] = []
 
     def _cb(hwnd, _extra):
@@ -104,7 +102,7 @@ def enumerate_windows() -> list[tuple[str, tuple[int, int, int, int]]]:
         try:
             out.append((title, win32gui.GetWindowRect(hwnd)))
         except Exception:
-            pass  # closed between the walk and the rect read
+            pass
     return out
 
 
@@ -133,7 +131,7 @@ def list_windows(include_minimized: bool = True) -> list[WindowInfo]:
 class WindowGeometry:
     """Where one window is right now, in native (physical) pixels."""
 
-    rect: tuple[int, int, int, int]  # the visible frame: left, top, right, bottom
+    rect: tuple[int, int, int, int]
     visible: bool
     minimized: bool
     maximized: bool
@@ -150,7 +148,6 @@ def visible_rect(hwnd: int) -> tuple[int, int, int, int] | None:
         from ctypes import wintypes
 
         rect = wintypes.RECT()
-        # DWMWA_EXTENDED_FRAME_BOUNDS = 9
         if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
             return rect.left, rect.top, rect.right, rect.bottom
     except Exception:
@@ -193,7 +190,7 @@ def root_window_at(x: int, y: int) -> int | None:
         import win32gui
 
         child = win32gui.WindowFromPoint((int(x), int(y)))
-        return win32gui.GetAncestor(child, 2) if child else None  # GA_ROOT
+        return win32gui.GetAncestor(child, 2) if child else None
     except Exception:
         return None
 
@@ -265,7 +262,7 @@ def window_at_point(x: int, y: int) -> tuple[int, str] | None:
         return None
     try:
         child = win32gui.WindowFromPoint((int(x), int(y)))
-        hwnd = win32gui.GetAncestor(child, 2) if child else 0  # GA_ROOT
+        hwnd = win32gui.GetAncestor(child, 2) if child else 0
         title = win32gui.GetWindowText(hwnd) if hwnd else ""
     except Exception:
         return None
@@ -284,9 +281,9 @@ def focus_window(hwnd: int) -> bool:
             return False
 
         if win32gui.IsIconic(hwnd):
-            ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            ctypes.windll.user32.ShowWindow(hwnd, 9)
 
-        ctypes.windll.user32.ShowWindow(hwnd, 5)  # SW_SHOW
+        ctypes.windll.user32.ShowWindow(hwnd, 5)
         win32gui.SetForegroundWindow(hwnd)
         return True
     except Exception:
@@ -353,10 +350,10 @@ def snap_window(hwnd: int, side: str = "left") -> bool:
         if not hwnd or not win32gui.IsWindow(hwnd):
             return False
 
-        ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        ctypes.windll.user32.ShowWindow(hwnd, 9)
 
         work_area = wintypes.RECT()
-        if not ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):  # SPI_GETWORKAREA
+        if not ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
             rect = (0, 0, 1920, 1080)
         else:
             rect = (work_area.left, work_area.top, work_area.right, work_area.bottom)
@@ -426,8 +423,7 @@ def snap_app(app_name: str, side: str = "left") -> bool:
     return False
 
 
-# -- Staying on top -------------------------------------------------------------
-_GW_HWNDPREV = 3  # GetWindow: the window just above in z-order
+_GW_HWNDPREV = 3
 _DWMWA_CLOAKED = 14
 _HWND_TOPMOST = -1
 _SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE, _SWP_SHOWWINDOW = 0x0001, 0x0002, 0x0010, 0x0040

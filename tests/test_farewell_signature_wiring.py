@@ -42,7 +42,7 @@ def _patch_common(monkeypatch):
 
 def test_farewell_uses_signature_line_when_roll_passes(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always passes the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble()
     b._quit_with_farewell()
     assert spoken
@@ -53,7 +53,7 @@ def test_farewell_uses_signature_line_when_roll_passes(monkeypatch):
 
 def test_farewell_falls_back_to_farewell_lines_when_roll_fails(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line roll
+    monkeypatch.setattr("random.random", lambda: 0.999)
     b = _bare_bubble()
     b._quit_with_farewell()
     assert spoken

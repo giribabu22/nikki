@@ -19,7 +19,7 @@ from nikki.mind.day_plan import PlanStore
 from nikki.mind.suggestions import SuggestionLog
 from nikki.mind.user_goals import GoalStore
 
-AFTERNOON = datetime(2026, 11, 12, 14, 50)  # 73% through a 9-17 day
+AFTERNOON = datetime(2026, 11, 12, 14, 50)
 
 
 @pytest.fixture
@@ -56,7 +56,7 @@ def _deliver(state, now):
     state.agenda.delivered([proposal])
     state.suggestions.mark_shown(proposal.data["suggestion"], now.timestamp() + 1)
     kind, context = proposal.thread
-    state.threads.open(kind, proposal.text, context)  # real clock: the store judges expiry by it
+    state.threads.open(kind, proposal.text, context)
     return proposal
 
 
@@ -68,7 +68,7 @@ def test_tick_queues_one_suggestion_with_its_evidence_and_thread(env):
     assert proposal.thread[0] == threads.SUGGESTION and proposal.thread[1]["kind"] == "reschedule_offer"
     assert proposal.data["evidence"] == "2 planned tasks unfinished; 73% of your working day has passed"
     assert env.log.get(proposal.data["suggestion"])["outcome"] is None
-    assert triggers.run_tick(env.state, AFTERNOON + timedelta(minutes=1)) is None  # nothing stacked within 20 minutes
+    assert triggers.run_tick(env.state, AFTERNOON + timedelta(minutes=1)) is None
 
 
 def test_nothing_is_proposed_when_nothing_is_due_or_stores_are_missing(env):
@@ -81,7 +81,7 @@ def test_yes_runs_the_offer_and_records_accepted(env):
     proposal = _deliver(env.state, AFTERNOON)
     assert commands._resolve_open_thread("yes please", env.state) is True
     assert env.log.get(proposal.data["suggestion"])["outcome"] == "accepted"
-    assert env.said  # "help me plan today" ran and spoke
+    assert env.said
     assert env.state.plan_store.lines(date.today()) or any("plan" in s.lower() or "left" in s.lower() for s in env.said)
 
 
@@ -111,24 +111,24 @@ def _offer_and_decline(env, day):
 
 
 def test_repeated_dismissals_quiet_a_kind_then_it_may_return(env):
-    days = [AFTERNOON + timedelta(days=i, minutes=i) for i in range(3)]  # a minute apart so each is past the 24 h wait
+    days = [AFTERNOON + timedelta(days=i, minutes=i) for i in range(3)]
     _offer_and_decline(env, days[0])
-    _offer_and_decline(env, days[1])  # two in a row: 24 h of quiet, long over by the next day
+    _offer_and_decline(env, days[1])
     assert env.log.outcomes("reschedule_offer") == ["dismissed", "dismissed"]
-    _offer_and_decline(env, days[2])  # three in a row: now 72 h
+    _offer_and_decline(env, days[2])
     day4 = AFTERNOON + timedelta(days=3, minutes=3)
     _plan_for(env, day4)
     assert env.log.blocked("reschedule_offer", day4.timestamp()) == "restraint"
     assert triggers.run_tick(env.state, day4) is None
     day6 = AFTERNOON + timedelta(days=5, minutes=5)
     _plan_for(env, day6)
-    assert triggers.run_tick(env.state, day6) is not None  # 72 h later it may ask again
+    assert triggers.run_tick(env.state, day6) is not None
 
 
 def test_ignored_offers_count_the_same_as_dismissed(env):
     triggers.run_tick(env.state, AFTERNOON)
     proposal = _deliver(env.state, AFTERNOON)
-    env.state.threads.active(now=time.time() + 3600)  # the thread expires unanswered
+    env.state.threads.active(now=time.time() + 3600)
     assert env.log.get(proposal.data["suggestion"])["outcome"] == "ignored"
 
 
@@ -138,7 +138,7 @@ def test_why_did_you_suggest_that_uses_the_evidence(env):
     cause = speech_arbiter.agenda_cause([proposal], AFTERNOON.timestamp())
     assert cause == "I suggested that because 2 planned tasks unfinished; 73% of your working day has passed."
     plain = SimpleNamespace(source="break_offer", data={}, created_at=0.0)
-    assert speech_arbiter.agenda_cause([plain], 1.0).startswith("I suggested a break")  # other sources unchanged
+    assert speech_arbiter.agenda_cause([plain], 1.0).startswith("I suggested a break")
 
 
 def test_meeting_prep_speaks_tasks_decision_and_lesson(env):
@@ -169,17 +169,17 @@ def test_suggested_actions_keep_the_registry_risk_tiers(env, monkeypatch):
     assert ran == ["a command"]
     monkeypatch.setattr(commands.REGISTRY, "match", lambda text: fake(Risk.MEDIUM))
     commands._run_suggested(env.state, "another")
-    assert ran == ["a command"] and env.state.threads.active().kind == threads.CONFIRM  # asked first
+    assert ran == ["a command"] and env.state.threads.active().kind == threads.CONFIRM
     env.state.threads.clear()
     monkeypatch.setattr(commands.REGISTRY, "match", lambda text: fake(Risk.HIGH))
     commands._run_suggested(env.state, "scary")
     assert ran == ["a command"] and env.said[-1] == "I can't do that one myself."
     monkeypatch.setattr(commands.REGISTRY, "match", lambda text: None)
-    commands._run_suggested(env.state, "unknown")  # silently nothing
+    commands._run_suggested(env.state, "unknown")
 
 
 def test_beat_marks_a_delivered_suggestion_shown(env):
-    from nikki.ui import ui_agenda  # noqa: F401  (module under test)
+    from nikki.ui import ui_agenda
     from tests.test_agenda_wiring import _bubble
 
     b = _bubble(suggestions=env.log, bus=env.bus)
@@ -225,7 +225,7 @@ def test_break_offers_back_off_after_two_declines_and_respect_mutes(env):
         sid = proposal.thread[1]["suggestion"]
         env.log.mark_shown(sid, time.time() - 2 * 3600)
         env.log.record_outcome(sid, "dismissed")
-        env.log._find(sid)["proposed_at"] = time.time() - 3 * 3600  # past the 1 h gap; only restraint is left
+        env.log._find(sid)["proposed_at"] = time.time() - 3 * 3600
     b._on_break_suggested(minutes=90)
     assert env.state.agenda.pending() == [] and env.log.blocked("break_offer") == "restraint"
     env.log.set_muted_all(False)
@@ -236,7 +236,7 @@ def test_long_session_keeps_its_approach_gesture_and_a_plain_state_still_works(e
     b._on_long_session(hours=6)
     (proposal,) = env.state.agenda.pending()
     assert proposal.gesture == "approach" and proposal.data["kind"] == "long_session"
-    plain = SimpleNamespace(agenda=Agenda())  # no suggestion log: exactly the old behaviour
+    plain = SimpleNamespace(agenda=Agenda())
     assert triggers.propose_logged(plain, "break_offer", "Want a break?", 0.6, 1200.0, "x", threads.BREAK_OFFER) is True
     only = plain.agenda.pending()[0]
     assert only.data == {} and only.thread == (threads.BREAK_OFFER, {})

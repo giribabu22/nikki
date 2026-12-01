@@ -22,9 +22,6 @@ class _FakeProcess:
         return self._cmdline
 
 
-# -- _pid_is_this_app ---------------------------------------------------
-
-
 def test_pid_is_this_app_true_for_a_matching_main_py_process(monkeypatch):
     monkeypatch.setattr(psutil, "Process", lambda pid: _FakeProcess(["python", "main.py", "--nikki"]))
     assert single_instance._pid_is_this_app(1234) is True
@@ -53,12 +50,8 @@ def test_pid_is_this_app_false_on_access_denied(monkeypatch):
 
 
 def test_pid_is_this_app_requires_both_main_py_and_nikki_in_cmdline(monkeypatch):
-    # "main.py" alone (some unrelated project's entry point) must not match.
     monkeypatch.setattr(psutil, "Process", lambda pid: _FakeProcess(["python", "main.py"]))
     assert single_instance._pid_is_this_app(1234) is False
-
-
-# -- acquire_or_exit / _release -------------------------------------------
 
 
 def test_acquire_writes_the_current_pid(monkeypatch):
@@ -83,19 +76,17 @@ def test_acquire_exits_when_a_matching_process_holds_the_lock(monkeypatch):
 
 
 def test_acquire_proceeds_when_the_lock_pid_is_a_different_app(monkeypatch):
-    # A stale lock file left by an unrelated process (or a crash where the
-    # PID got reused by something else entirely) must not block startup.
     single_instance.LOCK_FILE.write_text("999")
     monkeypatch.setattr(single_instance, "_pid_is_this_app", lambda pid: False)
     monkeypatch.setattr(single_instance.atexit, "register", lambda *_a: None)
-    single_instance.acquire_or_exit()  # must not raise/exit
+    single_instance.acquire_or_exit()
     assert single_instance.LOCK_FILE.read_text().strip() == str(single_instance.os.getpid())
 
 
 def test_acquire_proceeds_when_lock_file_content_is_not_a_valid_pid(monkeypatch):
     single_instance.LOCK_FILE.write_text("not-a-pid")
     monkeypatch.setattr(single_instance.atexit, "register", lambda *_a: None)
-    single_instance.acquire_or_exit()  # must not raise
+    single_instance.acquire_or_exit()
     assert single_instance.LOCK_FILE.read_text().strip() == str(single_instance.os.getpid())
 
 
@@ -106,13 +97,10 @@ def test_release_removes_the_lock_file_when_owned_by_this_process():
 
 
 def test_release_leaves_the_lock_file_when_owned_by_a_different_pid():
-    # A later process must never delete a lock file some OTHER, still-live
-    # instance now owns (e.g. this process lost a race and exited without
-    # ever truly acquiring it).
     single_instance.LOCK_FILE.write_text("424242")
     single_instance._release()
     assert single_instance.LOCK_FILE.exists()
 
 
 def test_release_is_a_safe_noop_when_lock_file_is_already_gone():
-    single_instance._release()  # must not raise
+    single_instance._release()

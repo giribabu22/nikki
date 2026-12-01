@@ -41,14 +41,13 @@ class BehaviorDecision:
     from logs after the fact."""
 
     action: str
-    intensity: str = "subtle"  # "subtle" | "engaged"
+    intensity: str = "subtle"
     speech_required: bool = False
     animation_hint: str | None = None
     target: str | None = None
     duration: float | None = None
     priority: str = state_machine.AMBIENT
     reason: str = ""
-    # Dynamic LLM communication additions:
     speech_text: str | None = None
     emotion: str | None = None
     body_action: str | None = None
@@ -65,19 +64,13 @@ class BrainSignals:
     focus_mode: str
     app: str | None
     affection_level: str
-    curiosity: float  # needs.snapshot()["curiosity"], 0-100
+    curiosity: float
     last_reaction_at: float
     cooldown_s: float
     now: float
     roll: float = 0.5
-    # Character 2.0 Phase 3: NikkiState.daily_life.current_goal, or None
-    # before Phase 3 wiring existed / no goal system attached -- optional
-    # and defaulted so every pre-Phase-3 caller/test keeps working.
     current_goal: str | None = None
-    # She already saw this app recently (you're bouncing between windows),
-    # so focusing it again isn't news worth a remark.
     app_seen_recently: bool = False
-    # User availability & focus signals for SpeechArbiter
     in_meeting: bool = False
     muted: bool = False
     input_quiet_s: float | None = None
@@ -123,7 +116,6 @@ def check_user_availability(
     else:
         return True, "ok"
 
-    # Fast-path checks for meetings, quiet focus modes (fullscreen/gaming/video), and rapid typing
     if speech_sigs.in_meeting:
         return False, "in_meeting"
     if speech_sigs.focus_mode in _QUIET_FOCUS_MODES:
@@ -165,7 +157,6 @@ def decide_proactive_opportunity(
     4. The LLM decides whether to speak or remain silent (returns None if silence).
     5. Returns a rich BehaviorDecision with dynamic speech, emotion, and body animation.
     """
-    # 1. State priority & tier
     if isinstance(signals, BrainSignals):
         if not _tier_ok(signals):
             return None
@@ -173,12 +164,10 @@ def decide_proactive_opportunity(
         if not signals.tier_ok:
             return None
 
-    # 2. Check user availability and focus using SpeechArbiter
     available, code = check_user_availability(signals, arbiter=arbiter)
     if not available:
         return None
 
-    # 3. Call dynamic LLM intelligence
     ctx = dict(context or {})
     if isinstance(signals, BrainSignals):
         ctx.update({
@@ -251,29 +240,22 @@ def decide_app_focus(
     """
     if not signals.app:
         return None
-    # 2/3. state priority + user availability via SpeechArbiter:
     if not _tier_ok(signals):
         return None
     available, code = check_user_availability(signals, arbiter=arbiter)
     if not available:
         return None
-    # 4. cooldown, and novelty: switching back to an app you were just in
-    # is not worth a comment, however long ago the last comment was.
     if not _cooldown_ok(signals):
         return None
     if signals.app_seen_recently:
         return None
-    # 5. emotional state: higher curiosity raises both the chance of
-    # reacting at all and how "engaged" the reaction reads.
     curiosity_factor = max(0.0, min(1.0, signals.curiosity / 100.0))
     if signals.roll > 0.3 + 0.7 * curiosity_factor:
         return None
     intensity = "engaged" if curiosity_factor >= 0.6 else "subtle"
-    # 6. current goal: a pet pursuing REST/NAP skips unprompted commentary.
     if signals.current_goal in ("REST", "NAP"):
         return None
 
-    # 7. Try dynamic proactive LLM opportunity evaluation first
     proactive = decide_proactive_opportunity(
         "app_focused",
         signals,
@@ -295,7 +277,6 @@ def decide_app_focus(
             animation_hint=proactive.animation_hint,
         )
 
-    # 8. Relationship/content check: fallback to context_module.reaction_for
     fallback_line = context_module.reaction_for(signals.app, state=state)
     if fallback_line is None:
         return None
@@ -316,28 +297,25 @@ def decide_app_focus(
     )
 
 
-# -- M2 (docs/NIKKI_MASTER_PLAN.md): one decision for everything unprompted --
-
-
 @dataclass(frozen=True)
 class AgentSignals:
     """What decide_next needs about right now, assembled by the caller
     (ui_agenda.py) -- plain data, Qt-free, like BrainSignals."""
 
-    now: float  # epoch seconds, the clock proposals use
-    tier_ok: bool  # an AMBIENT-tier line may start (not mid-conversation/drag/flourish)
-    away: bool  # locked screen, or the opt-in camera sees nobody
-    idle: bool  # OS input idle -- maybe reading at the desk, maybe not there
+    now: float
+    tier_ok: bool
+    away: bool
+    idle: bool
     in_meeting: bool
-    focus_mode: str  # DesktopContext.focus_mode
-    since_unprompted_s: float  # since Nikki last spoke up on her own
-    speech_factor: float = 1.0  # user_controls.quip_interval_factor(): >1 quieter, <1 chattier
+    focus_mode: str
+    since_unprompted_s: float
+    speech_factor: float = 1.0
     goal: str | None = None
-    last_return_at: float = 0.0  # Availability.last_return_at
-    chatter_ok: bool = True  # social_awareness.allows_chatter -- False while you work
-    muted: bool = False  # "mute" / focus mode / a menu sleep pose
-    question_pending: bool = False  # Nikki asked something moments ago that's still unanswered
-    input_quiet_s: float | None = None  # since your last keystroke/mouse input; None = unknown
+    last_return_at: float = 0.0
+    chatter_ok: bool = True
+    muted: bool = False
+    question_pending: bool = False
+    input_quiet_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -350,13 +328,8 @@ class Delivery:
     reason: str
 
 
-# Two unprompted lines never start closer together than this, whatever
-# their urgency -- one thing at a time, with a breath in between.
 _MIN_BEAT_GAP_S = speech_arbiter.MIN_BEAT_GAP_S
-# Fullscreen games/video: as quiet as a meeting.
 _QUIET_FOCUS_MODES = ("fullscreen", "video")
-# Mid-typing or mid-click: she waits for a lull this long before speaking up
-# on her own, the way a person waits for you to finish your sentence.
 TYPING_PAUSE_S = speech_arbiter.TYPING_PAUSE_S
 
 
@@ -442,23 +415,12 @@ def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict
     )
 
 
-# -- Emotion -> behaviour: what her body does about what she just felt -------
-#
-# The emotion engine (nikki/ai/emotion_engine.py) decides *what she feels*;
-# this decides *what she does about it*. The reaction table (avatar/
-# reactions.py) still owns the spoken line for bus events; these gestures
-# are wordless and never change Bubble.status, so one landing mid-reply
-# can't end the conversation tier early. Keyed by the reaction's cause,
-# optionally narrowed by the mood it produced -- teasing that read as banter
-# (playful) gets a wink, teasing that annoyed her (grumpy) gets a huff.
-
-
 @dataclass(frozen=True)
 class GestureRule:
-    variants: tuple[str, ...]  # the gestures to choose from, least recently used first
-    tier: str  # the state_machine tier the gesture needs
-    familiar: tuple[str, ...] = ()  # extra variants once you're friends (familiar greetings)
-    flourish: bool = True  # decorative: skipped rather than repeated back to back
+    variants: tuple[str, ...]
+    tier: str
+    familiar: tuple[str, ...] = ()
+    flourish: bool = True
 
 
 _CONVERSATION = state_machine.CONVERSATION
@@ -481,13 +443,10 @@ EMOTIONAL_BEHAVIOURS: dict[tuple[str, str | None], GestureRule] = {
     ("user_said_goodnight", "sleepy"): GestureRule(("yawn_sleep",), _CONVERSATION, flourish=False),
     ("user_said_goodnight", "content"): GestureRule(("wave",), _CONVERSATION),
     ("cursor_play", None): GestureRule(("chase",), _ATTENTION, flourish=False),
-    # You smiled at the camera: she looks at you and brightens back.
     ("user_smiled", None): GestureRule(("look_at_user",), _ATTENTION, familiar=("hop",)),
     ("ignored", None): GestureRule(("look_at_user",), _AMBIENT, flourish=False),
 }
 
-# A decorative gesture isn't repeated within this long -- the second
-# compliment in a row gets a different flourish, or none.
 GESTURE_REPEAT_S = 45.0
 _FAMILIAR_LEVELS = ("friend", "close friend", "best friend")
 
@@ -497,13 +456,13 @@ class EmotionSignals:
     """What decide_emotional_response needs, assembled by the caller from
     the engine's new state and the live Bubble."""
 
-    cause: str | None  # the event behind the reaction (EmotionalState.cause)
+    cause: str | None
     mood: str | None
     intensity: float
-    current_tier: str  # state_machine.effective_tier right now
+    current_tier: str
     affection_level: str
     now: float
-    last_gesture_at: dict[str, float]  # gesture -> monotonic time last played
+    last_gesture_at: dict[str, float]
     settling: bool = False
 
 
@@ -542,10 +501,6 @@ def decide_emotional_response(signals: EmotionSignals) -> BehaviorDecision | Non
     )
 
 
-# Checking whether you're still around, while you're idle: she wakes from
-# her doze, looks for you, and settles back. Unanswered checks back off
-# (15 min, 30, 60) and stop after three until you come back -- curious,
-# never nagging.
 CHECK_ON_USER_BASE_S = 900.0
 CHECK_ON_USER_MAX_UNANSWERED = 3
 
@@ -553,12 +508,12 @@ CHECK_ON_USER_MAX_UNANSWERED = 3
 @dataclass(frozen=True)
 class CheckSignals:
     now: float
-    idle: bool  # OS input idle: maybe reading, maybe gone
-    away: bool  # locked screen / camera sees nobody -- certainly gone
-    tier_ok: bool  # nothing above IDLE in progress
-    idle_since: float  # monotonic time the idle stretch began
+    idle: bool
+    away: bool
+    tier_ok: bool
+    idle_since: float
     last_check_at: float
-    unanswered: int  # checks since the user was last active
+    unanswered: int
 
 
 def decide_check_on_user(signals: CheckSignals) -> BehaviorDecision | None:

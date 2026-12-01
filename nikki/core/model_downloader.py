@@ -136,12 +136,10 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
         _download_kokoro(tts, progress_cb)
         return
     if tts is not None and tts.voice_backend() == "light":
-        _mark_model_ready("tts")  # Windows' own voice: nothing to download
+        _mark_model_ready("tts")
         progress_cb(100, "Using Windows' built-in voice ✓")
         return
 
-    # tts imports torch/OmniVoice lazily: ask for them now, so "not loaded
-    # yet" isn't mistaken for "not installed".
     if tts is not None:
         tts._import_voice_stack()
     if tts is None or getattr(tts, "OmniVoice", None) is None:
@@ -164,7 +162,6 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
         )
 
     progress_cb(20, "Downloading OmniVoice weights from HuggingFace Hub (~650 MB on first run)…")
-    # Pre-flight cuDNN check so we disable it before OmniVoice tries to use it
     _torch = getattr(tts, "torch", None)
     if _torch is not None and _torch.cuda.is_available():
         try:

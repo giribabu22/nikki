@@ -14,13 +14,8 @@ from pathlib import Path
 import psutil
 from mcp.server.mcpserver import MCPServer
 
-# Initialize MCP 2.x Server
 server = MCPServer("nikki-windows-automation")
 
-
-# ---------------------------------------------------------------------------
-# Network Tools
-# ---------------------------------------------------------------------------
 
 @server.tool()
 def get_wifi_details() -> str:
@@ -60,7 +55,6 @@ def get_wifi_details() -> str:
 @server.tool()
 def ping_host(host: str, count: int = 4) -> str:
     """Ping a network host or domain to test connectivity and packet latency."""
-    # Sanitize hostname to prevent command injection
     if not re.match(r"^[a-zA-Z0-9.-]+$", host):
         return f"Invalid hostname or IP address: {host}"
     count = max(1, min(count, 10))
@@ -96,10 +90,6 @@ def flush_dns_cache() -> str:
     except Exception as e:
         return f"Error flushing DNS cache: {str(e)}"
 
-
-# ---------------------------------------------------------------------------
-# File & Directory Tools
-# ---------------------------------------------------------------------------
 
 _ALLOWED_ROOTS = {
     "downloads": Path.home() / "Downloads",
@@ -156,7 +146,6 @@ def create_folder_backup(source_dir: str, backup_name: str = "") -> str:
     if not target_dir or not target_dir.is_dir():
         return f"Source directory '{source_dir}' is restricted or does not exist."
 
-    # Check disk space
     usage = psutil.disk_usage(target_dir.drive or "C:\\")
     free_gb = usage.free / (1024 ** 3)
     if free_gb < 2.0:
@@ -221,7 +210,6 @@ def organize_downloads(dry_run: bool = True) -> str:
             + "\n\nTo perform the moves, confirm execution."
         )
 
-    # Perform actual moves
     moved_count = 0
     for src, dst in planned_moves:
         try:
@@ -234,10 +222,6 @@ def organize_downloads(dry_run: bool = True) -> str:
 
     return f"Successfully organized {moved_count} files in Downloads."
 
-
-# ---------------------------------------------------------------------------
-# System & Process Tools
-# ---------------------------------------------------------------------------
 
 @server.tool()
 def detailed_system_summary() -> str:
@@ -352,10 +336,6 @@ def kill_process(pid: int, process_name: str = "") -> str:
         return f"Error terminating process: {str(e)}"
 
 
-# ---------------------------------------------------------------------------
-# Hardware Tools (Brightness & Microphone)
-# ---------------------------------------------------------------------------
-
 @server.tool()
 def set_display_brightness(level: int) -> str:
     """Set the primary monitor screen brightness (0 to 100 percent)."""
@@ -377,10 +357,6 @@ def set_display_brightness(level: int) -> str:
     except Exception as e:
         return f"Error setting brightness: {str(e)}"
 
-
-# ---------------------------------------------------------------------------
-# Main Entry Point
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     server.run("stdio")

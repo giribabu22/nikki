@@ -22,8 +22,8 @@ from nikki.core.intents import REGISTRY
 
 
 class Route(NamedTuple):
-    stage: str            # mute | conversation | intent | did_you_mean | ai | fallback
-    detail: str | None    # intent name, suggested command, or None
+    stage: str
+    detail: str | None
 
 
 def preview(text: str, ai: bool = True) -> Route:

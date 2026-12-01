@@ -18,12 +18,12 @@ def test_writes_only_on_change(tmp_path):
     log = body_log.BodyLog(tmp_path)
     t = datetime(2026, 11, 19, 10, 0).timestamp()
     assert _tick(log, t)
-    assert not _tick(log, t + 0.1)  # same state every tick: nothing written
+    assert not _tick(log, t + 0.1)
     assert _tick(log, t + 1, action="wave", clip="wave")
     assert _tick(log, t + 2, talking=True)
     rows = body_log.load(date(2026, 11, 19), tmp_path)
     assert [r["action"] for r in rows] == ["idle", "wave", "idle"]
-    assert set(rows[0]) == {"ts", "action", "clip", "mood", "talking", "mode", "model", "gesturing"}  # names only
+    assert set(rows[0]) == {"ts", "action", "clip", "mood", "talking", "mode", "model", "gesturing"}
 
 
 def test_old_days_pruned_and_forget_all(tmp_path):
@@ -51,15 +51,15 @@ def test_session_metrics():
         {"ts": t0 + 120, "action": "sit", "clip": "sit_sleep", "mood": "sleepy", "talking": False, "mode": "asleep"},
     ]
     journal = [
-        {"ts": t0 + 60.2, "kind": "nikki_said"},  # waved during this line
-        {"ts": t0 + 59.0, "kind": "feeling"},  # body changed 4 s later (wave)
-        {"ts": t0 + 100.0, "kind": "nikki_said"},  # no talking span: no body
+        {"ts": t0 + 60.2, "kind": "nikki_said"},
+        {"ts": t0 + 59.0, "kind": "feeling"},
+        {"ts": t0 + 100.0, "kind": "nikki_said"},
     ]
     m = report.session_metrics(body, journal, end_ts=t0 + 180)
-    assert m["awake_min"] == 2.0  # the asleep span is excluded
+    assert m["awake_min"] == 2.0
     assert m["lines"] == 2 and m["lines_with_body_share"] == 0.5
     assert m["feel_to_body_responded"] == "1/1" and m["feel_to_body_median_s"] == 4.0
-    assert m["longest_idle_s"] == 63.0  # idle (60 s) + idle while talking (3 s)
+    assert m["longest_idle_s"] == 63.0
     assert 0 < m["idle_share"] < 1
 
 

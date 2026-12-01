@@ -26,7 +26,6 @@ MICHELLE_SCENE_FILE = SCENE_DIR / "michelle" / "MichelleDesktopScene.qml"
 ROBOT_SCENE_FILE = SCENE_DIR / "robot" / "RobotDesktopScene.qml"
 
 
-# The 3D models the desktop pet can wear, as the right-click Avatar menu lists them.
 MODELS = (
     ("michelle", "Michelle (3D)"),
     ("human", "CloneX (3D)"),
@@ -35,25 +34,15 @@ MODELS = (
 )
 DEFAULT_MODEL = "michelle"
 
-# Pet action (ui_animation.py's _action names, plus "talk" for the start of a
-# spoken line) -> the model's own action name. A looping pet action (idle,
-# walk, the mood poses...) only ever maps onto a looping model action or onto
-# one in that model's _SELF_ENDING set: anything else would repeat a gesture
-# for as long as the mood lasts. Unlisted actions play the model's "idle".
 _ACTIONS = {
     "michelle": {
-        # walk: learned with physics in ../nikki-sim (balanced, 100% of tries) and
-        # imported by scripts/import_sim_clip.py -- see animations/sim_clips.json
         "idle": "idle", "walk": "sim_walk", "run": "sim_run", "sim_run": "sim_run", "dance": "sim_dance", "sim_dance": "sim_dance",
-        # Seated clips built from her own skeleton (scripts/make_michelle_sit.py);
-        # "pose" is her sad, head-down standing clip.
         "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
         "phone": "idle", "check_phone": "idle", "ball": "happy", "play_ball": "happy",
         "sad": "pose", "apology": "apology", "grumpy": "sulk", "dead": "pose",
         "bow": "bow", "thank_you": "thank_you", "talk": "talk",
         "cheer": "cheer", "stretch": "stretch", "wave": "wave", "tease": "tilt_head", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
         "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "sim_jump", "bounce": "sim_jump", "celebrate": "celebrate", "sulk": "sulk", "shrug": "shrug", "tilt_head": "tilt_head", "thoughtful": "thoughtful",
-        # E4 transitions and physical reactions from ../nikki-sim
         "walk_start": "walk_start", "walk_stop": "walk_stop",
         "balance": "sim_balance", "sim_balance": "sim_balance",
         "jump": "sim_jump", "sim_jump": "sim_jump",
@@ -97,23 +86,15 @@ _ACTIONS = {
     },
 }
 
-# Sitting on a ledge (a window's top edge): a model with a perch pose plays it
-# instead of its ground sit, and PERCH_DANGLE is the share of her height below
-# the seat line -- her dangling legs -- so the pet window can be placed with
-# the legs overlapping the window and the seat on its top edge (motion.
-# perch_position). Models without one sit on the edge as they do anywhere.
 PERCH_ACTION = {"michelle": "perch"}
-PERCH_DANGLE = {"michelle": 0.22}  # calibrated for 220x300 window so legs dangle over ledge
+PERCH_DANGLE = {"michelle": 0.22}
 
-# Model actions that hand back to idle by themselves when their clip ends (the
-# model QML's onFinished). The others loop until told otherwise.
 _SELF_ENDING = {
     "michelle": {
         "wave", "cheer", "happy", "shy", "surprise", "agree", "headShake", "bow", "thank_you", "stretch", "shrug",
         "tilt_head", "tease", "celebrate", "talk", "apology", "jump", "bounce", "walk_start", "walk_stop",
         "sim_jump", "sim_land_soft", "sim_land_hard", "sim_stumble_back", "sim_stumble_side", "sim_balance",
     },
-    # (CloneX and the robot: once-only since scripts/blend_3d_models.py's ENDINGS.)
     "human": {"jump", "cheer", "dance", "turn", "wave", "happy", "shy", "surprise"},
     "girl": {"Cheer", "Wave", "SitDown", "StandUp", "Expression_happy", "Expression_shy", "Expression_sad",
              "Expression_angry", "Expression_surprised"},
@@ -135,33 +116,23 @@ def canonical_model(name: str | None) -> str:
     return key if key in _ACTIONS else DEFAULT_MODEL
 
 
-# How far each scene turns her body toward her facing side at rest (its
-# targetYRotation), and walking (side-on).
 _BODY_YAW = {"michelle": 25.0, "human": 25.0, "girl": 18.0, "robot": 30.0}
 _TRAVEL_YAW = 75.0
 
-# -- body language ---------------------------------------------------------------
-# Where she looks (the Behavior Director's mode picks one, director.py):
-#   "user"         eye contact -- out of the screen, at you
-#   "cursor"       follows your pointer
-#   "near_cursor"  follows it while it's near her, otherwise lets the clip lead
-#   "ahead"        lets the clip lead (walking, focus)
-#   "down"         head lowered (asleep)
-LOOK_DEPTH_PX = 700.0  # how far "in front of" the screen the pointer counts as, for angles
+LOOK_DEPTH_PX = 700.0
 NEAR_CURSOR_PX = 450.0
 HEAD_YAW_LIMIT = 65.0
-EYE_CONTACT_PITCH = 4.0  # she sits low on the screen: you're a little above her
-THINK_AWAY = (24.0, 14.0)  # (yaw, pitch) of the look up-and-aside while she thinks
-GAZE_BREAK_EVERY_S = (4.0, 9.0)  # holding eye contact, she glances aside now and then...
-GAZE_BREAK_S = 0.7  # ...briefly -- unbroken staring reads as uncanny
+EYE_CONTACT_PITCH = 4.0
+THINK_AWAY = (24.0, 14.0)
+GAZE_BREAK_EVERY_S = (4.0, 9.0)
+GAZE_BREAK_S = 0.7
 GAZE_BREAK_ANGLE = (16.0, -6.0)
-TALK_BOB = 3.5  # head lift per open-mouth syllable, degrees
-LISTEN_LOUD = 0.2  # mic level that counts as you speaking (audio_level.py: 0-1)
-LISTEN_PAUSE_S = 0.5  # you went quiet this long after talking...
-LISTEN_MIN_TALK_S = 0.8  # ...having talked at least this long...
-LISTEN_NOD_GAP_S = 2.2  # ...and she hasn't nodded this recently: a nod
+TALK_BOB = 3.5
+LISTEN_LOUD = 0.2
+LISTEN_PAUSE_S = 0.5
+LISTEN_MIN_TALK_S = 0.8
+LISTEN_NOD_GAP_S = 2.2
 
-# Mood -> (head pitch, head tilt, clip pace): how a feeling shows in her body.
 MOOD_POSTURE: dict[str, tuple[float, float, float]] = {
     "happy": (3.0, 4.0, 1.05),
     "excited": (5.0, 0.0, 1.25),
@@ -204,7 +175,7 @@ class AvatarDriver:
         self._next_gaze_break = 0.0
         self._gaze_break_until = 0.0
         self._gaze_break_side = 1.0
-        self._heard_from = None  # when you started talking (listening), or None
+        self._heard_from = None
         self._heard_at = 0.0
         self._last_nod = float("-inf")
         self._nods = 0
@@ -212,7 +183,6 @@ class AvatarDriver:
     def _look(self, look: str, status: str, cursor: tuple[float, float], body_yaw: float, facing: int, now: float) -> tuple[float, float]:
         """(head yaw, pitch) relative to her body, for where she's looking."""
         if status == "thinking":
-            # People look up and away while they think, then back to you.
             return -body_yaw - facing * THINK_AWAY[0], THINK_AWAY[1]
         dx, dy = cursor
         if look == "near_cursor":
@@ -294,7 +264,6 @@ class AvatarDriver:
         target = self.action_for(action)
         if perched and action in ("sitting", "sit_down") and self.model in PERCH_ACTION:
             target = PERCH_ACTION[self.model]
-        # Her voice starting on an otherwise idle body: a small nod into the line.
         if voice_live and not self._voice_was_live and target == self.idle:
             target = (self._actions.get(expression) if expression else None) or self._actions.get("talk", target)
         elif status == "listening" and target == self.idle and "listen" in self._actions:
@@ -303,8 +272,6 @@ class AvatarDriver:
         sent = self._sent.get("action")
         if target == sent or (target == self.idle and sent in self._self_ending and playing == sent):
             target = sent
-        # The 2D "turn" clip is a look over her shoulder; in 3D she turns her
-        # body that way while it plays (the scene eases the rotation).
         body_facing = (1 if facing >= 0 else -1) * (-1 if action == "turn" else 1)
         travelling = action in ("walk", "run", "walk_start", "walk_stop")
         body_yaw = body_facing * (_TRAVEL_YAW if travelling else _BODY_YAW[self.model])
@@ -312,8 +279,6 @@ class AvatarDriver:
         self._listening_nod(status, mic_level, now)
         mood_pitch, mood_tilt, tempo = MOOD_POSTURE.get(mood, (0.0, 0.0, 1.0))
         if voice_live and mouth_level is not None:
-            # Quantized to tenths so a steady voice doesn't resend the scene
-            # every tick (the QML eases between values anyway).
             level = round(min(max(float(mouth_level), 0.0), 1.0), 1)
             voice_level = round(0.25 + 0.75 * level, 2)
             talk_bob = round(TALK_BOB * level, 2)
@@ -327,7 +292,7 @@ class AvatarDriver:
             or (perched and self.model not in PERCH_ACTION)
         )
         wanted = {
-            "compact": True,  # the pet's tight framing: feet on the window's bottom edge
+            "compact": True,
             "action": target,
             "hasPhone": has_phone,
             "hasBall": has_ball,
@@ -335,8 +300,6 @@ class AvatarDriver:
             "propPhone": has_phone,
             "propBall": has_ball,
             "propChair": has_chair,
-            # Speaking is not a scene status: her voice pulses the glow through
-            # voiceLevel instead (see test_only_listening_and_thinking_reach_the_scene_glow).
             "avatarStatus": status if status in ("listening", "thinking") else "idle",
             "facing": body_facing,
             "travelling": travelling,
@@ -345,27 +308,22 @@ class AvatarDriver:
             "voiceLevel": voice_level,
             "lookYaw": round(yaw, 1),
             "lookPitch": round(pitch + mood_pitch, 1),
-            "lookRoll": round(mood_tilt * body_facing, 1),  # tilts toward the side she's facing
+            "lookRoll": round(mood_tilt * body_facing, 1),
             "talkBob": talk_bob,
             "nodCount": self._nods,
             "tempo": tempo,
             "mood": mood,
         }
         if self.model in expressions.EXPRESSION_MODELS:
-            # Her face: the model's morph targets follow the feeling, on top
-            # of whatever the playing clip keyframes into them.
             wanted.update(expressions.scene_properties(expression or mood))
         changed = {k: v for k, v in wanted.items() if self._sent.get(k, object()) != v}
         self._sent.update(changed)
         return changed
 
 
-# Each model's desktop scene, and the blended model it loads
-# (scripts/blend_3d_models.py). Some models are kept out of the public repo
-# for licensing (see THIRD_PARTY_NOTICES.md), so what's installed varies.
 _SCENES = {
     "michelle": MICHELLE_SCENE_FILE,
-    "human": MICHELLE_SCENE_FILE,  # High-fidelity realistic human 3D fallback
+    "human": MICHELLE_SCENE_FILE,
     "girl": NIKKI_SCENE_FILE,
     "robot": ROBOT_SCENE_FILE,
 }
@@ -396,13 +354,9 @@ class Avatar3DView(QQuickWidget):
     """
 
     def __init__(self, companion, model_type: str = DEFAULT_MODEL, on_ready=None) -> None:
-        # Top-level window — NOT a Qt child of Bubble
         super().__init__(parent=None)
         self._companion = companion
 
-        # Frameless, transparent, always-on-top, no taskbar entry.
-        # Mouse events are captured by this view and forwarded directly
-        # to the companion Bubble via mousePressEvent/mouseReleaseEvent below.
         self.setWindowFlags(
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
@@ -414,8 +368,6 @@ class Avatar3DView(QQuickWidget):
         self.setClearColor(QColor(0, 0, 0, 0))
         self.setResizeMode(QQuickWidget.SizeRootObjectToView)
 
-        # Smooth high-performance rendering format: 4x MSAA (none on a low-memory
-        # machine, see core/resources.py), 24-bit depth, 8-bit alpha, VSync
         fmt = self.format()
         fmt.setAlphaBufferSize(8)
         fmt.setDepthBufferSize(24)
@@ -434,13 +386,7 @@ class Avatar3DView(QQuickWidget):
         self._frame_swapped_connected = False
 
         self.statusChanged.connect(self._on_status_changed)
-        # quickWindow() is None until QML loads; frameSwapped is connected
-        # later in _connect_frame_swapped() once the scene is Ready.
         self.set_model(model_type)
-
-    # ------------------------------------------------------------------
-    # Geometry sync — called by Bubble on move / resize / show
-    # ------------------------------------------------------------------
 
     def sync_to_companion(self) -> None:
         """Move and resize this window to exactly overlay the Bubble."""
@@ -456,10 +402,6 @@ class Avatar3DView(QQuickWidget):
         else:
             pos = c.pos()
         self.setGeometry(pos.x(), pos.y(), c.width(), c.height())
-
-    # ------------------------------------------------------------------
-    # QML readiness
-    # ------------------------------------------------------------------
 
     def _connect_frame_swapped(self) -> None:
         """Connect QQuickWindow.frameSwapped once the scene is loaded.
@@ -485,8 +427,6 @@ class Avatar3DView(QQuickWidget):
                 if self._last_status:
                     root.setProperty("avatarStatus", self._last_status)
                 root.setProperty("facing", 1 if self._last_facing >= 0 else -1)
-                # compact=True tells the scene to frame her with feet at the
-                # window's bottom edge (the desktop-pet tight framing).
                 root.setProperty("compact", True)
                 root.setProperty("lowPower", resources.is_low())
             self._connect_frame_swapped()
@@ -507,10 +447,6 @@ class Avatar3DView(QQuickWidget):
             if callable(self._on_ready):
                 self._on_ready()
 
-    # ------------------------------------------------------------------
-    # Model switching
-    # ------------------------------------------------------------------
-
     def set_model(self, model_type: str) -> bool:
         """Switch to one of the installed models (installed_models()). A model
         that isn't installed is refused rather than swapped for another: the
@@ -530,10 +466,6 @@ class Avatar3DView(QQuickWidget):
         if self.status() == QQuickWidget.Ready:
             self._on_status_changed(QQuickWidget.Ready)
         return True
-
-    # ------------------------------------------------------------------
-    # Property bridge
-    # ------------------------------------------------------------------
 
     def _root(self):
         try:
@@ -575,37 +507,35 @@ class Avatar3DView(QQuickWidget):
         if root is not None:
             root.setProperty("facing", self._last_facing)
 
-    # This window takes its own mouse input (it is not click-through), so every
-    # event is handed to the companion Bubble, which owns tap/drag/menu.
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         c = self._companion
         if c is not None:
             c.mousePressEvent(event)
         else:
             super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         c = self._companion
         if c is not None:
             c.mouseMoveEvent(event)
         else:
             super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         c = self._companion
         if c is not None:
             c.mouseReleaseEvent(event)
         else:
             super().mouseReleaseEvent(event)
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         c = self._companion
         if c is not None:
             c.mouseDoubleClickEvent(event)
         else:
             super().mouseDoubleClickEvent(event)
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802
+    def contextMenuEvent(self, event) -> None:
         c = self._companion
         if c is not None:
             c.contextMenuEvent(event)

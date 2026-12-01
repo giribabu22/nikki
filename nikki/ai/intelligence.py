@@ -125,10 +125,8 @@ def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
     if not text:
         return "", None
 
-    # 1. Bold text first (**word** -> word) so asterisks don't collide with stage directions
     clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
 
-    # 2. Extract stage direction if present
     extracted_action = None
     stage_match = re.search(r"\*([a-zA-Z\s]{2,30})\*", clean)
     if stage_match:
@@ -139,23 +137,19 @@ def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
                 break
         clean = re.sub(r"\*[a-zA-Z\s]{2,30}\*\s*", "", clean).strip()
 
-    # 3. Clean remaining asterisks, backticks, hashes, markdown links
     clean = re.sub(r"\*([^*]+)\*", r"\1", clean)
     clean = re.sub(r"`([^`]+)`", r"\1", clean)
     clean = re.sub(r"^#+\s*", "", clean, flags=re.MULTILINE)
     clean = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", clean)
 
-    # 4. Strip emojis/pictographs
     clean = re.sub(
         r"[\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff\U0000fe00-\U0000fe0f]+",
         "",
         clean,
     )
 
-    # 5. Strip accidentally leaked JSON envelope
     clean = re.sub(r'^\s*\{\s*"speech"\s*:\s*"([^"]+)"[^}]*\}\s*$', r"\1", clean)
 
-    # 6. Normalize spacing
     clean = re.sub(r"\s+", " ", clean).strip()
     return clean or text, extracted_action
 
@@ -232,7 +226,6 @@ class ConversationalChunk(dict):
         return self.speech
 
     def __iter__(self):
-        # Enables backward-compatible unpacking: `sentence, emotion = chunk`
         return iter((self.speech, self.emotion))
 
 
@@ -277,8 +270,6 @@ def honest_offline_response(state: Any = None) -> ConversationalResponse:
     speech = evaluator.pick_fresh(pool)
     emotion = "curious" if is_starting else "sleepy"
     body = "stretch" if is_starting else "turn"
-    # offline=True marks this as "the model didn't answer", so callers can
-    # try their own fallbacks (canned handlers, smalltalk) before voicing it.
     return ConversationalResponse(speech=speech, emotion=emotion, body_action=body, offline=True)
 
 
@@ -342,7 +333,6 @@ def _complete_conversational_response(
     if not speech:
         return honest_offline_response(state)
 
-    # Sanitize for conversational UX and extract stage gestures
     clean_speech, extracted_action = clean_for_conversation_ux(speech)
     if not clean_speech:
         clean_speech = speech
@@ -387,8 +377,6 @@ def _stream_conversational_response(
     try:
         for sentence, emotion in generator:
             if emotion and detected_emotion is None:
-                # Not published here: the caller (commands._stream_ai_reply)
-                # publishes llm_emotion once, from the chunk's emotion.
                 detected_emotion = emotion
 
             if sentence:
@@ -481,7 +469,6 @@ def evaluate_proactive_opportunity(
         if not reply_raw:
             return None
 
-        # Clean JSON fences if present
         clean_json = reply_raw.strip()
         if clean_json.startswith("```"):
             clean_json = clean_json.strip("`")
@@ -505,7 +492,6 @@ def evaluate_proactive_opportunity(
 
         refined_speech, eval_res = evaluator.evaluate_and_refine(speech, auto_strip=True)
         if eval_res.is_repetitive and eval_res.score >= 0.65:
-            # Drop repetitive proactive comments silently
             return None
 
         if not refined_speech:

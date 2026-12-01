@@ -10,9 +10,6 @@ from nikki.ai import llm, smalltalk
 from nikki.ai.conversation import ConversationContext
 
 
-# -- history: old replies are not shown back to her -------------------------
-
-
 def test_earlier_conversations_keep_only_what_the_user_said():
     ctx = ConversationContext()
     ctx.add_user("hey what are you doing")
@@ -43,9 +40,6 @@ def test_a_three_hour_pause_starts_a_new_conversation():
     for turn in ctx._turns[:2]:
         turn.at -= 4 * 3600
     assert "old reply" not in [m["content"] for m in ctx.build_history()]
-
-
-# -- several models, rate-limited ones skipped -------------------------------
 
 
 def _cloud(monkeypatch, models: str):
@@ -97,9 +91,6 @@ def test_chat_falls_through_to_the_next_model(monkeypatch):
     assert asked == ["a/one:free", "b/two:free"]
 
 
-# -- small talk without the brain ---------------------------------------------
-
-
 def test_small_talk_answers_the_lines_from_the_logs():
     for said in (
         "nothing yaar I am feeling boring",
@@ -131,7 +122,6 @@ def test_real_questions_are_not_small_talk():
 
 
 def test_the_model_is_told_the_weekday_and_date():
-    # A live test had a model say "Monday evening" on a Thursday.
     text = llm._format_context({"hour": 18, "time_of_day": "evening", "date": "Thursday 12 November"})
     assert "time: Thursday 12 November, 6pm (evening)" in text
     assert "time: 6pm (evening)" in llm._format_context({"hour": 18, "time_of_day": "evening"})

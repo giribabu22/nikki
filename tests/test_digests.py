@@ -33,13 +33,13 @@ def test_no_entries_means_no_digest(tmp_path):
 
 
 def test_refresh_writes_today_and_finalises_yesterday_once(tmp_path):
-    j = _journal(tmp_path, day_offset=-1)  # entries land on yesterday
+    j = _journal(tmp_path, day_offset=-1)
     store = DigestStore(tmp_path / "digests")
     store.refresh(j, now=NOON)
     assert store.days() == [YESTERDAY]
     first = store.load(YESTERDAY)
     j.record("user_said", "late", {}, now=NOON - 86400 + 60)
-    store.refresh(j, now=NOON)  # yesterday already final: not rewritten
+    store.refresh(j, now=NOON)
     assert store.load(YESTERDAY) == first
 
 
@@ -58,8 +58,8 @@ def test_forget_today_and_all_and_journal_prune_leaves_digests(tmp_path):
     j = _journal(tmp_path, day_offset=-1)
     store = DigestStore(tmp_path / "digests")
     store.refresh(j, now=NOON)
-    j.prune_old(now=NOON + 40 * 86400)  # raw journal gone...
-    assert store.load(YESTERDAY) is not None  # ...digest stays
+    j.prune_old(now=NOON + 40 * 86400)
+    assert store.load(YESTERDAY) is not None
     j2 = _journal(tmp_path)
     store.refresh(j2, now=NOON)
     assert store.forget_today(now=NOON) == 1

@@ -40,7 +40,7 @@ class Situation:
     app: str | None = None
     project: str | None = None
     minutes_in_app: float = 0.0
-    focus_state: str = "unknown"  # deep | focused | switching | idle | away | unknown
+    focus_state: str = "unknown"
     observed: tuple[str, ...] = ()
     stuck_signals: tuple[str, ...] = ()
     guess: Belief | None = None
@@ -97,7 +97,6 @@ def assess(
     else:
         state = "focused"
 
-    # Away from the desk, the project you were in is still the one that counts.
     if project is None:
         project = next((s.project for s in reversed(recent) if s.project), None)
 

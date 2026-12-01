@@ -65,7 +65,5 @@ def test_signature_phrase_is_deterministic_with_injected_rng():
 
 
 def test_all_signature_phrase_categories_cover_signature_behavior_set():
-    # Phase 9 (Signature Character Behaviors) names these five categories --
-    # pin that identity's phrase pools are ready for it ahead of time.
     for category in ("greeting", "goodbye", "thinking", "surprise", "curiosity"):
         assert character.signature_phrase(category) is not None

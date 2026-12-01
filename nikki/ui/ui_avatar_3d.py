@@ -34,8 +34,6 @@ from nikki.interaction import tts
 from nikki.ui.ui_shared import _AVATAR_3D_H, _AVATAR_3D_W, _SIZE, _SPRITE_H, _SPRITE_W
 
 
-# Her voice follows the model she's wearing (tts.VOICES); the anime Nikki and
-# every 2D skin keep the original voice.
 _MODEL_VOICES = {"michelle": "michelle", "human": "clonex", "robot": "robot", "girl": tts.DEFAULT_VOICE}
 
 
@@ -48,13 +46,10 @@ def _timing_skin(chosen: str) -> str:
 
 
 class Avatar3DMixin:
-    # Class-level defaults: bare Bubbles built via __new__ in tests are 2D.
-    _avatar_3d = None  # the view while she's wearing a 3D model, else None
+    _avatar_3d = None
     _avatar_driver = None
-    # Made once and then only hidden/shown: deleting a QtQuick3D QQuickWidget
-    # and creating another in the same window crashes Qt (access violation).
     _avatar_3d_view = None
-    _eye_contact_until = 0.0  # set by a "look at you" fidget (ui_director.py)
+    _eye_contact_until = 0.0
 
     def _base_frame_size(self) -> tuple[int, int]:
         """Her size at size_scale 1.0 -- the 3D model needs more height than
@@ -80,17 +75,15 @@ class Avatar3DMixin:
             self._use_sprites = True
         self._resize_keeping_feet(appearance.size_scale)
         if self._avatar_3d is not None:
-            # 3D view is a separate top-level window; sync its screen position.
             self._avatar_3d.sync_to_companion()
         if self.status == "idle" and self._on_action_done is None and self._use_sprites:
-            # New list objects after set_skin, so this restarts with them.
             self._set_action("idle", sprites.IDLE)
         self.update()
 
     def _show_avatar_3d(self, model: str) -> None:
         try:
             from nikki.avatar.avatar_3d import Avatar3DView, AvatarDriver, installed_models
-        except ImportError as exc:  # PySide6 built without QtQuick3D
+        except ImportError as exc:
             debug_log.log(f"3D avatar unavailable ({exc}); using the 2D sprites")
             return
         installed = installed_models()
@@ -98,8 +91,6 @@ class Avatar3DMixin:
             debug_log.log("3D avatar scenes missing; using the 2D sprites")
             return
         if model not in installed:
-            # Picked on a machine that has a model this one doesn't (some
-            # aren't in the public repo): wear the first one that is here.
             debug_log.log(f"3D model '{model}' isn't installed; wearing '{installed[0]}'")
             model = installed[0]
         if self._avatar_driver is not None and self._avatar_driver.model == model and self._avatar_3d is not None and self._avatar_3d.isVisible():
@@ -107,7 +98,7 @@ class Avatar3DMixin:
         view = self._avatar_3d_view
         if view is None:
             view = self._avatar_3d_view = Avatar3DView(
-                self,  # companion reference — NOT a Qt parent (view is top-level)
+                self,
                 model_type=model,
                 on_ready=self._on_avatar_3d_ready if hasattr(self, "_on_avatar_3d_ready") else None,
             )
@@ -141,12 +132,12 @@ class Avatar3DMixin:
             self._avatar_3d_view.hide()
         self._avatar_3d = self._avatar_driver = None
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if self._avatar_3d is not None:
             self._avatar_3d.sync_to_companion()
 
-    def moveEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def moveEvent(self, event) -> None:
         super().moveEvent(event)
         if self._avatar_3d is not None:
             self._avatar_3d.sync_to_companion()
@@ -157,16 +148,14 @@ class Avatar3DMixin:
             return
         dead = self._playing_dead()
         if self._falling:
-            tilt = -18.0 * self._facing  # the sprite's tilt, mirrored: the scene's +Z turns counter-clockwise
+            tilt = -18.0 * self._facing
         elif getattr(self, "_drag_offset", None) is not None:
             tilt = getattr(self, "_drag_tilt", 0.0)
         elif self.status == "listening":
-            tilt = -3.0 * self._facing  # lean in toward whoever's talking
+            tilt = -3.0 * self._facing
         else:
             tilt = 0.0
         now = time.monotonic()
-        # Where her eyes go: her mode's choice (director.py), or a moment of
-        # eye contact when a "look at you" fidget just played.
         if now < self._eye_contact_until:
             look = "user"
         else:
@@ -189,8 +178,6 @@ class Avatar3DMixin:
             mood=self.mood,
             mic_level=self.worker.level_meter.level if self.status == "listening" else 0.0,
             now=now,
-            # While a line plays, her face wears that line's emotion (the
-            # performance's), as the drawn 2D face already does.
             expression=getattr(self, "_performance_mood", None) or self.mood,
             perched=bool(getattr(self, "_sitting_on_window", False)),
         )
@@ -198,8 +185,6 @@ class Avatar3DMixin:
             self._avatar_3d.apply(props)
         self._sync_posture(dead)
         gesturing = self._sync_gestures(dead)
-        # E0 measurement (docs/NIKKI_EMBODIMENT_PLAN.md): what her body really
-        # played this tick; writes only on a change.
         body_log.shared().tick(
             action="dead" if dead else self._action,
             clip=self._avatar_3d.playing_action() or "",
@@ -219,10 +204,9 @@ class Avatar3DMixin:
         engine = getattr(self.worker.state, "emotion", None)
         try:
             intensity = engine.intensity() if engine is not None else None
-        except Exception:  # never let measuring a feeling break her body
+        except Exception:
             intensity = None
         mood = getattr(self, "_performance_mood", None) or self.mood
-        # breathing / weight shifts keep even a long idle from looking frozen
         wanted = posture.posture_for(None if dead else mood, intensity, self._action,
                                      sway_t=None if dead else time.monotonic())
         model = self._avatar_driver.model
@@ -232,8 +216,6 @@ class Avatar3DMixin:
             self._posture_sent = {**sent, **changed}
             self._posture_model = model
 
-    # Clips her arm gestures may layer over: standing or sitting still. A
-    # one-shot (wave, cheer, nod) already moves her arms its own way.
     _GESTURE_CLIPS = frozenset({"idle", "listen", "sit", "perch"})
 
     def _sync_gestures(self, dead: bool) -> bool:

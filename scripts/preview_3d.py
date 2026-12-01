@@ -19,7 +19,7 @@ from pathlib import Path
 
 def _reexec_venv_if_needed() -> None:
     try:
-        from PySide6.QtQuick3D import QQuick3D  # noqa: F401
+        from PySide6.QtQuick3D import QQuick3D
     except ImportError:
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         venv_py = os.path.join(base_dir, ".venv", "Scripts", "python.exe")
@@ -51,9 +51,8 @@ from nikki.avatar.avatar_3d import Avatar3DView
 _window = None
 _is_standalone = False
 
-from nikki.avatar.avatar_3d import installed_models  # noqa: E402
+from nikki.avatar.avatar_3d import installed_models
 
-# Only the models installed here (some aren't in the public repo).
 MODELS = [
     (label, key) for label, key in (
         ("💃 3D Realistic Human (Michelle)", "michelle"),
@@ -64,21 +63,17 @@ MODELS = [
 ]
 
 ACTIONS = [
-    # Row 0: Locomotion & Performance
     ("Idle 🌸", "Idle (Looping)", {"girl": "Idle", "robot": "Idle", "human": "idle", "michelle": "idle"}),
     ("Walk 🚶", "Walk (Physics)", {"girl": "Walk", "robot": "Walking", "human": "walk", "michelle": "sim_walk"}),
     ("Run 🏃", "Run (Looping)", {"girl": "Run", "robot": "Running", "human": "run", "michelle": "run"}),
     ("Dance 💃", "Samba Dance (Physics)", {"girl": "Cheer", "robot": "Dance", "human": "dance", "michelle": "sim_dance"}),
-    # Row 1: Gestures & Poses
     ("Wave 👋", "Wave (One-shot)", {"girl": "Wave", "robot": "Wave", "human": "wave", "michelle": "wave"}),
     ("Cheer ✨", "Cheer (One-shot)", {"girl": "Cheer", "robot": "Jump", "human": "cheer", "michelle": "cheer"}),
     ("Sit 🪑", "Sit Down", {"girl": "SitIdle", "robot": "Sitting", "human": "sit", "michelle": "sit"}),
     ("Stand 🧍", "Stand Up", {"girl": "StandUp", "robot": "Standing", "human": "idle", "michelle": "idle"}),
-    # Row 2: Emotions & Perception
     ("Happy 😊", "Happy / Yes", {"girl": "Expression_happy", "robot": "Yes", "human": "turn", "michelle": "happy"}),
     ("Shy 🥺", "Shy / Head Shake", {"girl": "Expression_shy", "robot": "No", "human": "idle", "michelle": "shy"}),
     ("Surprise 😲", "Surprise / Flair", {"girl": "Expression_surprised", "robot": "ThumbsUp", "human": "jump", "michelle": "surprise"}),
-    # Row 3: Physics & Simulation moves from nikki-sim
     ("Jump 🦘", "Physics Jump", {"girl": "Cheer", "robot": "Jump", "human": "jump", "michelle": "sim_jump"}),
     ("Balance ⚖️", "Balance Recovery (Physics)", {"girl": "Idle", "robot": "Idle", "human": "idle", "michelle": "sim_balance"}),
     ("Stumble 💥", "Stumble Recovery (Physics)", {"girl": "Expression_shy", "robot": "No", "human": "turn", "michelle": "sim_stumble_back"}),
@@ -116,12 +111,10 @@ class PreviewWindow(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        # 3D Viewport
         self.view3d = Avatar3DView(self, model_type=self._current_model_key)
         self.view3d.setMinimumSize(360, 360)
         layout.addWidget(self.view3d, stretch=1)
 
-        # Floating control panel
         panel = QWidget(self)
         panel.setStyleSheet("""
             QWidget {
@@ -171,7 +164,6 @@ class PreviewWindow(QWidget):
         panel_layout.setContentsMargins(8, 8, 8, 8)
         panel_layout.setSpacing(5)
 
-        # Top bar: Model selector + Turn + Close
         top_bar = QHBoxLayout()
         top_bar.setContentsMargins(2, 2, 2, 2)
         top_bar.setSpacing(6)
@@ -195,13 +187,11 @@ class PreviewWindow(QWidget):
         top_bar.addWidget(btn_close)
         panel_layout.addLayout(top_bar)
 
-        # Active action indicator
         self.lbl_status = QLabel("Action: Idle (Looping)")
         self.lbl_status.setAlignment(Qt.AlignCenter)
         self.lbl_status.setStyleSheet("color: #ec4899; font-size: 11px; font-weight: bold; padding: 2px;")
         panel_layout.addWidget(self.lbl_status)
 
-        # Action Grid: 4 rows x 4 columns
         grid = QGridLayout()
         grid.setContentsMargins(0, 2, 0, 0)
         grid.setSpacing(4)
@@ -214,13 +204,11 @@ class PreviewWindow(QWidget):
             btn.clicked.connect(self._make_action_handler(mapping, status_desc))
             grid.addWidget(btn, r, c)
 
-        # 12th button (Row 2, Column 3): Listen (Microphone Aura & Audio Pulse)
         btn_listen = QPushButton("Listen 🎙")
         btn_listen.setToolTip("Trigger reactive listening glow and speech audio bob")
         btn_listen.clicked.connect(self._on_listen)
         grid.addWidget(btn_listen, 2, 3)
 
-        # Row 3 (4 physics moves: Jump, Balance, Stumble, Land)
         for idx in range(11, len(ACTIONS)):
             btn_name, status_desc, mapping = ACTIONS[idx]
             col = idx - 11
@@ -231,7 +219,6 @@ class PreviewWindow(QWidget):
         panel_layout.addLayout(grid)
         layout.addWidget(panel)
 
-        # Poll QML action to update indicator label if one-shot finishes
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(300)
         self._poll_timer.timeout.connect(self._sync_action_label)

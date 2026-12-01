@@ -190,7 +190,6 @@ def _matches_rrule_on_date(
             return False
         if count_limit is None:
             return True
-        # Count occurrences chronologically from start_dt up to target_date.
         occ = 0
         cur = start_dt.date()
         while cur <= target_date:

@@ -62,8 +62,8 @@ def test_a_long_uncommitted_stretch_is_a_stuck_signal_and_observed_fact():
     assert not calm.stuck and any("3 changed files in Nexus" in x for x in calm.observed)
     calls = []
     situation.assess([_ctx(0, project=None)], now, git_lookup=lambda n: calls.append(n))
-    assert calls == []  # no project, no lookup
-    assert situation.assess([_ctx(0)], now).stuck_signals == ()  # without git it is unchanged
+    assert calls == []
+    assert situation.assess([_ctx(0)], now).stuck_signals == ()
 
 
 def test_last_build_failed():
@@ -86,9 +86,6 @@ def test_recall_knows_tracked_projects(tmp_path, monkeypatch):
     assert [r.text for r in found] == ["project Nexus, beta phase, 1 open task"]
 
 
-# -- suggested tasks ---------------------------------------------------------------
-
-
 def test_conversation_tasks_wait_for_review_and_never_become_todos(tmp_path, monkeypatch):
     reply = json.dumps({"facts": [{"kind": "task", "value": "send the invoice by friday"},
                                   {"kind": "likes", "value": "chess"},
@@ -102,8 +99,8 @@ def test_conversation_tasks_wait_for_review_and_never_become_todos(tmp_path, mon
         proposed_tasks=ProposedTasks(tmp_path / "pt.json"), episodic_memory=None,
     )
     reflection.ConversationReflector(state).reflect()
-    assert state.proposed_tasks.list() == ["send the invoice by friday"]  # not the duplicate
-    assert [t["text"] for t in notes.pending_todos()] == ["Already there"]  # nothing added without a yes
+    assert state.proposed_tasks.list() == ["send the invoice by friday"]
+    assert [t["text"] for t in notes.pending_todos()] == ["Already there"]
     assert state.semantic_memory.facts_for("likes") == ["chess"]
     assert state.semantic_memory.facts_for("task") == []
 
@@ -111,13 +108,10 @@ def test_conversation_tasks_wait_for_review_and_never_become_todos(tmp_path, mon
 def test_accept_parses_attributes_and_clears(tmp_path):
     store, notes = ProposedTasks(tmp_path / "pt.json"), NotesStore(tmp_path / "n.json")
     store.add("send the invoice, high priority, by friday")
-    assert store.add("Send the invoice, high priority, by friday") is False  # no duplicates
+    assert store.add("Send the invoice, high priority, by friday") is False
     assert store.accept_all(notes) == 1 and store.list() == []
     item = notes.pending_todos()[0]
     assert item["text"] == "send the invoice" and item["priority"] == 1 and "due" in item
-
-
-# -- voice commands ----------------------------------------------------------------
 
 
 @pytest.fixture

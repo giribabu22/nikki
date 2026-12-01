@@ -39,9 +39,6 @@ def test_poll_song_change_no_tracked_page_is_false():
     assert web_actions.poll_song_change(browser=None) is False
 
 
-# -- URL query encoding ----------------------------------------------------
-
-
 class _RecordingPage:
     def __init__(self):
         self.urls = []
@@ -118,7 +115,7 @@ def test_first_observation_seeds_baseline_without_counting():
 def test_title_changes_count_toward_the_threshold_without_firing_early():
     page = _FakePage(title="Song A - YouTube Music")
     web_actions._music_page = page
-    web_actions.poll_song_change(browser=None)  # seed baseline
+    web_actions.poll_song_change(browser=None)
     for i, title in enumerate(["Song B", "Song C", "Song D"], start=1):
         page._title = f"{title} - YouTube Music"
         fired = web_actions.poll_song_change(browser=None)
@@ -130,7 +127,7 @@ def test_title_changes_count_toward_the_threshold_without_firing_early():
 def test_threshold_crossing_fires_and_resets_counter():
     page = _FakePage(title="Song A - YouTube Music")
     web_actions._music_page = page
-    web_actions.poll_song_change(browser=None)  # seed baseline
+    web_actions.poll_song_change(browser=None)
     fired = False
     for i in range(web_actions._LONG_LISTENING_SONGS):
         page._title = f"Song {i} - YouTube Music"
@@ -159,7 +156,6 @@ def test_reset_music_session_clears_baseline_and_counter():
     web_actions.reset_music_session()
     assert web_actions._songs_played == 0
     assert web_actions._last_seen_title is None
-    # Next poll re-seeds rather than counting a "change" against the old title.
     page._title = "Song C - YouTube Music"
     assert web_actions.poll_song_change(browser=None) is False
     assert web_actions._songs_played == 0

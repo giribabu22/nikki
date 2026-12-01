@@ -90,9 +90,6 @@ def test_missing_or_corrupt_file_means_uncalibrated(tmp_path):
     assert not cal.load_calibration(bad).is_calibrated
 
 
-# -- GestureController wiring ------------------------------------------------------
-
-
 class _Bus:
     def __init__(self):
         self.events = []
@@ -157,9 +154,6 @@ def test_cancel(controller):
     controller.cancel_gaze_calibration()
     assert controller._calibration_session is None
     assert controller.bus.events[-1] == ("gaze_calibration_done", {"ok": False, "reason": "cancelled"})
-
-
-# -- the voice command and the spoken result --------------------------------------
 
 
 def _intent_state(running):

@@ -33,11 +33,9 @@ import numpy as np
 
 try:
     from nikki.perception.camera import cv2
-except ImportError:  # pragma: no cover -- cv2 is already a hard dependency of gestures.py
+except ImportError:
     cv2 = None
 
-# FaceMesh landmark indices for the 6-point pose model -- the base 468-point
-# topology, unchanged by refine_landmarks=True (which only appends iris points).
 _NOSE_TIP = 1
 _CHIN = 152
 _LEFT_EYE_OUTER = 33
@@ -47,33 +45,20 @@ _MOUTH_RIGHT = 291
 
 _POSE_LANDMARK_INDICES = (_NOSE_TIP, _CHIN, _LEFT_EYE_OUTER, _RIGHT_EYE_OUTER, _MOUTH_LEFT, _MOUTH_RIGHT)
 
-# Generic 3D face model, arbitrary units, nose tip at the origin -- a
-# standard reference model for this class of solvePnP head-pose estimation
-# (not fitted to any specific person; see module docstring on why that's
-# fine for relative yaw/pitch/roll).
 _MODEL_POINTS = np.array(
     [
-        (0.0, 0.0, 0.0),  # nose tip
-        (0.0, -330.0, -65.0),  # chin
-        (-225.0, 170.0, -135.0),  # left eye, outer corner
-        (225.0, 170.0, -135.0),  # right eye, outer corner
-        (-150.0, -150.0, -125.0),  # mouth, left corner
-        (150.0, -150.0, -125.0),  # mouth, right corner
+        (0.0, 0.0, 0.0),
+        (0.0, -330.0, -65.0),
+        (-225.0, 170.0, -135.0),
+        (225.0, 170.0, -135.0),
+        (-150.0, -150.0, -125.0),
+        (150.0, -150.0, -125.0),
     ],
     dtype=np.float64,
 )
 
-# The model above is y-up / z-out-of-the-face, the usual convention for this
-# reference model, while solvePnP's image/camera axes are y-down /
-# z-into-the-scene -- so an upright face looking straight at the camera
-# solves to a 180-degree rotation about x, which parked pitch right on the
-# +/-180 wrap: a 1-degree nod flipped it between -179 and +179. Re-expressing
-# the solved rotation in camera axes makes that pose the identity instead.
 _MODEL_TO_CAMERA_AXES = np.diag([1.0, -1.0, -1.0])
 
-# Rigid landmarks for steering_angles() -- none of them move with the jaw
-# or lips. Across the face: both eyes' outer and inner corners. Down it:
-# top of the forehead to the base of the nose.
 _RIGHT_EYE_INNER = 133
 _LEFT_EYE_INNER = 362
 _FOREHEAD = 10
@@ -147,7 +132,6 @@ def extract_head_pose(
 
     rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
     yaw, pitch, roll = _rotation_matrix_to_euler_degrees(rotation_matrix @ _MODEL_TO_CAMERA_AXES)
-    # In y-down camera axes a positive x-rotation tips the face down.
     return yaw, -pitch, roll
 
 
@@ -173,7 +157,7 @@ def steering_angles(face_landmarks, frame_width: int, frame_height: int) -> tupl
         dtype=np.float64,
     )
     outer_l, outer_r, inner_r, inner_l, forehead, nose_base = points
-    across = (outer_r - outer_l) + (inner_l - inner_r)  # toward the image's right edge
+    across = (outer_r - outer_l) + (inner_l - inner_r)
     down = nose_base - forehead
     across_len = np.linalg.norm(across)
     if across_len < 1e-6:
@@ -183,7 +167,7 @@ def steering_angles(face_landmarks, frame_width: int, frame_height: int) -> tupl
     down_len = np.linalg.norm(down)
     if down_len < 1e-6:
         return None
-    forward = np.cross(down / down_len, across)  # out of the face, toward the camera when facing it
+    forward = np.cross(down / down_len, across)
     yaw = np.degrees(np.arctan2(-forward[0], -forward[2]))
     pitch = np.degrees(np.arctan2(-forward[1], np.hypot(forward[0], forward[2])))
     return float(yaw), float(pitch)

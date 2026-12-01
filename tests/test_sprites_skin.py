@@ -15,15 +15,6 @@ from nikki.avatar.appearance import Appearance
 
 GENERATED = [n for n in sprites.available_skins() if n != sprites.BUILTIN_SKIN]
 
-# The generated sheets' row layout -- richer than the built-in sheet's
-# (more frames per pose = smoother motion), with four extra poses in rows
-# 8-11, five more (Phase 12 gap-fill) in rows 12-16, and eight mood-idle
-# poses in rows 17-24. sprites.py maps the first 8 rows the same way as the
-# built-in sheet and exposes 8-11 as DANCE/CHEER/WAVE/GRUMPY, 12-16 as
-# SAD/THANK_YOU/TEASE/APOLOGY/STRETCH, 17-24 as
-# HAPPY/CURIOUS/PLAYFUL/SILLY/NERVOUS/PROUD/GRATEFUL/SHOCKED. BUILTIN_SKIN
-# ("nikki") stays excluded from GENERATED -- it's the original hand-drawn
-# sheet with its own much thinner row layout, not one of these.
 EXPECTED_ROW_COUNTS = {
     0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6,
     12: 8, 13: 6, 14: 6, 15: 8, 16: 8,
@@ -42,9 +33,9 @@ def _restore_builtin_skin():
 def test_available_skins_always_includes_builtin():
     names = sprites.available_skins()
     assert sprites.BUILTIN_SKIN in names
-    assert names[0] == sprites.BUILTIN_SKIN  # built-in intentionally listed first
-    assert len(names) == len(set(names))  # no duplicates
-    assert names[1:] == sorted(names[1:])  # generated skins come sorted after it
+    assert names[0] == sprites.BUILTIN_SKIN
+    assert len(names) == len(set(names))
+    assert names[1:] == sorted(names[1:])
 
 
 @pytest.mark.skipif(not GENERATED, reason="no generated skins present")
@@ -58,7 +49,6 @@ def test_every_generated_skin_has_full_expected_row_layout():
         assert sprites.AVAILABLE is True
         assert sprites.IDLE == sprites._ROWS.get(0, [])
         assert sprites.SLEEPY == sprites._ROWS.get(5, []) + sprites._ROWS.get(6, [])
-        # the four new poses must actually be wired to their clip constants
         assert sprites.DANCE == sprites._ROWS.get(8, [])
         assert sprites.CHEER == sprites._ROWS.get(9, [])
         assert sprites.WAVE == sprites._ROWS.get(10, [])
@@ -96,7 +86,6 @@ def test_every_frame_is_a_valid_nonempty_96x104_png():
             img = QImage(str(path))
             assert img.width() == 96 and img.height() == 104, f"{path}: wrong size"
             assert not img.isNull(), f"{path}: unreadable"
-            # content must exist and stay inside the canvas (nothing clipped)
             minx, miny, maxx, maxy, n = 10**9, 10**9, -1, -1, 0
             for y in range(img.height()):
                 for x in range(img.width()):
@@ -129,10 +118,8 @@ def test_looping_clips_close_their_animation_loop():
     loop-closed by design."""
     from PySide6.QtGui import QImage
 
-    # (row, first_col, last_col) pairs that must be pixel-identical.
     loop_pairs = {
         (0, 0, 11), (1, 0, 11), (2, 0, 11), (8, 0, 7), (10, 0, 5),
-        # Mood-idle poses (rows 17-24) -- all continuous ambient loops.
         (17, 0, 7), (18, 0, 7), (19, 0, 7), (20, 0, 7),
         (21, 0, 7), (22, 0, 7), (23, 0, 7), (24, 0, 7),
     }
@@ -143,7 +130,6 @@ def test_looping_clips_close_their_animation_loop():
 
     for name in GENERATED:
         assert sprites.set_skin(name)
-        # sleep spans rows 5+6 as one 16-frame clip
         assert alpha_grid((5, 0)) == alpha_grid((6, 7)), f"{name}: sleep clip does not loop cleanly"
         for row, c0, cN in loop_pairs:
             assert alpha_grid((row, c0)) == alpha_grid((row, cN)), (
@@ -186,7 +172,6 @@ def test_set_skin_swaps_clip_lists_to_new_objects():
         assert sprites.set_skin(GENERATED[0])
         assert sprites.IDLE is not old_idle
         assert sprites.WALK_RIGHT is not old_walk_right
-        # switching back restores the built-in lists
         assert sprites.set_skin(sprites.BUILTIN_SKIN)
         assert sprites.IDLE == sprites._ROWS.get(0, [])
         assert sprites.current_skin() == sprites.BUILTIN_SKIN
@@ -194,16 +179,11 @@ def test_set_skin_swaps_clip_lists_to_new_objects():
 
 @pytest.mark.skipif(not GENERATED, reason="no generated skins present")
 def test_pixmap_cache_is_cleared_on_skin_switch():
-    # A real QPixmap needs a QApplication (the suite never instantiates real
-    # Qt widgets), so seed the cache with a sentinel -- the behavior under
-    # test is that a skin switch drops whatever was cached, so stale frames
-    # from the previous skin can't linger. sprites.pixmap() populates this
-    # same dict during normal app runtime.
     sprites.set_skin(GENERATED[0])
     sprites._pixmap_cache["stale-frame"] = object()
-    assert sprites._pixmap_cache  # populated
+    assert sprites._pixmap_cache
     sprites.set_skin(sprites.BUILTIN_SKIN)
-    assert not sprites._pixmap_cache  # cleared so stale frames can't linger
+    assert not sprites._pixmap_cache
 
 
 def test_appearance_skin_preference_persists(tmp_path):
@@ -215,7 +195,6 @@ def test_appearance_skin_preference_persists(tmp_path):
         assert a.skin_name == GENERATED[0]
         b = Appearance(path=path)
         assert b.skin_name == GENERATED[0]
-        # an unknown skin is rejected, not saved
         a.set_skin("nope")
         assert a.skin_name == GENERATED[0]
 

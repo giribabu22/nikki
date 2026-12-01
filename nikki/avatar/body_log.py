@@ -64,7 +64,7 @@ class BodyLog:
                     self._prune(day)
                     self._pruned_for = day
         except OSError:
-            pass  # measuring must never break her
+            pass
 
     def _prune(self, today: date) -> None:
         cutoff = today - timedelta(days=RETENTION_DAYS)

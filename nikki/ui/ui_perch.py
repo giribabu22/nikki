@@ -28,27 +28,24 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from nikki.avatar import motion, sprites
 from nikki.perception import dpi, win32_windows
 
-_FOLLOW_FAST_MS = 50  # while perched: how often her seat is re-anchored to the window
+_FOLLOW_FAST_MS = 50
 _FOLLOW_IDLE_MS = 1000
-_CHECK_EVERY_S = 0.5  # how often the heavier checks (is something covering the window) run
-_COVERED_STRIKES = 3  # consecutive covered checks before she hops down
-_STAY_S = (120.0, 300.0)  # an autonomous perch lasts this long...
-_ASKED_STAY_S = 30 * 60.0  # ...one you asked for, until told (or half an hour)
+_CHECK_EVERY_S = 0.5
+_COVERED_STRIKES = 3
+_STAY_S = (120.0, 300.0)
+_ASKED_STAY_S = 30 * 60.0
 
 
 class PerchMixin:
-    # Class-level defaults: bare Bubbles built via __new__ in tests read these.
-    _perch_hwnd: int | None = None  # the window she is sitting on, or walking to
-    _perch_x_hint = 0.0  # where along it she wants to sit (logical px)
-    _perch_offset = 0.0  # px from the window's left edge to her left edge, once seated
+    _perch_hwnd: int | None = None
+    _perch_x_hint = 0.0
+    _perch_offset = 0.0
     _perch_stay_s = _STAY_S
-    _perch_token = 0  # bumped per seat, so an old stay timer can't end a newer one
+    _perch_token = 0
     _perch_next_check = 0.0
     _perch_strikes = 0
-    _hop: dict | None = None  # the hop in progress (see _start_hop), else None
+    _hop: dict | None = None
     _hop_timer: QTimer | None = None
-
-    # -- geometry ---------------------------------------------------------------------
 
     def _perch_dangle(self) -> float:
         fn = getattr(self, "perch_dangle", None)
@@ -76,8 +73,6 @@ class PerchMixin:
         if not motion.can_perch(rect, self.width(), self.height(), self._perch_dangle(), top, width):
             return "There's no room above that window for me."
         return None
-
-    # -- going up --------------------------------------------------------------------
 
     def perch_on_window(self) -> None:
         """"Sit on my window": the window you were last using."""
@@ -157,7 +152,7 @@ class PerchMixin:
         was her own idea); the seat is then kept on the window's edge by
         _reposition_on_window."""
         if not self._sitting_on_window:
-            return  # picked up or sent down mid-hop
+            return
         self._sitting = True
         self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
         self._perch_strikes = 0
@@ -171,8 +166,6 @@ class PerchMixin:
     def _stay_over(self, token: int) -> None:
         if token == self._perch_token:
             self._leave_window_seat()
-
-    # -- coming down -----------------------------------------------------------------
 
     def get_down_from_window(self) -> None:
         """"Get down": end a perch, or call off one she is still walking to."""
@@ -190,7 +183,7 @@ class PerchMixin:
         the floor. Unexpected (it was closed or minimized under her): fall,
         startled -- the ordinary drop, which says so out loud."""
         if not self._sitting_on_window and self._hop is None:
-            return  # already left some other way (picked up, window gone)
+            return
         self._cancel_hop()
         self._pending_window_sit = False
         self._sitting_on_window = False
@@ -234,8 +227,6 @@ class PerchMixin:
         if timer is not None:
             timer.setInterval(_FOLLOW_FAST_MS if fast else _FOLLOW_IDLE_MS)
 
-    # -- staying with the window -------------------------------------------------------
-
     def _reposition_on_window(self) -> None:
         """Runs on a light timer (every 50 ms while she is up there): keeps her
         seat on the window's top edge as it moves or resizes -- eased, so a
@@ -246,21 +237,21 @@ class PerchMixin:
         hwnd = self._perch_hwnd
         info = self._window_geometry_logical(hwnd) if hwnd else None
         if info is None:
-            self._leave_window_seat(unexpected=True)  # closed under her
+            self._leave_window_seat(unexpected=True)
             return
         rect, geo = info
         if geo.minimized or not geo.visible:
             self._leave_window_seat(unexpected=True)
             return
         if self._perch_problem(rect, geo.maximized) is not None:
-            self._leave_window_seat()  # maximized, too narrow, no room: down she hops
+            self._leave_window_seat()
             return
         now = time.monotonic()
         if now >= self._perch_next_check:
             self._perch_next_check = now + _CHECK_EVERY_S
             self._perch_strikes = self._perch_strikes + 1 if self._perch_covered(rect) else 0
             if self._perch_strikes >= _COVERED_STRIKES:
-                self._leave_window_seat()  # another window is on top of hers
+                self._leave_window_seat()
                 return
         tx, ty = motion.perch_position(
             rect, self.width(), self.height(), self._perch_dangle(), x_hint=rect[0] + self._perch_offset
@@ -281,8 +272,6 @@ class PerchMixin:
         own = int(self.winId()) if hasattr(self, "winId") else None
         return top is not None and top != self._perch_hwnd and top != own
 
-    # -- hopping ----------------------------------------------------------------------
-
     def _start_hop(self, target: QPoint, on_done=None, height: float | None = None) -> None:
         """Arc from here to `target`, eased at both ends, then call on_done."""
         start = (float(self.x()), float(self.y()))
@@ -297,7 +286,7 @@ class PerchMixin:
             "done": on_done,
         }
         self._facing = motion.facing_toward(start[0] + self.width() / 2, end[0] + self.width() / 2, self._facing)
-        self._bounce_start = time.monotonic()  # the little take-off flourish
+        self._bounce_start = time.monotonic()
         if getattr(self, "_avatar_3d", None) and hasattr(self, "_set_action"):
             from nikki.avatar import sprites
             self._set_action("jump", sprites.IDLE)

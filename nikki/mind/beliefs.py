@@ -29,8 +29,6 @@ CONFIRMED = "confirmed"
 
 BELIEFS_FILE = DATA_DIR / "beliefs.jsonl"
 
-# Below this an inference is only ever a hint to other engines, never said
-# aloud as "it looks like you're ...".
 SPEAK_FLOOR = 0.5
 ASK_FLOOR = 0.6
 ASK_COOLDOWN_S = 24 * 3600.0
@@ -38,8 +36,8 @@ ASK_COOLDOWN_S = 24 * 3600.0
 
 @dataclass
 class Belief:
-    subject: str  # "project:nikki", "stuck:nikki"
-    claim: str  # "working on nikki"
+    subject: str
+    claim: str
     status: str = INFERRED
     confidence: float = 0.5
     evidence: list[str] = field(default_factory=list)

@@ -19,12 +19,12 @@ ENV = "NIKKI_TALK_HOTKEY"
 DEFAULT = "ctrl+alt+n"
 
 _MODIFIERS = {"alt": 0x1, "ctrl": 0x2, "control": 0x2, "shift": 0x4, "win": 0x8}
-_MOD_NOREPEAT = 0x4000  # holding the keys down fires once, not on auto-repeat
+_MOD_NOREPEAT = 0x4000
 _NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "home": 0x24, "end": 0x23, "insert": 0x2D,
                "pause": 0x13, "backquote": 0xC0, "`": 0xC0}
 _WM_HOTKEY = 0x0312
 _WM_QUIT = 0x0012
-_HOTKEY_ID = 0x4E4B  # "NK"
+_HOTKEY_ID = 0x4E4B
 
 
 def spec_from_env() -> str | None:
@@ -104,7 +104,7 @@ class TalkHotkey:
                 if msg.message == _WM_HOTKEY and msg.wParam == _HOTKEY_ID:
                     try:
                         self._on_press()
-                    except Exception as exc:  # a failing callback must not end the loop
+                    except Exception as exc:
                         print(f"Nikki: talk hotkey handler failed ({type(exc).__name__}: {exc})", flush=True)
         finally:
             user32.UnregisterHotKey(None, _HOTKEY_ID)

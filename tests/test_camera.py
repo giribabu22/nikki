@@ -59,13 +59,11 @@ def test_open_camera_releases_failed_attempts_before_trying_the_next_index(monke
 
     monkeypatch.setattr(camera.cv2, "VideoCapture", _factory)
     camera.open_camera()
-    assert created  # at least one index was tried
+    assert created
     assert all(cap.released for cap in created)
 
 
 def test_open_camera_tries_the_configured_index_first(monkeypatch):
-    # Regression: index 0 used to be tried first, so NIKKI_CAMERA_INDEX was
-    # ignored whenever index 0 opened at all.
     tried = []
 
     def _factory(index, *args, **kwargs):

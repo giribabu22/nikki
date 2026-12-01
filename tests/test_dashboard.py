@@ -14,7 +14,7 @@ from nikki.mind.learning import LearningStore
 from nikki.mind.suggestions import Suggestion, SuggestionLog
 from nikki.mind.user_goals import GoalStore
 
-NOW = datetime(2026, 11, 15, 19, 0)  # Sunday evening
+NOW = datetime(2026, 11, 15, 19, 0)
 
 
 def _world(tmp_path):
@@ -67,7 +67,7 @@ def test_spoken_report_names_the_period_and_matches_the_lines(tmp_path):
     lines = insights.report_lines(month)
     assert lines[0] == "Finished 1: write report" and "You told me you completed: shipped P7" in lines
     assert "Goal: ship v2" in lines and "Long-term goal: become a staff engineer" in lines
-    assert lines[-1].startswith("Time, for context: nikki") and "write report" not in lines[-1]  # outcomes first, time last
+    assert lines[-1].startswith("Time, for context: nikki") and "write report" not in lines[-1]
     empty = insights.daily(None, None, None, NOW)
     assert insights.describe(empty) == "I don't have much recorded for today yet."
     assert insights.report_lines(empty) == ["Not much recorded yet."]
@@ -113,7 +113,7 @@ def test_finished_something_with_no_todo_becomes_an_accomplishment(run):
     said = run("i finished the quarterly review")
     assert said == "I didn't have a to-do for that, so I've noted that you finished quarterly review. Well done."
     assert "quarterly review" in run.state.digests.load(datetime.now().date())["accomplishments"]
-    assert run("i finished the quarterly review").startswith("I didn't have a to-do")  # duplicate: still friendly, stored once
+    assert run("i finished the quarterly review").startswith("I didn't have a to-do")
     assert run.state.digests.load(datetime.now().date())["accomplishments"].count("quarterly review") == 1
 
 

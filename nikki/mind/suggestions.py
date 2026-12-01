@@ -37,7 +37,6 @@ MUTE_KIND_S = 7 * 86400.0
 _MAX_ROWS = 500
 _H = 3600.0
 
-# kind -> minimum seconds between two suggestions of that kind
 MIN_GAP_S = {
     "break_offer": 1 * _H, "long_session": 6 * _H, "focus_offer": 4 * _H, "debug_offer": 12 * _H,
     "reschedule_offer": 24 * _H, "milestone_nudge": 24 * _H, "learning_next": 20 * _H, "meeting_prep": 0.0,
@@ -65,9 +64,9 @@ class Suggestion:
     text: str
     urgency: float
     evidence: tuple[str, ...] = ()
-    key: str | None = None  # dedupe within a kind (e.g. one meeting prep per meeting)
+    key: str | None = None
     ttl_s: float = 20 * 60.0
-    extra: tuple[tuple[str, str], ...] = ()  # context the answer handler needs (project, meeting, ...)
+    extra: tuple[tuple[str, str], ...] = ()
 
     @property
     def why(self) -> str:
@@ -84,8 +83,6 @@ class SuggestionLog:
         self._state: dict = state if isinstance(state, dict) else {}
         self._counter = len(self._rows)
 
-    # -- persistence ---------------------------------------------------------------
-
     def _save(self) -> None:
         self._rows = self._rows[-_MAX_ROWS:]
         save_jsonl_atomic(self._path, self._rows)
@@ -95,8 +92,6 @@ class SuggestionLog:
 
     def subscribe_to(self, bus) -> None:
         bus.subscribe("thread_closed", self.on_thread_closed)
-
-    # -- lifecycle -------------------------------------------------------------------
 
     def record_proposed(self, suggestion: Suggestion, now: float | None = None) -> str:
         now = time.time() if now is None else now
@@ -159,8 +154,6 @@ class SuggestionLog:
             row = self._find(sid)
             return dict(row) if row else None
 
-    # -- restraint -------------------------------------------------------------------
-
     def outcomes(self, kind: str) -> list[str]:
         """Outcomes of shown suggestions of this kind, oldest first. A snooze
         is neutral and not counted; not_shown never reached the user."""
@@ -213,8 +206,6 @@ class SuggestionLog:
         with self._lock:
             shown = [r for r in self._rows if r["shown_at"] is not None]
         return max(shown, key=lambda r: r["shown_at"])["kind"] if shown else None
-
-    # -- reporting / forgetting --------------------------------------------------------
 
     def report(self, days: float = 30.0, now: float | None = None) -> dict[str, dict[str, int]]:
         now = time.time() if now is None else now

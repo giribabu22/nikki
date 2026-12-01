@@ -18,7 +18,7 @@ def test_describe_day_names_top_apps_and_project():
     segs = [_seg("vs code", 0, 25, "nikki"), _seg("chrome", 25, 40), _seg("vs code", 40, 60, "nikki")]
     text = activity.describe_day(segs)
     assert "in vs code, mostly on nikki" in text and "in chrome" in text
-    assert "moved between apps" not in text  # only 2 switches
+    assert "moved between apps" not in text
 
 
 def test_describe_day_mentions_heavy_switching():
@@ -35,7 +35,7 @@ def _run(tmp_path, monkeypatch, entries):
     journal = SessionJournal(directory=tmp_path)
     midnight = datetime.combine(date.today(), datetime.min.time()).timestamp()
     for kind, data in entries:
-        journal.record(kind, "x", data, now=midnight + 1)  # always today, whatever the clock says
+        journal.record(kind, "x", data, now=midnight + 1)
     lines = []
     monkeypatch.setattr(tts, "say", lambda text, *a, **k: lines.append(text))
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)

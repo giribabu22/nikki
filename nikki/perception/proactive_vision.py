@@ -28,11 +28,11 @@ from nikki.ai import llm
 from nikki.core import debug_log
 
 _ENV = "NIKKI_PROACTIVE_VISION"
-_COOLDOWN_S = 300.0  # at most one unprompted screen remark per 5 minutes
+_COOLDOWN_S = 300.0
 _POLL_INTERVAL_S = 15.0
-_MAX_DIM = (1280, 1280)  # long side; enough to read code and error text
-_MIN_WINDOW_PX = (200, 120)  # smaller "windows" are floating widgets, not your work
-_CHANGE_BITS = 6  # dHash bits that must differ before an unprompted look
+_MAX_DIM = (1280, 1280)
+_MIN_WINDOW_PX = (200, 120)
+_CHANGE_BITS = 6
 
 _ASK_PROMPT = (
     "The user said: \"{question}\". This is a picture of the window they're working in. "
@@ -109,10 +109,8 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
     """
     from nikki.perception.screen_inspector import inspect_screen
 
-    # 1. Inspect Windows screen structure, controls, tabs, and terminal
     structure = inspect_screen()
 
-    # 2. Try multimodal vision query if vision model is available
     if llm.vision_available():
         captured_jpeg = capture_screen_jpeg() if jpeg is None else jpeg
         if captured_jpeg:
@@ -128,8 +126,6 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
             except Exception as exc:
                 debug_log.log("vision", action="query_vision_failed", error=type(exc).__name__)
 
-    # 3. Vision unavailable or text-only model (e.g. local Ollama / llama3.2):
-    # Query text LLM with rich structural screen context
     prompt = structure.to_prompt(question)
     messages = [
         {"role": "system", "content": "You are Nikki, a friendly and perceptive desktop AI companion. Answer the user about their screen in 1-3 natural spoken sentences."},
@@ -145,14 +141,13 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
     except Exception as exc:
         debug_log.log("vision", action="chat_fallback_failed", error=type(exc).__name__)
 
-    # 4. Fallback to deterministic spoken summary
     return structure.to_spoken_summary(question)
 
 
 def _dhash(image: Image.Image, hash_size: int = 8) -> int:
     """Difference hash: a cheap fingerprint to tell whether the screen changed."""
     resized = image.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.BILINEAR)
-    pixels = list(resized.tobytes())  # one byte per pixel in "L" mode
+    pixels = list(resized.tobytes())
     value = 0
     for row in range(hash_size):
         for col in range(hash_size):
@@ -194,7 +189,7 @@ class ProactiveVisionMonitor:
         while not self._stop.wait(_POLL_INTERVAL_S):
             try:
                 self.check_once()
-            except Exception as exc:  # one bad look must not end the monitor
+            except Exception as exc:
                 debug_log.log("vision", action="proactive_tick", error=type(exc).__name__)
 
     def check_once(self, now: float | None = None) -> str | None:

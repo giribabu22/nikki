@@ -15,17 +15,12 @@ import tempfile
 
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
-# Speech recognition would otherwise load (on a first run, download) the local
-# model the moment a test touches stt. Tests use the Google path, which they
-# stub, unless they install a fake model themselves.
 os.environ["NIKKI_STT_BACKEND"] = "google"
-# The embedding model is a ~10 s load that swaps a process-wide embedder; the
-# tests that want it install it themselves.
 os.environ["NIKKI_EMBED_MODEL"] = "off"
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
 
 
-import pytest  # noqa: E402
+import pytest
 
 
 @pytest.fixture(autouse=True)
@@ -47,19 +42,15 @@ def _no_real_voice(monkeypatch):
     from nikki.interaction import tts
 
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
-    monkeypatch.setattr(tts, "_LIGHT_VOICE", False)  # nor Windows' built-in voice
-    monkeypatch.setattr(tts, "_KOKORO_VOICE", False)  # nor Kokoro (or its first-run download)
+    monkeypatch.setattr(tts, "_LIGHT_VOICE", False)
+    monkeypatch.setattr(tts, "_KOKORO_VOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
-    # An interrupt in one test (stop_speaking) must not silence the next.
     tts.clear_interrupt()
     yield
     tts.clear_interrupt()
 
 
-# nikki.core.config runs load_dotenv() at import, so without this every test
-# inherits the user's real .env -- and any test that didn't stub the model
-# sent its prompts to their real LLM provider, with their key.
 _LLM_ENV = (
     "NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_ALLOW_HTTP",
     "NIKKI_LLM_BACKEND", "NIKKI_LOCAL_LLM_MODEL", "NIKKI_LOCAL_LLM_DEVICE", "NIKKI_LOCAL_LLM_PORT",
@@ -102,9 +93,7 @@ def _no_ai_tool_planner(monkeypatch):
 def _clean_session_watch(monkeypatch):
     from nikki.companion import session_watch
 
-    # The real event log would leak this machine's last wake into tests.
     monkeypatch.setattr(session_watch, "os_last_unlock_time", lambda: None)
-    # Never turn the real system's other apps down during a test listen.
     from nikki.interaction import audio_duck
 
     monkeypatch.setattr(audio_duck, "enabled", lambda: False)

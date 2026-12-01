@@ -81,7 +81,7 @@ def test_she_does_not_keep_reacting():
     tracker = _learned()
     smile_relax = _seconds(_face(smile=1.0), 1.5) + _seconds(_face(), 2.0)
     first = _run(tracker, smile_relax * 3, start=2.0)
-    assert len(first) == 1  # three smiles within the cooldown: one reaction
+    assert len(first) == 1
     later = 2.0 + fe.SMILE_COOLDOWN_S + 5
     assert _run(tracker, _seconds(_face(smile=1.0), 1.5), start=later)
 

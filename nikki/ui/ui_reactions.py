@@ -24,46 +24,30 @@ from nikki.ai.context import reaction_for
 from nikki.mind import triggers as suggestions_module
 from nikki.ui.ui_shared import _CELEBRATE_DURATION_S, _COLORS, _make_dot_icon
 
-_DEATH_DURATION_S = 5.0  # Quick Draw: how long the "playing dead" flourish holds before reviving
-_SULK_DURATION_S = 2.0  # "ignored" reaction: how long the bow flourish holds the REACTING tier
-_APP_REACTION_COOLDOWN_S = 600  # don't react to every alt-tab; focused-app quips are rare
-# An app she saw focused within this long isn't new: no remark on the way back.
+_DEATH_DURATION_S = 5.0
+_SULK_DURATION_S = 2.0
+_APP_REACTION_COOLDOWN_S = 600
 _APP_NOVELTY_S = 2 * 3600.0
-# Said while she peeks at the window you're in, when she knows the app.
 _PEEK_LINES = ["Ooh, what's going on in {app}?", "Just peeking at {app}... don't mind me."]
-_PROXIMITY_PX = 55  # cursor-to-pet-center distance that counts as "close"
-_CURSOR_PLAY_PX = 140  # the area around her where waving the cursor reads as play
-# The tone the LLM tags its own reply with is a softer signal than what you
-# just did: it colours her mood when nothing stronger is live, but a happy-
-# toned "sleep well!" mustn't stomp the sleepiness "good night" caused.
+_PROXIMITY_PX = 55
+_CURSOR_PLAY_PX = 140
 _REPLY_TONE_WEIGHT = 0.8
-# Character 2.0 Phase 12 gap-fill (apology): the previously-flagged
-# "behavior gap, not just an art gap" (ANIMATION_ART_SPEC.md) -- a grumpy
-# stretch that resolves within this window of a "teased" burst reads as an
-# implicit "sorry I was short with you" beat.
 _APOLOGY_WINDOW_S = 300.0
 APOLOGY_LINES = [
     "Sorry I was a bit grumpy there.",
     "My bad for being short with you earlier.",
     "I didn't mean to be grumpy -- sorry about that.",
 ]
-# Reaction animations that play the skin's own one-shot clip: (action name,
-# sprites attribute) candidates in preference order. Added for hand play's
-# held shapes; the built-in sheet lacks most of these, so each falls back to
-# the hop every other reaction uses.
 _CLIP_ANIMATIONS = {
     "wave": (("wave", "WAVE"),),
     "happy": (("thank_you", "THANK_YOU"), ("happy", "HAPPY")),
     "bow": (("bow", "BOW"),),
     "stretch": (("stretch", "STRETCH"),),
 }
-# What animation "random" (hand play's pointing finger) picks from.
 _RANDOM_ANIMATIONS = ("jump", "dance", "celebrate", "spin", *_CLIP_ANIMATIONS)
 
 
 class ReactionsMixin:
-    # -- Phase 9: detection-only publishers + one table-driven dispatcher ---
-
     def _ambient_gate_open(self) -> bool:
         """True if an AMBIENT-tier reaction (proximity/habit/routine/app
         quips etc) is allowed to fire right now -- centralizes what used to
@@ -83,13 +67,8 @@ class ReactionsMixin:
         distance = math.hypot(cursor.x() - center.x(), cursor.y() - center.y())
         if distance < _PROXIMITY_PX:
             self.worker.bus.publish("proximity")
-        # Waving the cursor around her (not just passing by) is an
-        # invitation to play -- the emotion engine makes her playful and the
-        # brain answers with a chase (ui_emotion.py).
         detector = getattr(self, "_cursor_play", None)
         if detector is not None and self._cursor_busy_with_her():
-            # Carrying her, watching her fall, or letting go a moment ago:
-            # that cursor movement is moving her, not playing with her.
             detector.reset()
         elif detector is not None and detector.feed(
             time.monotonic(), cursor.x(), cursor.y(), distance < _CURSOR_PLAY_PX
@@ -148,10 +127,6 @@ class ReactionsMixin:
             "text": payload.get("text"),
         }
         entry = reactions.response_for(event, ctx)
-        # proximity/music are published every anim tick (~30/s) while they
-        # hold, and nearly always gated out: logging each refusal flushed
-        # debug_log's 200-entry ring (the HUD's "why") in under 7 seconds.
-        # A refusal is logged once, until the event is next selected.
         refused = self.__dict__.setdefault("_refused_reactions", set())
         if entry is None:
             if event not in refused:
@@ -199,17 +174,6 @@ class ReactionsMixin:
             else:
                 reason = cause
             debug_log.log("speech", spoke=True, code="direct_reaction", reason=reason, text=line)
-            # A handful of reactions are a DIRECT consequence of something
-            # you just did (finishing a game), not idle flavor chatter --
-            # entry["ambient"] = False opts them out of the shared
-            # ambient-speech gap (same reasoning reminders/guard alerts are
-            # exempted for), so playing a couple of games back to back
-            # doesn't silently eat the second one's celebrate/troll line.
-            # Character 2.0 Phase 10 + Performance Controller: one perform()
-            # call, one emotion -- voice, body, and intensity all from the
-            # entry's emotion. The entry's own dispatch-time animation
-            # (celebrate/jump) still leads; _play_performance_body's guards
-            # keep the timeline body from doubling it up.
             threading.Thread(
                 target=tts.perform,
                 args=(line, mood),
@@ -220,27 +184,16 @@ class ReactionsMixin:
         now = time.monotonic()
         animation = entry.get("animation")
         if animation == "random":
-            # Any animation this skin can actually show -- clip-based ones
-            # only when the skin has the clip, so it's never just a hop
-            # wearing a different name.
-            # "Do a trick": the one she's done least lately (director.py),
-            # so asking twice gets two different tricks.
             options = [a for a in _RANDOM_ANIMATIONS if a not in _CLIP_ANIMATIONS or self._reaction_clip(a)]
             animation = self._director.least_recent(options) if self._director is not None else random.choice(options)
         if animation and not self._admit_beat(animation, reactive=True):
-            # Every table animation answers an event and is recorded so
-            # ambient flourishes give it room -- but seated, a small one is
-            # a nod rather than getting up for it (ui_director.py).
             animation = None
         if animation == "dance":
             self._dancing_until = now + 4.0
-            # Generated skins have a real dance clip; the built-in sheet
-            # falls back to the walk clip sped up, as before.
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif animation in ("jump", "surprised"):
             self._bounce_start = now
         elif animation in ("land", "landing"):
-            # E4: landing reaction (replacing the little hop in 3D). In 2D, falls back to the bounce.
             self.worker.bus.publish("state_changed", status="reacting")
             if getattr(self, "_avatar_3d", None):
                 height = payload.get("height", 0)
@@ -250,7 +203,6 @@ class ReactionsMixin:
                 self._bounce_start = now
             QTimer.singleShot(int(2.5 * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
         elif animation in ("stumble", "slide", "stumble_back", "stumble_side", "balance"):
-            # E4: stumble or balance reaction on push, window movement or perturbation
             self.worker.bus.publish("state_changed", status="reacting")
             if getattr(self, "_avatar_3d", None):
                 sim_action = payload.get("action") or animation
@@ -262,14 +214,6 @@ class ReactionsMixin:
                 self.worker.bus.publish("state_changed", status="idle"),
             ))
         elif animation == "sulk":
-            # EMO-style visible sulk on the "ignored" reaction -- Character
-            # 2.0 Phase 12 gap-fill: prefers the real "sad" droop-plus-
-            # teardrop clip (generated skins) over the plain bow flourish
-            # now that one exists, falling back to bow exactly as before
-            # when it doesn't (built-in sheet). Promoted to the REACTING
-            # tier (state_machine.py) so a stray cursor-proximity ambient
-            # reaction can't cut the flourish off mid-pose; reverts to idle
-            # on its own short timer.
             self.worker.bus.publish("state_changed", status="reacting")
             sulk_clip = sprites.SAD if sprites.SAD else sprites.BOW
             sulk_action = "sad" if sprites.SAD else "bow"
@@ -277,12 +221,6 @@ class ReactionsMixin:
                 self._set_action(sulk_action, sulk_clip)
             QTimer.singleShot(int(_SULK_DURATION_S * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
         elif animation == "celebrate":
-            # game_win: the usual happy-hop bounce plus a confetti burst
-            # overlay (see _draw_confetti), and on generated skins a real
-            # arms-up cheer clip (one-shot, then back to idle -- same chain
-            # pattern as the sulk flourish, same guards). REACTING tier for
-            # the same reason as sulk above -- a celebration shouldn't get
-            # trampled by routine ambient chatter.
             self.worker.bus.publish("state_changed", status="reacting")
             self._bounce_start = now
             self._celebrating_until = now + _CELEBRATE_DURATION_S
@@ -290,11 +228,6 @@ class ReactionsMixin:
                 self._set_action("cheer", sprites.CHEER, on_done=lambda: self._set_action("idle", sprites.IDLE))
             QTimer.singleShot(int(_CELEBRATE_DURATION_S * 1000), lambda: self.worker.bus.publish("state_changed", status="idle"))
         elif animation == "die":
-            # Camera-based Quick Draw landed a shot -- cancel any wander in
-            # progress, freeze on the sit pose (paintEvent tilts it 90° and
-            # draws X eyes while _playing_dead(), see there), and come back
-            # to life on a timer. REACTING tier for the same reason as
-            # celebrate/sulk above; _revive_from_death publishes idle.
             self.worker.bus.publish("state_changed", status="reacting")
             self._is_wandering = False
             self._wander_target = None
@@ -304,8 +237,6 @@ class ReactionsMixin:
             self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
             QTimer.singleShot(int(_DEATH_DURATION_S * 1000), self._revive_from_death)
         elif animation in _CLIP_ANIMATIONS:
-            # The skin's own one-shot clip, then back to idle -- same guards
-            # as the cheer clip above.
             clip = self._reaction_clip(animation)
             if clip and not self._is_wandering and self._action not in _ONE_SHOT_GESTURE_ACTIONS:
                 self._set_action(clip[0], clip[1], on_done=lambda: self._set_action("idle", sprites.IDLE))
@@ -325,7 +256,7 @@ class ReactionsMixin:
             state = self.worker.state
             if not state.muted:
                 state.muted = True
-                state.muted_by_meeting = True  # ui_agenda._on_meeting_ended switches it back off
+                state.muted_by_meeting = True
 
     def _reaction_clip(self, animation: str) -> tuple[str, list[str]] | None:
         """(action name, frames) for a _CLIP_ANIMATIONS entry, or None if
@@ -342,10 +273,6 @@ class ReactionsMixin:
         plus the same happy-hop bounce jump/surprised already use, so
         "waking back up" needs zero new animation code."""
         self._dying_until = 0.0
-        # Nikki Performance Controller: the revive line is a happy
-        # reawakening -- one happy performance (voice + hop riding the
-        # shared timeline, same as the bounce below), not the ambient mood
-        # that happened to be set when the shot landed.
         threading.Thread(
             target=tts.perform, args=(random.choice(reactions.REVIVE_LINES), "happy"), daemon=True
         ).start()
@@ -409,13 +336,7 @@ class ReactionsMixin:
             elif self._sitting:
                 self._seated_nod()
         elif new_goal == goals.PEEK_AT_WINDOW and self._chatter_allowed():
-            # Character 2.0 Phase 9: the one signature-behavior "curiosity"
-            # call site -- PEEK_AT_WINDOW was signal-only since Phase 3;
-            # this doesn't touch the wander system, just occasionally says
-            # a curiosity line (nikki/avatar/signature_behaviors.py) on the goal.
             line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
-            # She's peeking at the focused window: when she knows the app,
-            # say so, so the line is about something you can see.
             app_name = context_module.display_name(getattr(self.worker.context, "current_app", None))
             if line and app_name:
                 line = random.choice(_PEEK_LINES).format(app=app_name)
@@ -424,7 +345,6 @@ class ReactionsMixin:
                     self._queue_ambient_cause("curiosity", "I said that out of curiosity while exploring your screen.")
                 self._say_ambient(line)
         elif new_goal in (goals.REST, goals.SUPPORT_FOCUS):
-            # SUPPORT_FOCUS (M2): you're heads-down, so she settles down too.
             if sprites.SIT and not self._sitting:
                 self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
         elif new_goal == goals.NAP:
@@ -452,8 +372,6 @@ class ReactionsMixin:
             return
         line = relationship_memory.milestone_line(milestone)
         if line:
-            # M2: proposed rather than spoken -- the agenda holds it through
-            # a conversation or an absence instead of the idle gate dropping it.
             self.worker.state.agenda.propose("milestone", line, 0.4, 2 * 86400.0)
 
     def _on_app_focused(self, app: str | None = None) -> None:
@@ -530,8 +448,6 @@ class ReactionsMixin:
         flavor commentary only matters around when the habit happens."""
         friend = self.worker.state.affection.unlocked_for("friend")
         line = memory.habit_line(event or "", value or "", friend=friend)
-        # M2: the agenda's brain applies the same idle/focus backoff, and a
-        # habit line only matters around when it happens -- 10 minutes.
         self.worker.state.agenda.propose("habit", line, 0.3, 600.0)
 
     def _on_routine_transition(self, from_bucket: str | None = None, to_bucket: str | None = None) -> None:
@@ -554,10 +470,6 @@ class ReactionsMixin:
     def _on_morning_briefing_due(self) -> None:
         """Daily-help: DailyAnnouncer's once-a-day morning briefing,
         proposed to the agenda so it waits for a moment you can hear it."""
-        # M2: proposed, not spoken on the spot -- DailyAnnouncer fires once
-        # a day, so a briefing that found Nikki busy used to be lost until
-        # tomorrow. It ends by asking "What are we starting with?", which
-        # opens when it's actually said (commands.py's _answer_plan_today).
         self.worker.state.agenda.propose(
             "briefing", daily.morning_briefing(self.worker.state), 0.7, 4 * 3600.0,
             thread=(threads.PLAN_TODAY, {"question": "What are we starting with?"}),
@@ -578,9 +490,6 @@ class ReactionsMixin:
         the cursor (the existing cursor-follow behavior) to physically get
         attention, same spirit as EMO coming over."""
         hours_i = int(hours or 0)
-        # M2: still walks over (the delivery's "approach" gesture), but waits
-        # out a meeting or fullscreen game; "Maybe take a break?" is a real
-        # question -- a yes takes the break.
         suggestions_module.propose_logged(
             self.worker.state, "long_session", f"Hey, it's been {hours_i}+ hours since you unlocked the laptop. Maybe take a break?",
             0.6, 3600.0, f"the laptop was unlocked {hours_i}+ hours ago", threads.BREAK_OFFER, gesture="approach",
@@ -612,7 +521,7 @@ class ReactionsMixin:
         if idle:
             self._idle_since = time.monotonic()
             if not self._ambient_gate_open() or self._forced_action is not None:
-                return  # don't nap mid-conversation, mid-drag, or over a menu-forced pose
+                return
             self._os_idle_napping = True
             self._is_wandering = False
             self._wander_target = None
@@ -622,7 +531,7 @@ class ReactionsMixin:
         else:
             if not self._os_idle_napping:
                 return
-            self._wake_up()  # a stretch first -- never straight from asleep to bouncing
+            self._wake_up()
             self.worker.bus.publish("welcomed_back")
 
     def _on_weather_state(self, condition: str | None = None, **_ignored) -> None:
@@ -740,8 +649,6 @@ class ReactionsMixin:
         holds it through a conversation or a meeting."""
         hours = round((minutes or 0) / 60, 1)
         line = f"You've been at this for about {hours} hours. Want to take a quick stretch or water break?"
-        # A real question: the next tap's yes/no is the answer
-        # (commands.py's _answer_break_offer), asked when it's actually said.
         suggestions_module.propose_logged(
             self.worker.state, "break_offer", line, 0.6, 1200.0,
             f"you have been working for about {hours} hours without a break", threads.BREAK_OFFER,
@@ -846,8 +753,6 @@ class ReactionsMixin:
             if was_thinking and hasattr(self, "_on_thinking_ended_speech"):
                 self._on_thinking_ended_speech()
             if was_thinking:
-                # The AI just finished its turn -- a quick happy hop before the
-                # pet settles back into its idle routine.
                 self._bounce_start = time.monotonic()
         self.tray.setIcon(_make_dot_icon(_COLORS[status]))
         self.update()

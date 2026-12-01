@@ -34,13 +34,13 @@ from nikki.core.save import append_jsonl, load_jsonl
 JOURNAL_DIR = DATA_DIR / "journal"
 
 RETENTION_DAYS = 14
-_LOAD_DAYS = 2  # today + yesterday are loaded into memory at startup
+_LOAD_DAYS = 2
 _MAX_IN_MEMORY = 2000
 
 
 @dataclass(frozen=True)
 class JournalEntry:
-    ts: float  # epoch seconds
+    ts: float
     kind: str
     summary: str
     data: dict = field(default_factory=dict)
@@ -108,8 +108,6 @@ def _feeling_summary(p: dict) -> str | None:
     return f"felt {p['new']}: {p.get('reason') or cause}"
 
 
-# bus event -> (journal kind, summary builder, data builder). A summary
-# builder returning None skips the event (e.g. app_focused with no app).
 _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dict]]] = {
     "user_said": ("user_said", lambda p: p.get("text"), _scalars),
     "nikki_said": ("nikki_said", lambda p: p.get("text"), _scalars),
@@ -147,7 +145,7 @@ class SessionJournal:
 
     def _load_recent(self, now: float) -> None:
         today = datetime.fromtimestamp(now).date()
-        for offset in range(_LOAD_DAYS - 1, -1, -1):  # oldest first, so deque order is chronological
+        for offset in range(_LOAD_DAYS - 1, -1, -1):
             for raw in load_jsonl(self._path_for(today - timedelta(days=offset)), []):
                 entry = JournalEntry.from_dict(raw)
                 if entry is not None:
@@ -229,10 +227,6 @@ class SessionJournal:
             bus.subscribe(event, lambda _e=event, **payload: self._on_event(_e, payload))
 
 
-# -- M3: a day, summarized ------------------------------------------------------
-
-# One focused-app stretch counts for at most this long -- an app left in
-# front while you walk away isn't time spent in it.
 _MAX_APP_STRETCH_S = 30 * 60.0
 _STRETCH_ENDERS = ("context", "segment")
 
@@ -261,7 +255,7 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
         "breaks": 0,
         "exchanges": 0,
         "conversations": 0,
-        "feelings": [],  # {"mood", "cause"} for each fresh reaction, in order
+        "feelings": [],
     }
     app, since = None, 0.0
 
@@ -302,7 +296,6 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
     if until is not None:
         close(until)
 
-    # Sync aliases and computed fields
     summary["apps"] = dict(summary["app_minutes"])
     summary["conversations"] = summary["exchanges"]
     summary["games"] = {"won": summary["games_won"], "played": summary["games_played"]}

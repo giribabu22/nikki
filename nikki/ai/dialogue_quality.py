@@ -36,11 +36,10 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-_DEFAULT_WINDOW_S = 1800.0  # ~30 min
+_DEFAULT_WINDOW_S = 1800.0
 _DEFAULT_HISTORY_TURNS = 20
 _REPETITION_THRESHOLD = 0.35
 
-# Common verbal tics / openers to monitor across turns
 MULTI_WORD_OPENERS: tuple[str, ...] = (
     "sure thing",
     "sure enough",
@@ -73,7 +72,6 @@ SINGLE_WORD_OPENERS: frozenset[str] = frozenset({
     "ah", "aha",
 })
 
-# Boilerplate closer patterns (assistance offers, repeated check-ins, fillers)
 BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
     re.compile(r"\b(?:let me know|feel free to ask|reach out) (?:if|when) (?:you (?:need|have)|there(?:'s| is))\b.*[.!?]*$", re.IGNORECASE),
     re.compile(r"\b(?:let me know if|if you need) (?:anything|any help|more details|more info)\b.*[.!?]*$", re.IGNORECASE),
@@ -142,20 +140,16 @@ def _split_sentences(text: str) -> list[str]:
 def _extract_opener(sentence: str) -> str | None:
     """Extract an opener phrase (multi-word or single-word) from a sentence."""
     clean = _clean_text(sentence).lower()
-    # Remove leading punctuation/quotes
     clean = clean.lstrip("\"'“”‘’`([{ ")
     if not clean:
         return None
 
-    # Check multi-word openers
     for opener in sorted(MULTI_WORD_OPENERS, key=len, reverse=True):
         if clean.startswith(opener):
-            # Check word boundary following opener
             end_idx = len(opener)
             if end_idx == len(clean) or not clean[end_idx].isalnum():
                 return opener.title()
 
-    # Check single-word openers
     words = re.findall(r"[a-z']+", clean)
     if words and words[0] in SINGLE_WORD_OPENERS:
         return words[0].title()
@@ -225,10 +219,6 @@ class CommunicationQualityEvaluator:
         self._history: list[TurnRecord] = []
         self._said_at: dict[str, float] = {}
 
-    # ------------------------------------------------------------------
-    # History Recording
-    # ------------------------------------------------------------------
-
     def record(self, line: str, role: str = "assistant", now: float | None = None) -> None:
         """Record a line into quality history."""
         if not line or not line.strip():
@@ -267,10 +257,6 @@ class CommunicationQualityEvaluator:
             self._history.clear()
             self._said_at.clear()
 
-    # ------------------------------------------------------------------
-    # Pattern Analysis
-    # ------------------------------------------------------------------
-
     def _recent_assistant_turns(self, window_turns: int | None = None, now: float | None = None) -> list[TurnRecord]:
         """Return assistant turns within the active window."""
         limit = window_turns or self.window_turns
@@ -305,17 +291,12 @@ class CommunicationQualityEvaluator:
             res.update(t.bigrams if n == 2 else t.trigrams)
         return res
 
-    # ------------------------------------------------------------------
-    # Repetition Scoring & Evaluation
-    # ------------------------------------------------------------------
-
     def evaluate(self, candidate_text: str, now: float | None = None) -> EvaluationResult:
         """Evaluate a candidate text for repetition against recent history."""
         cleaned = candidate_text.strip()
         if not cleaned:
             return EvaluationResult(score=0.0, is_repetitive=False, refined_text="")
 
-        # 1. Exact match check
         if self.recently_said(cleaned, self.window_s, now):
             return EvaluationResult(
                 score=1.0,
@@ -341,7 +322,6 @@ class CommunicationQualityEvaluator:
         rep_closers = []
         overlapping_ngrams_list = []
 
-        # 2. Opener evaluation
         if candidate_opener:
             recent_openers = [t.opener for t in turns if t.opener]
             opener_count = recent_openers.count(candidate_opener)
@@ -353,7 +333,6 @@ class CommunicationQualityEvaluator:
                 score += 0.15
                 rep_openers.append(candidate_opener)
 
-        # 3. Closer / Boilerplate evaluation
         if candidate_closer:
             recent_closers = [t.closer for t in turns if t.closer]
             closer_count = sum(1 for c in recent_closers if c and (c.lower() in candidate_closer.lower() or candidate_closer.lower() in c.lower()))
@@ -366,14 +345,12 @@ class CommunicationQualityEvaluator:
                 issues.append("boilerplate_closer")
                 rep_closers.append(candidate_closer)
 
-        # 4. N-gram overlap
         recent_bigrams = set().union(*(t.bigrams for t in turns))
         recent_trigrams = set().union(*(t.trigrams for t in turns))
 
         overlap_bigrams = candidate_bigrams & recent_bigrams
         overlap_trigrams = candidate_trigrams & recent_trigrams
 
-        # Filter out purely stopword ngrams from penalty
         content_overlap_trigrams = [
             tg for tg in overlap_trigrams if not all(w in _STOPWORDS for w in tg)
         ]
@@ -404,10 +381,6 @@ class CommunicationQualityEvaluator:
             refined_text=cleaned,
         )
 
-    # ------------------------------------------------------------------
-    # Candidate Refinement
-    # ------------------------------------------------------------------
-
     def evaluate_and_refine(
         self, candidate_text: str, auto_strip: bool = True, now: float | None = None
     ) -> tuple[str, EvaluationResult]:
@@ -423,25 +396,21 @@ class CommunicationQualityEvaluator:
 
         modified = False
 
-        # 1. Strip repetitive opener if present
         if eval_res.repeated_openers and sentences:
             opener = eval_res.repeated_openers[0]
             first_sent = sentences[0]
-            # Strip opener from start
             first_clean = _clean_text(first_sent)
             pattern = re.compile(r"^[\"']?" + re.escape(opener) + r"[,:;!\s]*", re.IGNORECASE)
             m = pattern.match(first_clean)
             if m:
                 remainder = first_clean[m.end():].strip()
                 if remainder:
-                    # Capitalize first character of remainder
                     sentences[0] = remainder[0].upper() + remainder[1:]
                     modified = True
                 elif len(sentences) > 1:
                     sentences.pop(0)
                     modified = True
 
-        # 2. Strip boilerplate closer if present and multiple sentences exist
         if eval_res.repeated_closers and len(sentences) > 1:
             last_sent = sentences[-1]
             if _is_boilerplate_closer(last_sent):
@@ -452,7 +421,6 @@ class CommunicationQualityEvaluator:
         if not refined:
             refined = candidate_text
 
-        # Re-evaluate refined text
         if modified:
             new_eval = self.evaluate(refined, now=now)
             new_eval.refined_text = refined
@@ -460,10 +428,6 @@ class CommunicationQualityEvaluator:
 
         eval_res.refined_text = candidate_text
         return candidate_text, eval_res
-
-    # ------------------------------------------------------------------
-    # Dynamic LLM Prompt Guidance
-    # ------------------------------------------------------------------
 
     def build_prompt_guidance(self, window_turns: int = 5, now: float | None = None) -> str:
         """Generate targeted anti-repetition guidance string for LLM system prompt."""
@@ -486,17 +450,12 @@ class CommunicationQualityEvaluator:
             )
 
         if not parts:
-            # General reminder when no specific repetition has accumulated
             openers = self.get_recent_openers(window_turns=3, now=now)
             if openers:
                 quoted = ", ".join(f"'{op}'" for op in set(openers[:3]))
                 parts.append(f"Vary how you start; avoid opening with {quoted}.")
 
         return " ".join(parts)
-
-    # ------------------------------------------------------------------
-    # Legacy Methods (DialogueHistory Compatibility)
-    # ------------------------------------------------------------------
 
     def recently_said(self, line: str, window_s: float = _DEFAULT_WINDOW_S, now: float | None = None) -> bool:
         """Check if `line` was spoken within `window_s`."""
@@ -520,7 +479,6 @@ class CommunicationQualityEvaluator:
         return chosen
 
 
-# Backward-compatibility alias
 DialogueHistory = CommunicationQualityEvaluator
 
 

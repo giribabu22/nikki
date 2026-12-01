@@ -102,16 +102,12 @@ def test_a_mocked_turn_is_measured_and_quick(state, turn):
     assert measured["turn"][0] < MOCKED_TURN_BUDGET_S
 
 
-# -- the 2026-11-12 upgrades, through the same real wiring -------------------
-
-
 @pytest.mark.parametrize("said, expect", [
     ("nothing yaar I am feeling boring", "Bored"),
-    ("what are you doing bro", "ou?"),  # "...What about you?" / "...You?"
+    ("what are you doing bro", "ou?"),
     ("yeah I am just planning to watch Naruto", "Naruto"),
 ])
 def test_everyday_talk_gets_a_real_answer_when_no_model_answers(state, turn, monkeypatch, said, expect):
-    # Live logs: a code model, then "My head's a little foggy" for exactly these lines.
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: said)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
     turn._listen_and_respond(browser=None)
@@ -132,7 +128,7 @@ def test_a_silent_tap_gets_one_nudge_then_a_second_chance(state, turn, monkeypat
     monkeypatch.setattr(commands.llm, "available", lambda: False)
     turn._listen_and_respond(browser=None)
     assert listens[:2] == [bubble._TAP_LISTEN_S, bubble._TAP_RETRY_S]
-    assert tts.last_said == "It's 3 PM."  # the second attempt was heard and answered
+    assert tts.last_said == "It's 3 PM."
     said = [e.summary for e in state.journal.recent(50) if e.kind == "nikki_said"]
     assert "I'm listening." in said and "I didn't hear anything." not in said
 
@@ -141,7 +137,7 @@ def test_the_conversation_history_the_model_sees_drops_her_old_replies(state, tu
     state.conversation.add_user("hey what are you doing")
     state.conversation.add_assistant("Okay! Let's update sutradhara. Here's the code.")
     for t in state.conversation._turns:
-        t.at -= 7 * 86400  # a week ago
+        t.at -= 7 * 86400
     turn._listen_and_respond(browser=None)
     history = state.conversation.build_history()
     assert not any("sutradhara" in m["content"] for m in history)
@@ -149,17 +145,12 @@ def test_the_conversation_history_the_model_sees_drops_her_old_replies(state, tu
 
 
 def test_what_are_you_doing_is_small_talk_not_who_are_you():
-    # Offline, "what are you doing bro" got her self-introduction ("I'm Nikki!
-    # Your animated desktop pet...") from the about-me intent.
     from nikki.automation.command_intents import _asks_about_nikki
 
     for chatty in ("what are you doing bro", "what are you up to", "what are you watching"):
         assert not _asks_about_nikki(chatty)
     for about in ("what are you", "who are you", "tell me about yourself", "who made you"):
         assert _asks_about_nikki(about)
-
-
-# -- "follow me" / "sit on my window" through the real turn path ----------------------
 
 
 def _heard(monkeypatch, text):
@@ -180,7 +171,7 @@ def test_voice_commands_ask_the_pet_where_to_go(state, turn, monkeypatch, said, 
     _heard(monkeypatch, said)
     turn._listen_and_respond(browser=None)
     assert requests == [mode]
-    assert tts.last_said  # she answered out loud
+    assert tts.last_said
 
 
 def test_sit_on_my_window_needs_a_window_she_can_see(state, turn, monkeypatch):
@@ -188,7 +179,7 @@ def test_sit_on_my_window_needs_a_window_she_can_see(state, turn, monkeypatch):
     state.bus.subscribe("companion_request", lambda **payload: requests.append(payload["mode"]))
     _heard(monkeypatch, "sit on my window")
     turn._listen_and_respond(browser=None)
-    assert requests == [] and "app awareness" in tts.last_said  # says why, instead of silently doing nothing
+    assert requests == [] and "app awareness" in tts.last_said
     state.context = SimpleNamespace(current_window_rect=(100, 300, 1200, 900))
     turn._listen_and_respond(browser=None)
     assert requests == ["sit_window"]

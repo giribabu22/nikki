@@ -10,9 +10,6 @@ def store(tmp_path):
     return SemanticMemoryStore(path=tmp_path / "semantic.json")
 
 
-# -- parse_remember_command ---------------------------------------------
-
-
 def test_parse_remember_that_i_like():
     assert parse_remember_command("remember that I like pizza") == ("likes", "pizza")
 
@@ -43,9 +40,6 @@ def test_parse_remember_empty_after_trigger_returns_none():
 
 def test_parse_remember_that_without_i():
     assert parse_remember_command("remember that my favorite color is blue") == ("note", "my favorite color is blue")
-
-
-# -- SemanticMemoryStore --------------------------------------------------
 
 
 def test_remember_new_fact_returns_true(store):
@@ -105,7 +99,7 @@ def test_forget_last_removes_the_most_recently_added_fact(store):
     removed = store.forget_last()
     assert removed == "works_with react"
     assert store.facts_for("works_with") == []
-    assert store.facts_for("likes") == ["pizza"]  # the earlier fact is untouched
+    assert store.facts_for("likes") == ["pizza"]
 
 
 def test_forget_last_empty_store_returns_none(store):
@@ -117,7 +111,7 @@ def test_forget_last_is_scoped_to_subject(store):
     store.remember("likes", "napping", subject="nikki")
     removed = store.forget_last(subject="nikki")
     assert removed == "likes napping"
-    assert store.facts_for("likes", subject="user") == ["pizza"]  # a different subject's fact is untouched
+    assert store.facts_for("likes", subject="user") == ["pizza"]
 
 
 def test_persists_across_instances(tmp_path):
@@ -129,8 +123,6 @@ def test_persists_across_instances(tmp_path):
 
 
 def test_remember_new_fact_appends_a_single_line_without_rewriting_the_file(tmp_path):
-    # The DSA fix: a genuinely new fact appends one JSON line rather than
-    # rewriting the whole file.
     path = tmp_path / "semantic.json"
     store = SemanticMemoryStore(path=path)
     store.remember("likes", "pizza")
@@ -140,23 +132,15 @@ def test_remember_new_fact_appends_a_single_line_without_rewriting_the_file(tmp_
 
 
 def test_remember_duplicate_uses_the_index_not_a_linear_scan(tmp_path):
-    # The O(1) dedup index: a duplicate remember() must still be detected
-    # (and touched, not re-added) even after many other facts exist --
-    # this doesn't measure complexity directly, but pins the *behavior*
-    # the index must preserve exactly (dedup keyed by subject/predicate/
-    # value, case-insensitive) so a future change can't silently break it
-    # while "optimizing".
     store = SemanticMemoryStore(path=tmp_path / "semantic.json")
     for i in range(50):
         store.remember("note", f"fact number {i}")
-    assert store.remember("note", "fact number 25") is False  # duplicate, case-sensitive match
-    assert store.remember("NOTE".lower(), "Fact Number 25".upper()) is False  # case-insensitive on value
+    assert store.remember("note", "fact number 25") is False
+    assert store.remember("NOTE".lower(), "Fact Number 25".upper()) is False
     assert len(store.facts()) == 50
 
 
 def test_loads_a_legacy_json_array_file(tmp_path):
-    # Backward compat: an existing install's semantic_memory.json from
-    # before the JSONL switch is a single JSON array.
     import json
 
     path = tmp_path / "semantic.json"
@@ -164,7 +148,6 @@ def test_loads_a_legacy_json_array_file(tmp_path):
     path.write_text(json.dumps(legacy), encoding="utf-8")
     store = SemanticMemoryStore(path=path)
     assert store.facts_for("likes") == ["pizza"]
-    # And the dedup index built from the legacy load must actually work.
     assert store.remember("likes", "pizza") is False
 
 
@@ -194,9 +177,6 @@ def test_describe_lists_known_facts(store):
     assert "react" in description
 
 
-# -- passive_memory_enabled ------------------------------------------------
-
-
 def test_passive_memory_disabled_by_default(monkeypatch):
     monkeypatch.delenv("NIKKI_PASSIVE_MEMORY", raising=False)
     assert passive_memory_enabled() is False
@@ -205,9 +185,6 @@ def test_passive_memory_disabled_by_default(monkeypatch):
 def test_passive_memory_enabled_when_flag_set(monkeypatch):
     monkeypatch.setenv("NIKKI_PASSIVE_MEMORY", "true")
     assert passive_memory_enabled() is True
-
-
-# -- extract_passive_facts -------------------------------------------------
 
 
 def test_extract_passive_facts_name():
@@ -240,13 +217,8 @@ def test_extract_passive_facts_no_match_returns_empty():
 
 
 def test_extract_passive_facts_mood_statement_is_not_captured():
-    # "I'm tired" must never be stored as a fact -- no "I'm X" pattern exists
-    # precisely because it's dominated by transient mood statements.
     assert extract_passive_facts("I'm so tired today") == []
 
 
 def test_extract_passive_facts_skips_explicit_remember_phrasing():
-    # The explicit "remember that..." command already handles this
-    # utterance (parse_remember_command); passive extraction stays out of
-    # its way rather than double-storing under a different predicate.
     assert extract_passive_facts("remember that I work at Acme") == []

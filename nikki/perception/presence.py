@@ -26,8 +26,8 @@ import threading
 
 from nikki.perception.camera import camera_turn, open_camera
 
-_SCAN_INTERVAL_S = 60.0  # how often to peek at the camera (slow on purpose)
-_SCAN_FRAMES = 5  # frames read per peek (released right after)
+_SCAN_INTERVAL_S = 60.0
+_SCAN_FRAMES = 5
 
 
 def enabled() -> bool:
@@ -65,7 +65,7 @@ def _detect_face_once(gestures=None) -> bool:
 
     with camera_turn(timeout=0.5) as free:
         if not free:
-            return False  # the face check has the camera; peek next time
+            return False
         cam = open_camera()
         if cam is None:
             return False

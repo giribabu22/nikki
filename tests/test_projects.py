@@ -50,7 +50,7 @@ def test_registry_keeps_bare_names_and_context_reads_both_formats(repo, tmp_path
     monkeypatch.setattr(context.config, "PROJECTS_DIR", tmp_path / "none")
     monkeypatch.setattr(context, "_roots_cache", (0.0, ()))
     assert set(context.project_roots()) == {"legacy", "Nexus"}
-    assert [p.name for p in ProjectRegistry(path).tracked()] == ["Nexus"]  # a bare name is not tracked
+    assert [p.name for p in ProjectRegistry(path).tracked()] == ["Nexus"]
 
 
 def test_untrack_keeps_the_project_key_but_stops_git(repo, tmp_path):
@@ -71,7 +71,7 @@ def test_git_signals_count_files_and_read_the_last_commit(repo):
 
 
 def test_docs_staleness_counts_commits_since_docs_changed(repo):
-    time.sleep(1.1)  # git timestamps have one-second resolution
+    time.sleep(1.1)
     for i in range(3):
         (repo / "a.py").write_text(f"print({i})\n")
         _run(repo, "commit", "-q", "-am", f"change {i}")
@@ -86,7 +86,7 @@ def test_not_a_repo_or_missing_folder_is_none(tmp_path):
 
 def test_signals_only_for_tracked_projects_and_are_cached(repo, tmp_path, monkeypatch):
     reg = ProjectRegistry(tmp_path / "p.json")
-    assert projects.signals_for(reg, "Nexus") is None  # not tracked: no git call at all
+    assert projects.signals_for(reg, "Nexus") is None
     calls = []
     real = projects.git_signals
     monkeypatch.setattr(projects, "git_signals", lambda root: calls.append(root) or real(root))

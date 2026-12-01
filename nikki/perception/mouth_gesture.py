@@ -15,7 +15,6 @@ from nikki.perception.aircursor_settings import AirCursorSettings
 from nikki.perception.gesture_event import GESTURE_MOUTH_OPEN
 
 
-# FaceMesh landmarks
 UPPER_LIP = 13
 LOWER_LIP = 14
 EYE_LEFT_OUTER = 33
@@ -24,8 +23,8 @@ EYE_RIGHT_OUTER = 263
 
 @dataclass(frozen=True)
 class MouthEvent:
-    action: str  # "click"
-    gesture: str  # GESTURE_MOUTH_OPEN
+    action: str
+    gesture: str
     duration_s: float
     timestamp: float
     confidence: float
@@ -67,7 +66,6 @@ class MouthGestureDetector:
 
         threshold = self.settings.mouth_open_threshold
 
-        # Mouth is open
         if ratio >= threshold:
             if self._open_since is None:
                 self._open_since = now
@@ -76,12 +74,10 @@ class MouthGestureDetector:
                 self._max_ratio = max(self._max_ratio, ratio)
             return None
 
-        # Mouth just closed after being open
         if self._open_since is not None:
             duration = now - self._open_since
             self._open_since = None
 
-            # Deliberate hold duration: longer than a speech syllable twitch, shorter than yawning
             if self.settings.mouth_hold_s <= duration <= 1.2:
                 confidence = min(1.0, self._max_ratio / (threshold * 1.5))
                 return MouthEvent(

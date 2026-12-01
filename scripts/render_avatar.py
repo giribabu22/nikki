@@ -16,11 +16,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from PySide6.QtCore import QTimer, QUrl, Qt  # noqa: E402
-from PySide6.QtGui import QGuiApplication  # noqa: E402
-from PySide6.QtQuick import QQuickView  # noqa: E402
+from PySide6.QtCore import QTimer, QUrl, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQuick import QQuickView
 
-from nikki.avatar import avatar_3d  # noqa: E402
+from nikki.avatar import avatar_3d
 
 
 def main() -> int:
@@ -48,8 +48,6 @@ def main() -> int:
     if view.status() == QQuickView.Error:
         print([e.toString() for e in view.errors()])
         return 1
-    # Place on-screen with opacity 0.0: Windows DWM culls render passes for
-    # windows off-screen (e.g. -4000, -4000), which broke subsequent batch renders.
     view.setPosition(100, 100)
     view.setOpacity(0.0)
     view.show()

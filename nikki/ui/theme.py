@@ -13,18 +13,18 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Palette:
-    surface: str          # card / bar background
-    surface_alt: str      # list area behind cards
+    surface: str
+    surface_alt: str
     border: str
     text: str
-    text_muted: str       # secondary text; still AA on `surface`
-    accent: str           # primary button background
+    text_muted: str
+    accent: str
     accent_hover: str
     accent_pressed: str
     on_accent: str
-    control: str          # neutral button background
+    control: str
     control_hover: str
-    user: str             # speaker colours in the history
+    user: str
     user_bg: str
     user_border: str
     nikki: str

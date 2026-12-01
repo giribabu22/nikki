@@ -26,7 +26,7 @@ from nikki.core.intents import REGISTRY, ActionResult, Intent, Risk
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
-PRIORITY = 77  # just under the gaze intents (78), so "click this" stays theirs
+PRIORITY = 77
 
 OFF_MESSAGE = ("Working inside apps is turned off. "
                "Set NIKKI_UI_AUTOMATION to true in your .env to turn it on.")
@@ -73,9 +73,6 @@ def _split_target(rest: str) -> tuple[str | None, str]:
     return None, _clean(rest)
 
 
-# -- Parsers (original-case text in, fields out) ------------------------------
-
-
 def parse_list(text: str) -> dict[str, Any] | None:
     m = _LIST_RE.search(text)
     return {"window": _clean(m["window"])} if m else None
@@ -95,7 +92,7 @@ def parse_click(text: str) -> dict[str, Any] | None:
         return None
     target = re.sub(r"\s+button$", "", _clean(m["target"]), flags=re.IGNORECASE)
     if not target or target.lower() in _DEICTIC:
-        return None  # "click this" belongs to gaze
+        return None
     return {"target": target, "window": _clean(m["window"])}
 
 
@@ -128,9 +125,6 @@ def _matcher(parse: Callable[[str], dict[str, Any] | None]) -> Callable[[str], d
         return parsed
 
     return match
-
-
-# -- Shared plumbing ----------------------------------------------------------
 
 
 def _not_ready() -> str | None:
@@ -221,17 +215,13 @@ def _run(intent: str, state: Any, text: str, source: str,
     record_as = extra.pop("_record_as", None)
     _record(state, intent, win, res, started, source, **extra)
     data = dict(res.data, verified=res.verified, executed=res.ok, process=win.process)
-    # The planner sends the model this instead of `speech`, which can carry a
-    # field's contents ("Notepad says: ...") or a Notepad tab name.
     data["for_model"] = ui_policy.for_model(data, win.process)
-    ok = res.ok and (res.verified or not action_name)  # an unseen effect is never a success
+    ok = res.ok and (res.verified or not action_name)
     is_action = bool(action_name) and ok
     detail = f"{_control_name(res) or 'text'} in {ui_policy.app_label(win)}" if is_action else ""
     return ActionResult(intent=action_name if is_action else intent, ok=ok, speech=speech,
                         data=data, detail=detail, is_action=is_action, record_as=record_as)
 
-
-# -- Handlers -----------------------------------------------------------------
 
 _SUMMARY_TYPES = ("Button", "MenuItem", "SplitButton", "CheckBox", "Hyperlink", "TabItem", "ListItem")
 
@@ -240,12 +230,9 @@ def _list_speech(win: WindowInfo, res: ui_automation.UIResult) -> str:
     if not res.ok:
         return res.message
     controls = res.data.get("controls", [])
-    # Spoken lines join the conversation history the model reads, so the
-    # summary names only what the model may see (no path, no window title,
-    # no Notepad tab names).
     shown = ui_policy.visible_controls(controls, res.data.get("window", win.title), win.process)
     names = []
-    for kind in _SUMMARY_TYPES:  # buttons and menus say more than list rows
+    for kind in _SUMMARY_TYPES:
         names += [ui_automation.spoken_name(c["name"]) for c in shown
                   if c["control_type"] == kind and c["name"] != "(a tab)"]
     names = list(dict.fromkeys(n for n in names if n))[:6]
@@ -272,8 +259,6 @@ def _handle_read(state, text, source="voice", **_kw):
             label = parsed["target"] or ui_policy.app_label(win)
             more = " ...and there's more." if len(value) > 300 or res.data.get("truncated") else ""
             speech = f"{label} says: {value[:300]}{more}"
-        # Spoken aloud, but history (-> the AI model) and the journal only
-        # record that she read it.
         recorded = f"(read {parsed['target'] or 'the text'} in {ui_policy.app_label(win)} aloud)"
         return res, speech, {"control": _control_name(res), "chars": len(value), "_record_as": recorded}
 
@@ -301,9 +286,6 @@ def _handle_type(state, text, source="voice", match_info=None, **_kw):
 
     return _run("UI_TYPE_INTO", state, text, source, parse_type, act, action_name="ui_type",
                 match_info=match_info)
-
-
-# -- Confirm questions ----------------------------------------------------------
 
 
 def _where(win: WindowInfo, match_info: dict[str, Any]) -> str:

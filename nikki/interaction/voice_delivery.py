@@ -27,38 +27,26 @@ Callers that don't pass it (every pre-Controller call site) get intensity
 """
 from __future__ import annotations
 
-# mood -> (speed_multiplier, gain_multiplier, pitch_instruct), relative to
-# the caller's own base speed/volume. The plan's own examples (happy/
-# excited -> energetic, sleepy -> slower, grumpy -> short) map directly; the
-# rest extrapolate the same idea across the other 8 moods moods.py defines.
-# Pitch instructs are drawn from OmniVoice's fixed vocabulary (see the
-# ValueError model.generate() raises for the full list): "high pitch"/"low
-# pitch", kept subtle (never "very high/very low") so the cloned voice
-# identity stays recognizably Nikki. None = the clone's natural pitch.
 _MOOD_DELIVERY: dict[str, tuple[float, float, str | None]] = {
     "happy": (1.10, 1.0, "high pitch"),
     "excited": (1.20, 1.05, "high pitch"),
     "playful": (1.10, 1.0, "high pitch"),
     "silly": (1.10, 1.0, "high pitch"),
-    "curious": (1.05, 1.0, None),  # questioning is intonation, not pitch -- no knob
-    "proud": (0.95, 1.05, None),  # confident -- measured, not rushed
-    "content": (1.0, 1.0, "low pitch"),  # warm and calm
+    "curious": (1.05, 1.0, None),
+    "proud": (0.95, 1.05, None),
+    "content": (1.0, 1.0, "low pitch"),
     "grateful": (0.95, 1.0, None),
     "nervous": (1.08, 0.95, None),
-    "shocked": (1.15, 1.0, "high pitch"),  # startled -- brighter
-    "sleepy": (0.75, 0.85, "low pitch"),  # slower + lower, per the plan's own example
-    "grumpy": (1.0, 0.9, "low pitch"),  # short/clipped -- terse, not slow; a low grumble
+    "shocked": (1.15, 1.0, "high pitch"),
+    "sleepy": (0.75, 0.85, "low pitch"),
+    "grumpy": (1.0, 0.9, "low pitch"),
 }
 
 _SPEED_MIN, _SPEED_MAX = 0.5, 1.6
 _GAIN_MIN, _GAIN_MAX = 0.5, 1.3
 
-# Mischievous (plan: "mischievous -> playful") and Shy (plan: "shy ->
-# softer") are personality traits, not moods -- a further multiplier on
-# top of the mood's own, scaled by how strongly the pet rolled that trait
-# (0-1, personality.py's own trait scale).
-_MISCHIEVOUS_SPEED_BOOST = 0.10  # up to +10% livelier at max Mischievous
-_SHY_GAIN_REDUCTION = 0.20  # up to -20% quieter at max Shy
+_MISCHIEVOUS_SPEED_BOOST = 0.10
+_SHY_GAIN_REDUCTION = 0.20
 
 
 def _toward_neutral(value: float, intensity: float) -> float:

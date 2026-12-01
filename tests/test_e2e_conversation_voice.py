@@ -55,7 +55,6 @@ class _Mic:
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     _VoiceModel.voices = []
-    # -- voice: the real worker, a fake model and speaker -----------------
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
     monkeypatch.setattr(tts, "_load_model", lambda: _VoiceModel())
     monkeypatch.setattr(tts, "_load_or_bootstrap_voice", lambda _m, voice=None: f"prompt:{voice.prompt_file.stem if voice else tts.DEFAULT_VOICE}")
@@ -65,7 +64,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(tts.sd, "play", lambda *_a: None)
     monkeypatch.setattr(tts.sd, "stop", lambda: None)
     monkeypatch.setattr(tts.sd, "get_stream", lambda: type("S", (), {"latency": 0.0})())
-    played = []  # (text, performance, avatar frames while it played)
+    played = []
     hooks = {"during_play": None}
 
     def wait():
@@ -86,7 +85,6 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(tts.sd, "wait", wait)
     monkeypatch.setattr(commands, "_THINKING_AFTER_S", 30.0)
 
-    # -- ears: real stt.listen, scripted phrases ----------------------------
     phrases = []
     monkeypatch.setattr(stt, "STT_BACKEND", "google")
     monkeypatch.setattr(stt, "_microphone", lambda: _Mic())
@@ -100,7 +98,6 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: phrases.pop(0))
     monkeypatch.setattr(stt.audio_duck, "ducked", lambda: _Mic())
 
-    # -- brain: the real handler and context, a scripted streamed model -------
     calls = []
     replies = []
 
@@ -118,7 +115,6 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(commands, "AI_TOOLS", False)
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
 
-    # -- the worker, with a real NikkiState ------------------------------------
     state = NikkiState()
     worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)
     worker.state = state
@@ -149,7 +145,6 @@ def test_a_whole_conversation_on_every_avatar(world, model):
     world.hooks["driver"] = AvatarDriver(model)
     driver_frames_start = len(world.played)
 
-    # 1. Voice: how they feel, then a follow-up in the same tap.
     world.phrases.extend(["I am so stressed about the demo tomorrow", "what do I say first in the talk"])
     world.replies.extend([
         ["That sounds like a lot.", "Tell me what worries you most."],
@@ -160,25 +155,21 @@ def test_a_whole_conversation_on_every_avatar(world, model):
     def interrupt_once(text):
         if text == "Open with the problem you solve." and not cut["done"]:
             cut["done"] = True
-            tts.stop_speaking()  # they talk over her mid-line
+            tts.stop_speaking()
 
     world.hooks["during_play"] = interrupt_once
     world.worker._listen_and_respond(browser=None)
 
-    # She heard the tone, and it reached the model.
     assert "how they sounded just now: expressed stressed" in world.calls[0]["context"]
-    # The follow-up carried the first exchange.
     history = world.calls[1]["history"]
     assert {"role": "user", "content": "I am so stressed about the demo tomorrow"} in history
     assert any(m["role"] == "assistant" and "That sounds like a lot." in m["content"] for m in history)
-    # The cut: the second sentence never played and is remembered.
     played_texts = [p[0] for p in world.played[driver_frames_start:]]
     assert played_texts == [
         "That sounds like a lot.", "Tell me what worries you most.", "Open with the problem you solve.",
     ]
     assert tts.cut_off_lines() == ["Open with the problem you solve.", "Then show it working live."]
 
-    # 2. Text: they type "go on" -- no mic, and the model picks it back up.
     world.hooks["during_play"] = None
     world.replies.append(["Right, then show it working live."])
     world.worker.submit_typed("go on")
@@ -194,12 +185,9 @@ def test_a_whole_conversation_on_every_avatar(world, model):
         {"role": "assistant", "content": "Right, then show it working live."},
     ]
 
-    # 3. Every line was spoken in this avatar's own voice.
     expected = tts.DEFAULT_VOICE if voice == tts.DEFAULT_VOICE else tts.VOICES[voice].prompt_file.stem
     assert {prompt for _text, prompt in _VoiceModel.voices} == {f"prompt:{expected}"}
 
-    # 4. Lip sync: the avatar moves with the audio it played -- head lift
-    #    and full glow on words, the head settles in the gaps.
     for text, perf, frames in world.played[driver_frames_start:]:
         assert perf.envelope, text
         bobs = {}

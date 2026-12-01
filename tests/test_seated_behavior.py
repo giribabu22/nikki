@@ -62,14 +62,14 @@ def test_a_sit_lasts_minutes_with_one_stand_up_time(monkeypatch):
     b._settle_sitting()
     first_due = b._stand_up_at
     assert ui_wander._SIT_DURATION_S[0] <= first_due - time.monotonic() <= ui_wander._SIT_DURATION_S[1] + 1
-    b._settle_sitting()  # settled back in after a seated moment
+    b._settle_sitting()
     assert b._stand_up_at >= first_due - ui_wander._SIT_DURATION_S[1]
     stood = []
     b._is_idle_tier = lambda: True
     b._activity_style = lambda: SimpleNamespace(stay=False)
     b._set_action = lambda name, frames, on_done=None: stood.append(name)
-    b._stand_up_at = time.monotonic() + 60  # the newer sit's time hasn't come
-    timers[0][1]()  # the older timer fires
+    b._stand_up_at = time.monotonic() + 60
+    timers[0][1]()
     assert stood == [] and b._sitting is True
 
 

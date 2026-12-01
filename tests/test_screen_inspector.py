@@ -64,21 +64,17 @@ def test_screen_inspection_to_spoken_summary():
         browser_tabs=["GitHub"],
     )
 
-    # General question
     summary = insp.to_spoken_summary("Look at my screen and tell me what you see")
     assert "VS Code" in summary
     assert "proactive_vision.py" in summary
 
-    # Tabs question
     tabs_summary = insp.to_spoken_summary("What tabs do I have open?")
     assert "proactive_vision.py" in tabs_summary or "GitHub" in tabs_summary
 
-    # Terminal question
     term_summary = insp.to_spoken_summary("What is in my terminal?")
     assert "PowerShell" in term_summary
     assert "Build successful" in term_summary
 
-    # Error question
     insp.detected_errors = ["ImportError: No module named request"]
     err_summary = insp.to_spoken_summary("What is this error?")
     assert "ImportError" in err_summary
@@ -133,7 +129,6 @@ def test_inspect_screen_with_mocked_windows(monkeypatch):
 
 
 def test_analyze_screen_falls_back_to_text_llm_when_vision_model_cannot_see(monkeypatch):
-    # Setup: vision model returns None (e.g. text-only local model like llama3.2)
     monkeypatch.setattr(llm, "vision_available", lambda: True)
     monkeypatch.setattr(llm, "query_vision", lambda *a, **k: None)
     monkeypatch.setattr(pv, "capture_screen_jpeg", lambda: b"\xff\xd8fake")

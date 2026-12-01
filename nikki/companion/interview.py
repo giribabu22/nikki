@@ -38,9 +38,6 @@ TOPICS = [
 LEVELS = ["beginner", "intermediate", "senior", "lead"]
 TYPES = ["technical", "hr", "system design", "coding", "behavioral", "mixed"]
 
-# Spoken aliases -> canonical topic. Checked longest-phrase-first so
-# "system design" (itself a topic AND a type) isn't shadowed by a shorter
-# accidental substring match.
 _TOPIC_ALIASES = {
     "node.js": "node.js", "node js": "node.js", "nodejs": "node.js", "node": "node.js",
     "nestjs": "nestjs", "nest js": "nestjs", "nest.js": "nestjs",
@@ -61,8 +58,6 @@ _TOPIC_ALIASES = {
     "communication": "communication",
 }
 
-# Topics that are really one interview *type* unless the user says otherwise
-# -- "start a devops interview" wants technical questions, not "mixed".
 _TOPIC_IMPLIES_TYPE = {
     "system design": "system design",
     "hr": "hr",
@@ -80,9 +75,6 @@ _TYPE_ALIASES = {"technical": "technical", "hr": "hr", "system design": "system 
                   "coding": "coding", "behavioral": "behavioral", "behavioural": "behavioral",
                   "mixed": "mixed"}
 
-# minutes -> roughly how many questions fit in that slot at a considered,
-# one-at-a-time pace (not rapid-fire) -- used both to size a session and to
-# round a spoken duration to the nearest supported slot.
 _DURATION_QUESTIONS = {5: 2, 15: 4, 30: 8, 60: 15}
 
 _DURATION_RE = re.compile(r"(\d+)\s*(?:minute|min)s?\b")
@@ -120,8 +112,6 @@ def parse_config(text: str | None) -> InterviewConfig:
     if level:
         config.level = level
     else:
-        # No level spoken: pitch it where the user's profile says they are
-        # (a senior engineer shouldn't have to say "senior" every time).
         profile_level = user_profile.load().default_level
         if profile_level in LEVELS:
             config.level = profile_level
@@ -130,14 +120,11 @@ def parse_config(text: str | None) -> InterviewConfig:
     if itype:
         config.itype = itype
     elif config.topic in _TOPIC_IMPLIES_TYPE:
-        # the topic implies the type unless the user said otherwise
         config.itype = _TOPIC_IMPLIES_TYPE[config.topic]
 
     match = _DURATION_RE.search(text)
     if match:
         minutes = int(match.group(1))
-        # snap to the nearest supported slot rather than rejecting an
-        # unsupported number outright (e.g. "20 minutes" -> 15).
         config.duration_min = min(_DURATION_QUESTIONS, key=lambda m: abs(m - minutes))
 
     return config
@@ -146,8 +133,6 @@ def parse_config(text: str | None) -> InterviewConfig:
 def question_count(duration_min: int) -> int:
     return _DURATION_QUESTIONS.get(duration_min, 4)
 
-
-# -- fallback question bank (no LLM key required) ---------------------------
 
 _GENERAL_QUESTIONS = [
     "Tell me about a project you're proud of and your specific role in it.",
@@ -261,10 +246,6 @@ _QUESTION_BANK: dict[str, list[str]] = {
     ],
 }
 
-# Harder follow-ons for senior/lead sessions: the base bank asks what a
-# thing is, these ask what you'd do about it in production. Mixed in ahead
-# of the base questions when the level calls for it, so a "senior node.js"
-# session doesn't open with the same question a beginner gets.
 _SENIOR_BANK: dict[str, list[str]] = {
     "node.js": [
         "A Node.js API's p99 latency doubles under load but CPU is at 40%. Where do you look first, and why?",
@@ -298,9 +279,6 @@ _SENIOR_BANK: dict[str, list[str]] = {
     ],
 }
 
-# Behavioral questions written against the user's own CV -- "tell me about
-# {project}" lands very differently from a generic STAR prompt. Filled from
-# nikki/core/profile.py when a profile exists.
 _PROJECT_QUESTION_TEMPLATES = (
     "Walk me through {project}: what it does, what you owned, and the hardest technical call you made on it.",
     "If you were starting {project} again today, what would you build differently and why?",
@@ -325,7 +303,6 @@ def _profile_questions(profile=None) -> list[str]:
         return []
     questions: list[str] = []
     for i, name in enumerate(profile.project_names()[:4]):
-        # rotate templates so three projects don't all get "walk me through"
         template = _PROJECT_QUESTION_TEMPLATES[i % len(_PROJECT_QUESTION_TEMPLATES)]
         questions.append(template.format(project=name))
     for i, role in enumerate(profile.target_roles[:2]):
@@ -340,14 +317,8 @@ def _bank_questions(topic: str, count: int, rng=None, level: str = "intermediate
     if level in ("senior", "lead") and topic in _SENIOR_BANK:
         pool = list(_SENIOR_BANK[topic]) + pool
     if itype in _PROFILE_QUESTION_TYPES or topic in _PROFILE_QUESTION_TOPICS:
-        # a behavioral/HR/mixed round asks about *their* projects, not a
-        # textbook's -- interleaved with the topic pool, not tacked on.
         pool += [q for q in _profile_questions(profile) if q not in pool]
     if len(pool) < count:
-        # pad rather than repeat a question within the same session: first
-        # the general pool, then this topic's harder questions (whatever the
-        # level), then neighbouring topics' -- a 60-minute offline redis
-        # session runs out of redis questions long before 15.
         pool += [q for q in _GENERAL_QUESTIONS if q not in pool]
     if len(pool) < count:
         pool += [q for q in _SENIOR_BANK.get(topic, []) if q not in pool]
@@ -359,9 +330,6 @@ def _bank_questions(topic: str, count: int, rng=None, level: str = "intermediate
     return pool[:count]
 
 
-# Where a long offline session borrows questions from once a topic's own
-# bank is exhausted -- adjacent enough that the question still fits the
-# session's shape.
 _RELATED_TOPICS: dict[str, tuple[str, ...]] = {
     "node.js": ("nestjs", "typescript", "system design"),
     "nestjs": ("node.js", "typescript", "postgresql"),
@@ -420,7 +388,6 @@ def _evaluate_answer_offline(question: str, answer: str, topic: str = "general")
         return 0, [], ["basic answer structure"]
 
     expected_pool = _TOPIC_CONCEPTS.get(topic, _TOPIC_CONCEPTS["general"])
-    # Also extract distinctive nouns/terms from the question itself
     q_words = [w.strip('?,.:;"\'') for w in question.lower().split() if len(w) > 3 and w not in ('what', "what's", 'when', 'where', 'which', 'how', 'difference', 'between', 'explain', 'describe', 'would', 'your')]
     combined_expected = list(dict.fromkeys(expected_pool + q_words))
 
@@ -432,7 +399,6 @@ def _evaluate_answer_offline(question: str, answer: str, topic: str = "general")
         length_score = min(30, len(words) * 2)
         score = min(100, coverage_score + length_score)
     else:
-        # Substantive answer without exact keyword hit
         score = min(40, max(15, len(words) * 2))
 
     return score, matched, missed
@@ -505,8 +471,6 @@ def _heuristic_summary(config: InterviewConfig, answers: list[str]) -> dict:
     }
 
 
-# -- LLM-backed path (optional) ----------------------------------------------
-
 _INTERVIEWER_PROMPT = (
     "You are Nikki, a warm, professional, human interviewer conducting a mock {level} {topic} {itype} "
     "interview. You'll be shown the full conversation so far. Before asking your next question, react to "
@@ -519,9 +483,6 @@ _INTERVIEWER_PROMPT = (
     "No markdown, no bullet points, no 'Sure, here's a question' preamble. Never repeat a question already asked."
 )
 
-# Appended to the interviewer/evaluator/summary prompts when the user has a
-# profile (data/profile.json): the interviewer has read the CV, so questions
-# probe what they actually built and are pitched at their real level.
 _CANDIDATE_BRIEF = (
     "\n\nYou have the candidate's CV in front of you:\n{brief}\n\n"
     "Use it the way a good interviewer does: pitch depth at their stated level, ask about the systems "
@@ -568,7 +529,6 @@ def _is_repeat(question: str, transcript: list[dict]) -> bool:
         asked = _normalize_question(t.get("question", ""))
         if norm == asked:
             return True
-        # the "reaction + question" reply contains the old question verbatim
         if len(asked) > 30 and asked in norm:
             return True
     return False
@@ -591,16 +551,8 @@ def _llm_question(config: InterviewConfig, transcript: list[dict]) -> str | None
         {"role": "system", "content": system},
         {"role": "user", "content": user_prompt},
     ]
-    # Generous headroom, not just enough for the one-sentence reply --
-    # a reasoning model (e.g. a ":free" tier model on OpenRouter) can
-    # spend part of the budget on hidden chain-of-thought before ever
-    # writing the visible answer; too tight a cap gets truncated to an
-    # empty reply, which reads as "the LLM path is broken" when it's
-    # really just starved of tokens.
     reply = llm.chat(messages, max_tokens=300, temperature=0.9, timeout=25.0)
     if reply and transcript and _is_repeat(reply, transcript):
-        # one retry with the repeat called out; a second repeat falls back
-        # to the bank in run_interview rather than being asked again.
         messages.append({"role": "assistant", "content": reply})
         messages.append({"role": "user", "content": "You already asked that. Ask a different question."})
         reply = llm.chat(messages, max_tokens=300, temperature=0.9, timeout=25.0)
@@ -616,7 +568,7 @@ def _llm_feedback(config: InterviewConfig, question: str, answer: str) -> str | 
             {"role": "system", "content": system},
             {"role": "user", "content": f"Question: {question}\nCandidate's answer: {answer or '(no answer given)'}"},
         ],
-        max_tokens=250,  # see _llm_question's comment on reasoning-model headroom
+        max_tokens=250,
         temperature=0.6,
         timeout=25.0,
     )
@@ -657,7 +609,7 @@ def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None
             {"role": "system", "content": system},
             {"role": "user", "content": "\n\n".join(lines)},
         ],
-        max_tokens=700,  # see _llm_question's comment on reasoning-model headroom; the JSON summary is also the longest reply of the three
+        max_tokens=700,
         temperature=0.4,
         timeout=35.0,
     )
@@ -668,8 +620,6 @@ def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None
         return None
     return data
 
-
-# -- persistence --------------------------------------------------------------
 
 class InterviewStore:
     """Session history, persisted to data/interviews.json (same "load once,
@@ -758,14 +708,8 @@ class InterviewStore:
         """Topics with at least one honest score, weakest first."""
         if not self._sessions:
             return []
-        # M3: newest first, each older scored session of a topic counting
-        # half as much as the one after it -- last week's improvement
-        # outweighs a bad session from a month ago.
         by_topic: dict[str, list[tuple[float, float]]] = {}
         for session in reversed(self._sessions):
-            # M3: newest first, each older scored session of a topic counting
-            # half as much as the one after it. Only sessions with an honest
-            # score (LLM or concept-heuristic) count; unscored practice is ignored.
             if session.get("score") is None:
                 continue
             topic = session.get("topic")
@@ -796,10 +740,6 @@ class InterviewStore:
 
     def stats(self) -> dict:
         sessions = self._sessions
-        # only LLM-scored sessions feed the average/last-score numbers --
-        # mixing in unscored (offline) sessions would either fabricate a
-        # score for them or silently drag the average down with a 0/None,
-        # neither of which is honest (see _heuristic_summary).
         scored = [s for s in sessions if s.get("score") is not None]
         scores = [s.get("score", 0) for s in scored]
         topics = sorted({s.get("topic") for s in sessions if s.get("topic")})
@@ -812,15 +752,8 @@ class InterviewStore:
         }
 
 
-# -- the interview loop -------------------------------------------------------
-
 _MAX_EXTENSIONS_PER_ANSWER = 2
 
-# A trailing cue near the end of an answer that reads as "wait, I'm not
-# actually done" rather than the answer just running out -- checked against
-# the last few words only, so an answer that happens to *discuss* one of
-# these words earlier on doesn't false-trigger (e.g. "actually" used mid-
-# explanation, not as a last-second "hang on").
 _CONTINUE_CUES = (
     "wait", "hold on", "hold on a second", "one more thing", "let me add",
     "let me also add", "actually", "give me a second", "one sec", "one second",
@@ -840,7 +773,7 @@ def _wants_to_continue(answer: str) -> bool:
     return any(cue in tail for cue in _CONTINUE_CUES)
 
 
-_EXTENSION_GRACE_S = 6.0  # how long the dashboard's "Keep Answering" stays live
+_EXTENSION_GRACE_S = 6.0
 _EXTENSION_POLL_INTERVAL_S = 0.2
 
 
@@ -877,11 +810,6 @@ def _await_extension(
         time.sleep(_EXTENSION_POLL_INTERVAL_S)
 
 
-# Opener/closing lines, picked from a pool rather than one fixed template --
-# a human interviewer doesn't open or wrap up every session with the exact
-# same sentence, and that flat repetition (plus the fact that it never used
-# OWNER_NAME) was one of the things that made this feel like a script being
-# read rather than someone actually talking to you.
 _OPENER_TEMPLATES = (
     "Alright {name}, let's get started. This is a {level} {topic} {itype} interview -- {n} questions, take your time with each one.",
     "Okay {name}, I'm ready when you are. We'll go through {n} {topic} questions today, pitched at a {level} level -- no rush at all.",

@@ -100,8 +100,6 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _PUNCTUATION = re.compile(r"[^\w\s']")
-# Speech recognition writes "I am" / "it is" as often as "I'm" / "it's"; the
-# patterns are written with contractions, so the long forms are folded in.
 _CONTRACTIONS = (
     (re.compile(r"\bi am\b"), "i'm"),
     (re.compile(r"\byou are\b"), "you're"),

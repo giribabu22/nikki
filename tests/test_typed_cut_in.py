@@ -70,7 +70,7 @@ def test_typing_closes_an_open_mic_at_once(monkeypatch):
     started = time.monotonic()
     assert stt.listen(phrase_time_limit=6, timeout=5) is None
     assert stt.last_status == "cancelled"
-    assert time.monotonic() - started < 1.0  # not the 5 s timeout
+    assert time.monotonic() - started < 1.0
 
 
 def test_a_cancel_with_no_mic_open_does_not_eat_the_next_listen(monkeypatch):
@@ -86,9 +86,6 @@ def test_the_wrapped_stream_still_closes_the_real_one():
     wrapped = stt._CancellableStream(mic, threading.Event())
     wrapped.close()
     assert mic.closed
-
-
-# -- The worker ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -169,8 +166,7 @@ def test_running_the_typed_line_clears_the_hold_and_needs_no_mic(worker, monkeyp
     worker.w._run_job(browser=None, kind=kind, rest=rest)
     assert worker.handled == ["tell me a joke"]
     assert not worker.w._typed_pending()
-    assert worker.listens == []  # typed: no mic afterwards
-    # ...and the next tap listens as usual.
+    assert worker.listens == []
     worker.heard.append("and another one")
     worker.w._listen_and_respond(browser=None)
     assert worker.handled[-1] == "and another one"

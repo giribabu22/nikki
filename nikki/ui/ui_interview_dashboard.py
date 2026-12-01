@@ -230,7 +230,6 @@ class InterviewDashboard(QDialog):
         root_layout.setContentsMargins(18, 16, 18, 16)
         root_layout.setSpacing(14)
 
-        # -- Top Bar --
         top_bar = QHBoxLayout()
         header_box = QVBoxLayout()
         self._header_label = QLabel()
@@ -252,17 +251,14 @@ class InterviewDashboard(QDialog):
 
         root_layout.addLayout(top_bar)
 
-        # -- Main Content Splitter --
         splitter = QSplitter(Qt.Horizontal)
         splitter.setHandleWidth(8)
 
-        # Left Column: Active Question & Answering Studio
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
         left_layout.setContentsMargins(0, 0, 6, 0)
         left_layout.setSpacing(12)
 
-        # Question Card
         q_card = QFrame()
         q_card.setObjectName("card")
         q_card_layout = QVBoxLayout(q_card)
@@ -286,7 +282,6 @@ class InterviewDashboard(QDialog):
         q_card_layout.addWidget(self._question_label)
         left_layout.addWidget(q_card)
 
-        # Candidate Answer Card
         a_card = QFrame()
         a_card.setObjectName("card")
         a_card_layout = QVBoxLayout(a_card)
@@ -304,7 +299,6 @@ class InterviewDashboard(QDialog):
         self._answer_view.setMinimumHeight(130)
         a_card_layout.addWidget(self._answer_view)
 
-        # Action Buttons Row
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
 
@@ -325,7 +319,6 @@ class InterviewDashboard(QDialog):
 
         left_layout.addWidget(a_card, stretch=1)
 
-        # Confidence Tip Card
         tip_card = QFrame()
         tip_card.setObjectName("tipCard")
         tip_layout = QHBoxLayout(tip_card)
@@ -343,7 +336,6 @@ class InterviewDashboard(QDialog):
 
         splitter.addWidget(left_widget)
 
-        # Right Column: Timeline & Scorecard
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(6, 0, 0, 0)
@@ -361,7 +353,6 @@ class InterviewDashboard(QDialog):
         self._history_list = QListWidget()
         history_layout.addWidget(self._history_list, stretch=1)
 
-        # Summary / Score Card
         s_badge = QLabel("EVALUATION & SCORECARD")
         s_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
         history_layout.addWidget(s_badge)
@@ -383,7 +374,6 @@ class InterviewDashboard(QDialog):
         splitter.setStretchFactor(1, 4)
         root_layout.addWidget(splitter, stretch=1)
 
-        # Shortcuts
         QShortcut(QKeySequence("Ctrl+Return"), self, self._on_done_answering_clicked)
         QShortcut(QKeySequence("Space"), self, self._on_space_pressed)
 
@@ -431,7 +421,6 @@ class InterviewDashboard(QDialog):
         self._answer_view.setPlainText(m.answer)
         self._feedback_label.setText(f"Last transition: {m.feedback}" if m.feedback else "")
 
-        # Enable answering controls whenever it is the candidate's turn
         is_answering = (
             m.extension_enabled
             or "your turn" in m.status.lower()

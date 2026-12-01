@@ -53,7 +53,6 @@ class DailyLifeScheduler:
         if picked is None:
             return None
         if picked.name == self._current_goal:
-            # Carrying on: a fresh stretch of the same activity, no change event.
             self._goal_started_at = now
             self._current_duration = self._rng.uniform(*picked.duration_s) * duration_factor
             return None

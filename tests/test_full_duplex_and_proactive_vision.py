@@ -36,9 +36,6 @@ def cloud(monkeypatch):
     return SimpleNamespace(sent=sent, fake=fake_at)
 
 
-# -- the model call -------------------------------------------------------------
-
-
 def test_the_picture_and_question_go_to_the_cloud_model(cloud):
     history = [{"role": "user", "content": f"turn {i}"} for i in range(10)]
     answer = llm.query_vision(JPEG, prompt="what is this error?", history=history)
@@ -47,7 +44,7 @@ def test_the_picture_and_question_go_to_the_cloud_model(cloud):
     assert model == "text-model"
     messages = payload["messages"]
     assert messages[0]["role"] == "system" and "Never read code" in messages[0]["content"]
-    assert [m["content"] for m in messages[1:-1]] == [f"turn {i}" for i in range(4, 10)]  # the last few turns
+    assert [m["content"] for m in messages[1:-1]] == [f"turn {i}" for i in range(4, 10)]
     text, image = messages[-1]["content"]
     assert text == {"type": "text", "text": "what is this error?"}
     assert image["image_url"]["url"].startswith("data:image/jpeg;base64,")
@@ -68,9 +65,6 @@ def test_no_key_no_picture_sent(monkeypatch):
     assert called == []
 
 
-# -- what gets captured ------------------------------------------------------------
-
-
 def _windows(monkeypatch, rects):
     infos = [SimpleNamespace(hwnd=i) for i in range(len(rects))]
     monkeypatch.setattr(win32_windows, "list_windows", lambda include_minimized=True: infos)
@@ -78,7 +72,6 @@ def _windows(monkeypatch, rects):
 
 
 def test_only_the_window_you_are_working_in_is_captured(monkeypatch):
-    # A tiny floating widget on top is skipped; the editor below it is the one.
     _windows(monkeypatch, [(0, 0, 120, 60), (100, 50, 1700, 1000)])
     grabbed = {}
 
@@ -116,9 +109,6 @@ def test_big_screens_are_shrunk_but_stay_readable():
     assert max(shrunk.size) == 1280
 
 
-# -- asking her ----------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("phrase", [
     "look at my screen", "Nikki, what is this error?", "help me with this code", "can you see this",
     "what's on my screen", "whats wrong with my code", "explain this traceback", "check the window",
@@ -152,12 +142,12 @@ def test_she_looks_then_answers_with_the_conversation_in_mind(monkeypatch):
     monkeypatch.setattr(tts, "say", lambda text, record_as=None, **k: order.append(("say", text, record_as)))
     monkeypatch.setattr(commands, "_say", lambda st, text, *a, **k: said.append(text))
     REGISTRY.get("VISION_ANALYZE_SCREEN").handler(state, "what is this error?")
-    assert order[0] == "capture"  # before anything she says changes the screen
+    assert order[0] == "capture"
     says = [o for o in order if isinstance(o, tuple) and o[0] == "say"]
-    assert says and says[0][2] == ""  # "let me look" is not a conversation turn
+    assert says and says[0][2] == ""
     analyzed = [o for o in order if isinstance(o, tuple) and o[0] == "analyze"][0]
     assert analyzed[1:3] == ("what is this error?", JPEG)
-    assert analyzed[3] == ["my build keeps failing", "Oh no, which step?"]  # not the question twice
+    assert analyzed[3] == ["my build keeps failing", "Oh no, which step?"]
     assert said == ["The test can't find the config file."]
 
 
@@ -167,7 +157,7 @@ def test_without_the_ai_she_says_why_she_cannot_look(monkeypatch):
     monkeypatch.setattr(pv, "capture_screen_jpeg", lambda: captured.append(1) or JPEG)
     monkeypatch.setattr(commands, "_say", lambda st, text, *a, **k: said.append(text))
     REGISTRY.get("VISION_ANALYZE_SCREEN").handler(SimpleNamespace(conversation=None), "look at my screen")
-    assert captured == []  # no key: no picture is even taken
+    assert captured == []
     assert "AI brain" in said[0]
 
 
@@ -180,9 +170,6 @@ def test_a_model_that_cannot_see_gets_an_honest_answer(monkeypatch):
     monkeypatch.setattr(commands, "_say", lambda st, text, *a, **k: said.append(text))
     REGISTRY.get("VISION_ANALYZE_SCREEN").handler(SimpleNamespace(conversation=None), "look at my screen")
     assert "couldn't make sense of it" in said[0]
-
-
-# -- the unprompted monitor ------------------------------------------------------------
 
 
 def test_the_unprompted_monitor_is_off_unless_asked_for(monkeypatch):
@@ -214,12 +201,12 @@ def test_a_changed_screen_with_something_to_say_is_published(monkeypatch):
 def test_it_keeps_quiet_on_no_action_unchanged_screens_and_during_the_cooldown(monkeypatch):
     monitor, published, asked, images = _monitor(monkeypatch, remark="NO_ACTION")
     assert monitor.check_once(now=1000.0) is None
-    assert monitor.check_once(now=1020.0) is None  # same screen: not even asked
+    assert monitor.check_once(now=1020.0) is None
     assert len(asked) == 1
     monitor, published, asked, images = _monitor(monkeypatch)
     monitor.check_once(now=1000.0)
     images["img"] = Image.linear_gradient("L").convert("RGB")
-    assert monitor.check_once(now=1100.0) is None  # within 5 minutes of the last remark
+    assert monitor.check_once(now=1100.0) is None
     assert len(published) == 1
 
 

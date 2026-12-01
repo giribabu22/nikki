@@ -29,7 +29,6 @@ def test_recent_ring_buffer_bounded():
     for i in range(debug_log._RECENT_MAXLEN + 50):
         debug_log.log("need", event=f"tick{i}")
     assert len(debug_log.recent) == debug_log._RECENT_MAXLEN
-    # oldest entries were dropped -- the buffer holds only the most recent ones
     assert debug_log.recent[0]["event"] == f"tick{50}"
 
 
@@ -86,9 +85,9 @@ def test_last_decision_empty_buffer():
 
 def test_last_decision_finds_most_recent_reasoned_entry():
     _clear()
-    debug_log.log("mood", old="happy", new="curious")  # no reason -- skipped
+    debug_log.log("mood", old="happy", new="curious")
     debug_log.log("reaction", event="app_focused", selected=True, reason="curiosity=80 focus_mode='coding'")
-    debug_log.log("need", event="tick")  # no reason -- doesn't shadow the reasoned entry above
+    debug_log.log("need", event="tick")
     decision, reason = debug_log.last_decision()
     assert decision == "app_focused"
     assert "curiosity=80" in reason

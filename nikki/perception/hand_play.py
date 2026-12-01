@@ -136,9 +136,6 @@ HAND_PLAY_POINT_EVENT = "hand_play_point"
 MODES = ("drag", "rotate", "scale", "animate")
 DEFAULT_MODE = "drag"
 
-# Spoken mode switches, playground-style aliases included ("rotation",
-# "size", "zoom", "animation", "anime"). Each requires "mode" so ordinary
-# speech containing "turn"/"size"/"drag" never flips anything.
 MODE_PHRASES = {
     "drag mode": "drag",
     "move mode": "drag",
@@ -155,42 +152,34 @@ MODE_PHRASES = {
     "pose mode": "animate",
 }
 
-# Held shape -> the reaction event it fires. "thumbs_up" comes from
-# _thumbs_up() below; the rest are vision_games.classify_hand() labels.
 SHAPE_EVENTS = {
     "paper": HAND_PLAY_WAVE_EVENT,
     "rock": HAND_PLAY_FIST_EVENT,
     "thumbs_up": HAND_PLAY_THUMBS_UP_EVENT,
     "gun": HAND_PLAY_POINT_EVENT,
 }
-_MODE_SHAPE = "scissors"  # peace sign: next mode
+_MODE_SHAPE = "scissors"
 
-_TURN_SWIPE = 0.08  # rotate: sideways travel (fraction of frame width) that counts as one turn
-_POSE_SWIPE = 0.06  # animate: vertical travel (fraction of frame height) per pose step
-_MIN_SCALE_SPAN = 0.03  # scale: two pinch points closer than this can't give a stable ratio
-_SCALE_EPSILON = 0.01  # scale: smaller factor changes than this aren't worth a resize
-_MODE_SWITCH_FRAMES = 20  # peace-sign hold (~2/3 s at ~30fps)
-_ACTION_HOLD_FRAMES = 36  # action-shape hold (~1.2 s) -- longer than a typical aiming pause
-_ACTION_COOLDOWN_FRAMES = 60  # ~2 s between shape actions
-_STILL_SPEED = 0.006  # knuckle travel per frame (normalized) below which a hand counts as held still
+_TURN_SWIPE = 0.08
+_POSE_SWIPE = 0.06
+_MIN_SCALE_SPAN = 0.03
+_SCALE_EPSILON = 0.01
+_MODE_SWITCH_FRAMES = 20
+_ACTION_HOLD_FRAMES = 36
+_ACTION_COOLDOWN_FRAMES = 60
+_STILL_SPEED = 0.006
 
-# Pointer: screen-widths of cursor travel per frame-width of knuckle travel,
-# eased from SLOW to FAST as the knuckle speeds up (per-frame normalized
-# speed between the two SPEED values).
 _POINTER_GAIN_SLOW = 1.2
 _POINTER_GAIN_FAST = 3.0
 _POINTER_SPEED_SLOW = 0.003
 _POINTER_SPEED_FAST = 0.025
-_POINTER_DEADZONE = 0.0006  # knuckle tremor below this per frame doesn't move the cursor
-_RELEASE_FRAMES = 3  # open frames before a pinch lets go (engaging takes _DEBOUNCE_FRAMES)
-_HAND_LOSS_GRACE_FRAMES = 5  # frames a vanished hand is waited for mid-pinch before letting go
-_PRESS_SETTLE_S = 0.12  # the pointer holds still this long after a press or release
-_GLIDE_HZ = 120  # cursor easing rate, independent of the camera's frame rate
-_GLIDE_ALPHA = 0.35  # fraction of the remaining distance covered per glide tick (~60 ms to settle)
+_POINTER_DEADZONE = 0.0006
+_RELEASE_FRAMES = 3
+_HAND_LOSS_GRACE_FRAMES = 5
+_PRESS_SETTLE_S = 0.12
+_GLIDE_HZ = 120
+_GLIDE_ALPHA = 0.35
 
-# One Euro filter tuning for knuckle/pinch points, in normalized frame units
-# (gestures.py tunes it in degrees for head pose, hence different values):
-# heavy smoothing while still, cutoff rising quickly with speed.
 _POINT_FILTER = {"min_cutoff": 1.2, "beta": 6.0}
 
 
@@ -259,11 +248,8 @@ class HandPlaySession:
 
     def __init__(self, mode: str = DEFAULT_MODE) -> None:
         self.mode = mode if mode in MODES else DEFAULT_MODE
-        # Set while a rotate/scale/animate gesture on Nikki is in progress:
-        # the swipe start for rotate/animate (reset each time a swipe
-        # registers, so a long swipe steps more than once).
         self._anchor: tuple[float, float] | None = None
-        self._scale_span: float | None = None  # two-hand distance when the scale pinch started
+        self._scale_span: float | None = None
         self._scale_factor = 1.0
         self._mouse_down = False
         self._was_pinching = False
@@ -304,8 +290,6 @@ class HandPlaySession:
 
     def step(self, hands: Sequence[HandSample], on_target: bool = False) -> list[Event]:
         pinching = [h.point for h in hands if h.pinching]
-        # Pinches need a fresh start (none on the previous frame), so a
-        # pinch held through a mode switch doesn't instantly act again.
         fresh_pinch = bool(pinching) and not self._was_pinching
         self._was_pinching = bool(pinching)
         if self._cooldown:
@@ -359,7 +343,7 @@ class HandPlaySession:
         if not pinching:
             return self.release()
         anchor = self._anchor
-        point = min(pinching, key=lambda p: _span(p, anchor))  # the hand that's been doing the pinching
+        point = min(pinching, key=lambda p: _span(p, anchor))
         if self.mode == "rotate":
             dx = point[0] - anchor[0]
             if abs(dx) < _TURN_SWIPE:
@@ -370,15 +354,12 @@ class HandPlaySession:
         if abs(dy) < _POSE_SWIPE:
             return []
         self._anchor = point
-        # Hand up (smaller y) -> next pose, same direction as the playground.
         return [(HAND_PLAY_ANIMATE_EVENT, {"step": 1 if dy < 0 else -1})]
 
     def _step_scale(self, pinching: list[tuple[float, float]]) -> list[Event]:
         if not pinching:
             return self.release()
         if len(pinching) < 2:
-            # Back to one hand: this resize is over, but the gesture on
-            # Nikki holds until the last pinch lets go.
             if self._scale_span is None:
                 return []
             events = [(HAND_PLAY_SCALE_EVENT, {"factor": self._scale_factor, "done": True})]
@@ -439,7 +420,7 @@ class _PointerGlide:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._target: tuple[float, float] | None = None
-        self._placed: tuple[int, int] | None = None  # where this last put the cursor
+        self._placed: tuple[int, int] | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -478,9 +459,6 @@ class _PointerGlide:
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
-            # time.sleep, not Event.wait: on Windows only sleep gets the
-            # high-resolution timer (Python 3.11+); wait() rounds up to the
-            # ~15.6 ms system tick, halving the glide rate.
             time.sleep(1 / _GLIDE_HZ)
             try:
                 with self._lock:
@@ -488,7 +466,7 @@ class _PointerGlide:
                         continue
                     current = pyautogui.position()
                     if self._placed is not None and max(abs(current[0] - self._placed[0]), abs(current[1] - self._placed[1])) > 2:
-                        self._target = self._placed = None  # the physical mouse moved it
+                        self._target = self._placed = None
                         continue
                     x, y = glide_step(current, self._target)
                     placed = (round(x), round(y))
@@ -533,16 +511,8 @@ class HandPlayController:
         self._frame_lock = threading.Lock()
         self._last_frame = None
         self._session = HandPlaySession()
-        # Mode changes from other threads (voice worker, Qt menu) are handed
-        # to _run rather than applied directly, so the session is only ever
-        # touched from the camera thread while it's running.
         self._mode_lock = threading.Lock()
         self._requested_mode: str | None = None
-        # Written by the pet (ui_hand_play.py) from the Qt thread: (cursor is
-        # on her, cursor is within grab-assist range, offset from the cursor
-        # to her center in pyautogui pixels). Worked out on the Qt side,
-        # where her geometry lives; the offset is converted there since a
-        # scaled display puts Qt and pyautogui in different pixel units.
         self.pointer_target: tuple[bool, bool, float, float] = (False, False, 0.0, 0.0)
 
     @property
@@ -604,7 +574,7 @@ class HandPlayController:
     def _run_camera(self) -> None:
         from nikki.perception.gestures import mediapipe_installed
 
-        if not mediapipe_installed():  # an optional extra
+        if not mediapipe_installed():
             self._publish([(HAND_PLAY_STOPPED_EVENT, {"reason": "no_mediapipe"})])
             return
         max_hands = 2 if self._session.mode == "scale" else 1
@@ -614,8 +584,6 @@ class HandPlayController:
             hands.close()
             self._publish([(HAND_PLAY_STOPPED_EVENT, {"reason": "no_camera"})])
             return
-        # Announced only once the camera is actually open, so a failed start
-        # never tells the user to start pinching.
         self._publish([(HAND_PLAY_MODE_EVENT, {"mode": self._session.mode})])
 
         glide = _PointerGlide()
@@ -624,7 +592,7 @@ class HandPlayController:
         pinch_active: dict[str, bool] = {}
         filters: dict[str, tuple[_OneEuroFilter, ...]] = {}
         last_knuckle: dict[str, tuple[float, float]] = {}
-        pointer_key: str | None = None  # the hand driving the cursor
+        pointer_key: str | None = None
         mouse_held = False
         was_frozen = False
         settle_until = 0.0
@@ -638,8 +606,6 @@ class HandPlayController:
                 try:
                     ok, frame = cam.read()
                     if not ok:
-                        # A camera that stopped delivering returns at once:
-                        # without a pause this spun a CPU core at 100%.
                         time.sleep(_READ_RETRY_S)
                         continue
                     _cv = _get_cv2()
@@ -660,7 +626,7 @@ class HandPlayController:
                         hands = _make_hands(max_hands)
 
                     if no_hand_streak >= _IDLE_HAND_FRAMES and frame_count % _IDLE_SKIP_EVERY != 0:
-                        continue  # no hands for a while -- halve inference cost, same as gestures.py
+                        continue
                     result = hands.process(_cv.cvtColor(frame, _cv.COLOR_BGR2RGB))
                     landmark_sets = result.multi_hand_landmarks or []
                     no_hand_streak = 0 if landmark_sets else no_hand_streak + 1
@@ -676,7 +642,7 @@ class HandPlayController:
                     in_pinch = self._session.mouse_down or self._session.cursor_frozen
                     if not landmark_sets and in_pinch and missing_frames < _HAND_LOSS_GRACE_FRAMES:
                         missing_frames += 1
-                        continue  # likely motion blur mid-carry -- hold everything as it is
+                        continue
                     missing_frames = 0
 
                     samples: list[HandSample] = []
@@ -686,7 +652,7 @@ class HandPlayController:
                         lm = hand_landmarks.landmark
                         key = _hand_key(result.multi_handedness, index, set(seen))
                         seen.append(key)
-                        if key not in filters:  # pinch point x/y, knuckle x/y
+                        if key not in filters:
                             filters[key] = tuple(_OneEuroFilter(**_POINT_FILTER) for _ in range(4))
                             pinches[key] = _PinchDebounce()
                         fx, fy, kx, ky = filters[key]
@@ -708,7 +674,6 @@ class HandPlayController:
                             )
                         )
                     for key in [k for k in filters if k not in seen]:
-                        # A hand that left the frame starts fresh when it returns.
                         for table in (filters, pinches, last_knuckle, pinch_active):
                             table.pop(key, None)
                     if pointer_key not in seen:
@@ -717,13 +682,11 @@ class HandPlayController:
                     on, near, snap_dx, snap_dy = self.pointer_target
                     self._publish(self._session.step(samples, on or near))
 
-                    # Button first, so a press lands where the cursor was
-                    # when the pinch registered.
                     if self._session.mouse_down != mouse_held:
                         mouse_held = self._session.mouse_down
                         if mouse_held:
                             if self._session.mode == "drag" and near and not on:
-                                glide.jump_by(snap_dx, snap_dy)  # grab assist: land the press on her
+                                glide.jump_by(snap_dx, snap_dy)
                             pyautogui.mouseDown()
                             _click_beep(880, 40)
                         else:
@@ -740,15 +703,9 @@ class HandPlayController:
                     speed = math.hypot(dx, dy)
                     if speed < _POINTER_DEADZONE:
                         continue
-                    # Normalized x and y are fractions of different frame
-                    # dimensions -- scale y by the frame's aspect so equal
-                    # hand travel moves the cursor equally either way.
                     gain = pointer_gain(speed) * _SCREEN_W
                     glide.nudge(dx * gain, dy * gain * frame.shape[0] / frame.shape[1])
                 except pyautogui.FailSafeException:
-                    # The real mouse was slammed into a screen corner --
-                    # pyautogui's abort gesture. Let go of everything and
-                    # keep running, same recovery as gestures.py.
                     if mouse_held:
                         _release_mouse()
                         mouse_held = False

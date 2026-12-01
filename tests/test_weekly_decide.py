@@ -14,7 +14,7 @@ from nikki.mind.digests import DigestStore
 from nikki.mind.tasks import Task
 from nikki.mind.user_goals import GoalStore
 
-SUN = datetime(2026, 11, 15, 19, 0)  # a Sunday evening
+SUN = datetime(2026, 11, 15, 19, 0)
 TODAY = date(2026, 11, 12)
 
 
@@ -50,12 +50,12 @@ def test_weekly_with_nothing_recorded():
 
 def test_weekly_is_due_only_sunday_evening_once_per_week(tmp_path):
     marker = tmp_path / "w.json"
-    assert not insights.weekly_due(datetime(2026, 11, 14, 19, 0), marker)  # Saturday
-    assert not insights.weekly_due(datetime(2026, 11, 15, 10, 0), marker)  # Sunday morning
+    assert not insights.weekly_due(datetime(2026, 11, 14, 19, 0), marker)
+    assert not insights.weekly_due(datetime(2026, 11, 15, 10, 0), marker)
     assert insights.weekly_due(SUN, marker)
     insights.mark_weekly(SUN, marker)
     assert not insights.weekly_due(SUN + timedelta(hours=2), marker)
-    assert insights.weekly_due(SUN + timedelta(days=7), marker)  # next Sunday
+    assert insights.weekly_due(SUN + timedelta(days=7), marker)
 
 
 def _t(id, text, **kw):
@@ -89,11 +89,11 @@ def test_recommendation_admits_when_it_is_guessing_or_close():
 
 def test_time_check_needs_a_lot_more_than_usual():
     assert decide.time_check({}, []) is None
-    assert decide.time_check({"nikki": 60.0}, []) is None  # under the threshold
-    assert decide.time_check({"nikki": 200.0}, [{"nikki": 180.0}]) is None  # that is a usual day
+    assert decide.time_check({"nikki": 60.0}, []) is None
+    assert decide.time_check({"nikki": 200.0}, [{"nikki": 180.0}]) is None
     said = decide.time_check({"nikki": 300.0}, [{"nikki": 100.0}, {"nikki": 120.0}])
     assert "5 hours on nikki today" in said and "usual day" in said
-    assert "usual" not in decide.time_check({"nikki": 300.0}, [])  # no history: no claim about usual
+    assert "usual" not in decide.time_check({"nikki": 300.0}, [])
 
 
 @pytest.fixture

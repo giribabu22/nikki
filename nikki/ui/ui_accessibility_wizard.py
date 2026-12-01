@@ -181,7 +181,6 @@ class CalibrationWizardDialog(QDialog):
         self._large_target_chk.toggled.connect(self._on_large_target_toggled)
         layout.addWidget(self._large_target_chk)
 
-        # Step 2 controls (cursor)
         self._cursor_row = QHBoxLayout()
         self._recenter_btn = QPushButton("Recenter Cursor")
         self._recenter_btn.clicked.connect(self._on_recenter)
@@ -199,7 +198,6 @@ class CalibrationWizardDialog(QDialog):
         self._test_target_btn.clicked.connect(self._on_test_target)
         layout.addWidget(self._test_target_btn)
 
-        # Step 3 controls (gaze)
         self._gaze_btn = QPushButton("Start 5-Point Eye Calibration")
         self._gaze_btn.clicked.connect(self._on_start_gaze)
         layout.addWidget(self._gaze_btn)

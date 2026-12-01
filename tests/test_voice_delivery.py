@@ -49,8 +49,6 @@ def test_shy_trait_softens_delivery_further():
 
 
 def test_speed_multiplier_clamped_to_bounds():
-    # even at max mischievous on top of the already-fastest mood, the
-    # result stays inside the documented [0.5, 1.6] band.
     value = voice_delivery.speed_multiplier("excited", {"mischievous": 1.0})
     assert voice_delivery._SPEED_MIN <= value <= voice_delivery._SPEED_MAX
 
@@ -58,9 +56,6 @@ def test_speed_multiplier_clamped_to_bounds():
 def test_gain_multiplier_clamped_to_bounds():
     value = voice_delivery.gain_multiplier("sleepy", {"shy": 1.0})
     assert voice_delivery._GAIN_MIN <= value <= voice_delivery._GAIN_MAX
-
-
-# -- intensity (Nikki Performance Controller) ------------------------------
 
 
 def test_default_intensity_is_full_strength():
@@ -85,13 +80,8 @@ def test_intensity_pulls_slow_moods_back_up_toward_neutral():
 
 
 def test_out_of_range_intensity_is_clamped_not_amplified():
-    # a stray intensity > 1 must never push delivery past the mood's own
-    # multiplier, and a negative one can't overshoot the other side
     assert voice_delivery.speed_multiplier("excited", intensity=2.0) == voice_delivery.speed_multiplier("excited")
     assert voice_delivery.speed_multiplier("sleepy", intensity=-1.0) == 1.0
-
-
-# -- pitch instructs (tone on top of the cloned identity) -------------------
 
 
 _VALID_OMNIVOICE_PITCHES = (

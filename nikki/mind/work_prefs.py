@@ -24,7 +24,7 @@ _BREAK_RE = re.compile(r"\bbreak every (?P<n>\d{2,3}) (?:minutes|mins)\b", re.I)
 
 @dataclass
 class WorkPrefs:
-    work_start: float = 9.0  # hours, 9.5 = 9:30
+    work_start: float = 9.0
     work_end: float = 18.0
     deep_block_min: int = 90
     break_every_min: int = 90

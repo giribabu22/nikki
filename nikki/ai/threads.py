@@ -40,7 +40,6 @@ CONFIRM_SITUATION = "confirm_situation"
 TASK_STRIKE = "task_strike"
 SUGGESTION = "suggestion"
 
-# kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
     WEATHER_PLACE: ("place", 120.0),
     BREAK_OFFER: ("yes_no", 600.0),
@@ -123,8 +122,6 @@ class ThreadStore:
         self._publish_closed(thread, outcome)
 
     def _publish_closed(self, thread: OpenThread, outcome: str) -> None:
-        # The context rides along only when there is one (a suggestion's id),
-        # so every other thread's event is exactly what it always was.
         extra = {"context": dict(thread.context)} if thread.context else {}
         self._publish("thread_closed", thread=thread.kind, outcome=outcome, **extra)
 
@@ -132,8 +129,6 @@ class ThreadStore:
         with self._lock:
             self._threads.clear()
 
-
-# -- answer parsing -----------------------------------------------------------
 
 _UNSURE = ("not sure", "don't know", "dont know", "maybe")
 _NO = ("no", "nope", "nah", "not now", "not yet", "later", "no thanks", "not really",

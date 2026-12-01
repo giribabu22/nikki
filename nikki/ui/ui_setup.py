@@ -78,9 +78,7 @@ def save_setup(values: dict, state, env_path: Path = ENV_PATH, template: Path = 
         opt = bool(values.get("crash_opt_in"))
         updates["NIKKI_CRASH_REPORTS"] = "true" if opt else "false"
         crash_reporter.get_reporter().set_opt_in(opt)
-    if key:  # blank keeps whatever key is already there
-        # Encrypted store first; the plaintext .env is only the fallback
-        # for when encryption isn't available.
+    if key:
         updates["NIKKI_LLM_API_KEY"] = "" if keystore.set_secret(keystore.API_KEY, key, secrets_path) else key
     update_env(env_path, updates, template)
     mark_done(marker)
@@ -115,7 +113,6 @@ class SetupDialog(QDialog):
         env_values = read_env(env_path)
         start = prefill(env_values, key_in_store=bool(keystore.get_secret(keystore.API_KEY)))
 
-        # Widget styling
         self.setStyleSheet(f"""
             QDialog {{
                 background-color: {pal.surface_alt};
@@ -180,12 +177,10 @@ class SetupDialog(QDialog):
             }}
         """)
 
-        # Main Layout
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(20, 20, 20, 20)
         root_layout.setSpacing(14)
 
-        # Hero Banner
         header = QFrame()
         header.setStyleSheet(f"""
             QFrame {{
@@ -214,12 +209,8 @@ class SetupDialog(QDialog):
         header_layout.addLayout(title_col, stretch=1)
         root_layout.addWidget(header)
 
-        # Tab Widget
         tabs = QTabWidget()
 
-        # ==========================================
-        # TAB 1: Profile & Schedule
-        # ==========================================
         tab_profile = QWidget()
         profile_layout = QVBoxLayout(tab_profile)
         profile_layout.setContentsMargins(10, 14, 10, 14)
@@ -280,15 +271,11 @@ class SetupDialog(QDialog):
         profile_layout.addLayout(cal_group)
         profile_layout.addStretch(1)
 
-        # ==========================================
-        # TAB 2: AI Brain & Vision
-        # ==========================================
         tab_ai = QWidget()
         ai_layout = QVBoxLayout(tab_ai)
         ai_layout.setContentsMargins(10, 14, 10, 14)
         ai_layout.setSpacing(16)
 
-        # API Key
         key_group = QVBoxLayout()
         key_group.setSpacing(4)
         key_lbl = QLabel("<b>AI API Key (OpenRouter / OpenAI):</b>")
@@ -325,7 +312,6 @@ class SetupDialog(QDialog):
         key_group.addWidget(key_desc)
         ai_layout.addLayout(key_group)
 
-        # Vision Model
         vision_group = QVBoxLayout()
         vision_group.setSpacing(4)
         vision_lbl = QLabel("<b>Screen Vision Model:</b>")
@@ -335,7 +321,6 @@ class SetupDialog(QDialog):
         vision_desc = QLabel("Powers visual understanding when you say <i>'look at my screen'</i> or click <i>'Look at Screen'</i>.")
         vision_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
 
-        # Quick preset chips
         presets_layout = QHBoxLayout()
         presets_layout.setSpacing(6)
         presets_lbl = QLabel("Quick Presets:")
@@ -375,9 +360,6 @@ class SetupDialog(QDialog):
         ai_layout.addLayout(vision_group)
         ai_layout.addStretch(1)
 
-        # ==========================================
-        # TAB 3: Privacy & Permissions
-        # ==========================================
         tab_privacy = QWidget()
         scroll = QScrollArea(tab_privacy)
         scroll.setWidgetResizable(True)
@@ -461,13 +443,11 @@ class SetupDialog(QDialog):
         tab_privacy_layout.setContentsMargins(0, 0, 0, 0)
         tab_privacy_layout.addWidget(scroll)
 
-        # Assemble Tabs
         tabs.addTab(tab_profile, "👤 Profile")
         tabs.addTab(tab_ai, "🧠 AI & Vision")
         tabs.addTab(tab_privacy, "🔒 Privacy & Permissions")
         root_layout.addWidget(tabs, stretch=1)
 
-        # Action Buttons Footer
         footer = QHBoxLayout()
         footer.setSpacing(10)
 

@@ -17,7 +17,7 @@ def test_start_is_a_noop_when_disabled(monkeypatch):
     monkeypatch.setenv("NIKKI_NOTIFICATIONS", "false")
     monitor = notifications.NotificationMonitor()
     monitor.start()
-    assert monitor._thread is None  # never spun up a thread
+    assert monitor._thread is None
 
 
 def test_pop_one_drains_in_order():

@@ -113,7 +113,7 @@ def test_go_on_without_the_model_says_what_was_left(monkeypatch):
     tts.clear_interrupt()
     commands.handle("sorry, go on", None, NikkiState())
     assert said == ["As I was saying: The answer is forty two."]
-    assert tts.cut_off_lines() == []  # said once, not again on the next "go on"
+    assert tts.cut_off_lines() == []
 
 
 def test_go_on_with_the_model_lets_it_continue(monkeypatch):

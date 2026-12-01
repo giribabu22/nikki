@@ -52,9 +52,6 @@ def no_profile(tmp_path, monkeypatch):
     profile.reload()
 
 
-# -- loading --------------------------------------------------------------
-
-
 def test_missing_file_is_an_empty_profile(no_profile):
     p = profile.load()
     assert not p.is_set()
@@ -80,9 +77,9 @@ def test_parses_every_section(with_profile):
     assert p.name == "Giri" and p.title.startswith("Senior")
     assert p.current_role.company == "Sparquer"
     assert p.project_names() == ["ALMS", "Zuvy", "Access Hub"]
-    assert p.all_skills() == ["Node.js", "NestJS", "AWS"]  # deduped, order kept
+    assert p.all_skills() == ["Node.js", "NestJS", "AWS"]
     assert p.default_level == "senior"
-    assert p.focus_topics == ["nestjs", "aws"]  # lowercased
+    assert p.focus_topics == ["nestjs", "aws"]
     assert p.target_roles == ["Tech Lead"]
 
 
@@ -116,12 +113,8 @@ def test_interview_brief_reads_like_a_cv(with_profile):
     assert "Interviewing for: Tech Lead" in brief
 
 
-# -- Interview Buddy ------------------------------------------------------
-
-
 def test_parse_config_level_defaults_to_profile(with_profile):
     assert interview.parse_config("start interview node js").level == "senior"
-    # a spoken level still wins
     assert interview.parse_config("start a beginner node js interview").level == "beginner"
 
 
@@ -164,8 +157,6 @@ def test_llm_prompts_carry_the_cv(with_profile, monkeypatch):
     assert len(seen) == 2
     for system in seen:
         assert "Giri Example" in system and "ALMS" in system
-    # Only the question prompt carries the level: the feedback prompt is a
-    # deliberately short one-line acknowledgement (see _EVALUATOR_PROMPT).
     assert "senior" in seen[0]
 
 
@@ -176,13 +167,10 @@ def test_llm_prompts_plain_without_profile(no_profile, monkeypatch):
     assert "CV" not in seen[0]
 
 
-# -- AI reply context -----------------------------------------------------
-
-
 def test_build_context_includes_profile(with_profile):
     from types import SimpleNamespace
     context = llm.build_context(SimpleNamespace())
-    assert context["user_name"] == "Giri"  # profile name beats NIKKI_OWNER_NAME
+    assert context["user_name"] == "Giri"
     formatted = llm._format_context(context)
     assert "who they are:" in formatted and "ALMS" in formatted
 

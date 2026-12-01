@@ -13,8 +13,8 @@ height, d) -- so it is unit-testable; screen_specs() reads the live ones.
 """
 from __future__ import annotations
 
-Screen = tuple[float, float, float, float, float]  # gx, gy, logical w, logical h, scale
-Rect = tuple[int, int, int, int]  # left, top, right, bottom
+Screen = tuple[float, float, float, float, float]
+Rect = tuple[int, int, int, int]
 
 
 def screen_specs() -> list[Screen]:
@@ -78,7 +78,6 @@ def point_to_native(x: float, y: float, screens: list[Screen] | None = None) -> 
     screens = screen_specs() if screens is None else screens
     if not screens:
         return round(x), round(y)
-    # Find the screen by its logical rectangle (origin the same, size scaled).
     for gx, gy, w, h, d in screens:
         if gx <= x < gx + w and gy <= y < gy + h:
             return round((x - gx) * d + gx), round((y - gy) * d + gy)

@@ -3,9 +3,6 @@
 from nikki.ai.context import APP_REACTIONS, DesktopContext, app_awareness_enabled, app_name_for, classify_focus, reaction_for
 
 
-# -- fakes -----------------------------------------------------------------
-
-
 class _FakeBus:
     def __init__(self):
         self.events = []
@@ -71,9 +68,6 @@ def make_context(bus, music=None, presence=None, notifications=None, battery=Non
     )
 
 
-# -- republishing (dedup, payloads) ----------------------------------------
-
-
 def test_no_events_when_state_unchanged():
     bus = _FakeBus()
     ctx = make_context(bus)
@@ -89,7 +83,7 @@ def test_music_state_change_published_exactly_once():
     music.playing = True
     ctx.poll()
     assert bus.events == [("music_state", {"playing": True})]
-    ctx.poll()  # unchanged state -> no duplicate
+    ctx.poll()
     assert len(bus.events) == 1
     music.playing = False
     ctx.poll()
@@ -113,7 +107,7 @@ def test_notification_published_on_arrival_then_drained():
     ctx = make_context(bus, notifications=notifications)
     ctx.poll()
     assert bus.events == [("notification", {"text": "chat: hello"})]
-    ctx.poll()  # queue is drained -> nothing further
+    ctx.poll()
     assert len(bus.events) == 1
 
 
@@ -125,7 +119,7 @@ def test_battery_low_published_exactly_once_on_change():
     ctx.poll_battery()
     assert battery.checks == 1
     assert bus.events == [("battery_low", {"low": True})]
-    ctx.poll_battery()  # still low -> no duplicate
+    ctx.poll_battery()
     assert len(bus.events) == 1
     battery._low_warned = False
     ctx.poll_battery()
@@ -137,7 +131,7 @@ def test_app_focused_published_exactly_once_on_change():
     app = _FakeApp(app=None)
     ctx = make_context(bus, app=app)
     ctx.poll()
-    assert bus.events == []  # initial None is pre-seeded, not an event
+    assert bus.events == []
     app.app = "chrome"
     ctx.poll()
     assert bus.events == [("app_focused", {"app": "chrome"})]
@@ -147,24 +141,21 @@ def test_app_focused_published_exactly_once_on_change():
 
 def test_attach_presence_reseeds_state():
     bus = _FakeBus()
-    ctx = make_context(bus)  # no presence monitor at construction
+    ctx = make_context(bus)
     monitor = _FakePresence(present=True)
     ctx.attach_presence(monitor)
     ctx.poll()
-    assert bus.events == []  # attaching never fires an event
+    assert bus.events == []
 
 
 def test_missing_sensors_are_quiet():
     bus = _FakeBus()
-    ctx = DesktopContext(bus)  # no sensors at all
+    ctx = DesktopContext(bus)
     ctx.poll()
     ctx.poll_battery()
     assert bus.events == []
     assert ctx.music_playing is False
     assert ctx.presence_present is False
-
-
-# -- app_name_for ----------------------------------------------------------
 
 
 def test_app_name_for_maps_known_processes():
@@ -186,9 +177,6 @@ def test_app_name_for_generic_process_requires_title():
     assert app_name_for("some.exe", "") is None
 
 
-# -- reaction table --------------------------------------------------------
-
-
 def test_reaction_for_known_apps():
     vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
     browser_lines = [line for kws, lines in APP_REACTIONS if "chrome" in kws for line in lines]
@@ -203,14 +191,13 @@ def test_reaction_for_named_app_uses_its_friendly_name():
 
 
 def test_reaction_for_never_speaks_a_raw_process_name():
-    # Today's live log: "Oh, windowsterminal!", "Oh, python!", "Oh, lockapp!".
     assert reaction_for("python") is None
     assert reaction_for("shellexperiencehost") is None
     assert reaction_for("lockapp") is None
     terminal = reaction_for("windowsterminal")
     assert terminal and "windowsterminal" not in terminal.lower()
     opera = reaction_for("opera")
-    assert opera and "opera" not in opera.lower()  # a browser line, not "Oh, opera!"
+    assert opera and "opera" not in opera.lower()
 
 
 def test_antigravity_counts_as_coding():
@@ -220,11 +207,11 @@ def test_antigravity_counts_as_coding():
 def test_keeps_previous_app_for_own_window_and_transient_surfaces():
     from nikki.ai.context import keeps_previous_app
 
-    assert keeps_previous_app("python.exe", pid=42, own_pid=42)  # clicking/dragging Nikki
+    assert keeps_previous_app("python.exe", pid=42, own_pid=42)
     assert keeps_previous_app("QtWebEngineProcess.exe", pid=43, own_pid=42, parent_pid=42)
     for proc in ("LockApp.exe", "ShellExperienceHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe"):
         assert keeps_previous_app(proc, pid=7, own_pid=42, parent_pid=1)
-    assert not keeps_previous_app("python.exe", pid=7, own_pid=42, parent_pid=1)  # someone else's python
+    assert not keeps_previous_app("python.exe", pid=7, own_pid=42, parent_pid=1)
     assert not keeps_previous_app("Code.exe", pid=7, own_pid=42, parent_pid=1)
 
 
@@ -251,12 +238,6 @@ def test_reaction_for_matches_case_insensitively():
     vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
     assert reaction_for("VS Code") in vs_code_lines
     assert reaction_for("vs code") in vs_code_lines
-
-
-# -- opt-in gate -----------------------------------------------------------
-
-
-# -- classify_focus / DesktopContext.focus_mode ----------------------------
 
 
 def test_classify_focus_fullscreen_wins_outright():
@@ -287,7 +268,7 @@ def test_desktop_context_focus_mode_reads_through_app_sensor():
     assert ctx.focus_mode == "video"
     music = _FakeMusic(playing=True)
     ctx = make_context(bus, app=app, music=music)
-    assert ctx.focus_mode == "music"  # trusted over the title guess
+    assert ctx.focus_mode == "music"
 
 
 def test_fullscreen_state_published_exactly_once_on_change():
@@ -311,12 +292,7 @@ def test_app_awareness_opt_in_gate(monkeypatch):
     assert app_awareness_enabled() is False
 
 
-# -- window rectangles reach the pet in Qt's logical coordinates ----------------------
-
-
 def test_the_focused_window_rect_is_converted_from_physical_pixels(monkeypatch):
-    # Windows says the window's top edge is at y=300; at 125% scaling a Qt
-    # widget needs 240. (Sitting on a window was 25% off before.)
     from nikki.perception import dpi
 
     monkeypatch.setattr(dpi, "screen_specs", lambda: [(0.0, 0.0, 1536.0, 864.0, 1.25)])

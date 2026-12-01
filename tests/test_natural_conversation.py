@@ -31,9 +31,6 @@ def _stream(monkeypatch, reply: str, size: int):
     return list(llm.stream_complete_with_history("hi", {}, []))
 
 
-# -- Streaming parser ------------------------------------------------------------
-
-
 @pytest.mark.parametrize("size", [1, 3, 6, 17, 1000])
 def test_json_reply_is_spoken_once_however_it_is_chunked(monkeypatch, size):
     reply = '{"speech": "Oh nice, you finished it! How did the demo go? I was rooting for you.", "emotion": "happy"}'
@@ -56,7 +53,7 @@ def test_first_sentence_is_released_before_the_reply_finishes(monkeypatch):
     monkeypatch.setattr(llm, "chat_stream", chat_stream)
     for sentence, _emotion in llm.stream_complete_with_history("hi", {}, []):
         if sentence:
-            assert len(seen) < len(chunks)  # spoken while the model is still writing
+            assert len(seen) < len(chunks)
             break
 
 
@@ -90,9 +87,6 @@ def test_abbreviations_and_decimals_dont_split_sentences(monkeypatch):
 
 def test_json_without_a_speech_key_is_never_read_out_raw(monkeypatch):
     assert [s for s, _ in _stream(monkeypatch, '{"text": "oops", "mood": 3}', 4) if s] == []
-
-
-# -- Routing: conversation is not a command ----------------------------------------
 
 
 @pytest.mark.parametrize("phrase", [
@@ -141,7 +135,7 @@ def ai(monkeypatch):
 
     def plan(_state, prompt, _history, browser=None):
         calls["planner"].append(prompt)
-        return False  # couldn't plan -> falls back to the stream
+        return False
 
     def stream(prompt, _ctx, history):
         calls["stream"].append((prompt, history))
@@ -161,7 +155,6 @@ def test_yeah_to_her_question_goes_back_to_the_conversation(ai):
     commands.handle("yeah", None, state)
     assert ai["stream"] and ai["stream"][0][0] == "yeah"
     assert "Sounds good!" not in ai["said"]
-    # The model sees its own question right before the answer.
     history = ai["stream"][0][1]
     assert history[-2]["content"].endswith("Want to hear a weirder one?") and history[-1]["content"] == "yeah"
 
@@ -195,9 +188,6 @@ def test_a_garbled_short_command_still_gets_did_you_mean(ai):
     assert any("did you mean" in s for s in ai["said"])
 
 
-# -- Memory: relevant, not recited ---------------------------------------------------
-
-
 class _Semantic:
     def __init__(self, facts):
         self._facts = facts
@@ -218,10 +208,10 @@ def _memory_state(n_facts=15):
 
 def test_context_keeps_recent_facts_and_pulls_in_related_old_ones():
     ctx = llm.build_context(_memory_state(), query="did you watch the cricket match")
-    assert "interest: cricket" in ctx["semantic_facts"]  # old, but it's what we're talking about
+    assert "interest: cricket" in ctx["semantic_facts"]
     assert len(ctx["semantic_facts"]) <= llm._RECENT_FACTS + llm._RELEVANT_FACTS
     assert ctx["user_name"] == "Prem"
-    assert "likes: thing0" not in ctx["semantic_facts"]  # old and unrelated
+    assert "likes: thing0" not in ctx["semantic_facts"]
 
 
 def test_small_talk_doesnt_drag_in_old_memories():
@@ -246,9 +236,6 @@ def test_no_query_keeps_the_old_full_context():
     assert len(llm.build_context(_memory_state()).get("semantic_facts")) == 17
 
 
-# -- History and repetition ------------------------------------------------------------
-
-
 def test_history_is_bounded_by_size_and_keeps_the_newest_turn():
     conv = ConversationContext()
     for i in range(30):
@@ -257,7 +244,7 @@ def test_history_is_bounded_by_size_and_keeps_the_newest_turn():
     history = conv.build_history(max_chars=3000)
     assert sum(len(m["content"]) for m in history) <= 3000 + 500
     assert history[-1]["content"].startswith("answer")
-    assert len(conv.build_history(max_chars=10)) == 1  # never empty
+    assert len(conv.build_history(max_chars=10)) == 1
 
 
 def test_repeated_openers_are_flagged():
@@ -282,9 +269,6 @@ def test_answering_question_needs_a_recent_question():
     assert not conv.answering_question(now=time.monotonic() + 600)
     conv.add_user("anyway")
     assert not conv.answering_question()
-
-
-# -- Voice: streamed sentences are pipelined, interruption still wins -------------------
 
 
 def test_stream_reply_queues_one_sentence_ahead_and_publishes_emotion_first(monkeypatch):
@@ -335,7 +319,6 @@ def test_tts_synthesizes_the_next_line_while_this_one_plays(monkeypatch):
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
     monkeypatch.setattr(tts, "_worker_thread", None)
     monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
-    # Workers left by other tests block on the old queue; this one is ours alone.
     monkeypatch.setattr(tts, "_queue", queue.Queue())
     log = []
     playing = threading.Event()
@@ -358,8 +341,6 @@ def test_tts_synthesizes_the_next_line_while_this_one_plays(monkeypatch):
     assert not tts.is_busy()
     starts = [t for kind, t in log if kind == "play_start"]
     ends = [t for kind, t in log if kind == "play_end"]
-    # Serial synth->play->synth->play would leave a synth gap (0.05s) after
-    # the first playback; pipelined, line 2 starts almost as line 1 ends.
     assert starts[1] - ends[0] < 0.04
     assert ends[1] - started < 2 * 0.2 + 2 * 0.05 + 0.05
     tts._worker_thread = None
@@ -371,7 +352,6 @@ def test_interrupt_drops_the_line_waiting_to_play(monkeypatch):
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", True)
     monkeypatch.setattr(tts, "_worker_thread", None)
     monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
-    # Workers left by other tests block on the old queue; this one is ours alone.
     monkeypatch.setattr(tts, "_queue", queue.Queue())
     played = []
     monkeypatch.setattr(tts.sd, "play", lambda *_a: played.append(1))
@@ -384,12 +364,9 @@ def test_interrupt_drops_the_line_waiting_to_play(monkeypatch):
         time.sleep(0.01)
     tts.stop_speaking()
     assert first.wait(5) and second.wait(5)
-    assert played == [1]  # the queued second line was dropped, not played after the cut
+    assert played == [1]
     assert not tts.is_busy()
     tts._worker_thread = None
-
-
-# -- A realistic multi-turn conversation, end to end -------------------------------------
 
 
 def test_a_multi_turn_chat_keeps_continuity(monkeypatch):
@@ -433,15 +410,13 @@ def test_a_multi_turn_chat_keeps_continuity(monkeypatch):
         commands.handle(line, None, state)
 
     assert [p for p, _ in seen] == ["hey nikki", "ugh, had to deploy on a friday", "and it broke twice lol", "yeah"]
-    assert planned == ["can you find me a good pizza place nearby"]  # only the task used tools
-    # The fragment sees the deploy it continues; "yeah" sees the question it answers.
+    assert planned == ["can you find me a good pizza place nearby"]
     assert seen[2][1][-3:] == [
         "ugh, had to deploy on a friday",
         "Oof, a deploy on a Friday is rough. Did it at least go out?",
         "and it broke twice lol",
     ]
     assert seen[3][1][-2:] == ["Wait, it broke twice? What happened the second time?", "yeah"]
-    # One turn per utterance and per reply: nothing duplicated, nothing lost.
     final = [m["content"] for m in state.conversation.build_history()]
     assert len(final) == 10 and len(set(final)) == 10
     assert ("llm_emotion", {"emotion": "sad"}) in state.bus.events

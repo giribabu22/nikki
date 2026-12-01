@@ -24,7 +24,7 @@ def test_round_trip_and_nothing_readable_on_disk(tmp_path):
 @needs_dpapi
 def test_unknown_missing_and_corrupt_stores_read_as_none(tmp_path):
     store = tmp_path / "secrets.json"
-    assert keystore.get_secret("NIKKI_LLM_API_KEY", store) is None  # no file
+    assert keystore.get_secret("NIKKI_LLM_API_KEY", store) is None
     store.write_text("{not json", encoding="utf-8")
     assert keystore.get_secret("NIKKI_LLM_API_KEY", store) is None
     store.write_text('{"NIKKI_LLM_API_KEY": "!!not-base64-dpapi!!"}', encoding="utf-8")
@@ -46,11 +46,11 @@ def test_load_into_environ_fills_only_unset_variables(tmp_path, monkeypatch):
     store = tmp_path / "secrets.json"
     keystore.set_secret("NIKKI_LLM_API_KEY", KEY, store)
 
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "")  # the blank line a migration leaves behind
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "")
     keystore.load_into_environ(store)
     assert os.environ["NIKKI_LLM_API_KEY"] == KEY
 
-    monkeypatch.setenv("NIKKI_LLM_API_KEY", "from-the-environment")  # an explicit value wins
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "from-the-environment")
     keystore.load_into_environ(store)
     assert os.environ["NIKKI_LLM_API_KEY"] == "from-the-environment"
 
@@ -65,7 +65,7 @@ def test_migration_moves_the_key_and_blanks_the_env_line(tmp_path):
     text = env.read_text(encoding="utf-8")
     assert KEY not in text and "# keep me" in text and read_env(env)["NIKKI_OWNER_NAME"] == "Giri"
     assert keystore.get_secret("NIKKI_LLM_API_KEY", store) == KEY
-    assert keystore.migrate_env_key(env, store) is False  # nothing left to move
+    assert keystore.migrate_env_key(env, store) is False
 
 
 def test_a_failed_migration_leaves_the_key_in_env(tmp_path, monkeypatch):

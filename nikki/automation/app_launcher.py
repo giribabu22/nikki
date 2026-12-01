@@ -20,10 +20,7 @@ _START_MENU_DIRS = [
 ]
 
 _MATCH_CUTOFF = 0.55
-_INDEX_MAX_AGE_S = 600  # re-scan the Start Menu if the index is this old
-# A lookup miss force-rebuilds the index so a freshly-installed app is found
-# immediately -- but not more than once per this many seconds, or a string of
-# misses ("open xyz" when nothing matches) would each pay for a full .lnk walk.
+_INDEX_MAX_AGE_S = 600
 _FORCE_REBUILD_MIN_GAP_S = 30
 
 _index: dict[str, Path] | None = None
@@ -52,8 +49,6 @@ def refresh_index() -> dict[str, Path]:
 
 def _get_index(force: bool = False) -> dict[str, Path]:
     global _index, _index_built_at
-    # Refresh if we've never built it, it's stale, or a lookup just missed
-    # (so a freshly-installed app is found without waiting for the age out).
     if _index is None or force or time.monotonic() - _index_built_at > _INDEX_MAX_AGE_S:
         refresh_index()
     return _index
@@ -67,13 +62,6 @@ def _match_in(index: dict[str, Path], app_name: str) -> Path | None:
     if matches:
         return index[matches[0]]
 
-    # Prefer a name where the query is a whole word (e.g. "code" matching
-    # "visual studio code") over an arbitrary substring hit -- a plain
-    # substring search alone can match "code" against some unrelated
-    # project's shortcut like "mastercode-feature-login-logout.lnk" before
-    # it ever reaches "Visual Studio Code". Among whole-word matches, the
-    # shortest name wins, since that's most likely the actual app rather
-    # than something with extra decoration in its name.
     word_matches = [(name, path) for name, path in index.items() if app_name in re.split(r"[^a-z0-9]+", name)]
     if word_matches:
         return min(word_matches, key=lambda item: len(item[0]))[1]
@@ -90,10 +78,6 @@ def find(app_name: str) -> Path | None:
     app_name = app_name.strip().lower()
     if not app_name:
         return None
-    # First pass against the (possibly stale) index; if it misses, force a
-    # rebuild once and retry, so a brand-new install is found immediately --
-    # but rate-limit the force rebuild so a miss streak doesn't re-walk the
-    # Start Menu every time.
     result = _match_in(_get_index(), app_name)
     if result is None:
         now = time.monotonic()
@@ -105,11 +89,11 @@ def find(app_name: str) -> Path | None:
 
 def open_app(app_name: str) -> bool:
     if os.name != "nt":
-        return False  # os.startfile / Start Menu paths are Windows-only
+        return False
     path = find(app_name)
     if path is None:
         return False
-    os.startfile(str(path))  # noqa: S606 -- launching a resolved Start Menu shortcut, not arbitrary input
+    os.startfile(str(path))
     return True
 
 
@@ -129,12 +113,12 @@ def open_common_folder(name: str) -> bool:
     lookup, since resolving an arbitrary spoken folder name against the
     filesystem has no safe/sane way to disambiguate or bound it."""
     if os.name != "nt":
-        return False  # os.startfile is Windows-only
+        return False
     folder = _COMMON_FOLDERS.get(name.strip().lower())
     if folder is None:
         return False
     path = Path.home() / folder
     if not path.exists():
         return False
-    os.startfile(str(path))  # noqa: S606 -- fixed known-folder allowlist above, not arbitrary input
+    os.startfile(str(path))
     return True

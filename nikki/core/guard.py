@@ -21,8 +21,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 GUARD_LOG_FILE = DATA_DIR / "guard_log.json"
 
-# Keep only the most recent alerts -- this is a quick "anyone come by?"
-# check, not a surveillance archive.
 _MAX_LOG_ENTRIES = 20
 
 

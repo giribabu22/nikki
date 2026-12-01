@@ -21,8 +21,6 @@ class _Recorder:
         self.lines: list[str] = []
 
     def __call__(self, text, **kwargs):
-        # kwargs carries the Performance Controller's mood/body/priority/
-        # intensity on the emotive lines -- not what these tests assert on.
         self.lines.append(text)
 
 
@@ -31,10 +29,6 @@ def test_sanitize_project_name_replaces_spaces_with_underscores():
 
 
 def test_sanitize_project_name_strips_path_traversal_segments():
-    # Regression: a spoken/AI-derived name reaching PROJECTS_DIR
-    # unsanitized was a path-traversal risk -- "../../Windows/Temp/x"
-    # must collapse to a single safe path segment, never escape
-    # PROJECTS_DIR when joined into a path.
     assert commands._sanitize_project_name("../../Windows/Temp/x") == "Windows_Temp_x"
 
 
@@ -110,8 +104,8 @@ def test_plain_reminder_still_works_after_new_branches(monkeypatch, tmp_path):
 def test_snooze_command(monkeypatch, tmp_path):
     said = _patch_common(monkeypatch, tmp_path)
     state = _state(tmp_path)
-    state.reminders.add("stretch", timedelta(minutes=-1))  # already due
-    state.reminders.due()  # fire it so there's something to snooze
+    state.reminders.add("stretch", timedelta(minutes=-1))
+    state.reminders.due()
     commands.handle("snooze for 5 minutes", None, state)
     assert any("stretch" in line for line in said.lines)
 
@@ -192,8 +186,6 @@ def test_target_shoot_window_scales_with_competitive_trait(monkeypatch, tmp_path
         captured["window"] = window
         return True
 
-    # Quick Draw is camera-based now -- mocking target_shoot_camera (not the
-    # old voice-based target_shoot) keeps this test off the real webcam.
     monkeypatch.setattr(commands.games, "target_shoot_camera", fake_target_shoot_camera)
     commands.handle("quick draw", None, state)
 
@@ -321,14 +313,11 @@ def test_took_a_break_resets_session_and_boosts_needs(monkeypatch, tmp_path):
 
 
 def test_her_name_wakes_her_from_mute_as_the_mute_line_promises(monkeypatch, tmp_path):
-    # Muting says "call my name to wake me" -- "hey nikki ..." must, not
-    # only "unmute" / "wake up".
     _patch_common(monkeypatch, tmp_path)
     state = _state(tmp_path)
     state.muted = True
     commands.handle("hey nikki why are you not answering", None, state)
     assert state.muted is False
-    # Speech recognition spells her name several ways.
     for name in ("nicki", "nicky", "niki"):
         state.muted = True
         commands.handle(f"{name} are you there", None, state)

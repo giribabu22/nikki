@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 
 from nikki.core.config import BROWSER_PROFILE_DIR
 
-if TYPE_CHECKING:  # playwright is imported when a browser is first launched
+if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 _BUNDLED = ("chromium", "bundled", "playwright")
@@ -154,8 +154,6 @@ class LazyBrowser:
         return self._browser
 
     def __getattr__(self, name: str):
-        # Only reached for names LazyBrowser doesn't define itself, i.e.
-        # Browser's own API (context, new_page, page_with_title_containing...).
         return getattr(self._ensure(), name)
 
     def close(self) -> None:

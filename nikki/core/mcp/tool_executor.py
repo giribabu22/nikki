@@ -11,24 +11,19 @@ from nikki.core.mcp.security.permission_manager import PermissionManager
 from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 from nikki.core.mcp.security.sanitizer import OutputSanitizer
 
-# Per-operation granular timeout configuration (seconds)
 _OPERATION_TIMEOUTS: Dict[str, float] = {
-    # Network
     "get_wifi_details": 4.0,
     "ping_host": 8.0,
     "flush_dns_cache": 6.0,
 
-    # Files
     "search_files": 15.0,
     "create_folder_backup": 120.0,
     "organize_downloads": 30.0,
 
-    # System
     "detailed_system_summary": 10.0,
     "list_matching_processes": 6.0,
     "kill_process": 6.0,
 
-    # Hardware
     "set_display_brightness": 5.0,
     "toggle_microphone_mute": 5.0,
 }
@@ -54,16 +49,13 @@ class ToolExecutor:
     ) -> str:
         """Execute a tool with permissions check, risk gating, and timeout enforcement."""
 
-        # 1. Permission and Bounds Validation
         is_allowed, reason = PermissionManager.validate_tool_call(tool_name, arguments)
         if not is_allowed:
             debug_log.log("mcp", action="blocked", reason=reason, tool=tool_name)
             return f"Action blocked: {reason}"
 
-        # 2. Risk Evaluation
         risk_mode = RiskEngine.evaluate(tool_name, arguments)
 
-        # 3. Confirmation check for Reversible and Destructive modes
         if risk_mode in (RiskMode.REVERSIBLE, RiskMode.DESTRUCTIVE):
             if not confirmed:
                 prompt = self.confirmation.create_confirmation_prompt(tool_name, arguments, risk_mode)
@@ -75,10 +67,8 @@ class ToolExecutor:
                     debug_log.log("mcp", action="ui_cancelled", tool=tool_name)
                     return f"Action '{tool_name}' was cancelled in the confirmation dialog."
 
-        # 4. Resolve Granular Timeout
         timeout_s = _OPERATION_TIMEOUTS.get(tool_name, _DEFAULT_TIMEOUT_S)
 
-        # 5. Execute via ConnectionManager with timeout
         debug_log.log("mcp", action="executing", tool=tool_name, timeout=timeout_s)
         try:
             raw_result = await asyncio.wait_for(
@@ -92,6 +82,5 @@ class ToolExecutor:
             debug_log.log("mcp", action="exec_failed", tool=tool_name, error=str(e))
             return f"Error executing '{tool_name}': {str(e)}"
 
-        # 6. Sanitize Output
         sanitized = OutputSanitizer.sanitize(tool_name, raw_result)
         return sanitized

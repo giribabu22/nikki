@@ -69,7 +69,7 @@ def test_opening_an_app_reports_success_or_failure(setup, monkeypatch):
 
 def test_game_results_carry_the_game_name(setup, monkeypatch):
     state, bus, _ = setup
-    monkeypatch.setattr(commands.games, "trivia", lambda *_a, **_k: 2)  # 2 correct -> a win
+    monkeypatch.setattr(commands.games, "trivia", lambda *_a, **_k: 2)
     monkeypatch.setattr(commands.games, "word_guess", lambda *_a, **_k: False)
     commands.handle("play trivia", None, state)
     commands.handle("word guess", None, state)
@@ -98,7 +98,7 @@ def test_say_falls_back_to_plain_tts_without_an_orchestrator(monkeypatch):
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text: said.append(("say", text)))
     monkeypatch.setattr(commands.tts, "perform", lambda text, emotion: said.append(("perform", text, emotion)))
-    state = SimpleNamespace()  # no .orchestrator
+    state = SimpleNamespace()
 
     commands._say(state, "Plain line")
     commands._say(state, "I'm back, Boss.", "happy")

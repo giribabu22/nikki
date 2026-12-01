@@ -48,7 +48,6 @@ class WindowsPermissionsDialog(QDialog):
         root.setContentsMargins(20, 20, 20, 20)
         root.setSpacing(14)
 
-        # Header
         header = QVBoxLayout()
         header.setSpacing(4)
         title = QLabel("🛡️ Windows OS Access & Permissions")
@@ -64,7 +63,6 @@ class WindowsPermissionsDialog(QDialog):
         header.addWidget(subtitle)
         root.addLayout(header)
 
-        # Permissions list in a scroll area
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
@@ -111,7 +109,6 @@ class WindowsPermissionsDialog(QDialog):
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
 
-        # Bottom buttons
         btn_bar = QHBoxLayout()
         btn_bar.setSpacing(10)
 

@@ -11,8 +11,8 @@ from nikki.avatar import performance
 from nikki.interaction import tts, voice_interrupt as vi
 
 BLOCK = int(vi.BLOCK_S * vi._SAMPLE_RATE)
-NOISE = 0.003  # a quiet room
-COUPLING = 0.05  # how much of her voice reaches the mic (laptop speakers)
+NOISE = 0.003
+COUPLING = 0.05
 
 
 def _block(rms: float) -> np.ndarray:
@@ -47,7 +47,7 @@ class _Run:
             self._previous_ref = level
             self.listener._callback(_block(heard), BLOCK, None, None)
             self.t += vi.BLOCK_S
-        time.sleep(0.05)  # on_trigger runs on its own thread
+        time.sleep(0.05)
         return self.fired_at
 
 
@@ -68,7 +68,6 @@ def test_talking_over_her_mid_word_stops_her_within_a_quarter_second():
     run = _Run()
     run.play(_her_voice(2.0))
     onset = run.t
-    # About as loud in the mic as her own voice: still caught, in ~a quarter second.
     fired = run.play(_her_voice(2.0), user=lambda t: 0.06 if t >= onset else 0.0)
     assert fired is not None
     assert fired - onset <= 0.3
@@ -79,7 +78,6 @@ def test_talking_in_her_pause_stops_her_too():
     run.play(_her_voice(2.0))
     onset = run.t
     fired = run.play([0.0] * 30, user=lambda t: 0.03 if t >= onset else 0.0)
-    # MIN_SPIKE_S, plus her voice's echo window right after her last word.
     assert fired is not None and fired - onset <= vi.MIN_SPIKE_S + vi._REVERB_BLOCKS * vi.BLOCK_S + 0.02
 
 
@@ -117,7 +115,7 @@ def test_what_it_learned_carries_over_to_the_next_line(monkeypatch):
     run.play(_her_voice(2.0))
     run.listener.start(generation=2)
     assert run.listener._calibrated_s >= vi.CALIBRATION_S
-    assert run.listener._stream.kwargs["blocksize"] == BLOCK  # steady 20 ms blocks
+    assert run.listener._stream.kwargs["blocksize"] == BLOCK
     onset = run.t
     assert run.play(_her_voice(1.0), user=lambda t: 0.06 if t >= onset else 0.0) is not None
 
@@ -126,7 +124,7 @@ def test_tts_reports_her_live_voice_level(monkeypatch):
     perf = performance.build_performance("Hi there", 1.0, envelope=(0.0, 0.9) * 25)
     monkeypatch.setattr(tts, "current_performance", perf)
     monkeypatch.setattr(tts, "output_latency_s", 0.0)
-    monkeypatch.setattr(tts, "playback_started_at", time.monotonic() - 0.03)  # second envelope frame
+    monkeypatch.setattr(tts, "playback_started_at", time.monotonic() - 0.03)
     assert tts.voice_level_now() == pytest.approx(0.9)
     monkeypatch.setattr(tts, "playback_started_at", None)
     assert tts.voice_level_now() == 0.0
@@ -138,7 +136,7 @@ def test_the_tts_worker_builds_an_echo_aware_listener(monkeypatch):
     class _Listener:
         def __init__(self, on_trigger, reference=None, **_k):
             made["reference"] = reference
-            raise SystemExit  # stop the worker right here
+            raise SystemExit
 
     monkeypatch.setattr(tts, "_load_model", lambda: object())
     monkeypatch.setattr(tts, "_prompt_for", lambda *a, **k: None)

@@ -28,12 +28,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MIN_GAP_S = 1.5  # between gesture starts
-MIN_LINE_S = 0.8  # shorter lines (an "okay") get no gesture
-LEAD_S = 0.12  # a gesture starts a touch before its word, as people do
+MIN_GAP_S = 1.5
+MIN_LINE_S = 0.8
+LEAD_S = 0.12
 
-# kind -> (duration s, {property: degrees at full amplitude}); "side" picks
-# L/R for one-handed kinds.
 SHAPES: dict[str, tuple[float, dict[str, float]]] = {
     "beat": (0.55, {"gestureFwd": 12.0, "gestureLift": 40.0}),
     "open": (0.95, {"gestureOpen": 14.0, "gestureLiftL": 35.0, "gestureLiftR": 35.0,
@@ -44,7 +42,6 @@ SHAPES: dict[str, tuple[float, dict[str, float]]] = {
 PROPS = ("gestureFwdL", "gestureFwdR", "gestureLiftL", "gestureLiftR",
          "gestureInL", "gestureInR", "gestureOpen", "gestureShrug")
 
-# Her feeling -> how big her gestures are.
 ENERGY: dict[str, float] = {
     "excited": 1.3, "playful": 1.15, "silly": 1.15, "happy": 1.0, "proud": 1.0,
     "surprised": 1.1, "shocked": 1.1, "curious": 0.9, "grateful": 0.85, "empathetic": 0.75,
@@ -63,8 +60,8 @@ _EMPHASIS = {"really", "very", "so", "totally", "love", "amazing", "great", "nev
 class Gesture:
     start_s: float
     kind: str
-    side: str  # "L" / "R" / "" (both)
-    amplitude: float  # 0-1.5
+    side: str
+    amplitude: float
 
     @property
     def end_s(self) -> float:
@@ -85,9 +82,7 @@ def plan(words, duration_s: float, mood: str | None = None, intensity: float | N
     text = " ".join(w.word for w in words).lower()
     unsure = _UNSURE.search(text)
     explain = _EXPLAIN.search(text)
-    # where an "open" goes: at the explaining phrase, or a question's start
     explain_offset = explain.start() if explain else (0 if text.rstrip().endswith("?") else None)
-    # map a character offset in `text` to the word index it falls in
     starts, pos = [], 0
     for w in words:
         starts.append(pos)
@@ -96,7 +91,7 @@ def plan(words, duration_s: float, mood: str | None = None, intensity: float | N
     def word_at(offset: int) -> int:
         return max(i for i, s in enumerate(starts) if s <= offset)
 
-    candidates: list[tuple[float, int, str, str]] = []  # (time, priority, kind, side)
+    candidates: list[tuple[float, int, str, str]] = []
     if unsure:
         candidates.append((words[word_at(unsure.start())].start_s, 0, "shrug", ""))
     if explain_offset is not None:
@@ -117,7 +112,7 @@ def plan(words, duration_s: float, mood: str | None = None, intensity: float | N
     for t, _prio, kind, side in sorted(candidates, key=lambda c: (c[1], c[0])):
         t = max(0.0, t - LEAD_S)
         if t + SHAPES[kind][0] > duration_s + 0.3:
-            continue  # would still be moving after she stops talking
+            continue
         if any(abs(t - g.start_s) < MIN_GAP_S for g in out):
             continue
         if kind == "beat":

@@ -27,7 +27,7 @@ _TOKENIZER = "tokenizer.json"
 _MODEL = "onnx/model.onnx"
 _FILES = [_TOKENIZER, _MODEL]
 _MAX_TOKENS = 128
-MODEL_FLOOR = 0.25  # related pairs score ~0.3-0.6, unrelated under ~0.15
+MODEL_FLOOR = 0.25
 
 _lock = threading.Lock()
 _loaded: tuple | None = None
@@ -68,7 +68,7 @@ def _load():
             tokenizer.enable_truncation(_MAX_TOKENS)
             tokenizer.no_padding()
             options = ort.SessionOptions()
-            options.intra_op_num_threads = min(2, os.cpu_count() or 1)  # leave the CPU to everything else
+            options.intra_op_num_threads = min(2, os.cpu_count() or 1)
             options.inter_op_num_threads = 1
             session = ort.InferenceSession(
                 os.path.join(path, _MODEL), options, providers=["CPUExecutionProvider"]
@@ -85,8 +85,6 @@ def available() -> bool:
     return _loaded is not None or (not _failed and _snapshot() is not None)
 
 
-# Each cached vector is a few KB as a tuple of floats; a quarter of the
-# entries on a low-memory machine.
 @functools.lru_cache(maxsize=resources.pick(low=1024, balanced=4096))
 def _embed_cached(text: str) -> tuple[float, ...]:
     loaded = _load()
@@ -101,7 +99,7 @@ def _embed_cached(text: str) -> tuple[float, ...]:
         feeds["token_type_ids"] = np.zeros_like(ids)
     hidden = session.run(None, feeds)[0]
     weights = mask[..., None].astype(hidden.dtype)
-    vec = (hidden * weights).sum(1)[0] / max(float(weights.sum()), 1e-9)  # mean pooling, as the model was trained
+    vec = (hidden * weights).sum(1)[0] / max(float(weights.sum()), 1e-9)
     norm = float(np.linalg.norm(vec))
     return tuple((vec / norm if norm else vec).tolist())
 

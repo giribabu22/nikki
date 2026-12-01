@@ -21,7 +21,6 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
-# Phrases that are a request for her to stop talking.
 _QUIET_RE = re.compile(
     r"\b(?:"
     r"mute(?: your ?self)?"
@@ -41,7 +40,6 @@ _QUIET_RE = re.compile(
     r"|go to sleep"
     r")\b"
 )
-# Mentions that are not a request to her.
 _NOT_QUIET_RE = re.compile(
     r"\bunmute\b"
     r"|\bmute (?:the |my )?(?:volume|sound|audio|speakers?|laptop|computer|pc|system|tab|video|mic|microphone|call)\b"
@@ -51,9 +49,6 @@ _NOT_QUIET_RE = re.compile(
     r"|\b(?:it'?s|it is|so|very|too) (?:quiet|silent)\b"
     r"|\bwhy (?:are|were) you (?:quiet|silent|mute)"
 )
-# Longer than this and the words are more likely a story than a request
-# ("my friend told me to shut up and ..."), unless the request opens it or
-# the sentence explicitly addresses her ("you are disturbing me").
 _MAX_WORDS = 16
 _ADDRESSED_RE = re.compile(r"\b(?:you|yourself|nikki|niki|nicky)\b")
 

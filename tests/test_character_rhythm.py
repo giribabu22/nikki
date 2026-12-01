@@ -18,8 +18,6 @@ def _needs():
     return Needs(path=Path(tempfile.mkdtemp()) / "needs.json")
 
 
-# -- her day -----------------------------------------------------------------
-
 def _signals(hour, **overrides):
     values = dict(
         hour=hour, mood="happy", energy=30.0, sleepiness=80.0, curiosity=70.0, playfulness=70.0,
@@ -53,8 +51,6 @@ def test_every_goal_has_a_style():
     assert goals.style_for(None) == goals.style_for("SOMETHING_NEW") == goals.STYLES[goals.WANDER]
 
 
-# -- moods with reasons --------------------------------------------------------
-
 def test_drift_never_picks_a_caused_mood_without_a_cause():
     rng = random.Random(3)
     picks = {mood_weighting.drift_mood("happy", 12, _needs(), set(), rng=rng) for _ in range(500)}
@@ -76,8 +72,6 @@ def test_ordinary_moods_tend_to_hold_and_caused_ones_resolve():
     assert held > 250
     assert all(mood_weighting.drift_mood("grumpy", 12, _needs(), set(), rng=rng) != "grumpy" for _ in range(100))
 
-
-# -- an activity shapes what she does ---------------------------------------
 
 def _bubble(goal, mood="happy"):
     b = ui.Bubble.__new__(ui.Bubble)

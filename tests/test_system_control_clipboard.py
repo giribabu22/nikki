@@ -89,7 +89,7 @@ def test_take_screenshot_failure_speaks_instead_of_raising(monkeypatch, tmp_path
     monkeypatch.setattr(system_control.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(system_control.pyautogui, "screenshot", raise_screenshot_error)
     monkeypatch.setattr(system_control.tts, "say", said.append)
-    system_control.take_screenshot()  # must not raise
+    system_control.take_screenshot()
     assert any("couldn't take a screenshot" in s for s in said)
 
 

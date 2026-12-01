@@ -70,10 +70,10 @@ def test_names_app(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
     open_windows = {"paint": [_win("mspaint.exe")]}
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: open_windows.get(q, []))
-    assert ui_policy.names_app("notepad")  # allowed, even when not open
+    assert ui_policy.names_app("notepad")
     assert ui_policy.names_app("File Explorer")
     assert ui_policy.names_app("vs code window")
-    assert ui_policy.names_app("paint")  # not allowed, but open: claimed so it can be refused
+    assert ui_policy.names_app("paint")
     assert not ui_policy.names_app("hindi")
     assert not ui_policy.names_app("")
 

@@ -26,31 +26,19 @@ def test_state_holds_all_stores():
     assert state.affection is not None
     assert state.reminders is not None
     assert isinstance(state.needs, Needs)
-    # Phase 2: the immutable birth chart is part of the single state object.
     assert isinstance(state.personality, Personality)
     assert isinstance(state.appearance, Appearance)
-    # Phase 3: the recent-event context for the mood engine's second pass
-    # (named recent_events so it can't be confused with Phase 4's
-    # DesktopContext, which lives on BrowserWorker, not in state).
     assert isinstance(state.recent_events, RecentEvents)
-    # Phase 5: the memory engine (event log + learned habits) lives here too.
     assert isinstance(state.memory, MemoryStore)
-    # Phase 7: the daily routine scheduler (hour-bucket transitions).
     assert isinstance(state.routine, RoutineScheduler)
-    # Daily-help: the break-nudge tracker and the once-a-day announcer.
     assert isinstance(state.session, SessionTracker)
     assert isinstance(state.daily_announcer, DailyAnnouncer)
-    # EMO-style additions: laptop-uptime watcher, guard mode, focus mode.
     assert isinstance(state.uptime_watcher, LaptopUptimeWatcher)
     assert state.guard_mode is False
     assert state.focus_until is None
 
 
 def test_session_interval_scales_with_helpful_trait():
-    # Helpful pets suggest a break sooner: the configured interval scales
-    # down toward half at max Helpful (personality.py's previously-reserved
-    # trait, wired to this exact knob) -- never longer than the configured
-    # default, never less than half of it.
     state = NikkiState()
     factor = state.personality.helpful_break_interval_factor()
     assert state.session._interval_min == pytest.approx(BREAK_INTERVAL_MIN * factor)
@@ -71,9 +59,6 @@ def test_a_turn_dropped_from_the_live_window_becomes_an_episodic_memory():
     from nikki.ai.conversation import _MAX_TURNS
 
     state = NikkiState()
-    # A unique marker: episodic_memory.json's default path is shared across
-    # the whole test session (see tests/conftest.py), so this asserts on
-    # distinctive content rather than an exact count of everything in it.
     marker = f"the gold dragon quest {id(state)}"
     for i in range(_MAX_TURNS + 1):
         state.conversation.add_user(f"{marker} turn {i}")

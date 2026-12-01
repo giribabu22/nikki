@@ -72,14 +72,12 @@ def test_conversational_utterances_route_to_intelligence(dispatch_state, monkeyp
 
     monkeypatch.setattr(intelligence, "generate_conversational_response", mock_gen)
 
-    # Conversational prompts
     commands.handle("hello nikki", None, dispatch_state)
     assert len(calls) == 1
     assert "hello nikki" in calls[0].lower()
     assert len(dispatch_state.performed) == 1
     assert "Dynamic response to: hello nikki" in dispatch_state.performed[0][0]
 
-    # Chit-chat
     commands.handle("what are your thoughts on black holes?", None, dispatch_state)
     assert len(calls) == 2
     assert "black holes" in calls[1].lower()
@@ -102,21 +100,18 @@ def test_honest_offline_response_when_model_unreachable(dispatch_state, monkeypa
 
     commands.handle("how are you doing today?", None, dispatch_state)
     assert len(offline_calls) >= 1
-    # Spoken honestly
     all_spoken = [t[0] for t in dispatch_state.performed] + dispatch_state.said
     assert any("local brain is still initializing" in s.lower() for s in all_spoken)
 
 
 def test_explicit_tool_action_preserves_registry_and_safety(dispatch_state, monkeypatch):
     """Explicit tool/action commands route through Intent Registry with safety checks intact."""
-    # Low-risk action: SYSTEM_TIME
     time_called = []
     monkeypatch.setattr(command_intents.system_control, "say_current_time", lambda: time_called.append(1))
 
     commands.handle("what time is it", None, dispatch_state)
     assert len(time_called) == 1
 
-    # Medium-risk action: SYSTEM_LOCK
     lock_intent = REGISTRY.get("SYSTEM_LOCK")
     assert lock_intent is not None
     assert lock_intent.risk == Risk.MEDIUM
@@ -126,10 +121,8 @@ def test_mute_and_unmute_highest_priority(dispatch_state):
     """Mute and unmute are handled with highest priority."""
     assert not dispatch_state.muted
 
-    # Say mute
     commands.handle("nikki please go to sleep", None, dispatch_state)
     assert dispatch_state.muted is True
 
-    # Say wake while muted
     commands.handle("wake up nikki", None, dispatch_state)
     assert dispatch_state.muted is False

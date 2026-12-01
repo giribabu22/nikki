@@ -46,7 +46,6 @@ class DayViewModel:
         now = now or datetime.now()
         header = now.strftime("%A, %B %d")
 
-        # 1. Meetings (meetings.json + read-only .ics calendar)
         meeting_rows: list[dict] = []
         for m in meetings.all_today_agenda(now):
             if m.get("all_day"):
@@ -64,7 +63,6 @@ class DayViewModel:
                     status = "upcoming"
             meeting_rows.append({"name": m["name"], "when": when, "status": status, "source": m.get("source", "local")})
 
-        # 2. To-dos & notes
         notes_store = getattr(state, "notes", None)
         if notes_store is not None:
             todos = list(reversed(notes_store.list_items(kind="todo", include_done=True)))
@@ -72,7 +70,6 @@ class DayViewModel:
         else:
             todos, notes = [], []
 
-        # 3. Pending reminders
         reminders_store = getattr(state, "reminders", None)
         reminder_rows: list[dict] = []
         if reminders_store is not None and hasattr(reminders_store, "pending"):
@@ -81,7 +78,6 @@ class DayViewModel:
                 due_str = due.strftime("%I:%M %p").lstrip("0") if hasattr(due, "strftime") else (r.get("app") or "soon")
                 reminder_rows.append({"what": r.get("what", ""), "due": due_str})
 
-        # 4. What Nikki noticed today
         noticed: list[str] = []
         journal = getattr(state, "journal", None)
         if journal is not None:
@@ -151,7 +147,6 @@ class DayViewDialog(QDialog):
         self._header_label.setStyleSheet("font-weight: bold; font-size: 14px;")
         layout.addWidget(self._header_label)
 
-        # Quick capture row
         capture_row = QHBoxLayout()
         self._input = QLineEdit()
         self._input.setPlaceholderText("Add a note or to-do...")

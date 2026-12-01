@@ -17,7 +17,7 @@ from nikki.perception.win32_windows import WindowInfo
 
 NOTEPAD = WindowInfo(101, "*card pin 1234 - Notepad", "notepad.exe", 4242, "Notepad", False)
 PAINT = WindowInfo(102, "untitled - Paint", "mspaint.exe", 4243, "MSPaintApp", False)
-REAL_CLICK = ui_automation.click_control  # captured before any test replaces it
+REAL_CLICK = ui_automation.click_control
 
 
 class _Bus:
@@ -45,7 +45,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(ui_automation, "available", lambda: True)
     windows = {"notepad": [NOTEPAD], "paint": [PAINT]}
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: windows.get(q.lower(), []))
-    live = {w.hwnd: w for ws in windows.values() for w in ws}  # what's on screen now, by handle
+    live = {w.hwnd: w for ws in windows.values() for w in ws}
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: live.get(hwnd))
     spoken = []
     monkeypatch.setattr(tts, "say", lambda text, **_kw: spoken.append(text))
@@ -81,9 +81,6 @@ def desk(monkeypatch):
 
 def _say(desk, text):
     commands.handle(text, None, desk.state)
-
-
-# -- Parsing -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -132,9 +129,6 @@ def test_unknown_app_phrase_is_not_claimed(desk):
     assert match is None or not match[0].name.startswith("UI_")
 
 
-# -- Clicking: asks first, even by voice -------------------------------------
-
-
 def test_click_by_voice_asks_first_then_clicks_on_yes(desk):
     _say(desk, "click save in notepad")
     assert desk.calls == []
@@ -161,9 +155,6 @@ def test_destructive_click_warns_and_allows_only_what_was_said(desk):
     assert desk.calls[0][2]["allow_destructive"] is True
 
 
-# -- Typing --------------------------------------------------------------------
-
-
 def test_type_asks_with_the_text_and_keeps_its_case(desk):
     _say(desk, "type Hello World into notepad")
     assert desk.spoken[-1] == 'Should I type "Hello World" into Notepad?'
@@ -188,9 +179,6 @@ def test_audit_trail_records_length_not_text(desk):
     assert "Hello World" not in repr(data) and "card pin" not in repr(data)
 
 
-# -- Reading and listing (LOW: no question) -------------------------------------
-
-
 def test_list_runs_without_asking_and_never_speaks_notepad_tab_names(desk):
     _say(desk, "what can I click in notepad")
     assert [c[0] for c in desk.calls] == ["list"]
@@ -204,9 +192,6 @@ def test_read_speaks_the_value(desk):
     assert desk.spoken[-1] == "Notepad says: buy milk"
 
 
-# -- Off switch and policy -------------------------------------------------------
-
-
 def test_feature_off_explains_instead_of_asking(desk, monkeypatch):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "false")
     _say(desk, "click save in notepad")
@@ -216,7 +201,6 @@ def test_feature_off_explains_instead_of_asking(desk, monkeypatch):
 
 
 def test_unlisted_app_is_refused_without_a_question(desk, monkeypatch):
-    # The real click_control, so the refusal comes from the policy check.
     monkeypatch.setattr(ui_automation, "click_control", REAL_CLICK)
     _say(desk, "click brush in paint")
     assert "not set up to work inside Mspaint" in desk.spoken[-1]
@@ -226,9 +210,6 @@ def test_unlisted_app_is_refused_without_a_question(desk, monkeypatch):
 def test_window_not_open(desk):
     _say(desk, "what can I click in vs code")
     assert desk.spoken[-1] == "I don't see vs code open."
-
-
-# -- IntentRegistry: confirm_voice / confirm_prompt -----------------------------
 
 
 def _registry(**intent_kwargs):
@@ -267,23 +248,20 @@ def test_failing_confirm_prompt_still_asks(desk):
     assert res.intent == "CONFIRM_REQUIRED" and ran == []
 
 
-
-# -- Audit fixes (2026-10-31) -----------------------------------------------------
-
-REAL_SAY = tts.say  # the real say, with the no-voice-model path conftest sets up
+REAL_SAY = tts.say
 
 
 def test_read_aloud_value_never_enters_conversation_history(desk, monkeypatch):
     monkeypatch.setattr(tts, "say", REAL_SAY)
     recorded = []
-    listener = lambda text, mood=None, priority=None: recorded.append(text)  # noqa: E731
+    listener = lambda text, mood=None, priority=None: recorded.append(text)
     tts.add_said_listener(listener)
     try:
         _say(desk, "read what's in notepad")
     finally:
         tts.remove_said_listener(listener)
-    assert tts.last_said == "Notepad says: buy milk"  # spoken in full...
-    assert recorded == ["(read the text in Notepad aloud)"]  # ...recorded without the value
+    assert tts.last_said == "Notepad says: buy milk"
+    assert recorded == ["(read the text in Notepad aloud)"]
 
 
 def test_unverified_click_is_not_reported_as_success(desk, monkeypatch):
@@ -295,13 +273,13 @@ def test_unverified_click_is_not_reported_as_success(desk, monkeypatch):
     assert desk.spoken[-1] == "I clicked Save, but I couldn't see anything change."
     assert not [p for e, p in desk.bus.events if e == "action_done"]
     _kind, _summary, data = desk.state.journal.entries[-1]
-    assert data["ok"] is True and data["verified"] is False  # audit keeps both facts
+    assert data["ok"] is True and data["verified"] is False
 
 
 def test_window_that_changed_before_yes_is_not_acted_on(desk):
     _say(desk, "type Hello into notepad")
     desk.live[NOTEPAD.hwnd] = WindowInfo(NOTEPAD.hwnd, "*my other note - Notepad", "notepad.exe",
-                                         NOTEPAD.pid, "Notepad", False)  # switched tabs
+                                         NOTEPAD.pid, "Notepad", False)
     _say(desk, "yes")
     assert desk.calls == []
     assert desk.spoken[-1].startswith("Notepad changed since I asked")
@@ -323,18 +301,18 @@ def test_question_says_which_window_when_several_are_open(desk, monkeypatch):
     _say(desk, "click save in notepad")
     assert desk.spoken[-1] == "Should I click save in the Notepad window in front?"
     _say(desk, "yes")
-    assert desk.calls[0][1][0] == NOTEPAD  # the front one, as asked
+    assert desk.calls[0][1][0] == NOTEPAD
 
 
 def test_nod_confirms_a_ui_action_like_a_spoken_yes(desk):
     _say(desk, "click save in notepad")
-    REGISTRY.get("CONFIRM").handler(desk.state, "")  # what GESTURE_NOD maps to
+    REGISTRY.get("CONFIRM").handler(desk.state, "")
     assert [c[0] for c in desk.calls] == ["click"]
 
 
 def test_shake_cancels_a_ui_action(desk):
     _say(desk, "click save in notepad")
-    REGISTRY.get("CANCEL").handler(desk.state, "")  # what GESTURE_SHAKE maps to
+    REGISTRY.get("CANCEL").handler(desk.state, "")
     assert desk.calls == []
 
 

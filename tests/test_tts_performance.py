@@ -32,7 +32,7 @@ def test_is_speaking_true_while_within_duration():
 def test_is_speaking_false_once_duration_elapses():
     _reset()
     tts.current_performance = performance.build_performance("Hi", 0.5)
-    tts.playback_started_at = tts.time.monotonic() - 10.0  # started 10s ago, 0.5s line
+    tts.playback_started_at = tts.time.monotonic() - 10.0
     assert tts.is_speaking() is False
 
 
@@ -52,12 +52,9 @@ def test_stop_speaking_is_a_safe_noop_when_nothing_playing(monkeypatch):
     _reset()
     calls = []
     monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
-    tts.stop_speaking()  # must not raise
-    assert calls == [True]  # sd.stop() is still called -- harmless when idle
+    tts.stop_speaking()
+    assert calls == [True]
     assert tts.playback_started_at is None
-
-
-# -- stop_speaking(generation) -- the voice-interrupt stale-trigger guard --
 
 
 def _reset_generation():
@@ -104,15 +101,12 @@ def test_stop_speaking_with_stale_generation_is_a_noop(monkeypatch):
     calls = []
     monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
     with tts._generation_lock:
-        tts._playback_generation = 5  # line 5 (a NEW line) is now playing
+        tts._playback_generation = 5
     tts.current_performance = performance.build_performance("New line", 3.0)
     tts.playback_started_at = tts.time.monotonic()
-    tts.stop_speaking(generation=4)  # a stale trigger from line 4's window
-    assert calls == []  # never touched -- the new line keeps playing
+    tts.stop_speaking(generation=4)
+    assert calls == []
     assert tts.playback_started_at is not None
-
-
-# -- perform() -- the one full-performance call -----------------------------
 
 
 def _record_say(calls):

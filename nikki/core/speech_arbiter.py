@@ -54,20 +54,20 @@ def quote_snippet(text: str, limit: int = 60) -> str:
 class SpeechSignals:
     """Snapshot of every speak-or-not condition for one evaluation."""
 
-    now: float = 0.0  # epoch seconds (used for proposal not_before / created_at)
-    tier_ok: bool = True  # AMBIENT-tier line may enter (not mid-conversation/drag/flourish)
-    performing: bool = False  # playing dead / forced pose
+    now: float = 0.0
+    tier_ok: bool = True
+    performing: bool = False
     visible: bool = True
-    away: bool = False  # locked screen or opt-in camera sees nobody
-    idle: bool = False  # OS input idle
+    away: bool = False
+    idle: bool = False
     in_meeting: bool = False
     focus_mode: str = "normal"
     music_playing: bool = False
-    since_unprompted_s: float = 1e9  # monotonic elapsed since last unprompted line
-    speech_factor: float = 1.0  # user_controls.quip_interval_factor()
+    since_unprompted_s: float = 1e9
+    speech_factor: float = 1.0
     goal: str | None = None
     last_return_at: float = 0.0
-    chatter_ok: bool = True  # social_awareness.allows_chatter(...)
+    chatter_ok: bool = True
     director_may_quip: bool = True
     muted: bool = False
     question_pending: bool = False
@@ -81,10 +81,10 @@ class SpeechSignals:
 class SpeechRequest:
     """What wants to be spoken right now and why."""
 
-    kind: str  # "reply" | "direct_reaction" | "agenda" | "ambient" | "quip"
+    kind: str
     text: str = ""
     source: str = ""
-    cause: str = ""  # clause or sentence explaining why it wants to speak
+    cause: str = ""
     urgency: float = 0.0
     requires_presence: bool = True
     not_before: float = 0.0
@@ -260,7 +260,6 @@ class SpeechArbiter:
                 return SpeechVerdict(False, "ambient_gap", "I stayed quiet because I just spoke unprompted a moment ago.")
             return SpeechVerdict(True, "ok", _format_allow_reason(request))
 
-        # "ambient" (in-the-moment remarks from reactions / app focus / etc.)
         if signals.in_meeting:
             return SpeechVerdict(False, "meeting", "I stayed quiet because you are in a meeting.")
         if signals.muted:

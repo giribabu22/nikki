@@ -11,8 +11,6 @@ from nikki.core import resources
 from nikki.interaction import light_voice, tts
 
 
-# -- pure helpers ----------------------------------------------------------------
-
 @pytest.mark.parametrize("speed, rate", [(1.0, 0), (1.2, 2), (0.8, -2), (5.0, 10), (0.0, -10), ("x", 0)])
 def test_speed_maps_to_a_clamped_sapi_rate(speed, rate):
     assert light_voice.rate_for(speed) == rate
@@ -30,8 +28,6 @@ def test_it_is_unavailable_off_windows(monkeypatch):
     monkeypatch.setattr(light_voice.sys, "platform", "linux")
     assert light_voice.installed() is False
 
-
-# -- when she uses it ---------------------------------------------------------------
 
 @pytest.fixture
 def light_installed(monkeypatch):
@@ -83,8 +79,6 @@ def test_it_needs_no_voice_prompt():
     assert tts._load_or_bootstrap_voice(light_voice.LightVoice(24000)) is None
 
 
-# -- the worker: light voice, and unloading an idle model ----------------------------
-
 class _Model:
     def generate(self, **_kwargs):
         return [np.zeros(2400, dtype=np.float32)]
@@ -132,13 +126,13 @@ def test_an_idle_worker_unloads_the_model_and_reloads_it_for_the_next_line(worke
     worker_rig.start(idle_s=0.2)
     worker_rig.say("first")
     assert len(worker_rig.loads) == 1
-    for _ in range(100):  # the idle spell passes: the model is dropped
+    for _ in range(100):
         if worker_rig.freed:
             break
         time.sleep(0.05)
     assert worker_rig.freed, "the model was never unloaded"
     worker_rig.say("second")
-    assert len(worker_rig.loads) == 2  # reloaded on demand, and the line was still spoken
+    assert len(worker_rig.loads) == 2
 
 
 def test_unloading_is_off_by_default_on_a_big_machine(worker_rig):
@@ -150,7 +144,7 @@ def test_unloading_is_off_by_default_on_a_big_machine(worker_rig):
 
 
 def test_the_light_voice_is_never_unloaded(worker_rig):
-    worker_rig.state["model"] = light_voice.LightVoice(24000)  # costs nothing to keep
+    worker_rig.state["model"] = light_voice.LightVoice(24000)
     worker_rig.state["model"].generate = lambda **_k: [np.zeros(2400, dtype=np.float32)]
     worker_rig.start(idle_s=0.1)
     worker_rig.say("hello")
@@ -169,9 +163,9 @@ def test_a_failed_reload_releases_the_line_and_the_worker_survives(worker_rig):
     def _broken():
         raise OSError("model files gone")
 
-    tts._load_model = _broken  # restored by the rig's monkeypatch teardown
+    tts._load_model = _broken
     done = tts._Done(said=None)
     tts._in_flight += 1
     tts._queue.put(("second", 1.0, 1.0, None, None, None, 1.0, done))
-    assert done.wait(5)  # released, not stranded
+    assert done.wait(5)
     assert worker.is_alive()

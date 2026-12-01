@@ -49,18 +49,15 @@ from nikki.core import resources
 from nikki.core.config import DATA_DIR
 
 SAMPLE_RATE = 24000
-MAX_PHONEMES = 510  # the model's context, in phonemes (tokens minus the two pads)
+MAX_PHONEMES = 510
 MODEL_DIR = DATA_DIR / "models" / "kokoro"
 VOCAB_FILE = Path(__file__).resolve().parents[1] / "assets" / "voice" / "kokoro_vocab.json"
 _RELEASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 _PACKAGES = ("onnxruntime", "phonemizer", "espeakng_loader")
 
-# Pauses put back between batches of a long line (the model's own trailing
-# silence is trimmed off each batch), like kokoro-onnx's defaults.
 _SENTENCE_PAUSE_S = 0.25
 _CLAUSE_PAUSE_S = 0.1
-_SPEED_RANGE = (0.5, 2.0)  # what the model was trained to accept
-# OmniVoice's per-mood pitch words, as pitch factors (~1 semitone).
+_SPEED_RANGE = (0.5, 2.0)
 _INSTRUCT_PITCH = {"high pitch": 1.06, "low pitch": 0.94}
 
 
@@ -75,9 +72,6 @@ class ModelFile:
         return _RELEASE_URL + self.name
 
 
-# fp32 is the default: on CPU it ran 4x faster than the int8 file (0.98 s vs
-# 4.0 s for a 3.5 s line) for ~200 MB more RAM. NIKKI_KOKORO_MODEL=int8
-# trades that speed for a smaller download and footprint.
 MODEL_FILES = {
     "fp32": ModelFile("kokoro-v1.0.onnx", "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5", 311),
     "int8": ModelFile("kokoro-v1.0.int8.onnx", "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb", 88),
@@ -90,8 +84,6 @@ DEFAULT_VOICE = "af_heart"
 class KokoroUnavailable(RuntimeError):
     """The packages or model files aren't there, or the model won't load."""
 
-
-# -- Is it here, is it wanted -----------------------------------------------
 
 def installed() -> bool:
     """Are the packages Kokoro needs installed? Checked without importing
@@ -138,8 +130,6 @@ def files_present(which: str | None = None, model_dir: Path | None = None) -> bo
 def download_size_mb(which: str | None = None) -> int:
     return MODEL_FILES[which or variant()].size_mb + VOICES_FILE.size_mb
 
-
-# -- Getting the files --------------------------------------------------------
 
 def _http_chunks(url: str) -> Iterable[bytes]:
     import requests
@@ -190,8 +180,6 @@ def download(
         progress_cb(100, "Nikki's voice is downloaded")
 
 
-# -- Voices ---------------------------------------------------------------------
-
 @dataclass(frozen=True)
 class KokoroStyle:
     """A ready voice: the style table (one row per phoneme count), the
@@ -227,9 +215,7 @@ def lang_for(voice_name: str) -> str:
     return "en-gb" if voice_name[:1] == "b" else "en-us"
 
 
-# -- Text pieces ----------------------------------------------------------------
-
-_SENTENCE_MARKS = ".!?" + chr(0x2026)  # ... and the one-character ellipsis
+_SENTENCE_MARKS = ".!?" + chr(0x2026)
 _BOUNDARIES = ("(?<=[" + re.escape(_SENTENCE_MARKS) + r"])\s+", r"(?<=[,;:])\s+", r"\s+")
 
 
@@ -299,8 +285,6 @@ def shift_pitch(audio: np.ndarray, factor: float) -> np.ndarray:
     return np.interp(positions, np.arange(len(audio)), audio).astype(np.float32)
 
 
-# -- The model ------------------------------------------------------------------
-
 _INPUT_DTYPES = {
     "tensor(float)": np.float32,
     "tensor(float16)": np.float16,
@@ -319,8 +303,6 @@ def _onnx_session(path: Path):
     import onnxruntime as ort
 
     opts = ort.SessionOptions()
-    # Don't keep the worker threads spinning on the CPU after a line is
-    # done: a desktop companion is idle almost all the time.
     opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     opts.inter_op_num_threads = 1
     return ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])

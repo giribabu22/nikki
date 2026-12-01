@@ -14,8 +14,6 @@ from nikki.automation import commands, quiet
 from nikki.core import resources
 from nikki.interaction import stt_filter
 
-# ------------------------------------------------------------------ quiet --
-
 
 @pytest.mark.parametrize("said, minutes", [
     ("Mute yourself. Mute.", None),
@@ -68,13 +66,10 @@ def test_muted_she_reminds_once_not_every_minute(monkeypatch):
     commands.handle("be quiet", None, state)
     clock = [1000.0]
     monkeypatch.setattr(commands.time, "monotonic", lambda: clock[0])
-    for _ in range(5):  # a TV talking for five minutes
+    for _ in range(5):
         commands.handle("and then the hokage said", None, state)
         clock[0] += 61
     assert said.count(commands._MUTED_REMINDER) == 1
-
-
-# --------------------------------------------------------- stt hallucination --
 
 
 @pytest.mark.parametrize("heard", [
@@ -98,23 +93,20 @@ def test_a_loop_inside_a_real_request_is_kept_once():
 
 def test_segment_quality_signals():
     assert stt_filter.keep_segment(0.1, -0.3, 1.5)
-    assert not stt_filter.keep_segment(0.1, -0.3, 3.1)      # a decode loop
-    assert not stt_filter.keep_segment(0.45, -1.4, 1.5)     # unsure it was speech at all
-    assert stt_filter.keep_segment(0.1, -1.4, 1.5)          # mumbled but clearly speech
-    assert stt_filter.keep_segment(0.2)                     # no signals: never dropped
+    assert not stt_filter.keep_segment(0.1, -0.3, 3.1)
+    assert not stt_filter.keep_segment(0.45, -1.4, 1.5)
+    assert stt_filter.keep_segment(0.1, -1.4, 1.5)
+    assert stt_filter.keep_segment(0.2)
 
 
 def test_whisper_path_applies_the_filter(monkeypatch):
     from nikki.interaction import stt
 
-    seg = lambda text, nsp=0.05, lp=-0.2, cr=1.4: SimpleNamespace(text=text, no_speech_prob=nsp, avg_logprob=lp, compression_ratio=cr)  # noqa: E731
+    seg = lambda text, nsp=0.05, lp=-0.2, cr=1.4: SimpleNamespace(text=text, no_speech_prob=nsp, avg_logprob=lp, compression_ratio=cr)
     model = SimpleNamespace(transcribe=lambda *a, **k: ([seg(" Thank you very much."), seg(" Thank you very much."),
                                                           seg(" Thank you very much.")], None))
     audio = SimpleNamespace(get_raw_data=lambda **k: b"\0\0" * 1600)
     assert stt._transcribe_whisper(audio, model) == ""
-
-
-# --------------------------------------------------------------- resources --
 
 
 def test_memory_pressure_steps_the_profile_down():
@@ -123,7 +115,7 @@ def test_memory_pressure_steps_the_profile_down():
     assert resources.profile_for(16.0, 1.0) == "low"
     assert resources.profile_for(7.8, 0.5) == "low"
     assert resources.profile_for(32.0, None) == "high"
-    assert resources.profile_for(32.0, 0.0) == "high"  # unknown free memory never steps down
+    assert resources.profile_for(32.0, 0.0) == "high"
 
 
 def test_a_4gb_machine_gets_the_smallest_models(monkeypatch):

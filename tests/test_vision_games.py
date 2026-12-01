@@ -19,7 +19,6 @@ def _hand(finger_extension: dict[str, bool]) -> list:
     that ordering doesn't matter."""
     wrist = (0.5, 1.0)
     lm = [_lm(*wrist) for _ in range(21)]
-    # (mcp, pip, tip) indices per finger, thumb included but unused by classify_hand
     fingers = {
         "thumb": (1, 2, 3, 4),
         "index": (5, 6, 7, 8),
@@ -29,11 +28,6 @@ def _hand(finger_extension: dict[str, bool]) -> list:
     }
     for name, (mcp, pip, dip, tip) in fingers.items():
         extended = finger_extension.get(name, False)
-        # classify_hand only compares each fingertip's distance from the
-        # wrist against its own pip's distance from the wrist. Extended:
-        # the tip reaches out well past the pip. Curled: the tip folds back
-        # toward the wrist, ending up CLOSER than the pip -- the real
-        # geometry of a bent finger, not just "less far out".
         if extended:
             lm[mcp] = _lm(0.5, 0.9)
             lm[pip] = _lm(0.5, 0.7)
@@ -48,7 +42,7 @@ def _hand(finger_extension: dict[str, bool]) -> list:
 
 
 def test_classify_hand_rock_is_a_closed_fist():
-    lm = _hand({})  # nothing extended
+    lm = _hand({})
     assert classify_hand(lm) == "rock"
 
 
@@ -68,16 +62,11 @@ def test_classify_hand_gun_is_index_only():
 
 
 def test_classify_hand_thumb_alone_does_not_change_the_read():
-    # The thumb is deliberately excluded from classification -- a fist with
-    # the thumb also extended (a common way people actually make a fist)
-    # still reads as rock, not something ambiguous.
     lm = _hand({"thumb": True})
     assert classify_hand(lm) == "rock"
 
 
 def test_classify_hand_ambiguous_shape_is_none():
-    # index + ring extended, middle + pinky curled -- not one of the four
-    # recognized shapes.
     lm = _hand({"index": True, "ring": True})
     assert classify_hand(lm) is None
 

@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from nikki.perception import win32_windows
 from nikki.ui import bubble
 
-ME = 100  # her window
+ME = 100
 MY_RECT = (500, 500, 620, 680)
 
 
@@ -49,11 +49,11 @@ def test_another_programs_window_on_top_of_her_counts(monkeypatch):
 
 
 @pytest.mark.parametrize("window", [
-    {"pid": os.getpid(), "rect": OVERLAPPING},  # her own speech bubble / chat bar
-    {"pid": OTHER, "rect": ELSEWHERE},  # above her in z-order but not over her
+    {"pid": os.getpid(), "rect": OVERLAPPING},
+    {"pid": OTHER, "rect": ELSEWHERE},
     {"pid": OTHER, "rect": OVERLAPPING, "visible": False},
     {"pid": OTHER, "rect": OVERLAPPING, "iconic": True},
-    {"pid": OTHER, "rect": OVERLAPPING, "cloaked": True},  # a suspended store app
+    {"pid": OTHER, "rect": OVERLAPPING, "cloaked": True},
     {"pid": OTHER, "rect": OVERLAPPING, "cls": "Shell_TrayWnd"},
 ])
 def test_windows_that_do_not_really_cover_her(monkeypatch, window):
@@ -82,9 +82,6 @@ def test_raising_never_takes_the_keyboard_focus(monkeypatch):
     flags = calls[0][-1]
     assert flags & win32_windows._SWP_NOACTIVATE
     assert ctypes.c_ssize_t(calls[0][1].value).value == win32_windows._HWND_TOPMOST
-
-
-# -- the pet ------------------------------------------------------------------------
 
 
 class _Widget:

@@ -7,7 +7,6 @@ import sys
 import time
 from pathlib import Path
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -40,21 +39,17 @@ def test_mcp_servers() -> bool:
 
 def test_safety_and_permissions() -> bool:
     print("\n[2/5] Checking Deterministic Safety & Risk Core...", flush=True)
-    # Read-Only risk
     r1 = RiskEngine.evaluate("get_wifi_details", {})
     assert r1 == RiskMode.READ_ONLY
     r2 = RiskEngine.evaluate("get_git_status", {})
     assert r2 == RiskMode.READ_ONLY
 
-    # Destructive risk
     r3 = RiskEngine.evaluate("kill_process", {"pid": 1234})
     assert r3 == RiskMode.DESTRUCTIVE
 
-    # Sandboxing & Traversal rejection
     ok, reason = PermissionManager.validate_tool_call("search_files", {"directory": "..\\..\\Windows"})
     assert not ok, "Traversal path was not blocked!"
 
-    # PID guard
     ok, _ = PermissionManager.validate_tool_call("kill_process", {"pid": 4})
     assert not ok, "System PID 4 was not protected!"
 
@@ -78,19 +73,16 @@ def test_screen_inspector() -> bool:
 
 def test_window_and_browser_controller() -> bool:
     print("\n[4/5] Checking Targeted Window & Desktop Browser Controller...", flush=True)
-    # Check open windows
     from nikki.perception import win32_windows
     wins = win32_windows.list_windows()
     print(f"  - Visible Top-Level Windows: {len(wins)}", flush=True)
 
-    # Check browser detection
     b_win = window_controller._resolve_browser_window("chrome")
     if b_win:
         print(f"  - Detected Active Browser: {b_win.process} ('{b_win.title[:40]}...')", flush=True)
     else:
         print("  - No desktop browser currently open (test passed fallback).", flush=True)
 
-    # Dry-run target queries
     ok, msg = window_controller.focus_target("non_existent_app_xyz")
     assert not ok, "Expected non-existent app focus to fail gracefully"
     print(f"  - Graceful target miss response: \"{msg}\"", flush=True)
@@ -101,19 +93,16 @@ def test_mcp_direct_tools() -> bool:
     print("\n[5/5] Invoking Local MCP Automation Tools...", flush=True)
     client = MCPClient.get_instance()
 
-    # 1. System health
     t0 = time.time()
     res_health = client.call_tool_sync("detailed_system_summary", {})
     t_health = time.time() - t0
     print(f"  - System Summary ({t_health:.2f}s): {res_health.splitlines()[0] if res_health else 'OK'}", flush=True)
 
-    # 2. Git status
     t0 = time.time()
     res_git = client.call_tool_sync("get_git_status", {})
     t_git = time.time() - t0
     print(f"  - Git Status ({t_git:.2f}s): {res_git.splitlines()[0] if res_git else 'OK'}", flush=True)
 
-    # 3. WiFi status
     t0 = time.time()
     res_wifi = client.call_tool_sync("get_wifi_details", {})
     t_wifi = time.time() - t0

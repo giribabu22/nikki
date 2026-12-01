@@ -26,7 +26,6 @@ def test_pick_fresh_avoids_recently_said_lines():
     history = DialogueHistory()
     history.record("A", now=0.0)
     history.record("B", now=0.0)
-    # "C" is the only one not recently said -- must be picked deterministically.
     chosen = history.pick_fresh(["A", "B", "C"], window_s=1000.0, now=10.0, rng=random.Random(0))
     assert chosen == "C"
 
@@ -36,7 +35,7 @@ def test_pick_fresh_falls_back_to_full_pool_when_all_recent():
     history.record("A", now=0.0)
     history.record("B", now=0.0)
     chosen = history.pick_fresh(["A", "B"], window_s=1000.0, now=10.0, rng=random.Random(0))
-    assert chosen in ("A", "B")  # never returns nothing
+    assert chosen in ("A", "B")
 
 
 def test_pick_fresh_records_the_pick():
@@ -48,9 +47,6 @@ def test_pick_fresh_records_the_pick():
 def test_pick_fresh_single_item_pool():
     history = DialogueHistory()
     assert history.pick_fresh(["Only"], now=0.0) == "Only"
-
-
-# -- callback_line --------------------------------------------------------
 
 
 def test_callback_line_empty_facts_returns_none():
@@ -81,4 +77,4 @@ def test_callback_line_picks_among_multiple_facts():
     for seed in range(20):
         line = callback_line(facts, rng=random.Random(seed))
         seen.add(line)
-    assert len(seen) > 1  # both facts get picked across enough draws
+    assert len(seen) > 1

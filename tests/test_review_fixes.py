@@ -14,7 +14,6 @@ from nikki.core.intents import ActionResult, Intent, IntentRegistry
 
 def _speech(monkeypatch):
     said = []
-    # intents.tts and commands.tts are the same module: patch once.
     monkeypatch.setattr(intents.tts, "say", lambda text, mood=None, **_k: said.append((text, mood)))
     monkeypatch.setattr(intents.tts, "perform", lambda text, *_a, **_k: said.append((text, None)))
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
@@ -57,7 +56,7 @@ def test_planner_reports_an_unmatched_command_as_failed(monkeypatch):
     _speech(monkeypatch)
     state = SimpleNamespace(threads=ThreadStore(), journal=None, bus=None, agenda=Agenda())
     res = AIPlanner(state).execute_tool("open_app", {"app_name": ""})
-    if res.intent != "CONFIRM_REQUIRED":  # "open " may match nothing at all
+    if res.intent != "CONFIRM_REQUIRED":
         assert res.ok is False or res.intent != "open_app"
 
 
@@ -69,13 +68,9 @@ def test_head_answers_go_through_the_worker_queue():
     submitted = []
     worker.submit_command = submitted.append
     bus = SimpleNamespace(subscribe=lambda name, cb: subs.setdefault(name, cb))
-    # The subscription BrowserWorker.__init__ makes:
     bus.subscribe("head_answer", lambda answer, **_: worker.submit_command(answer))
     subs["head_answer"](answer="yes")
     assert submitted == ["yes"]
-
-
-# -- the planner wired into the unmatched-input fallback ---------------------
 
 
 def _fallback_state():
@@ -116,7 +111,7 @@ def test_planner_failure_falls_back_to_plain_chat(monkeypatch):
 
 def test_ai_tools_off_skips_the_planner(monkeypatch):
     _speech(monkeypatch)
-    monkeypatch.setattr(commands.llm, "available", lambda: True)  # AI_TOOLS stays False (conftest)
+    monkeypatch.setattr(commands.llm, "available", lambda: True)
     monkeypatch.setattr(commands.AIPlanner, "plan_and_run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
     monkeypatch.setattr(commands, "_stream_ai_reply", lambda *a: True)
     commands.handle("tell me about black holes", None, _fallback_state())

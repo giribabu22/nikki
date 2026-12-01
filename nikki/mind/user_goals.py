@@ -37,8 +37,8 @@ class UserGoal:
     text: str
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     created_at: float = field(default_factory=time.time)
-    milestones: list[dict] = field(default_factory=list)  # {"text", "done"}
-    status: str = "active"  # active | achieved | dropped
+    milestones: list[dict] = field(default_factory=list)
+    status: str = "active"
 
 
 def _words(text: str) -> set[str]:

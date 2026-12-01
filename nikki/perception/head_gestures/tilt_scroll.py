@@ -16,7 +16,7 @@ from nikki.perception.aircursor_settings import AirCursorSettings
 
 @dataclass(frozen=True)
 class TiltScrollEvent:
-    units: int  # Positive for scroll up, negative for scroll down
+    units: int
     pitch_deg: float
     timestamp: float
 
@@ -42,17 +42,14 @@ class HeadTiltScrollController:
         if abs_pitch < threshold:
             return None
 
-        # Check throttle interval
         if (now - self._last_scroll_time) < self.settings.tilt_scroll_interval_s:
             return None
 
         excess = abs_pitch - threshold
-        # Scale speed with angle: small excess = 1 unit, large excess = faster continuous scrolling
         multiplier = self.settings.tilt_scroll_speed
         base_units = 1 + int(min(6, excess / 3.0))
         scaled_units = max(1, int(round(base_units * multiplier)))
 
-        # Positive pitch is looking UP (scroll up), negative pitch is looking DOWN (scroll down)
         direction = 1 if pitch_deg > 0 else -1
         units = direction * scaled_units
 

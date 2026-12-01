@@ -27,7 +27,7 @@ from pathlib import Path
 PROBLEM = "problem"
 NOTE = "note"
 
-_REPEAT_LIMIT = 4  # the same line this often in one day is a habit, not a remark
+_REPEAT_LIMIT = 4
 _LOCK_FLICKER_S = 30.0
 _UNHEARD_RATIO = 0.25
 _GOAL_CHANGES_PER_HOUR = 15
@@ -97,9 +97,6 @@ def _short_lock_pairs(locks: list[tuple[float, bool]], limit_s: float) -> list[f
     return out
 
 
-# -- audit: what she did ---------------------------------------------------------
-
-
 def audit(entries: list[dict], earlier_replies: set[str] | None = None) -> list[Finding]:
     from nikki.ai import context as context_module
 
@@ -160,9 +157,6 @@ def audit(entries: list[dict], earlier_replies: set[str] | None = None) -> list[
     return findings
 
 
-# -- replay: what today's code would do with the same inputs ---------------------
-
-
 def replay(entries: list[dict]) -> list[Finding]:
     findings = [_replay_app_remarks(entries), _replay_locks(entries)]
     routes = _replay_user_lines(entries)
@@ -211,7 +205,7 @@ def _looks_like_app_remark(line: str) -> bool:
     from nikki.ai import context as context_module
 
     pool = {l for _kw, lines in context_module.APP_REACTIONS for l in lines} | set(context_module._CODING_LINES)
-    pool |= {"Nice, that's some code!"}  # retired line, still in old journals
+    pool |= {"Nice, that's some code!"}
     return line in pool or bool(_RAW_NAME_RE.match(line))
 
 

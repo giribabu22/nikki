@@ -27,10 +27,6 @@ from nikki.core.state import NikkiState
 from nikki.interaction import tts
 
 
-# =========================================================================
-# Fixtures and Test Helpers
-# =========================================================================
-
 class MockBus:
     def __init__(self):
         self.events: list[tuple[str, dict]] = []
@@ -115,15 +111,10 @@ def e2e_state(monkeypatch):
     return state
 
 
-# =========================================================================
-# CRITERION 1: Verify Local LLM as Primary Intelligence
-# =========================================================================
-
 def test_c1_dynamic_response_generation_streaming_and_sync(e2e_state, monkeypatch):
     """Conversational prompts generate dynamic responses rather than hitting fixed sentence pools."""
     monkeypatch.setattr(llm, "available", lambda: True)
 
-    # 1. Test synchronous conversational generation
     def fake_chat(messages, **kwargs):
         return '{"speech": "The universe is full of mysteries! What part fascinates you most?", "emotion": "curious", "body_action": "jump"}'
 
@@ -135,7 +126,6 @@ def test_c1_dynamic_response_generation_streaming_and_sync(e2e_state, monkeypatc
     assert sync_res.emotion == "curious"
     assert sync_res.body_action in intelligence.VALID_BODY_ACTIONS
 
-    # 2. Test streaming through pipeline commands.handle
     stream_calls = []
 
     def fake_stream(spoken_text, context, history, evaluator=None):
@@ -196,15 +186,10 @@ def test_c1_streaming_response_chunks_with_emotion_and_body(e2e_state, monkeypat
         assert chunk.speech
         assert chunk.emotion in moods.MOODS
         assert chunk.body_action in intelligence.VALID_BODY_ACTIONS
-        # Backward compatibility unpack: sentence, emotion = chunk
         s, e = chunk
         assert s == chunk.speech
         assert e == chunk.emotion
 
-
-# =========================================================================
-# CRITERION 2: Verify Natural Human-Like Communication
-# =========================================================================
 
 def test_c2_natural_conversation_and_hinglish_understanding(e2e_state, monkeypatch):
     """Verifies natural communication, casual incomplete sentences, and Hinglish understanding."""
@@ -222,11 +207,9 @@ def test_c2_natural_conversation_and_hinglish_understanding(e2e_state, monkeypat
     assert len(stream_captured) == 1
     assert "arre yaar" in stream_captured[0]
 
-    # Verify Hinglish rules are configured in the system prompt
     assert "Hinglish" in llm._SYSTEM_PROMPT or "yaar" in llm._SYSTEM_PROMPT
     assert "tension mat le" in llm._SYSTEM_PROMPT or "kya chal raha hai" in llm._SYSTEM_PROMPT
 
-    # Verify response was spoken
     all_spoken = e2e_state.said + [p[0] for p in e2e_state.performed]
     assert len(all_spoken) >= 1
     spoken_text = all_spoken[-1].lower()
@@ -242,33 +225,23 @@ def test_c2_system_prompt_forbids_robotic_tropes():
     assert "warm, sharp, and genuine" in prompt or "autonomous" in prompt
 
 
-# =========================================================================
-# CRITERION 3: Verify Anti-Repetition & Quality Evaluation
-# =========================================================================
-
 def test_c3_anti_repetition_detects_openers_closers_and_ngrams():
     """Verify CommunicationQualityEvaluator detects repetitive openers, boilerplate closers, and n-grams."""
     evaluator = CommunicationQualityEvaluator()
 
-    # Turn 1
     evaluator.record("Oh, I see what you mean.", role="assistant")
-    # Turn 2
     evaluator.record("Oh, that sounds really exciting! Let me know if you need anything!", role="assistant")
 
-    # Opener detection
     repeated = evaluator.get_repeated_openers(min_count=2)
     assert "Oh" in repeated
 
-    # Closer detection
     closers = evaluator.get_recent_closers()
     assert len(closers) >= 1
     assert any("Let me know" in c for c in closers)
 
-    # N-gram detection
     bigrams = evaluator.get_recent_ngrams(n=2)
     assert ("what", "you") in bigrams or ("sounds", "really") in bigrams
 
-    # Evaluate a new repetitive candidate
     candidate = "Oh, that makes total sense. Let me know if you need anything!"
     res = evaluator.evaluate(candidate)
     assert res.is_repetitive is True
@@ -287,17 +260,12 @@ def test_c3_anti_repetition_guidance_and_auto_refine():
     assert "Sure Thing" in guidance
     assert "Do NOT open your response with" in guidance or "started recent replies" in guidance
 
-    # Auto-refinement test
     bad_reply = "Sure thing! The configuration has been updated. Hope this helps!"
     refined, eval_res = evaluator.evaluate_and_refine(bad_reply, auto_strip=True)
     assert not refined.lower().startswith("sure thing")
     assert not refined.lower().endswith("hope this helps!")
     assert "The configuration has been updated" in refined
 
-
-# =========================================================================
-# CRITERION 4: Verify Memory & Grounding
-# =========================================================================
 
 def test_c4_multiturn_conversation_context_preserved(e2e_state, monkeypatch):
     """Multi-turn conversation history is maintained and fed into subsequent LLM prompts."""
@@ -310,18 +278,14 @@ def test_c4_multiturn_conversation_context_preserved(e2e_state, monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(llm, "stream_complete_with_history", mock_stream)
 
-    # Turn 1
     commands.handle("my favorite color is teal", None, e2e_state)
-    # Record assistant turn in conversation
     e2e_state.conversation.add_spoken("Got it, keeping that in mind!")
 
-    # Turn 2
     commands.handle("what was my favorite color again?", None, e2e_state)
 
     assert len(stream_calls) == 2
     second_call_history = stream_calls[1]["history"]
 
-    # Verify conversation history from previous turns is preserved
     user_turns = [m["content"] for m in second_call_history if m.get("role") == "user"]
     assert any("favorite color is teal" in u for u in user_turns)
 
@@ -338,7 +302,6 @@ def test_c4_dynamic_memory_retrieval_and_anti_hallucination_mandate(e2e_state, m
 
     monkeypatch.setattr(llm, "chat", mock_chat)
 
-    # Setup rich context
     semantic_override = {
         "semantic_facts": ["user works as an AI researcher", "user has a golden retriever named Max"],
         "ongoing_tasks": ["finish e2e testing"],
@@ -354,25 +317,18 @@ def test_c4_dynamic_memory_retrieval_and_anti_hallucination_mandate(e2e_state, m
     assert len(captured_prompt) == 1
     sys_content = captured_prompt[0]
 
-    # Semantic facts must be in the prompt
     assert "AI researcher" in sys_content
     assert "golden retriever named Max" in sys_content
     assert "finish e2e testing" in sys_content
 
-    # Strict anti-hallucination mandate must be in the prompt
     assert "Strictly NEVER invent" in sys_content or "never invent, hallucinate, or fabricate" in sys_content.lower()
     assert "say you don't know" in sys_content.lower() or "say so honestly" in sys_content.lower()
 
-
-# =========================================================================
-# CRITERION 5: Verify Proactive Communication
-# =========================================================================
 
 def test_c5_proactive_opportunity_llm_chooses_silence(e2e_state, monkeypatch):
     """When the LLM decides to remain silent, None is returned without interrupting the user."""
     monkeypatch.setattr(llm, "available", lambda: True)
 
-    # LLM decides should_speak: False
     def mock_chat(messages, **kwargs):
         return '{"should_speak": false, "speech": "", "emotion": null}'
 
@@ -400,7 +356,6 @@ def test_c5_proactive_opportunity_llm_chooses_to_speak(e2e_state, monkeypatch):
 
 def test_c5_speech_arbiter_focus_gating_respects_meetings_gaming_and_typing():
     """Verify focus and availability gating: meetings, fullscreen gaming, rapid typing, and mute are respected."""
-    # 1. In meeting
     sigs_meeting = BrainSignals(
         status="idle", dragging=False, focus_mode="coding", app="teams",
         affection_level="friend", curiosity=70.0, last_reaction_at=0.0,
@@ -413,7 +368,6 @@ def test_c5_speech_arbiter_focus_gating_respects_meetings_gaming_and_typing():
     assert reason == "in_meeting"
     assert decide_app_focus(sigs_meeting) is None
 
-    # 2. Fullscreen gaming
     sigs_game = BrainSignals(
         status="idle", dragging=False, focus_mode="fullscreen", app="cyberpunk",
         affection_level="friend", curiosity=70.0, last_reaction_at=0.0,
@@ -426,7 +380,6 @@ def test_c5_speech_arbiter_focus_gating_respects_meetings_gaming_and_typing():
     assert "fullscreen" in reason
     assert decide_app_focus(sigs_game) is None
 
-    # 3. Active typing (lull threshold is 2.5s; user typed 0.4s ago)
     sigs_typing = BrainSignals(
         status="idle", dragging=False, focus_mode="coding", app="vscode",
         affection_level="friend", curiosity=70.0, last_reaction_at=0.0,
@@ -439,7 +392,6 @@ def test_c5_speech_arbiter_focus_gating_respects_meetings_gaming_and_typing():
     assert reason == "mid_typing"
     assert decide_app_focus(sigs_typing) is None
 
-    # 4. Muted
     sigs_muted = BrainSignals(
         status="idle", dragging=False, focus_mode="normal", app="desktop",
         affection_level="friend", curiosity=70.0, last_reaction_at=0.0,
@@ -452,10 +404,6 @@ def test_c5_speech_arbiter_focus_gating_respects_meetings_gaming_and_typing():
     assert reason == "muted"
     assert decide_app_focus(sigs_muted) is None
 
-
-# =========================================================================
-# CRITERION 6: Verify Voice & Avatar Synchronization
-# =========================================================================
 
 def test_c6_all_3d_avatars_and_2d_sprites_synchronize_intelligence():
     """Verify Michelle, CloneX, Anime Nikki, and Robot map dynamic LLM actions and emotions."""
@@ -475,7 +423,6 @@ def test_c6_all_3d_avatars_and_2d_sprites_synchronize_intelligence():
 
 def test_c6_facial_morph_targets_and_mood_posture():
     """Verify facial expressions, morph targets, and mood posture for all moods."""
-    # Test Robot morph targets and posture
     driver_robot = avatar_3d.AvatarDriver("robot")
     for mood in moods.MOODS:
         props = driver_robot.frame(
@@ -492,7 +439,6 @@ def test_c6_facial_morph_targets_and_mood_posture():
         )
         assert props.get("mood", "") == mood or props.get("tempo", 0.0) > 0.0
 
-    # Test expressions morph properties
     props_surprised = expressions.scene_properties("surprised")
     assert "expressionSurprised" in props_surprised
     assert props_surprised["expressionSurprised"] > 0.0
@@ -507,7 +453,6 @@ def test_c6_mouth_sync_and_listening_nods():
     driver = avatar_3d.AvatarDriver("michelle")
     now = 100.0
 
-    # User speaks loudly for 0.9s
     driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle",
@@ -518,7 +463,6 @@ def test_c6_mouth_sync_and_listening_nods():
         voice_live=False, mouth_open=False, playing="idle",
         mic_level=0.5, now=now + 0.9,
     )
-    # User pauses for 0.6s -> listening nod triggered!
     res_pause = driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle",
@@ -527,13 +471,12 @@ def test_c6_mouth_sync_and_listening_nods():
     assert driver._nods >= 1
     assert res_pause.get("nodCount", 0) >= 1
 
-    # Speech loudness scaling
     res_speech = driver.frame(
         action="idle", status="speaking", facing=1, tilt=0.0, hop=0.0,
         voice_live=True, mouth_open=True, mouth_level=0.85, playing="idle",
         now=now + 2.0,
     )
-    assert res_speech["avatarStatus"] == "idle"  # speech glows via voiceLevel, not a status
+    assert res_speech["avatarStatus"] == "idle"
     assert res_speech["voiceLevel"] > 0.5
     assert res_speech["talkBob"] > 0.0
 
@@ -543,31 +486,24 @@ def test_c6_synchronized_auras_across_states():
     driver = avatar_3d.AvatarDriver("michelle")
     now = 100.0
 
-    # 1. Listening aura status
     res_listen = driver.frame(
         action="idle", status="listening", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle", now=now,
     )
     assert res_listen["avatarStatus"] == "listening"
 
-    # 2. Thinking aura status
     res_think = driver.frame(
         action="idle", status="thinking", facing=1, tilt=0.0, hop=0.0,
         voice_live=False, mouth_open=False, playing="idle", now=now + 1.0,
     )
     assert res_think["avatarStatus"] == "thinking"
 
-    # 3. Speaking aura status
     res_speak = driver.frame(
         action="idle", status="speaking", facing=1, tilt=0.0, hop=0.0,
         voice_live=True, mouth_open=True, playing="idle", now=now + 2.0,
     )
-    assert res_speak["avatarStatus"] == "idle"  # speech glows via voiceLevel, not a status
+    assert res_speak["avatarStatus"] == "idle"
 
-
-# =========================================================================
-# CRITERION 7: Verify Safety & Tool Execution
-# =========================================================================
 
 def test_c7_safe_tools_execute_properly(e2e_state, monkeypatch):
     """Low-risk safe tools execute directly via AI planner."""
@@ -626,7 +562,6 @@ def test_c7_autonomous_reasoning_never_bypasses_permission_checks():
     intent, _ = matched
     assert intent.risk in (Risk.LOW, Risk.MEDIUM)
 
-    # Verify that dangerous high-risk actions are blocked by planner
     state = NikkiState()
     planner_inst = planner.AIPlanner(state)
     with patch.object(planner_inst, "_map_tool_to_command", return_value="clear all memory"):

@@ -7,11 +7,11 @@ from typing import Any, Dict, Tuple
 
 _HOST_RE = re.compile(r"^[a-zA-Z0-9.-]+$")
 
-_SYSTEM_CRITICAL_PIDS = {0, 4}  # System Idle and System
+_SYSTEM_CRITICAL_PIDS = {0, 4}
 _PROTECTED_PROCESS_NAMES = frozenset({
     "system", "system idle process", "csrss.exe", "smss.exe", "wininit.exe",
     "services.exe", "lsass.exe", "explorer.exe", "svchost.exe", "winlogon.exe",
-    "python.exe"  # Protected if it's Nikki itself
+    "python.exe"
 })
 
 

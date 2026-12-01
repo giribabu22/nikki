@@ -30,21 +30,16 @@ from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHO
 from nikki.core import debug_log
 from nikki.interaction import tts
 
-# Gestures that need her standing. Seated, she answers with a nod instead
-# of getting up, gesturing and sitting back down -- a sit/stand loop. Big
-# moments (celebrating, a sulk, playing dead) still get her up.
 _STANDING_BEATS = frozenset({
     "wave", "cheer", "thank_you", "tease", "sad", "apology", "stretch", "bow", "spin", "huff", "dance", "happy",
 })
 
-_ATTEND_DEADZONE_PX = 40  # the cursor has to be this far to one side before she turns to it
-_GLANCE_BACK_MS = 700  # a seated glance: look away, then back after this long
-_EYE_CONTACT_S = 1.6  # how long a "look at you" fidget meets your eyes
+_ATTEND_DEADZONE_PX = 40
+_GLANCE_BACK_MS = 700
+_EYE_CONTACT_S = 1.6
 
 
 class DirectorMixin:
-    # Class-level default: bare Bubbles built via __new__ in tests have no
-    # director, and every gate below then answers as it did before it.
     _director = None
 
     def _init_director(self) -> None:
@@ -55,8 +50,6 @@ class DirectorMixin:
         daily_life = getattr(self.worker.state, "daily_life", None)
         return director_module.DirectorSignals(
             status=self.status,
-            # Her line is being prepared (tts generating) or playing: she
-            # turns to you before the first word, not on it.
             voice_live=self._voice_live or tts.is_busy(),
             dragging=self._drag_offset is not None,
             falling=self._falling,
@@ -133,7 +126,7 @@ class DirectorMixin:
         now = time.monotonic()
         if fidget == director_module.LOOK_AT_USER:
             self._face_cursor()
-            self._eye_contact_until = now + _EYE_CONTACT_S  # in 3D, she looks right at you
+            self._eye_contact_until = now + _EYE_CONTACT_S
         elif fidget in (director_module.GLANCE, director_module.LOOK_AROUND):
             if self._sitting or not sprites.TURN:
                 before = self._facing

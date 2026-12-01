@@ -24,8 +24,8 @@ def _bare_bubble(status="idle", mood="happy"):
     b._bounce_start = None
     b.tray = SimpleNamespace(setIcon=lambda *_a, **_k: None)
     b.worker = SimpleNamespace(state=SimpleNamespace(mood=mood))
-    b.update = lambda: None  # real QWidget.update() also needs a live QApplication
-    b.isVisible = lambda: False  # no listening/thinking balloon without a live window
+    b.update = lambda: None
+    b.isVisible = lambda: False
     b._speech = SimpleNamespace(_is_thinking=False, _is_listening=False, hide=lambda: None)
     return b
 
@@ -40,8 +40,8 @@ def test_apply_status_allows_higher_or_equal_tier(monkeypatch):
 def test_apply_status_drops_lower_tier_request_mid_reacting(monkeypatch):
     monkeypatch.setattr(ui_reactions, "_make_dot_icon", lambda *_a: None)
     b = _bare_bubble(status="reacting")
-    b._apply_status("speaking")  # speaking (CONVERSATION) < reacting (REACTING)
-    assert b.status == "reacting"  # the lower-tier request was silently dropped
+    b._apply_status("speaking")
+    assert b.status == "reacting"
 
 
 def test_apply_status_idle_always_succeeds_as_an_exit(monkeypatch):
@@ -82,5 +82,5 @@ def test_on_llm_emotion_none_is_a_noop():
 
 def test_on_llm_emotion_invalid_tag_is_a_noop():
     b = _bare_bubble(mood="content")
-    b._on_llm_emotion(emotion="furious")  # not in moods.MOODS
+    b._on_llm_emotion(emotion="furious")
     assert b.mood == "content"

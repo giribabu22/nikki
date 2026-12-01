@@ -25,14 +25,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import blend_3d_models  # noqa: E402
-import make_michelle_sit as S  # noqa: E402
-import retarget_michelle_clips as R  # noqa: E402
+import blend_3d_models
+import make_michelle_sit as S
+import retarget_michelle_clips as R
 
-# The shoulders (collarbones) can be aimed too: at their arm joint.
 CHILD = {**S._CHILD, "LeftShoulder": "LeftArm", "RightShoulder": "RightArm"}
 
-HANG_L = {"LeftArm": (0.10, -1.0, 0.04), "LeftForeArm": (0.05, -1.0, 0.10)}  # arms hanging at her sides
+HANG_L = {"LeftArm": (0.10, -1.0, 0.04), "LeftForeArm": (0.05, -1.0, 0.10)}
 
 
 def _mirror(targets: dict[str, tuple]) -> dict[str, tuple]:
@@ -47,7 +46,6 @@ def _mirror(targets: dict[str, tuple]) -> dict[str, tuple]:
 BOW = _mirror({"Spine": (0, 0.85, 0.52), "Spine1": (0, 0.80, 0.60), "Neck": (0, 0.55, 0.83), **HANG_L})
 THANKS = {
     **_mirror({"Spine": (0, 0.95, 0.30), "Spine1": (0, 0.94, 0.34), "Neck": (0, 0.78, 0.62), **HANG_L}),
-    # right hand to her heart
     "RightArm": (-0.18, -0.86, 0.47), "RightForeArm": (0.78, 0.52, -0.05),
 }
 STRETCH = _mirror({
@@ -61,12 +59,10 @@ SHRUG = _mirror({
 })
 PROUD = _mirror({
     "Spine": (0, 0.98, -0.16), "Spine1": (0, 0.98, -0.18), "Neck": (0, 0.99, -0.06),
-    # elbows out, hands on her hips
     "LeftArm": (0.62, -0.74, -0.22), "LeftForeArm": (-0.72, -0.60, 0.34),
 })
 SULK = {
     **_mirror({"Spine": (0, 0.97, 0.22), "Neck": (0, 0.84, 0.54)}),
-    # arms crossed: forearms across her front, the right one over the left
     "LeftArm": (0.22, -0.88, 0.42), "LeftForeArm": (-0.94, 0.16, 0.30),
     "RightArm": (-0.22, -0.86, 0.46), "RightForeArm": (0.93, 0.22, 0.30),
 }
@@ -101,48 +97,40 @@ APOLOGY = _mirror({
     "Spine": (0, 0.90, 0.44), "Spine1": (0, 0.85, 0.52), "Neck": (0, 0.72, 0.69),
     "LeftArm": (0.22, -0.88, 0.42), "LeftForeArm": (-0.52, -0.38, 0.76),
 })
-# Jump: knees bend into a crouch, arms swing back for counter-momentum, then spring up.
-# Three phases: crouch (0-200ms) -> apex (peak of jump, arms lifted) -> land crouch -> settle.
-# The hips stay on the ground (we cannot physically lift her with keyframes); the visual
-# "jump" comes from the exaggerated arm/spine motion the physics sim would produce.
 JUMP_CROUCH = _mirror({
     "Spine": (0, 0.95, 0.30), "Spine1": (0, 0.93, 0.36), "Neck": (0, 0.90, 0.44),
-    "LeftArm": (-0.28, -0.72, -0.63), "LeftForeArm": (-0.14, -0.72, -0.68),  # arms swing back
+    "LeftArm": (-0.28, -0.72, -0.63), "LeftForeArm": (-0.14, -0.72, -0.68),
 })
 JUMP_APEX = _mirror({
     "Spine": (0, 0.98, -0.18), "Spine1": (0, 0.97, -0.22), "Neck": (0, 0.93, -0.36),
     "LeftShoulder": (0.35, 0.90, 0.0),
-    "LeftArm": (0.42, 0.88, 0.22), "LeftForeArm": (0.18, 0.96, 0.22),  # arms up at apex
+    "LeftArm": (0.42, 0.88, 0.22), "LeftForeArm": (0.18, 0.96, 0.22),
 })
 JUMP_LAND = _mirror({
     "Spine": (0, 0.93, 0.36), "Spine1": (0, 0.92, 0.39), "Neck": (0, 0.88, 0.47),
-    "LeftArm": (0.22, -0.84, 0.50), "LeftForeArm": (0.35, 0.18, 0.92),  # absorb landing
+    "LeftArm": (0.22, -0.84, 0.50), "LeftForeArm": (0.35, 0.18, 0.92),
 })
 
-# Walk-start: smooth transition from idle into the first stride.
-# She leans forward slightly, weight shifts to the leading foot.
 WALK_START_LEAN = _mirror({
     "Spine": (0, 0.98, -0.18), "Spine1": (0, 0.97, -0.22), "Neck": (0, 0.95, -0.30),
     "LeftArm": (-0.22, -0.84, 0.50), "LeftForeArm": (-0.10, -0.88, 0.47),
     "RightArm": (0.28, -0.80, 0.53), "RightForeArm": (0.12, -0.86, 0.50),
 })
-# Walk-stop: deceleration lean-back as she settles into idle.
 WALK_STOP_SETTLE = _mirror({
     "Spine": (0, 0.99, 0.12), "Spine1": (0, 0.99, 0.10), "Neck": (0, 0.98, 0.18),
     **HANG_L,
 })
 
-# name -> keys [(time ms, targets or None for her neutral idle pose)]
 MOVES: dict[str, list[tuple[float, dict | None]]] = {
     "bow": [(0, None), (600, BOW), (1100, BOW), (1800, None)],
     "thankYou": [(0, None), (500, THANKS), (1300, THANKS), (1900, None)],
     "stretch": [(0, None), (900, STRETCH), (1800, STRETCH), (2700, None)],
     "shrug": [(0, None), (350, SHRUG), (900, SHRUG), (1400, None)],
-    "proud": [(0, None), (700, PROUD)],  # holds
-    "sulk": [(0, None), (800, SULK)],  # holds
+    "proud": [(0, None), (700, PROUD)],
+    "sulk": [(0, None), (800, SULK)],
     "tiltHead": [(0, None), (450, TILT_HEAD), (1100, TILT_HEAD), (1600, None)],
     "celebrate": [(0, None), (500, CELEBRATE_1), (900, CELEBRATE_2), (1300, CELEBRATE_1), (1800, None)],
-    "thoughtful": [(0, None), (700, THOUGHTFUL)],  # holds
+    "thoughtful": [(0, None), (700, THOUGHTFUL)],
     "talk": [(0, None), (450, TALK_1), (950, TALK_2), (1450, TALK_1), (1950, None)],
     "apology": [(0, None), (600, APOLOGY), (1300, APOLOGY), (1900, None)],
     "jump": [(0, None), (200, JUMP_CROUCH), (550, JUMP_APEX), (900, JUMP_LAND), (1300, None)],

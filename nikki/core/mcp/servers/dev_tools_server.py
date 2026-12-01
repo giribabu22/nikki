@@ -15,17 +15,11 @@ server = MCPServer("nikki-dev-tools")
 
 
 def _get_project_root() -> Path:
-    # Anchor to workspace project root
     here = Path(__file__).resolve()
     for parent in here.parents:
         if (parent / "pyproject.toml").exists() or (parent / ".git").exists():
             return parent
     return Path.cwd()
-
-
-# ---------------------------------------------------------------------------
-# Git Tools
-# ---------------------------------------------------------------------------
 
 
 @server.tool()
@@ -102,11 +96,6 @@ def get_git_diff_summary(limit_files: int = 5, repo_path: str = "") -> str:
         return f"Error reading git diff: {str(exc)}"
 
 
-# ---------------------------------------------------------------------------
-# Test Execution & Diagnosis Tools
-# ---------------------------------------------------------------------------
-
-
 @server.tool()
 def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
     """Run pytest test suite or specific test file, reporting results and any failures."""
@@ -115,7 +104,6 @@ def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
 
     cmd = [py_exe, "-m", "pytest"]
     if test_target.strip():
-        # Prevent shell injection
         clean_target = test_target.strip().replace(";", "").replace("&", "")
         cmd.append(clean_target)
     else:
@@ -133,7 +121,6 @@ def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
         )
         output = proc.stdout + "\n" + proc.stderr
 
-        # Check for pytest outcome
         passed_match = re.search(r"(\d+)\s+passed", output)
         failed_match = re.search(r"(\d+)\s+failed", output)
 
@@ -193,10 +180,6 @@ def open_editor_file(file_path: str, line_number: int = 1) -> str:
     except Exception as exc:
         return f"Error opening file: {str(exc)}"
 
-
-# ---------------------------------------------------------------------------
-# Main Entry Point
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     server.run("stdio")

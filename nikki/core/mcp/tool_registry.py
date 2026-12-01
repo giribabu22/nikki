@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Set
 from nikki.core.mcp.schema_mapper import SchemaMapper
 
 
-# Category definitions mapping tool names to categories
 _CATEGORY_TOOLS: Dict[str, Set[str]] = {
     "network": {"get_wifi_details", "ping_host", "flush_dns_cache"},
     "files": {"search_files", "create_folder_backup", "organize_downloads"},
@@ -18,7 +17,6 @@ _CATEGORY_TOOLS: Dict[str, Set[str]] = {
     "developer": {"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"},
 }
 
-# Vocabulary hints to match user intent to categories
 _CATEGORY_KEYWORDS: Dict[str, re.Pattern] = {
     "network": re.compile(r"\b(wifi|wi-fi|internet|ping|dns|latency|ip|network|offline|online|connection)\b", re.IGNORECASE),
     "files": re.compile(r"\b(file|files|search|find|pdf|document|documents|download|downloads|folder|backup|zip|organize)\b", re.IGNORECASE),
@@ -227,7 +225,6 @@ class ToolRegistry:
         for schema in defaults:
             name = schema["function"]["name"]
             self._openai_schemas[name] = schema
-            # Also register name in _tools placeholder
             self._tools[name] = schema
 
     def register_tools(self, tools: List[Any]) -> None:
@@ -264,7 +261,6 @@ class ToolRegistry:
                 target_tools.update(_CATEGORY_TOOLS.get(cat, set()))
             return [self._openai_schemas[name] for name in target_tools if name in self._openai_schemas]
 
-        # Default fallback: provide the 3 core pilot tools to minimize prompt overhead
         pilot_tools = ["get_wifi_details", "search_files", "detailed_system_summary"]
         return [self._openai_schemas[name] for name in pilot_tools if name in self._openai_schemas]
 

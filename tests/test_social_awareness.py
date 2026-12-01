@@ -76,13 +76,13 @@ def test_allows_ambient_false_only_for_quiet_tier():
 
 
 def test_allows_chatter_false_for_quiet_and_suppressed():
-    assert social_awareness.allows_chatter("fullscreen", hour=14) is False  # GAMING -> QUIET
-    assert social_awareness.allows_chatter("coding", hour=14) is False  # WORKING -> SUPPRESSED
+    assert social_awareness.allows_chatter("fullscreen", hour=14) is False
+    assert social_awareness.allows_chatter("coding", hour=14) is False
 
 
 def test_allows_chatter_true_for_subtle_and_engaged():
-    assert social_awareness.allows_chatter("normal", hour=14) is True  # FOCUSED -> SUBTLE
-    assert social_awareness.allows_chatter("normal", hour=14, os_idle=True) is True  # AWAY -> ENGAGED
+    assert social_awareness.allows_chatter("normal", hour=14) is True
+    assert social_awareness.allows_chatter("normal", hour=14, os_idle=True) is True
 
 
 def test_quip_interval_multiplier_shorter_when_engaged_than_subtle():

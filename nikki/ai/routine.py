@@ -24,9 +24,6 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-# One-line wake/sleep remarks for the routine bucket just entered,
-# reusing the _IDLE_ANTICS text+audio flourish mechanism in ui.py (no new
-# art). Keyed by the exact bucket names moods.py uses.
 _QUIPS = {
     "morning": ["Good morning!", "*stretches* Morning!", "Rise and shine!"],
     "midday": ["Lunchtime-ish, huh?", "Midday already.", "Keeping busy?"],
@@ -87,7 +84,7 @@ class RoutineScheduler:
 
     def __init__(self, bus=None, now_fn=None) -> None:
         self._bus = bus
-        self._now_fn = now_fn  # debug/test clock: () -> int hour
+        self._now_fn = now_fn
         self._last_bucket: str | None = None
 
     def subscribe_to(self, bus) -> None:

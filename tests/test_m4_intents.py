@@ -62,8 +62,6 @@ class _MockMouse:
         self.moves.append((dx, dy))
 
 
-# ── 1. Intent Registry & Risk Tiers ──────────────────────────────────────────
-
 def test_intent_registry_priorities_and_matching():
     reg = IntentRegistry()
     reg.register(Intent(name="LOW_PRI", priority=10, matcher=["status"]))
@@ -88,8 +86,6 @@ def test_intent_risk_tiers_exist_and_classified():
     assert forget_all.risk == Risk.HIGH
 
 
-# ── 2. ActionResult and respond() ────────────────────────────────────────────
-
 def test_respond_speaks_in_current_mood_and_publishes_action_done(monkeypatch):
     spoken = []
     monkeypatch.setattr(commands.tts, "say", lambda text, mood=None: spoken.append((text, mood)))
@@ -97,7 +93,6 @@ def test_respond_speaks_in_current_mood_and_publishes_action_done(monkeypatch):
     bus = _MockBus()
     state = SimpleNamespace(bus=bus, mood="playful", threads=ThreadStore())
 
-    # Action result with lasting action
     res = ActionResult(
         intent="TEST_ACTION",
         ok=True,
@@ -113,8 +108,6 @@ def test_respond_speaks_in_current_mood_and_publishes_action_done(monkeypatch):
 
 
 def test_respond_opens_follow_up_thread(monkeypatch):
-    # respond() speaks result.speech: stub it, or this test loads the real
-    # voice model and says "Where?" out loud.
     from nikki.core import intents as intents_mod
 
     monkeypatch.setattr(intents_mod.tts, "say", lambda *_a, **_k: None)
@@ -135,8 +128,6 @@ def test_respond_opens_follow_up_thread(monkeypatch):
     assert active.kind == threads.WEATHER_PLACE
 
 
-# ── 3. Confirmation Safety Gate ──────────────────────────────────────────────
-
 def test_non_voice_execution_of_medium_risk_requires_confirmation(monkeypatch):
     spoken = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **kw: spoken.append(text))
@@ -146,23 +137,18 @@ def test_non_voice_execution_of_medium_risk_requires_confirmation(monkeypatch):
     thread_store.attach_bus(bus)
     state = SimpleNamespace(bus=bus, threads=thread_store, muted=False)
 
-    # Dispatched from AI or gesture: MEDIUM risk "lock the screen"
     res = REGISTRY.dispatch(state, "lock the screen", source="ai", confirmed=False)
 
     assert res is not None
     assert res.intent == "CONFIRM_REQUIRED"
-    # Thread was opened asking for confirmation
     active = thread_store.active()
     assert active is not None
     assert active.kind == threads.CONFIRM
     assert active.context.get("pending_intent") == "SYSTEM_LOCK"
 
-    # Now confirm it with "yes"
     commands.handle("yes", None, state)
-    assert thread_store.active() is None  # Thread resolved
+    assert thread_store.active() is None
 
-
-# ── 4. Multimodal Equivalence ────────────────────────────────────────────────
 
 def test_gesture_to_intent_mappings():
     assert gesture_to_intent(GESTURE_NOD) == "CONFIRM"
@@ -185,12 +171,10 @@ def test_spoken_yes_and_nod_reach_confirm_intent(monkeypatch):
     thread_store = ThreadStore()
     state = SimpleNamespace(bus=bus, threads=thread_store, muted=False)
 
-    # 1. Spoken yes matches CONFIRM
     res_voice = REGISTRY.dispatch(state, "yes", source="voice")
     assert res_voice is not None
     assert res_voice.intent == "CONFIRM"
 
-    # 2. Nod gesture matches CONFIRM
     intent_name = gesture_to_intent(GESTURE_NOD)
     assert intent_name == "CONFIRM"
     res_nod = REGISTRY.dispatch(state, "yes", source="gesture")
@@ -206,20 +190,16 @@ def test_spoken_no_and_shake_reach_cancel_intent(monkeypatch):
     thread_store = ThreadStore()
     state = SimpleNamespace(bus=bus, threads=thread_store, muted=False)
 
-    # 1. Spoken no matches CANCEL
     res_voice = REGISTRY.dispatch(state, "no", source="voice")
     assert res_voice is not None
     assert res_voice.intent == "CANCEL"
 
-    # 2. Shake gesture matches CANCEL
     intent_name = gesture_to_intent(GESTURE_SHAKE)
     assert intent_name == "CANCEL"
     res_shake = REGISTRY.dispatch(state, "no", source="gesture")
     assert res_shake is not None
     assert res_shake.intent == "CANCEL"
 
-
-# ── 5. Nod / Shake without Cursor Movement ───────────────────────────────────
 
 def test_nod_and_shake_cursor_frozen_while_yes_no_thread_waiting(monkeypatch):
     mouse = _MockMouse()
@@ -239,18 +219,13 @@ def test_nod_and_shake_cursor_frozen_while_yes_no_thread_waiting(monkeypatch):
     controller.bus = bus
     state.gestures = controller
 
-    # Open a yes/no thread (e.g. break offer)
     thread_store.open(threads.BREAK_OFFER, "Want a break?")
     assert controller._yes_no_thread_waiting() is True
     assert controller._cursor_frozen(now=100.0) is True
 
-    # Feeding cursor angles while thread is waiting must NOT move mouse
     controller._update_cursor(angles=(15.0, 10.0), now=100.1)
-    assert mouse.moves == []  # Cursor held still!
+    assert mouse.moves == []
 
-    # A nod is handed to the worker queue as the answer "yes" -- never
-    # answered on the camera thread itself (BrowserWorker turns head_answer
-    # into submit_command).
     nod_event = GestureEvent(source=SOURCE_HEAD, gesture=GESTURE_NOD, timestamp=100.2, confidence=1.0)
     controller._on_head_gesture(nod_event)
     assert bus.named("head_answer") == [{"answer": "yes"}]
@@ -259,8 +234,6 @@ def test_nod_and_shake_cursor_frozen_while_yes_no_thread_waiting(monkeypatch):
     controller._on_head_gesture(shake_event)
     assert bus.named("head_answer")[-1] == {"answer": "no"}
 
-
-# ── 6. Context Read API ──────────────────────────────────────────────────────
 
 def test_context_snapshot_aggregates_state_and_sensors():
     bus = _MockBus()
@@ -292,8 +265,6 @@ def test_context_snapshot_aggregates_state_and_sensors():
     assert len(snap.recent_journal) == 1
 
 
-# ── 7. Central Config HCI Thresholds ─────────────────────────────────────────
-
 def test_central_config_thresholds_and_defaults():
     assert config.HEAD_NOD_CONFIDENCE_THRESHOLD >= 0.5
     assert config.HEAD_SHAKE_CONFIDENCE_THRESHOLD >= 0.5
@@ -313,8 +284,6 @@ def test_central_config_values_actually_reach_their_consumers():
     assert eye_state.EAR_OPEN_THRESHOLD == config.EYE_OPEN_THRESHOLD
     assert threads.THREAD_KINDS[threads.CONFIRM][1] == config.INTENT_CONFIRM_TIMEOUT_S
 
-
-# ── 8. Table Test: Help Section Phrases Map to Intents ───────────────────────
 
 @pytest.mark.parametrize(
     "phrase,expected_intent",
@@ -371,8 +340,6 @@ def test_help_section_phrases_map_to_intents(phrase, expected_intent):
 
 
 def test_screen_lock_needs_the_whole_words():
-    # It runs on voice without asking first, so "clock", "unlock",
-    # "screenshot" or "upcoming" must never lock the PC.
     lock = REGISTRY.get("SYSTEM_LOCK")
     for text in ("lock the screen", "lock my pc", "please lock my computer", "lock the laptop"):
         assert lock.matcher(text), text
@@ -396,7 +363,7 @@ def test_respond_speaks_through_the_orchestrator_when_state_has_one():
 
     assert calls == [
         ("All done!", "happy", {}),
-        ("hunter2", "playful", {"record_as": "read a note aloud"}),  # no emotion override: falls back to state.mood
+        ("hunter2", "playful", {"record_as": "read a note aloud"}),
     ]
 
 
@@ -405,7 +372,7 @@ def test_respond_falls_back_to_plain_tts_without_an_orchestrator(monkeypatch):
 
     spoken = []
     monkeypatch.setattr(intents_mod.tts, "say", lambda text, **kw: spoken.append((text, kw)))
-    state = SimpleNamespace(bus=None, mood="playful", threads=ThreadStore())  # no .orchestrator
+    state = SimpleNamespace(bus=None, mood="playful", threads=ThreadStore())
 
     respond(state, ActionResult(intent="TEST_ACTION", speech="All done!", emotion="happy"))
 

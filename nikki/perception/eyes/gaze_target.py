@@ -13,7 +13,7 @@ from typing import List, Optional
 @dataclass(frozen=True)
 class GazeTarget:
     name: str
-    kind: str  # "window", "button", "screen_region"
+    kind: str
     x: int
     y: int
     width: int
@@ -56,7 +56,6 @@ class VirtualGazeCursor:
         timestamp: float,
     ) -> GazeCursorPosition:
         """Updates virtual gaze cursor position and resolves any overlapping target."""
-        # Find topmost or matching target
         hit_target: Optional[GazeTarget] = None
         for target in reversed(self._targets):
             if target.contains(pixel_x, pixel_y):

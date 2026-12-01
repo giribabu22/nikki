@@ -29,10 +29,9 @@ def test_envelope_is_shut_in_pauses_and_open_while_she_speaks():
     env = performance.speech_envelope(audio, RATE)
     hz = performance.ENVELOPE_HZ
     assert len(env) == int(len(audio) / RATE * hz)
-    assert env[int(0.1 * hz)] == 0.0  # before the first word
-    assert env[int(0.4 * hz)] > 0.9  # mid word
-    assert env[int(0.9 * hz)] == 0.0  # the pause, once the lips have closed
-    # The quiet word still moves her mouth, just less than the loud one.
+    assert env[int(0.1 * hz)] == 0.0
+    assert env[int(0.4 * hz)] > 0.9
+    assert env[int(0.9 * hz)] == 0.0
     assert 0.1 < env[int(1.1 * hz)] < env[int(0.4 * hz)]
 
 
@@ -113,7 +112,7 @@ def test_every_3d_avatar_moves_with_the_voice_level(model):
     assert loud["talkBob"] == pytest.approx(TALK_BOB)
     pause = _frame(driver, voice_live=True, mouth_open=False, mouth_level=0.0)
     assert pause["talkBob"] == 0.0
-    assert 0.0 < pause["voiceLevel"] < 1.0  # still talking: the glow dims, it doesn't go out
+    assert 0.0 < pause["voiceLevel"] < 1.0
     after = _frame(driver, voice_live=False, mouth_open=False, mouth_level=0.0)
     assert after["voiceLevel"] == 0.0
 

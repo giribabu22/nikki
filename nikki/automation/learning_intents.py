@@ -61,7 +61,6 @@ def register(cmd_mod: Any) -> None:
         active = store.topics(active_only=True)
         if not active:
             return None
-        # several: the one practised least recently
         return min(active, key=lambda t: max((c["at"] for c in t.covered), default=t.started_at))
 
     def _handle_exercise(state, text, **_kw):

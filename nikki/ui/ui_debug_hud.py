@@ -48,7 +48,7 @@ class DebugHUD(QWidget):
             self.show()
         self.update()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setBrush(QColor(12, 14, 12, 220))

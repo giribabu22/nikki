@@ -29,13 +29,11 @@ from nikki.core.model_downloader import ModelDownloader, ModelSpec
 from nikki.ui import theme
 
 
-# ── helpers ──────────────────────────────────────────────────────────────────
-
 def _status_color(status: str, pal: theme.Palette) -> str:
     return {
-        "ready": "#22c55e",        # green
+        "ready": "#22c55e",
         "downloading": pal.accent,
-        "error": "#ef4444",        # red
+        "error": "#ef4444",
         "pending": pal.text_muted,
     }.get(status, pal.text_muted)
 
@@ -49,12 +47,10 @@ def _status_label(status: str) -> str:
     }.get(status, status.title())
 
 
-# ── per-model card ────────────────────────────────────────────────────────────
-
 class _ModelCard(QFrame):
     """A styled card showing one ModelSpec with progress bar and status."""
 
-    retry_requested = Signal(str)   # emits spec.key
+    retry_requested = Signal(str)
 
     def __init__(self, spec: ModelSpec, initial_status: dict, pal: theme.Palette,
                  parent: QWidget | None = None) -> None:
@@ -66,7 +62,6 @@ class _ModelCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
 
-        # Header row: name + badge
         header = QHBoxLayout()
         name_lbl = QLabel(f"<b>{spec.name}</b>  <span style='color:{pal.text_muted};font-size:11px;'>~{spec.size_mb} MB</span>")
         name_lbl.setTextFormat(Qt.TextFormat.RichText)
@@ -77,13 +72,11 @@ class _ModelCard(QFrame):
         header.addWidget(self._badge)
         layout.addLayout(header)
 
-        # Description
         desc = QLabel(spec.description)
         desc.setWordWrap(True)
         desc.setStyleSheet(f"color: {pal.text_muted}; font-size: 12px;")
         layout.addWidget(desc)
 
-        # Progress bar
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
         self._bar.setTextVisible(False)
@@ -94,7 +87,6 @@ class _ModelCard(QFrame):
         )
         layout.addWidget(self._bar)
 
-        # Status message + retry button
         bottom = QHBoxLayout()
         self._msg = QLabel()
         self._msg.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
@@ -138,7 +130,6 @@ class _ModelCard(QFrame):
         self._badge.setTextFormat(Qt.TextFormat.RichText)
         self._bar.setValue(pct)
 
-        # Change bar colour on error/success
         if status == "ready":
             chunk_color = "#22c55e"
         elif status == "error":
@@ -150,17 +141,14 @@ class _ModelCard(QFrame):
             f"QProgressBar::chunk {{ border-radius: 3px; background: {chunk_color}; }}"
         )
 
-        # Trim very long error messages — keep last 120 chars
         display_msg = msg if len(msg) <= 120 else "…" + msg[-117:]
         self._msg.setText(display_msg)
         self._retry_btn.setVisible(status == "error")
 
 
-# ── main dialog ───────────────────────────────────────────────────────────────
-
 class ModelDownloaderDialog(QDialog):
-    _progress_signal = Signal(str, str, int, str)   # key, status, pct, msg
-    _finished_signal = Signal(bool)                 # all_ok
+    _progress_signal = Signal(str, str, int, str)
+    _finished_signal = Signal(bool)
 
     def __init__(self, downloader: ModelDownloader | None = None,
                  parent: QWidget | None = None) -> None:
@@ -178,8 +166,6 @@ class ModelDownloaderDialog(QDialog):
         self._progress_signal.connect(self._on_progress)
         self._finished_signal.connect(self._on_finished)
 
-    # ── UI construction ──────────────────────────────────────────────────────
-
     def _apply_theme(self) -> None:
         pal = self._pal
         self.setStyleSheet(
@@ -194,7 +180,6 @@ class ModelDownloaderDialog(QDialog):
         root.setSpacing(12)
         root.setContentsMargins(20, 20, 20, 16)
 
-        # ── header ──────────────────────────────────────────────────────────
         hdr_icon = QLabel("🎙️")
         hdr_icon.setStyleSheet("font-size: 28px;")
         hdr_title = QLabel("<b>Voice & Speech Models</b>")
@@ -216,13 +201,11 @@ class ModelDownloaderDialog(QDialog):
         hdr_row.addLayout(hdr_right)
         root.addLayout(hdr_row)
 
-        # Divider
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
         sep.setStyleSheet(f"color: {pal.border};")
         root.addWidget(sep)
 
-        # ── model cards (scrollable) ─────────────────────────────────────────
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -243,7 +226,6 @@ class ModelDownloaderDialog(QDialog):
         scroll.setWidget(scroll_content)
         root.addWidget(scroll, stretch=1)
 
-        # ── overall progress bar ─────────────────────────────────────────────
         self._overall_bar = QProgressBar()
         self._overall_bar.setRange(0, 100)
         self._overall_bar.setTextVisible(False)
@@ -255,13 +237,11 @@ class ModelDownloaderDialog(QDialog):
         )
         root.addWidget(self._overall_bar)
 
-        # ── status line ──────────────────────────────────────────────────────
         self._status_lbl = QLabel(self._overall_status_text())
         self._status_lbl.setStyleSheet(f"color: {pal.text_muted}; font-size: 11px;")
         self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self._status_lbl)
 
-        # ── buttons ──────────────────────────────────────────────────────────
         btn_row = QHBoxLayout()
         self._skip_btn = QPushButton("Skip for Now")
         self._skip_btn.setStyleSheet(
@@ -291,8 +271,6 @@ class ModelDownloaderDialog(QDialog):
         btn_row.addWidget(self._download_btn)
         root.addLayout(btn_row)
 
-    # ── download logic ───────────────────────────────────────────────────────
-
     def _start_downloads(self) -> None:
         self._download_btn.setEnabled(False)
         self._skip_btn.setEnabled(False)
@@ -317,8 +295,6 @@ class ModelDownloaderDialog(QDialog):
             daemon=True,
         ).start()
 
-    # ── signal slots ─────────────────────────────────────────────────────────
-
     def _on_progress(self, key: str, status: str, pct: int, msg: str) -> None:
         card = self._cards.get(key)
         if card:
@@ -338,8 +314,6 @@ class ModelDownloaderDialog(QDialog):
         else:
             self._download_btn.setText("↺  Retry Failed")
             self._status_lbl.setText("Some models failed — click Retry on the card or try again.")
-
-    # ── helpers ───────────────────────────────────────────────────────────────
 
     def _overall_progress(self) -> int:
         statuses = self.downloader.statuses
@@ -361,14 +335,12 @@ class ModelDownloaderDialog(QDialog):
         return f"{n_ready}/{n_total} ready"
 
 
-# ── Bootstrap downloader (slim frozen build) ──────────────────────────────────
-
 class _BootstrapDialog(QDialog):
     """Shown on first launch of a slim frozen build to download pip packages."""
 
     _log_signal = Signal(str)
-    _progress_signal = Signal(int)   # 0-100
-    _finished_signal = Signal(bool, str)  # ok, message
+    _progress_signal = Signal(int)
+    _finished_signal = Signal(bool, str)
 
     def __init__(self, bootstrap_module, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -396,7 +368,6 @@ class _BootstrapDialog(QDialog):
         root.setSpacing(12)
         root.setContentsMargins(20, 20, 20, 16)
 
-        # Header
         icon_lbl = QLabel("🧠")
         icon_lbl.setStyleSheet("font-size: 32px;")
         title = QLabel("<b>Setting Up AI Components</b>")
@@ -423,13 +394,11 @@ class _BootstrapDialog(QDialog):
         sep.setStyleSheet(f"color: {pal.border};")
         root.addWidget(sep)
 
-        # Log area
         self._log = QTextEdit()
         self._log.setReadOnly(True)
         self._log.setMinimumHeight(220)
         root.addWidget(self._log, stretch=1)
 
-        # Progress
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
         self._bar.setTextVisible(False)
@@ -445,7 +414,6 @@ class _BootstrapDialog(QDialog):
         self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self._status_lbl)
 
-        # Buttons
         btn_row = QHBoxLayout()
         self._skip_btn = QPushButton("Skip (Use Cloud AI Only)")
         self._skip_btn.setStyleSheet(
@@ -489,17 +457,16 @@ class _BootstrapDialog(QDialog):
 
                 ok = self._module.bootstrap(progress_cb=_handle_progress)
                 self._finished_signal.emit(ok, "Done!" if ok else "Some packages failed.")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self._finished_signal.emit(False, f"Error: {exc}")
 
         threading.Thread(target=_run, daemon=True).start()
 
     def _on_skip(self) -> None:
-        # Mark as skipped so we don't prompt again this session
         try:
             if hasattr(self._module, "mark_skipped"):
                 self._module.mark_skipped()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         self.reject()
 

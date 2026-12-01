@@ -19,7 +19,6 @@ from datetime import date, datetime, timedelta
 from nikki.ai.session_journal import describe_minutes
 from nikki.mind import embed, embed_model
 
-# Not "user_said": it would hand the user's own commands back to them as "memories".
 _JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
 
@@ -27,7 +26,7 @@ _RECENCY_HALF_LIFE_DAYS = 30.0
 @dataclass(frozen=True)
 class Recollection:
     text: str
-    store: str  # fact | episode | journal | digest | belief | task | note
+    store: str
     ts: float
     score: float = 0.0
 
@@ -37,7 +36,7 @@ def _keywords(text: str) -> set[str]:
     code but also the user's project, so a topic search must keep it."""
     import re
 
-    from nikki.ai import llm  # lazy: llm is heavy
+    from nikki.ai import llm
 
     stop = llm._STOPWORDS - {"nikki"}
     return {w.rstrip("s") for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) >= 3 and w not in stop}
@@ -129,9 +128,9 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
     wanted = _keywords(query)
     if not wanted:
         return []
-    fuzzy = embed.enabled()  # NIKKI_EMBED_RECALL: also admit near-miss wording
+    fuzzy = embed.enabled()
     if fuzzy:
-        embed_model.ensure_background()  # real model when cached; the hashed matcher until it loads
+        embed_model.ensure_background()
     floor = embed.floor()
     scored: list[Recollection] = []
     for rec, importance in _items(state, now):
@@ -147,9 +146,6 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
         scored.append(Recollection(rec.text, rec.store, rec.ts, round(score, 4)))
     scored.sort(key=lambda r: (-r.score, -r.ts))
     return scored[:limit]
-
-
-# -- "continue from yesterday" ------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -219,8 +215,6 @@ def describe_continuation(c: Continuation, today: date | None = None) -> str:
         parts.append("I don't see any open tasks, so you choose the next step.")
     return " ".join(parts)
 
-
-# -- inspector ------------------------------------------------------------------
 
 _STORE_LABELS = {
     "fact": "something you told me", "episode": "a memory", "journal": "from our log", "digest": "from a daily summary",

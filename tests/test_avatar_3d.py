@@ -81,9 +81,7 @@ def test_a_self_ending_gesture_is_let_finish():
     d = AvatarDriver("michelle")
     _frame(d)
     assert _frame(d, action="wave")["action"] == "wave"
-    # The sprite wave is over but the scene's 2s wave is still playing.
     assert "action" not in _frame(d, action="idle", playing="wave")
-    # ...until it hands back to idle on its own; then idle is confirmed.
     assert _frame(d, action="idle", playing="idle") == {"action": "idle"}
 
 
@@ -98,7 +96,7 @@ def test_robot_gestures_now_finish_by_themselves_and_are_let_finish():
     d = AvatarDriver("robot")
     _frame(d)
     _frame(d, action="wave")
-    assert "action" not in _frame(d, action="idle", playing="Wave")  # still waving: not cut off
+    assert "action" not in _frame(d, action="idle", playing="Wave")
     assert _frame(d, action="idle", playing="Idle") == {"action": "Idle"}
 
 
@@ -106,7 +104,7 @@ def test_seated_she_stays_seated_until_she_stands():
     d = AvatarDriver("robot")
     _frame(d)
     assert _frame(d, action="sit_down")["action"] == "Sitting"
-    assert "action" not in _frame(d, action="sitting", playing="Sitting")  # same pose: no re-sit
+    assert "action" not in _frame(d, action="sitting", playing="Sitting")
     assert _frame(d, action="stand_up", playing="Sitting")["action"] == "Standing"
 
 
@@ -122,7 +120,6 @@ def test_her_voice_starting_nods_into_the_line_and_pulses_the_glow():
     _frame(d)
     started = _frame(d, voice_live=True, mouth_open=True)
     assert started == {"action": "talk", "voiceLevel": 1.0, "talkBob": 3.5}
-    # Only on the line's first tick, not every tick of it.
     assert _frame(d, voice_live=True, mouth_open=False, playing="talk") == {"voiceLevel": 0.4, "talkBob": 0.0}
     assert _frame(d, voice_live=False, playing="idle") == {"action": "idle", "voiceLevel": 0.0}
 
@@ -162,9 +159,7 @@ def test_corrupt_avatar_3d_model_falls_back(tmp_path):
     assert Appearance(path=path).avatar_3d_model == "michelle"
 
 
-# -- body language ---------------------------------------------------------------
-
-from nikki.avatar import avatar_3d as a3  # noqa: E402
+from nikki.avatar import avatar_3d as a3
 
 
 def _look(d, **state):
@@ -174,7 +169,7 @@ def _look(d, **state):
 
 def test_eye_contact_turns_her_head_to_cancel_her_body_angle():
     d = AvatarDriver("michelle")
-    d._next_gaze_break = 1e9  # no glance-aside in this test
+    d._next_gaze_break = 1e9
     yaw, pitch, _ = _look(d, look="user", facing=1, now=1.0)
     assert yaw == -a3._BODY_YAW["michelle"] and pitch == a3.EYE_CONTACT_PITCH
     yaw, _, _ = _look(d, look="user", facing=-1, now=1.1)
@@ -184,7 +179,7 @@ def test_eye_contact_turns_her_head_to_cancel_her_body_angle():
 def test_holding_eye_contact_she_glances_aside_now_and_then():
     d = AvatarDriver("michelle", rng=random.Random(1))
     yaws = {_look(d, look="user", now=t / 10)[0] for t in range(0, 300)}
-    assert len(yaws) >= 2  # mostly at you, sometimes aside
+    assert len(yaws) >= 2
 
 
 def test_she_follows_the_cursor_within_limits():
@@ -212,11 +207,11 @@ def test_thinking_she_looks_up_and_away():
 def test_listening_she_nods_when_you_pause():
     d = AvatarDriver("michelle")
     t = 0.0
-    for _ in range(15):  # you talk for 1.5s
+    for _ in range(15):
         _frame(d, status="listening", mic_level=0.6, now=t)
         t += 0.1
     assert d._sent["nodCount"] == 0
-    for _ in range(8):  # then go quiet
+    for _ in range(8):
         _frame(d, status="listening", mic_level=0.02, now=t)
         t += 0.1
     assert d._sent["nodCount"] == 1
@@ -246,7 +241,7 @@ def test_mood_shows_in_posture_and_pace():
     excited = (d._sent["lookPitch"], d._sent["tempo"])
     assert sleepy[0] < 0 < excited[0] and sleepy[1] < 1.0 < excited[1]
     _frame(d, mood="curious", facing=-1)
-    assert d._sent["lookRoll"] < 0  # head tilted toward the side she faces
+    assert d._sent["lookRoll"] < 0
 
 
 def test_every_mode_names_a_look_the_driver_knows():
@@ -264,7 +259,6 @@ def test_robot_driver_emits_expression_weights_and_prefers_line_expression():
     assert first["expressionSurprised"] == 0.0
     assert first["expressionSad"] == 0.0
 
-    # Transient spoken expression overrides baseline mood; happy maps to neutral face.
     assert _frame(robot, mood="grumpy", expression="shocked") == {
         "expressionAngry": 0.0,
         "expressionSurprised": 1.0,
@@ -277,7 +271,6 @@ def test_robot_driver_emits_expression_weights_and_prefers_line_expression():
         "expressionSurprised": 0.0,
     }
 
-    # Michelle has no morph targets and never emits expression properties.
     michelle = AvatarDriver("michelle")
     first_m = _frame(michelle, mood="angry")
     assert not any(k in first_m for k in expressions.PROPERTY_FOR.values())
@@ -311,11 +304,9 @@ def test_robot_scene_and_model_wire_expression_morph_targets():
 
 
 def test_michelle_really_sits_instead_of_playing_her_sad_pose():
-    # Michelle has no sit clip of her own; "sit" used to play "pose" (sad,
-    # standing, head down). scripts/make_michelle_sit.py builds real ones.
     d = avatar_3d.AvatarDriver("michelle")
     assert _frame(d, action="sit_down")["action"] == "sit"
-    assert "action" not in _frame(d, action="sitting", playing="sit")  # same pose: no re-sit
+    assert "action" not in _frame(d, action="sitting", playing="sit")
     assert _frame(d, action="sleepy")["action"] == "sit_sleep"
     assert _frame(d, action="sad")["action"] == "pose"
 
@@ -330,28 +321,20 @@ def test_michelle_seated_clips_breathe_and_the_scene_frames_them():
     anim = avatar_3d.SCENE_DIR / "michelle" / "animations"
     for clip in ("sit", "sitSleep"):
         _mtype, keys = R.read_qad(anim / f"mixamorig_Spine1_rotation_{clip}.qad")
-        assert len(keys) == 3 and keys[0][2] != keys[1][2]  # out, in, out: a breath
+        assert len(keys) == 3 and keys[0][2] != keys[1][2]
         _mtype, hips = R.read_qad(anim / f"mixamorig_Hips_position_{clip}.qad")
-        assert abs(hips[0][2][2]) < 30  # hips down near the ground (standing: ~102)
+        assert abs(hips[0][2][2]) < 30
     scene = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
     assert "seated ? 0.75 : 1.01" in scene
 
 
-# -- the robot's feet stay joined to its legs ----------------------------------------
-
-
 def test_robot_feet_ride_the_ends_of_their_legs():
-    # Live report: "the robot's foot isn't connected to the leg when turning and
-    # walking or running". The feet are IK-target nodes beside the legs; a
-    # crossfade averaged their baked positions and the legs' rotations
-    # separately, so the feet floated loose mid-fade (every turn, every walk/run
-    # change). They now follow the lower legs' ends and keep only their rotation.
     text = (avatar_3d.SCENE_DIR / "robot" / "RobotExpressiveBlend.qml").read_text(encoding="utf-8")
     assert "position: bone.mapPositionFromScene(lowerLeg_L_end.scenePosition)" in text
     assert "position: bone.mapPositionFromScene(lowerLeg_R_end.scenePosition)" in text
     for foot in ("foot_L", "foot_R"):
         assert f"target: {foot}\n            property: \"position\"" not in text
-        assert f"target: {foot}\n            property: \"rotation\"" in text  # still lies flat
+        assert f"target: {foot}\n            property: \"rotation\"" in text
 
 
 def test_blend_generator_attaches_followers_and_leaves_other_models_alone():
@@ -392,11 +375,10 @@ def test_blend_generator_attaches_followers_and_leaves_other_models_alone():
 
 def test_sitting_on_a_window_edge_plays_the_perch_pose():
     d = avatar_3d.AvatarDriver("michelle")
-    assert _frame(d, action="sitting")["action"] == "sit"  # on the ground: the ordinary sit
+    assert _frame(d, action="sitting")["action"] == "sit"
     d = avatar_3d.AvatarDriver("michelle")
     assert _frame(d, action="sitting", perched=True)["action"] == "perch"
-    assert _frame(d, action="idle", perched=True)["action"] == "idle"  # only a seated action perches
-    # Models without a perch pose sit on the edge as they sit anywhere.
+    assert _frame(d, action="idle", perched=True)["action"] == "idle"
     robot = avatar_3d.AvatarDriver("robot")
     assert _frame(robot, action="sitting", perched=True)["action"] == "Sitting"
 
@@ -437,16 +419,13 @@ def test_all_models_have_graceful_simulation_fallbacks(model):
 
 
 def test_desktop_scene_camera_framing_preserves_scale_across_models():
-    # MichelleDesktopScene compactDistance = 2.40 for height = 300 -> ratio 0.008
     text = (avatar_3d.SCENE_DIR / "michelle" / "MichelleDesktopScene.qml").read_text(encoding="utf-8")
     assert "compactDistance: 2.40" in text
     assert "seated ? 0.75 : 1.01" in text
 
-    # Clonex compactDistance = 2.32
     clonex_text = (avatar_3d.SCENE_DIR / "clonex" / "ClonexDesktopScene.qml").read_text(encoding="utf-8")
     assert "compactDistance: 2.32" in clonex_text
 
-    # Robot compactDistance = 8.52
     robot_text = (avatar_3d.SCENE_DIR / "robot" / "RobotDesktopScene.qml").read_text(encoding="utf-8")
     assert "compactDistance: 8.52" in robot_text
 

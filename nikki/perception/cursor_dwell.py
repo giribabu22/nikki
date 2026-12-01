@@ -17,8 +17,8 @@ from nikki.perception.aircursor_settings import AirCursorSettings
 
 @dataclass(frozen=True)
 class CursorDwellEvent:
-    event_type: str  # "progress", "click", "reset"
-    progress: float  # 0.0 to 1.0
+    event_type: str
+    progress: float
     position: tuple[int, int]
     duration_s: float
     timestamp: float
@@ -46,7 +46,6 @@ class CursorDwellController:
 
         px, py = pos
 
-        # First sample
         if self._anchor_pos is None:
             self._anchor_pos = (px, py)
             self._start_time = now
@@ -60,12 +59,10 @@ class CursorDwellController:
                 timestamp=now,
             )
 
-        # Measure displacement from anchor
         dx = px - self._anchor_pos[0]
         dy = py - self._anchor_pos[1]
         dist = math.hypot(dx, dy)
 
-        # Cursor moved outside the steady tolerance radius
         if dist > self.settings.dwell_radius_px:
             self._anchor_pos = (px, py)
             self._start_time = now
@@ -79,13 +76,11 @@ class CursorDwellController:
                 timestamp=now,
             )
 
-        # Cursor is steady inside radius
         elapsed = now - (self._start_time or now)
         dwell_time = max(0.2, self.settings.dwell_duration_s)
         progress = min(1.0, elapsed / dwell_time)
         self._last_progress = progress
 
-        # Trigger dwell click once progress hits 1.0
         if progress >= 1.0:
             if not self._click_fired:
                 self._click_fired = True
@@ -96,7 +91,6 @@ class CursorDwellController:
                     duration_s=elapsed,
                     timestamp=now,
                 )
-            # Already clicked, waiting for cursor to leave radius
             return None
 
         return CursorDwellEvent(

@@ -86,4 +86,4 @@ class WindowMoveWatcher:
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

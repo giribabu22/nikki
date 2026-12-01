@@ -31,7 +31,7 @@ class _HistoryLineEdit(QLineEdit):
             self.history.append(text)
         self._history_idx = -1
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
+    def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Up:
             if not self.history:
                 return
@@ -77,7 +77,6 @@ class QuickChatBar(QWidget):
         root_layout.setContentsMargins(14, 8, 14, 8)
         root_layout.setSpacing(6)
 
-        # Top row: text input + send + close
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(6)
@@ -105,7 +104,6 @@ class QuickChatBar(QWidget):
         top_row.addWidget(self._close_btn)
         root_layout.addLayout(top_row)
 
-        # Bottom row: Quick action chips
         chips_row = QHBoxLayout()
         chips_row.setContentsMargins(0, 0, 0, 0)
         chips_row.setSpacing(6)
@@ -162,7 +160,7 @@ class QuickChatBar(QWidget):
         target_x = max(20, anchor_x - self.width() // 2)
         target_y = anchor_y - self.height() - 10
         if target_y < 40:
-            target_y = anchor_y + 110  # flip below pet if near screen top
+            target_y = anchor_y + 110
         self.move(target_x, target_y)
         self.show()
         self.raise_()
@@ -170,7 +168,7 @@ class QuickChatBar(QWidget):
         self._input.setFocus()
         self._input.selectAll()
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
+    def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:
             self.hide()
             event.accept()
@@ -188,10 +186,9 @@ class QuickChatBar(QWidget):
     def _submit(self) -> None:
         self._submit_text(self._input.text())
 
-    def paintEvent(self, event) -> None:  # noqa: N802
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        # Soft modern frosted glass card
         painter.setBrush(QColor(self._pal.surface))
         painter.setPen(QPen(QColor(self._pal.border), 1.5))
         painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 16, 16)

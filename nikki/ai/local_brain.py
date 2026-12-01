@@ -29,14 +29,9 @@ from nikki.core.config import DATA_DIR
 _DEFAULT_MODEL = "gemma4-e2b"
 _DEFAULT_DEVICE = "gpu"
 _DEFAULT_PORT = 9379
-_MODEL_HEADROOM_GB = 1.0  # beyond the weights: runtime, context cache
+_MODEL_HEADROOM_GB = 1.0
 LOG_FILE = DATA_DIR / "local_brain.log"
 
-# A background thread polls the server's health so ready() -- asked on
-# every fallback reply and by the UI menu -- is a flag read, never an HTTP
-# round trip (a connect to a closed port on Windows can stall for the full
-# timeout). Quick polls while it's loading, slow ones once it's up; a failed
-# request in between marks it down at once (mark_unhealthy).
 _POLL_LOADING_S = 1.0
 _POLL_READY_S = 10.0
 _HEALTH_TIMEOUT_S = 1.0
@@ -133,7 +128,7 @@ def _ensure_watcher() -> None:
 def _missing_requirement() -> str | None:
     """Why the server can't start here, or None."""
     try:
-        import litert_lm  # noqa: F401 -- only checking it's installed
+        import litert_lm
     except ImportError:
         return "litert-lm-api isn't installed (pip install litert-lm-api)"
     from nikki.ai.local_llm_server import resolve_model
@@ -142,8 +137,6 @@ def _missing_requirement() -> str | None:
     try:
         exists = path.exists()
     except OSError as exc:
-        # Unreadable is not "present": say so now rather than let the server
-        # start and die on the same path a moment later.
         return f"can't read the model at {path} ({exc})"
     if not exists:
         return f"no model at {path} (litert-lm import --from-huggingface-repo litert-community/gemma-4-E2B-it-litert-lm gemma-4-E2B-it.litertlm gemma4-e2b)"
@@ -159,7 +152,7 @@ def _not_enough_memory(path) -> str | None:
         return None
     try:
         need_gb = path.stat().st_size / 2**30 + _MODEL_HEADROOM_GB
-    except Exception:  # an unreadable or stand-in path: nothing to measure
+    except Exception:
         return None
     free_gb = resources.available_ram_gb()
     if free_gb <= 0 or free_gb >= need_gb:

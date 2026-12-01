@@ -48,7 +48,7 @@ def test_a_line_with_no_open_turn_is_kept_as_unprompted():
     assert trace.recent() == []
     assert [text for _ts, text, _mood in trace.unprompted()] == ["Reminder: call the dentist."]
     assert trace.describe_last() == "(no turn yet)"
-    assert trace.end() is None  # nothing open: harmless
+    assert trace.end() is None
 
 
 def test_the_trace_keeps_only_the_newest_turns():
@@ -85,7 +85,7 @@ def test_the_orchestrator_hears_every_spoken_line_through_the_said_listener(monk
         orch.close()
     assert orch.trace.recent()[-1].said == ["Inside the turn"]
     assert [t for _ts, t, _m in orch.trace.unprompted()] == ["Between turns"]
-    assert tts._said_listeners == []  # close() unhooked it
+    assert tts._said_listeners == []
 
 
 def test_recording_from_several_threads_loses_nothing():
@@ -104,12 +104,9 @@ def test_recording_from_several_threads_loses_nothing():
     assert len(trace.end().said) == 800
 
 
-# -- the schedule (the 60 s tick) ----------------------------------------------------
+from PySide6.QtCore import QCoreApplication
 
-
-from PySide6.QtCore import QCoreApplication  # noqa: E402
-
-from nikki.core.orchestrator import ScheduleCoordinator  # noqa: E402
+from nikki.core.orchestrator import ScheduleCoordinator
 
 
 @pytest.fixture
@@ -126,7 +123,7 @@ def test_schedule_fires_submit_tick_on_its_interval(qapp):
     try:
         assert sched.running is True
         assert sched._timer.interval() == 10_000
-        sched._timer.timeout.emit()  # simulate the interval elapsing
+        sched._timer.timeout.emit()
         assert len(calls) == 1
     finally:
         sched.stop()
@@ -143,7 +140,7 @@ def test_starting_twice_keeps_the_first_timer(qapp):
 
 
 def test_stopping_before_starting_is_harmless():
-    ScheduleCoordinator(lambda: None).stop()  # must not raise
+    ScheduleCoordinator(lambda: None).stop()
 
 
 def test_the_orchestrator_only_has_a_schedule_when_given_a_submit_tick():
@@ -167,9 +164,6 @@ def test_closing_the_orchestrator_stops_its_schedule(qapp):
     assert orch.schedule.running is True
     orch.close()
     assert orch.schedule.running is False
-
-
-# -- the speech gateway --------------------------------------------------------------
 
 
 def test_say_without_a_mood_forwards_to_plain_tts_say(monkeypatch):

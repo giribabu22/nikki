@@ -20,21 +20,18 @@ from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_B
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
 from nikki.ai.moods import QUIPS as _QUIPS
 
-_SPEECH_DISPLAY_MIN_S = 2.0  # floor -- even "Hi!" needs a moment to be readable
-_SPEECH_DISPLAY_MAX_S = 12.0  # ceiling -- a very long reply doesn't hold the bubble forever
-_SPEECH_DISPLAY_PAD_S = 0.6  # a little extra beyond the raw speaking time so reading isn't a race
+_SPEECH_DISPLAY_MIN_S = 2.0
+_SPEECH_DISPLAY_MAX_S = 12.0
+_SPEECH_DISPLAY_PAD_S = 0.6
 _SPEECH_MAX_WIDTH = 290
 _SPEECH_PADDING = 12
-_SPEECH_TAIL = 9  # the little point toward her, so the words come *from* her
+_SPEECH_TAIL = 9
 _SPEECH_SHADOW = 4
-_HEAD_TOP_3D = 0.09  # her hair's top, as a fraction of the 3D window's height (measured)
+_HEAD_TOP_3D = 0.09
 
-_QUIP_MS = (480_000, 1_200_000)  # 8-20 min between unprompted remarks
-_QUIP_TYPING_RETRY_MS = 4_000  # a remark held while you type: try again this soon
+_QUIP_MS = (480_000, 1_200_000)
+_QUIP_TYPING_RETRY_MS = 4_000
 
-# Occasional idle antics -- stretch/yawn/hum -- text + audio only, no new
-# art needed. Mixed into the mood-quip pool at ~30% so the pet's idle
-# chatter has physical little moments, not just commentary.
 _IDLE_ANTICS = [
     "*stretches* Ahh, that's better.",
     "*yawn* ...okay, I'm awake.",
@@ -116,10 +113,9 @@ class SpeechBubble(QWidget):
         self.show_text("Listening for your reply · · ·", anchor_global_x, anchor_global_y, speaker="listening")
 
     def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
-        # The tail's tip lands just above her head.
         self.move(anchor_global_x - self.width() // 2, anchor_global_y - self.height() + 4)
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
@@ -158,7 +154,6 @@ class SpeechBubble(QWidget):
             text_color = QColor(248, 250, 252) if is_dark else QColor(30, 41, 59)
             speaker_tag = "Nikki"
 
-        # One outline: the rounded balloon plus a tail pointing down at her.
         body = QRectF(1, 1, self.width() - 2 - _SPEECH_SHADOW, self.height() - 2 - _SPEECH_SHADOW - _SPEECH_TAIL)
         cx = body.center().x()
         balloon = QPainterPath()
@@ -170,7 +165,6 @@ class SpeechBubble(QWidget):
         tail.closeSubpath()
         balloon = balloon.united(tail)
 
-        # Soft layered drop shadow
         painter.setPen(Qt.NoPen)
         for i, alpha in enumerate((28, 16, 8)):
             painter.setBrush(QColor(10, 15, 30, alpha))
@@ -180,18 +174,15 @@ class SpeechBubble(QWidget):
         painter.setPen(QPen(border_color, 1.4))
         painter.drawPath(balloon)
 
-        # Colored indicator dot next to speaker tag
         painter.setBrush(QBrush(dot_color))
         painter.setPen(Qt.NoPen)
         dot_y = _SPEECH_PADDING + 4
         painter.drawEllipse(_SPEECH_PADDING, dot_y, 6, 6)
 
-        # Header speaker label
         painter.setFont(self._header_font)
         painter.setPen(tag_color)
         painter.drawText(_SPEECH_PADDING + 10, _SPEECH_PADDING + 10, speaker_tag)
 
-        # Body text
         painter.setFont(self._font)
         painter.setPen(text_color)
         text_rect = self.rect().adjusted(
@@ -221,42 +212,21 @@ class SpeechMixin:
         return self.worker.state.dialogue_history.pick_fresh(pool)
 
     def _maybe_quip(self) -> None:
-        # Stay quiet while music plays or the interaction policy says the
-        # user is focused/busy (Character 2.0 Phase 8: nikki/
-        # social_awareness.py -- meeting/fullscreen/coding, replacing the
-        # old fixed ("fullscreen", "coding") tuple with the richer, tested
-        # policy) -- the reaction table's "long_listening"/quiet-mode
-        # handling covers the occasional remark instead; this is only the
-        # ambient chatter.
         verdict = self._speech_arbiter().check(
             speech_arbiter.SpeechRequest(kind="quip", text="(quip)", source="quip"),
             self._speech_signals(),
         )
         if verdict.code == "mid_typing":
-            # You're mid-sentence: wait for a lull, the way a person would.
             self._quip_timer.start(_QUIP_TYPING_RETRY_MS)
             return
         if not verdict.allow:
             self._quip_timer.start(self._next_quip_delay_ms())
             return
-        # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
-        # Phase 8: the antic branch can also pick a weighted idle
-        # activity (reading / light exercise / drawing -- chosen by
-        # personality traits and needs), still through the same
-        # text+audio flourish mechanism; no new animation code.
         quip_source = "quip"
         quip_cause = "I made a casual remark because we were hanging out with nothing else going on."
         if random.random() < 0.3:
-            # Character 2.0 Phase 11: an occasional personal callback
-            # (nikki/ai/dialogue_quality.py) built from a known fact
-            # (semantic_memory.py, Phase 6) -- "prefer callbacks when
-            # memory supports them" -- before falling through to the
-            # existing joke/activity/idle-antic sources.
             facts = self.worker.state.semantic_memory.facts()
             callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
-            # Funny pets turn some of these moments into an actual joke
-            # instead of a stretch/yawn/activity line -- same text+audio
-            # flourish, just a different line source.
             if callback:
                 text = callback
                 quip_source = "callback"
@@ -280,25 +250,21 @@ class SpeechMixin:
         self._last_quip_text = text
         self._queue_ambient_cause(quip_source, quip_cause)
         self._say_ambient(text)
-        # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
-        # its own real pose (generated skins only) instead of the
-        # generic bow-after-quip flourish every other line gets.
         one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
         one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
         if (
             one_shot_clip
             and not self._is_wandering
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
-            and self._admit_beat(one_shot_action)  # only when a flourish fits right now
+            and self._admit_beat(one_shot_action)
         ):
             was_sitting = self._sitting
 
             def _after_one_shot() -> None:
                 if was_sitting:
                     self._settle_sitting()
-                # otherwise leave it to _sync_action, which picks idle/sleepy next tick
 
-            self._sitting = False  # bow/stretch use the standing pose regardless of prior state
+            self._sitting = False
             self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
         self._quip_timer.start(self._next_quip_delay_ms())
 
@@ -342,8 +308,6 @@ class SpeechMixin:
         if fidget is not None:
             self._do_fidget(fidget)
 
-    # -- Speech bubble / cursor-proximity reaction ---------------------------
-
     def _poll_speech(self) -> None:
         """Anything Nikki says, from anywhere in the app, shows up here.
         Nikki performance sync: when tts.py has a real performance timeline
@@ -364,18 +328,11 @@ class SpeechMixin:
         mood, so text + voice + face + body all answer to the same clock."""
         perf = tts.current_performance
         started = tts.playback_started_at
-        # The body and mouth follow the voice: live only while audio plays.
         self._voice_live = perf is not None and started is not None
-        # The mouth follows what you hear: the speaker's buffering delays
-        # the sound a little behind the moment playback started.
         heard_s = time.monotonic() - started - tts.output_latency_s if self._voice_live else 0.0
         self._mouth_level = performance.mouth_level(perf, heard_s) if self._voice_live else 0.0
         self._mouth_open = self._voice_live and performance.mouth_open(perf, heard_s)
         if perf is not None and started is None:
-            # Playback for the current line finished (or was cut off by
-            # stop_speaking) -- the performance's transient emotion is no
-            # longer live, so the drawn face falls back to the persistent
-            # mood.
             self._performance_mood = None
         if perf is not None and started is not None:
             if perf is not self._active_performance:
@@ -398,13 +355,6 @@ class SpeechMixin:
         elif self._speech.isVisible():
             self._reposition_speech()
 
-    # -- Nikki Performance Controller: body action for the current line ----
-
-    # body action name -> sprites clip attribute. Every one is a real,
-    # existing one-shot clip (generated skins ship all of them; the built-in
-    # sheet degrades to no flourish when a clip is missing, guarded per
-    # action below). "jump" is special-cased: it's the paint-only happy hop
-    # (_bounce_start), which works on every sheet.
     _BODY_CLIP_ATTR = {
         "cheer": "CHEER",
         "wave": "WAVE",
@@ -428,9 +378,6 @@ class SpeechMixin:
         if body == "jump":
             self._admit_beat("hop", reactive=True)
             self._bounce_start = time.monotonic()
-            # The line's intensity scales the hop (see _bounce_offset); a
-            # plain click/petted reaction that never went through a
-            # performance keeps the default full-strength 1.0.
             self._bounce_intensity = intensity
             return
         if (
@@ -445,16 +392,14 @@ class SpeechMixin:
         clip = getattr(sprites, self._BODY_CLIP_ATTR[body], None) if body in self._BODY_CLIP_ATTR else None
         if not clip:
             return
-        if not self._admit_beat(body, reactive=True):  # recorded; seated, a nod instead
+        if not self._admit_beat(body, reactive=True):
             return
         was_sitting = self._sitting
-        self._sitting = False  # gesture clips use the standing pose regardless of prior state
+        self._sitting = False
 
         def _after_one_shot() -> None:
             if was_sitting:
                 self._settle_sitting()
-            # otherwise leave it to _sync_action, which picks the mood base
-            # clip next tick
 
         self._set_action(body, clip, on_done=_after_one_shot)
 
@@ -636,16 +581,7 @@ class SpeechMixin:
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
-            # Character 2.0 Phase 10 + Performance Controller: one perform()
-            # call, one emotion -- voice delivery, body action (rides the
-            # shared timeline so it plays as the audio starts, see
-            # _play_performance_body for the guards), and intensity, all
-            # resolved from the emotion by tts.perform.
             tts.perform(text, mood or self.mood, traits=self._personality.traits())
-            # Only revert to idle if nothing higher-priority (e.g. a REACTING
-            # flourish that started while this line was still in flight, see
-            # ui_reactions.py's celebrate/die/sulk branches) has already
-            # taken over -- otherwise this would end that flourish early.
             if self.status == "speaking":
                 self.worker.bus.publish("state_changed", status="idle")
 

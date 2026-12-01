@@ -49,7 +49,7 @@ from nikki.perception import dpi, win32_windows
 
 _APP_AWARENESS_ENV = "NIKKI_APP_AWARENESS"
 
-_APP_POLL_S = 2.0  # how often the foreground-window thread reads the screen
+_APP_POLL_S = 2.0
 
 
 def app_awareness_enabled() -> bool:
@@ -70,11 +70,6 @@ def _win32():
         return None, None
 
 
-# -- Declarative app reaction table (seeded; Phase 9 grows this) ------------
-
-# (keywords, lines). The first group whose keyword appears in the normalized
-# app key wins; coding apps (is_coding_app) come next, then the generic
-# fallback for apps she knows a friendly name for. Anything else is silent.
 APP_REACTIONS = [
     (("vs code",), ["Coding time!", "Ooh, writing some code?", "Back to the code, huh?"]),
     (("chrome", "edge", "firefox", "opera", "brave"), ["Browsing, huh?", "What are we looking up?", "Searching for something?"]),
@@ -86,9 +81,6 @@ _CODING_LINES = ["Coding time!", "Back to the code, huh?"]
 
 _APP_FALLBACK_LINES = ["Oh, {app}!", "Working in {app} now?"]
 
-# The only app names she says out loud. A raw process name
-# ("windowsterminal", "shellexperiencehost") is never spoken: an app missing
-# from here gets no generic comment at all.
 _DISPLAY_NAMES = {
     "vs code": "VS Code", "chrome": "Chrome", "edge": "Edge", "firefox": "Firefox",
     "opera": "Opera", "brave": "Brave", "spotify": "Spotify", "notepad": "Notepad",
@@ -142,10 +134,6 @@ def reaction_for(app: str | None, state: Any = None) -> str | None:
     return random.choice(_APP_FALLBACK_LINES).format(app=name)
 
 
-# Best-effort title keywords for "the user is watching a video" -- same
-# shape as APP_REACTIONS above: a plain substring check, not a real media
-# API, so it only ever gates the quiet-sit behavior, never anything
-# destructive.
 _VIDEO_TITLE_KEYWORDS = ("youtube", "netflix", "prime video", "twitch", "hulu", "disney+")
 
 
@@ -251,7 +239,7 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
         return None
     if proc in ("explorer.exe", "dwm.exe", "applicationframehost.exe"):
         return None
-    if "code" in proc:  # Code.exe -> VS Code
+    if "code" in proc:
         return "vs code"
     if "chrome" in proc:
         return "chrome"
@@ -264,9 +252,6 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
     return proc[:-4] if proc.endswith(".exe") else proc
 
 
-# Windows surfaces that sit on top of your app for a moment (the lock
-# screen, Start, search, the touch keyboard, a UAC prompt). Focusing one is
-# not switching apps, so the sensor keeps reporting the app underneath.
 _TRANSIENT_PROCESSES = frozenset({
     "lockapp.exe", "logonui.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
     "searchhost.exe", "searchapp.exe", "searchui.exe", "textinputhost.exe",
@@ -283,7 +268,6 @@ def keeps_previous_app(process_name: str, pid: int, own_pid: int, parent_pid: in
     return (process_name or "").lower() in _TRANSIENT_PROCESSES
 
 
-# _poll_once's "nothing changed, keep the last reading" result.
 _KEEP = object()
 
 
@@ -414,7 +398,7 @@ class AppFocusSensor:
             _, pid = process.GetWindowThreadProcessId(hwnd)
             title = gui.GetWindowText(hwnd)
             raw_rect = gui.GetWindowRect(hwnd)
-            rect = win32_windows.visible_rect(hwnd) or raw_rect  # the frame you see, not the invisible border
+            rect = win32_windows.visible_rect(hwnd) or raw_rect
             name = ""
             parent_pid = None
             try:
@@ -474,7 +458,6 @@ class DesktopContext:
         self.battery = battery
         self.presence = presence
         self._app = app if app is not None else AppFocusSensor()
-        # Pre-seed with current states so only real changes publish.
         self._last = {
             "music": self.music_playing,
             "presence": self.presence_present,
@@ -541,9 +524,6 @@ class DesktopContext:
         )
 
     def _battery_low(self) -> bool:
-        # Wraps BatteryMonitor without rewriting it (keep-as-is list): its
-        # _low_warned flag is True while the battery is at/under the warning
-        # threshold.
         return bool(self.battery and getattr(self.battery, "_low_warned", False))
 
     def _changed(self, key: str, value) -> bool:
@@ -592,8 +572,6 @@ class DesktopContext:
             self._last["project"] = project
             self._bus.publish("app_focused", app=app, **({"project": project} if project else {}))
         elif self._changed("project", project) and app:
-            # Same app, another project (a new VS Code window): not a new
-            # habit event, but the journal needs it to cut a segment.
             self._bus.publish("project_focused", app=app, project=project)
 
     def _poll_fullscreen(self) -> None:
@@ -604,7 +582,6 @@ class DesktopContext:
         return snapshot(state=state, context=self)
 
 
-# -- Unified Context Snapshot (M4.4) ------------------------------------------
 from dataclasses import dataclass, field
 
 

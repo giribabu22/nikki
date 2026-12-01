@@ -50,13 +50,13 @@ def test_a_slow_reply_gets_a_thinking_sound_first(spoken, monkeypatch):
     texts = [t for t, _ in spoken]
     assert texts[0] in commands._THINKING_LINES
     assert texts[1] == "Here's the thing."
-    assert spoken[0][1] == ""  # kept out of the conversation history
+    assert spoken[0][1] == ""
 
 
 def test_a_quick_reply_has_no_filler(spoken, monkeypatch):
     monkeypatch.setattr(llm, "stream_complete_with_history", _model(0.0))
     commands._stream_ai_reply(_state(), "hi", [])
-    time.sleep(0.2)  # past the filler delay: the cancelled timer stays quiet
+    time.sleep(0.2)
     assert [t for t, _ in spoken] == ["Here's the thing."]
 
 

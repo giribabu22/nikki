@@ -19,9 +19,9 @@ from nikki.ui import ui_perch
 
 WIDTH, HEIGHT = 200, 300
 DANGLE = 0.30
-FLOOR_Y = 564  # the widget's top y when she stands on the floor of a 864-high screen
+FLOOR_Y = 564
 HWND = 4242
-WINDOW = (400, 300, 1200, 800)  # logical: left, top, right, bottom
+WINDOW = (400, 300, 1200, 800)
 
 
 class _FakeTimer:
@@ -39,16 +39,16 @@ class _FakeTimer:
     def stop(self):
         self.running = False
 
-    def setInterval(self, ms):  # noqa: N802 (Qt name)
+    def setInterval(self, ms):
         self.interval = ms
 
     @staticmethod
-    def singleShot(ms, fn):  # noqa: N802
+    def singleShot(ms, fn):
         _FakeTimer.singles.append((ms, fn))
 
 
 class _Screen:
-    def availableGeometry(self):  # noqa: N802
+    def availableGeometry(self):
         return SimpleNamespace(y=lambda: 0, x=lambda: 0, width=lambda: 1536, height=lambda: 864)
 
 
@@ -59,7 +59,7 @@ def _bare_bubble(monkeypatch, rect=WINDOW, geometry=None, dangle=DANGLE):
     monkeypatch.setattr(ui_perch, "QCursor", SimpleNamespace(pos=lambda: QPoint(700, 500)))
     state = {"geo": geometry or WindowGeometry(rect, True, False, False), "rect": rect, "covered": None}
     monkeypatch.setattr(ui_perch.win32_windows, "window_geometry", lambda hwnd: state["geo"] if hwnd == HWND else None)
-    monkeypatch.setattr(ui_perch.dpi, "rect_to_logical", lambda r, screens=None: tuple(r))  # already logical here
+    monkeypatch.setattr(ui_perch.dpi, "rect_to_logical", lambda r, screens=None: tuple(r))
     monkeypatch.setattr(ui_perch.dpi, "point_to_native", lambda x, y, screens=None: (round(x), round(y)))
     monkeypatch.setattr(ui_perch.win32_windows, "root_window_at", lambda x, y: state["covered"])
 
@@ -116,16 +116,13 @@ def _seated(monkeypatch, **kw):
     return b
 
 
-# -- going up --------------------------------------------------------------------------------
-
-
 def test_sit_on_my_window_walks_to_the_floor_under_it_not_diagonally_up(monkeypatch):
     b = _bare_bubble(monkeypatch)
     b.perch_on_window()
     assert b._pending_window_sit and b._perch_hwnd == HWND
     walk = next(e for e in b._events if isinstance(e, tuple) and e[0] == "walk")
-    assert walk[3] == FLOOR_Y  # along the floor...
-    assert WINDOW[0] <= walk[2] <= WINDOW[2] - WIDTH  # ...to a spot under the window
+    assert walk[3] == FLOOR_Y
+    assert WINDOW[0] <= walk[2] <= WINDOW[2] - WIDTH
 
 
 def test_she_hops_up_to_the_seat_in_an_arc(monkeypatch):
@@ -135,10 +132,10 @@ def test_she_hops_up_to_the_seat_in_an_arc(monkeypatch):
     assert b._hop_onto_window()
     seat_x, seat_y = motion.perch_position(WINDOW, WIDTH, HEIGHT, DANGLE, x_hint=b._hop["start"][0])
     assert b._hop["end"] == (seat_x, seat_y)
-    b._hop["t0"] -= b._hop["dur"] / 2  # halfway through
+    b._hop["t0"] -= b._hop["dur"] / 2
     b._tick_hop()
     line_y = (b._hop["start"][1] + seat_y) / 2
-    assert b._pos["y"] < line_y  # above the straight line: it is a jump, not a walk
+    assert b._pos["y"] < line_y
     _finish_hop(b)
     assert (b._pos["x"], b._pos["y"]) == (seat_x, seat_y)
     assert b._sitting and b._sitting_on_window and ("action", "sitting") in b._events
@@ -146,8 +143,8 @@ def test_she_hops_up_to_the_seat_in_an_arc(monkeypatch):
 
 def test_her_legs_hang_over_the_title_bar(monkeypatch):
     b = _seated(monkeypatch)
-    assert b._pos["y"] + HEIGHT > WINDOW[1]  # her feet are below the window's top edge
-    assert b._pos["y"] + round((1 - DANGLE) * HEIGHT) == WINDOW[1]  # the seat line IS the edge
+    assert b._pos["y"] + HEIGHT > WINDOW[1]
+    assert b._pos["y"] + round((1 - DANGLE) * HEIGHT) == WINDOW[1]
 
 
 def test_a_model_that_just_sits_on_the_edge_has_its_feet_on_it(monkeypatch):
@@ -181,16 +178,13 @@ def test_already_up_there(monkeypatch):
     assert b._said == ["I'm already up here!"]
 
 
-# -- staying on THE window ---------------------------------------------------------------------
-
-
 def test_switching_to_another_window_does_not_move_her(monkeypatch):
     b = _seated(monkeypatch)
     here = (b._pos["x"], b._pos["y"])
-    b.worker.context.current_hwnd = 7777  # you alt-tabbed somewhere else
+    b.worker.context.current_hwnd = 7777
     for _ in range(10):
         b._reposition_on_window()
-    assert (b._pos["x"], b._pos["y"]) == here  # she stays with hers
+    assert (b._pos["x"], b._pos["y"]) == here
 
 
 def test_she_rides_a_dragged_window_smoothly(monkeypatch):
@@ -200,7 +194,7 @@ def test_she_rides_a_dragged_window_smoothly(monkeypatch):
     b._state["geo"] = WindowGeometry(moved, True, False, False)
     b._reposition_on_window()
     first = b._pos["x"]
-    assert start_x < first < start_x + 300  # moving, not teleported
+    assert start_x < first < start_x + 300
     for _ in range(60):
         b._reposition_on_window()
     assert b._pos["x"] == start_x + 300
@@ -214,9 +208,6 @@ def test_her_seat_stays_inside_a_shrinking_window(monkeypatch):
     for _ in range(40):
         b._reposition_on_window()
     assert b._pos["x"] <= narrower[2] - WIDTH
-
-
-# -- the window going away ------------------------------------------------------------------------
 
 
 def test_a_closed_window_drops_her_and_she_falls(monkeypatch):
@@ -238,9 +229,9 @@ def test_a_window_maximized_under_her_sends_her_down_on_purpose(monkeypatch):
     b._events.clear()
     b._state["geo"] = WindowGeometry((0, 0, 1536, 864), True, False, True)
     b._reposition_on_window()
-    assert "fall" not in b._events  # no tumble: she stands and hops down
+    assert "fall" not in b._events
     assert ("action", "stand_up") in b._events
-    b._on_done()  # the stand-up clip ends
+    b._on_done()
     assert b._hop is not None and b._hop["end"][1] == FLOOR_Y
     _finish_hop(b)
     assert b._pos["y"] == FLOOR_Y and not b._sitting and "pause" in b._events
@@ -248,23 +239,20 @@ def test_a_window_maximized_under_her_sends_her_down_on_purpose(monkeypatch):
 
 def test_a_window_on_top_of_hers_sends_her_down_after_a_few_checks(monkeypatch):
     b = _seated(monkeypatch)
-    b._state["covered"] = 31337  # some other window is over the title bar
+    b._state["covered"] = 31337
     for _ in range(ui_perch._COVERED_STRIKES - 1):
         b._perch_next_check = 0
         b._reposition_on_window()
-    assert b._sitting_on_window  # not yet: one flicker isn't enough
+    assert b._sitting_on_window
     b._perch_next_check = 0
     b._reposition_on_window()
     assert not b._sitting_on_window
     b2 = _seated(monkeypatch)
-    for _ in range(10):  # her own pet window over the spot is not "covered"
+    for _ in range(10):
         b2._state["covered"] = 999
         b2._perch_next_check = 0
         b2._reposition_on_window()
     assert b2._sitting_on_window
-
-
-# -- coming down -----------------------------------------------------------------------------------
 
 
 def test_get_down_stands_up_and_hops_to_the_floor(monkeypatch):
@@ -314,9 +302,6 @@ def test_her_seat_is_followed_quickly_only_while_she_is_up_there(monkeypatch):
     assert b._window_follow_timer.interval == ui_perch._FOLLOW_IDLE_MS
 
 
-# -- being picked up, hops ---------------------------------------------------------------------------
-
-
 def test_picking_her_up_mid_hop_cancels_it_and_the_plan(monkeypatch):
     b = _bare_bubble(monkeypatch)
     b.perch_on_window()
@@ -325,7 +310,7 @@ def test_picking_her_up_mid_hop_cancels_it_and_the_plan(monkeypatch):
     assert b._hop is not None
     b._cancel_hop()
     b._perch_hwnd = None
-    b._tick_hop()  # a stray tick after the cancel must do nothing
+    b._tick_hop()
     assert b._hop is None
 
 
@@ -341,7 +326,7 @@ def test_a_hop_ends_exactly_on_its_target_and_calls_back(monkeypatch):
 def test_the_window_vanishing_before_she_reaches_it_just_cancels(monkeypatch):
     b = _bare_bubble(monkeypatch)
     b.perch_on_window()
-    b._state["geo"] = None  # closed while she walked over
+    b._state["geo"] = None
     assert b._hop_onto_window() is False
     assert b._perch_hwnd is None
 
@@ -358,10 +343,8 @@ def test_hop_triggers_jump_in_3d(monkeypatch):
 def test_window_closed_while_perched_triggers_unexpected_fall(monkeypatch):
     b = _seated(monkeypatch)
     assert b._sitting_on_window is True
-    # Window closes under her
     b._state["geo"] = None
     b._reposition_on_window()
-    # Loss of support triggers fall to the floor
     assert b._sitting_on_window is False
     assert b._sitting is False
     assert "fall" in b._events
@@ -370,7 +353,6 @@ def test_window_closed_while_perched_triggers_unexpected_fall(monkeypatch):
 def test_window_minimized_while_perched_triggers_unexpected_fall(monkeypatch):
     b = _seated(monkeypatch)
     assert b._sitting_on_window is True
-    # Window minimizes
     b._state["geo"] = WindowGeometry(WINDOW, True, True, False)
     b._reposition_on_window()
     assert b._sitting_on_window is False
@@ -380,15 +362,13 @@ def test_window_minimized_while_perched_triggers_unexpected_fall(monkeypatch):
 def test_window_maximized_while_perched_triggers_intentional_hop_down(monkeypatch):
     b = _seated(monkeypatch)
     assert b._sitting_on_window is True
-    # Window is maximized -> no top edge remains
     b._state["geo"] = WindowGeometry(WINDOW, True, False, True)
     b._reposition_on_window()
-    # Instead of freefalling, she stands up to hop down intentionally
     assert b._sitting_on_window is False
     assert "fall" not in b._events
     assert ("action", "stand_up") in b._events
     b._on_done()
-    assert b._hop is not None  # hop down in progress
+    assert b._hop is not None
 
 
 def test_hop_down_triggers_soft_landing_in_3d(monkeypatch):
@@ -404,14 +384,12 @@ def test_hop_down_triggers_soft_landing_in_3d(monkeypatch):
     b._set_action = mock_set
     b.get_down_from_window()
     b._on_done()
-    # Finish the hop down to floor
     _finish_hop(b)
     assert "land_soft" in actions
 
 
 def test_perch_problem_rejects_narrow_window(monkeypatch):
     b = _bare_bubble(monkeypatch)
-    # Window narrower than 1.2 * avatar width (WIDTH = 200 -> 240)
     narrow = (100, 100, 250, 500)
     reason = b._perch_problem(narrow)
     assert reason == "That window's too narrow for me."

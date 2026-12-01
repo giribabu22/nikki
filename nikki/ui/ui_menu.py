@@ -27,7 +27,7 @@ from nikki.ui import ui_setup
 from nikki.ui.ui_help import HelpDialog
 from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
-_FORCED_POSE_DURATION_S = (300.0, 600.0)  # 5-10 min: menu-picked "hold this pose" commands
+_FORCED_POSE_DURATION_S = (300.0, 600.0)
 _FORCED_POSE_LINES = {
     "sit": "Taking a seat in my chair.",
     "phone": "Checking my phone.",
@@ -37,11 +37,9 @@ _FORCED_POSE_LINES = {
     "bow": "As you wish!",
 }
 _FAREWELL_LINES = ["Bye for now!", "*waves*", "See you next time!", "Take care!"]
-_FAREWELL_DELAY_S = 1.6  # gives the wave animation/line a moment to land before the app actually exits
+_FAREWELL_DELAY_S = 1.6
 
 
-
-# M8: what Nikki says about gesture control's camera and the bystander guard.
 _GESTURE_NOTICES = {
     "gesture_paused": "Someone else is in view, so I've paused gesture control until it's just you.",
     "gesture_resumed": "Just you again, gesture control's back.",
@@ -51,8 +49,6 @@ _GESTURE_NOTICES = {
 _GESTURE_NOTICE_GAP_S = 60.0
 
 class MenuMixin:
-    # The clip a forced pose holds when it isn't one of the named menu poses
-    # (hand play's animate mode sets it) -- see _apply_forced_pose.
     _forced_clip: list[str] | None = None
 
     def _build_menu(self) -> QMenu:
@@ -64,7 +60,6 @@ class MenuMixin:
         menu.addAction("👁️ Show/Hide Desktop Avatar", self.toggle_avatar_visible)
         menu.addSeparator()
 
-        # Talk
         menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
         menu.addAction("Look at My Screen", self._look_at_screen)
         self._mute_action = menu.addAction("Mute", self._toggle_mute)
@@ -75,13 +70,11 @@ class MenuMixin:
         self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
         menu.addSeparator()
 
-        # Today
         today_menu = menu.addMenu("Today")
         today_menu.addAction("Day View & Notes...", self._show_day_view)
         today_menu.addAction("Reflection Dashboard...", self._show_dashboard)
         today_menu.addAction("Conversation History...", self._show_conversation_history)
 
-        # Activities
         activities_menu = menu.addMenu("Activities")
         self._build_games_menu(activities_menu)
         self._build_interview_menu(activities_menu)
@@ -90,7 +83,6 @@ class MenuMixin:
 
         self._build_appearance_menu(menu)
 
-        # Settings: everything that is set once and left alone
         settings_menu = menu.addMenu("Settings")
         self._build_behavior_menu(settings_menu)
         self._gesture_action = settings_menu.addAction("Start gesture control", self._toggle_gesture_control)
@@ -148,10 +140,6 @@ class MenuMixin:
         menu.addAction("Quit", self._quit_with_farewell)
         return menu
 
-    # Games marked * unlock at the Close Friend relationship tier
-    # (commands.py's _play_gated_game) -- listed here anyway so they're
-    # discoverable; picking one early just gets Nikki's usual "that one's
-    # for closer friends" line instead of silently doing nothing.
     _GAMES_MENU = [
         ("Trivia", "play trivia"),
         ("Word Guess (Hangman)", "play word guess"),
@@ -173,10 +161,6 @@ class MenuMixin:
         for label, phrase in self._GAMES_MENU:
             games_menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
 
-    # Topic labels shown in the menu -> the exact spoken phrase sent through
-    # worker.submit_command, same "menu picks a trigger phrase, then the
-    # normal voice-command path takes over" pattern as _build_games_menu --
-    # interview.parse_config() reads the topic back out of this phrase.
     _INTERVIEW_TOPICS_MENU = [
         ("Node.js", "node.js"), ("NestJS", "nestjs"), ("TypeScript", "typescript"), ("React", "react"),
         ("System Design", "system design"), ("AWS", "aws"), ("Serverless (Lambda/DynamoDB)", "serverless"),
@@ -192,10 +176,6 @@ class MenuMixin:
         ("Coding", "coding"), ("Behavioral", "behavioral"), ("Mixed", "mixed"),
     ]
 
-    # M9: the safe, read-only "inside apps" commands, one click each. They
-    # go through the same commands.handle path as speech, so nothing here
-    # skips a confirmation -- clicking and typing need a control named, so
-    # they're offered through the chat bar instead of as fixed entries.
     _INSIDE_APPS_MENU = [
         ("What can I click in Notepad?", "what can I click in notepad"),
         ("What can I click in File Explorer?", "what can I click in file explorer"),
@@ -356,7 +336,7 @@ class MenuMixin:
             line = ui_setup.save_setup(dialog.values(), self.worker.state)
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()
         else:
-            ui_setup.mark_done()  # skipped: don't ask again at every start
+            ui_setup.mark_done()
 
     def _show_help(self) -> None:
         """Right-click menu Help: a section-picker window (sidebar of
@@ -552,9 +532,6 @@ class MenuMixin:
         activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
         goal = state.daily_life.current_goal
         decision, reason = debug_log.last_decision()
-        # The live performance (tts.py's shared timeline): only while audio
-        # is actually playing -- after a line ends the HUD drops back to
-        # dashes rather than showing a stale decision.
         perf = tts.current_performance
         live = tts.is_speaking() and perf is not None
         if live:
@@ -649,12 +626,6 @@ class MenuMixin:
         appearance = self.worker.state.appearance
         menu = parent_menu.addMenu("Appearance")
 
-        # Avatar (sprites.py): swap the whole character for a generated skin
-        # (make_avatar.py). sprites.set_skin() reloads the clip constants and
-        # clears the pixmap cache, so the new look takes effect on the very
-        # next animation tick -- no restart needed.
-        # The 3D models (avatar_3d.py, ui_avatar_3d.py) come first and share
-        # one exclusive group with the 2D sheets: she wears exactly one.
         avatar_menu = menu.addMenu("Avatar")
         avatar_group = QActionGroup(self)
         avatar_group.setExclusive(True)
@@ -747,7 +718,7 @@ class MenuMixin:
     def _avatar_3d_models() -> tuple[tuple[str, str], ...]:
         try:
             from nikki.avatar.avatar_3d import MODELS, installed_models
-        except ImportError:  # PySide6 built without QtQuick3D
+        except ImportError:
             return ()
         installed = installed_models()
         return tuple((key, label) for key, label in MODELS if key in installed)
@@ -801,7 +772,6 @@ class MenuMixin:
         except Exception:
             pass
         QApplication.quit()
-        # Fallback watchdog: if background non-daemon threads keep Python alive after Qt quits, force exit
         def _hard_exit():
             time.sleep(0.8)
             os._exit(0)
@@ -878,17 +848,14 @@ class MenuMixin:
     def _refresh_tray_tooltip(self, **_ignored) -> None:
         self.tray.setToolTip(self._tooltip_text())
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt override)
-        # Mute can also change by voice ("mute"/"unmute") or by a forced
-        # sit/sleep pose (_start_forced_pose/_cancel_forced_pose) -- synced
-        # right before showing so the checkbox never shows a stale state.
+    def contextMenuEvent(self, event) -> None:
         self._mute_action.setChecked(self.worker.state.muted)
         self._menu.exec(event.globalPos())
 
     def _toggle_mute(self) -> None:
         state = self.worker.state
         state.muted = not state.muted
-        state.focus_until = None  # a manual mute/unmute cancels any pending timed focus-mode auto-unmute
+        state.focus_until = None
         threading.Thread(
             target=tts.say,
             args=("Muted, call my name to wake me." if state.muted else "I'm back, Boss.",),
@@ -901,7 +868,7 @@ class MenuMixin:
             gestures.stop()
             tts.say("Gesture control off.")
         else:
-            self.worker.state.hand_play.stop()  # both need the camera and drive the cursor -- see hand_play.py
+            self.worker.state.hand_play.stop()
             gestures.start()
             tts.say("Gesture control on. Turn your head to steer, pinch to click. Corner of the screen aborts.")
         self._sync_gesture_action()
@@ -976,8 +943,6 @@ class MenuMixin:
         tts.say(f"Look at the camera, {name}.")
         threading.Thread(target=face_auth.enroll, args=(name,), daemon=True).start()
 
-    # -- Menu-picked physics & sim motion commands --------------------------
-
     def _trigger_sim_action(self, action: str) -> None:
         """Trigger a physics or simulation one-shot motion directly on the 3D avatar."""
         self._halt_activity()
@@ -988,8 +953,6 @@ class MenuMixin:
             print(f"Nikki: Triggered physics action '{action}'", flush=True)
         else:
             self._bounce_start = time.monotonic()
-
-    # -- Menu-picked "hold this pose" commands -------------------------------
 
     def _start_forced_pose(self, name: str) -> None:
         """Menu and UI commands (sit/dance/sleep/bow/phone/ball): hold that pose
@@ -1014,7 +977,6 @@ class MenuMixin:
         self._apply_forced_pose()
         if hasattr(self, "_sync_avatar_3d"):
             self._sync_avatar_3d()
-        # Sleep mutes output, but sitting does NOT mute (you can talk freely while sitting)
         self._muted_by_pose = (name == "sleep") and not self.worker.state.muted
         if self._muted_by_pose:
             self.worker.state.muted = True
@@ -1023,9 +985,6 @@ class MenuMixin:
 
     def _apply_forced_pose(self) -> None:
         if self._forced_clip:
-            # Hand play's animate mode (ui_hand_play.py) holds whichever
-            # clip was swiped to, named after it -- not one of the menu
-            # poses below.
             self._set_action(self._forced_action, self._forced_clip)
         elif self._forced_action in ("sit", "sitting"):
             self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
@@ -1034,12 +993,8 @@ class MenuMixin:
         elif self._forced_action == "ball":
             self._set_action("ball", sprites.IDLE)
         elif self._forced_action == "dance":
-            # Generated skins have a real dance clip; the built-in sheet
-            # falls back to the walk clip, same as the music reaction.
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif self._forced_action == "wave" and sprites.WAVE:
-            # The farewell hold (_quit_with_farewell) -- loops the wave clip
-            # until the app exits.
             self._set_action("wave", sprites.WAVE)
         elif self._forced_action == "sleep" and sprites.SLEEPY:
             self._set_action("sleepy", sprites.SLEEPY)

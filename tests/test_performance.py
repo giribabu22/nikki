@@ -50,13 +50,7 @@ def test_estimate_word_timings_preserves_punctuation_in_word_text():
     assert words == ["Hey", "Prem!", "I", "was", "waiting."]
 
 
-# -- revealed_text ----------------------------------------------------------
-
-
 def test_revealed_text_at_elapsed_zero_shows_first_word():
-    # start_s (not end_s) gates reveal, so the first word is visible the
-    # instant the performance goes live instead of blanking the bubble for
-    # its whole duration -- see performance.py's revealed_text docstring.
     perf = build_performance("Hello there friend", 3.0)
     assert revealed_text(perf, 0.0) == "Hello"
 
@@ -82,7 +76,7 @@ def test_revealed_text_after_full_duration_is_the_whole_line():
 def test_revealed_text_with_no_words_returns_full_text_immediately():
     perf = build_performance("", 0.0)
     assert revealed_text(perf, 0.0) == ""
-    perf2 = build_performance("Hi", 0.0)  # zero duration -- no timings built
+    perf2 = build_performance("Hi", 0.0)
     assert revealed_text(perf2, 0.0) == "Hi"
 
 

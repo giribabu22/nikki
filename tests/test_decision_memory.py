@@ -9,7 +9,7 @@ def test_explicit_remember_gets_decision_and_lesson_kinds():
     assert parse_remember_command("remember that I chose postgres for the planner")[0] == "decision"
     assert parse_remember_command("remember that I learned that the build needs the dll reinstalled") == (
         "lesson", "the build needs the dll reinstalled")
-    assert parse_remember_command("remember that I like pizza") == ("likes", "pizza")  # old verbs unaffected
+    assert parse_remember_command("remember that I like pizza") == ("likes", "pizza")
 
 
 def test_passive_patterns_keep_the_reason():

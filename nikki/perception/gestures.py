@@ -95,9 +95,6 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from nikki.perception.camera import cv2
 
-# mediapipe is imported the first time the camera loop builds a tracker, not
-# here: importing it costs ~5 s and pulls in matplotlib (~100 MB RSS), and
-# this module is imported at startup even when gesture control is off.
 mp = None
 
 
@@ -191,7 +188,7 @@ if TYPE_CHECKING:
 
 try:
     import winsound
-except ImportError:  # non-Windows -- click feedback is a silent no-op there
+except ImportError:
     winsound = None
 
 pyautogui.FAILSAFE = True
@@ -199,129 +196,47 @@ pyautogui.PAUSE = 0
 
 _SCREEN_W, _SCREEN_H = pyautogui.size()
 
-# Published when the camera thread exits, with reason "stopped" (stop() was
-# called), "no_camera" (it never opened) or "camera_lost" (it stopped
-# delivering frames) -- so the UI can say why gesture control went quiet.
 GESTURE_CONTROL_STOPPED_EVENT = "gesture_control_stopped"
 
-# Pinch distance, as a fraction of hand size, that counts as "pinched" --
-# two different ratios (a Schmitt trigger, see _pinch_active) rather than
-# one fixed threshold: ENGAGE is tight so a pinch has to be deliberate to
-# start, RELEASE is looser so a fingertip distance hovering right at the
-# boundary (ordinary hand tremor) can't flicker a click on/off every other
-# frame once it's already registered.
 _PINCH_ENGAGE_RATIO = 0.48
 _PINCH_RELEASE_RATIO = 0.72
-# Minimum gap between one press/right-click and the next. Short on purpose:
-# the engage/release debounce below already stops tremor re-clicking, and a
-# longer lockout made double-clicks impossible (the second pinch's press
-# landed outside the OS's double-click window, or never happened).
 _CLICK_COOLDOWN = 0.1
-# A left pinch released within this long of engaging is "click-shaped" --
-# it also publishes GESTURE_CLICK (see the module docstring).
 _CLICK_DURATION_S = 0.35
 _DEBOUNCE_FRAMES = 2
-# A pinch engages after _DEBOUNCE_FRAMES pinched frames but lets go only
-# after _RELEASE_FRAMES open ones, and a hand that vanishes mid-drag/scroll/
-# zoom (motion blur) is waited for _HAND_LOSS_GRACE_FRAMES before letting
-# go -- a missed click is a retry, a drag dropped by one bad frame is not.
-# Same numbers as hand_play.py, which hit the same failure modes.
 _RELEASE_FRAMES = 3
 _HAND_LOSS_GRACE_FRAMES = 5
-# The cursor holds still this long after each press, release and
-# right-click, so a click lands where it was aimed and a double-click's two
-# presses land on the same spot.
 _PRESS_SETTLE_S = 0.15
-# T020: GestureEvent.confidence for pinch-based gestures used to just be
-# MediaPipe's handedness classification score (a "which hand is this"
-# signal, not "how sure are we this gesture is real") -- see
-# docs/hci/hand-gesture-audit.md Finding 3/T020.1. These feed the shared
-# gesture_confidence.gesture_confidence() blend instead. Purely a
-# confidence INPUT -- neither changes what makes a pinch/click/drag
-# actually fire (T020.3).
 _CONFIDENCE_TARGET_FRAMES = _DEBOUNCE_FRAMES
-# A fingertip moving faster than this (normalized 0-1 frame-units per
-# frame) between consecutive frames scores as "unstable" -- roughly a
-# fingertip covering 5%+ of the frame width in a single frame, well
-# beyond ordinary tremor while holding a pinch still.
 _CONFIDENCE_MAX_VELOCITY = 0.05
-_PAUSE_DEBOUNCE_FRAMES = 5  # slightly stricter than clicks -- an open palm mid-transition is common
+_PAUSE_DEBOUNCE_FRAMES = 5
 
-# Scroll and zoom are joysticks like the head: the hand's height when the
-# gesture engages is neutral, and raising/lowering it from there scrolls or
-# zooms at a rate that eases up with the distance (frame-height units).
 _HAND_JOY_DEADZONE = 0.03
 _HAND_JOY_FULL = 0.20
-_SCROLL_MAX_UNITS_S = 1200.0  # wheel units/sec at full deflection (120 units = one notch)
+_SCROLL_MAX_UNITS_S = 1200.0
 _ZOOM_MAX_UNITS_S = 360.0
-# Zoom is sent in whole notches -- plenty of apps ignore partial Ctrl+wheel
-# deltas, while partial plain-scroll deltas are what make scrolling smooth.
 _WHEEL_NOTCH = 120
-_MAX_HAND_DT = 0.1  # a longer gap between hand frames (a stall) isn't scrolled through
+_MAX_HAND_DT = 0.1
 
-# Held-shape -> reaction bridge: while gesture control is running, holding a
-# shape from vision_games.classify_hand() for _GESTURE_REACTION_FRAMES
-# consecutive frames publishes a one-shot bus event (see reactions.py's
-# REACTIONS table for the line/animation), same debounce idea as the pause
-# gesture above but edge-triggered -- fires once per continuous hold, not
-# once per frame, so holding a fist doesn't spam a line every ~30ms. "paper"
-# is deliberately excluded: it's already the pause gesture and gets held
-# constantly during normal cursor repositioning, so reacting to it too would
-# be near-continuous noise. "scissors" has no assigned reaction (it's the
-# scroll shape).
 _GESTURE_REACTION_FRAMES = 8
 _GESTURE_REACTION_EVENTS = {"rock": "gesture_fist", "gun": "gesture_point"}
-# Maps the raw bus event names above to a standard GestureEvent constant --
-# _shape_hold_event's raw "gesture_fist"/"gesture_point" bus events predate
-# GestureEvent and stay as-is (reactions.py's table depends on them
-# unchanged); this lets the hand logic ALSO publish a GestureEvent for the
-# same occurrence (T019, see docs/hci/hand-gesture-audit.md Finding 2).
 _GESTURE_REACTION_TO_GESTURE_EVENT = {"gesture_fist": GESTURE_FIST, "gesture_point": GESTURE_POINT}
 
-# How often (in processed frames) GestureController.latest_frame()'s cache
-# refreshes -- see its docstring. 10 frames at this loop's typical ~30fps is
-# roughly a third of a second, plenty fresh for presence.py's 60s scan
-# cadence, at a fraction of the copy() cost of doing it every frame.
 _FRAME_CACHE_EVERY = 10
 
-# Once no hand has been seen for this many consecutive frames, hand
-# inference only runs on every _IDLE_SKIP_EVERY-th frame -- there's no hand
-# to track, so the full-rate cost is wasted CPU. FaceMesh still runs every
-# frame since it steers the cursor, and full-rate hand inference resumes the
-# instant a hand reappears in a processed frame.
 _IDLE_HAND_FRAMES = 20
 _IDLE_SKIP_EVERY = 2
 
-# How often the background gesture thread logs its own throughput (see
-# debug_log.py) -- once every few seconds, never per-frame; logging inside
-# a ~30fps loop on every iteration would itself become a meaningful CPU/IO
-# cost and defeat the point of measuring performance.
 _FPS_LOG_INTERVAL_S = 5.0
 
-# Keep the cursor a hair inside the true screen edges -- pyautogui's own
-# corner fail-safe checks for the literal (0, 0)/(W-1, H-1) corners, and
-# should stay reserved for "the user manually slammed it there to abort",
-# not something normal tracking can trigger on its own.
 _EDGE_MARGIN_PX = 4
 
-# Camera robustness: right after another camera user (a presence scan, hand
-# play, a camera game) lets go, the device can take a moment to free up, so
-# opening is retried briefly; and a camera that stops delivering frames
-# (unplugged, grabbed by another app) ends the thread instead of spinning a
-# CPU core on failed reads forever.
 _CAMERA_OPEN_ATTEMPTS = 3
 _CAMERA_RETRY_S = 0.5
 _MAX_READ_FAILURES = 60
 _READ_RETRY_S = 0.03
-# M8: when the camera stops delivering frames (unplugged, taken by another
-# app), keep trying to reopen it this long before giving up.
 _RECOVERY_WINDOW_S = 60.0
 _RECOVERY_RETRY_S = 2.0
 
-# M8: two faces in view for this many frames in a row pauses all control
-# (head steering, clicks, nod answers) -- a bystander must never drive the
-# cursor; this many single-face frames resumes it. The asymmetry keeps a
-# one-frame double detection from flickering control off and on.
 _CROWD_ENTER_FRAMES = 3
 _CROWD_EXIT_FRAMES = 15
 
@@ -339,27 +254,14 @@ def _crowd_step(crowded: bool, multi_streak: int, single_streak: int, faces: int
         crowded = False
     return crowded, multi_streak, single_streak
 
-# ── Head joystick ────────────────────────────────────────────────────────────
-# Head POSITION relative to a calibrated center drives cursor VELOCITY.
-# Angles come from head_pose.steering_angles() on the mirrored frame:
-# positive yaw = face toward the image's left edge = the user turning to
-# THEIR left (cursor left, so -1); positive pitch = looking up (cursor up,
-# i.e. negative screen y, so -1).
 _YAW_SIGN: float = -1.0
 _PITCH_SIGN: float = -1.0
 
-# Inside this cone (per axis) the cursor stops completely -- comfortably
-# above the estimator's at-rest jitter, so a still head is a still cursor.
 _HEAD_DEADZONE_DEG: float = GESTURE_DEADZONE_DEG
 
-# Speed curve: zero at the deadzone edge, _HEAD_MAX_SPEED at _HEAD_MAX_DEG
-# and beyond. The exponent > 1 keeps small turns slow enough to land on a
-# small button while a big turn still crosses the screen in a couple of
-# seconds -- with a fast top speed, a curve that rises steeply off the
-# deadzone (exponent < 1) makes fine aiming impossible.
 _HEAD_MAX_DEG: float = 18.0
 _HEAD_CURVE_POWER: float = 1.7
-_HEAD_MAX_SPEED: float = 1000.0 * GESTURE_CURSOR_SPEED  # px/sec
+_HEAD_MAX_SPEED: float = 1000.0 * GESTURE_CURSOR_SPEED
 
 
 def apply_tuning(speed_factor: float, deadzone_deg: float) -> None:
@@ -369,29 +271,20 @@ def apply_tuning(speed_factor: float, deadzone_deg: float) -> None:
     global _HEAD_MAX_SPEED, _HEAD_DEADZONE_DEG
     _HEAD_MAX_SPEED = 1000.0 * GESTURE_CURSOR_SPEED * speed_factor
     _HEAD_DEADZONE_DEG = deadzone_deg
-_PRECISION_SPEED_SCALE: float = 0.3  # precision mode's fraction of every speed
+_PRECISION_SPEED_SCALE: float = 0.3
 
-# The velocity eases toward its target with this time constant (smooth
-# start, no lurch) and snaps to zero on re-entering the deadzone (a crisp
-# stop on the target).
 _RAMP_TAU_S: float = 0.15
-_CALIBRATION_FRAMES = 8  # frames averaged into the center on face (re)acquire
-# While the head rests (inside the deadzone, turning slower than
-# _REST_SPEED_DEG_S) the center drifts toward it with this time constant,
-# following slow posture changes so they don't slowly push the head out of
-# the deadzone. Never during a held turn -- that's the user steering.
+_CALIBRATION_FRAMES = 8
 _RECENTER_TAU_S: float = 2.0
 _REST_SPEED_DEG_S: float = 30.0
-_FACE_LOSS_GRACE_FRAMES = 10  # a face missing for longer than this recalibrates on return
-_NOMINAL_DT = 1.0 / 30.0  # frame time assumed when no timestamp is given
-_MAX_DT = 0.1  # a longer stall isn't integrated into one giant cursor jump
+_FACE_LOSS_GRACE_FRAMES = 10
+_NOMINAL_DT = 1.0 / 30.0
+_MAX_DT = 0.1
 
-# ── One Euro Filter (head) ───────────────────────────────────────────────────
 _OEF_HEAD_FREQ: float = 30.0
-_OEF_HEAD_MIN_CUTOFF: float = 0.8   # Hz -- tight at-rest smoothing
-_OEF_HEAD_BETA: float = 0.8         # speed coeff (per deg/s) -- opens the cutoff on turns
+_OEF_HEAD_MIN_CUTOFF: float = 0.8
+_OEF_HEAD_BETA: float = 0.8
 
-# MediaPipe hand landmark indices.
 _WRIST = 0
 _THUMB_TIP = 4
 _INDEX_MCP, _INDEX_TIP = 5, 8
@@ -415,7 +308,7 @@ def _click_beep(hz: int, ms: int) -> None:
         try:
             winsound.Beep(hz, ms)
         except RuntimeError:
-            pass  # no audio device -- feedback is a nice-to-have, never worth crashing over
+            pass
 
     threading.Thread(target=_beep, daemon=True).start()
 
@@ -438,8 +331,6 @@ class _OsMouse:
     methods (tests, the dry-run diagnostics overlay)."""
 
     def move_by(self, dx: int, dy: int) -> None:
-        # Read the cursor's REAL position fresh every time so a physical
-        # mouse moving it in between is never fought or overwritten.
         x, y = pyautogui.position()
         pyautogui.moveTo(
             _clamp(x + dx, _EDGE_MARGIN_PX, _SCREEN_W - _EDGE_MARGIN_PX),
@@ -842,8 +733,6 @@ class _HeadCursorController:
         self._precision: bool = False
         self.reset()
 
-    # ── Public API ────────────────────────────────────────────────────────
-
     def set_precision(self, on: bool) -> None:
         """Toggle precision mode: every speed scaled by
         _PRECISION_SPEED_SCALE for small-button work."""
@@ -901,8 +790,6 @@ class _HeadCursorController:
         f_pitch = self._oef_pitch.filter(pitch_deg, now)
         prev, self._prev_f = self._prev_f, (f_yaw, f_pitch)
 
-        # Multi-frame calibration on (re)acquire, so a single noisy frame
-        # or the motion of sitting down doesn't become the center.
         if self._center_yaw is None:
             self._calib_yaw_sum += f_yaw
             self._calib_pitch_sum += f_pitch
@@ -927,8 +814,6 @@ class _HeadCursorController:
         max_speed = _HEAD_MAX_SPEED * (_PRECISION_SPEED_SCALE if self._precision else 1.0)
         ramp = 1.0 - math.exp(-dt / _RAMP_TAU_S)
 
-        # Independent per-axis gating, so a horizontal turn doesn't drag in
-        # vertical wobble and vice versa.
         if abs(offset_yaw) <= _HEAD_DEADZONE_DEG:
             self._vel_x = self._frac_x = 0.0
         else:
@@ -951,35 +836,30 @@ class GestureController:
     def __init__(self, mouse=None, state=None) -> None:
         self.state = state
         self._head_coordinator = HeadGestureCoordinator()
-        # Your smile, from the same FaceMesh landmarks (face_expression.py).
         self._expressions = face_expression.ExpressionTracker()
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self.bus: "EventBus | None" = None
         self._frame_lock = threading.Lock()
-        self._last_frame = None  # cv2 BGR ndarray, or None -- see latest_frame()
+        self._last_frame = None
         self._mouse = mouse if mouse is not None else _OsMouse()
         self._head_controller = _HeadCursorController()
         self._recenter_requested = threading.Event()
         self._gaze_smoother = GazeSmoother()
         self._gaze_state_machine = GazeStateMachine()
-        self._gaze_calibration = load_calibration()  # saved by a previous calibration (M5)
+        self._gaze_calibration = load_calibration()
         self._calibration_session: CalibrationSession | None = None
-        self._gaze_memory = GazeMemory()  # M7: steady gaze + dwells, for fusion
-        # M8: the user's saved cursor speed / still zone.
+        self._gaze_memory = GazeMemory()
         a11y = getattr(state, 'accessibility', None)
         self._large_target = bool(getattr(a11y, 'large_target', False)) if a11y is not None else False
         self._tuning = GestureTuning()
         apply_tuning(self._tuning.speed_factor, self._tuning.deadzone_deg)
-        # M8: multiple-people guard (see _crowd_step) and live stats for the
-        # debug HUD.
         self._crowded = False
         self._multi_streak = 0
         self._single_streak = 0
         self.stats = {"fps": 0.0, "step_ms": 0.0, "faces": 0}
         self._virtual_gaze_cursor = VirtualGazeCursor(_SCREEN_W, _SCREEN_H)
         self._gaze_dwell_detector = GazeDwellDetector()
-        # Camera-based AirCursor hands-free interactions
         self.aircursor_settings = AirCursorSettings()
         self._wink_blink_detector = WinkBlinkDetector(self.aircursor_settings)
         self._cursor_dwell_controller = CursorDwellController(self.aircursor_settings)
@@ -1219,8 +1099,6 @@ class GestureController:
         if self.bus is not None:
             self.bus.publish(GESTURE_CONTROL_STOPPED_EVENT, reason=reason)
 
-    # ── Per-frame logic (camera-free) ─────────────────────────────────────
-
     def _update_hand(self, lm, handedness: str | None, score: float, aspect: float, now: float) -> None:
         """One frame of hand inference. lm is MediaPipe's 21 landmarks on
         the mirrored frame (normalized 0-1), or None when no hand was
@@ -1233,7 +1111,7 @@ class GestureController:
         dt = 0.0 if self._last_hand_time is None else _clamp(now - self._last_hand_time, 0.0, _MAX_HAND_DT)
         self._last_hand_time = now
 
-        g = _isotropic(lm, aspect)  # geometry; positions/velocity stay in MediaPipe's own units
+        g = _isotropic(lm, aspect)
         index = lm[_INDEX_TIP]
         position = (index.x, index.y)
         velocity = (0.0, 0.0)
@@ -1242,10 +1120,6 @@ class GestureController:
         self._prev_index = position
         shape = vision_games.classify_hand(g)
 
-        # This frame's raw pinch readings, highest priority first -- once a
-        # higher-priority pinch is on, the lower ones are forced off, or one
-        # fist-closing motion could fire a click AND a right-click AND a
-        # scroll at once.
         scale = _hand_scale(g)
         thumb = g[_THUMB_TIP]
         left_dist = _dist(thumb, g[_INDEX_TIP])
@@ -1254,7 +1128,6 @@ class GestureController:
         scroll_dist = _dist(g[_INDEX_TIP], g[_MIDDLE_TIP])
         left = _pinch_reading(
             self._left.raw, left_dist, scale,
-            # thumb meets the index (not a curled middle finger), index reaching out (not a fist)
             left_dist <= right_dist * 1.25 and _reaching(g, _INDEX_TIP, _INDEX_MCP),
         )
         right = not (left or self._left.engaged) and _pinch_reading(
@@ -1264,14 +1137,8 @@ class GestureController:
         busy = left or right or self._left.engaged or self._right.engaged
         zoom = not busy and _pinch_reading(
             self._zoom.raw, zoom_dist, scale,
-            # the other three fingers stay up -- which also rules out a fist,
-            # or the thumb resting on a curled pinky while scrolling
             all(_reaching(g, tip, mcp) for tip, mcp in ((_INDEX_TIP, _INDEX_MCP), (_MIDDLE_TIP, _MIDDLE_MCP), (_RING_TIP, _RING_MCP))),
         )
-        # Scroll: two raised fingers held together. Unlike the pinches, the
-        # shape is required throughout, not just to start -- index and
-        # middle tips sit close together in most hand shapes (a relaxed
-        # hand, a fist), so the distance alone would never let a scroll end.
         scroll = (
             not (busy or zoom or self._zoom.engaged)
             and shape == "scissors"
@@ -1283,11 +1150,6 @@ class GestureController:
             {"left": left_dist / scale, "right": right_dist / scale, "zoom": zoom_dist / scale, "scroll": scroll_dist / scale},
         )
 
-        # Pause: entered by holding an open palm with no pinch in it (a
-        # pinch made with the other fingers still up is also "paper", and
-        # mid-drag it must not turn into a pause), then held for as long as
-        # the palm stays open -- even if the thumb brushes a fingertip,
-        # which is exactly the misfire pausing is for.
         was_paused = self._paused
         if shape != "paper" or (pinching and not self._paused):
             self._pause_streak = 0
@@ -1300,8 +1162,6 @@ class GestureController:
             if self._paused:
                 self._release_all(now, position, handedness)
 
-        # Held-shape reactions -- not while a pinch is closing or dragging,
-        # where the other fingers curling can look like a fist.
         self._held_shape, self._hold_streak, self._announced_shape, gesture_event = _shape_hold_event(
             None if pinching or self._dragging else shape, self._held_shape, self._hold_streak, self._announced_shape
         )
@@ -1332,9 +1192,6 @@ class GestureController:
         self._zoom.update(zoom)
         self._scroll.update(scroll)
 
-        # Left pinch: mouseDown on engage, mouseUp on release -- a quick
-        # pinch is a click, a held one a drag (the head moves the cursor
-        # meanwhile). A pinch held through the cooldown presses once it ends.
         if self._left.engaged:
             if not self._dragging and now - self._last_click_time > _CLICK_COOLDOWN:
                 self._redirect_pinch_to_gaze(now)
@@ -1342,17 +1199,12 @@ class GestureController:
                 self._dragging = True
                 self._drag_start_time = now
                 self._freeze_until = now + _PRESS_SETTLE_S
-                # Captured at engage time, not release time -- by the
-                # release frame the streak has already reset to 0 (see
-                # docs/hci/hand-gesture-audit.md T020.1), which would score
-                # a solid drag's END as maximally unstable.
                 self._drag_confidence = _pinch_confidence(left_dist, scale, self._left.streak, velocity)
                 _click_beep(880, 40)
                 self._publish_gesture_event(GESTURE_DRAG_START, self._drag_confidence, position, handedness)
         elif self._dragging:
             self._end_drag(now, position, handedness)
 
-        # Right pinch: one right-click per pinch, however long it's held.
         if not self._right.engaged:
             self._right_fired = False
         elif not self._right_fired and not self._dragging and now - self._last_click_time > _CLICK_COOLDOWN:
@@ -1364,18 +1216,11 @@ class GestureController:
             _click_beep(600, 60)
             self._publish_gesture_event(GESTURE_RIGHT_CLICK, right_click_confidence, position, handedness)
 
-        # T021 lifecycle exposure, computed AFTER the drag/right-click
-        # decisions above so both reflect this frame's real outcome (e.g.
-        # DragState.DRAGGING on the exact frame the press happened).
         self._drag_state = _drag_state(self._dragging, self._left.raw, self._left.streak, now, self._last_click_time)
         self._right_click_machine.step(
             present=self._right.raw, confidence=min(self._right.streak / _CONFIDENCE_TARGET_FRAMES, 1.0)
         )
 
-        # Zoom: Ctrl+scroll, the same OS-level gesture a real Ctrl+wheel
-        # zoom uses. Ctrl goes down/up once on the engage/release edge (not
-        # every frame), and every exit path (_release_all) lets it go, so a
-        # dropped hand mid-zoom can never leave Ctrl stuck down.
         if self._zoom.engaged:
             if not self._ctrl_held:
                 self._mouse.hold_ctrl(True)
@@ -1386,11 +1231,6 @@ class GestureController:
             if notches:
                 self._zoom_accum -= notches * _WHEEL_NOTCH
                 self._mouse.scroll(notches * _WHEEL_NOTCH)
-                # Zoom/scroll are continuous while held (Finding 5), not
-                # edge-triggered -- there's no streak to score stability
-                # from, so streak_frames is passed as already at target,
-                # leaving pinch geometry and fingertip velocity as the
-                # real signals.
                 zoom_confidence = _pinch_confidence(zoom_dist, scale, _CONFIDENCE_TARGET_FRAMES, velocity)
                 self._publish_gesture_event(GESTURE_ZOOM, zoom_confidence, position, handedness)
         elif self._ctrl_held:
@@ -1398,7 +1238,6 @@ class GestureController:
             self._ctrl_held = False
             self._zoom_anchor = None
 
-        # Scroll: raised = scroll up (wheel forward), lowered = down.
         if self._scroll.engaged:
             if self._scroll_anchor is None:
                 self._scroll_anchor, self._scroll_accum = index.y, 0.0
@@ -1418,14 +1257,14 @@ class GestureController:
         self._publish_hand_frame(present=False)
         holding = self._dragging or self._ctrl_held or self._scroll.engaged
         if holding and self._no_hand_streak <= _HAND_LOSS_GRACE_FRAMES:
-            return  # most likely motion blur mid-gesture -- hold everything as it is
+            return
         if self._paused:
             self._paused = False
             self._publish_gesture_event(GESTURE_RESUME)
         self._release_all(now)
         self._pause_streak = 0
         self._held_shape, self._hold_streak, self._announced_shape = None, 0, None
-        self._prev_index = None  # next appearance starts a fresh velocity, no jump
+        self._prev_index = None
         self._hand_debug = (None, {})
         self._drag_state = DragState.IDLE
         self._right_click_machine.step(present=False, confidence=0.0)
@@ -1486,7 +1325,6 @@ class GestureController:
         if self.bus is not None:
             self.bus.publish(GESTURE_EVENT, event=event)
 
-        # Camera-based AirCursor: Head shake toggles tracking pause / resume
         if self.aircursor_settings.shake_pause_enabled and event.gesture == GESTURE_SHAKE:
             if not self._yes_no_thread_waiting():
                 self._tracking_paused_by_gesture = not self._tracking_paused_by_gesture
@@ -1498,10 +1336,6 @@ class GestureController:
                         reason="head_shake",
                     )
 
-        # The answer runs on BrowserWorker's thread like any spoken one
-        # (head_answer -> submit_command): commands.handle must never run on
-        # this camera thread -- it speaks (blocking the loop, and the cursor,
-        # for the whole reply) and isn't safe alongside a worker job.
         if self.state is not None and self.bus is not None and self._yes_no_thread_waiting():
             active = self.state.threads.active()
             done_or_later = active is not None and active.expects == "done_or_later"
@@ -1515,12 +1349,11 @@ class GestureController:
         if landmarks is None:
             self._gaze_state_machine.step(present=False, confidence=0.0)
             self._latest_gaze = None
-            self._feed_calibration(0.0, 0.0, 0.0, now)  # keeps the session's clock moving
+            self._feed_calibration(0.0, 0.0, 0.0, now)
             return
 
         eyes = compute_eye_state(landmarks, now)
 
-        # Camera-based AirCursor: Process winks, blinks, and eye-closures
         if self.aircursor_settings.hands_free_enabled:
             wink_events = self._wink_blink_detector.update(eyes, now)
             for we in wink_events:
@@ -1616,7 +1449,6 @@ class GestureController:
         self._feed_calibration(smoothed.x, smoothed.y, confidence, now)
         steady = gaze_state == GazeState.STABLE
 
-        # Map to screen coordinates via calibration
         screen_x, screen_y = self._gaze_calibration.map_to_screen(
             smoothed.x, smoothed.y, _SCREEN_W, _SCREEN_H
         )
@@ -1638,7 +1470,7 @@ class GestureController:
             if self.bus is not None:
                 self.bus.publish(de.event_type, dwell=de)
             if de.event_type == GAZE_DWELL:
-                self._gaze_memory.note_dwell(*de.position, confidence, now)  # where the gaze rested
+                self._gaze_memory.note_dwell(*de.position, confidence, now)
                 ev = GestureEvent(
                     source=SOURCE_EYE,
                     gesture=GESTURE_GAZE_DWELL,
@@ -1649,8 +1481,6 @@ class GestureController:
                 )
                 if self.bus is not None:
                     self.bus.publish(GESTURE_EVENT, event=ev)
-
-    # -- multimodal fusion (M7) ---------------------------------------------
 
     def _cursor_position(self) -> tuple[int, int] | None:
         position = getattr(self._mouse, "position", None)
@@ -1701,8 +1531,6 @@ class GestureController:
         self._mouse.press()
         self._mouse.release()
         return True
-
-    # -- gaze calibration (M5) --------------------------------------------
 
     def start_gaze_calibration(self) -> None:
         """Begins the 5-dot calibration; the overlay (ui_gaze_calibration.py)
@@ -1757,9 +1585,9 @@ class GestureController:
         if angles is None:
             self._no_face_streak += 1
             if self._no_face_streak > _FACE_LOSS_GRACE_FRAMES:
-                self._head_controller.reset()  # gone for real -- recalibrate on return
+                self._head_controller.reset()
             else:
-                self._head_controller.halt()  # a dropped frame or two -- keep the center
+                self._head_controller.halt()
             return
         self._no_face_streak = 0
         if self._tracking_paused_by_gesture:
@@ -1776,7 +1604,6 @@ class GestureController:
                 _clamp(self._sim_cursor_pos[1] + move_y, 0, _SCREEN_H),
             )
 
-        # Dwell click check on head-controlled cursor
         cur_pos = self._cursor_position()
         if cur_pos is not None:
             dwell_ev = self._cursor_dwell_controller.update(cur_pos, now)
@@ -1798,15 +1625,12 @@ class GestureController:
                     if self.bus is not None:
                         self.bus.publish(GESTURE_EVENT, event=ev)
 
-        # Continuous head tilt scrolling check
         if self.aircursor_settings.tilt_scroll_enabled:
             scroll_ev = self._tilt_scroll_controller.update(angles[1], now)
             if scroll_ev is not None:
                 self._mouse.scroll(scroll_ev.units)
                 if self.bus is not None:
                     self.bus.publish("tilt_scroll", units=scroll_ev.units, pitch=angles[1])
-
-    # ── Camera loop ───────────────────────────────────────────────────────
 
     def _step(self, frame, hands, face_mesh, now: float):
         """One mirrored BGR camera frame through Hands (skipped on alternate
@@ -1819,14 +1643,12 @@ class GestureController:
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         self._frame_count += 1
 
-        # FaceMesh first (M8): whether someone else is in view decides
-        # whether this frame's hand and head input count at all.
         face_result = face_mesh.process(rgb)
         faces = face_result.multi_face_landmarks or []
         self.stats["faces"] = len(faces)
         self._update_crowd(len(faces), now)
         if self._crowded:
-            self._update_hand(None, None, 0.0, height / width, now)  # lets go of any held pinch
+            self._update_hand(None, None, 0.0, height / width, now)
             self._update_cursor(None, now)
             return None, None
 
@@ -1843,9 +1665,6 @@ class GestureController:
 
         face_lm = None
         angles = None
-        # Exactly one face, or the head counts for nothing this frame: two
-        # faces not (yet) long enough to pause still mustn't let the
-        # bystander's head steer or nod for even a frame.
         if len(faces) == 1:
             face_lm = faces[0].landmark
             angles = _head_pose_mod.steering_angles(face_lm, width, height)
@@ -1858,7 +1677,6 @@ class GestureController:
             if GAZE_TRACKING or self._calibration_session is not None or self.aircursor_settings.hands_free_enabled:
                 self._update_gaze(face_lm, now)
 
-            # Optional mouth opening gesture
             if self.aircursor_settings.mouth_click_enabled:
                 mouth_ev = self._mouth_detector.update(face_lm, now)
                 if mouth_ev is not None:
@@ -1933,7 +1751,7 @@ class GestureController:
             if cam is not None:
                 return cam
             if attempt + 1 < _CAMERA_OPEN_ATTEMPTS and self._stop_event.wait(_CAMERA_RETRY_S):
-                break  # stopped while waiting
+                break
         return None
 
     def _run(self) -> None:
@@ -1949,9 +1767,6 @@ class GestureController:
         face_mesh = _make_face_mesh()
         cam = self._open_camera()
         if cam is None:
-            # No working camera -- publish an absent hand frame so any UI
-            # depending on this thread isn't stuck waiting, then stop
-            # instead of spinning cam.read() forever on an invalid handle.
             self._publish_hand_frame(present=False)
             hands.close()
             face_mesh.close()
@@ -1961,7 +1776,7 @@ class GestureController:
         self._reset_tracking()
         stop_reason = "stopped"
         read_failures = 0
-        outage_since: float | None = None  # M8: when frames stopped, until they flow again
+        outage_since: float | None = None
         fps_window_start = time.monotonic()
         fps_window_frames = 0
 
@@ -1986,10 +1801,10 @@ class GestureController:
                             read_failures = 0
                             self._reset_tracking()
                             continue
-                        time.sleep(_READ_RETRY_S)  # don't spin a CPU core on a dead camera
+                        time.sleep(_READ_RETRY_S)
                         continue
                     read_failures = 0
-                    if outage_since is not None:  # frames are really flowing again
+                    if outage_since is not None:
                         outage_since = None
                         debug_log.log("gestures", action="camera_recovered")
                         if self.bus is not None:
@@ -2019,17 +1834,10 @@ class GestureController:
                         fps_window_start = time.monotonic()
                         fps_window_frames = 0
                 except pyautogui.FailSafeException:
-                    # The cursor genuinely reached a real screen corner --
-                    # pyautogui treats that as "user wants to abort", but an
-                    # unhandled exception here used to kill this whole
-                    # background thread silently (state.gestures.running
-                    # would just go False with no feedback). Let go of
-                    # everything (fail-safe-proof, see _without_failsafe)
-                    # and keep running.
                     print("Gesture control: cursor hit a screen corner (fail-safe) -- recovering, still running.")
                     self._release_all(time.monotonic())
-                    self._head_controller.reset()  # discard state after a corner hit
-                    time.sleep(0.2)  # let the physical mouse settle before resuming
+                    self._head_controller.reset()
+                    time.sleep(0.2)
         finally:
             self._release_all(time.monotonic())
             if cam is not None:
@@ -2039,27 +1847,15 @@ class GestureController:
             self._drag_state = DragState.IDLE
             self._right_click_machine.step(present=False, confidence=0.0)
             with self._frame_lock:
-                self._last_frame = None  # stopped -- latest_frame() must not hand out a stale frame
+                self._last_frame = None
             self._publish_stopped(stop_reason)
 
 
 def _make_hands():
-    # min_tracking_confidence 0.6 rather than 0.7: below it MediaPipe drops
-    # the track and re-runs palm detection, which mid-gesture reads as the
-    # hand vanishing for a frame (hand_play.py settled on the same value).
     return _mediapipe().solutions.hands.Hands(max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.6)
 
 
 def _make_face_mesh():
-    # refine_landmarks=True (G002, see docs/hci/facemesh-audit.md): adds the
-    # 10 iris landmarks (indices 468-477) eye/iris perception
-    # (nikki/perception/eyes/) needs, at near-zero extra cost since this
-    # FaceMesh session already runs every frame for head steering. Purely
-    # additive -- the 468 base-topology indices head_pose.py reads are
-    # unrenumbered and unaffected; still exactly one FaceMesh session, never
-    # a second one for eyes.
     return _mediapipe().solutions.face_mesh.FaceMesh(
-        # 2 faces (M8): only so a second person can be noticed -- control
-        # pauses rather than following whichever face MediaPipe lists first.
         max_num_faces=2, refine_landmarks=True, min_detection_confidence=0.6, min_tracking_confidence=0.6
     )

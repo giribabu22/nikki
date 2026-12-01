@@ -14,8 +14,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from nikki.core import day_replay  # noqa: E402
-from nikki.core.config import DATA_DIR  # noqa: E402
+from nikki.core import day_replay
+from nikki.core.config import DATA_DIR
 
 
 def main() -> int:

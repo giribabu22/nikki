@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from nikki.mind.suggestions import Suggestion, SuggestionLog
 
 _MEETING_LEAD_MIN = 10
-_RESCHEDULE_AFTER = 0.7  # share of the working day gone
+_RESCHEDULE_AFTER = 0.7
 _RESCHEDULE_MIN_TASKS = 2
 _MILESTONE_QUIET_DAYS = 3
 _LEARNING_MIN_FREE = 30
@@ -28,18 +28,18 @@ _LEARNING_LATEST_HOUR = 21.0
 @dataclass
 class SuggestionContext:
     now: datetime
-    situation: object | None = None  # nikki.mind.situation.Situation
-    meetings: list[dict] = field(default_factory=list)  # {"name","start","end","all_day"}
-    planned_unfinished: list[str] = field(default_factory=list)  # task texts in today's plan, still open
+    situation: object | None = None
+    meetings: list[dict] = field(default_factory=list)
+    planned_unfinished: list[str] = field(default_factory=list)
     work_start: float = 9.0
     work_end: float = 18.0
     open_task_texts: list[str] = field(default_factory=list)
     tracked_projects: list[str] = field(default_factory=list)
-    horizon_goals: list[str] = field(default_factory=list)  # active week/month goal texts
+    horizon_goals: list[str] = field(default_factory=list)
     project_last_active: dict[str, date] = field(default_factory=dict)
-    learning_topic: str | None = None  # the topic practised least recently, if the user is learning anything
+    learning_topic: str | None = None
     learning_covered_today: bool = False
-    free_minutes_now: int = 0  # until the next meeting (capped), 0 while planned tasks are still open
+    free_minutes_now: int = 0
 
 
 def _words(text: str) -> set[str]:
@@ -74,7 +74,7 @@ def meeting_prep(ctx: SuggestionContext) -> Suggestion | None:
         project = next((p for p in ctx.tracked_projects if p.lower() in name.lower()), None)
         related = [t for t in ctx.open_task_texts if _words(t) & _words(name)]
         if project is None and not related:
-            continue  # nothing of hers to prep with
+            continue
         why = f"{name} starts at {m['start']}" + (f" and mentions {project}" if project else f" and {len(related)} open task(s) mention it")
         return Suggestion(
             "meeting_prep", f"{name} starts in {round(minutes)} minutes. Want a quick prep?", 0.65, (why,),
@@ -158,9 +158,6 @@ def pick(candidates: list[Suggestion], log: SuggestionLog, now: float, speech_fa
         if log.blocked(suggestion.kind, now, suggestion.key, speech_factor) is None:
             return suggestion
     return None
-
-
-# -- the tick: context in, one proposal out -------------------------------------
 
 
 def command_for(kind: str, context: dict) -> str | None:
@@ -313,7 +310,7 @@ def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, ev
         controls = getattr(state, "user_controls", None)
         factor = controls.quip_interval_factor() if controls is not None else 1.0
         reason = log.blocked(kind, stamp, None, factor)
-        if reason not in (None, "global_gap"):  # their own timer already spaces them
+        if reason not in (None, "global_gap"):
             return False
         sid = log.record_proposed(Suggestion(kind, text, urgency, (evidence,), ttl_s=ttl_s), stamp)
         data = {"suggestion": sid, "evidence": evidence, "kind": kind}

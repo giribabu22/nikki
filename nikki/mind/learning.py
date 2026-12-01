@@ -21,7 +21,6 @@ from nikki.core.save import load_json, save_json_atomic
 LEARNING_FILE = DATA_DIR / "learning.json"
 ROADMAPS_FILE = DATA_DIR / "roadmaps.json"
 
-# topic -> [(subtopic, exercise, minutes)] in the order worth learning them
 BUILT_IN: dict[str, list[tuple[str, str, int]]] = {
     "numpy": [
         ("array creation", "Build a 2D array of 5 students' marks in 4 subjects with np.array, then print its shape and dtype and make a zeros array of the same shape.", 20),
@@ -111,7 +110,7 @@ class Exercise:
     subtopic: str
     text: str
     minutes: int
-    fits: bool  # False when nothing uncovered fits the time, so this is the shortest one
+    fits: bool
 
 
 def roadmap(topic: str) -> list[tuple[str, str, int]]:
@@ -147,7 +146,7 @@ def next_exercise(topic: str, covered: list[str], available_min: int, prefer: li
     if not todo:
         return None
     words = [w.lower() for w in (prefer or [])]
-    todo.sort(key=lambda r: 0 if any(w in r[0].lower() or r[0].lower() in w for w in words) else 1)  # stable
+    todo.sort(key=lambda r: 0 if any(w in r[0].lower() or r[0].lower() in w for w in words) else 1)
     fitting = [r for r in todo if r[2] <= available_min]
     pick = fitting[0] if fitting else min(todo, key=lambda r: r[2])
     return Exercise(key, pick[0], pick[1], pick[2], bool(fitting))
@@ -156,8 +155,8 @@ def next_exercise(topic: str, covered: list[str], available_min: int, prefer: li
 @dataclass
 class Topic:
     name: str
-    status: str = "learning"  # learning | paused
-    covered: list[dict] = None  # [{"sub", "at"}]
+    status: str = "learning"
+    covered: list[dict] = None
     started_at: float = 0.0
     source: str = "told"
 
@@ -251,9 +250,6 @@ class LearningStore:
         return removed
 
 
-# -- gaps from interview practice --------------------------------------------------
-
-
 def interview_gaps(sessions: list[dict], limit: int = 3, floor: float = 65.0, recent: int = 3) -> list[tuple[str, float, list[str]]]:
     """(topic, average of its last few honest scores, weak areas from the latest
     session) for topics below `floor`, weakest first. Unscored sessions never count."""
@@ -274,9 +270,6 @@ def career_links(goal_texts: list[str], topic: str) -> list[str]:
     """Long-term goals that mention the topic -- why it matters."""
     key = canonical(topic)
     return [g for g in goal_texts if key in g.lower() or topic.lower() in g.lower()]
-
-
-# -- speaking ----------------------------------------------------------------------
 
 
 def describe_progress(store: LearningStore) -> str:

@@ -21,9 +21,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from nikki.automation import routing_eval  # noqa: E402
-from nikki.automation.route_preview import preview  # noqa: E402
-from nikki.core.config import DATA_DIR  # noqa: E402
+from nikki.automation import routing_eval
+from nikki.automation.route_preview import preview
+from nikki.core.config import DATA_DIR
 
 CASES = PROJECT_ROOT / "tests" / "fixtures" / "routing_cases.jsonl"
 

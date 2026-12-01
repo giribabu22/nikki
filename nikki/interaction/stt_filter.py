@@ -21,17 +21,10 @@ from __future__ import annotations
 
 import re
 
-# Whisper's own thresholds for "this decode failed" (openai/whisper
-# transcribe.py): compression_ratio_threshold=2.4, logprob_threshold=-1.0.
 MAX_COMPRESSION_RATIO = 2.4
 MIN_AVG_LOGPROB = -1.0
-# A low log-probability alone is common for accented or mumbled real speech;
-# only together with this much no-speech probability is it treated as noise.
 UNSURE_NO_SPEECH = 0.3
 
-# Phrases from video subtitles/outros that a person talking to a desktop
-# companion essentially never says. Matched against the whole normalized
-# transcript or one of its sentences.
 _OUTRO_RE = re.compile(
     r"^(?:please )?(?:like,? )?(?:comment,? )?(?:and )?subscribe(?: to (?:my|our|the) channel)?"
     r"|^thanks? (?:you )?for watching"
@@ -43,7 +36,6 @@ _OUTRO_RE = re.compile(
 )
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _NORMALIZE_RE = re.compile(r"[^a-z0-9' ]+")
-# A sentence repeated this many times in one transcript is a decode loop.
 LOOP_REPEATS = 3
 
 
@@ -82,8 +74,6 @@ def clean_transcript(text: str) -> str:
         return ""
     distinct = {k for k in normed if k and not _OUTRO_RE.search(k)}
     looped = {k for k, n in counts.items() if n >= LOOP_REPEATS}
-    # Nothing but one looped sentence (and maybe a trailing fragment of it,
-    # "Thank you very much. ... Thank you."): the whole thing is a loop.
     if looped and all(k in looped or any(k in loop for loop in looped) for k in distinct):
         return ""
     return " ".join(kept).strip()

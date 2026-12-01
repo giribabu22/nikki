@@ -28,14 +28,8 @@ import time
 from nikki.ai import moods
 from nikki.ai.needs import Needs, _RESTING
 
-# Max weight shift a single need contributes at a full 30-point deviation
-# from its resting level. Small on purpose: the hour table stays dominant,
-# needs/events just tilt it.
 _NEED_WEIGHT = 0.10
 
-# need -> [(mood, direction)]: +1 means the need *rising* raises that mood's
-# weight, -1 means it lowers it. "energy" is inverted -- a *drop* in energy
-# is what raises sleepy.
 _NEED_MOODS = {
     "sleepiness": [("sleepy", 1.0), ("excited", -0.6), ("playful", -0.5)],
     "stress": [("nervous", 1.0), ("grumpy", 0.8), ("playful", -0.6), ("excited", -0.5)],
@@ -46,16 +40,12 @@ _NEED_MOODS = {
     "confidence": [("proud", 1.0)],
 }
 
-# event -> [(mood, weight gain)] applied while the event is recent.
 _EVENT_MOODS = {
     "music": [("playful", 0.08), ("excited", 0.08)],
     "notification": [("curious", 0.06), ("shocked", 0.04)],
     "battery_low": [("nervous", 0.08), ("sleepy", 0.04)],
 }
 
-# How long each event keeps coloring the mood (seconds). battery_low is
-# change-driven (DesktopContext publishes it only when the low state toggles,
-# not on every tick), so this window IS the whole low-battery mood duration.
 _EVENT_WINDOW_S = {"music": 600, "notification": 300, "battery_low": 1800}
 
 
@@ -84,14 +74,8 @@ def event_adjustments(active_events: set[str]) -> dict[str, float]:
     return adj
 
 
-# Moods that need a reason: the clock alone never picks these -- only a
-# recent event, need or interaction pushing them (teased -> grumpy, a game
-# win -> proud). Rolled from the hour table they read as "why is she
-# suddenly grumpy?", which is most of what made her moods feel random.
 CAUSED_MOODS = frozenset({"grumpy", "nervous", "shocked", "proud", "grateful"})
 
-# Chance a drift tick keeps an ordinary mood rather than switching: moods
-# last a while instead of changing every 5-10 minutes like clockwork.
 MOOD_INERTIA = 0.6
 
 
@@ -174,13 +158,6 @@ class RecentEvents:
         self._times: dict[str, float] = {}
 
     def subscribe_to(self, bus) -> None:
-        # Wiring note (audit fix): music arrives on the bus as
-        # "music_state" -- DesktopContext republishes the deduplicated
-        # sensor truth with a `playing` payload -- NOT the "music"
-        # dance-reaction event (gated behind a chance roll + 120s cooldown
-        # + idle-only in the reaction table). Subscribing to the sensor
-        # truth is what makes "music playing -> playful/excited mood"
-        # actually fire, instead of only after the pet happened to dance.
         bus.subscribe("music_state", lambda playing=False, **_ignored: self._note_music(playing))
         for event in ("notification", "battery_low"):
             bus.subscribe(event, lambda _e=event, **_ignored: self._note(_e))
@@ -202,8 +179,6 @@ class RecentEvents:
         with self._lock:
             return {e for e, ts in self._times.items() if now - ts <= _EVENT_WINDOW_S[e]}
 
-
-# -- surfacing the recent context to the user (tooltip / voice command) -----
 
 _CONTEXT_LABELS = {
     "music": "music",
@@ -227,9 +202,6 @@ def context_summary(events: RecentEvents) -> str:
 def describe_context(events: RecentEvents) -> str | None:
     """A short spoken sentence about the recent sensor context, or None when
     nothing notable happened recently (callers skip it)."""
-    # Sorted (not set-iteration order) so the spoken sentence is stable across
-    # calls; active() can only contain the known events, so the guard is just
-    # defensive against future event types without a phrase.
     bits = [_CONTEXT_PHRASES[event] for event in sorted(events.active()) if event in _CONTEXT_PHRASES]
     if not bits:
         return None

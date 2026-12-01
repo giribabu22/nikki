@@ -56,7 +56,7 @@ def test_camera_games_fall_back_to_voice_without_mediapipe(no_mediapipe, monkeyp
 def test_the_real_check_follows_the_installed_packages(monkeypatch):
     import importlib.util
 
-    monkeypatch.undo()  # drop conftest's "always installed" stand-in
+    monkeypatch.undo()
     monkeypatch.setattr(gestures, "mp", None)
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "mediapipe" else object())
     assert gestures.mediapipe_installed() is False

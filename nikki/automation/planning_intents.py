@@ -20,7 +20,6 @@ from nikki.mind import suggestions as suggestions_mod
 _SET_GOAL_RE = re.compile(
     r"^(?:my (?P<h1>weekly|monthly|long[- ]term|career) goal is"
     r"|my goal (?:for |this |for this |for the )?(?P<h2>week|month) is"
-    # plain "my goal is to run 5k" (the commonest way to say it): long term
     r"|my (?:main |big )?goal is) (?:to )?(?P<goal>.+)$"
 )
 _SET_GOAL_ORIGINAL_RE = re.compile(r"\bgoal (?:for |this |for this |for the )?(?:week |month )?is (?:to )?(?P<goal>.+)$", re.I)

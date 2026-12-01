@@ -29,9 +29,6 @@ from nikki.ai import llm
 from nikki.ai.semantic_memory import passive_memory_enabled
 from nikki.core import debug_log
 
-# Reflect after this many new user turns -- often enough that today's topic
-# is caught the same day, rarely enough to be one cheap call per few
-# exchanges.
 _EVERY_N_USER_TURNS = 3
 _HISTORY_TURNS = 12
 _MAX_FACTS_PER_PASS = 4
@@ -40,7 +37,7 @@ PREDICATES = (
     "name", "likes", "dislikes", "interest", "works_on", "job", "works_at",
     "lives_in", "goal", "family", "pet_name", "birthday", "note", "decision", "lesson", "task",
 )
-_LONG_KINDS = ("decision", "lesson")  # a choice and its reason, or a problem and its fix
+_LONG_KINDS = ("decision", "lesson")
 
 _PROMPT = (
     "You maintain the long-term memory of Nikki, a desktop companion, about the user. "
@@ -144,7 +141,6 @@ class ConversationReflector:
         notes = getattr(state, "notes", None)
         for predicate, value in facts:
             if predicate == "task":
-                # Suggestions only: she never adds a to-do from a guess about what you said.
                 if proposed is not None and not (notes is not None and any(value.lower() == t["text"].lower() for t in notes.pending_todos())):
                     proposed.add(value)
             elif semantic is not None:

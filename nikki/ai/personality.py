@@ -30,7 +30,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 PERSONALITY_FILE = DATA_DIR / "personality.json"
 
-# The full birth-chart vocabulary.
 TRAITS = (
     "shy",
     "funny",
@@ -44,12 +43,6 @@ TRAITS = (
     "competitive",
 )
 
-# User customization (NIKKI_PERSONALITY_PRESET): a named preset only pins
-# the traits that define it -- everything else still rolls randomly, so two
-# pets sharing a preset are recognizably the same "type" without being
-# identical. Only takes effect for traits not already present in an
-# existing personality.json (see _load_or_generate) -- an already-rolled
-# pet's chart never changes, presets only steer a *new* one.
 PRESETS: dict[str, dict[str, float]] = {
     "calm": {"lazy": 0.7, "mischievous": 0.1, "competitive": 0.2},
     "curious": {"curious": 0.9, "explorer": 0.8},
@@ -98,7 +91,6 @@ class Personality:
 
     def _load_or_generate(self, seed: int | None) -> dict[str, float]:
         rng = random.Random(seed)
-        # Phase 13: unified save helper returns {} on missing/corrupt files.
         data = load_json(self._path, {})
         loaded: dict[str, float] = {}
         if isinstance(data, dict):
@@ -107,28 +99,21 @@ class Personality:
                     if t in data:
                         loaded[t] = _clamp01(float(data[t]))
                 except (TypeError, ValueError):
-                    pass  # one bad trait shouldn't poison the whole chart
+                    pass
         preset = PRESETS.get(preset_name(), {})
         traits = {t: loaded.get(t, preset.get(t, round(rng.random(), 3))) for t in TRAITS}
         if len(loaded) != len(TRAITS):
-            # First run (or a missing/incomplete/corrupt file): persist the
-            # full chart now so it's the same pet on every later launch. Note
-            # this makes Personality the one store that writes at construction
-            # time (Affection/Needs save lazily on mutation) -- by design,
-            # since a birth chart must exist before the pet starts acting.
             self._save(traits)
         return traits
 
     def _save(self, traits: dict[str, float]) -> None:
-        save_json_atomic(self._path, traits)  # Phase 13: atomic write
+        save_json_atomic(self._path, traits)
 
 
     def traits(self) -> dict[str, float]:
         """A copy of the birth chart -- never the internal dict, so callers
         can't mutate the pet's personality by accident."""
         return dict(self._traits)
-
-    # -- Knob multipliers (read-only; applied where ui.py reads the knobs) --
 
     def sit_chance_factor(self) -> float:
         """Lazy pets sit more often: SIT_CHANCE * this."""
@@ -155,8 +140,6 @@ class Personality:
         """Curious pets shadow the cursor more often, shy pets less --
         the product of both traits' factors, applied to _FOLLOW_CHANCE."""
         return factor(self._traits["curious"], boost=True) * factor(self._traits["shy"], boost=False)
-
-    # -- Previously-reserved traits (now wired; shy/smart remain reserved) --
 
     def talkative_quip_interval_factor(self) -> float:
         """Talkative pets wait less between unprompted idle remarks: the

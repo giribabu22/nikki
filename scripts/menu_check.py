@@ -26,11 +26,11 @@ os.environ.update(
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
-from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMessageBox
 
 app = QApplication([])
 
-from nikki.interaction import tts  # noqa: E402
+from nikki.interaction import tts
 
 tts._HAS_OMNIVOICE = False
 tts._LIGHT_VOICE = False
@@ -38,7 +38,6 @@ tts._OMNIVOICE_MISSING = "menu check"
 spoken = []
 tts.add_said_listener(lambda text, mood=None, priority=None: spoken.append(text))
 
-# Side effects to record instead of perform.
 recorded = []
 
 
@@ -51,31 +50,29 @@ def recorder(name):
 QMessageBox.exec = lambda self: recorded.append(f"messagebox:{self.windowTitle()}") or 0
 QDialog.exec = lambda self: recorded.append(f"dialog:{self.windowTitle()}") or 0
 QInputDialog.getText = staticmethod(lambda *a, **k: ("", False))
-import webbrowser  # noqa: E402
+import webbrowser
 
 webbrowser.open = recorder("webbrowser.open")
-from nikki.companion import info  # noqa: E402
+from nikki.companion import info
 
 info.open_gold_dashboard = recorder("gold dashboard (browser)")
 info.gold_opportunity = recorder("gold_opportunity (network)")
 
-from nikki.core.intents import REGISTRY  # noqa: E402
-from nikki.automation import commands  # noqa: E402,F401  (registers intents)
-from nikki.ui import bubble as ui  # noqa: E402
+from nikki.core.intents import REGISTRY
+from nikki.automation import commands
+from nikki.ui import bubble as ui
 
-from nikki.avatar import sprites  # noqa: E402
-from nikki.core.bus import EventBus  # noqa: E402
+from nikki.avatar import sprites
+from nikki.core.bus import EventBus
 
-# Same construction as bubble.run(), minus worker.start() (no mic loop).
 worker = ui.BrowserWorker(EventBus())
 sprites.set_skin(worker.state.appearance.skin_name)
 submitted = []
-worker.submit_command = submitted.append  # queue nothing: commands are checked, not run
+worker.submit_command = submitted.append
 bubble = ui.Bubble(worker)
 QApplication.quit = staticmethod(recorder("app.quit"))
 print("built the real worker and window", flush=True)
 
-# Only now: errors raised inside menu handlers are recorded, not printed.
 errors = []
 _hook = sys.excepthook
 
@@ -86,8 +83,6 @@ def capture(exc_type, exc, tb):
 
 sys.excepthook = capture
 
-# Methods that start the camera, re-enroll the face, or quit: checked for
-# wiring only, never run.
 NOT_RUN = {"Start gesture control", "Stop gesture control", "Re-enroll face", "Quit",
            "Start hand play", "Stop hand play"}
 
@@ -99,7 +94,7 @@ def walk(menu, path=()):
         label = action.text()
         sub = action.menu()
         if sub is not None:
-            sub.aboutToShow.emit()  # menus that fill themselves on open
+            sub.aboutToShow.emit()
             yield from walk(sub, path + (label,))
         else:
             yield path + (label,), action
@@ -108,7 +103,7 @@ def walk(menu, path=()):
 results = []
 for path, action in walk(bubble._menu):
     name = " > ".join(path)
-    if path[-1] in NOT_RUN or path[0] == "Hand play mode":  # a mode pick starts hand play
+    if path[-1] in NOT_RUN or path[0] == "Hand play mode":
         results.append((name, "wired (not run: camera/face/quit)", ""))
         continue
     if not action.isEnabled():

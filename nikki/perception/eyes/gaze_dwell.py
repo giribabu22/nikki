@@ -25,7 +25,7 @@ GAZE_EXIT = "gaze_exit"
 
 @dataclass(frozen=True)
 class DwellEvent:
-    event_type: str  # GAZE_ENTER, GAZE_STABLE, GAZE_DWELL, GAZE_EXIT
+    event_type: str
     target_name: Optional[str]
     duration_s: float
     timestamp: float
@@ -57,19 +57,16 @@ class GazeDwellDetector:
         now = cursor.timestamp
         current_target_name = cursor.target.name if cursor.target else None
 
-        # Check if cursor is still within the active target or radius anchor
         same_target = False
         if current_target_name is not None and current_target_name == self._active_target_name:
             same_target = True
         elif current_target_name is None and self._active_target_name is None and self._anchor_pos is not None:
-            # Free-space dwell: check distance to initial anchor point
             dx = cursor.x - self._anchor_pos[0]
             dy = cursor.y - self._anchor_pos[1]
             if (dx * dx + dy * dy) <= (self.radius_px * self.radius_px):
                 same_target = True
 
         if not same_target:
-            # Gaze moved to a different target or outside tolerance
             if self._active_target_name is not None or self._anchor_pos is not None:
                 duration = (now - self._enter_time) if self._enter_time is not None else 0.0
                 events.append(
@@ -82,7 +79,6 @@ class GazeDwellDetector:
                     )
                 )
 
-            # Start tracking new target / fixation region
             self._active_target_name = current_target_name
             self._anchor_pos = (cursor.x, cursor.y)
             self._enter_time = now
@@ -100,7 +96,6 @@ class GazeDwellDetector:
             )
             return events
 
-        # Continuation of existing fixation
         if self._enter_time is None:
             self._enter_time = now
 

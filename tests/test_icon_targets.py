@@ -22,22 +22,18 @@ class _FixedRng:
         return self.roll
 
 
-# -- icon zone geometry ----------------------------------------------------
-
 def test_icon_zone_is_top_left_and_on_screen():
     (x_lo, x_hi), (y_lo, y_hi) = icon_zone(1920, 1080, 60, 60)
     assert x_lo == 0 and y_lo == 0
     assert x_hi <= 1920 - 60 and y_hi <= 1080 - 60
-    assert x_hi < 1920 / 2  # icons hug the left edge, not the center
-    assert y_hi < 1080 / 2  # ...and the top half
+    assert x_hi < 1920 / 2
+    assert y_hi < 1080 / 2
 
 
 def test_icon_zone_clamps_for_tiny_screen():
     (x_lo, x_hi), (y_lo, y_hi) = icon_zone(100, 100, 60, 60)
-    assert x_hi <= 40 and y_hi <= 40  # clamped to keep the pet on-screen
+    assert x_hi <= 40 and y_hi <= 40
 
-
-# -- frequency dice --------------------------------------------------------
 
 def test_roll_always_peeks_at_chance_one():
     assert roll_icon_peek(1.0, rng=_FixedRng(roll=0.99)) is True
@@ -52,30 +48,22 @@ def test_roll_respects_threshold():
     assert roll_icon_peek(0.5, rng=_FixedRng(roll=0.5)) is False
 
 
-# -- pick respects blocked rects -------------------------------------------
-
 def test_pick_returns_free_spot_when_zone_open():
-    # No blocked rects -> the fixed candidate is used directly.
     x, y = pick_icon_spot(1920, 1080, 60, 60, rects=[], rng=_FixedRng(value=100))
     assert (x, y) == (100, 100)
     assert x <= 1920 - 60 and y <= 1080 - 60
 
 
 def test_pick_avoids_blocked_rects():
-    # Block the entire screen: every candidate overlaps, so the picker
-    # settles for its last candidate (best-effort, never blocks the pet).
     x, y = pick_icon_spot(
         1920, 1080, 60, 60,
-        rects=[(0, 0, 2000, 1200)],  # one giant window covering everything
+        rects=[(0, 0, 2000, 1200)],
         rng=_FixedRng(value=10),
     )
-    assert 0 <= x <= 1920 and 0 <= y <= 1080  # still returns *something* on-screen
+    assert 0 <= x <= 1920 and 0 <= y <= 1080
 
 
 def test_pick_uses_default_blocked_rects():
-    # No rects passed -> falls back to window_avoid.blocked_rects(); that
-    # returns [] on non-Windows (or a cached list on Windows), so the call
-    # must never raise and must return an in-zone spot.
     x, y = pick_icon_spot(1920, 1080, 60, 60, rng=_FixedRng(value=0))
     assert 0 <= x <= 1920 - 60 and 0 <= y <= 1080 - 60
 

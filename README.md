@@ -53,9 +53,10 @@ already has, so there's no browser to download. Elsewhere, or with
 
 The heavy features are optional extras, each a separate install (see the
 bottom of [requirements.txt](requirements.txt), or `pip install -e .[name]`):
-`hq-voice` (OmniVoice), `gestures` (hand-gesture control), `local-brain`
-(on-device LLM) and `embeddings` (neural memory recall). A feature whose
-extra is missing says so and stays off.
+`hq-voice` (OmniVoice), `gestures` (hand-gesture control) and
+`local-brain` (on-device LLM). A feature whose extra is missing says so
+and stays off. Neural memory recall needs no extra: it runs on onnxruntime
+(`python scripts/fetch_embed_model.py` fetches its model once).
 
 On first start, a short setup asks your name and city. Every setting in
 `.env` is optional. [.env.example](.env.example) documents each one: the AI

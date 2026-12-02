@@ -191,12 +191,13 @@ def request_ui_confirmation(
     is_destructive: bool = True,
 ) -> bool:
     """Helper to launch confirmation dialog on the Qt main loop, returning bool.
-    Safe to call from any background worker thread."""
+    Safe to call from any background worker thread. With no Qt application
+    there is nobody to ask, so the answer is no."""
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance()
     if app is None:
-        return True
+        return False
 
     if app.thread() == QThread.currentThread():
         dlg = InteractiveConfirmationDialog(

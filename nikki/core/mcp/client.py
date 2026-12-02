@@ -81,6 +81,13 @@ class MCPClient:
         """Check if MCP client has tools registered and ready."""
         return self._initialized or len(self.registry.get_all_schemas()) > 0
 
+    def server_status(self) -> Dict[str, str]:
+        """Each configured server: connected, idle, down, or disabled."""
+        return {
+            name: (self.connections[name].status if cfg.enabled and name in self.connections else "disabled")
+            for name, cfg in self.configs.items()
+        }
+
     def list_active_tools(self) -> List[str]:
         """List the names of all active registered MCP tools."""
         return [s["function"]["name"] for s in self.registry.get_all_schemas() if "function" in s]

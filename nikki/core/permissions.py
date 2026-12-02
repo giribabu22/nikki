@@ -27,37 +27,37 @@ DEFAULT_PERMISSIONS: dict[str, bool] = {
 
 PERMISSION_METADATA: dict[str, dict[str, str]] = {
     "win_control": {
-        "title": "Control Windows OS Windows",
+        "title": "Control app windows",
         "description": "Allow Nikki to minimize, focus, resize, reposition, and organize application windows.",
         "icon": "🪟",
         "category": "System Control",
     },
     "browser_tabs": {
-        "title": "Access & Automate Browser Tabs",
+        "title": "Use your browser tabs",
         "description": "Allow Nikki to inspect active tabs, navigate websites, and perform web actions.",
         "icon": "🌐",
         "category": "Web & Browser",
     },
     "personal_info": {
-        "title": "Personal Info, Calendar & Memory",
+        "title": "Personal info, calendar and memory",
         "description": "Allow Nikki to access your personal calendar (.ics), notes, reminders, memory, and clipboard.",
         "icon": "🔒",
         "category": "Privacy",
     },
     "mic_access": {
-        "title": "Microphone Audio Access",
+        "title": "Microphone",
         "description": "Allow Nikki to listen to your voice for speech commands and conversations.",
         "icon": "🎙️",
         "category": "Hardware",
     },
     "camera_access": {
-        "title": "Camera & Vision Access",
+        "title": "Camera",
         "description": "Allow Nikki to use the webcam for head-steering, hand gestures, and ambient presence detection.",
         "icon": "📷",
         "category": "Hardware",
     },
     "screen_inspection": {
-        "title": "Screen Inspection & Vision",
+        "title": "See your screen",
         "description": "Allow Nikki to capture the active window when you ask 'look at my screen' or 'help with this code'.",
         "icon": "🖥️",
         "category": "Vision",

@@ -68,9 +68,9 @@ NEEDS_BRAIN = (
 HOW_TO_TALK = (
     ("🖱️", "Click Nikki", "Click the character on your desktop, wait for the listening glow, then speak."),
     ("⌨️", "Talk hotkey", "Press {hotkey} anywhere in Windows, then speak."),
-    ("💬", "Type instead", "Use the chat box on the Hub's Assistant tab: no microphone needed."),
+    ("💬", "Type instead", "Use the chat box on the Hub's Chat tab: no microphone needed."),
     ("❓", "Ask for help", "Say \"help\" or \"what can you do?\" and she lists her commands."),
-    ("🖱️", "Right-click Nikki", "Opens her menu: settings, appearance, mute, the Hub and quit."),
+    ("🖱️", "Right-click Nikki", "Opens her menu: settings, appearance, mute, the Nikki Hub and quit."),
 )
 
 
@@ -504,8 +504,8 @@ class OnboardingWizard(QDialog):
         self._open_hub_box = QCheckBox("Open the Nikki Hub every time Nikki starts")
         self._open_hub_box.setChecked(os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"))
         layout.addWidget(self._open_hub_box)
-        note = QLabel("You can always reopen this guide from the Hub → \"How to Use & Guide\" tab, "
-                      "or right-click me → Hub.")
+        note = QLabel("You can run this setup again from the Hub's Help tab. "
+                      "To open the Hub any time, right-click me → Open Nikki Hub.")
         note.setWordWrap(True)
         note.setStyleSheet(_MUTED)
         layout.addWidget(note)

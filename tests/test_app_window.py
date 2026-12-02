@@ -35,11 +35,12 @@ def test_app_window_instantiation():
     win = NikkiAppWindow(worker=worker_mock)
     assert win is not None
     assert win.tabs.count() == 5
-    assert "Assistant" in win.tabs.tabText(0)
+    assert "Chat" in win.tabs.tabText(0)
     assert "Devices" in win.tabs.tabText(1)
-    assert "Model Hub" in win.tabs.tabText(2)
+    assert "AI Brain" in win.tabs.tabText(2)
     assert "Settings" in win.tabs.tabText(3)
-    assert "Guide" in win.tabs.tabText(4)
+    assert "Help" in win.tabs.tabText(4)
+    assert all("&" not in win.tabs.tabText(i).replace("&&", "") for i in range(win.tabs.count()))
     win.close()
 
 

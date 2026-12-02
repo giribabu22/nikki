@@ -56,7 +56,7 @@ class MenuMixin:
         Talk / Today / Activities / Appearance / Settings / Quit."""
         menu = QMenu()
         menu.setAccessibleName("Nikki menu")
-        menu.addAction("✨ Nikki Control Hub / App...", self.open_app_window)
+        menu.addAction("✨ Open Nikki Hub...", self.open_app_window)
         menu.addAction("👁️ Show/Hide Desktop Avatar", self.toggle_avatar_visible)
         menu.addSeparator()
 
@@ -71,7 +71,7 @@ class MenuMixin:
         menu.addSeparator()
 
         today_menu = menu.addMenu("Today")
-        today_menu.addAction("Day View & Notes...", self._show_day_view)
+        today_menu.addAction("Day View and Notes...", self._show_day_view)
         today_menu.addAction("Reflection Dashboard...", self._show_dashboard)
         today_menu.addAction("Conversation History...", self._show_conversation_history)
 
@@ -105,7 +105,7 @@ class MenuMixin:
         self._window_sit_action.setChecked(self._window_sit_enabled)
         settings_menu.addSeparator()
         settings_menu.addAction("Re-enroll face", self._reenroll_face)
-        settings_menu.addAction("Setup & API Keys...", self._show_setup)
+        settings_menu.addAction("Setup and API Keys...", self._show_setup)
         settings_menu.addAction("Download Voice Models...", self._show_model_downloader)
         self._crash_action = settings_menu.addAction("Opt-in Crash Reports", self._toggle_crash_reports)
         self._crash_action.setCheckable(True)
@@ -242,7 +242,7 @@ class MenuMixin:
         gold_menu = parent_menu.addMenu("Gold Buying Opportunity")
         gold_menu.addAction("Open Gold Dashboard 📊", info.open_gold_dashboard)
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Gold Price & Score", lambda: self.worker.submit_command("gold price"))
+        gold_menu.addAction("Check Gold Price and Score", lambda: self.worker.submit_command("gold price"))
         gold_menu.addAction("Live Rates (24K Pure)", lambda: info.gold_opportunity(carat="24k"))
         gold_menu.addAction("Live Rates (22K Jewellery)", lambda: info.gold_opportunity(carat="22k"))
         gold_menu.addAction("Live Rates (18K Diamond)", lambda: info.gold_opportunity(carat="18k"))

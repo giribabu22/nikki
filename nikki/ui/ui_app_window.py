@@ -9,6 +9,7 @@ directly within the app with no technical knowledge required.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ import numpy as np
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -335,7 +337,7 @@ class NikkiAppWindow(QMainWindow):
         self._bubble = bubble
         self._worker = worker or (bubble.worker if bubble else None)
 
-        self.setWindowTitle("Nikki Companion Hub")
+        self.setWindowTitle("Nikki Hub")
         self.resize(980, 740)
         self.setMinimumSize(860, 620)
 
@@ -381,6 +383,8 @@ class NikkiAppWindow(QMainWindow):
             f"QCheckBox {{ color: #e2e8f0; font-size: 13px; spacing: 8px; }}"
             f"QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid #475569; background-color: #0b0f19; }}"
             f"QCheckBox::indicator:checked {{ background-color: #6366f1; border-color: #6366f1; }}"
+            f"QScrollArea {{ background: transparent; border: none; }}"
+            f"QScrollArea > QWidget > QWidget {{ background: transparent; }}"
             f"QScrollBar:vertical {{ border: none; background: #0b0f19; width: 10px; border-radius: 5px; }}"
             f"QScrollBar::handle:vertical {{ background: #334155; min-height: 20px; border-radius: 5px; }}"
             f"QScrollBar::handle:vertical:hover {{ background: #475569; }}"
@@ -397,7 +401,7 @@ class NikkiAppWindow(QMainWindow):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title_lbl = QLabel("✨ Nikki Companion Hub")
+        title_lbl = QLabel("✨ Nikki Hub")
         title_lbl.setStyleSheet("font-size: 21px; font-weight: 800; color: #c4b5fd; letter-spacing: 0.5px;")
 
         status_sub_row = QHBoxLayout()
@@ -422,7 +426,7 @@ class NikkiAppWindow(QMainWindow):
 
         header.addStretch()
 
-        self._doctor_btn = QPushButton("🩺 System Doctor")
+        self._doctor_btn = QPushButton("🩺 Fix Problems")
         self._doctor_btn.setStyleSheet(
             "QPushButton { background-color: #1e293b; color: #38bdf8; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 1px solid #0284c7; }"
             "QPushButton:hover { background-color: #0369a1; color: white; }"
@@ -431,7 +435,7 @@ class NikkiAppWindow(QMainWindow):
         self._doctor_btn.clicked.connect(self._open_system_doctor)
         header.addWidget(self._doctor_btn)
 
-        self._avatar_toggle_btn = QPushButton("👁️ Hide Desktop Avatar")
+        self._avatar_toggle_btn = QPushButton("👁️ Hide Nikki")
         self._avatar_toggle_btn.setToolTip("Show or hide the floating desktop avatar overlay")
         self._avatar_toggle_btn.clicked.connect(self._toggle_avatar_visibility)
         header.addWidget(self._avatar_toggle_btn)
@@ -445,7 +449,7 @@ class NikkiAppWindow(QMainWindow):
         self._talk_btn.clicked.connect(self._trigger_voice_talk)
         header.addWidget(self._talk_btn)
 
-        self._quit_btn = QPushButton("✕ Exit App")
+        self._quit_btn = QPushButton("✕ Quit Nikki")
         self._quit_btn.setStyleSheet(
             "QPushButton { background-color: #1e293b; color: #94a3b8; font-weight: 600; padding: 9px 14px; border-radius: 9px; border: 1px solid #334155; }"
             "QPushButton:hover { background-color: #ef4444; color: #ffffff; border-color: #dc2626; }"
@@ -457,12 +461,57 @@ class NikkiAppWindow(QMainWindow):
         root_layout.addLayout(header)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_assistant_tab(pal), "💬 Assistant & Chat")
-        self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices & Hardware")
-        self.tabs.addTab(self._build_models_tab(pal), "🧠 AI & Model Hub")
+        self.tabs.addTab(self._build_assistant_tab(pal), "💬 Chat")
+        self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices")
+        self.tabs.addTab(self._build_models_tab(pal), "🧠 AI Brain")
         self.tabs.addTab(self._build_settings_tab(pal), "⚙️ Settings")
-        self.tabs.addTab(self._build_guide_tab(pal), "💡 How to Use & Guide")
+        self.tabs.addTab(self._build_guide_tab(pal), "❓ Help")
         root_layout.addWidget(self.tabs)
+        self._polish_widgets()
+
+    def _polish_widgets(self) -> None:
+        """Qt reads a lone "&" in button, checkbox, group and tab text as a
+        shortcut marker and shows "_" instead; a frame style without a
+        selector also leaks a border onto every label inside it."""
+        amp = re.compile(r"(?<!&)&(?!&)")
+        for button in self.findChildren(QAbstractButton):
+            if "&" in button.text():
+                button.setText(amp.sub("&&", button.text()))
+        for group in self.findChildren(QGroupBox):
+            if "&" in group.title():
+                group.setTitle(amp.sub("&&", group.title()))
+        for i in range(self.tabs.count()):
+            self.tabs.setTabText(i, amp.sub("&&", self.tabs.tabText(i)))
+        for n, frame in enumerate(self.findChildren(QFrame)):
+            style = frame.styleSheet().strip()
+            if type(frame) is QFrame and style and "{" not in style:
+                frame.setObjectName(frame.objectName() or f"hubCard{n}")
+                frame.setStyleSheet(f"QFrame#{frame.objectName()} {{ {style} }}")
+
+    def _persist_env_value(self, key: str, value: str) -> None:
+        os.environ[key] = value
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return
+        try:
+            from nikki.core.env_file import update_env
+            update_env(keystore.ENV_PATH, {key: value})
+        except Exception:
+            pass
+
+    def _refresh_speaker_devices(self) -> None:
+        current = os.getenv("NIKKI_SPEAKER", "").strip()
+        self._speaker_combo.blockSignals(True)
+        self._speaker_combo.clear()
+        self._speaker_combo.addItem("Windows default speaker", "")
+        for _index, name in tts.list_speakers():
+            self._speaker_combo.addItem(name, name)
+        self._speaker_combo.setCurrentIndex(max(self._speaker_combo.findData(current), 0))
+        self._speaker_combo.blockSignals(False)
+
+    def _on_speaker_changed(self, _index: int) -> None:
+        name = self._speaker_combo.currentData() or ""
+        tts.set_output_device(name or None)
+        self._persist_env_value("NIKKI_SPEAKER", name)
 
     def _open_system_doctor(self) -> None:
         dlg = SystemDoctorDialog(self)
@@ -547,11 +596,11 @@ class NikkiAppWindow(QMainWindow):
         avatar_col = QVBoxLayout()
         avatar_col.setSpacing(14)
 
-        grp_look = QGroupBox("Avatar & Character Styling")
+        grp_look = QGroupBox("Nikki's Look")
         grp_look_layout = QVBoxLayout(grp_look)
         grp_look_layout.setSpacing(10)
 
-        self._avatar_info_lbl = QLabel("Desktop Avatar: Visible")
+        self._avatar_info_lbl = QLabel("Nikki is on your desktop")
         self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #10b981; font-size: 12px;")
         grp_look_layout.addWidget(self._avatar_info_lbl)
 
@@ -571,7 +620,7 @@ class NikkiAppWindow(QMainWindow):
         self._skin_combo.currentTextChanged.connect(self._on_change_skin)
         grp_look_layout.addWidget(self._skin_combo)
 
-        grp_look_layout.addWidget(QLabel("Avatar Size Scale:"))
+        grp_look_layout.addWidget(QLabel("Size:"))
         scale_box = QHBoxLayout()
         self._scale_slider = QSlider(Qt.Horizontal)
         self._scale_slider.setRange(60, 150)
@@ -582,17 +631,17 @@ class NikkiAppWindow(QMainWindow):
         scale_box.addWidget(self._scale_lbl)
         grp_look_layout.addLayout(scale_box)
 
-        self._mute_chk = QCheckBox("Mute voice output (Silent mode)")
+        self._mute_chk = QCheckBox("Mute Nikki's voice")
         self._mute_chk.toggled.connect(self._on_toggle_mute)
         grp_look_layout.addWidget(self._mute_chk)
 
-        self._conv_mode_chk = QCheckBox("Keep listening after replying")
+        self._conv_mode_chk = QCheckBox("Hands-free: keep listening after she replies")
         self._conv_mode_chk.toggled.connect(self._on_toggle_conv_mode)
         grp_look_layout.addWidget(self._conv_mode_chk)
 
         avatar_col.addWidget(grp_look)
 
-        grp_actions = QGroupBox("Interactive Actions & Props")
+        grp_actions = QGroupBox("Quick Moves")
         grp_act_layout = QGridLayout(grp_actions)
         grp_act_layout.setSpacing(8)
 
@@ -638,22 +687,22 @@ class NikkiAppWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(16)
 
-        mic_grp = QGroupBox("🎙️ Microphone & Hearing Input")
+        mic_grp = QGroupBox("🎙️ Microphone and Speaker")
         mic_layout = QVBoxLayout(mic_grp)
         mic_layout.setSpacing(12)
 
-        mic_layout.addWidget(QLabel("Select Input Microphone:"))
+        mic_layout.addWidget(QLabel("Microphone you talk into:"))
         self._mic_combo = QComboBox()
         self._mic_combo.currentIndexChanged.connect(self._on_mic_device_changed)
         mic_layout.addWidget(self._mic_combo)
 
-        mic_layout.addWidget(QLabel("Speech Recognition Engine:"))
+        mic_layout.addWidget(QLabel("Speech recognition:"))
         self._stt_backend_combo = QComboBox()
-        self._stt_backend_combo.addItems(["Local Whisper (Offline & Private)", "Google Web Speech (Cloud Fallback)"])
+        self._stt_backend_combo.addItems(["On this PC (private, works offline)", "Google online (needs internet)"])
         self._stt_backend_combo.currentIndexChanged.connect(self._on_stt_backend_changed)
         mic_layout.addWidget(self._stt_backend_combo)
 
-        mic_layout.addWidget(QLabel("Live Microphone Input Level:"))
+        mic_layout.addWidget(QLabel("Sound level (moves when you talk):"))
         self._mic_meter = QProgressBar()
         self._mic_meter.setRange(0, 100)
         self._mic_meter.setValue(0)
@@ -665,37 +714,47 @@ class NikkiAppWindow(QMainWindow):
         mic_layout.addWidget(self._mic_meter)
 
         test_mic_box = QHBoxLayout()
-        self._test_mic_btn = QPushButton("🎤 Test Microphone (3s Speak Test)")
+        self._test_mic_btn = QPushButton("🎤 Test microphone (speak for 3 seconds)")
         self._test_mic_btn.setStyleSheet("font-weight: bold; background-color: #3b82f6; color: white;")
         self._test_mic_btn.clicked.connect(self._on_test_microphone)
         test_mic_box.addWidget(self._test_mic_btn)
         mic_layout.addLayout(test_mic_box)
 
-        self._test_mic_result = QLabel("Status: Ready to test")
+        self._test_mic_result = QLabel("Press Test and say something.")
         self._test_mic_result.setStyleSheet("color: #94a3b8; font-size: 12px;")
         self._test_mic_result.setWordWrap(True)
         mic_layout.addWidget(self._test_mic_result)
 
-        refresh_mics_btn = QPushButton("🔄 Refresh Audio Devices")
+        refresh_mics_btn = QPushButton("🔄 Refresh devices")
         refresh_mics_btn.clicked.connect(self._refresh_mic_devices)
         mic_layout.addWidget(refresh_mics_btn)
+
+        speaker_title = QLabel("🔊 Speaker (where Nikki's voice plays):")
+        speaker_title.setStyleSheet("font-weight: 700; color: #a5b4fc; margin-top: 10px;")
+        mic_layout.addWidget(speaker_title)
+        self._speaker_combo = QComboBox()
+        self._speaker_combo.currentIndexChanged.connect(self._on_speaker_changed)
+        mic_layout.addWidget(self._speaker_combo)
+        test_speaker_btn = QPushButton("▶ Play test voice")
+        test_speaker_btn.clicked.connect(self._on_test_voice)
+        mic_layout.addWidget(test_speaker_btn)
 
         mic_layout.addStretch()
         layout.addWidget(mic_grp, 1)
 
-        cam_grp = QGroupBox("📷 Camera & Vision Controls")
+        cam_grp = QGroupBox("📷 Camera (optional)")
         cam_layout = QVBoxLayout(cam_grp)
         cam_layout.setSpacing(12)
 
         cam_sel_row = QHBoxLayout()
-        cam_sel_row.addWidget(QLabel("Camera Device:"))
+        cam_sel_row.addWidget(QLabel("Camera:"))
         self._cam_combo = QComboBox()
         self._cam_combo.currentIndexChanged.connect(self._on_camera_device_changed)
         cam_sel_row.addWidget(self._cam_combo, 1)
         cam_layout.addLayout(cam_sel_row)
 
         cam_backend_row = QHBoxLayout()
-        cam_backend_row.addWidget(QLabel("Video System:"))
+        cam_backend_row.addWidget(QLabel("Driver (advanced):"))
         self._cam_backend_combo = QComboBox()
         self._cam_backend_combo.addItems(["dshow (DirectShow - Standard)", "msmf (Media Foundation)", "any (Auto)"])
         self._cam_backend_combo.currentTextChanged.connect(self._on_camera_backend_changed)
@@ -716,15 +775,15 @@ class NikkiAppWindow(QMainWindow):
         preview_btns.addWidget(rescan_cam_btn)
         cam_layout.addLayout(preview_btns)
 
-        self._gesture_chk = QCheckBox("Gesture Control (Move Nikki with head & hands)")
+        self._gesture_chk = QCheckBox("Control Nikki with head and hand gestures")
         self._gesture_chk.toggled.connect(self._on_toggle_gesture_control)
         cam_layout.addWidget(self._gesture_chk)
 
-        self._presence_chk = QCheckBox("Presence Detection (Greet you when you sit at your PC)")
+        self._presence_chk = QCheckBox("Say hi when I sit down at my PC")
         self._presence_chk.toggled.connect(self._on_toggle_presence)
         cam_layout.addWidget(self._presence_chk)
 
-        self._proactive_chk = QCheckBox("Proactive Screen Vision (Help analyze active work & errors)")
+        self._proactive_chk = QCheckBox("Watch my screen for errors and offer help")
         self._proactive_chk.toggled.connect(self._on_toggle_proactive_vision)
         cam_layout.addWidget(self._proactive_chk)
 
@@ -757,9 +816,9 @@ class NikkiAppWindow(QMainWindow):
 
         hero_text_col = QVBoxLayout()
         hero_text_col.setSpacing(2)
-        hero_title = QLabel("AI Intelligence & Model Hub")
+        hero_title = QLabel("Nikki's AI Brain")
         hero_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #f8fafc;")
-        self._hub_overview_lbl = QLabel("Configure how Nikki thinks, speaks, and listens. Local & Cloud options supported.")
+        self._hub_overview_lbl = QLabel("Choose how Nikki thinks, speaks and listens. Free private options run on this PC; cloud options need an API key.")
         self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #94a3b8;")
         hero_text_col.addWidget(hero_title)
         hero_text_col.addWidget(self._hub_overview_lbl)
@@ -791,18 +850,18 @@ class NikkiAppWindow(QMainWindow):
         hw_l.addLayout(hw_text_col, 1)
         content_layout.addWidget(hw_card)
 
-        llm_grp = QGroupBox("🧠 Nikki's AI Brain (Language & Intelligence)")
+        llm_grp = QGroupBox("🧠 Thinking (AI brain)")
         llm_layout = QVBoxLayout(llm_grp)
         llm_layout.setSpacing(12)
 
         llm_info = QLabel(
-            "Nikki can think using a 100% private Local Model on your PC (Ollama), or ultra-fast Google Gemini Cloud."
+            "Pick where Nikki thinks: free and private on this PC with Ollama, or in the cloud with an API key (for example Google Gemini)."
         )
         llm_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         llm_layout.addWidget(llm_info)
 
         prov_row = QHBoxLayout()
-        prov_lbl = QLabel("Choose Engine:")
+        prov_lbl = QLabel("Brain:")
         prov_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
         prov_row.addWidget(prov_lbl)
         self._llm_provider_combo = QComboBox()
@@ -839,7 +898,7 @@ class NikkiAppWindow(QMainWindow):
         ollama_status_row.addWidget(self._download_ollama_site_btn)
         ollama_card_layout.addLayout(ollama_status_row)
 
-        quick_dl_lbl = QLabel("One-Click Recommended Models for Ollama:")
+        quick_dl_lbl = QLabel("Recommended models (one click to install):")
         quick_dl_lbl.setStyleSheet("color: #cbd5e1; font-weight: 600; font-size: 12px;")
         ollama_card_layout.addWidget(quick_dl_lbl)
 
@@ -887,7 +946,7 @@ class NikkiAppWindow(QMainWindow):
         llm_layout.addLayout(url_row)
 
         model_row = QHBoxLayout()
-        model_lbl = QLabel("Model Tag / Name:")
+        model_lbl = QLabel("Model name:")
         model_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
         model_row.addWidget(model_lbl)
         self._llm_model_input = QLineEdit()
@@ -901,7 +960,7 @@ class NikkiAppWindow(QMainWindow):
         llm_layout.addLayout(model_row)
 
         key_row = QHBoxLayout()
-        key_lbl = QLabel("API Key / Password:")
+        key_lbl = QLabel("API key:")
         key_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
         key_row.addWidget(key_lbl)
         self._api_key_input = QLineEdit()
@@ -945,7 +1004,7 @@ class NikkiAppWindow(QMainWindow):
 
         content_layout.addWidget(llm_grp)
 
-        tts_grp = QGroupBox("🗣️ Voice Synthesis (Speech Output)")
+        tts_grp = QGroupBox("🗣️ Nikki's Voice")
         tts_layout = QVBoxLayout(tts_grp)
         tts_layout.setSpacing(8)
 
@@ -975,7 +1034,7 @@ class NikkiAppWindow(QMainWindow):
         tts_layout.addWidget(self._tts_progress)
         content_layout.addWidget(tts_grp)
 
-        stt_grp = QGroupBox("👂 Offline Speech Recognition (Whisper STT)")
+        stt_grp = QGroupBox("👂 Understanding Your Speech")
         stt_layout = QVBoxLayout(stt_grp)
         stt_layout.setSpacing(8)
 
@@ -1001,7 +1060,7 @@ class NikkiAppWindow(QMainWindow):
         stt_layout.addWidget(self._stt_progress)
         content_layout.addWidget(stt_grp)
 
-        deps_grp = QGroupBox("📦 Machine Learning Packages & Libraries")
+        deps_grp = QGroupBox("📦 Extra Components")
         deps_layout = QVBoxLayout(deps_grp)
         deps_layout.setSpacing(8)
 
@@ -1039,16 +1098,16 @@ class NikkiAppWindow(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
 
-        grp_profile = QGroupBox("User Profile & Location")
+        grp_profile = QGroupBox("About You")
         prof_layout = QGridLayout(grp_profile)
         prof_layout.setSpacing(10)
 
-        prof_layout.addWidget(QLabel("Your Name / Nickname:"), 0, 0)
+        prof_layout.addWidget(QLabel("What should Nikki call you?"), 0, 0)
         self._user_name_input = QLineEdit()
         self._user_name_input.setText(config.OWNER_NAME)
         prof_layout.addWidget(self._user_name_input, 0, 1)
 
-        prof_layout.addWidget(QLabel("Home City (Weather):"), 1, 0)
+        prof_layout.addWidget(QLabel("Your city (for weather):"), 1, 0)
         self._city_input = QLineEdit()
         self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", "New York"))
         prof_layout.addWidget(self._city_input, 1, 1)
@@ -1061,11 +1120,11 @@ class NikkiAppWindow(QMainWindow):
         layout.addWidget(grp_profile)
 
         from nikki.core import permissions as perms_mod
-        grp_perms = QGroupBox("🛡️ Windows OS Access & Permissions")
+        grp_perms = QGroupBox("🛡️ What Nikki Can Access")
         perms_layout = QVBoxLayout(grp_perms)
         perms_layout.setSpacing(8)
 
-        perms_info = QLabel("Configure what Nikki is allowed to access and automate on this PC:")
+        perms_info = QLabel("Untick anything you don't want Nikki to use. Changes apply right away; hover an item for details.")
         perms_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         perms_layout.addWidget(perms_info)
 
@@ -1080,7 +1139,7 @@ class NikkiAppWindow(QMainWindow):
             perms_layout.addWidget(chk)
 
         perm_btn_row = QHBoxLayout()
-        manage_perms_btn = QPushButton("Open Permissions Wizard...")
+        manage_perms_btn = QPushButton("Explain each permission…")
         manage_perms_btn.clicked.connect(self._on_open_permissions_dialog)
         perm_btn_row.addWidget(manage_perms_btn)
         perm_btn_row.addStretch()
@@ -1088,7 +1147,7 @@ class NikkiAppWindow(QMainWindow):
 
         layout.addWidget(grp_perms)
 
-        grp_app = QGroupBox("Application Preferences")
+        grp_app = QGroupBox("Preferences")
         app_layout = QVBoxLayout(grp_app)
         app_layout.setSpacing(10)
 
@@ -1138,7 +1197,7 @@ class NikkiAppWindow(QMainWindow):
         welcome_layout.setSpacing(8)
 
         welcome_title_row = QHBoxLayout()
-        welcome_title = QLabel("👋 Welcome to Nikki! Your AI Companion & Assistant")
+        welcome_title = QLabel("👋 Welcome to Nikki")
         welcome_title.setStyleSheet("font-size: 18px; font-weight: 800; color: #a5b4fc;")
         welcome_title_row.addWidget(welcome_title)
         welcome_title_row.addStretch()
@@ -1151,94 +1210,24 @@ class NikkiAppWindow(QMainWindow):
         welcome_layout.addLayout(welcome_title_row)
 
         welcome_desc = QLabel(
-            "Nikki lives on your desktop as an autonomous character. "
-            "She talks naturally by voice, inspects your screen, helps with PC tasks, "
-            "plays music, sets reminders, and keeps you company throughout your day.\n\n"
-            "This guide makes everything easy to explore—no technical expertise required!"
+            "Nikki is a desktop companion who listens, talks back and helps with everyday PC tasks: "
+            "timers, reminders, music, weather, opening apps and more.\n\n"
+            "New here? Press \"Run Getting-Started Setup\". It takes about two minutes and sets up "
+            "your microphone, speaker, camera and permissions."
         )
         welcome_desc.setWordWrap(True)
         welcome_desc.setStyleSheet("color: #cbd5e1; font-size: 13px; line-height: 1.5;")
         welcome_layout.addWidget(welcome_desc)
         content_layout.addWidget(welcome_frame)
 
-        setup_box = QGroupBox("📋 3-Step Quick Setup Checklist")
-        setup_layout = QVBoxLayout(setup_box)
-        setup_layout.setSpacing(12)
-
-        step1_frame = QFrame()
-        step1_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
-        step1_layout = QHBoxLayout(step1_frame)
-        step1_icon = QLabel("👂 & 🗣️")
-        step1_icon.setStyleSheet("font-size: 24px;")
-        step1_layout.addWidget(step1_icon)
-
-        step1_text = QVBoxLayout()
-        step1_title = QLabel("Step 1: Hearing & Voice Check")
-        step1_title.setStyleSheet("font-weight: 700; color: #f8fafc; font-size: 13px;")
-        step1_desc = QLabel("Ensure your microphone is selected and Nikki's voice is downloaded.")
-        step1_desc.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        step1_text.addWidget(step1_title)
-        step1_text.addWidget(step1_desc)
-        step1_layout.addLayout(step1_text, 1)
-
-        test_both_btn = QPushButton("🔊 Test Voice Now")
-        test_both_btn.clicked.connect(self._on_test_voice)
-        step1_layout.addWidget(test_both_btn)
-        setup_layout.addWidget(step1_frame)
-
-        step2_frame = QFrame()
-        step2_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
-        step2_layout = QHBoxLayout(step2_frame)
-        step2_icon = QLabel("🧠")
-        step2_icon.setStyleSheet("font-size: 24px;")
-        step2_layout.addWidget(step2_icon)
-
-        step2_text = QVBoxLayout()
-        step2_title = QLabel("Step 2: Connect Nikki's AI Brain")
-        step2_title.setStyleSheet("font-weight: 700; color: #f8fafc; font-size: 13px;")
-        step2_desc = QLabel("Choose either 100% Free Local Ollama (Private on your PC) or Google Gemini Cloud.")
-        step2_desc.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        step2_text.addWidget(step2_title)
-        step2_text.addWidget(step2_desc)
-        step2_layout.addLayout(step2_text, 1)
-
-        goto_brain_btn = QPushButton("Open AI Brain Tab ➜")
-        goto_brain_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold;")
-        goto_brain_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
-        step2_layout.addWidget(goto_brain_btn)
-        setup_layout.addWidget(step2_frame)
-
-        step3_frame = QFrame()
-        step3_frame.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
-        step3_layout = QHBoxLayout(step3_frame)
-        step3_icon = QLabel("👤")
-        step3_icon.setStyleSheet("font-size: 24px;")
-        step3_layout.addWidget(step3_icon)
-
-        step3_text = QVBoxLayout()
-        step3_title = QLabel("Step 3: Tell Nikki Your Name & Location")
-        step3_title.setStyleSheet("font-weight: 700; color: #f8fafc; font-size: 13px;")
-        step3_desc = QLabel("Personalize what Nikki calls you and set your city for accurate weather.")
-        step3_desc.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        step3_text.addWidget(step3_title)
-        step3_text.addWidget(step3_desc)
-        step3_layout.addLayout(step3_text, 1)
-
-        goto_settings_btn = QPushButton("Open Settings ➜")
-        goto_settings_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(3))
-        step3_layout.addWidget(goto_settings_btn)
-        setup_layout.addWidget(step3_frame)
-
-        content_layout.addWidget(setup_box)
-
-        examples_box = QGroupBox("💡 What Can You Say or Ask Nikki? (Click to Try)")
+        examples_box = QGroupBox("💡 Things to Try (click to send)")
         examples_layout = QGridLayout(examples_box)
         examples_layout.setSpacing(12)
 
         cards_data = [
             ("🖥️ Screen Vision", "Look at my screen and tell me what you see", "Nikki inspects your desktop, active window, tabs, and terminal buffer."),
             ("⚡ PC Speed & Health", "Check my CPU load, RAM usage, and battery", "Instant report on how fast your computer is running."),
-            ("🪟 Windows Automation (MCP)", "Check my WiFi status and ping google.com", "Local MCP tools to test network, search files, and diagnose Windows."),
+            ("🪟 Network & Windows Checks", "Check my WiFi status and ping google.com", "Tests your internet, finds files and diagnoses Windows problems."),
             ("📁 Folder Organizer", "Organize my Downloads folder", "Automatically organizes downloaded files into categorized folders with confirmation."),
             ("🌤️ Live Weather", "What's the weather today?", "Live forecast for your home city."),
             ("🎵 Play Music", "Play chill lo-fi study beats on YouTube", "Hands-free music streaming right from your desktop."),
@@ -1479,12 +1468,12 @@ class NikkiAppWindow(QMainWindow):
         new_visible = not is_visible
         self._bubble.set_avatar_visible(new_visible)
         if new_visible:
-            self._avatar_toggle_btn.setText("👁️ Hide Desktop Avatar")
-            self._avatar_info_lbl.setText("Desktop Avatar: Visible")
+            self._avatar_toggle_btn.setText("👁️ Hide Nikki")
+            self._avatar_info_lbl.setText("Nikki is on your desktop")
             self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #10b981;")
         else:
-            self._avatar_toggle_btn.setText("👁️ Show Desktop Avatar")
-            self._avatar_info_lbl.setText("Desktop Avatar: Hidden (App-only mode)")
+            self._avatar_toggle_btn.setText("👁️ Show Nikki")
+            self._avatar_info_lbl.setText("Nikki is hidden (only this window)")
             self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #f59e0b;")
 
     def _trigger_voice_talk(self) -> None:
@@ -1580,17 +1569,20 @@ class NikkiAppWindow(QMainWindow):
             self._worker.conversation_mode = checked
 
     def _refresh_mic_devices(self) -> None:
+        current = os.getenv("NIKKI_MIC", "").strip()
         self._mic_combo.blockSignals(True)
         self._mic_combo.clear()
-        self._mic_combo.addItem("Default System Microphone", -1)
-        mics = stt.list_microphones()
-        for idx, name in mics:
-            self._mic_combo.addItem(f"{idx}: {name}", idx)
+        self._mic_combo.addItem("Windows default microphone", -1)
+        for idx, name in stt.list_microphones():
+            self._mic_combo.addItem(name, idx)
+        match = self._mic_combo.findText(current) if current else 0
+        self._mic_combo.setCurrentIndex(max(match, 0))
         self._mic_combo.blockSignals(False)
 
     def _on_mic_device_changed(self, index: int) -> None:
         dev_idx = self._mic_combo.currentData()
         stt.set_microphone_device(dev_idx if dev_idx != -1 else None)
+        self._persist_env_value("NIKKI_MIC", self._mic_combo.currentText() if dev_idx not in (None, -1) else "")
         if hasattr(self, "_tab_level_meter") and self._tab_level_meter and self._tab_level_meter.is_running:
             target_dev = dev_idx if dev_idx is not None and dev_idx != -1 else None
             self._tab_level_meter.stop()
@@ -1675,7 +1667,7 @@ class NikkiAppWindow(QMainWindow):
         self._cam_combo.clear()
         cams = camera.list_available_cameras()
         if not cams:
-            self._cam_combo.addItem("No Camera Found (Index 0 fallback)", 0)
+            self._cam_combo.addItem("No camera found", 0)
         else:
             for c in cams:
                 self._cam_combo.addItem(f"{c['name']} [{c['backend']}]", c["index"])
@@ -1922,7 +1914,7 @@ class NikkiAppWindow(QMainWindow):
         elif local_brain.ready():
             self._brain_status_lbl.setText("🧠 AI Brain: Local LiteRT (Gemma Active)")
             self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #10b981;")
-            self._hub_overview_lbl.setText("● Connected to LiteRT On-Device Brain.")
+            self._hub_overview_lbl.setText("● Using the built-in on-device brain. 100% private.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #10b981; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("🧠 LiteRT (Gemma)")
@@ -1930,7 +1922,7 @@ class NikkiAppWindow(QMainWindow):
         elif llm.available():
             self._brain_status_lbl.setText("🧠 AI Brain: Cloud API Active")
             self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #38bdf8;")
-            self._hub_overview_lbl.setText("● Connected to Cloud LLM API.")
+            self._hub_overview_lbl.setText("● Using a cloud AI with your API key.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #38bdf8; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("🧠 Cloud API")
@@ -1938,7 +1930,7 @@ class NikkiAppWindow(QMainWindow):
         else:
             self._brain_status_lbl.setText("🧠 AI Brain: Offline (Click to Setup)")
             self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #f59e0b;")
-            self._hub_overview_lbl.setText("⚠️ AI Brain Offline. Please start Ollama or configure an API key below.")
+            self._hub_overview_lbl.setText("⚠️ No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #f59e0b; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("⚠️ Brain Offline")
@@ -2271,6 +2263,7 @@ class NikkiAppWindow(QMainWindow):
 
     def _refresh_device_lists(self) -> None:
         self._refresh_mic_devices()
+        self._refresh_speaker_devices()
         self._refresh_camera_devices()
 
     def _on_quit_app(self) -> None:

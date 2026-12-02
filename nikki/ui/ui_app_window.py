@@ -45,7 +45,7 @@ from nikki.ai import ollama_manager
 from nikki.core import config, keystore, resources, windows_privacy
 from nikki.interaction import stt, tts
 from nikki.perception import camera
-from nikki.ui import theme, ui_onboarding, ui_polish
+from nikki.ui import theme, ui_hub_shell, ui_onboarding, ui_polish
 
 
 class _CameraPreviewWidget(QLabel):
@@ -470,6 +470,7 @@ class NikkiAppWindow(QMainWindow):
         self.tabs.addTab(self._scrolled(self._build_settings_tab(pal)), "⚙️ Settings")
         self.tabs.addTab(self._build_guide_tab(pal), "❓ Help")
         root_layout.addWidget(self.tabs)
+        ui_hub_shell.apply_shell(self)
         self._polish_widgets()
 
     def _polish_widgets(self) -> None:
@@ -571,24 +572,23 @@ class NikkiAppWindow(QMainWindow):
         )
         chat_col.addWidget(self._chat_history, 1)
 
-        chips_layout = QHBoxLayout()
+        chips_layout = QGridLayout()
         chips_layout.setSpacing(8)
-        for label, prompt in [
+        for chip_n, (label, prompt) in enumerate([
             ("🖥️ Look at Screen", "look at my screen and tell me what you see"),
             ("⚡ PC Health", "check my CPU, RAM and battery percentage"),
             ("☀️ Weather", "what's the weather?"),
             ("🎵 Play Music", "play some chill study music on YouTube"),
             ("📰 Daily Briefing", "give me my daily briefing"),
             ("😂 Tell a Joke", "tell me a funny joke"),
-        ]:
+        ]):
             b = QPushButton(label)
             b.setStyleSheet(
                 "QPushButton { background: #1e293b; color: #cbd5e1; font-size: 11px; padding: 5px 10px; border-radius: 14px; border: 1px solid #334155; }"
                 "QPushButton:hover { background: #334155; border-color: #818cf8; color: #ffffff; }"
             )
             b.clicked.connect(lambda _=False, p=prompt: self._send_user_message(p))
-            chips_layout.addWidget(b)
-        chips_layout.addStretch()
+            chips_layout.addWidget(b, chip_n // 3, chip_n % 3)
         chat_col.addLayout(chips_layout)
 
         input_row = QHBoxLayout()
@@ -1149,7 +1149,7 @@ class NikkiAppWindow(QMainWindow):
         perms_layout = QVBoxLayout(grp_perms)
         perms_layout.setSpacing(8)
 
-        perms_info = QLabel("Untick anything you don't want Nikki to use. Changes apply right away; hover an item for details.")
+        perms_info = QLabel("Switch off anything you don't want Nikki to use. Changes apply right away; hover an item for details.")
         perms_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         perms_layout.addWidget(perms_info)
 

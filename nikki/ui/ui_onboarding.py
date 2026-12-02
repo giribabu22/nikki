@@ -244,6 +244,9 @@ class OnboardingWizard(QDialog):
         nav.addWidget(self._next_btn)
         root.addLayout(nav)
 
+        from nikki.ui import ui_material
+
+        ui_material.theme(self)
         self._go(0)
 
     def _scrollable(self, page: QWidget) -> QScrollArea:
@@ -412,7 +415,7 @@ class OnboardingWizard(QDialog):
     def _page_access(self) -> QWidget:
         page, layout = self._page(
             "🛡️ Access & privacy",
-            "Tick what I'm allowed to do. Anything you leave unticked, I'll politely refuse and tell you why. "
+            "Switch on what I'm allowed to do. Anything you switch off, I'll politely refuse and tell you why. "
             "Risky actions (closing apps, deleting files) always ask you first anyway.",
         )
         current = permissions.get_all_permissions()

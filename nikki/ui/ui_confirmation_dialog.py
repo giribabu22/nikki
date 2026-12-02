@@ -77,7 +77,7 @@ class InteractiveConfirmationDialog(QDialog):
         title_layout.addWidget(title_lbl)
 
         sub_lbl = QLabel("Explicit user approval required")
-        sub_lbl.setStyleSheet(f"font-size: 12px; color: {pal.subtext};")
+        sub_lbl.setStyleSheet(f"font-size: 12px; color: {pal.text_muted};")
         title_layout.addWidget(sub_lbl)
 
         header.addLayout(title_layout)
@@ -99,7 +99,7 @@ class InteractiveConfirmationDialog(QDialog):
             for key, val in self._details.items():
                 row = QHBoxLayout()
                 k_lbl = QLabel(f"{key.replace('_', ' ').capitalize()}:")
-                k_lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {pal.subtext};")
+                k_lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {pal.text_muted};")
                 v_lbl = QLabel(str(val))
                 v_lbl.setStyleSheet(f"font-size: 12px; color: {pal.text};")
                 row.addWidget(k_lbl)

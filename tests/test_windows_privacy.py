@@ -102,7 +102,7 @@ def test_hub_settings_show_windows_privacy_state(monkeypatch):
     from nikki.ui.ui_app_window import NikkiAppWindow
 
     QApplication.instance() or QApplication([])
-    monkeypatch.setattr(wp, "status", lambda d: wp.BLOCKED_USER if d == wp.CAMERA else wp.ALLOWED)
+    monkeypatch.setattr(wp, "status", lambda d, *_r: wp.BLOCKED_USER if d == wp.CAMERA else wp.ALLOWED)
     worker = MagicMock()
     worker.bus = EventBus()
     worker.state.appearance.avatar_3d_model = "girl"

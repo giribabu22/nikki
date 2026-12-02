@@ -42,12 +42,12 @@ LIGHT = Palette(
 )
 
 DARK = Palette(
-    surface="#1e2230", surface_alt="#161923", border="#3f4668",
-    text="#e5e9f5", text_muted="#9aa4bf",
-    accent="#818cf8", accent_hover="#a5b4fc", accent_pressed="#7078f0", on_accent="#0b0d17",
-    control="#2c3247", control_hover="#38405a",
-    user="#93c5fd", user_bg="#1c2a44", user_border="#2f4a7a",
-    nikki="#c4b5fd", nikki_bg="#2a2244", nikki_border="#4a3d78",
+    surface="#211f26", surface_alt="#141218", border="#49454f",
+    text="#e6e0e9", text_muted="#cac4d0",
+    accent="#d0bcff", accent_hover="#dccbff", accent_pressed="#c4adf5", on_accent="#381e72",
+    control="#36343b", control_hover="#4a4458",
+    user="#a8c7fa", user_bg="#0f3a66", user_border="#2d5a8f",
+    nikki="#d0bcff", nikki_bg="#2d2540", nikki_border="#4f378b",
 )
 
 

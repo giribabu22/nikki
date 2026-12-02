@@ -1203,6 +1203,9 @@ def run() -> None:
         pass
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
+    from nikki.ui import ui_material
+
+    ui_material.install(app)
 
     bus = EventBus()
     worker = BrowserWorker(bus)

@@ -14,7 +14,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(permissions, "PERMISSIONS_FILE", tmp_path / "permissions.json")
     monkeypatch.setattr(permissions, "_cache", None)
     monkeypatch.setattr(ui_onboarding, "ONBOARDING_MARKER", tmp_path / "onboarding_done.json")
-    monkeypatch.setattr(windows_privacy, "status", lambda _d: windows_privacy.ALLOWED)
+    monkeypatch.setattr(windows_privacy, "status", lambda *_a: windows_privacy.ALLOWED)
     for key in ("NIKKI_MIC", "NIKKI_SPEAKER", "NIKKI_OPEN_APP"):
         monkeypatch.delenv(key, raising=False)
     return tmp_path

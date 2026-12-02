@@ -55,6 +55,9 @@ class MenuMixin:
         """Everyday things on top, everything else one level down:
         Talk / Today / Activities / Appearance / Settings / Quit."""
         menu = QMenu()
+        from nikki.ui import ui_material
+
+        menu.setStyleSheet(ui_material.menu_css())
         menu.setAccessibleName("Nikki menu")
         menu.addAction("✨ Open Nikki Hub...", self.open_app_window)
         menu.addAction("👁️ Show/Hide Desktop Avatar", self.toggle_avatar_visible)
@@ -443,7 +446,7 @@ class MenuMixin:
             ("Build-status reactions", bool(dev_watch.build_status_file()), "NIKKI_BUILD_STATUS_FILE"),
             (f"Working inside apps ({', '.join(sorted(ui_policy.allowed_apps())) or 'no apps allowed'})",
              ui_automation.enabled() and ui_automation.available(),
-             "NIKKI_UI_AUTOMATION or tick it in Setup..., + pip install uiautomation"),
+             "NIKKI_UI_AUTOMATION or switch it on in Setup..., + pip install uiautomation"),
         ]
         lines = [
             f"{'ON ' if on else 'OFF'} -- {label}" + ("" if on else f"  (set {var} in .env)")

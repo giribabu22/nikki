@@ -55,7 +55,7 @@ class WindowsPermissionsDialog(QDialog):
         header.addWidget(title)
 
         subtitle = QLabel(
-            "Tick what Nikki may use. Anything left unticked, she won't touch. "
+            "Switch on what Nikki may use. Anything switched off, she won't touch. "
             "You can change this any time in the Nikki Hub, Settings tab."
         )
         subtitle.setWordWrap(True)

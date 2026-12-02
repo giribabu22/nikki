@@ -34,7 +34,9 @@ def test_app_window_instantiation():
 
     win = NikkiAppWindow(worker=worker_mock)
     assert win is not None
-    assert win.tabs.count() == 5
+    assert win.tabs.count() == 6
+    assert "Home" in win.tabs.tabText(5)
+    assert win.tabs.currentIndex() == 5
     assert "Chat" in win.tabs.tabText(0)
     assert "Devices" in win.tabs.tabText(1)
     assert "AI Brain" in win.tabs.tabText(2)

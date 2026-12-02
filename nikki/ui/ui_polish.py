@@ -36,3 +36,6 @@ def polish(root: QWidget) -> None:
         if type(frame) is QFrame and style and "{" not in style:
             frame.setObjectName(frame.objectName() or f"nikkiCard{n}")
             frame.setStyleSheet(f"QFrame#{frame.objectName()} {{ {style} }}")
+    from nikki.ui import ui_material
+
+    ui_material.theme(root)

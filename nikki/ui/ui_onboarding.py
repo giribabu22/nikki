@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nikki.core import permissions
+from nikki.core import permissions, windows_privacy
 from nikki.core.config import DATA_DIR
 from nikki.core.env_file import update_env
 from nikki.core.save import save_json_atomic
@@ -128,13 +128,14 @@ def finish(choices: dict, env_path: Path = ui_setup.ENV_PATH, template: Path = u
     mark_onboarded(marker)
 
 
-def _ask_with_popup(parent: QWidget, title: str, text: str) -> bool:
+def _ask_with_popup(parent: QWidget, title: str, text: str,
+                    yes: str = "Allow", no: str = "Don't allow") -> bool:
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Question)
     box.setWindowTitle(title)
     box.setText(text)
-    allow = box.addButton("Allow", QMessageBox.AcceptRole)
-    box.addButton("Don't allow", QMessageBox.RejectRole)
+    allow = box.addButton(yes, QMessageBox.AcceptRole)
+    box.addButton(no, QMessageBox.RejectRole)
     box.setDefaultButton(allow)
     box.exec()
     return box.clickedButton() is allow
@@ -183,8 +184,10 @@ class OnboardingWizard(QDialog):
         "How to talk to Nikki",
     )
 
-    def __init__(self, parent=None, ask: Callable[[QWidget, str, str], bool] | None = None,
-                 open_setup: Callable[[], None] | None = None) -> None:
+    def __init__(self, parent=None, ask: Callable[..., bool] | None = None,
+                 open_setup: Callable[[], None] | None = None,
+                 windows_status: Callable[[str], str] | None = None,
+                 open_windows_settings: Callable[[str], bool] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Welcome to Nikki — Getting Started")
         self.resize(680, 600)
@@ -192,6 +195,8 @@ class OnboardingWizard(QDialog):
         self.setStyleSheet(_STYLE)
         self._ask = ask or _ask_with_popup
         self._open_setup = open_setup
+        self._windows_status = windows_status or windows_privacy.status
+        self._open_windows_settings = open_windows_settings or windows_privacy.open_settings
         self._signals = _Signals()
         self._perm_answers: dict[str, bool] = {}
         self._asked: set[str] = set()
@@ -326,6 +331,7 @@ class OnboardingWizard(QDialog):
         self._mic_allow_btn = QPushButton("Allow microphone…")
         self._mic_allow_btn.clicked.connect(lambda: self._request("mic_access", force=True))
         cl.addWidget(self._mic_allow_btn, 0, Qt.AlignLeft)
+        self._mic_win_row = self._windows_fix_row(cl, windows_privacy.MICROPHONE)
         cl.addWidget(QLabel("Microphone:"))
         self._mic_combo = QComboBox()
         self._mic_combo.currentIndexChanged.connect(self._on_mic_changed)
@@ -395,6 +401,7 @@ class OnboardingWizard(QDialog):
         row.addWidget(self._cam_check_btn)
         row.addStretch()
         cl.addLayout(row)
+        self._cam_win_row = self._windows_fix_row(cl, windows_privacy.CAMERA)
         self._cam_result = QLabel("")
         self._cam_result.setWordWrap(True)
         cl.addWidget(self._cam_result)
@@ -561,6 +568,8 @@ class OnboardingWizard(QDialog):
                             f"{meta['icon']}  {meta['description']}\n\nYou can change this any time in the Nikki Hub.")
         self._perm_answers[key] = bool(allowed)
         permissions.set_permission(key, bool(allowed))
+        if allowed:
+            self._offer_windows_fix(windows_privacy.MICROPHONE if key == "mic_access" else windows_privacy.CAMERA)
         if key == "mic_access":
             self._sync_mic_ui()
             if allowed:
@@ -570,19 +579,67 @@ class OnboardingWizard(QDialog):
         else:
             self._sync_camera_ui()
 
+    def _windows_blocked(self, device: str) -> bool:
+        return self._windows_status(device) not in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
+
+    def _offer_windows_fix(self, device: str) -> None:
+        """Nikki may use the device now, but Windows can still block it:
+        say which switch, and offer to open that Settings page."""
+        if not self._windows_blocked(device):
+            return
+        name = "microphone" if device == windows_privacy.MICROPHONE else "camera"
+        text = (f"{windows_privacy.explain(device, self._windows_status(device))}\n\n"
+                "Nikki will open the right page in Windows Settings. Flip the switch on, then come back here.")
+        if self._ask(self, f"Windows is blocking the {name}", text, "Open Windows Settings", "Later"):
+            self._open_windows_settings(device)
+
+    def _windows_fix_row(self, layout: QVBoxLayout, device: str) -> tuple[QLabel, QWidget]:
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        lbl = QLabel()
+        lbl.setWordWrap(True)
+        lbl.setStyleSheet(_WARN)
+        row.addWidget(lbl, 1)
+        open_btn = QPushButton("Open Windows Settings")
+        open_btn.clicked.connect(lambda: self._open_windows_settings(device))
+        row.addWidget(open_btn)
+        recheck = QPushButton("Check again")
+        recheck.clicked.connect(self._sync_mic_ui if device == windows_privacy.MICROPHONE else self._sync_camera_ui)
+        row.addWidget(recheck)
+        box.hide()
+        layout.addWidget(box)
+        return lbl, box
+
+    def _sync_windows_row(self, row: tuple[QLabel, QWidget], device: str, granted: bool) -> bool:
+        lbl, box = row
+        blocked = granted and self._windows_blocked(device)
+        if blocked:
+            lbl.setText("⚠ " + windows_privacy.explain(device, self._windows_status(device)))
+        box.setVisible(blocked)
+        return blocked
+
     def _sync_mic_ui(self) -> None:
         ok = self._granted("mic_access")
-        self._mic_status.setText("✓ Microphone allowed." if ok else
-                                 "Microphone not allowed. I can't hear you, but you can still type to me in the Hub.")
-        self._mic_status.setStyleSheet(_OK if ok else _WARN)
+        blocked = self._sync_windows_row(self._mic_win_row, windows_privacy.MICROPHONE, ok)
+        if blocked:
+            self._mic_status.setText("Nikki is allowed, but Windows is still blocking the microphone:")
+        else:
+            self._mic_status.setText("✓ Microphone allowed." if ok else
+                                     "Microphone not allowed. I can't hear you, but you can still type to me in the Hub.")
+        self._mic_status.setStyleSheet(_OK if ok and not blocked else _WARN)
         self._mic_allow_btn.setVisible(not ok)
         for w in (self._mic_combo, self._mic_test_btn):
             w.setEnabled(ok)
 
     def _sync_camera_ui(self) -> None:
         ok = self._granted("camera_access")
-        self._cam_status.setText("✓ Camera allowed." if ok else "Camera off. Gestures and presence features stay disabled.")
-        self._cam_status.setStyleSheet(_OK if ok else _MUTED)
+        blocked = self._sync_windows_row(self._cam_win_row, windows_privacy.CAMERA, ok)
+        if blocked:
+            self._cam_status.setText("Nikki is allowed, but Windows is still blocking the camera:")
+        else:
+            self._cam_status.setText("✓ Camera allowed." if ok else "Camera off. Gestures and presence features stay disabled.")
+        self._cam_status.setStyleSheet(_WARN if blocked else _OK if ok else _MUTED)
         self._cam_allow_btn.setVisible(not ok)
         self._cam_check_btn.setEnabled(ok)
 
@@ -656,8 +713,10 @@ class OnboardingWizard(QDialog):
                 status = getattr(stt, "last_status", "")
                 if text:
                     msg = f"✓ I heard: \"{text}\""
+                elif status == "blocked":
+                    msg = "❌ Windows is blocking the microphone. Press \"Open Windows Settings\" above."
                 elif status == "no_mic":
-                    msg = "❌ I couldn't open that microphone. Pick another one or check Windows privacy settings."
+                    msg = "❌ I couldn't open that microphone. Pick another one or check it's plugged in."
                 else:
                     msg = "⚠ The mic opened but I didn't catch any words. Speak a bit louder or pick another mic."
             except Exception as exc:

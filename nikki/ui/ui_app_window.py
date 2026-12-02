@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.ai import ollama_manager
-from nikki.core import config, keystore, resources
+from nikki.core import config, keystore, resources, windows_privacy
 from nikki.interaction import stt, tts
 from nikki.perception import camera
 from nikki.ui import theme, ui_onboarding
@@ -185,7 +185,10 @@ class SystemDoctorDialog(QDialog):
             results = {}
             try:
                 mics = stt.list_microphones()
-                results["mic"] = (True, f"Ready ({len(mics)} device(s))") if mics else (False, "No microphone detected")
+                if windows_privacy.is_blocked(windows_privacy.MICROPHONE):
+                    results["mic"] = (False, "Blocked by Windows privacy settings")
+                else:
+                    results["mic"] = (True, f"Ready ({len(mics)} device(s))") if mics else (False, "No microphone detected")
             except Exception as e:
                 results["mic"] = (False, str(e)[:30])
 
@@ -462,9 +465,9 @@ class NikkiAppWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_assistant_tab(pal), "💬 Chat")
-        self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices")
+        self.tabs.addTab(self._scrolled(self._build_devices_tab(pal)), "🎛️ Devices")
         self.tabs.addTab(self._build_models_tab(pal), "🧠 AI Brain")
-        self.tabs.addTab(self._build_settings_tab(pal), "⚙️ Settings")
+        self.tabs.addTab(self._scrolled(self._build_settings_tab(pal)), "⚙️ Settings")
         self.tabs.addTab(self._build_guide_tab(pal), "❓ Help")
         root_layout.addWidget(self.tabs)
         self._polish_widgets()
@@ -497,6 +500,22 @@ class NikkiAppWindow(QMainWindow):
             update_env(keystore.ENV_PATH, {key: value})
         except Exception:
             pass
+
+    def _scrolled(self, page: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        return scroll
+
+    def _refresh_windows_privacy(self) -> None:
+        for device, (lbl, fix_btn) in self._win_privacy_rows.items():
+            state = windows_privacy.status(device)
+            icon = "🎙️" if device == windows_privacy.MICROPHONE else "📷"
+            ok = state in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
+            lbl.setText(f"{icon}  {windows_privacy.explain(device, state)}")
+            lbl.setStyleSheet("color: #10b981; font-size: 12px;" if ok else "color: #f59e0b; font-weight: 600; font-size: 12px;")
+            fix_btn.setVisible(not ok)
 
     def _refresh_speaker_devices(self) -> None:
         current = os.getenv("NIKKI_SPEAKER", "").strip()
@@ -1138,7 +1157,27 @@ class NikkiAppWindow(QMainWindow):
             self._perm_chks[p_key] = chk
             perms_layout.addWidget(chk)
 
+        win_title = QLabel("Windows privacy switches (Windows can block a device even when Nikki is allowed):")
+        win_title.setWordWrap(True)
+        win_title.setStyleSheet("color: #94a3b8; font-size: 12px; margin-top: 8px;")
+        perms_layout.addWidget(win_title)
+        self._win_privacy_rows: dict[str, tuple[QLabel, QPushButton]] = {}
+        for device in (windows_privacy.MICROPHONE, windows_privacy.CAMERA):
+            row = QHBoxLayout()
+            lbl = QLabel()
+            lbl.setWordWrap(True)
+            row.addWidget(lbl, 1)
+            fix_btn = QPushButton("Open Windows settings")
+            fix_btn.clicked.connect(lambda _=False, d=device: windows_privacy.open_settings(d))
+            row.addWidget(fix_btn)
+            perms_layout.addLayout(row)
+            self._win_privacy_rows[device] = (lbl, fix_btn)
+        self._refresh_windows_privacy()
+
         perm_btn_row = QHBoxLayout()
+        recheck_btn = QPushButton("🔄 Check Windows again")
+        recheck_btn.clicked.connect(self._refresh_windows_privacy)
+        perm_btn_row.addWidget(recheck_btn)
         manage_perms_btn = QPushButton("Explain each permission…")
         manage_perms_btn.clicked.connect(self._on_open_permissions_dialog)
         perm_btn_row.addWidget(manage_perms_btn)
@@ -1640,6 +1679,10 @@ class NikkiAppWindow(QMainWindow):
                     res = f"✓ Success! Heard: \"{text}\""
                 elif status == "silence":
                     res = "No speech detected (silent). Microphone is connected and working."
+                elif status == "blocked":
+                    res = "❌ Windows is blocking the microphone. Settings tab → Windows privacy → Open settings."
+                elif status == "denied":
+                    res = "❌ The microphone is switched off in Nikki's permissions (Settings tab)."
                 elif status == "no_mic":
                     res = "❌ Error: Could not open microphone. Check device permissions."
                 else:

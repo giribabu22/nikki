@@ -127,6 +127,8 @@ _NOTHING_HEARD_LINES = {
     "silence": "I didn't hear anything.",
     "unclear": "Sorry, I didn't catch that.",
     "no_mic": "I can't find a working microphone.",
+    "denied": "My microphone is switched off in my permissions. Turn it on in the Nikki Hub, Settings tab.",
+    "blocked": "Windows is blocking my microphone. Open the Nikki Hub, Settings tab, and I'll show you the switch.",
 }
 _STILL_LOADING_LINE = "Give me a moment, I'm still loading my ears."
 _TAP_LISTEN_S = 8.0

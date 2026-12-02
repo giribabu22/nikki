@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from nikki.core import permissions
+from nikki.core import permissions, windows_privacy
 from nikki.core.env_file import read_env
 from nikki.ui import ui_onboarding
 from nikki.ui.ui_onboarding import OnboardingWizard
@@ -14,6 +14,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(permissions, "PERMISSIONS_FILE", tmp_path / "permissions.json")
     monkeypatch.setattr(permissions, "_cache", None)
     monkeypatch.setattr(ui_onboarding, "ONBOARDING_MARKER", tmp_path / "onboarding_done.json")
+    monkeypatch.setattr(windows_privacy, "status", lambda _d: windows_privacy.ALLOWED)
     for key in ("NIKKI_MIC", "NIKKI_SPEAKER", "NIKKI_OPEN_APP"):
         monkeypatch.delenv(key, raising=False)
     return tmp_path
@@ -65,7 +66,7 @@ def test_mic_popup_answer_is_applied_immediately(isolated, monkeypatch):
 
     monkeypatch.setattr(stt, "list_microphones", lambda: [(3, "USB Mic")])
     asked = []
-    wiz = OnboardingWizard(ask=lambda _p, title, _t: asked.append(title) or False)
+    wiz = OnboardingWizard(ask=lambda _p, title, *_r: asked.append(title) or False)
     wiz._go(1)
     assert asked and "microphone" in asked[0]
     assert not permissions.is_granted("mic_access")

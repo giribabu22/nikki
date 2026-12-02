@@ -26,7 +26,7 @@ import time
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import debug_log, latency
+from nikki.core import debug_log, latency, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
 from nikki.interaction import audio_duck, stt_filter, tts
 
@@ -324,7 +324,10 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     name = microphone_name()
     debug_log.log("stt", action="calibrate", microphone=name, ambient=round(ambient, 1), threshold=round(_recognizer.energy_threshold, 1))
     print(f"Nikki: listening on {name!r} (background level {ambient:.1f}, speech threshold {_recognizer.energy_threshold:.0f})", flush=True)
-    if ambient < _SILENT_ENERGY:
+    if ambient < _SILENT_ENERGY and windows_privacy.is_blocked(windows_privacy.MICROPHONE):
+        state = windows_privacy.status(windows_privacy.MICROPHONE)
+        print(f"Nikki: {windows_privacy.explain(windows_privacy.MICROPHONE, state)}", flush=True)
+    elif ambient < _SILENT_ENERGY:
         print(
             f"Nikki: the microphone {name!r} is sending near-total silence -- it may be muted, unplugged, or not "
             "the mic you talk into. Run `python scripts/mic_check.py` and set NIKKI_MIC to the one that hears you.",
@@ -407,6 +410,9 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     """
     global last_status
     last_status = None
+    if source is None and windows_privacy.is_blocked(windows_privacy.MICROPHONE):
+        last_status = "blocked"
+        return None
     _cancel_requested.clear()
     _finish_requested.clear()
     with _mic_lock:

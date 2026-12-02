@@ -131,7 +131,13 @@ class ConversationReflector:
         content = llm.chat(
             [
                 {"role": "system", "content": _PROMPT},
-                {"role": "user", "content": f"Known already: {'; '.join(known) or 'nothing'}\n\nConversation:\n{transcript}"},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Known already: {'; '.join(known) or 'nothing'}\n\n"
+                        f"Conversation:\n{transcript}"
+                    ),
+                },
             ],
             max_tokens=250,
             temperature=0.2,
@@ -141,8 +147,13 @@ class ConversationReflector:
         notes = getattr(state, "notes", None)
         for predicate, value in facts:
             if predicate == "task":
-                if proposed is not None and not (notes is not None and any(value.lower() == t["text"].lower() for t in notes.pending_todos())):
-                    proposed.add(value)
+                if proposed is not None:
+                    already = (
+                        notes is not None
+                        and any(value.lower() == t["text"].lower() for t in notes.pending_todos())
+                    )
+                    if not already:
+                        proposed.add(value)
             elif semantic is not None:
                 semantic.remember(predicate, value, source="conversation", confidence=0.7, importance=0.5)
         episodic = getattr(state, "episodic_memory", None)

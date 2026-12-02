@@ -10,6 +10,7 @@ What changed and when is in [CHANGELOG.md](CHANGELOG.md).
 | [NIKKI_EMBODIMENT_PLAN.md](NIKKI_EMBODIMENT_PLAN.md) | One body for voice, emotion and movement (E0–E6), the physics-sandbox clips |
 | [NIKKI_INTELLIGENCE_PLAN.md](NIKKI_INTELLIGENCE_PLAN.md) | Nikki V2 engines (P0–P10): understanding, memory, planning, projects, proactive help, learning, analytics. P0–P9 built, P10 open |
 | [NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) | M9: seeing and using controls inside apps (UI Automation) |
+| [NIKKI_BROWSER_AGENT_PLAN.md](NIKKI_BROWSER_AGENT_PLAN.md) | Browser agent: audit of the existing MCP/planner/security stack and the change list T1–T22 |
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) |
 
 ## Reference

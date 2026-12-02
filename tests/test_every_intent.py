@@ -352,6 +352,19 @@ def sandbox(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher, "launch", lambda *a, **k: (rec(a), True)[1], raising=False)
     monkeypatch.setattr(threading.Thread, "start", lambda self: rec(("thread", self.name)))
     monkeypatch.setattr(commands.history, "record", lambda *a, **k: None)
+    from nikki.interaction import stt
+    monkeypatch.setattr(stt, "listen", lambda *a, **k: "sandbox answer")
+    monkeypatch.setattr(stt, "ready", lambda: True)
+    from nikki.companion import games
+    from nikki.interaction import tts
+    monkeypatch.setattr(games, "guess_the_number", lambda listen_fn, say_fn, *a, **k: (say_fn("Guess the number game!"), True)[1])
+    monkeypatch.setattr(games, "trivia", lambda listen_fn, say_fn, *a, **k: (say_fn("Trivia game!"), 3)[1])
+    monkeypatch.setattr(games, "word_guess", lambda listen_fn, say_fn, *a, **k: (say_fn("Word guess game!"), True)[1])
+    monkeypatch.setattr(games, "memory_cards", lambda listen_fn, say_fn, *a, **k: (say_fn("Memory cards game!"), 5)[1])
+    monkeypatch.setattr(games, "reaction_time", lambda listen_fn, say_fn, *a, **k: (say_fn("Reaction time game!"), True)[1])
+    monkeypatch.setattr(games, "target_shoot_camera", lambda *a, **k: (tts.say("Quick draw game!"), True)[1])
+    monkeypatch.setattr(games, "hide_and_seek", lambda listen_fn, say_fn, *a, **k: (say_fn("Hide and seek game!"), True)[1])
+    monkeypatch.setattr(games, "rock_paper_scissors_match", lambda *a, **k: (tts.say("Rock paper scissors game!"), True)[1])
     from nikki.perception import gesture_tuning, gestures
     monkeypatch.setattr(gesture_tuning, "GESTURE_TUNING_FILE", tmp_path / "gesture_tuning.json")
     monkeypatch.setattr(gestures, "_HEAD_MAX_SPEED", gestures._HEAD_MAX_SPEED)

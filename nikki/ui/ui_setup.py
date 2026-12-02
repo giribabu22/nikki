@@ -30,7 +30,7 @@ from nikki.core import crash_reporter, keystore
 from nikki.core.config import DATA_DIR, PROJECT_ROOT, WRITABLE_ROOT
 from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
-from nikki.ui import theme
+from nikki.ui import theme, ui_polish
 
 SETUP_MARKER = DATA_DIR / "setup_done.json"
 ENV_PATH = WRITABLE_ROOT / ".env"
@@ -106,7 +106,7 @@ def prefill(current: dict[str, str], key_in_store: bool = False) -> dict:
 class SetupDialog(QDialog):
     def __init__(self, env_path: Path = ENV_PATH) -> None:
         super().__init__()
-        self.setWindowTitle("Nikki Setup & Preferences")
+        self.setWindowTitle("Nikki Setup")
         self.resize(580, 640)
 
         pal = theme.current()
@@ -202,7 +202,7 @@ class SetupDialog(QDialog):
         title_col.setSpacing(2)
         title_lbl = QLabel("Welcome to Nikki")
         title_lbl.setStyleSheet(f"font-size: 17px; font-weight: bold; color: {pal.text};")
-        subtitle_lbl = QLabel("Configure your personal desktop companion. All settings can be changed later.")
+        subtitle_lbl = QLabel("Tell Nikki a little about you. Everything can be changed later.")
         subtitle_lbl.setStyleSheet(f"font-size: 12px; color: {pal.text_muted};")
         title_col.addWidget(title_lbl)
         title_col.addWidget(subtitle_lbl)
@@ -220,8 +220,8 @@ class SetupDialog(QDialog):
         self._name.setPlaceholderText("What should I call you? (e.g. Alex)")
         name_group = QVBoxLayout()
         name_group.setSpacing(4)
-        name_lbl = QLabel("<b>Your Name:</b>")
-        name_desc = QLabel("How Nikki greets and addresses you in conversations.")
+        name_lbl = QLabel("<b>What should Nikki call you?</b>")
+        name_desc = QLabel("She uses this when she greets you.")
         name_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
         name_group.addWidget(name_lbl)
         name_group.addWidget(self._name)
@@ -232,8 +232,8 @@ class SetupDialog(QDialog):
         self._city.setPlaceholderText("e.g. San Francisco, London, Hyderabad")
         city_group = QVBoxLayout()
         city_group.setSpacing(4)
-        city_lbl = QLabel("<b>Home City:</b>")
-        city_desc = QLabel("Used for live weather forecasts and morning briefings.")
+        city_lbl = QLabel("<b>Your city</b>")
+        city_desc = QLabel("For the weather and your morning briefing.")
         city_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
         city_group.addWidget(city_lbl)
         city_group.addWidget(self._city)
@@ -241,11 +241,11 @@ class SetupDialog(QDialog):
         profile_layout.addLayout(city_group)
 
         self._calendar = QLineEdit(env_values.get("NIKKI_CALENDAR_ICS", ""))
-        self._calendar.setPlaceholderText("Local path to .ics file or webcal / https URL")
+        self._calendar.setPlaceholderText("Paste a calendar link ending in .ics, or press Browse")
         cal_group = QVBoxLayout()
         cal_group.setSpacing(4)
-        cal_lbl = QLabel("<b>Calendar Feed (.ics):</b>")
-        cal_desc = QLabel("Allows Nikki to remind you of upcoming schedule events.")
+        cal_lbl = QLabel("<b>Calendar (optional)</b>")
+        cal_desc = QLabel("Nikki reminds you before your events.")
         cal_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
         cal_row = QHBoxLayout()
         cal_row.addWidget(self._calendar, stretch=1)
@@ -278,11 +278,11 @@ class SetupDialog(QDialog):
 
         key_group = QVBoxLayout()
         key_group.setSpacing(4)
-        key_lbl = QLabel("<b>AI API Key (OpenRouter / OpenAI):</b>")
+        key_lbl = QLabel("<b>AI key (optional)</b>")
         self._key = QLineEdit()
         self._key.setEchoMode(QLineEdit.Password)
         self._key.setPlaceholderText(
-            "Already configured securely — leave blank to keep it" if start["key_is_set"] else "Enter API key for unlimited AI intelligence"
+            "Already configured securely — leave blank to keep it" if start["key_is_set"] else "Paste a key from your AI provider to unlock free chat"
         )
         key_row = QHBoxLayout()
         key_row.addWidget(self._key, stretch=1)
@@ -303,7 +303,7 @@ class SetupDialog(QDialog):
         self._toggle_key_btn.clicked.connect(self._toggle_key_visibility)
         key_row.addWidget(self._toggle_key_btn)
 
-        status_text = "🔒 Stored securely in Windows Credential Store." if start["key_is_set"] else "Saved encrypted locally. Get free keys from openrouter.ai"
+        status_text = "🔒 Stored securely in Windows Credential Store." if start["key_is_set"] else "Stored securely on this PC. Free keys: openrouter.ai or Google AI Studio."
         key_desc = QLabel(status_text)
         key_desc.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
 
@@ -314,7 +314,7 @@ class SetupDialog(QDialog):
 
         vision_group = QVBoxLayout()
         vision_group.setSpacing(4)
-        vision_lbl = QLabel("<b>Screen Vision Model:</b>")
+        vision_lbl = QLabel("<b>Screen-reading model (advanced)</b>")
         self._vision = QLineEdit(env_values.get("NIKKI_VISION_MODEL", ""))
         self._vision.setPlaceholderText("e.g. meta-llama/llama-3.2-11b-vision-instruct:free")
 
@@ -392,35 +392,35 @@ class SetupDialog(QDialog):
             fl.addWidget(desc)
             return frame
 
-        self._apps = QCheckBox("Application Awareness")
+        self._apps = QCheckBox("Notice which app I'm using")
         self._apps.setChecked(start["app_awareness"])
         privacy_layout.addWidget(_make_card(
             self._apps,
             "Notice which app you are currently using for smart context (window titles only, no file content saved)."
         ))
 
-        self._presence = QCheckBox("Ambient Presence Detection")
+        self._presence = QCheckBox("Notice when I sit down (uses the camera)")
         self._presence.setChecked(start["presence_scan"])
         privacy_layout.addWidget(_make_card(
             self._presence,
             "Notice when you sit down at your PC using lightweight webcam face detection (never saves or transmits pictures)."
         ))
 
-        self._learn = QCheckBox("Conversational Memory & Learning")
+        self._learn = QCheckBox("Remember what we talk about")
         self._learn.setChecked(start["learn_from_talk"])
         privacy_layout.addWidget(_make_card(
             self._learn,
             "Remember your interests, plans, and conversation context across sessions (stored locally on this PC; wiped anytime)."
         ))
 
-        self._insights = QCheckBox("Daily Activity Insights")
+        self._insights = QCheckBox("Daily summary of my app time")
         self._insights.setChecked(start["activity_insights"])
         privacy_layout.addWidget(_make_card(
             self._insights,
             "Keep an aggregate daily summary of time spent across apps and projects (hours and app names only)."
         ))
 
-        self._inside_apps = QCheckBox("In-App Desktop Automation")
+        self._inside_apps = QCheckBox("Help inside Notepad, Explorer and VS Code")
         self._inside_apps.setChecked(start["work_inside_apps"])
         self._inside_apps.setToolTip(
             'Lets you say "click save in notepad" or "type hello into notepad". Nikki asks before every action.'
@@ -430,7 +430,7 @@ class SetupDialog(QDialog):
             "Permit Nikki to assist inside Notepad, File Explorer, and VS Code. Nikki always asks for confirmation before clicking or typing."
         ))
 
-        self._crash_opt_in = QCheckBox("Anonymous Diagnostic Crash Reports")
+        self._crash_opt_in = QCheckBox("Send anonymous crash reports")
         self._crash_opt_in.setChecked(crash_reporter.get_reporter().opt_in)
         privacy_layout.addWidget(_make_card(
             self._crash_opt_in,
@@ -444,18 +444,18 @@ class SetupDialog(QDialog):
         tab_privacy_layout.addWidget(scroll)
 
         tabs.addTab(tab_profile, "👤 Profile")
-        tabs.addTab(tab_ai, "🧠 AI & Vision")
-        tabs.addTab(tab_privacy, "🔒 Privacy & Permissions")
+        tabs.addTab(tab_ai, "🧠 AI Brain")
+        tabs.addTab(tab_privacy, "🔒 Privacy")
         root_layout.addWidget(tabs, stretch=1)
 
         footer = QHBoxLayout()
         footer.setSpacing(10)
 
-        note_lbl = QLabel("✨ All preferences take effect on next launch.")
+        note_lbl = QLabel("Some changes apply the next time Nikki starts.")
         note_lbl.setStyleSheet(f"font-size: 11px; color: {pal.text_muted};")
         footer.addWidget(note_lbl, stretch=1)
 
-        skip_btn = QPushButton("Skip for Now")
+        skip_btn = QPushButton("Skip")
         skip_btn.setStyleSheet(f"""
             QPushButton {{
                 background-color: {pal.control};
@@ -473,7 +473,7 @@ class SetupDialog(QDialog):
         skip_btn.clicked.connect(self.reject)
         footer.addWidget(skip_btn)
 
-        save_btn = QPushButton("💾 Save Settings")
+        save_btn = QPushButton("💾 Save")
         save_btn.setStyleSheet(f"""
             QPushButton {{
                 background-color: {pal.accent};
@@ -495,6 +495,7 @@ class SetupDialog(QDialog):
         footer.addWidget(save_btn)
 
         root_layout.addLayout(footer)
+        ui_polish.polish(self)
 
     def _browse_calendar(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(

@@ -9,7 +9,6 @@ directly within the app with no technical knowledge required.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -19,7 +18,6 @@ import numpy as np
 from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractButton,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -47,7 +45,7 @@ from nikki.ai import ollama_manager
 from nikki.core import config, keystore, resources, windows_privacy
 from nikki.interaction import stt, tts
 from nikki.perception import camera
-from nikki.ui import theme, ui_onboarding
+from nikki.ui import theme, ui_onboarding, ui_polish
 
 
 class _CameraPreviewWidget(QLabel):
@@ -86,8 +84,9 @@ class SystemDoctorDialog(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("🩺 Nikki System Doctor & Auto-Fix")
-        self.resize(540, 560)
+        self.setWindowTitle("🩺 Fix Problems")
+        self.resize(560, 700)
+        self.setMinimumSize(520, 640)
         self.setMinimumSize(480, 480)
         self.setStyleSheet(
             "QDialog { background-color: #0b0f19; color: #f8fafc; font-family: 'Segoe UI', system-ui, sans-serif; }"
@@ -106,9 +105,9 @@ class SystemDoctorDialog(QDialog):
         header.addWidget(icon)
 
         title_col = QVBoxLayout()
-        title = QLabel("Nikki System Doctor")
+        title = QLabel("Fix Problems")
         title.setStyleSheet("font-size: 16px; font-weight: 800; color: #a5b4fc;")
-        subtitle = QLabel("Scans and automatically resolves connection, mic, voice, and AI issues.")
+        subtitle = QLabel("Checks your microphone, voice, AI brain and camera, and fixes what it can.")
         subtitle.setStyleSheet("font-size: 12px; color: #94a3b8;")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
@@ -119,13 +118,13 @@ class SystemDoctorDialog(QDialog):
         self._cards_layout.setSpacing(8)
 
         self._items = {
-            "mic": self._create_status_row("🎙️ Microphone & Audio Input", "Scanning..."),
-            "voice": self._create_status_row("🗣️ Speech Synthesis (Voice)", "Scanning..."),
-            "stt": self._create_status_row("👂 Speech Recognition (Hearing)", "Scanning..."),
-            "brain": self._create_status_row("🧠 AI Mind & Model Connection", "Scanning..."),
-            "cam": self._create_status_row("📷 Camera & Vision Device", "Scanning..."),
-            "mcp": self._create_status_row("⚡ Local Automation & MCP Tools", "Scanning..."),
-            "pc": self._create_status_row("💻 PC Memory & Resources", "Scanning..."),
+            "mic": self._create_status_row("🎙️ Microphone", "Checking…"),
+            "voice": self._create_status_row("🗣️ Nikki's voice", "Checking…"),
+            "stt": self._create_status_row("👂 Understanding your speech", "Checking…"),
+            "brain": self._create_status_row("🧠 AI brain", "Checking…"),
+            "cam": self._create_status_row("📷 Camera", "Checking…"),
+            "mcp": self._create_status_row("⚡ PC tools", "Checking…"),
+            "pc": self._create_status_row("💻 PC memory", "Checking…"),
         }
         for row in self._items.values():
             self._cards_layout.addWidget(row["frame"])
@@ -136,24 +135,25 @@ class SystemDoctorDialog(QDialog):
         self._progress.setFixedHeight(12)
         layout.addWidget(self._progress)
 
-        self._status_summary = QLabel("Click 'Scan Now' to check all systems.")
+        self._status_summary = QLabel("Press \"Check everything\" to start.")
         self._status_summary.setStyleSheet("color: #94a3b8; font-size: 12px; font-weight: 600;")
         layout.addWidget(self._status_summary)
 
         btn_box = QHBoxLayout()
-        self._scan_btn = QPushButton("🔍 Scan All Systems")
+        self._scan_btn = QPushButton("🔍 Check everything")
         self._scan_btn.clicked.connect(self.run_diagnostics)
         btn_box.addWidget(self._scan_btn)
 
-        self._auto_fix_btn = QPushButton("⚡ Auto-Fix All Issues")
+        self._auto_fix_btn = QPushButton("⚡ Fix automatically")
         self._auto_fix_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
         self._auto_fix_btn.clicked.connect(self.run_auto_fix)
         btn_box.addWidget(self._auto_fix_btn)
 
-        close_btn = QPushButton("Done")
+        close_btn = QPushButton("Close")
         close_btn.clicked.connect(self.accept)
         btn_box.addWidget(close_btn)
         layout.addLayout(btn_box)
+        ui_polish.polish(self)
 
         self.scan_finished.connect(self._on_scan_finished)
         self.fix_finished.connect(self._on_fix_finished)
@@ -178,7 +178,7 @@ class SystemDoctorDialog(QDialog):
 
     def run_diagnostics(self) -> None:
         self._scan_btn.setEnabled(False)
-        self._status_summary.setText("Diagnosing all subsystems in background...")
+        self._status_summary.setText("Checking… this takes a few seconds.")
         self._status_summary.setStyleSheet("color: #3b82f6; font-size: 12px;")
 
         def _do_scan():
@@ -188,20 +188,20 @@ class SystemDoctorDialog(QDialog):
                 if windows_privacy.is_blocked(windows_privacy.MICROPHONE):
                     results["mic"] = (False, "Blocked by Windows privacy settings")
                 else:
-                    results["mic"] = (True, f"Ready ({len(mics)} device(s))") if mics else (False, "No microphone detected")
+                    results["mic"] = (True, f"Working ({len(mics)} found)") if mics else (False, "No microphone found")
             except Exception as e:
                 results["mic"] = (False, str(e)[:30])
 
             try:
                 backend = tts.voice_backend()
                 label = {"kokoro": "Kokoro", "omnivoice": "OmniVoice", "light": "Windows voice"}.get(backend)
-                results["voice"] = (True, f"Ready ({label})") if label else (False, "No voice installed")
+                results["voice"] = (True, f"Working ({label})") if label else (False, "Voice not downloaded yet")
             except Exception:
-                results["voice"] = (False, "Offline fallback")
+                results["voice"] = (False, "Using the basic Windows voice")
 
             try:
                 stt_ok = stt.ready()
-                results["stt"] = (True, f"Ready ({config.STT_MODEL})") if stt_ok else (False, "Needs warmup / download")
+                results["stt"] = (True, "Working") if stt_ok else (False, "Speech model not downloaded yet")
             except Exception as e:
                 results["stt"] = (False, str(e)[:30])
 
@@ -210,25 +210,25 @@ class SystemDoctorDialog(QDialog):
                     alive, ping_ms = ollama_manager.ping()
                     models = ollama_manager.list_models()
                     if models:
-                        results["brain"] = (True, f"Ollama Online ({models[0]} - {ping_ms}ms)")
+                        results["brain"] = (True, f"Working (Ollama, {models[0]})")
                     else:
-                        results["brain"] = (False, "Ollama running, but no models installed")
+                        results["brain"] = (False, "Ollama has no AI model yet")
                 else:
                     cur_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
                     if cur_key and cur_key not in ("ollama", "lm-studio"):
-                        results["brain"] = (True, "Cloud LLM Active")
+                        results["brain"] = (True, "Working (cloud AI)")
                     else:
                         ollama_inst = ollama_manager.is_installed()
                         if ollama_inst:
-                            results["brain"] = (False, "Ollama stopped. Click Auto-Fix to start")
+                            results["brain"] = (False, "Ollama is stopped (Fix automatically starts it)")
                         else:
-                            results["brain"] = (False, "Ollama not installed / No cloud key")
+                            results["brain"] = (False, "Not set up: basic mode")
             except Exception as e:
                 results["brain"] = (False, str(e)[:30])
 
             try:
                 cams = camera.list_available_cameras(max_index=1)
-                results["cam"] = (True, f"Ready ({len(cams)} camera(s))") if cams else (False, "No webcam found")
+                results["cam"] = (True, f"Working ({len(cams)} found)") if cams else (False, "No camera found (optional)")
             except Exception:
                 results["cam"] = (False, "Camera unavailable")
 
@@ -236,14 +236,14 @@ class SystemDoctorDialog(QDialog):
                 from nikki.core.mcp import MCPClient
                 client = MCPClient.get_instance()
                 active = client.list_active_tools()
-                results["mcp"] = (True, f"Ready ({len(active)} tools active)")
-            except Exception as e:
-                results["mcp"] = (False, f"Subsystem offline: {str(e)[:25]}")
+                results["mcp"] = (True, f"Working ({len(active)} tools)")
+            except Exception:
+                results["mcp"] = (False, "Not available")
 
             try:
                 total_ram = resources.total_ram_gb()
                 avail_ram = resources.available_ram_gb()
-                results["pc"] = (True, f"{total_ram:.1f} GB RAM ({avail_ram:.1f} GB free)")
+                results["pc"] = (True, f"{avail_ram:.1f} of {total_ram:.1f} GB free")
             except Exception:
                 results["pc"] = (True, "PC info ready")
 
@@ -263,11 +263,11 @@ class SystemDoctorDialog(QDialog):
                     issues_count += 1
 
         if issues_count == 0:
-            self._status_summary.setText("🎉 All systems green and functioning perfectly!")
+            self._status_summary.setText("🎉 Everything looks good (all green).")
             self._status_summary.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
             self._auto_fix_btn.setEnabled(False)
         else:
-            self._status_summary.setText(f"Found {issues_count} issue(s). Click 'Auto-Fix All Issues' below.")
+            self._status_summary.setText(f"Found {issues_count} problem(s). Press \"Fix automatically\" to try fixing them.")
             self._status_summary.setStyleSheet("color: #f59e0b; font-weight: bold; font-size: 12px;")
             self._auto_fix_btn.setEnabled(True)
 
@@ -275,7 +275,7 @@ class SystemDoctorDialog(QDialog):
         self._auto_fix_btn.setEnabled(False)
         self._progress.setVisible(True)
         self._progress.setValue(20)
-        self._status_summary.setText("Applying auto-fixes (starting Ollama, warming models)...")
+        self._status_summary.setText("Fixing… (starting Ollama, preparing voice and speech)")
 
         def _do_fix():
             fixed_actions = []
@@ -297,7 +297,7 @@ class SystemDoctorDialog(QDialog):
 
     def _on_fix_finished(self, ok: bool, msg: str) -> None:
         self._progress.setVisible(False)
-        self._status_summary.setText(f"✓ Auto-fix complete: {msg}")
+        self._status_summary.setText(f"✓ Done: {msg}")
         self._status_summary.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
         self.run_diagnostics()
 
@@ -473,23 +473,7 @@ class NikkiAppWindow(QMainWindow):
         self._polish_widgets()
 
     def _polish_widgets(self) -> None:
-        """Qt reads a lone "&" in button, checkbox, group and tab text as a
-        shortcut marker and shows "_" instead; a frame style without a
-        selector also leaks a border onto every label inside it."""
-        amp = re.compile(r"(?<!&)&(?!&)")
-        for button in self.findChildren(QAbstractButton):
-            if "&" in button.text():
-                button.setText(amp.sub("&&", button.text()))
-        for group in self.findChildren(QGroupBox):
-            if "&" in group.title():
-                group.setTitle(amp.sub("&&", group.title()))
-        for i in range(self.tabs.count()):
-            self.tabs.setTabText(i, amp.sub("&&", self.tabs.tabText(i)))
-        for n, frame in enumerate(self.findChildren(QFrame)):
-            style = frame.styleSheet().strip()
-            if type(frame) is QFrame and style and "{" not in style:
-                frame.setObjectName(frame.objectName() or f"hubCard{n}")
-                frame.setStyleSheet(f"QFrame#{frame.objectName()} {{ {style} }}")
+        ui_polish.polish(self)
 
     def _persist_env_value(self, key: str, value: str) -> None:
         os.environ[key] = value
@@ -500,6 +484,19 @@ class NikkiAppWindow(QMainWindow):
             update_env(keystore.ENV_PATH, {key: value})
         except Exception:
             pass
+
+    def _apply_advanced(self) -> None:
+        """Expert-only fields stay out of sight unless asked for, except the
+        ones the chosen brain needs."""
+        advanced = self._advanced_chk.isChecked()
+        provider = self._llm_provider_combo.currentIndex()
+        for widget in self._advanced_widgets:
+            widget.setVisible(advanced)
+        if provider == 3:
+            self._llm_url_input.setVisible(True)
+            self._advanced_widgets[0].setVisible(True)
+        for widget in self._builtin_brain_widgets:
+            widget.setVisible(advanced or provider == 4)
 
     def _scrolled(self, page: QWidget) -> QScrollArea:
         scroll = QScrollArea()
@@ -552,7 +549,7 @@ class NikkiAppWindow(QMainWindow):
         chat_header_row.addWidget(chat_lbl)
         chat_header_row.addStretch()
 
-        self._repeat_last_btn = QPushButton("🔊 Listen Again")
+        self._repeat_last_btn = QPushButton("🔊 Replay")
         self._repeat_last_btn.setStyleSheet("padding: 4px 10px; font-size: 11px; background: #1e293b; border: 1px solid #334155;")
         self._repeat_last_btn.setToolTip("Repeat Nikki's last reply aloud")
         self._repeat_last_btn.clicked.connect(self._repeat_last_reply)
@@ -627,13 +624,13 @@ class NikkiAppWindow(QMainWindow):
         self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #f59e0b;")
         grp_look_layout.addWidget(self._brain_status_lbl)
 
-        grp_look_layout.addWidget(QLabel("3D Model Look:"))
+        grp_look_layout.addWidget(QLabel("Character:"))
         self._model_combo = QComboBox()
         self._model_combo.addItems(["michelle (Realistic 3D)", "human (CloneX 3D)", "girl (Anime 3D)", "robot (Robot 3D)"])
         self._model_combo.currentTextChanged.connect(self._on_change_3d_model)
         grp_look_layout.addWidget(self._model_combo)
 
-        grp_look_layout.addWidget(QLabel("2D Sprite Skin:"))
+        grp_look_layout.addWidget(QLabel("Outfit (flat 2D mode):"))
         self._skin_combo = QComboBox()
         self._skin_combo.addItems(["original", "classic", "winter", "cafe"])
         self._skin_combo.currentTextChanged.connect(self._on_change_skin)
@@ -885,11 +882,11 @@ class NikkiAppWindow(QMainWindow):
         prov_row.addWidget(prov_lbl)
         self._llm_provider_combo = QComboBox()
         self._llm_provider_combo.addItems([
-            "🦙 Local Ollama (100% Free & Private on your PC)",
-            "🧪 LM Studio (Local Model Server - Port 1234)",
-            "✨ Google Gemini Cloud (Ultra-Fast & Free Tier)",
-            "⚙️ Custom OpenAI-Compatible Local Endpoint",
-            "⚡ Built-in LiteRT-LM (Gemma 4 GPU/CPU)",
+            "🦙 Ollama: free and private, runs on this PC (recommended)",
+            "🧪 LM Studio: if you already use it",
+            "✨ Google Gemini: cloud, needs a free API key",
+            "⚙️ Other AI server (advanced)",
+            "⚡ Built-in brain (experimental)",
         ])
         self._llm_provider_combo.currentIndexChanged.connect(self._on_llm_provider_changed)
         prov_row.addWidget(self._llm_provider_combo, 1)
@@ -901,11 +898,11 @@ class NikkiAppWindow(QMainWindow):
         ollama_card_layout.setSpacing(8)
 
         ollama_status_row = QHBoxLayout()
-        self._ollama_status_lbl = QLabel("Ollama Service: Checking...")
+        self._ollama_status_lbl = QLabel("Ollama: checking…")
         self._ollama_status_lbl.setStyleSheet("font-weight: 700; color: #f59e0b; font-size: 13px;")
         ollama_status_row.addWidget(self._ollama_status_lbl, 1)
 
-        self._start_ollama_btn = QPushButton("▶ Start Ollama Service")
+        self._start_ollama_btn = QPushButton("▶ Start Ollama")
         self._start_ollama_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
         self._start_ollama_btn.setToolTip("Start the background Ollama service on your PC")
         self._start_ollama_btn.clicked.connect(self._on_start_ollama_clicked)
@@ -956,7 +953,7 @@ class NikkiAppWindow(QMainWindow):
         llm_layout.addWidget(self._ollama_card)
 
         url_row = QHBoxLayout()
-        url_lbl = QLabel("API Base URL:")
+        url_lbl = QLabel("Server address:")
         url_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
         url_row.addWidget(url_lbl)
         self._llm_url_input = QLineEdit()
@@ -984,7 +981,7 @@ class NikkiAppWindow(QMainWindow):
         key_row.addWidget(key_lbl)
         self._api_key_input = QLineEdit()
         self._api_key_input.setEchoMode(QLineEdit.Password)
-        self._api_key_input.setPlaceholderText("API Key ('ollama' for Ollama, 'lm-studio', or Gemini API key)")
+        self._api_key_input.setPlaceholderText("Paste your API key here (not needed for Ollama)")
         key_row.addWidget(self._api_key_input, 1)
 
         self._get_key_btn = QPushButton("🔑 Get Free Gemini Key")
@@ -993,33 +990,41 @@ class NikkiAppWindow(QMainWindow):
         key_row.addWidget(self._get_key_btn)
         llm_layout.addLayout(key_row)
 
+        self._advanced_chk = QCheckBox("Show advanced settings (server address, backup brain)")
+        self._advanced_chk.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        self._advanced_chk.toggled.connect(lambda _on: self._apply_advanced())
+        llm_layout.addWidget(self._advanced_chk)
+        self._advanced_widgets = [url_lbl, self._llm_url_input]
+
         btn_row = QHBoxLayout()
-        self._test_llm_btn = QPushButton("🔗 Test Connection")
+        self._test_llm_btn = QPushButton("🔗 Test")
         self._test_llm_btn.setStyleSheet("background-color: #3b82f6; color: white; font-weight: bold; padding: 8px 18px;")
         self._test_llm_btn.clicked.connect(self._on_test_llm_connection)
         btn_row.addWidget(self._test_llm_btn)
 
-        self._save_llm_btn = QPushButton("💾 Save & Apply LLM Config")
+        self._save_llm_btn = QPushButton("💾 Save")
         self._save_llm_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold; padding: 8px 18px;")
         self._save_llm_btn.clicked.connect(self._on_save_llm_config)
         btn_row.addWidget(self._save_llm_btn)
         btn_row.addStretch()
         llm_layout.addLayout(btn_row)
 
-        self._llm_feedback_lbl = QLabel("Ready to connect to local or cloud LLM")
+        self._llm_feedback_lbl = QLabel("Choose a brain above, then press Test and Save.")
         self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px; font-weight: 500;")
         llm_layout.addWidget(self._llm_feedback_lbl)
 
         local_row = QHBoxLayout()
-        self._local_brain_status_lbl = QLabel("Built-in LiteRT Server: Inactive")
+        self._local_brain_status_lbl = QLabel("Built-in brain: off")
         self._local_brain_status_lbl.setStyleSheet("color: #64748b; font-size: 11px;")
         local_row.addWidget(self._local_brain_status_lbl, 1)
 
-        self._toggle_local_brain_btn = QPushButton("Start LiteRT Brain")
+        self._toggle_local_brain_btn = QPushButton("Start built-in brain")
         self._toggle_local_brain_btn.setStyleSheet("font-size: 11px; padding: 4px 10px;")
         self._toggle_local_brain_btn.clicked.connect(self._on_toggle_local_brain)
         local_row.addWidget(self._toggle_local_brain_btn)
         llm_layout.addLayout(local_row)
+        self._builtin_brain_widgets = [self._local_brain_status_lbl, self._toggle_local_brain_btn]
+        self._llm_provider_combo.currentIndexChanged.connect(lambda _i: self._apply_advanced())
 
         content_layout.addWidget(llm_grp)
 
@@ -1058,8 +1063,7 @@ class NikkiAppWindow(QMainWindow):
         stt_layout.setSpacing(8)
 
         stt_info = QLabel(
-            "Faster-Whisper runs on-device without sending your voice to external servers.\n"
-            f"Configured model size: {config.STT_MODEL} (Base ~150 MB, Small ~480 MB)."
+            "Your speech is turned into text on this PC. Your voice is never sent online."
         )
         stt_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         stt_layout.addWidget(stt_info)
@@ -1069,7 +1073,7 @@ class NikkiAppWindow(QMainWindow):
         self._stt_status_lbl.setStyleSheet("font-weight: 600;")
         stt_row.addWidget(self._stt_status_lbl, 1)
 
-        self._stt_download_btn = QPushButton("📥 Warmup / Download Whisper")
+        self._stt_download_btn = QPushButton("📥 Download speech model")
         self._stt_download_btn.clicked.connect(self._on_download_stt)
         stt_row.addWidget(self._stt_download_btn)
         stt_layout.addLayout(stt_row)
@@ -1084,7 +1088,7 @@ class NikkiAppWindow(QMainWindow):
         deps_layout.setSpacing(8)
 
         deps_info = QLabel(
-            "Nikki can download and update missing ML libraries (PyTorch, CTranslate2, MediaPipe) "
+            "Only needed if Nikki says a component is missing. Downloads it for you, no typing commands. "
             "directly inside the app without using terminal commands."
         )
         deps_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
@@ -1094,7 +1098,7 @@ class NikkiAppWindow(QMainWindow):
         self._deps_status_lbl = QLabel("Status: Ready")
         deps_btn_row.addWidget(self._deps_status_lbl, 1)
 
-        install_deps_btn = QPushButton("⚡ Install / Update AI Libraries")
+        install_deps_btn = QPushButton("⚡ Install missing components")
         install_deps_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold;")
         install_deps_btn.clicked.connect(self._on_run_bootstrapper)
         deps_btn_row.addWidget(install_deps_btn)
@@ -1105,6 +1109,8 @@ class NikkiAppWindow(QMainWindow):
         deps_layout.addWidget(self._deps_progress)
 
         content_layout.addWidget(deps_grp)
+        self._advanced_widgets.append(deps_grp)
+        self._apply_advanced()
         content_layout.addStretch()
 
         scroll.setWidget(content)
@@ -1202,7 +1208,7 @@ class NikkiAppWindow(QMainWindow):
         app_layout.addLayout(log_row)
 
         quit_row = QHBoxLayout()
-        full_quit_btn = QPushButton("🛑 Shut Down / Exit Nikki Completely")
+        full_quit_btn = QPushButton("🛑 Quit Nikki")
         full_quit_btn.setStyleSheet(
             "QPushButton { background-color: #ef4444; color: white; font-weight: bold; padding: 8px 16px; border-radius: 8px; }"
             "QPushButton:hover { background-color: #dc2626; }"
@@ -1298,7 +1304,7 @@ class NikkiAppWindow(QMainWindow):
             c_note.setStyleSheet("color: #94a3b8; font-size: 11px;")
             card_l.addWidget(c_note)
 
-            try_btn = QPushButton("Try Asking Nikki ➤")
+            try_btn = QPushButton("Try it ➤")
             try_btn.setStyleSheet(
                 "QPushButton { background-color: #334155; color: #cbd5e1; font-size: 11px; padding: 5px 10px; }"
                 "QPushButton:hover { background-color: #6366f1; color: white; }"
@@ -1332,8 +1338,8 @@ class NikkiAppWindow(QMainWindow):
         privacy_box = self._build_guide_info_box(
             "🛡️ Privacy, Devices & Access",
             [
-                ("🎙️", "Microphone", "Only opens after you click Nikki or press the hotkey. Choose the device on Devices & Hardware."),
-                ("🔊", "Speaker", "Pick where her voice plays in the getting-started setup."),
+                ("🎙️", "Microphone", "Only opens after you click Nikki or press the hotkey. Choose it on the Devices tab."),
+                ("🔊", "Speaker", "Choose where her voice plays on the Devices tab."),
                 ("📷", "Camera", "Off until you allow it. Frames stay on this PC and are never saved."),
                 ("🪟", "Windows, browser, calendar, screen", "Each one is a separate permission you can switch off."),
             ],
@@ -1342,7 +1348,7 @@ class NikkiAppWindow(QMainWindow):
         perms_btn = QPushButton("Manage Permissions…")
         perms_btn.clicked.connect(self._on_open_permissions_dialog)
         row.addWidget(perms_btn)
-        devices_btn = QPushButton("Devices & Hardware ➜")
+        devices_btn = QPushButton("Open Devices ➜")
         devices_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
         row.addWidget(devices_btn)
         row.addStretch()
@@ -1811,7 +1817,7 @@ class NikkiAppWindow(QMainWindow):
                 self._download_ollama_site_btn.setVisible(False)
             elif "Installed" in msg:
                 self._ollama_status_lbl.setStyleSheet("font-weight: 700; color: #f59e0b; font-size: 13px;")
-                self._start_ollama_btn.setText("▶ Start Ollama Service")
+                self._start_ollama_btn.setText("▶ Start Ollama")
                 self._start_ollama_btn.setEnabled(True)
                 self._start_ollama_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
                 self._download_ollama_site_btn.setVisible(False)
@@ -1924,7 +1930,7 @@ class NikkiAppWindow(QMainWindow):
             )
             is_ready = stt.ready() or stt_cached is not None
             if is_ready:
-                self._stt_status_lbl.setText(f"✓ Speech Recognition Ready ({config.STT_MODEL})")
+                self._stt_status_lbl.setText("✓ Speech recognition ready")
                 self._stt_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
             else:
                 self._stt_status_lbl.setText("Model downloading or uninitialized")
@@ -1934,13 +1940,13 @@ class NikkiAppWindow(QMainWindow):
 
         from nikki.ai import local_brain
         if local_brain.ready():
-            self._local_brain_status_lbl.setText("✓ LiteRT Server Running (Port 9379)")
+            self._local_brain_status_lbl.setText("✓ Built-in brain is running")
             self._local_brain_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
-            self._toggle_local_brain_btn.setText("Stop LiteRT Brain")
+            self._toggle_local_brain_btn.setText("Stop built-in brain")
         else:
-            self._local_brain_status_lbl.setText("Built-in LiteRT Server: Inactive")
+            self._local_brain_status_lbl.setText("Built-in brain: off")
             self._local_brain_status_lbl.setStyleSheet("color: #64748b;")
-            self._toggle_local_brain_btn.setText("Start LiteRT Brain")
+            self._toggle_local_brain_btn.setText("Start built-in brain")
 
         from nikki.ai import llm
         cur_url = os.getenv("NIKKI_LLM_BASE_URL", "")
@@ -1955,12 +1961,12 @@ class NikkiAppWindow(QMainWindow):
                 self._header_brain_pill.setText(f"🧠 Local: {cur_model or 'llama3.2'}")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif local_brain.ready():
-            self._brain_status_lbl.setText("🧠 AI Brain: Local LiteRT (Gemma Active)")
+            self._brain_status_lbl.setText("🧠 AI Brain: built-in brain")
             self._brain_status_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #10b981;")
             self._hub_overview_lbl.setText("● Using the built-in on-device brain. 100% private.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #10b981; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText("🧠 LiteRT (Gemma)")
+                self._header_brain_pill.setText("🧠 Built-in brain")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif llm.available():
             self._brain_status_lbl.setText("🧠 AI Brain: Cloud API Active")
@@ -1976,7 +1982,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setText("⚠️ No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #f59e0b; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText("⚠️ Brain Offline")
+                self._header_brain_pill.setText("⚠️ Basic mode")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
 
     def _on_download_tts(self) -> None:
@@ -2018,7 +2024,7 @@ class NikkiAppWindow(QMainWindow):
         self._stt_download_btn.setEnabled(False)
         self._stt_progress.setVisible(True)
         self._stt_progress.setValue(15)
-        self._stt_status_lbl.setText(f"Loading/Downloading Whisper ({config.STT_MODEL})...")
+        self._stt_status_lbl.setText("Downloading the speech model… (one time only)")
         self._stt_status_lbl.setStyleSheet("color: #3b82f6; font-weight: 600;")
 
         def run_dl():
@@ -2053,7 +2059,7 @@ class NikkiAppWindow(QMainWindow):
             if not cur or "gemini" in cur:
                 self._llm_model_input.setText("llama3.2:3b")
             self._api_key_input.setText("ollama")
-            self._llm_feedback_lbl.setText("Preset: Local Ollama. 100% private. Click 'Start Ollama' if stopped.")
+            self._llm_feedback_lbl.setText("Ollama runs on this PC, so nothing leaves it. Press Start Ollama if it is stopped.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(True)
             self._get_key_btn.setVisible(False)
@@ -2063,7 +2069,7 @@ class NikkiAppWindow(QMainWindow):
             if not cur or "gemini" in cur:
                 self._llm_model_input.setText("local-model")
             self._api_key_input.setText("lm-studio")
-            self._llm_feedback_lbl.setText("Preset: LM Studio. Start server in LM Studio on port 1234.")
+            self._llm_feedback_lbl.setText("In LM Studio, start its local server, then press Test.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
@@ -2072,12 +2078,12 @@ class NikkiAppWindow(QMainWindow):
             self._llm_model_input.setText("gemini-2.5-flash")
             saved_key = keystore.get_secret("NIKKI_LLM_API_KEY") or ""
             self._api_key_input.setText(saved_key if saved_key not in ("ollama", "lm-studio", "local") else "")
-            self._llm_feedback_lbl.setText("Preset: Google Gemini Cloud. Enter your Gemini API key.")
+            self._llm_feedback_lbl.setText("Press \"Get Free Gemini Key\", paste the key below, then press Test and Save.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(True)
         elif index == 3:
-            self._llm_feedback_lbl.setText("Custom OpenAI-compatible endpoint. Enter URL, model tag, and key.")
+            self._llm_feedback_lbl.setText("Enter the server address, model name and key from your AI provider.")
             self._llm_feedback_lbl.setStyleSheet("color: #94a3b8; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
@@ -2085,7 +2091,7 @@ class NikkiAppWindow(QMainWindow):
             self._llm_url_input.setText("http://127.0.0.1:9379/v1")
             self._llm_model_input.setText("gemma4-e2b")
             self._api_key_input.setText("local")
-            self._llm_feedback_lbl.setText("Built-in on-device brain. Click 'Start LiteRT Brain' below to spin up.")
+            self._llm_feedback_lbl.setText("Experimental brain built into Nikki. Press \"Start built-in brain\" below.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
@@ -2172,7 +2178,7 @@ class NikkiAppWindow(QMainWindow):
                     r = requests.get(f"{url.rstrip('/')}/models", headers=headers, timeout=3.0)
                     if r.status_code == 200:
                         ok = True
-                        msg = "✓ Connected to LLM endpoint successfully!"
+                        msg = "✓ Connected! The AI brain answered."
                     else:
                         msg = f"HTTP {r.status_code}: {r.text[:80]}"
 
@@ -2237,11 +2243,11 @@ class NikkiAppWindow(QMainWindow):
         from nikki.ai import local_brain
         if local_brain.ready():
             local_brain.stop()
-            self._local_brain_status_lbl.setText("LiteRT Server: Stopped")
+            self._local_brain_status_lbl.setText("Built-in brain: off")
             self._local_brain_status_lbl.setStyleSheet("color: #64748b;")
-            self._toggle_local_brain_btn.setText("Start LiteRT Brain")
+            self._toggle_local_brain_btn.setText("Start built-in brain")
         else:
-            self._local_brain_status_lbl.setText("Starting LiteRT server...")
+            self._local_brain_status_lbl.setText("Starting the built-in brain…")
             local_brain.start()
             QTimer.singleShot(3000, self._check_all_model_statuses)
 

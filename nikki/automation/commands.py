@@ -56,7 +56,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "reaction time *",
         "quick draw / target practice *",
     ]),
-    ("Inside Apps (NIKKI_UI_AUTOMATION)", [
+    ("Inside Apps (Notepad, Explorer, VS Code)", [
         "what can I click in notepad",
         "read the address bar in explorer",
         "click save in notepad",
@@ -102,7 +102,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "ask nikki <anything>",
     ]),
 
-    ("Automation & System (MCP)", [
+    ("PC Checks & Tools", [
         "wifi status / what's my wifi signal",
         "ping <host> (e.g. ping google.com)",
         "flush dns",

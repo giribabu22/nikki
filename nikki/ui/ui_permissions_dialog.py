@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.core import permissions
-from nikki.ui import theme
+from nikki.ui import theme, ui_polish
 
 
 class WindowsPermissionsDialog(QDialog):
@@ -27,7 +27,7 @@ class WindowsPermissionsDialog(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Windows OS Permissions & Privacy — Nikki")
+        self.setWindowTitle("What Nikki Can Access")
         self.resize(540, 560)
         self.setMinimumSize(480, 480)
         self.setModal(True)
@@ -50,13 +50,13 @@ class WindowsPermissionsDialog(QDialog):
 
         header = QVBoxLayout()
         header.setSpacing(4)
-        title = QLabel("🛡️ Windows OS Access & Permissions")
+        title = QLabel("🛡️ What Nikki Can Access")
         title.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {pal.nikki};")
         header.addWidget(title)
 
         subtitle = QLabel(
-            "Nikki needs your permission to interact with Windows, manage windows, "
-            "read browser tabs, and provide voice/vision features. You can change these anytime in the Nikki Hub."
+            "Tick what Nikki may use. Anything left unticked, she won't touch. "
+            "You can change this any time in the Nikki Hub, Settings tab."
         )
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet(f"color: {pal.text_muted}; font-size: 12px; line-height: 1.4;")
@@ -112,17 +112,18 @@ class WindowsPermissionsDialog(QDialog):
         btn_bar = QHBoxLayout()
         btn_bar.setSpacing(10)
 
-        select_all_btn = QPushButton("Select All")
+        select_all_btn = QPushButton("Allow all")
         select_all_btn.clicked.connect(self._select_all)
         btn_bar.addWidget(select_all_btn)
 
         btn_bar.addStretch()
 
-        deny_all_btn = QPushButton("Deny Optional")
+        deny_all_btn = QPushButton("Essentials only")
+        deny_all_btn.setToolTip("Turns off the camera and screen viewing; keeps the rest")
         deny_all_btn.clicked.connect(self._deny_optional)
         btn_bar.addWidget(deny_all_btn)
 
-        confirm_btn = QPushButton("Confirm & Grant Access")
+        confirm_btn = QPushButton("Save")
         confirm_btn.setStyleSheet(
             f"QPushButton {{ background-color: {pal.accent}; color: {pal.on_accent}; font-weight: bold; padding: 8px 18px; border-radius: 6px; }}"
             f"QPushButton:hover {{ background-color: {pal.accent_hover}; }}"
@@ -131,6 +132,7 @@ class WindowsPermissionsDialog(QDialog):
         btn_bar.addWidget(confirm_btn)
 
         root.addLayout(btn_bar)
+        ui_polish.polish(self)
 
     def _select_all(self) -> None:
         for chk in self._checkboxes.values():

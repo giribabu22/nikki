@@ -26,11 +26,24 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "set_reminder",
-            "description": "Set a timed reminder for the user (e.g. at a specific time or in N minutes/hours). If referring to a task or event from the ongoing conversation (e.g. 'remind me about that tomorrow', 'remind me to check his concert tickets'), resolve the exact task details into the reminder text.",
+            "description": (
+                "Set a timed reminder for the user (e.g. at a specific time or "
+                "in N minutes/hours). If referring to a task or event from the "
+                "ongoing conversation (e.g. 'remind me about that tomorrow', "
+                "'remind me to check his concert tickets'), resolve the exact "
+                "task details into the reminder text."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "text": {"type": "string", "description": "The reminder text and time, e.g. 'interview prep at 9:15am' or 'stretch in 30 minutes'"},
+                    "text": {
+                        "type": "string",
+                        "description": (
+                            "The reminder text and time, e.g. "
+                            "'interview prep at 9:15am' or 'stretch in 30 "
+                            "minutes'"
+                        ),
+                    },
                 },
                 "required": ["text"],
             },
@@ -76,7 +89,11 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "open_app",
-            "description": "Launch an installed desktop application or common utility (e.g. 'code', 'chrome', 'notepad'). If referring to an app discussed earlier, resolve the app name.",
+            "description": (
+                "Launch an installed desktop application or common utility "
+                "(e.g. 'code', 'chrome', 'notepad'). If referring to an app "
+                "discussed earlier, resolve the app name."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -90,7 +107,11 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "get_weather",
-            "description": "Check current weather or forecast for a city or the user's home location. If referring to a place from the conversation, resolve the city name.",
+            "description": (
+                "Check current weather or forecast for a city or the user's "
+                "home location. If referring to a place from the conversation, "
+                "resolve the city name."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -103,7 +124,12 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "web_search",
-            "description": "Search the web or Google for a query. If the user refers to an actor, singer, movie, or topic discussed earlier (e.g. 'look him up', 'search for that movie'), resolve the exact entity name into the query.",
+            "description": (
+                "Search the web or Google for a query. If the user refers to "
+                "an actor, singer, movie, or topic discussed earlier (e.g. "
+                "'look him up', 'search for that movie'), resolve the exact "
+                "entity name into the query."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -117,7 +143,16 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "play_music",
-            "description": "Play a song, artist, album, soundtrack, or music playlist on YouTube Music. If the user refers to an artist, actor, singer, band, or song discussed earlier in the conversation (e.g. 'play that song', 'play his new song', 'play songs by that singer', 'play the actor we talked about'), resolve the exact artist or song name from the conversation history into the query parameter (never pass unresolved pronouns like 'that song' or 'his song').",
+            "description": (
+                "Play a song, artist, album, soundtrack, or music playlist on "
+                "YouTube Music. If the user refers to an artist, actor, singer, "
+                "band, or song discussed earlier in the conversation (e.g. "
+                "'play that song', 'play his new song', 'play songs by that "
+                "singer', 'play the actor we talked about'), resolve the exact "
+                "artist or song name from the conversation history into the "
+                "query parameter (never pass unresolved pronouns like 'that "
+                "song' or 'his song')."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -131,11 +166,25 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "start_interview",
-            "description": "Start a mock interview session (technical, system design, behavioral or HR) on a topic, or on the user's weakest topic.",
+            "description": (
+                "Start a mock interview session (technical, system design, "
+                "behavioral or HR) on a topic, or on the user's weakest topic."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "topic": {"type": "string", "description": "Interview topic: node.js, nestjs, typescript, react, system design, aws, serverless, postgresql, redis, docker, devops, java, python, leadership, hr, communication, general, or 'weakest'. May include a level (beginner/intermediate/senior/lead) and duration, e.g. 'senior system design 30 minutes'."},
+                    "topic": {
+                        "type": "string",
+                        "description": (
+                            "Interview topic: node.js, nestjs, typescript, "
+                            "react, system design, aws, serverless, "
+                            "postgresql, redis, docker, devops, java, python, "
+                            "leadership, hr, communication, general, or "
+                            "'weakest'. May include a level "
+                            "(beginner/intermediate/senior/lead) and duration, "
+                            "e.g. 'senior system design 30 minutes'."
+                        ),
+                    },
                 },
             },
         },
@@ -179,10 +228,19 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "add_task",
-            "description": "Add a task to the to-do list with optional details. Put priority, a time estimate and a due date in the text, e.g. 'write the report, high priority, about an hour, by Friday'.",
+            "description": (
+                "Add a task to the to-do list with optional details. Put "
+                "priority, a time estimate and a due date in the text, e.g. "
+                "'write the report, high priority, about an hour, by Friday'."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"text": {"type": "string", "description": "The task and any priority, estimate or due date"}},
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The task and any priority, estimate or due date",
+                    },
+                },
                 "required": ["text"],
             },
         },
@@ -191,7 +249,11 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "plan_today",
-            "description": "Build the plan for what is left of today from the calendar, open tasks and the user's working hours, and show it in the Day View.",
+            "description": (
+                "Build the plan for what is left of today from the calendar, "
+                "open tasks and the user's working hours, and show it in the "
+                "Day View."
+            ),
             "parameters": {"type": "object", "properties": {}},
         },
     },
@@ -203,7 +265,11 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "horizon": {"type": "string", "enum": ["week", "month", "long"], "description": "week, month or long (long-term)"},
+                    "horizon": {
+                        "type": "string",
+                        "enum": ["week", "month", "long"],
+                        "description": "week, month or long (long-term)",
+                    },
                     "goal": {"type": "string", "description": "The goal in the user's words"},
                 },
                 "required": ["horizon", "goal"],
@@ -214,7 +280,10 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "recommend",
-            "description": "Recommend what the user should work on next, with reasons, alternatives and how sure it is.",
+            "description": (
+                "Recommend what the user should work on next, with reasons, "
+                "alternatives and how sure it is."
+            ),
             "parameters": {"type": "object", "properties": {}},
         },
     },
@@ -222,7 +291,10 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "ask_user",
-            "description": "Ask the user a clarifying or free question (opens a conversation thread so their next input answers).",
+            "description": (
+                "Ask the user a clarifying or free question (opens a "
+                "conversation thread so their next input answers)."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -241,7 +313,10 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "text": {"type": "string", "description": "Spoken line to propose later"},
-                    "delay_seconds": {"type": "number", "description": "Delay in seconds before the proposal becomes ready"},
+                    "delay_seconds": {
+                        "type": "number",
+                        "description": "Delay in seconds before the proposal becomes ready",
+                    },
                     "urgency": {"type": "number", "description": "Urgency from 0.1 to 1.0 (default 0.6)"},
                 },
                 "required": ["text", "delay_seconds"],
@@ -252,7 +327,10 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "take_screenshot",
-            "description": "Capture a screenshot of the user's desktop or screen and save it to the screenshots folder.",
+            "description": (
+                "Capture a screenshot of the user's desktop or screen and "
+                "save it to the screenshots folder."
+            ),
             "parameters": {"type": "object", "properties": {}},
         },
     },
@@ -260,11 +338,21 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "analyze_screen",
-            "description": "Look at what is on the user's screen with vision AI to diagnose compiler/runtime errors, inspect code, or summarize the active window.",
+            "description": (
+                "Look at what is on the user's screen with vision AI to "
+                "diagnose compiler/runtime errors, inspect code, or summarize "
+                "the active window."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Specific question or request about the screen, e.g. 'what is this error' or 'explain this code'"},
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "Specific question or request about the screen, "
+                            "e.g. 'what is this error' or 'explain this code'"
+                        ),
+                    },
                 },
             },
         },
@@ -277,7 +365,11 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["up", "down", "mute", "unmute"], "description": "Volume action to perform"},
+                    "action": {
+                        "type": "string",
+                        "enum": ["up", "down", "mute", "unmute"],
+                        "description": "Volume action to perform",
+                    },
                 },
                 "required": ["action"],
             },
@@ -311,11 +403,17 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "gold_dashboard",
-            "description": "Open the Gold Buying Opportunity Dashboard and calculate live jewelry/gold rates.",
+            "description": (
+                "Open the Gold Buying Opportunity Dashboard and calculate "
+                "live jewelry/gold rates."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "weight_grams": {"type": "number", "description": "Optional weight in grams to calculate, e.g. 8.0"},
+                    "weight_grams": {
+                        "type": "number",
+                        "description": "Optional weight in grams to calculate, e.g. 8.0",
+                    },
                 },
             },
         },
@@ -328,7 +426,11 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "game": {"type": "string", "enum": ["trivia", "rock_paper_scissors", "word_guess", "number_guess"], "description": "Game to play"},
+                    "game": {
+                        "type": "string",
+                        "enum": ["trivia", "rock_paper_scissors", "word_guess", "number_guess"],
+                        "description": "Game to play",
+                    },
                 },
                 "required": ["game"],
             },
@@ -338,11 +440,17 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "focus_window",
-            "description": "Switch focus to or bring a specific open application window to the front (e.g. 'chrome', 'notepad', 'code').",
+            "description": (
+                "Switch focus to or bring a specific open application window "
+                "to the front (e.g. 'chrome', 'notepad', 'code')."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Name of the application or window to focus/switch to"},
+                    "app_name": {
+                        "type": "string",
+                        "description": "Name of the application or window to focus/switch to",
+                    },
                 },
                 "required": ["app_name"],
             },
@@ -352,11 +460,20 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "close_window",
-            "description": "Close an open application or the active window (e.g. 'notepad', 'chrome', or the current window).",
+            "description": (
+                "Close an open application or the active window (e.g. "
+                "'notepad', 'chrome', or the current window)."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Optional name of the application to close. If omitted, closes the currently active window."},
+                    "app_name": {
+                        "type": "string",
+                        "description": (
+                            "Optional name of the application to close. If "
+                            "omitted, closes the currently active window."
+                        ),
+                    },
                 },
             },
         },
@@ -369,7 +486,13 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Optional name of the application to minimize. If omitted, minimizes the currently active window."},
+                    "app_name": {
+                        "type": "string",
+                        "description": (
+                            "Optional name of the application to minimize. If "
+                            "omitted, minimizes the currently active window."
+                        ),
+                    },
                 },
             },
         },
@@ -378,11 +501,20 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "maximize_window",
-            "description": "Maximize an application window (e.g. 'terminal', 'code', 'chrome', or the active window).",
+            "description": (
+                "Maximize an application window (e.g. 'terminal', 'code', "
+                "'chrome', or the active window)."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Optional name of the app to maximize. If omitted, maximizes current window."},
+                    "app_name": {
+                        "type": "string",
+                        "description": (
+                            "Optional name of the app to maximize. If omitted, "
+                            "maximizes current window."
+                        ),
+                    },
                 },
             },
         },
@@ -395,7 +527,13 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Name of the application to restore (e.g. 'powershell', 'terminal', 'notepad')"},
+                    "app_name": {
+                        "type": "string",
+                        "description": (
+                            "Name of the application to restore (e.g. "
+                            "'powershell', 'terminal', 'notepad')"
+                        ),
+                    },
                 },
                 "required": ["app_name"],
             },
@@ -405,12 +543,22 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "snap_window",
-            "description": "Snap an application window to the left or right half of the monitor (e.g. 'left' or 'right').",
+            "description": (
+                "Snap an application window to the left or right half of the "
+                "monitor (e.g. 'left' or 'right')."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Name of the app to snap (e.g. 'code', 'terminal')"},
-                    "side": {"type": "string", "enum": ["left", "right"], "description": "Side to snap to"},
+                    "app_name": {
+                        "type": "string",
+                        "description": "Name of the app to snap (e.g. 'code', 'terminal')",
+                    },
+                    "side": {
+                        "type": "string",
+                        "enum": ["left", "right"],
+                        "description": "Side to snap to",
+                    },
                 },
                 "required": ["app_name", "side"],
             },
@@ -424,7 +572,10 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "app_name": {"type": "string", "description": "Optional name of the target app (e.g. 'code', 'notepad')"},
+                    "app_name": {
+                        "type": "string",
+                        "description": "Optional name of the target app (e.g. 'code', 'notepad')",
+                    },
                 },
             },
         },
@@ -461,12 +612,21 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "switch_browser_tab",
-            "description": "Switch to a specific tab by name in Google Chrome, Edge, or the active browser.",
+            "description": (
+                "Switch to a specific tab by name in Google Chrome, Edge, or "
+                "the active browser."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tab_name": {"type": "string", "description": "Title or keyword of the tab to switch to (e.g. 'github', 'youtube')"},
-                    "browser_name": {"type": "string", "description": "Optional browser name (e.g. 'chrome', 'edge')"},
+                    "tab_name": {
+                        "type": "string",
+                        "description": "Title or keyword of the tab to switch to (e.g. 'github', 'youtube')",
+                    },
+                    "browser_name": {
+                        "type": "string",
+                        "description": "Optional browser name (e.g. 'chrome', 'edge')",
+                    },
                 },
                 "required": ["tab_name"],
             },
@@ -588,14 +748,20 @@ def _ui_tool_definitions() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "click_control",
-                "description": "Click a button, menu item, tab or list item by its name in an app window. "
-                               "The user is asked to confirm first. Closing, deleting or discarding is not "
-                               "allowed from here -- the user has to ask for that themselves.",
+                "description": (
+                    "Click a button, menu item, tab or list item by its name in "
+                    "an app window. The user is asked to confirm first. Closing, "
+                    "deleting or discarding is not allowed from here -- the user "
+                    "has to ask for that themselves."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "app": app_param,
-                        "control": {"type": "string", "description": "The control's name, as inspect_window lists it"},
+                        "control": {
+                            "type": "string",
+                            "description": "The control's name, as inspect_window lists it",
+                        },
                     },
                     "required": ["app", "control"],
                 },
@@ -605,14 +771,20 @@ def _ui_tool_definitions() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "type_into_control",
-                "description": "Type text into an app window's main text area, or a named field. The user is "
-                               "asked to confirm first. Refuses fields that already contain text.",
+                "description": (
+                    "Type text into an app window's main text area, or a named "
+                    "field. The user is asked to confirm first. Refuses fields "
+                    "that already contain text."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "app": app_param,
                         "text": {"type": "string", "description": "The exact text to type"},
-                        "control": {"type": "string", "description": "Optional field name; omit for the main text area"},
+                        "control": {
+                            "type": "string",
+                            "description": "Optional field name; omit for the main text area",
+                        },
                     },
                     "required": ["app", "text"],
                 },
@@ -925,14 +1097,19 @@ class AIPlanner:
         system_instruction = (
             f"{llm._SYSTEM_PROMPT} "
             "You are Nikki, a warm, lively, and intelligent companion. "
-            "You can seamlessly converse AND execute tasks or actions in the middle of any conversation. "
-            "CRITICAL: When the user asks to perform an action referring to someone or something discussed in the conversation "
-            "(such as 'play that song', 'play his new songs', 'play the actor we talked about', 'remind me about that', "
-            "'look that up', 'open it'), always resolve pronouns and contextual references into the exact entities "
-            "from the conversation history when calling tools. "
-            "After calling tools, provide a natural, warm, context-aware closing sentence acknowledging the action "
-            "(e.g. 'Playing A. R. Rahman's latest songs on YouTube Music now!'). "
-            "When nothing needs doing or the user is just conversing, talk with them naturally without calling tools. "
+            "You can seamlessly converse AND execute tasks or actions in the "
+            "middle of any conversation. "
+            "CRITICAL: When the user asks to perform an action referring to "
+            "someone or something discussed in the conversation (such as "
+            "'play that song', 'play his new songs', 'play the actor we "
+            "talked about', 'remind me about that', 'look that up', 'open "
+            "it'), always resolve pronouns and contextual references into the "
+            "exact entities from the conversation history when calling tools. "
+            "After calling tools, provide a natural, warm, context-aware "
+            "closing sentence acknowledging the action (e.g. 'Playing A. R. "
+            "Rahman's latest songs on YouTube Music now!'). "
+            "When nothing needs doing or the user is just conversing, talk "
+            "with them naturally without calling tools. "
             f"Context right now: {llm._format_context(context_payload)}."
         )
 

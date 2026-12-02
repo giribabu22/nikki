@@ -958,9 +958,6 @@ def _plan_with_tools(
             emotion = "happy" if has_music else "content"
             body = stage_body or ("dance" if has_music else None)
             tts.perform(speech, emotion=emotion, body=body)
-            conv = getattr(state, "conversation", None)
-            if conv is not None:
-                conv.add_spoken(speech)
     return bool(result.steps or result.final_speech)
 
 

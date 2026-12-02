@@ -98,7 +98,7 @@ def test_generate_conversational_response_sync_success(monkeypatch):
     assert res.body_action == "jump"
     assert res["speech"] == "Hey! Doing great today."
     assert str(res) == "Hey! Doing great today."
-    assert "Hey! Doing great today." in state.conversation.spoken
+    assert state.conversation.spoken == []
 
 
 def test_generate_conversational_response_refines_repetition(monkeypatch):

@@ -346,10 +346,6 @@ def _complete_conversational_response(
 
     evaluator.record(refined_speech, role="assistant")
 
-    conv = getattr(state, "conversation", None)
-    if conv is not None and hasattr(conv, "add_spoken"):
-        conv.add_spoken(refined_speech)
-
     return ConversationalResponse(speech=refined_speech, emotion=emotion, body_action=body_action)
 
 

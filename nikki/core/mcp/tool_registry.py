@@ -4,10 +4,11 @@ Enforces tool subsetting to optimize local LLM context window and inference spee
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from nikki.core.mcp.schema_mapper import SchemaMapper
 
+AGENT_INTERNAL = "agent_internal"
 
 _CATEGORY_TOOLS: Dict[str, Set[str]] = {
     "network": {"get_wifi_details", "ping_host", "flush_dns_cache"},
@@ -32,6 +33,9 @@ class ToolRegistry:
     def __init__(self) -> None:
         self._tools: Dict[str, Any] = {}
         self._openai_schemas: Dict[str, Dict[str, Any]] = {}
+        self._tool_server: Dict[str, str] = {}
+        self._dynamic_categories: Dict[str, Set[str]] = {}
+        self._dynamic_keywords: Dict[str, re.Pattern] = {}
         self._seed_default_schemas()
 
     def _seed_default_schemas(self) -> None:
@@ -227,13 +231,39 @@ class ToolRegistry:
             self._openai_schemas[name] = schema
             self._tools[name] = schema
 
-    def register_tools(self, tools: List[Any]) -> None:
-        """Register MCP tools discovered from servers."""
+    def register_tools(
+        self,
+        tools: List[Any],
+        server: Optional[str] = None,
+        categories: Iterable[str] = (),
+    ) -> None:
+        """Register MCP tools discovered from a server. `categories` (from the
+        server's config) decide which user requests offer them; a tool in
+        AGENT_INTERNAL is never offered to the conversational planner."""
+        cats = [c for c in categories if c]
         for t in tools:
             name = getattr(t, "name", "")
             if name:
                 self._tools[name] = t
                 self._openai_schemas[name] = SchemaMapper.mcp_to_openai(t)
+                if server:
+                    self._tool_server[name] = server
+                for cat in cats:
+                    self._dynamic_categories.setdefault(cat, set()).add(name)
+
+    def add_category_keywords(self, category: str, keywords: Iterable[str]) -> None:
+        """Words that offer a server-declared category the built-in table doesn't know."""
+        words = [re.escape(w.strip()) for w in keywords if w and w.strip()]
+        if category and words and category not in _CATEGORY_KEYWORDS:
+            self._dynamic_keywords[category] = re.compile(r"\b(" + "|".join(words) + r")\b", re.IGNORECASE)
+
+    def remove_tools(self, names: Iterable[str]) -> None:
+        for name in names:
+            self._tools.pop(name, None)
+            self._openai_schemas.pop(name, None)
+            self._tool_server.pop(name, None)
+            for members in self._dynamic_categories.values():
+                members.discard(name)
 
     def get_tool(self, name: str) -> Optional[Any]:
         return self._tools.get(name)
@@ -241,10 +271,28 @@ class ToolRegistry:
     def get_openai_schema(self, name: str) -> Optional[Dict[str, Any]]:
         return self._openai_schemas.get(name)
 
+    def server_of(self, name: str) -> Optional[str]:
+        return self._tool_server.get(name)
+
+    def is_internal(self, name: str) -> bool:
+        return name in self._dynamic_categories.get(AGENT_INTERNAL, set())
+
+    def tools_in_category(self, category: str) -> Set[str]:
+        return set(_CATEGORY_TOOLS.get(category, set())) | self._dynamic_categories.get(category, set())
+
+    def get_server_schemas(self, server: str, names: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+        """Schemas of one server's tools (optionally only `names`), internal ones
+        included: this is how the agent asks for its own tool set."""
+        wanted = set(names) if names is not None else None
+        return [
+            schema for name, schema in self._openai_schemas.items()
+            if self._tool_server.get(name) == server and (wanted is None or name in wanted)
+        ]
+
     def match_categories(self, text: str) -> Set[str]:
         """Detect relevant tool categories from user input text."""
         matched: Set[str] = set()
-        for cat, pattern in _CATEGORY_KEYWORDS.items():
+        for cat, pattern in (*_CATEGORY_KEYWORDS.items(), *self._dynamic_keywords.items()):
             if pattern.search(text):
                 matched.add(cat)
         return matched
@@ -258,12 +306,13 @@ class ToolRegistry:
         if matched_cats:
             target_tools: Set[str] = set()
             for cat in matched_cats:
-                target_tools.update(_CATEGORY_TOOLS.get(cat, set()))
-            return [self._openai_schemas[name] for name in target_tools if name in self._openai_schemas]
+                target_tools.update(self.tools_in_category(cat))
+            target_tools -= self._dynamic_categories.get(AGENT_INTERNAL, set())
+            return [self._openai_schemas[name] for name in sorted(target_tools) if name in self._openai_schemas]
 
         pilot_tools = ["get_wifi_details", "search_files", "detailed_system_summary"]
         return [self._openai_schemas[name] for name in pilot_tools if name in self._openai_schemas]
 
     def get_all_schemas(self) -> List[Dict[str, Any]]:
-        """Returns schemas for all registered tools."""
-        return list(self._openai_schemas.values())
+        """Returns schemas for all registered tools except agent-internal ones."""
+        return [s for name, s in self._openai_schemas.items() if not self.is_internal(name)]

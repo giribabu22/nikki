@@ -888,6 +888,10 @@ class AIPlanner:
         try:
             from nikki.core.mcp import MCPClient
             client = MCPClient.get_instance()
+            if client.registry.is_internal(tool_name):
+                debug_log.log("planner", action="internal_tool_refused", tool=tool_name)
+                return ActionResult(intent=tool_name, ok=False,
+                                    data={"for_model": {"error": "not_available"}})
             if client.is_mcp_tool(tool_name):
                 output = client.call_tool_sync(tool_name, args)
                 if output.startswith("CONFIRMATION_REQUIRED:"):

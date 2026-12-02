@@ -20,6 +20,16 @@ class MCPServerConfig:
     enabled: bool = True
     startup_timeout_s: float = 10.0
     restart_limit: int = 3
+    categories: List[str] = field(default_factory=list)
+    keywords: List[str] = field(default_factory=list)
+
+
+def _str_list(value) -> List[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    return [str(v).strip() for v in value if str(v).strip()]
 
 
 def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str, MCPServerConfig]:
@@ -56,6 +66,8 @@ def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str
                 enabled=enabled,
                 startup_timeout_s=timeout,
                 restart_limit=restart_lim,
+                categories=_str_list(spec.get("categories")),
+                keywords=_str_list(spec.get("keywords")),
             )
     except Exception as exc:
         debug_log.log("mcp", action="load_external_servers_error", error=str(exc))

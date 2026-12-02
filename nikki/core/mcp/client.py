@@ -55,7 +55,10 @@ class MCPClient:
         for s_name, conn in self.connections.items():
             try:
                 tools = await conn.list_tools()
-                self.registry.register_tools(tools)
+                cfg = conn.config
+                self.registry.register_tools(tools, server=s_name, categories=cfg.categories)
+                for cat in cfg.categories:
+                    self.registry.add_category_keywords(cat, cfg.keywords)
                 for t in tools:
                     name = getattr(t, "name", "")
                     if name:

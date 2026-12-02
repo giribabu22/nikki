@@ -73,14 +73,27 @@ SINGLE_WORD_OPENERS: frozenset[str] = frozenset({
 })
 
 BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
-    re.compile(r"\b(?:let me know|feel free to ask|reach out) (?:if|when) (?:you (?:need|have)|there(?:'s| is))\b.*[.!?]*$", re.IGNORECASE),
-    re.compile(r"\b(?:let me know if|if you need) (?:anything|any help|more details|more info)\b.*[.!?]*$", re.IGNORECASE),
+    re.compile(
+        r"\b(?:let me know|feel free to ask|reach out) (?:if|when) "
+        r"(?:you (?:need|have)|there(?:'s| is))\b.*[.!?]*$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:let me know if|if you need) (?:anything|any help|more details|more info)\b.*[.!?]*$",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bhope (?:this|that) helps\b.*[.!?]*$", re.IGNORECASE),
-    re.compile(r"\b(?:is there )?anything else (?:i can|to) (?:help|assist|do)\b.*[.!?]*$", re.IGNORECASE),
+    re.compile(
+        r"\b(?:is there )?anything else (?:i can|to) (?:help|assist|do)\b.*[.!?]*$",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(?:how about you|what about you|how about yourself)\b[?]*$", re.IGNORECASE),
     re.compile(r"\b(?:what do you think|what are your thoughts|any thoughts)\b[?]*$", re.IGNORECASE),
     re.compile(r"\bhow(?:'s| is) your day(?: going| been)?\b[?]*$", re.IGNORECASE),
-    re.compile(r"\bi(?:'m| am) (?:always )?(?:right )?here (?:if|whenever) you need\b.*[.!?]*$", re.IGNORECASE),
+    re.compile(
+        r"\bi(?:'m| am) (?:always )?(?:right )?here (?:if|whenever) you need\b.*[.!?]*$",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(?:always )?happy to help(?: you)?\b.*[.!?]*$", re.IGNORECASE),
     re.compile(r"\bjust (?:let me know|say the word|give me a shout)\b.*[.!?]*$", re.IGNORECASE),
 )
@@ -335,7 +348,11 @@ class CommunicationQualityEvaluator:
 
         if candidate_closer:
             recent_closers = [t.closer for t in turns if t.closer]
-            closer_count = sum(1 for c in recent_closers if c and (c.lower() in candidate_closer.lower() or candidate_closer.lower() in c.lower()))
+            closer_count = sum(
+                1
+                for c in recent_closers
+                if c and (c.lower() in candidate_closer.lower() or candidate_closer.lower() in c.lower())
+            )
             if closer_count >= 1:
                 score += 0.35
                 issues.append("repeated_closer")
@@ -439,7 +456,8 @@ class CommunicationQualityEvaluator:
             quoted = ", ".join(f"'{op}'" for op in rep_openers[:4])
             parts.append(
                 f"You have frequently started recent replies with {quoted}. "
-                "Do NOT open your response with any of these words; start directly with your answer or an alternate structure."
+                "Do NOT open your response with any of these words; "
+                "start directly with your answer or an alternate structure."
             )
 
         if recent_closers:

@@ -343,8 +343,13 @@ class SemanticMemoryStore:
             by_predicate.setdefault(f["predicate"], []).append(f["value"])
         phrases = []
         for predicate, values in by_predicate.items():
-            verb = {"likes": "like", "dislikes": "dislike", "works_with": "work with", "prefers": "prefer", "note": "told me about"}.get(
-                predicate, predicate
-            )
+            verb_map = {
+                "likes": "like",
+                "dislikes": "dislike",
+                "works_with": "work with",
+                "prefers": "prefer",
+                "note": "told me about",
+            }
+            verb = verb_map.get(predicate, predicate)
             phrases.append(f"you {verb} {', '.join(values)}")
         return "Here's what I remember: " + "; ".join(phrases) + "."

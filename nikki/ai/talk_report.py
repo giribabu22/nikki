@@ -55,7 +55,10 @@ def describe(rows: list[tuple[date, dict]], today: date | None = None) -> str:
     todays = dict(rows).get(today)
     if todays:
         n = todays["unprompted"]
-        parts.append(f"Today I've spoken up on my own {n} time{'s' if n != 1 else ''}, about {todays['per_hour']:g} an hour.")
+        parts.append(
+            f"Today I've spoken up on my own {n} time"
+            f"{'s' if n != 1 else ''}, about {todays['per_hour']:g} an hour."
+        )
     total_unprompted = sum(s["unprompted"] for _, s in rows)
     total_hours = sum(s["active_hours"] for _, s in rows)
     if len(rows) > 1 and total_hours:

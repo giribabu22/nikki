@@ -54,7 +54,12 @@ class MemoryRecord:
         )
 
 
-def is_stale(record: MemoryRecord, max_unused_s: float, min_importance_to_keep: float = 0.8, now: float | None = None) -> bool:
+def is_stale(
+    record: MemoryRecord,
+    max_unused_s: float,
+    min_importance_to_keep: float = 0.8,
+    now: float | None = None,
+) -> bool:
     """A record is stale (eligible for pruning) once it's gone unused for
     `max_unused_s` -- unless it's important enough (>= min_importance_to_keep)
     to keep regardless, so a high-value fact/episode doesn't quietly age out

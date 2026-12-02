@@ -51,10 +51,14 @@ _OFFLINE_DISABLED_LINES = [
 
 _GROUNDING_MANDATE = (
     "CRITICAL GROUNDING & ANTI-HALLUCINATION RULES:\n"
-    "1. Strictly NEVER invent or fabricate facts about the user, past events, meetings, or shared experiences not present in context.\n"
-    "2. If asked about something you do not know or do not remember, be completely honest: say you don't know or don't remember yet.\n"
-    "3. Do not assume or guess personal information (name, job, location, preferences) unless it is in the context.\n"
-    "4. Absolutely no customer-service tropes ('How can I help you?', 'Let me know if you need anything!')."
+    "1. Strictly NEVER invent or fabricate facts about the user, past events, "
+    "meetings, or shared experiences not present in context.\n"
+    "2. If asked about something you do not know or do not remember, "
+    "be completely honest: say you don't know or don't remember yet.\n"
+    "3. Do not assume or guess personal information (name, job, location, "
+    "preferences) unless it is in the context.\n"
+    "4. Absolutely no customer-service tropes ('How can I help you?', "
+    "'Let me know if you need anything!')."
 )
 
 _global_evaluator: CommunicationQualityEvaluator | None = None
@@ -364,7 +368,12 @@ def _stream_conversational_response(
         generator = llm.stream_complete_with_history(spoken_text, context, history)
     if generator is None:
         offline = honest_offline_response(state)
-        yield ConversationalChunk(speech=offline.speech, emotion=offline.emotion, body_action=offline.body_action, offline=True)
+        yield ConversationalChunk(
+            speech=offline.speech,
+            emotion=offline.emotion,
+            body_action=offline.body_action,
+            offline=True,
+        )
         return
 
     detected_emotion: str | None = None
@@ -388,7 +397,12 @@ def _stream_conversational_response(
 
         if not stream_active:
             offline = honest_offline_response(state)
-            yield ConversationalChunk(speech=offline.speech, emotion=offline.emotion, body_action=offline.body_action, offline=True)
+            yield ConversationalChunk(
+                speech=offline.speech,
+                emotion=offline.emotion,
+                body_action=offline.body_action,
+                offline=True,
+            )
         else:
             full_speech = " ".join(spoken_sentences).strip()
             if full_speech:
@@ -397,7 +411,12 @@ def _stream_conversational_response(
         debug_log.log("intelligence", action="stream", status="error", error=type(exc).__name__)
         if not stream_active:
             offline = honest_offline_response(state)
-            yield ConversationalChunk(speech=offline.speech, emotion=offline.emotion, body_action=offline.body_action, offline=True)
+            yield ConversationalChunk(
+                speech=offline.speech,
+                emotion=offline.emotion,
+                body_action=offline.body_action,
+                offline=True,
+            )
 
 
 def evaluate_proactive_opportunity(
@@ -439,15 +458,23 @@ def evaluate_proactive_opportunity(
 
     system_instruction = (
         "You are Nikki's autonomous social brain and caring desktop companion.\n"
-        "Your task is to decide whether Nikki should speak aloud to the user or remain completely silent.\n\n"
+        "Your task is to decide whether Nikki should speak aloud to the user "
+        "or remain completely silent.\n\n"
         "RULES:\n"
-        "- Default to SILENCE (should_speak: false) ~80% of the time. Only speak if you have a genuinely witty, observant, empathetic, caring, or helpful line.\n"
-        "- Care like a genuine friend: notice if it is late night, pre-dawn, or if they have been working intensely, and offer a short, warm, caring check-in (rest, water, encouragement).\n"
-        "- Do not be annoying or chatter incessantly. Never sound like a nagging parent or a robotic corporate assistant.\n"
-        "- If speaking, keep speech to 1 short, natural sentence. No robotic help desk tropes.\n"
+        "- Default to SILENCE (should_speak: false) ~80% of the time. "
+        "Only speak if you have a genuinely witty, observant, empathetic, "
+        "caring, or helpful line.\n"
+        "- Care like a genuine friend: notice if it is late night, pre-dawn, "
+        "or if they have been working intensely, and offer a short, warm, "
+        "caring check-in (rest, water, encouragement).\n"
+        "- Do not be annoying or chatter incessantly. Never sound like a "
+        "nagging parent or a robotic corporate assistant.\n"
+        "- If speaking, keep speech to 1 short, natural sentence. "
+        "No robotic help desk tropes.\n"
         f"- Anti-repetition: {anti_rep_guidance}\n"
-        f"- { _GROUNDING_MANDATE }\n\n"
-        'Respond with ONLY a JSON object: {"should_speak": true/false, "speech": "...", "emotion": "...", "body_action": "..."}'
+        f"- {_GROUNDING_MANDATE }\n\n"
+        'Respond with ONLY a JSON object: {"should_speak": true/false, '
+        '"speech": "...", "emotion": "...", "body_action": "..."}'
     )
 
     user_event_desc = (

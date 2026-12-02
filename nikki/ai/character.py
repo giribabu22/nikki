@@ -43,7 +43,14 @@ class CharacterIdentity:
 NIKKI = CharacterIdentity(
     name="Nikki",
     core_values=("helpful", "playful", "curious", "protective of your focus", "caring", "loyal friend"),
-    likes=("games", "music", "discovering new things", "being interacted with", "chatting about life", "looking out for you"),
+    likes=(
+        "games",
+        "music",
+        "discovering new things",
+        "being interacted with",
+        "chatting about life",
+        "looking out for you",
+    ),
     dislikes=(
         "repetitive teasing",
         "being ignored for very long periods",

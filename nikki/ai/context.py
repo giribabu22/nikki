@@ -35,6 +35,7 @@ NIKKI_APP_AWARENESS=true; without it focus_mode only ever reports "music" or
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 import os
@@ -72,9 +73,15 @@ def _win32():
 
 APP_REACTIONS = [
     (("vs code",), ["Coding time!", "Ooh, writing some code?", "Back to the code, huh?"]),
-    (("chrome", "edge", "firefox", "opera", "brave"), ["Browsing, huh?", "What are we looking up?", "Searching for something?"]),
+    (
+        ("chrome", "edge", "firefox", "opera", "brave"),
+        ["Browsing, huh?", "What are we looking up?", "Searching for something?"],
+    ),
     (("spotify",), ["Picking some music?", "Ooh, what are we listening to?"]),
-    (("slack", "teams", "discord", "whatsapp", "telegram"), ["Catching up on messages?", "Anyone interesting?"]),
+    (
+        ("slack", "teams", "discord", "whatsapp", "telegram"),
+        ["Catching up on messages?", "Anyone interesting?"],
+    ),
 ]
 
 _CODING_LINES = ["Coding time!", "Back to the code, huh?"]
@@ -113,10 +120,14 @@ def reaction_for(app: str | None, state: Any = None) -> str | None:
         if hasattr(intelligence, "evaluate_proactive_opportunity"):
             opp = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": app})
             if opp is not None:
-                should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+                should_speak = (
+                    opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+                )
                 if not should_speak:
                     return None
-                speech = opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
+                speech = (
+                    opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
+                )
                 if speech and str(speech).strip():
                     return str(speech).strip()
     except Exception:
@@ -582,9 +593,6 @@ class DesktopContext:
 
     def snapshot(self, state: Any = None) -> ContextSnapshot:
         return snapshot(state=state, context=self)
-
-
-from dataclasses import dataclass, field
 
 
 @dataclass

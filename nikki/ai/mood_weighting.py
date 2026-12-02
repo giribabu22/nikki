@@ -112,7 +112,12 @@ def assemble_weights(
 
 
 def pick_mood(
-    current: str | None, hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+    current: str | None,
+    hour: int,
+    needs: Needs,
+    active_events: set[str],
+    rng=None,
+    extra_bias: dict[str, float] | None = None,
 ) -> str:
     """Context-weighted drift choice, excluding the current mood -- same
     contract as moods.pick_mood, with a richer weight table behind it."""
@@ -120,7 +125,12 @@ def pick_mood(
 
 
 def drift_mood(
-    current: str | None, hour: int, needs: Needs, active_events: set[str], rng=None, extra_bias: dict[str, float] | None = None
+    current: str | None,
+    hour: int,
+    needs: Needs,
+    active_events: set[str],
+    rng=None,
+    extra_bias: dict[str, float] | None = None,
 ) -> str:
     """The mood timer's pick: an ordinary mood usually holds (MOOD_INERTIA),
     a caused one always resolves, and the next mood is never a caused one

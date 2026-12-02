@@ -127,9 +127,9 @@ def _ensure_watcher() -> None:
 
 def _missing_requirement() -> str | None:
     """Why the server can't start here, or None."""
-    try:
-        import litert_lm
-    except ImportError:
+    import importlib.util
+
+    if importlib.util.find_spec("litert_lm") is None:
         return "litert-lm-api isn't installed (pip install litert-lm-api)"
     from nikki.ai.local_llm_server import resolve_model
 
@@ -139,7 +139,11 @@ def _missing_requirement() -> str | None:
     except OSError as exc:
         return f"can't read the model at {path} ({exc})"
     if not exists:
-        return f"no model at {path} (litert-lm import --from-huggingface-repo litert-community/gemma-4-E2B-it-litert-lm gemma-4-E2B-it.litertlm gemma4-e2b)"
+        return (
+            f"no model at {path} (litert-lm import "
+            "--from-huggingface-repo litert-community/gemma-4-E2B-it-litert-lm "
+            "gemma-4-E2B-it.litertlm gemma4-e2b)"
+        )
     return _not_enough_memory(path)
 
 

@@ -290,7 +290,11 @@ def get_hardware_recommendation() -> dict:
             "recommended_tag": "deepseek-r1:1.5b",
             "cloud_recommended": True,
             "title": "Cloud Gemini or DeepSeek R1 1.5B Recommended",
-            "reason": f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB free). We recommend Google Gemini Cloud (0% PC RAM used) or DeepSeek R1 1.5B for ultra-smooth performance.",
+            "reason": (
+                f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB free). "
+                "We recommend Google Gemini Cloud (0% PC RAM used) or DeepSeek "
+                "R1 1.5B for ultra-smooth performance."
+            ),
         }
     elif total_ram < 15.0:
         return {
@@ -298,7 +302,11 @@ def get_hardware_recommendation() -> dict:
             "recommended_tag": "llama3.2:3b",
             "cloud_recommended": False,
             "title": "Meta Llama 3.2 (3B) Recommended",
-            "reason": f"Your PC has {total_ram:.1f} GB RAM. Meta Llama 3.2 3B runs smoothly and gives Nikki sharp, witty personality and deep knowledge.",
+            "reason": (
+                f"Your PC has {total_ram:.1f} GB RAM. Meta Llama 3.2 3B runs "
+                "smoothly and gives Nikki sharp, witty personality and deep "
+                "knowledge."
+            ),
         }
     else:
         return {
@@ -306,7 +314,11 @@ def get_hardware_recommendation() -> dict:
             "recommended_tag": "llama3.2:3b",
             "cloud_recommended": False,
             "title": "High Performance PC Ready",
-            "reason": f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB available). You can easily run Meta Llama 3.2, Qwen 2.5, or even Mistral 7B locally!",
+            "reason": (
+                f"Your PC has {total_ram:.1f} GB RAM ({avail_ram:.1f} GB "
+                "available). You can easily run Meta Llama 3.2, Qwen 2.5, or "
+                "even Mistral 7B locally!"
+            ),
         }
 
 

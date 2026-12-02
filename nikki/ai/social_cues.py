@@ -40,8 +40,15 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"(we|i) did it|it (finally )?works|it'?s (finally )?working)\b"
     )),
     ("user_friendly_bonding", re.compile(
-        r"\b(are you (my|a) friend|are we friends|you('?re| are) my (best )?friend|thanks for being (my friend|here|there)|"
-        r"glad you('?re| are) here|do you care about me|do you care|thank you for caring|thanks for listening|always here for me)\b"
+        r"\b("
+        r"are you (my|a) friend|are we friends|"
+        r"you('?re| are) my (best )?friend|"
+        r"thanks for being (my friend|here|there)|"
+        r"glad you('?re| are) here|"
+        r"do you care about me|do you care|"
+        r"thank you for caring|thanks for listening|"
+        r"always here for me"
+        r")\b"
     )),
     ("user_thanked", re.compile(
         r"(?<!no )\b(thank you|thanks|thank u|thx|ty nikki|appreciate (it|you|that|the help))\b"
@@ -68,8 +75,12 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(sorry|my bad|i apologize|i am sorry|i'm sorry|pardon me|excuse me|forgive me)\b"
     )),
     ("user_expressed_tired", re.compile(
-        r"\b(i'?m (so |really )?(tired|exhausted|sleepy|drained|beat|pooped)|had a long day|need to rest|need some sleep|"
-        r"hardly slept|sleep deprived|barely slept|can'?t keep my eyes open|eyes (are )?(burning|heavy))\b"
+        r"\b("
+        r"i'?m (so |really )?(tired|exhausted|sleepy|drained|beat|pooped)|"
+        r"had a long day|need to rest|need some sleep|"
+        r"hardly slept|sleep deprived|barely slept|"
+        r"can'?t keep my eyes open|eyes (are )?(burning|heavy)"
+        r")\b"
     )),
     ("user_expressed_stressed", re.compile(
         r"\b(i'?m (so |really )?(stressed|overwhelmed|anxious)|too much work|so much work|stressed out|"
@@ -89,7 +100,11 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(can we talk|let'?s talk|talk to me|let'?s chat|want to chat|tell me something|tell me a story)\b"
     )),
     ("user_curious_about_nikki", re.compile(
-        r"\b(who are you|what can you do|what'?s your story|tell me about yourself|how are you feeling|what do you think)\b"
+        r"\b("
+        r"who are you|what can you do|"
+        r"what'?s your story|tell me about yourself|"
+        r"how are you feeling|what do you think"
+        r")\b"
     )),
     ("user_affectionate", re.compile(
         r"\b(you'?re (so |really )?(cute|sweet|pretty|lovely)|i like you|love you nikki|best friend)\b"

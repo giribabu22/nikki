@@ -58,7 +58,14 @@ class EpisodicMemoryStore:
         episodes (prune/forget*). record() appends instead; see _append()."""
         save_jsonl_atomic(self._path, self._episodes)
 
-    def record(self, kind: str, summary: str, source: str = "bus_event", importance: float = 0.4, now: float | None = None) -> None:
+    def record(
+        self,
+        kind: str,
+        summary: str,
+        source: str = "bus_event",
+        importance: float = 0.4,
+        now: float | None = None,
+    ) -> None:
         ts = now if now is not None else time.time()
         record = MemoryRecord(content=summary, source=source, importance=importance, created_at=ts, last_used_at=ts)
         entry = {"kind": kind, **record.to_dict()}
@@ -112,7 +119,9 @@ class EpisodicMemoryStore:
         record = record or {}
         topic = record.get("topic") or "general"
         score = record.get("score")
-        summary = f"you practiced a {topic} interview" + (f" and scored {score} out of 100" if score is not None else "")
+        summary = f"you practiced a {topic} interview"
+        if score is not None:
+            summary += f" and scored {score} out of 100"
         self.record("interview", summary, importance=0.6)
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:

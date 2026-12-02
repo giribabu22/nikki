@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nikki.ai import context as context_module
-from nikki.ai.agenda import URGENT, compose
+from nikki.ai.agenda import compose
 from nikki.core import speech_arbiter, state_machine
 from nikki.core.config import AMBIENT_SPEECH_GAP_S
 
@@ -149,7 +149,7 @@ def decide_proactive_opportunity(
     arbiter: speech_arbiter.SpeechArbiter | None = None,
 ) -> BehaviorDecision | None:
     """Evaluate whether Nikki should proactively speak or react using dynamic LLM intelligence.
-    
+
     1. Checks state priority and tier.
     2. Respects user availability and focus (meetings, fullscreen gaming, rapid typing, focus mode)
        using SpeechArbiter.
@@ -191,11 +191,15 @@ def decide_proactive_opportunity(
             if opp is None:
                 return None
 
-            should_speak = opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+            should_speak = (
+                opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+            )
             if not should_speak:
                 return None
 
-            speech = opp.get("speech", "") if isinstance(opp, dict) else getattr(opp, "speech", "")
+            speech = (
+                opp.get("speech", "") if isinstance(opp, dict) else getattr(opp, "speech", "")
+            )
             if not speech or not str(speech).strip():
                 return None
 
@@ -227,7 +231,7 @@ def decide_app_focus(
     arbiter: speech_arbiter.SpeechArbiter | None = None,
 ) -> BehaviorDecision | None:
     """The central app-focus commentary decision pipeline.
-    
+
     1. Collect signals   -- BrainSignals, assembled by the caller
     2. Check state priority (_tier_ok)
     3. Check user availability and focus using SpeechArbiter (meetings, fullscreen gaming, rapid typing)

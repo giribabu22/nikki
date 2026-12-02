@@ -40,6 +40,19 @@ def test_roots_come_from_projects_dir_and_saved_file(tmp_path, monkeypatch):
     assert context.project_roots() == ("alpha", "beta")
 
 
+def test_when_the_folder_holds_git_repos_only_the_repos_are_projects(tmp_path, monkeypatch):
+    for name in ("nikki", "planzy", "todo", "job"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "nikki" / ".git").mkdir()
+    (tmp_path / "planzy" / ".git").mkdir()
+    saved = tmp_path / "projects.json"
+    saved.write_text(json.dumps([{"name": "todo", "root": str(tmp_path / "todo"), "phase": None}]))
+    monkeypatch.setattr(context.config, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(context.config, "PROJECTS_FILE", saved)
+    monkeypatch.setattr(context, "_roots_cache", (0.0, ()))
+    assert context.project_roots() == ("nikki", "planzy", "todo")
+
+
 def test_sensor_project_is_none_unless_insights_on(monkeypatch):
     sensor = context.AppFocusSensor()
     sensor._set_current("vs code", None, "x.py - nikki - Visual Studio Code")

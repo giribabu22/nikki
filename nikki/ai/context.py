@@ -196,9 +196,11 @@ def project_roots() -> tuple[str, ...]:
         return _roots_cache[1]
     names: set[str] = set()
     try:
-        names.update(p.name for p in config.PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
+        folders = [p for p in config.PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")]
     except OSError:
-        pass
+        folders = []
+    repos = [p for p in folders if (p / ".git").exists()]
+    names.update(p.name for p in (repos or folders))
     saved = load_json(config.PROJECTS_FILE, [])
     if isinstance(saved, list):
         for entry in saved:

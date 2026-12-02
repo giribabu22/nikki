@@ -119,7 +119,76 @@ def light_install() -> bool:
 
 
 def _key_imports() -> list[str]:
-    return ["faster_whisper", "sounddevice"] if light_install() else ["torch", "faster_whisper", "sounddevice"]
+    if light_install():
+        return ["faster_whisper", "sounddevice", "phonemizer", "espeakng_loader"]
+    return ["torch", "faster_whisper", "sounddevice"]
+
+
+WHEELS = {
+    "phonemizer": "3.6.0",
+    "espeakng-loader": "0.2.4",
+}
+
+
+def _base_name(spec: str) -> str:
+    return spec.split(">=")[0].split("==")[0].split("[")[0].strip().lower().replace("_", "-")
+
+
+def _wheel_platform() -> str:
+    import platform
+
+    return "win_arm64" if platform.machine().lower() in ("arm64", "aarch64") else "win_amd64"
+
+
+def _pick_wheel(files: list[dict], platform_tag: str) -> dict | None:
+    wheels = [f for f in files if f.get("packagetype") == "bdist_wheel"]
+    for want in (platform_tag, "none-any"):
+        for f in wheels:
+            if f["filename"].endswith(f"{want}.whl"):
+                return f
+    return None
+
+
+def fetch_wheel(name: str, version: str, log=print, opener=None) -> bool:
+    import hashlib
+    import urllib.request
+    import zipfile
+
+    opener = opener or (lambda url: urllib.request.urlopen(url, timeout=60))
+    try:
+        with opener(f"https://pypi.org/pypi/{name}/{version}/json") as resp:
+            meta = json.load(resp)
+        wheel = _pick_wheel(meta.get("urls", []), _wheel_platform())
+        if wheel is None:
+            log(f"[FAIL] No Windows download of {name} {version} was found.")
+            return False
+        log(f"[*] Downloading {name} {version} ({wheel['size'] / 1e6:.1f} MB)...")
+        digest = hashlib.sha256()
+        AI_PACKAGES_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = AI_PACKAGES_DIR / (wheel["filename"] + ".part")
+        with opener(wheel["url"]) as resp, open(tmp, "wb") as out:
+            while chunk := resp.read(1 << 16):
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != wheel["digests"]["sha256"]:
+            tmp.unlink(missing_ok=True)
+            log(f"[FAIL] {name} did not download correctly (checksum mismatch).")
+            return False
+        root = AI_PACKAGES_DIR.resolve()
+        with zipfile.ZipFile(tmp) as zf:
+            for member in zf.namelist():
+                if not (root / member).resolve().is_relative_to(root):
+                    log(f"[FAIL] {name} contains an unsafe file path.")
+                    return False
+            zf.extractall(root)
+        tmp.unlink(missing_ok=True)
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        log(f"[OK] {name} {version} ready.")
+        return True
+    except Exception as exc:
+        log(f"[FAIL] Could not download {name}: {type(exc).__name__}: {exc}")
+        return False
 
 
 OPTIONAL_PACKAGES = [
@@ -271,6 +340,8 @@ def _has_package(name: str) -> bool:
             if stem == mod_name.lower() or stem.startswith(f"{mod_name.lower()}-") or stem.startswith(f"{mod_name.lower()}."):
                 return True
 
+    if getattr(sys, "frozen", False):
+        return False
     real_py = _find_real_python()
     if real_py:
         try:
@@ -317,6 +388,20 @@ def _load_state() -> dict:
         return {}
 
 
+LOG_FILE = _writable_root() / "bootstrap.log"
+
+
+def _append_log(msg: str) -> None:
+    try:
+        import time
+
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
 def bootstrap(progress_cb=None) -> bool:
     """Download and install all required AI dependencies.
 
@@ -327,6 +412,7 @@ def bootstrap(progress_cb=None) -> bool:
         True if all required packages are ready, False otherwise.
     """
     def log(msg: str, pct: int | None = None) -> None:
+        _append_log(msg)
         try:
             print(msg, flush=True)
         except Exception:
@@ -382,11 +468,20 @@ def bootstrap(progress_cb=None) -> bool:
     log("[Nikki] Setting up AI components for the first time...", 5)
     log("   This runs once and may take a few minutes depending on your connection.", 5)
     if light:
-        log("[LIGHT] Installing speech recognition and Nikki's voice (~200 MB, no GPU needed).", 10)
+        log("[LIGHT] Getting Nikki's natural voice ready (about 10 MB, no GPU needed).", 10)
     elif use_cuda:
         log("[GPU] NVIDIA GPU detected -- downloading CUDA-accelerated packages (faster AI).", 10)
     else:
         log("[CPU] No NVIDIA GPU -- downloading CPU-only packages.", 10)
+
+    if getattr(sys, "frozen", False):
+        for spec in [p for p in core_missing if _base_name(p) in WHEELS]:
+            name = _base_name(spec)
+            if not fetch_wheel(name, WHEELS[name], log=lambda m: log(m, 40)):
+                log("[FAIL] Voice download failed. Check your internet connection and try again.", 0)
+                _save_state(False, f"{name} download failed")
+                return False
+        core_missing = [p for p in core_missing if _base_name(p) not in WHEELS and not _has_package(p)]
 
     if core_missing:
         args = ["install", "--upgrade"] + core_missing

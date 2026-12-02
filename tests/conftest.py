@@ -66,7 +66,7 @@ def _offline(monkeypatch):
     requests.post/get themselves are unaffected; their fake sits above this."""
     import requests
 
-    for name in _LLM_ENV:
+    for name in _LLM_ENV + ("NIKKI_ACTIVITY_INSIGHTS",):
         monkeypatch.delenv(name, raising=False)
     attempts = []
 

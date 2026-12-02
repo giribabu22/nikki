@@ -2068,20 +2068,18 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="REMEMBER_FACT", description="Explicitly store a fact about yourself", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["remember that"], handler=_handle_remember))
     def _handle_what_did_i_do(state, text, **_kw):
-        from nikki.ai import session_journal
-        from nikki.mind import activity
+        from datetime import timedelta
 
-        journal = getattr(state, "journal", None)
+        from nikki.ai import context as context_module
+        from nikki.mind import day_recap
+
         now = time.time()
         today = datetime.fromtimestamp(now).date()
-        segments = (
-            activity.segments_from_journal(session_journal._entries_for_day(journal, today), until=now)
-            if journal is not None else []
-        )
-        line = activity.describe_day(segments)
-        if not line:
-            line = ("I haven't seen any app activity today yet. "
-                    "Turn on app awareness and I can tell you how your day is going.")
+        day = today - timedelta(days=1) if "yesterday" in (text or "").lower() else today
+        facts = day_recap.gather(state, day, now)
+        line = day_recap.describe(facts, today)
+        if day == today and not facts.app_minutes and not context_module.app_awareness_enabled():
+            line += " Turn on app awareness and I can tell you how your day is going."
         tts.say(line)
         return ActionResult(intent="WHAT_DID_I_DO")
 
@@ -2157,7 +2155,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="CORRECT_LAST_FACT", description="Correct the last thing I remembered", risk=Risk.MEDIUM, priority=72, category="Memory", matcher=re.compile(r"^(?:no,? )?(?:that's wrong|that is wrong|correction)[,:]? (?:it's |it is |i meant )?(?P<value>.+)$"), handler=_handle_correct_last))
     REGISTRY.register(Intent(name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71, category="Memory", matcher=re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_forget_about))
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
-    REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been"], handler=_handle_what_did_i_do))
+    REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been", "what did i do yesterday", "what did we do today", "what have we done today", "what did we do yesterday", "what did i work on", "what did we work on", "summarize my day", "summarise my day", "time on each project", "how much time did i spend", "how long did i work"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))
     REGISTRY.register(Intent(name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH, priority=85, category="Memory", matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"], handler=_handle_forget_all))
     REGISTRY.register(Intent(name="FORGET_THIS", description="Forget the last remembered fact", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget this"], handler=_handle_forget_this))

@@ -16,7 +16,7 @@ the consented project key and counts of build results.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from nikki.ai.context import is_coding_app
 from nikki.ai.session_journal import JournalEntry, describe_minutes
@@ -45,6 +45,7 @@ class Situation:
     stuck_signals: tuple[str, ...] = ()
     guess: Belief | None = None
     confirmed: tuple[Belief, ...] = field(default_factory=tuple)
+    today: str | None = None
 
     @property
     def stuck(self) -> bool:
@@ -167,7 +168,7 @@ def model_lines(s: Situation | None) -> dict:
     if s.guess is not None and s.guess.confidence >= beliefs_mod.SPEAK_FLOOR:
         guess = f"{s.guess.claim} (guess, {round(s.guess.confidence * 100)}% sure)"
     return {
-        "observed": list(s.observed),
+        "observed": list(s.observed) + ([s.today] if s.today else []),
         "guess": guess,
         "confirmed": [b.claim for b in s.confirmed],
         "focus_state": s.focus_state if s.focus_state != "unknown" else None,
@@ -189,7 +190,7 @@ def refresh(state, now: float | None = None) -> Situation | None:
     availability = getattr(state, "availability", None)
     store = getattr(state, "beliefs", None)
     registry = getattr(state, "projects", None)
-    state.situation = current = assess(
+    current = assess(
         journal.since(2 * _LOOKBACK_S, now=now),
         now,
         away=bool(availability and availability.away),
@@ -197,6 +198,13 @@ def refresh(state, now: float | None = None) -> Situation | None:
         beliefs=store,
         git_lookup=(lambda name: projects_mod.signals_for(registry, name)) if registry is not None else None,
     )
+    try:
+        from nikki.mind import day_recap
+
+        current = replace(current, today=day_recap.totals_line(day_recap.gather(state, now=now)))
+    except Exception:
+        pass
+    state.situation = current
     queue = getattr(state, "agenda", None)
     if store is None or queue is None or current.focus_state in ("away", "idle", "unknown"):
         return current

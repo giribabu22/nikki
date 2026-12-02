@@ -179,9 +179,9 @@ def test_today_summary_seeded_day(tmp_path):
     summary = journal.today_summary(now=base_ts + 7200)
 
     assert summary["plan"] == "auth bug"
-    assert summary["apps"]["VS Code"] == 30.0
+    assert summary["apps"]["VS Code"] == 40.0
     assert summary["apps"]["Chrome"] == 15.0
-    assert summary["coding_minutes"] == 30.0
+    assert summary["coding_minutes"] == 40.0
     assert summary["meetings"] == ["Standup"]
     assert summary["interviews"] == [{"topic": "python", "score": 85}]
     assert summary["reminders"]["done"] == ["stretch"]

@@ -227,7 +227,6 @@ class SessionJournal:
             bus.subscribe(event, lambda _e=event, **payload: self._on_event(_e, payload))
 
 
-_MAX_APP_STRETCH_S = 30 * 60.0
 _STRETCH_ENDERS = ("context", "segment")
 
 _CODING_APPS = CODING_APPS
@@ -257,18 +256,10 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
         "conversations": 0,
         "feelings": [],
     }
-    app, since = None, 0.0
+    from nikki.mind import activity
 
-    def close(at: float) -> None:
-        if app is not None:
-            minutes = min(max(0.0, at - since), _MAX_APP_STRETCH_S) / 60.0
-            summary["app_minutes"][app] = summary["app_minutes"].get(app, 0.0) + minutes
-
+    summary["app_minutes"] = activity.minutes_by(activity.segments_from_journal(entries, until=until))
     for e in entries:
-        if e.kind in _STRETCH_ENDERS:
-            close(e.ts)
-            app = e.data.get("app") if e.kind == "context" else None
-            since = e.ts
         if e.kind == "user_said":
             summary["exchanges"] += 1
         elif e.kind == "action":
@@ -293,8 +284,6 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
             elif e.data.get("event") in ("game_win", "game_loss"):
                 summary["games_played"] += 1
                 summary["games_won"] += e.data.get("event") == "game_win"
-    if until is not None:
-        close(until)
 
     summary["apps"] = dict(summary["app_minutes"])
     summary["conversations"] = summary["exchanges"]

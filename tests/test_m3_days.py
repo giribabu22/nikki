@@ -46,7 +46,7 @@ def test_summarize_day(tmp_path):
     _seed(journal)
     s = session_journal.day_summary(journal, NOW.date(), now=T)
     assert s["plan"] == "the auth bug"
-    assert s["app_minutes"] == {"VS Code": 30.0, "Chrome": 20.0}
+    assert s["app_minutes"] == {"VS Code": 50.0, "Chrome": 20.0}
     assert s["meetings"] == ["Standup"]
     assert s["interviews"] == [{"topic": "dsa", "score": 62}]
     assert (s["games_played"], s["games_won"]) == (1, 1)
@@ -82,7 +82,7 @@ def test_evening_recap_connects_to_the_morning(tmp_path, monkeypatch):
     state = _state(tmp_path)
     _seed(state.journal)
     text = daily.evening_recap(state, now=NOW)
-    assert "This morning you said you'd start with the auth bug. You spent the most time in VS Code, about 30 minutes." in text
+    assert "This morning you said you'd start with the auth bug. You spent the most time in VS Code, about 1 hour." in text
     assert "You practiced a dsa interview and scored 62 out of 100." in text
     assert "You finished 1 reminder and snoozed 1." in text
 

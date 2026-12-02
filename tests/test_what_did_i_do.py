@@ -45,9 +45,9 @@ def _run(tmp_path, monkeypatch, entries):
 
 def test_command_speaks_todays_segments(tmp_path, monkeypatch):
     lines = _run(tmp_path, monkeypatch, [("context", {"app": "vs code", "project": "nikki"})])
-    assert "vs code" in lines[-1] and "nikki" in lines[-1]
+    assert "VS Code" in lines[-1] and "nikki" in lines[-1]
 
 
 def test_command_without_data_says_so(tmp_path, monkeypatch):
     lines = _run(tmp_path, monkeypatch, [])
-    assert "haven't seen any app activity" in lines[-1]
+    assert "haven't seen any activity today" in lines[-1]

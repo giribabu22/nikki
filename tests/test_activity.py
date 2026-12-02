@@ -24,7 +24,19 @@ def test_stretch_is_capped_and_open_tail_needs_until():
     entries = [_ctx(0, "vs code")]
     assert activity.segments_from_journal(entries) == []
     segs = activity.segments_from_journal(entries, until=T0 + 5 * 3600)
-    assert round(segs[0].minutes) == 30
+    assert round(segs[0].minutes) == 180
+
+
+def test_idle_and_lock_pause_the_app_and_coming_back_resumes_it():
+    entries = [
+        _ctx(0, "vs code", project="nikki"), _seg(50, "went idle"), _seg(60, "back from idle"),
+        _seg(120, "screen locked"), _seg(130, "screen unlocked"),
+    ]
+    segs = activity.segments_from_journal(entries, until=T0 + 140 * 60)
+    assert [(s.app, s.project, round(s.minutes)) for s in segs] == [
+        ("vs code", "nikki", 50), ("vs code", "nikki", 60), ("vs code", "nikki", 10),
+    ]
+    assert activity.minutes_by(segs, "project") == {"nikki": 120.0}
 
 
 def test_project_carried_from_context_data():

@@ -3,17 +3,18 @@ journal's focus entries folded into "N minutes in X" stretches, so later
 engines can reason about what you did rather than a flat list of events.
 
 Pure functions over JournalEntry lists. Only facts the journal holds: an app
-focus change starts a stretch, a lock/idle/wake entry ends it, and one stretch
-never counts for longer than MAX_STRETCH_S (an app left in front while you
-walk away isn't time spent in it) -- the same rules summarize_day uses.
+focus change starts a stretch, going idle or locking pauses it, coming back
+resumes the same app, and one stretch never counts for longer than
+MAX_STRETCH_S. summarize_day uses these segments too.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from nikki.ai.session_journal import _MAX_APP_STRETCH_S, _STRETCH_ENDERS, JournalEntry
+from nikki.ai.session_journal import _STRETCH_ENDERS, JournalEntry
 
-MAX_STRETCH_S = _MAX_APP_STRETCH_S
+MAX_STRETCH_S = 3 * 3600.0
+_RESUME = frozenset({"back from idle", "screen unlocked", "woke from sleep"})
 
 
 @dataclass(frozen=True)
@@ -39,13 +40,16 @@ def segments_from_journal(entries: list[JournalEntry], until: float | None = Non
     segments: list[ActivitySegment] = []
     app: str | None = None
     project: str | None = None
+    paused: tuple[str | None, str | None] = (None, None)
     since = 0.0
 
-    def close(at: float) -> None:
+    def close(at: float, keep_empty: bool = False) -> None:
         if app is None:
             return
         end = min(at, since + MAX_STRETCH_S)
-        if end > since:
+        if keep_empty:
+            end = max(end, since)
+        if end > since or keep_empty:
             segments.append(ActivitySegment(since, end, app, project))
 
     for entry in sorted(entries, key=lambda e: e.ts):
@@ -55,11 +59,16 @@ def segments_from_journal(entries: list[JournalEntry], until: float | None = Non
         if entry.kind == "context":
             app = entry.data.get("app")
             project = entry.data.get("project")
+        elif entry.summary in _RESUME:
+            if app is None:
+                app, project = paused
         else:
+            if app is not None:
+                paused = (app, project)
             app, project = None, None
         since = entry.ts
     if until is not None:
-        close(until)
+        close(until, keep_empty=True)
     return segments
 
 

@@ -139,7 +139,17 @@ def record_lock(ts: float | None = None) -> None:
 _OS_UNLOCK_QUERIES = (
     ("Security", "*[System[EventID=4801]]"),
     ("System", "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]"),
+    ("System", "*[System[Provider[@Name='Microsoft-Windows-Winlogon'] and EventID=7001]]"),
 )
+
+
+def _boot_time() -> float:
+    try:
+        import psutil
+
+        return float(psutil.boot_time())
+    except Exception:
+        return 0.0
 
 
 def _latest_event_time(channel: str, xpath: str) -> float | None:
@@ -172,7 +182,7 @@ def os_last_unlock_time() -> float | None:
     return max(times) if times else None
 
 
-def reconcile_with_os(os_fn=None, now: float | None = None) -> None:
+def reconcile_with_os(os_fn=None, now: float | None = None, boot_fn=None) -> None:
     """At startup: if Windows saw an unlock or wake after the last unlock
     Nikki saved (she was closed at the time), that one is the real last
     unlock. Without this, a night's sleep with Nikki closed was counted as
@@ -181,7 +191,8 @@ def reconcile_with_os(os_fn=None, now: float | None = None) -> None:
     now = time.time() if now is None else now
     if os_ts is None or os_ts > now:
         return
-    saved = get_last_unlocked_time(fallback_fn=lambda: 0.0)
+    boot = (boot_fn or _boot_time)()
+    saved = get_last_unlocked_time(fallback_fn=lambda: boot)
     if os_ts > saved:
         record_unlock(os_ts)
 
@@ -271,6 +282,7 @@ class SessionWatcher:
         self._idle: bool | None = None
         self._raw_locked = False
         self._os_fn = os_last_unlock_time
+        self._boot_fn = _boot_time
         self._last_poll: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -324,7 +336,7 @@ class SessionWatcher:
                         if not saved:
                             record_unlock(self._wall_clock())
                         else:
-                            reconcile_with_os(self._os_fn, self._wall_clock())
+                            reconcile_with_os(self._os_fn, self._wall_clock(), self._boot_fn)
             else:
                 if locked:
                     record_lock(self._wall_clock())

@@ -133,13 +133,36 @@ class _Wall:
         return self.t
 
 
-def _seeded_watcher(wall, idle=lambda: 0.0, os_time=None, process="explorer.exe"):
+def _seeded_watcher(wall, idle=lambda: 0.0, os_time=None, process="explorer.exe", boot=0.0):
     mono = [0.0]
     watcher = session_watch.SessionWatcher(
         bus=_FakeBus(), process_fn=lambda: process, idle_fn=idle, wall_clock=wall, clock=lambda: mono[0],
     )
     watcher._os_fn = lambda: os_time
+    watcher._boot_fn = lambda: boot
     return watcher, mono
+
+
+def test_a_reboot_since_the_saved_unlock_starts_the_clock_at_boot():
+    now = time.time()
+    last_evening = now - 13.7 * 3600.0
+    booted = now - 240.0
+    session_watch.record_unlock(ts=last_evening)
+    session_watch.reset_screen_session_for_tests()
+    watcher, _ = _seeded_watcher(_Wall(now), os_time=last_evening, boot=booted)
+    watcher.check()
+    assert session_watch.get_last_unlocked_time(fallback_fn=lambda: booted) == booted
+
+
+def test_a_windows_logon_counts_as_an_unlock():
+    now = time.time()
+    session_watch.record_unlock(ts=now - 13.7 * 3600.0)
+    session_watch.reset_screen_session_for_tests()
+    logon = now - 200.0
+    watcher, _ = _seeded_watcher(_Wall(now), os_time=logon, boot=now - 240.0)
+    watcher.check()
+    assert session_watch.get_last_unlocked_time() == logon
+    assert any("Winlogon" in query for _channel, query in session_watch._OS_UNLOCK_QUERIES)
 
 
 def test_startup_uses_the_unlock_windows_saw_while_nikki_was_closed():
@@ -170,7 +193,7 @@ def test_startup_without_any_windows_record_keeps_the_saved_unlock():
     session_watch.reset_screen_session_for_tests()
     watcher, _ = _seeded_watcher(_Wall(now), os_time=None)
     watcher.check()
-    assert session_watch.get_last_unlocked_time() == unlocked
+    assert session_watch.get_last_unlocked_time(fallback_fn=lambda: now - 2 * 3600.0) == unlocked
 
 
 def test_a_short_lock_still_counts_as_an_unlock():

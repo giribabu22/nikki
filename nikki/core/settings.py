@@ -49,6 +49,7 @@ _TABLE = [
     _s("NIKKI_STT_DEVICE", "str", "cpu", "Voice",
        "Where Whisper runs: cpu (no torch needed) or cuda (NVIDIA GPU, needs torch; falls back to cpu)", "senses"),
     _s("NIKKI_MIC", "str", "", "Voice", "Microphone name or index", "senses"),
+    _s("NIKKI_SPEAKER", "str", "", "Voice", "Speaker name or index for her voice; empty uses the Windows default"),
     _s("NIKKI_TTS_BACKEND", "str", "", "Voice",
        "kokoro (small CPU voice, the default), omnivoice (GPU, designed voices, heavy) or light (Windows built-in voice)"),
     _s("NIKKI_KOKORO_MODEL", "str", "fp32", "Voice",

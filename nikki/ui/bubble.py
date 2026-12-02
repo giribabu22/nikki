@@ -1101,7 +1101,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         worker.bus.subscribe("open_model_downloader", lambda **_k: self._show_model_downloader())
         self._sync_accessibility_ui()
 
-        if ui_setup.needs_setup():
+        from nikki.ui import ui_onboarding
+        if ui_onboarding.needs_onboarding():
+            QTimer.singleShot(1500, self.start_onboarding)
+        elif ui_setup.needs_setup():
             QTimer.singleShot(2500, self._show_setup)
 
         self._init_agenda()
@@ -1154,6 +1157,18 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         win.activateWindow()
 
 
+    def start_onboarding(self) -> None:
+        """First start: open the Hub on its Guide tab and walk through the
+        getting-started wizard on top of it."""
+        from nikki.ui.ui_app_window import NikkiAppWindow
+        self.open_app_window()
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        win.show_guide()
+        win.run_onboarding()
+        if ui_setup.needs_setup():
+            self._show_setup()
+
+
 _GAZE_CALIBRATION_RESULT_LINES = {
     None: "Done. Your eyes are calibrated.",
     "cancelled": "Okay, I stopped the eye calibration.",
@@ -1199,8 +1214,10 @@ def run() -> None:
     bubble.raise_()
     bubble.activateWindow()
 
-    from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
-    QTimer.singleShot(600, lambda: prompt_permissions_if_needed(parent=bubble))
+    from nikki.ui import ui_onboarding
+    if not ui_onboarding.needs_onboarding():
+        from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
+        QTimer.singleShot(600, lambda: prompt_permissions_if_needed(parent=bubble))
 
     if "--app" in sys.argv or "--hub" in sys.argv or os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"):
         QTimer.singleShot(100, bubble.open_app_window)

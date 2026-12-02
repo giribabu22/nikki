@@ -152,7 +152,7 @@ def test_ollama_manager():
 
 
 def test_system_doctor_and_wizard():
-    from nikki.ui.ui_app_window import SystemDoctorDialog, InteractiveSetupWizard
+    from nikki.ui.ui_app_window import SystemDoctorDialog
     _app = _get_app()
     doc = SystemDoctorDialog()
     assert doc is not None
@@ -168,9 +168,10 @@ def test_system_doctor_and_wizard():
     assert "green" in doc._status_summary.text()
     doc.close()
 
-    wiz = InteractiveSetupWizard()
-    assert wiz is not None
-    wiz.close()
+    from nikki.ui.ui_onboarding import OnboardingWizard
+    wiz = OnboardingWizard(ask=lambda *_a: False)
+    assert wiz._stack.count() == len(OnboardingWizard.PAGE_TITLES)
+    wiz.deleteLater()
 
 
 

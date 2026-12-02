@@ -45,7 +45,7 @@ from nikki.ai import ollama_manager
 from nikki.core import config, keystore, resources
 from nikki.interaction import stt, tts
 from nikki.perception import camera
-from nikki.ui import theme
+from nikki.ui import theme, ui_onboarding
 
 
 class _CameraPreviewWidget(QLabel):
@@ -295,90 +295,6 @@ class SystemDoctorDialog(QDialog):
         self._status_summary.setText(f"✓ Auto-fix complete: {msg}")
         self._status_summary.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
         self.run_diagnostics()
-
-
-class InteractiveSetupWizard(QDialog):
-    """Clean 4-step first-launch welcome walkthrough for non-technical users."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("🚀 Welcome to Nikki! Setup Walkthrough")
-        self.resize(580, 520)
-        self.setStyleSheet(
-            "QDialog { background-color: #0b0f19; color: #f8fafc; font-family: 'Segoe UI', system-ui, sans-serif; }"
-            "QFrame { background-color: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; }"
-            "QLabel { color: #f8fafc; }"
-            "QPushButton { background-color: #334155; color: white; border: 1px solid #475569; border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
-            "QPushButton:hover { background-color: #475569; border-color: #818cf8; }"
-        )
-        layout = QVBoxLayout(self)
-        layout.setSpacing(14)
-        layout.setContentsMargins(20, 20, 20, 20)
-
-        top_banner = QFrame()
-        top_l = QHBoxLayout(top_banner)
-        top_icon = QLabel("🌸")
-        top_icon.setStyleSheet("font-size: 32px;")
-        top_l.addWidget(top_icon)
-
-        top_text = QVBoxLayout()
-        top_t = QLabel("Welcome to Nikki!")
-        top_t.setStyleSheet("font-size: 18px; font-weight: 800; color: #a5b4fc;")
-        top_d = QLabel("Let's get your companion ready in 60 seconds.")
-        top_d.setStyleSheet("font-size: 12px; color: #94a3b8;")
-        top_text.addWidget(top_t)
-        top_text.addWidget(top_d)
-        top_l.addLayout(top_text, 1)
-        layout.addWidget(top_banner)
-
-        s1 = QFrame()
-        s1_l = QVBoxLayout(s1)
-        s1_t = QLabel("Step 1: Hearing & Voice Test")
-        s1_t.setStyleSheet("font-weight: 700; color: #f8fafc; font-size: 13px;")
-        s1_d = QLabel("Nikki speaks with high-definition voice and listens with private on-device Whisper.")
-        s1_d.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        s1_l.addWidget(s1_t)
-        s1_l.addWidget(s1_d)
-
-        s1_btn_row = QHBoxLayout()
-        test_v = QPushButton("🔊 Test Voice Aloud")
-        test_v.clicked.connect(lambda: tts.say(f"Hi {config.OWNER_NAME}! I'm happy to meet you."))
-        s1_btn_row.addWidget(test_v)
-        s1_l.addLayout(s1_btn_row)
-        layout.addWidget(s1)
-
-        s2 = QFrame()
-        s2_l = QVBoxLayout(s2)
-        s2_t = QLabel("Step 2: Connect Nikki's Mind (AI Brain)")
-        s2_t.setStyleSheet("font-weight: 700; color: #f8fafc; font-size: 13px;")
-
-        hw_info = ollama_manager.get_hardware_recommendation()
-        hw_lbl = QLabel(f"💡 Recommended for your PC: {hw_info['title']}")
-        hw_lbl.setStyleSheet("color: #a5b4fc; font-weight: 600; font-size: 12px;")
-        s2_l.addWidget(s2_t)
-        s2_l.addWidget(hw_lbl)
-
-        s2_row = QHBoxLayout()
-        btn_ollama = QPushButton("🦙 Start Local Ollama (Private)")
-        btn_ollama.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
-        btn_ollama.clicked.connect(self._start_ollama_quick)
-        s2_row.addWidget(btn_ollama)
-
-        btn_gemini = QPushButton("✨ Use Google Gemini Key")
-        btn_gemini.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://aistudio.google.com/app/apikey")))
-        s2_row.addWidget(btn_gemini)
-        s2_l.addLayout(s2_row)
-        layout.addWidget(s2)
-
-        layout.addStretch()
-        finish_btn = QPushButton("Done! Start Chatting with Nikki ➤")
-        finish_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: 800; padding: 10px 20px; font-size: 14px; border: none;")
-        finish_btn.clicked.connect(self.accept)
-        layout.addWidget(finish_btn)
-
-    def _start_ollama_quick(self) -> None:
-        ok, msg = ollama_manager.start_ollama()
-        QMessageBox.information(self, "Ollama Status", msg)
 
 
 class NikkiAppWindow(QMainWindow):
@@ -1227,9 +1143,10 @@ class NikkiAppWindow(QMainWindow):
         welcome_title_row.addWidget(welcome_title)
         welcome_title_row.addStretch()
 
-        launch_tour_btn = QPushButton("🚀 Run 60s Setup Walkthrough")
+        launch_tour_btn = QPushButton("🚀 Run Getting-Started Setup")
         launch_tour_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold; padding: 6px 14px;")
-        launch_tour_btn.clicked.connect(self._run_setup_wizard)
+        launch_tour_btn.setToolTip("Microphone, speaker, camera, permissions, AI brain and how to talk to Nikki")
+        launch_tour_btn.clicked.connect(self.run_onboarding)
         welcome_title_row.addWidget(launch_tour_btn)
         welcome_layout.addLayout(welcome_title_row)
 
@@ -1364,15 +1281,89 @@ class NikkiAppWindow(QMainWindow):
             examples_layout.addWidget(card, row, col)
 
         content_layout.addWidget(examples_box)
+        content_layout.addWidget(self._build_guide_info_box(
+            "🗣️ How to Talk to Nikki",
+            [(icon, title, desc.format(hotkey=self._talk_hotkey_label())) for icon, title, desc in ui_onboarding.HOW_TO_TALK],
+        ))
+
+        basic_box = self._build_guide_info_box(
+            "🧠 No AI Brain Installed? Nikki Still Works (Basic Mode)",
+            list(ui_onboarding.WORKS_WITHOUT_BRAIN),
+            intro="Without Ollama or a cloud API key, Nikki runs in basic mode: every command below works, "
+                  "and anything else gets an honest \"my brain is offline\" reply instead of a made-up answer.",
+        )
+        basic_box.layout().addWidget(self._guide_subhead("🔒 Unlocks once a brain is connected:"))
+        for icon, title, desc in ui_onboarding.NEEDS_BRAIN:
+            basic_box.layout().addWidget(self._guide_line(icon, title, desc))
+        brain_btn = QPushButton("Connect a Brain ➜")
+        brain_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold;")
+        brain_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
+        basic_box.layout().addWidget(brain_btn, 0, Qt.AlignRight)
+        content_layout.addWidget(basic_box)
+
+        privacy_box = self._build_guide_info_box(
+            "🛡️ Privacy, Devices & Access",
+            [
+                ("🎙️", "Microphone", "Only opens after you click Nikki or press the hotkey. Choose the device on Devices & Hardware."),
+                ("🔊", "Speaker", "Pick where her voice plays in the getting-started setup."),
+                ("📷", "Camera", "Off until you allow it. Frames stay on this PC and are never saved."),
+                ("🪟", "Windows, browser, calendar, screen", "Each one is a separate permission you can switch off."),
+            ],
+        )
+        row = QHBoxLayout()
+        perms_btn = QPushButton("Manage Permissions…")
+        perms_btn.clicked.connect(self._on_open_permissions_dialog)
+        row.addWidget(perms_btn)
+        devices_btn = QPushButton("Devices & Hardware ➜")
+        devices_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        row.addWidget(devices_btn)
+        row.addStretch()
+        privacy_box.layout().addLayout(row)
+        content_layout.addWidget(privacy_box)
         content_layout.addStretch()
 
         scroll.setWidget(content)
         layout.addWidget(scroll)
         return tab
 
-    def _run_setup_wizard(self) -> None:
-        dlg = InteractiveSetupWizard(self)
+    def _guide_subhead(self, text: str) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setStyleSheet("font-weight: 700; color: #f59e0b; font-size: 13px; margin-top: 6px;")
+        return lbl
+
+    def _guide_line(self, icon: str, title: str, desc: str) -> QLabel:
+        lbl = QLabel(f"{icon}  <b>{title}</b> — <span style='color:#94a3b8'>{desc}</span>")
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.RichText)
+        lbl.setStyleSheet("color: #f8fafc; font-size: 12px;")
+        return lbl
+
+    def _build_guide_info_box(self, title: str, rows: list, intro: str = "") -> QGroupBox:
+        box = QGroupBox(title)
+        box_layout = QVBoxLayout(box)
+        box_layout.setSpacing(8)
+        if intro:
+            intro_lbl = QLabel(intro)
+            intro_lbl.setWordWrap(True)
+            intro_lbl.setStyleSheet("color: #cbd5e1; font-size: 12px;")
+            box_layout.addWidget(intro_lbl)
+        for icon, row_title, desc in rows:
+            box_layout.addWidget(self._guide_line(icon, row_title, desc))
+        return box
+
+    def _talk_hotkey_label(self) -> str:
+        from nikki.interaction import talk_hotkey
+        spec = talk_hotkey.spec_from_env()
+        return talk_hotkey.display(spec) if spec else "the talk hotkey (currently off)"
+
+    def show_guide(self) -> None:
+        self.tabs.setCurrentIndex(4)
+
+    def run_onboarding(self) -> None:
+        open_setup = getattr(self._bubble, "_show_setup", None) if self._bubble is not None else None
+        dlg = ui_onboarding.OnboardingWizard(self, open_setup=open_setup)
         dlg.exec()
+        self._refresh_device_lists()
         self._check_all_model_statuses()
 
     def _execute_guide_prompt(self, prompt: str) -> None:

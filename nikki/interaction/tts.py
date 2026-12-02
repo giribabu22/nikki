@@ -663,6 +663,56 @@ def voice_level_now() -> float:
     return performance.mouth_level(perf, time.monotonic() - started - output_latency_s)
 
 
+_speaker_spec_applied = False
+
+
+def list_speakers() -> list[tuple[int, str]]:
+    """All audio output devices as (index, name), one entry per name."""
+    try:
+        devices = sd.query_devices()
+    except Exception:
+        return []
+    speakers: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for index, dev in enumerate(devices):
+        name = str(dev.get("name", f"Speaker {index}"))
+        if dev.get("max_output_channels", 0) > 0 and name not in seen:
+            speakers.append((index, name))
+            seen.add(name)
+    return speakers
+
+
+def set_output_device(target: str | int | None) -> bool:
+    """Route her voice to a speaker by index or partial name; None or ""
+    goes back to the Windows default. False when nothing matches."""
+    global _speaker_spec_applied
+    _speaker_spec_applied = True
+    try:
+        if target is None or target == "" or target == -1:
+            sd.default.reset()
+            return True
+        if isinstance(target, int) or str(target).isdigit():
+            index = int(target)
+        else:
+            index = next((i for i, name in list_speakers() if str(target).lower() in name.lower()), None)
+            if index is None:
+                return False
+        sd.default.device[1] = index
+        return True
+    except Exception:
+        return False
+
+
+def _apply_speaker_from_env() -> None:
+    global _speaker_spec_applied
+    if _speaker_spec_applied:
+        return
+    _speaker_spec_applied = True
+    spec = os.getenv("NIKKI_SPEAKER", "").strip()
+    if spec and not set_output_device(spec):
+        print(f"Nikki: no speaker matches NIKKI_SPEAKER={spec!r} -- using the default.", flush=True)
+
+
 def _stream_latency() -> float:
     """The running output stream's latency in seconds (0 if unknown)."""
     try:
@@ -699,6 +749,7 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
             if interrupt_listener is not None:
                 interrupt_listener.start(my_generation)
             try:
+                _apply_speaker_from_env()
                 sd.play(samples, _SAMPLE_RATE)
                 output_latency_s = _stream_latency()
                 _announce_said(done)

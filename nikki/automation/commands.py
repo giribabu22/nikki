@@ -951,8 +951,10 @@ def _plan_with_tools(
     if not result.ok:
         return False
     if result.final_speech:
-        from nikki.ai import intelligence
+        from nikki.ai import intelligence, reply_guard
         speech, stage_body = intelligence.clean_for_conversation_ux(result.final_speech)
+        if speech and not result.steps:
+            speech = reply_guard.clean(speech)
         if speech:
             has_music = any(s.tool_name == "play_music" for s in result.steps)
             emotion = "happy" if has_music else "content"

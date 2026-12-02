@@ -12,7 +12,7 @@ import re
 import time
 from typing import Any, Generator
 
-from nikki.ai import llm, local_brain, moods
+from nikki.ai import llm, local_brain, moods, reply_guard
 from nikki.ai.dialogue_quality import CommunicationQualityEvaluator
 from nikki.avatar import performance
 from nikki.core import debug_log
@@ -336,6 +336,7 @@ def _complete_conversational_response(
     clean_speech, extracted_action = clean_for_conversation_ux(speech)
     if not clean_speech:
         clean_speech = speech
+    clean_speech = reply_guard.clean(clean_speech) or clean_speech
 
     emotion = parsed.emotion if parsed.emotion in moods.MOODS else getattr(state, "mood", None)
     body_action = resolve_body_action(emotion, getattr(parsed, "body_action", None) or extracted_action)

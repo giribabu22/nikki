@@ -36,7 +36,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods
+from nikki.ai import local_brain, moods, reply_guard
 from nikki.core import debug_log, latency
 from nikki.ai.routine import bucket_for_hour
 
@@ -1162,6 +1162,7 @@ def stream_complete_with_history(
         return
 
     stream = _SpeechStream()
+    guard = reply_guard.ReplyGuard()
     announced = False
     for chunk in generator:
         sentences = stream.feed(chunk)
@@ -1169,9 +1170,19 @@ def stream_complete_with_history(
             announced = True
             yield "", stream.emotion
         for sentence in sentences:
-            yield sentence, None
-    for sentence in stream.finish():
-        yield sentence, None
+            for line in guard.check(sentence):
+                yield line, None
+        if guard.blocked:
+            close = getattr(generator, "close", None)
+            if close is not None:
+                close()
+            break
+    if not guard.blocked:
+        for sentence in stream.finish():
+            for line in guard.check(sentence):
+                yield line, None
+    for line in guard.finish():
+        yield line, None
     if stream.emotion and not announced:
         yield "", stream.emotion
 

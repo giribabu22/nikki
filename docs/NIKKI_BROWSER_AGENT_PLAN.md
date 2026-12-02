@@ -1,6 +1,6 @@
 # Nikki Browser Agent Plan: audit and change list
 
-Status: Phase 1 (architecture audit) done 2026-12-03. Phase 2 (T1–T4, the defect fixes F1, F3, F4, F5) built 2026-12-03; T2 is built but not committed, because it sits on uncommitted MCP loop work. T5 onwards not started.
+Status: Phase 1 (architecture audit) done 2026-12-03. Phase 2 (T1–T4, the defect fixes F1, F3, F4, F5) done 2026-12-03. T5 onwards not started.
 
 This turns the "Optimized Browser Agent" proposal into changes against the code that exists today. The proposal's direction holds: one planner, one shared automation core, adapters for browser and Windows. But about half the components it lists as new already exist here. Some of its technical choices also don't fit this codebase: Playwright MCP over Node, YAML config, screenshots, and Gemma deciding every click.
 

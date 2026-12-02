@@ -6,16 +6,12 @@ import QtQuick.Timeline
 Node {
     id: node
     property string currentAction: "Idle"
-    // Her face (nikki/avatar/expressions.py): added on top of whatever the
-    // playing clip keyframes into the same three morph targets, which are
-    // the source model's Angry, Surprised and Sad shapes, in that order.
     property real expressionAngry: 0.0
     property real expressionSurprised: 0.0
     property real expressionSad: 0.0
     property color mainColor: "#ff8da1"
     property color accentColor: "#fff0f5"
 
-    // Resources
     PrincipledMaterial {
         id: grey_material
         objectName: "Grey"
@@ -43,19 +39,19 @@ Node {
     MorphTarget {
         id: morphTarget
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionAngry))
     }
     MorphTarget {
         id: morphTarget22
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised))
     }
     MorphTarget {
         id: morphTarget23
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSad))
     }
     Skin {
@@ -245,7 +241,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: rootNode
         objectName: "RootNode"
@@ -810,7 +805,6 @@ Node {
         }
     }
 
-    // Animations:
     Timeline {
         id: dance_timeline
         objectName: "Dance"

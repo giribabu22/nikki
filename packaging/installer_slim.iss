@@ -1,6 +1,3 @@
-; Inno Setup Script for Nikki Desktop AI Companion — SLIM BUILD
-; Lightweight installer (~250 MB). AI packages (voice, STT) download on first run.
-
 #define MyAppName "Nikki"
 #define MyAppVersion "4.0.0"
 #define MyAppPublisher "Nikki Companion"

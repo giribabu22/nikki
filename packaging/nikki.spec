@@ -64,11 +64,6 @@ excludes = [
     "pytest",
 ]
 
-# The light build (2026-11-26): her default voice is Kokoro on onnxruntime and
-# Whisper runs on the CPU, so torch and everything that only OmniVoice or the
-# embedding model needs stays out -- ~3.8 GB of the old 5 GB bundle.
-# OmniVoice (NIKKI_TTS_BACKEND=omnivoice) needs a source install with the
-# hq-voice extra. These win over the hiddenimports above.
 excludes += [
     "torch",
     "torchaudio",
@@ -80,13 +75,9 @@ excludes += [
     "librosa",
     "sklearn",
     "pandas",
-    "scipy",  # only jax/librosa/scikit-learn wanted it; Nikki never imports it
-    # Kokoro's phoneme front end is GPL-3.0; it isn't bundled until that's
-    # decided (THIRD_PARTY_NOTICES.md). Without it the frozen app speaks
-    # with Windows' built-in voice, or the bootstrapper fetches it at first run.
+    "scipy",
     "phonemizer",
     "espeakng_loader",
-    # Qt modules Nikki never imports (QtWebEngineCore alone is ~150 MB).
     "PySide6.QtWebEngineCore",
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick",
@@ -105,9 +96,6 @@ excludes += [
 ]
 hiddenimports += ["onnxruntime"]
 
-# Qt files PyInstaller's hooks collect anyway (the QML plugin sweep pulls in
-# the WebEngine, old Qt3D, Charts, ... plugins and their DLLs). None of these
-# is linked by the modules Nikki uses (Widgets, Quick, QuickWidgets, Quick3D).
 UNUSED_QT_PATTERNS = [
     "qt6webengine",
     "qtwebengineprocess",
@@ -128,7 +116,6 @@ UNUSED_QT_PATTERNS = [
     "qtwebengine_devtools",
 ]
 
-# Strip only unlinked precompiled caches that are safe to remove without breaking DLL import tables
 UNWANTED_CUDA_PATTERNS = [
     "cudnn_engines_precompiled",
 ]
@@ -146,7 +133,6 @@ a = Analysis(
     noarchive=False,
 )
 
-# Strip out heavy redundant CUDA DLLs that Nikki voice & UI models never touch
 a.binaries = [
     item for item in a.binaries
     if not any(pat in item[0].lower() for pat in UNWANTED_CUDA_PATTERNS)

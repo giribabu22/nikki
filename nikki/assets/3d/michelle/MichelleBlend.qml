@@ -8,7 +8,6 @@ Node {
     id: node
     property string currentAction: "idle"
 
-    // Resources
     property url textureData: "maps/textureData.png"
     property url textureData8: "maps/textureData8.png"
     property url textureData10: "maps/textureData10.png"
@@ -181,7 +180,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: character
         objectName: "Character"
@@ -208,7 +206,7 @@ Node {
                 position: Qt.vector3d(0, 5.64573, -0.0319295)
                 rotation: Qt.quaternion(0.999996, -0.00282771, 0, 0)
                 scale: Qt.vector3d(1, 1, 1)
-                Node {  // posture pivot (spine) (scripts/blend_3d_models.py)
+                Node {
                     position: Qt.vector3d(0, 6.58679, -2.98023e-08)
                     rotation: node._posture_spine
                     Node {
@@ -229,7 +227,7 @@ Node {
                                     position: Qt.vector3d(0, 8.46874, 4.06057e-07)
                                     rotation: Qt.quaternion(0.999996, 0.00282771, 0, 0)
                                     scale: Qt.vector3d(1, 1, 1)
-                                    Node {  // look pivot at the head joint (scripts/blend_3d_models.py)
+                                    Node {
                                         position: Qt.vector3d(0, 5.9989, -1.15896)
                                         rotation: node._lookRotation
                                         Node {
@@ -251,7 +249,7 @@ Node {
                                         }
                                     }
                                 }
-                                Node {  // posture pivot (l_shoulder) (scripts/blend_3d_models.py)
+                                Node {
                                     position: Qt.vector3d(3.41461, 7.34336, -0.0173984)
                                     rotation: node._posture_l_shoulder
                                     Node {
@@ -262,7 +260,7 @@ Node {
                                             position: Qt.vector3d(3.41461, 7.34336, -0.0173984)
                                             rotation: Qt.quaternion(-0.41352, -0.571363, -0.41563, 0.57428)
                                             scale: Qt.vector3d(1, 1, 1)
-                                            Node {  // posture pivot (l_arm) (scripts/blend_3d_models.py)
+                                            Node {
                                                 position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
                                                 rotation: node._posture_l_arm
                                                 Node {
@@ -273,7 +271,7 @@ Node {
                                                         position: Qt.vector3d(2.98023e-06, 7.1897, -8.01068e-05)
                                                         rotation: Qt.quaternion(0.988722, -0.149536, -0.00122449, 0.00809586)
                                                         scale: Qt.vector3d(1, 1, 1)
-                                                        Node {  // posture pivot (l_forearm) (scripts/blend_3d_models.py)
+                                                        Node {
                                                             position: Qt.vector3d(-4.32134e-06, 24.2036, 7.20434e-05)
                                                             rotation: node._posture_l_forearm
                                                             Node {
@@ -439,7 +437,7 @@ Node {
                                         }
                                     }
                                 }
-                                Node {  // posture pivot (r_shoulder) (scripts/blend_3d_models.py)
+                                Node {
                                     position: Qt.vector3d(-3.4146, 7.34324, 0.00466894)
                                     rotation: node._posture_r_shoulder
                                     Node {
@@ -450,7 +448,7 @@ Node {
                                             position: Qt.vector3d(-3.4146, 7.34324, 0.00466894)
                                             rotation: Qt.quaternion(0.41485, 0.573223, -0.414282, 0.572438)
                                             scale: Qt.vector3d(1, 1, 1)
-                                            Node {  // posture pivot (r_arm) (scripts/blend_3d_models.py)
+                                            Node {
                                                 position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
                                                 rotation: node._posture_r_arm
                                                 Node {
@@ -461,7 +459,7 @@ Node {
                                                         position: Qt.vector3d(-1.06171e-07, 7.18972, -9.11974e-06)
                                                         rotation: Qt.quaternion(0.988745, -0.149585, 0.000398326, -0.00263316)
                                                         scale: Qt.vector3d(1, 1, 1)
-                                                        Node {  // posture pivot (r_forearm) (scripts/blend_3d_models.py)
+                                                        Node {
                                                             position: Qt.vector3d(1.08778e-06, 24.2027, 4.53671e-06)
                                                             rotation: node._posture_r_forearm
                                                             Node {
@@ -703,7 +701,6 @@ Node {
         }
     }
 
-    // Animations: one Timeline per action, picked by currentAction.
     Timeline {
         id: idle_timeline
         objectName: "idle"
@@ -711,7 +708,7 @@ Node {
         startFrame: 0
         endFrame: 2500
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1059,7 +1056,7 @@ Node {
         startFrame: 0
         endFrame: 967
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1407,7 +1404,7 @@ Node {
         startFrame: 0
         endFrame: 700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -1755,7 +1752,7 @@ Node {
         startFrame: 0
         endFrame: 67
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2104,7 +2101,7 @@ Node {
         startFrame: 0
         endFrame: 4200
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2452,7 +2449,7 @@ Node {
         startFrame: 0
         endFrame: 4200
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -2800,7 +2797,7 @@ Node {
         startFrame: 0
         endFrame: 4800
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -3148,7 +3145,7 @@ Node {
         startFrame: 0
         endFrame: 1800
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -3497,7 +3494,7 @@ Node {
         startFrame: 0
         endFrame: 1900
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -3846,7 +3843,7 @@ Node {
         startFrame: 0
         endFrame: 2700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -4195,7 +4192,7 @@ Node {
         startFrame: 0
         endFrame: 1400
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -4545,7 +4542,7 @@ Node {
         startFrame: 0
         endFrame: 700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -4894,7 +4891,7 @@ Node {
         startFrame: 0
         endFrame: 800
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -5243,7 +5240,7 @@ Node {
         startFrame: 0
         endFrame: 1600
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -5592,7 +5589,7 @@ Node {
         startFrame: 0
         endFrame: 1800
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -5941,7 +5938,7 @@ Node {
         startFrame: 0
         endFrame: 700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -6290,7 +6287,7 @@ Node {
         startFrame: 0
         endFrame: 1950
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -6639,7 +6636,7 @@ Node {
         startFrame: 0
         endFrame: 1900
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -6988,7 +6985,7 @@ Node {
         startFrame: 0
         endFrame: 1300
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -7338,7 +7335,7 @@ Node {
         startFrame: 0
         endFrame: 300
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -7688,7 +7685,7 @@ Node {
         startFrame: 0
         endFrame: 700
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -8038,7 +8035,7 @@ Node {
         startFrame: 0
         endFrame: 1833
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -8387,7 +8384,7 @@ Node {
         startFrame: 0
         endFrame: 2567
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -8736,7 +8733,7 @@ Node {
         startFrame: 0
         endFrame: 67
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -9086,7 +9083,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -9754,7 +9751,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -10423,7 +10420,7 @@ Node {
         startFrame: 0
         endFrame: 18233
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "position"
@@ -11092,7 +11089,7 @@ Node {
         startFrame: 0
         endFrame: 2480
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -11441,7 +11438,7 @@ Node {
         startFrame: 0
         endFrame: 2480
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -11790,7 +11787,7 @@ Node {
         startFrame: 0
         endFrame: 2480
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -12139,7 +12136,7 @@ Node {
         startFrame: 0
         endFrame: 2480
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -12488,7 +12485,7 @@ Node {
         startFrame: 0
         endFrame: 1680
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -12837,7 +12834,7 @@ Node {
         startFrame: 0
         endFrame: 39960
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -13186,7 +13183,7 @@ Node {
         startFrame: 0
         endFrame: 36520
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -13534,7 +13531,7 @@ Node {
         startFrame: 0
         endFrame: 1520
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -13882,7 +13879,7 @@ Node {
         startFrame: 0
         endFrame: 1960
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -14230,7 +14227,7 @@ Node {
         startFrame: 0
         endFrame: 2440
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: mixamorig_Head
             property: "rotation"
@@ -14572,21 +14569,18 @@ Node {
     }
     TimelineAnimationNode { id: clip_sim_turn_left_timeline; timeline: sim_turn_left_timeline; animation: sim_turn_left_timeline_anim }
 
-    // -- Head look and pace, on top of whatever clip plays (generated) --
-    property real lookYaw: 0    // degrees, + toward screen-right
-    property real lookPitch: 0  // degrees, + up
-    property real lookRoll: 0   // degrees, + tilts toward screen-right
-    property real tempo: 1.0    // clip speed: her mood's pace
+    property real lookYaw: 0
+    property real lookPitch: 0
+    property real lookRoll: 0
+    property real tempo: 1.0
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         Qt.vector3d(0.00000, 1.00000, -0.00000), lookYaw, Qt.vector3d(-1.00000, -0.00000, -0.00000), lookPitch, Qt.vector3d(0.00000, 0.00000, 1.00000), -lookRoll)
-    // -- Posture: her feeling in her whole body, on top of whatever clip plays (generated) --
-    property real postureSpine: 0      // degrees: chest up +, curled -
-    property real postureShoulders: 0  // degrees: raised +, dropped -
-    property real postureArmsIn: 0     // degrees: arms drawn toward the body +
+    property real postureSpine: 0
+    property real postureShoulders: 0
+    property real postureArmsIn: 0
     Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }
     Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }
     Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }
-    // talking gestures (nikki/avatar/talk_gestures.py), degrees; fast easing smooths the tick
     property real gestureFwdL: 0
     property real gestureFwdR: 0
     property real gestureLiftL: 0
@@ -14611,7 +14605,6 @@ Node {
     readonly property quaternion _posture_l_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(-0.01077, -0.01752, -0.99979), -gestureLiftL)
     readonly property quaternion _posture_r_forearm: Quaternion.fromAxisAndAngle(Qt.vector3d(0.00732, -0.01753, -0.99982), gestureLiftR)
 
-    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({
         "Jump": clip_cheer_timeline,
         "SambaDance": clip_dance_timeline,
@@ -14695,7 +14688,7 @@ Node {
         if (next === _to)
             return;
         if (_from && _from !== next)
-            _from.animation.stop();  // a third action mid-fade: drop the oldest
+            _from.animation.stop();
         _from = _to;
         _to = next;
         if (!next.animation.running)

@@ -24,23 +24,18 @@ datas = [
 
 hiddenimports = [
     "pyaudio",
-    # UI framework
     "PySide6.QtQuick3D",
     "PySide6.QtQuickWidgets",
     "PySide6.QtQuick",
     "PySide6.QtQml",
     "PySide6.QtSvg",
-    # Vision / camera (bundled - needed at first launch)
     "mediapipe",
     "cv2",
-    # Audio playback
     "sounddevice",
-    # Network / scraping
     "playwright",
     "requests",
     "beautifulsoup4",
     "lxml",
-    # Utilities
     "psutil",
     "pycaw",
     "comtypes",
@@ -60,9 +55,7 @@ hiddenimports = [
     "win32con",
 ]
 
-# Exclude ALL heavy ML/AI packages - they will be pip-installed post-setup
 excludes = [
-    # GPU / AI - downloaded by bootstrapper
     "torch",
     "torchaudio",
     "torchvision",
@@ -72,17 +65,14 @@ excludes = [
     "omnivoice",
     "llvmlite",
     "numba",
-    # Build / test tools never needed at runtime
     "jax",
     "jaxlib",
     "gradio",
     "pytest",
     "matplotlib",
-    # Pandas / sklearn / scipy only used by optional analytics
     "pandas",
     "sklearn",
     "scikit_learn",
-    # Qt modules Nikki never imports (QtWebEngineCore alone is ~150 MB)
     "PySide6.QtWebEngineCore",
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick",
@@ -94,8 +84,6 @@ excludes = [
     "PySide6.Qt3DRender",
 ]
 
-# Qt files PyInstaller's QML plugin sweep collects anyway; none is linked by
-# the modules Nikki uses (Widgets, Quick, QuickWidgets, Quick3D).
 UNUSED_QT_PATTERNS = [
     "qt6webengine", "qtwebengineprocess", "qml/qtwebengine", "qtwebengine_locales", "qtwebengine_devtools",
     "qt6webchannel", "qml/qtwebchannel", "qt6pdf", "qml/qtpdf", "qt6charts", "qml/qtcharts",

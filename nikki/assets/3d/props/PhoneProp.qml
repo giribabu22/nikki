@@ -20,7 +20,6 @@ Node {
 
     scale: Qt.vector3d(phoneScale * _appearScale, phoneScale * _appearScale, phoneScale * _appearScale)
 
-    // Gentle float / breath animation
     property real _bob: 0
     SequentialAnimation on _bob {
         running: phoneRoot.active
@@ -29,7 +28,6 @@ Node {
         NumberAnimation { to: -0.02; duration: 1400; easing.type: Easing.InOutSine }
     }
 
-    // Phone materials
     PrincipledMaterial {
         id: phoneBodyMaterial
         baseColor: "#1e272e"
@@ -55,14 +53,12 @@ Node {
         y: phoneRoot._bob
         eulerRotation: Qt.vector3d(-15, 20, 10)
 
-        // Body chassis
         Model {
             source: "#Cube"
             scale: Qt.vector3d(0.0008, 0.00155, 0.00009)
             materials: [ phoneBodyMaterial ]
         }
 
-        // Screen glass
         Model {
             source: "#Cube"
             scale: Qt.vector3d(0.00074, 0.00146, 0.00002)
@@ -70,7 +66,6 @@ Node {
             materials: [ screenMaterial ]
         }
 
-        // Camera notch / bump on back
         Model {
             source: "#Cylinder"
             scale: Qt.vector3d(0.00012, 0.00003, 0.00012)

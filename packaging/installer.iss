@@ -1,6 +1,3 @@
-; Inno Setup Script for Nikki Desktop AI Companion
-; Builds a zero-admin standalone Windows installer (Nikki_Setup_v4.0.0.exe)
-
 #define MyAppName "Nikki"
 #define MyAppVersion "4.0.0"
 #define MyAppPublisher "Nikki Companion"

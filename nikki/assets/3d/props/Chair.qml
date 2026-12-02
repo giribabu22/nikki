@@ -24,7 +24,6 @@ Node {
 
     scale: Qt.vector3d(chairScale * _appearScale, chairScale * _appearScale, chairScale * _appearScale)
 
-    // Materials
     PrincipledMaterial {
         id: cushionMaterial
         baseColor: chairRoot.cushionColor
@@ -46,7 +45,6 @@ Node {
         metalness: 0.05
     }
 
-    // Seat cushion
     Model {
         id: cushion
         source: "#Cube"
@@ -55,7 +53,6 @@ Node {
         materials: [ cushionMaterial ]
     }
 
-    // Backrest
     Model {
         id: backrest
         source: "#Cube"
@@ -65,7 +62,6 @@ Node {
         materials: [ woodMaterial ]
     }
 
-    // Backrest supports
     Model {
         source: "#Cylinder"
         scale: Qt.vector3d(0.0002, 0.0026, 0.0002)
@@ -79,8 +75,6 @@ Node {
         materials: [ frameMaterial ]
     }
 
-    // 4 Splayed Legs
-    // Front Left
     Model {
         source: "#Cylinder"
         scale: Qt.vector3d(0.00028, chairRoot.seatHeight * 1.02 * 0.01, 0.00028)
@@ -88,7 +82,6 @@ Node {
         eulerRotation: Qt.vector3d(4, 0, 4)
         materials: [ frameMaterial ]
     }
-    // Front Right
     Model {
         source: "#Cylinder"
         scale: Qt.vector3d(0.00028, chairRoot.seatHeight * 1.02 * 0.01, 0.00028)
@@ -96,7 +89,6 @@ Node {
         eulerRotation: Qt.vector3d(4, 0, -4)
         materials: [ frameMaterial ]
     }
-    // Back Left
     Model {
         source: "#Cylinder"
         scale: Qt.vector3d(0.00028, chairRoot.seatHeight * 1.02 * 0.01, 0.00028)
@@ -104,7 +96,6 @@ Node {
         eulerRotation: Qt.vector3d(-4, 0, 4)
         materials: [ frameMaterial ]
     }
-    // Back Right
     Model {
         source: "#Cylinder"
         scale: Qt.vector3d(0.00028, chairRoot.seatHeight * 1.02 * 0.01, 0.00028)

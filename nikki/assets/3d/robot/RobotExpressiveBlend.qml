@@ -7,16 +7,12 @@ import QtQuick.Timeline.BlendTrees
 Node {
     id: node
     property string currentAction: "Idle"
-    // Her face (nikki/avatar/expressions.py): added on top of whatever the
-    // playing clip keyframes into the same three morph targets, which are
-    // the source model's Angry, Surprised and Sad shapes, in that order.
     property real expressionAngry: 0.0
     property real expressionSurprised: 0.0
     property real expressionSad: 0.0
     property color mainColor: "#ff8da1"
     property color accentColor: "#fff0f5"
 
-    // Resources
     PrincipledMaterial {
         id: grey_material
         objectName: "Grey"
@@ -44,19 +40,19 @@ Node {
     MorphTarget {
         id: morphTarget
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionAngry))
     }
     MorphTarget {
         id: morphTarget22
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised))
     }
     MorphTarget {
         id: morphTarget23
         attributes: MorphTarget.Position
-        property real clipWeight: 0.0  // what the playing clip keyframes
+        property real clipWeight: 0.0
         weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSad))
     }
     Skin {
@@ -246,7 +242,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: rootNode
         objectName: "RootNode"
@@ -326,7 +321,7 @@ Node {
                                     position: Qt.vector3d(2.8394e-16, 0.00584088, 2.79397e-10)
                                     rotation: Qt.quaternion(0.998557, -0.0433809, -0.0141813, 0.0282903)
                                     scale: Qt.vector3d(1, 1, 1)
-                                    Node {  // look pivot at the head joint (scripts/blend_3d_models.py)
+                                    Node {
                                         position: Qt.vector3d(1.22527e-10, 0.00309866, 5.00586e-11)
                                         rotation: node._lookRotation
                                         Node {
@@ -818,7 +813,6 @@ Node {
         }
     }
 
-    // Animations:
     Timeline {
         id: dance_timeline
         objectName: "Dance"
@@ -826,7 +820,7 @@ Node {
         startFrame: 0
         endFrame: 3334
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -917,7 +911,7 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: foot_R
             property: "rotation"
@@ -1025,7 +1019,7 @@ Node {
         startFrame: 0
         endFrame: 3334
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1088,7 +1082,7 @@ Node {
         startFrame: 0
         endFrame: 709
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1197,7 +1191,7 @@ Node {
         startFrame: 0
         endFrame: 1667
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1261,7 +1255,7 @@ Node {
         startFrame: 0
         endFrame: 834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -1360,7 +1354,7 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1468,7 +1462,7 @@ Node {
         startFrame: 0
         endFrame: 417
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1549,7 +1543,7 @@ Node {
         startFrame: 0
         endFrame: 417
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1631,7 +1625,7 @@ Node {
         startFrame: 0
         endFrame: 1584
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: thumb_R
             property: "rotation"
@@ -1735,7 +1729,7 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: poleTarget_R
             property: "position"
@@ -1859,7 +1853,7 @@ Node {
         startFrame: 0
         endFrame: 834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1968,7 +1962,7 @@ Node {
         startFrame: 0
         endFrame: 1834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -2087,7 +2081,7 @@ Node {
         startFrame: 0
         endFrame: 1667
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -2145,15 +2139,13 @@ Node {
     }
     TimelineAnimationNode { id: clip_yes_timeline; timeline: yes_timeline; animation: yes_timeline_anim }
 
-    // -- Head look and pace, on top of whatever clip plays (generated) --
-    property real lookYaw: 0    // degrees, + toward screen-right
-    property real lookPitch: 0  // degrees, + up
-    property real lookRoll: 0   // degrees, + tilts toward screen-right
-    property real tempo: 1.0    // clip speed: her mood's pace
+    property real lookYaw: 0
+    property real lookPitch: 0
+    property real lookRoll: 0
+    property real tempo: 1.0
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         Qt.vector3d(0.05457, 0.99825, -0.02299), lookYaw, Qt.vector3d(-0.99800, 0.05527, 0.03078), lookPitch, Qt.vector3d(0.03199, 0.02126, 0.99926), -lookRoll)
 
-    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({
         "Dance": clip_dance_timeline,
         "Death": clip_death_timeline,
@@ -2202,7 +2194,7 @@ Node {
         if (next === _to)
             return;
         if (_from && _from !== next)
-            _from.animation.stop();  // a third action mid-fade: drop the oldest
+            _from.animation.stop();
         _from = _to;
         _to = next;
         if (!next.animation.running)

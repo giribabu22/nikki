@@ -289,10 +289,9 @@ def clip_end(suffix: str) -> int:
 
 
 def write_timelines(bone_ids: list[str]) -> None:
-    """Replace everything after the first '// Animations:' marker in Michelle.qml."""
+    """Replace everything from the first action Timeline to the end of Michelle.qml."""
     text = MICHELLE_QML.read_text(encoding="utf-8")
-    head = text[:text.index("    // Animations:")]
-    out = [head + "    // Animations: one Timeline per action, picked by currentAction.\n"]
+    out = [text[:text.index("\n    Timeline {\n") + 1]]
     for suffix, anims in TIMELINES:
         end = clip_end(suffix)
         for aid, actions, mode, lo, hi in anims:

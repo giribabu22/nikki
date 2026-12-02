@@ -7,7 +7,6 @@ Node {
     id: node
     property string currentAction: "idle"
 
-    // Resources
     property url textureData: "maps/textureData.png"
     property url textureData8: "maps/textureData8.png"
     property url textureData10: "maps/textureData10.png"
@@ -180,7 +179,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: character
         objectName: "Character"
@@ -646,7 +644,6 @@ Node {
         }
     }
 
-    // Animations: one Timeline per action, picked by currentAction.
     Timeline {
         id: idle_timeline
         objectName: "idle"

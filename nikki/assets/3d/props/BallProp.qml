@@ -20,7 +20,6 @@ Node {
 
     scale: Qt.vector3d(ballScale * _appearScale, ballScale * _appearScale, ballScale * _appearScale)
 
-    // Ball bounce physics simulation
     property real bounceHeight: 0.08
     SequentialAnimation on bounceHeight {
         running: ballRoot.active
@@ -29,7 +28,6 @@ Node {
         NumberAnimation { to: 0.08; duration: 380; easing.type: Easing.InQuad }
     }
 
-    // Ball rotation while bouncing
     property real spinAngle: 0
     NumberAnimation on spinAngle {
         running: ballRoot.active
@@ -57,14 +55,12 @@ Node {
         y: ballRoot.bounceHeight
         eulerRotation: Qt.vector3d(25, ballRoot.spinAngle, 15)
 
-        // Main sphere
         Model {
             source: "#Sphere"
             scale: Qt.vector3d(0.0014, 0.0014, 0.0014)
             materials: [ ballMaterial ]
         }
 
-        // Sport stripe ring
         Model {
             source: "#Cylinder"
             scale: Qt.vector3d(0.00142, 0.0002, 0.00142)

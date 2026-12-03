@@ -72,9 +72,9 @@ class MenuMixin:
     def _build_menu(self) -> QMenu:
         """Everyday things on top, everything else one level down:
         Hub / Type / Look / Mute, then Today / Activities / Moves / Appearance /
-        Settings, then Help / Quit. Top-level items carry a glyph icon,
-        toggles carry a check mark in the same column."""
-        from nikki.ui import ui_material
+        Settings, then Help / Quit. Every item carries a glyph icon, a toggle
+        shows a filled tile while on, and a pick-one list keeps its check."""
+        from nikki.ui import ui_material, ui_menu_icons
 
         menu = QMenu()
         menu.setAccessibleName("Nikki menu")
@@ -104,6 +104,7 @@ class MenuMixin:
         menu.addSeparator()
         menu.addAction(_icon("help"), "Help", self._show_help)
         menu.addAction(_icon("power"), "Quit Nikki", self._quit_with_farewell)
+        ui_menu_icons.apply(menu)
         ui_material.style_menu(menu)
         menu.aboutToShow.connect(self._refresh_menu)
         return menu

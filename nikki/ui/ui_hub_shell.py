@@ -23,6 +23,9 @@ from nikki.ui.ui_rows import LinkRow, StatusCard, group, section
 
 HOME_INDEX = 5
 TASKS_INDEX = 6
+ACTIVITIES_INDEX = 7
+CHARACTER_INDEX = 8
+SETTINGS_INDEX = 3
 
 OK = "ok"
 WARN = "warn"
@@ -31,12 +34,20 @@ OFF = "off"
 PAGES = (
     (HOME_INDEX, "home", "purple", "Home", "See at a glance that everything works, and fix what doesn't."),
     (0, "chat", "blue", "Chat", "Talk or type to Nikki. Her replies show here."),
+    (ACTIVITIES_INDEX, "games", "orange", "Activities",
+     "Your day, games, interview practice and help inside other apps."),
+    (CHARACTER_INDEX, "moves", "teal", "Character", "What Nikki does on your desktop and how she looks."),
     (1, "devices", "green", "Devices", "Pick your microphone, speaker and camera, and test them."),
     (2, "brain", "pink", "AI Brain", "Choose how Nikki thinks. Without a brain she still runs her commands."),
-    (3, "settings", "grey", "Settings", "Your name, what Nikki may access, and preferences."),
-    (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
+    (SETTINGS_INDEX, "settings", "grey", "Settings", "Your name, what Nikki may access, and preferences."),
     (TASKS_INDEX, "tasks", "orange", "Tasks",
      "Web tasks Nikki does in her own browser: what she's doing, what she did, and what she may do."),
+    (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
+)
+
+MENU_PAGES = (
+    (ACTIVITIES_INDEX, "Activities", (("Today", "Today"), ("Activities", "Activities"))),
+    (CHARACTER_INDEX, "Character", (("Moves", "Moves"), ("Appearance", "Appearance"))),
 )
 
 _CHIPS = {OK: "Ready", WARN: "Needs a click", OFF: "Off"}
@@ -227,11 +238,11 @@ class _NavItem(QPushButton):
         self.setProperty("nav", "true")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(52)
+        self.setFixedHeight(46)
         row = QHBoxLayout(self)
-        row.setContentsMargins(8, 6, 16, 6)
+        row.setContentsMargins(8, 5, 16, 5)
         row.setSpacing(14)
-        row.addWidget(IconBadge(icon, tone, 36))
+        row.addWidget(IconBadge(icon, tone, 32))
         self.label = QLabel(label)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self.label, 1)
@@ -263,6 +274,27 @@ def _build_tasks(win) -> QWidget | None:
     return scrolled(page) if scrolled is not None else page
 
 
+def _bubble(win):
+    find = getattr(win, "_find_bubble", None)
+    return find() if find is not None else getattr(win, "_bubble", None)
+
+
+def _add_menu_pages(win) -> None:
+    from nikki.ui import ui_hub_menu
+
+    for _index, label, sections in MENU_PAGES:
+        win.tabs.addTab(ui_hub_menu.build_page(_bubble(win), sections), label)
+    page = win.tabs.widget(SETTINGS_INDEX)
+    target = page.widget() if isinstance(page, QScrollArea) else page
+    layout = target.layout() if target is not None else None
+    if layout is None:
+        return
+    box = QVBoxLayout()
+    box.setSpacing(6)
+    if ui_hub_menu.add_sections(box, _bubble(win), (("Settings", "More settings"),)):
+        layout.insertLayout(max(layout.count() - 1, 0), box)
+
+
 def apply_shell(win) -> None:
     win._shell_signals = _Signals()
     win._shell_signals.brain_checked.connect(lambda s, line: _show(win, "brain", brain_card(s, line)))
@@ -271,8 +303,8 @@ def apply_shell(win) -> None:
         _tighten(win.tabs.widget(i))
     win.tabs.addTab(_build_home(win), "Home")
     tasks_page = _build_tasks(win)
-    if tasks_page is not None:
-        win.tabs.addTab(tasks_page, "Tasks")
+    win.tabs.addTab(tasks_page if tasks_page is not None else QWidget(), "Tasks")
+    _add_menu_pages(win)
     win.tabs.tabBar().hide()
     win.tabs.setDocumentMode(True)
 
@@ -310,7 +342,7 @@ def apply_shell(win) -> None:
     win._nav_group.setExclusive(True)
     win._nav_buttons = {}
     for index, icon, tone, label, _desc in PAGES:
-        if index >= win.tabs.count():
+        if index >= win.tabs.count() or (index == TASKS_INDEX and tasks_page is None):
             continue
         b = _NavItem(icon, tone, label)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
@@ -351,9 +383,9 @@ def apply_shell(win) -> None:
     win.tabs.currentChanged.connect(lambda i: _on_page(win, i))
     win.tabs.setCurrentIndex(HOME_INDEX)
     _on_page(win, HOME_INDEX)
-    win.setMinimumSize(1040, 660)
+    win.setMinimumSize(1040, 720)
     if win.width() < 1240:
-        win.resize(1240, max(win.height(), 820))
+        win.resize(1240, max(win.height(), 840))
 
 
 def _tighten(page: QWidget) -> None:

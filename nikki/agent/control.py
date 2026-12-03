@@ -129,40 +129,40 @@ def _open_hub(state: Any, page: str, focus: str = "") -> None:
         log.exception("could not open the Hub")
 
 
+def _install_chip(runner: Any, speaker: Any) -> None:
+    try:
+        from nikki.ui.ui_task_chip import install
+    except Exception:
+        return
+    try:
+        install(runner, lambda: speaker.progress)
+    except Exception:
+        log.exception("could not show the task chip")
+
+
 def _wire(state: Any, runner: Any) -> None:
     global _wired_state, _speech_listener
     with _wired_lock:
         if _wired_state is state and _speech_listener is not None:
             return
         from nikki.agent import approvals
+        from nikki.agent.milestones import MilestoneSpeaker
 
         broker = approvals.shared()
         broker.add_presenter(approvals.voice_presenter(state))
         broker.add_presenter(_dialog_presenter(broker))
         if _speech_listener is not None:
             runner.remove_listener(_speech_listener)
+        speaker = MilestoneSpeaker(_say)
 
         def on_event(event: dict) -> None:
             _publish(state, "agent_task", **event)
-            if event.get("type") == "finished":
-                _say(finish_line(event))
+            speaker(event)
 
         runner.add_listener(on_event)
         _speech_listener = on_event
         _wired_state = state
-
-
-def finish_line(event: dict) -> str:
-    from nikki.agent.verifier import speech_for
-
-    status = str(event.get("status") or "")
-    verdict = event.get("verdict")
-    summary = str(event.get("summary") or "").strip()
-    line = speech_for(status, verdict, "" if status == "completed" else summary)
-    if status == "completed" and summary:
-        short = summary if len(summary) <= 300 else summary[:297].rsplit(" ", 1)[0] + "…"
-        return f"{line} {short}"
-    return line
+        _install_chip(runner, speaker)
 
 
 def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:

@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from nikki.agent.schemas import TERMINAL, TRANSITIONS, IllegalTransition, TaskStatus, check_transition
+from nikki.agent.store import SCHEMA_VERSION, AgentStore
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+@pytest.fixture
+def store(tmp_path):
+    clock = Clock()
+    s = AgentStore(tmp_path / "agent.db", key=b"k" * 32, clock=clock)
+    s.clock = clock
+    yield s
+    s.close()
+
+
+def test_schema_created_once(tmp_path):
+    a = AgentStore(tmp_path / "a.db", key=b"k" * 32)
+    assert a.schema_version == SCHEMA_VERSION
+    a.close()
+    b = AgentStore(tmp_path / "a.db", key=b"k" * 32)
+    assert b.schema_version == SCHEMA_VERSION
+    tables = {r[0] for r in b._db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"agent_tasks", "agent_action_events", "action_approvals"} <= tables
+    b.close()
+
+
+def test_transitions_table_is_closed():
+    for status in TaskStatus:
+        assert status in TRANSITIONS
+    for t in TERMINAL:
+        assert TRANSITIONS[t] == frozenset()
+    check_transition(TaskStatus.CREATED, TaskStatus.PLANNING)
+    with pytest.raises(IllegalTransition):
+        check_transition(TaskStatus.COMPLETED, TaskStatus.RUNNING)
+    with pytest.raises(IllegalTransition):
+        check_transition(TaskStatus.CREATED, TaskStatus.COMPLETED)
+
+
+def test_task_lifecycle_and_events(store):
+    tid = store.create_task("compare three event platforms", "research", plan={"steps": 3})
+    store.update_task(tid, status="running")
+    e1 = store.add_event(tid, "browser", "browser_fill", {"ref": "e3", "text": "4111 1111"}, "input", origin="https://x.com")
+    e2 = store.add_event(tid, "browser", "browser_click", {"ref": "e4"}, "consequential")
+    store.finish_event(e1, "done", verdict="verified", result_summary="Filled 'Name'.")
+    store.finish_event(e2, "failed", error="click_failed")
+    store.update_task(tid, status="completed", verdict="verified", result_summary="Report ready")
+    task = store.get_task(tid)
+    assert task["status"] == "completed" and task["completed_at"] is not None
+    events = store.events(tid)
+    assert [e["seq"] for e in events] == [1, 2]
+    assert events[0]["verdict"] == "verified" and events[1]["error_message"] == "click_failed"
+    dump = "\n".join(str(r) for r in store._db.iterdump())
+    assert "4111" not in dump
+
+
+def test_hash_is_keyed_and_stable(store, tmp_path):
+    other = AgentStore(tmp_path / "other.db", key=b"z" * 32)
+    args = {"b": 1, "a": "x"}
+    assert store.hash_args(args) == store.hash_args({"a": "x", "b": 1})
+    assert store.hash_args(args) != other.hash_args(args)
+    other.close()
+
+
+def test_update_rejects_unknown_fields(store):
+    tid = store.create_task("x", "generic")
+    with pytest.raises(ValueError):
+        store.update_task(tid, user_request="changed")
+
+
+def test_approval_consumed_once_and_only_with_matching_hash(store):
+    tid = store.create_task("x", "generic")
+    aid = store.create_approval(tid, "act1", "hash-A", "Submit the form on x.com", ttl_s=120)
+    assert store.consume_approval(aid, "hash-A") is False
+    assert store.decide_approval(aid, True, "voice") is True
+    assert store.decide_approval(aid, False, "dialog") is False
+    assert store.consume_approval(aid, "hash-B") is False
+    assert store.consume_approval(aid, "hash-A") is True
+    assert store.consume_approval(aid, "hash-A") is False
+
+
+def test_rejected_and_expired_approvals_never_consume(store):
+    tid = store.create_task("x", "generic")
+    rejected = store.create_approval(tid, "a", "h", "s", ttl_s=120)
+    store.decide_approval(rejected, False, "dialog")
+    assert store.consume_approval(rejected, "h") is False
+
+    late = store.create_approval(tid, "b", "h", "s", ttl_s=120)
+    store.clock.t += 121
+    assert store.decide_approval(late, True, "voice") is False
+    assert store.consume_approval(late, "h") is False
+
+    approved_then_expired = store.create_approval(tid, "c", "h", "s", ttl_s=120)
+    store.decide_approval(approved_then_expired, True, "voice")
+    store.clock.t += 200
+    assert store.consume_approval(approved_then_expired, "h") is False
+
+
+def test_void_blocks_consumption(store):
+    tid = store.create_task("x", "generic")
+    aid = store.create_approval(tid, "a", "h", "s", ttl_s=120)
+    store.decide_approval(aid, True, "voice")
+    store.void_approval(aid)
+    assert store.consume_approval(aid, "h") is False
+    assert store.get_approval(aid)["decision"] == "void"
+
+
+def test_prune_keeps_recent_and_newest(store):
+    old_ids = []
+    for i in range(5):
+        old_ids.append(store.create_task(f"old {i}", "generic"))
+    store.clock.t += 40 * 86400
+    new_ids = [store.create_task(f"new {i}", "generic") for i in range(3)]
+    removed = store.prune(keep=4, days=30)
+    remaining = {t["id"] for t in store.list_tasks(100)}
+    assert removed == 4
+    assert set(new_ids) <= remaining and old_ids[-1] in remaining
+
+
+def test_cascade_delete_removes_events(store):
+    tid = store.create_task("x", "generic")
+    store.add_event(tid, "browser", "browser_open", {"url": "https://a.com"}, "navigate")
+    store._db.execute("DELETE FROM agent_tasks WHERE id = ?", (tid,))
+    assert store.events(tid) == []
+
+
+def test_database_file_is_plain_sqlite(store):
+    con = sqlite3.connect(str(store.path))
+    assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    con.close()

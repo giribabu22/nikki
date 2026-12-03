@@ -1,5 +1,20 @@
-"""Tests for nikki/ai/routine.py -- the Phase 7 daily routine scheduler."""
-from nikki.ai.routine import RoutineScheduler, _QUIPS, _fake_hour, bucket_for_hour, transition_quip
+"""Tests for nikki/ai/routine.py -- the Phase 7 daily routine scheduler and choreography."""
+from nikki.ai.routine import (
+    ROUTINE_PHASES,
+    ROUTINE_PLANS,
+    RoutineScheduler,
+    _QUIPS,
+    _fake_hour,
+    ambient_step_for,
+    bucket_for_hour,
+    care_prompt_for,
+    day_tour_steps,
+    normalize_phase,
+    phase_for_hour,
+    routine_plan_for,
+    simulate_day_schedule,
+    transition_quip,
+)
 
 
 class _FakeBus:
@@ -113,3 +128,74 @@ def test_fake_hour_env_override(monkeypatch):
     assert _fake_hour() is None
     monkeypatch.delenv("NIKKI_FAKE_HOUR")
     assert _fake_hour() is None
+
+
+def test_phase_for_hour_covers_morning_lunch_afternoon_evening_and_night():
+    for h in range(6, 12):
+        assert phase_for_hour(h) == "morning"
+    for h in (12, 13):
+        assert phase_for_hour(h) == "lunch"
+    for h in (14, 15, 16):
+        assert phase_for_hour(h) == "afternoon"
+    for h in (17, 18, 19, 20):
+        assert phase_for_hour(h) == "evening"
+    for h in (21, 22):
+        assert phase_for_hour(h) == "late_evening"
+    for h in (23, 0, 1, 2, 3, 4, 5):
+        assert phase_for_hour(h) == "night"
+
+
+def test_routine_plans_exist_and_have_distinct_actions():
+    assert set(ROUTINE_PHASES) == set(ROUTINE_PLANS)
+    morning_actions = [s.action for s in routine_plan_for("morning").steps]
+    lunch_actions = [s.action for s in routine_plan_for("lunch").steps]
+    evening_actions = [s.action for s in routine_plan_for("evening").steps]
+    night_plan = routine_plan_for("night")
+    night_actions = [s.action for s in night_plan.steps]
+
+    assert "stretch" in morning_actions and "wave" in morning_actions and "sim_jump" in morning_actions
+    assert "sim_balance" in lunch_actions and "sit" in lunch_actions
+    assert "sim_dance" in evening_actions and "ball" in evening_actions and "sim_land_soft" in evening_actions
+    assert night_plan.sleep_mode is True
+    assert night_actions[-1] == "sleep"
+    assert normalize_phase("lunchtime") == "lunch"
+    assert normalize_phase("bedtime") == "night"
+
+
+def test_scheduler_check_phase_publishes_phase_crossings_without_altering_check():
+    bus = _FakeBus()
+    s = RoutineScheduler(bus=bus, now_fn=lambda: 10)
+    assert s.check_phase() == "morning"
+    assert bus.events == []
+    for hour in (11, 12, 13, 14, 18, 21, 23, 2, 6):
+        s._now_fn = lambda h=hour: h
+        s.check_phase()
+    phase_events = [e for e in bus.events if e[0] == "routine_phase_changed"]
+    assert phase_events == [
+        ("routine_phase_changed", {"from_phase": "morning", "to_phase": "lunch"}),
+        ("routine_phase_changed", {"from_phase": "lunch", "to_phase": "afternoon"}),
+        ("routine_phase_changed", {"from_phase": "afternoon", "to_phase": "evening"}),
+        ("routine_phase_changed", {"from_phase": "evening", "to_phase": "late_evening"}),
+        ("routine_phase_changed", {"from_phase": "late_evening", "to_phase": "night"}),
+        ("routine_phase_changed", {"from_phase": "night", "to_phase": "morning"}),
+    ]
+    assert s.claim_phase_beat("lunch", "2026-12-02") is True
+    assert s.claim_phase_beat("lunch", "2026-12-02") is False
+    assert s.claim_phase_beat("lunch", "2026-12-03") is True
+
+
+def test_care_prompt_and_day_simulation_helpers():
+    lunch_msg = care_prompt_for("lunch", user_name="Durga", water_today=0)
+    assert "Durga" in lunch_msg
+    assert "water" in lunch_msg.lower()
+
+    tour = day_tour_steps()
+    assert tour and tour[-1].action == "sleep"
+    assert any(s.action == "sim_balance" for s in tour)
+    assert any(s.action == "sim_dance" for s in tour)
+
+    timeline = simulate_day_schedule()
+    phases = [entry["phase"] for entry in timeline]
+    assert phases == ["morning", "lunch", "afternoon", "evening", "late_evening", "night"]
+    assert timeline[-1]["sleep_mode"] is True
+    assert ambient_step_for("evening").action in {s.action for s in ROUTINE_PLANS["evening"].micro_actions}

@@ -14,7 +14,7 @@ os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
 
 from typing import Any
 
-from nikki.core import debug_log
+from nikki.core import debug_log, permissions
 from nikki.core.config import CAMERA_BACKEND, CAMERA_FPS, CAMERA_HEIGHT, CAMERA_INDEX, CAMERA_WIDTH
 
 
@@ -47,6 +47,9 @@ _BACKENDS = {"dshow": 700, "msmf": 1400, "any": 0}
 
 def open_camera(target_index: int | None = None, backend: str | None = None) -> Any | None:
     """Open camera on target_index or configured index, with robust backend fallback."""
+    if not permissions.is_granted("camera_access"):
+        debug_log.log("camera", action="blocked", reason="camera_access_denied")
+        return None
     chosen_backend_name = (backend or CAMERA_BACKEND).strip().lower()
     backends_to_try = []
     if sys.platform == "win32":
@@ -88,6 +91,8 @@ def open_camera(target_index: int | None = None, backend: str | None = None) -> 
 
 def list_available_cameras(max_index: int = 2) -> list[dict]:
     """Scan and list available cameras on system with resolution and working backend."""
+    if not permissions.is_granted("camera_access"):
+        return []
     found = []
     backends = [("dshow", cv2.CAP_DSHOW), ("msmf", cv2.CAP_MSMF)] if sys.platform == "win32" else [("any", cv2.CAP_ANY)]
     for i in range(max_index + 1):

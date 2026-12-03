@@ -448,6 +448,8 @@ EMOTIONAL_BEHAVIOURS: dict[tuple[str, str | None], GestureRule] = {
     ("user_said_goodnight", "content"): GestureRule(("wave",), _CONVERSATION),
     ("cursor_play", None): GestureRule(("chase",), _ATTENTION, flourish=False),
     ("user_smiled", None): GestureRule(("look_at_user",), _ATTENTION, familiar=("hop",)),
+    ("user_sad", None): GestureRule(("look_at_user",), _ATTENTION, flourish=False),
+    ("user_tired", None): GestureRule(("look_at_user",), _ATTENTION, flourish=False),
     ("ignored", None): GestureRule(("look_at_user",), _AMBIENT, flourish=False),
 }
 

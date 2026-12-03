@@ -23,6 +23,7 @@ import re
 
 MAX_COMPRESSION_RATIO = 2.4
 MIN_AVG_LOGPROB = -1.0
+GARBLED_AVG_LOGPROB = -1.8
 UNSURE_NO_SPEECH = 0.3
 
 _OUTRO_RE = re.compile(
@@ -47,6 +48,8 @@ def keep_segment(no_speech_prob: float, avg_logprob: float | None = None, compre
     """Should this Whisper segment's text be kept? Missing signals (an older
     faster-whisper, a stub in a test) never drop a segment."""
     if compression_ratio is not None and compression_ratio > MAX_COMPRESSION_RATIO:
+        return False
+    if avg_logprob is not None and avg_logprob < GARBLED_AVG_LOGPROB:
         return False
     if avg_logprob is not None and avg_logprob < MIN_AVG_LOGPROB and no_speech_prob > UNSURE_NO_SPEECH:
         return False

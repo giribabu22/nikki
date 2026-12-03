@@ -17,6 +17,7 @@ _OPERATION_TIMEOUTS: Dict[str, float] = {
     "flush_dns_cache": 6.0,
 
     "search_files": 15.0,
+    "read_file": 6.0,
     "create_folder_backup": 120.0,
     "organize_downloads": 30.0,
 
@@ -26,6 +27,16 @@ _OPERATION_TIMEOUTS: Dict[str, float] = {
 
     "set_display_brightness": 5.0,
     "toggle_microphone_mute": 5.0,
+
+    "get_git_status": 10.0,
+    "get_git_diff_summary": 10.0,
+    "run_project_tests": 120.0,
+    "diagnose_terminal_error": 12.0,
+    "open_editor_file": 10.0,
+
+    "get_open_browser_tabs": 10.0,
+    "fetch_webpage_summary": 15.0,
+    "open_url_in_browser": 10.0,
 }
 _DEFAULT_TIMEOUT_S = 10.0
 

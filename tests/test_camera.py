@@ -3,7 +3,15 @@ be opened" path (returns None, not a guaranteed-invalid VideoCapture(-1),
 so callers can tell "no camera" apart from "camera opened" instead of
 spinning cam.read() forever -- see gestures.py's early-return on None) and
 that a successful open requests the configured resolution/FPS."""
+import pytest
+
+from nikki.core import permissions
 from nikki.perception import camera
+
+
+@pytest.fixture(autouse=True)
+def _grant_camera_access(monkeypatch):
+    monkeypatch.setattr(permissions, "is_granted", lambda name: True)
 
 
 class _FakeCapture:
@@ -74,3 +82,10 @@ def test_open_camera_tries_the_configured_index_first(monkeypatch):
     monkeypatch.setattr(camera.cv2, "VideoCapture", _factory)
     assert camera.open_camera() is not None
     assert tried == [2]
+
+
+def test_open_camera_respects_camera_permission(monkeypatch):
+    monkeypatch.setattr(permissions, "is_granted", lambda name: False)
+    monkeypatch.setattr(camera.cv2, "VideoCapture", lambda *a, **k: _FakeCapture(opened=True))
+    assert camera.open_camera() is None
+    assert camera.list_available_cameras() == []

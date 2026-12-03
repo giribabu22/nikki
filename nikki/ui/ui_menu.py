@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import random
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -29,7 +30,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import crash_reporter, debug_log, latency, resources, settings, updater, version
+from nikki.core import config, crash_reporter, debug_log, latency, permissions, resources, settings, single_instance, updater, version
 from nikki.interaction import face_auth, tts
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -96,7 +97,8 @@ class MenuMixin:
         self._build_games_menu(activities_menu)
         self._build_interview_menu(activities_menu)
         self._build_inside_apps_menu(activities_menu)
-        self._build_gold_menu(activities_menu)
+        if settings.get_bool("NIKKI_GOLD_FEATURES"):
+            self._build_gold_menu(activities_menu)
 
         self._build_moves_menu(menu.addMenu(_icon("moves"), "Moves"))
         self._build_appearance_menu(menu)
@@ -192,6 +194,15 @@ class MenuMixin:
         pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
         pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
         pose_menu.addSeparator()
+        routine_menu = pose_menu.addMenu("Daily routine")
+        routine_menu.addAction("Morning", lambda: self._run_routine_simulation("morning", announce=True))
+        routine_menu.addAction("Lunch", lambda: self._run_routine_simulation("lunch", announce=True))
+        routine_menu.addAction("Afternoon", lambda: self._run_routine_simulation("afternoon", announce=True))
+        routine_menu.addAction("Evening", lambda: self._run_routine_simulation("evening", announce=True))
+        routine_menu.addAction("Night sleep", lambda: self._run_routine_simulation("night", announce=True))
+        routine_menu.addSeparator()
+        routine_menu.addAction("Whole day tour", lambda: self._run_routine_simulation("day_tour", announce=True))
+        routine_menu.addAction("Wake up and stop", lambda: self._cancel_forced_pose(say_standing=True))
         sim_menu = pose_menu.addMenu("Physics moves")
         sim_menu.addAction("Jump", lambda: self._trigger_sim_action("jump"))
         sim_menu.addAction("Samba dance", lambda: self._trigger_sim_action("sim_dance"))
@@ -389,7 +400,15 @@ class MenuMixin:
         if reply == QMessageBox.Yes:
             try:
                 path = updater.download_update(info_upd)
-                QMessageBox.information(self, "Nikki -- Update Downloaded", f"Saved verified installer to:\n{path}")
+                install_reply = QMessageBox.question(
+                    self,
+                    "Nikki -- Update Ready",
+                    f"Downloaded and verified:\n{path}\n\nClose Nikki and run the installer now?",
+                )
+                if install_reply == QMessageBox.Yes:
+                    single_instance._release()
+                    subprocess.Popen([str(path)])
+                    QApplication.quit()
             except Exception as exc:
                 QMessageBox.warning(self, "Nikki -- Update Failed", f"Could not download update: {exc}")
 
@@ -735,8 +754,9 @@ class MenuMixin:
             action.setChecked(appearance.speed_name == value)
             speed_group.addAction(action)
 
-        menu.addSeparator()
-        menu.addAction("3D Nikki companion…", self._open_3d_companion_window)
+        if not config.is_frozen():
+            menu.addSeparator()
+            menu.addAction("3D Nikki companion…", self._open_3d_companion_window)
 
     def _open_3d_companion_window(self) -> None:
         """Launch or focus the interactive 3D Nikki Companion."""
@@ -750,6 +770,7 @@ class MenuMixin:
                 self._preview_3d_win.activateWindow()
         except Exception as e:
             debug_log.log("ui", error=f"Failed to open 3D companion: {e}")
+            self.open_app_window()
 
     _BEHAVIOR_PRESET_LABELS = (
         ("Quiet Nikki", "quiet"),
@@ -920,9 +941,10 @@ class MenuMixin:
         state = self.worker.state
         state.muted = not state.muted
         state.focus_until = None
+        wake_line = f"I'm back, {config.OWNER_NAME}." if config.OWNER_NAME and config.OWNER_NAME != "Boss" else "I'm back."
         threading.Thread(
             target=tts.say,
-            args=("Muted, call my name to wake me." if state.muted else "I'm back, Boss.",),
+            args=("Muted, call my name to wake me." if state.muted else wake_line,),
             daemon=True,
         ).start()
 
@@ -1000,17 +1022,36 @@ class MenuMixin:
             self._leave_window_seat()
 
     def _reenroll_face(self) -> None:
+        if not permissions.is_granted("camera_access"):
+            QMessageBox.information(
+                self,
+                "Camera Permission Required",
+                "Camera access is currently disabled. Allow 'Camera' in Nikki Hub > Settings first.",
+            )
+            return
         name, ok = QInputDialog.getText(self, "Enroll face", "Name for this face:")
         name = name.strip()
         if not ok or not name:
             return
-        tts.say(f"Look at the camera, {name}.")
-        threading.Thread(target=face_auth.enroll, args=(name,), daemon=True).start()
+        tts.say(f"Look at the camera for a few seconds, {name}.")
+
+        def _capture() -> None:
+            added, reason = face_auth.learn_face(name)
+            if added > 0 and reason == face_auth.MATCHED:
+                tts.say(f"Got it, {name}. I updated your face recognition.")
+            else:
+                tts.say("I couldn't see a face clearly enough to enroll. Please try in brighter light.")
+
+        threading.Thread(target=_capture, daemon=True).start()
 
     def _trigger_sim_action(self, action: str) -> None:
-        """Trigger a physics or simulation one-shot motion directly on the 3D avatar."""
+        """Trigger a physics or simulation motion directly on the avatar."""
         self._halt_activity()
-        if hasattr(self, "_avatar_3d") and self._avatar_3d is not None:
+        dur = 3.2 if action in ("sim_turn_left", "sim_dance", "sim_balance", "dance") else 2.2
+        if hasattr(self, "_start_sim_action"):
+            self._start_sim_action(action, duration_s=dur, caption=f"Sim action: {action}")
+            print(f"Nikki: Triggered physics action '{action}'", flush=True)
+        elif hasattr(self, "_avatar_3d") and self._avatar_3d is not None:
             self._set_action(action, sprites.IDLE, on_done=lambda: self._set_action("idle", sprites.IDLE))
             if hasattr(self, "_sync_avatar_3d"):
                 self._sync_avatar_3d()
@@ -1076,8 +1117,14 @@ class MenuMixin:
         took on her own."""
         was_forced = self._forced_action is not None
         was_seated = bool(getattr(self, "_sitting", False) or getattr(self, "_sitting_on_window", False))
-        if not was_forced and not (say_standing and was_seated):
+        was_sleeping = bool(getattr(self, "_night_sleeping", False) or getattr(self, "_os_idle_napping", False))
+        was_simulating = bool(getattr(self, "_sim_action", None) or getattr(self, "_sim_sequence_name", None))
+        if not was_forced and not (say_standing and (was_seated or was_sleeping or was_simulating)):
             return
+        if hasattr(self, "_cancel_sim_sequence"):
+            self._cancel_sim_sequence()
+        self._night_sleeping = False
+        self._os_idle_napping = False
         if getattr(self, "_muted_by_pose", False):
             self.worker.state.muted = False
             self._muted_by_pose = False

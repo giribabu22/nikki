@@ -27,22 +27,22 @@ ROBOT_SCENE_FILE = SCENE_DIR / "robot" / "RobotDesktopScene.qml"
 
 
 MODELS = (
+    ("robot", "Robot (3D)"),
     ("michelle", "Michelle (3D)"),
     ("human", "CloneX (3D)"),
     ("girl", "Anime Nikki (3D)"),
-    ("robot", "Robot (3D)"),
 )
-DEFAULT_MODEL = "michelle"
+DEFAULT_MODEL = "robot"
 
 _ACTIONS = {
     "michelle": {
-        "idle": "idle", "walk": "sim_walk", "run": "sim_run", "sim_run": "sim_run", "dance": "sim_dance", "sim_dance": "sim_dance",
-        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "sleepy": "sit_sleep", "stand_up": "idle",
+        "idle": "idle", "stand": "idle", "walk": "sim_walk", "sim_walk": "sim_walk", "run": "sim_run", "sim_run": "sim_run", "dance": "sim_dance", "sim_dance": "sim_dance",
+        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "sleepy": "sit_sleep", "sleep": "sit_sleep", "stand_up": "idle",
         "phone": "idle", "check_phone": "idle", "ball": "happy", "play_ball": "happy",
         "sad": "pose", "apology": "apology", "grumpy": "sulk", "dead": "pose",
         "bow": "bow", "thank_you": "thank_you", "talk": "talk",
-        "cheer": "cheer", "stretch": "stretch", "wave": "wave", "tease": "tilt_head", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
-        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "jump": "sim_jump", "bounce": "sim_jump", "celebrate": "celebrate", "sulk": "sulk", "shrug": "shrug", "tilt_head": "tilt_head", "thoughtful": "thoughtful",
+        "cheer": "cheer", "stretch": "stretch", "yawn": "stretch", "wave": "wave", "tease": "tilt_head", "shocked": "surprise", "happy": "happy", "proud": "proud", "listen": "listen", "agree": "agree", "disagree": "headShake",
+        "nod": "agree", "headShake": "headShake", "shake_head": "headShake", "bounce": "sim_jump", "celebrate": "celebrate", "sulk": "sulk", "shrug": "shrug", "tilt_head": "tilt_head", "thoughtful": "thoughtful",
         "walk_start": "walk_start", "walk_stop": "walk_stop",
         "balance": "sim_balance", "sim_balance": "sim_balance",
         "jump": "sim_jump", "sim_jump": "sim_jump",
@@ -53,36 +53,38 @@ _ACTIONS = {
         "turn_left": "sim_turn_left", "sim_turn_left": "sim_turn_left",
     },
     "human": {
-        "idle": "idle", "walk": "walk", "run": "run", "dance": "dance",
-        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "stand_up": "stand", "sleepy": "sit",
+        "idle": "idle", "stand": "idle", "walk": "walk", "sim_walk": "walk", "run": "run", "sim_run": "run", "dance": "dance", "sim_dance": "dance",
+        "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "stand_up": "stand", "sleepy": "sit", "sleep": "sit",
         "phone": "idle", "check_phone": "idle", "ball": "jump", "play_ball": "jump",
-        "turn_left": "turn", "turn_right": "turn", "strafe_left": "idle", "strafe_right": "idle", "walk_back": "idle", "run_back": "idle",
-        "cheer": "cheer", "stretch": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
+        "turn_left": "turn", "sim_turn_left": "turn", "turn_right": "turn", "strafe_left": "idle", "strafe_right": "idle", "walk_back": "idle", "run_back": "idle",
+        "cheer": "cheer", "stretch": "cheer", "yawn": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
         "nod": "happy", "agree": "happy", "disagree": "turn", "headShake": "turn", "shake_head": "turn", "jump": "jump", "bounce": "jump", "celebrate": "cheer", "sulk": "turn", "shrug": "turn", "tilt_head": "shy", "thoughtful": "turn",
         "land": "jump", "landing": "jump", "land_soft": "jump", "land_hard": "jump", "stumble": "turn", "stumble_back": "turn", "stumble_side": "turn", "slide": "turn",
         "balance": "turn", "sim_balance": "turn", "sim_jump": "jump", "sim_land_soft": "jump", "sim_land_hard": "jump", "sim_stumble_back": "turn", "sim_stumble_side": "turn",
     },
     "girl": {
-        "idle": "Idle", "walk": "Walk", "run": "Run", "dance": "Cheer",
+        "idle": "Idle", "stand": "StandUp", "walk": "Walk", "sim_walk": "Walk", "run": "Run", "sim_run": "Run", "dance": "Cheer", "sim_dance": "Cheer",
         "sit": "SitIdle", "chair": "SitIdle", "phone": "Idle", "ball": "Cheer",
-        "sleepy": "SitIdle", "sit_down": "SitDown", "sitting": "SitIdle", "stand_up": "StandUp",
+        "sleepy": "SitIdle", "sleep": "SitIdle", "sit_down": "SitDown", "sitting": "SitIdle", "stand_up": "StandUp",
         "bow": "Expression_happy", "thank_you": "Expression_happy", "talk": "Expression_happy",
-        "cheer": "Cheer", "stretch": "Cheer", "wave": "Wave", "tease": "Expression_shy",
+        "cheer": "Cheer", "stretch": "Cheer", "yawn": "Cheer", "wave": "Wave", "tease": "Expression_shy",
         "sad": "Expression_sad", "apology": "Expression_sad", "grumpy": "Expression_angry",
         "shocked": "Expression_surprised", "dead": "SitIdle", "happy": "Expression_happy", "proud": "Cheer",
         "nod": "Expression_happy", "agree": "Expression_happy", "disagree": "Expression_sad", "headShake": "Expression_sad", "shake_head": "Expression_sad", "jump": "Cheer", "bounce": "Cheer", "celebrate": "Cheer", "sulk": "Expression_sad", "shrug": "Expression_shy", "tilt_head": "Expression_shy", "thoughtful": "SitIdle",
         "land": "Cheer", "landing": "Cheer", "land_soft": "Cheer", "land_hard": "Cheer", "stumble": "Expression_shy", "stumble_back": "Expression_shy", "stumble_side": "Expression_shy", "slide": "Expression_shy",
         "balance": "Expression_shy", "sim_balance": "Expression_shy", "sim_jump": "Cheer", "sim_land_soft": "Cheer", "sim_land_hard": "Cheer", "sim_stumble_back": "Expression_shy", "sim_stumble_side": "Expression_shy",
+        "turn_left": "Expression_shy", "sim_turn_left": "Expression_shy",
     },
     "robot": {
-        "idle": "Idle", "walk": "Walking", "run": "Running", "dance": "Dance",
+        "idle": "Idle", "stand": "Standing", "walk": "Walking", "sim_walk": "Walking", "run": "Running", "sim_run": "Running", "dance": "Dance", "sim_dance": "Dance",
         "sit": "Sitting", "chair": "Sitting", "phone": "Idle", "ball": "Jump",
-        "sleepy": "Sitting", "sit_down": "Sitting", "sitting": "Sitting", "stand_up": "Standing",
-        "bow": "Yes", "thank_you": "Yes", "cheer": "Jump", "stretch": "Jump", "wave": "Wave",
+        "sleepy": "Sitting", "sleep": "Sitting", "sit_down": "Sitting", "sitting": "Sitting", "stand_up": "Standing",
+        "bow": "Yes", "thank_you": "Yes", "cheer": "Jump", "stretch": "Jump", "yawn": "Jump", "wave": "Wave",
         "tease": "No", "sad": "No", "apology": "No", "dead": "Death", "happy": "Yes", "proud": "ThumbsUp", "shocked": "Jump",
         "nod": "Yes", "agree": "Yes", "disagree": "No", "headShake": "No", "shake_head": "No", "jump": "Jump", "bounce": "Jump", "celebrate": "Jump", "sulk": "No", "shrug": "No", "tilt_head": "No", "thoughtful": "Sitting", "thumbs_up": "ThumbsUp", "punch": "Punch",
         "land": "Jump", "landing": "Jump", "land_soft": "Jump", "land_hard": "Jump", "stumble": "No", "stumble_back": "No", "stumble_side": "No", "slide": "No",
         "balance": "Sitting", "sim_balance": "Sitting", "sim_jump": "Jump", "sim_land_soft": "Jump", "sim_land_hard": "Jump", "sim_stumble_back": "No", "sim_stumble_side": "No",
+        "turn_left": "No", "sim_turn_left": "No",
     },
 }
 
@@ -273,7 +275,7 @@ class AvatarDriver:
         if target == sent or (target == self.idle and sent in self._self_ending and playing == sent):
             target = sent
         body_facing = (1 if facing >= 0 else -1) * (-1 if action == "turn" else 1)
-        travelling = action in ("walk", "run", "walk_start", "walk_stop")
+        travelling = action in ("walk", "run", "walk_start", "walk_stop", "sim_walk", "sim_run")
         body_yaw = body_facing * (_TRAVEL_YAW if travelling else _BODY_YAW[self.model])
         yaw, pitch = self._look(look, status, cursor, body_yaw, body_facing, now)
         self._listening_nod(status, mic_level, now)
@@ -288,7 +290,7 @@ class AvatarDriver:
         has_phone = action in ("phone", "check_phone")
         has_ball = action in ("ball", "play_ball")
         has_chair = (
-            action in ("sit", "sitting", "chair", "sit_chair", "sit_sleep")
+            action in ("sit", "sitting", "chair", "sit_chair", "sit_sleep", "sleep", "sleepy")
             or (perched and self.model not in PERCH_ACTION)
         )
         wanted = {

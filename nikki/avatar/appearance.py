@@ -36,7 +36,7 @@ ACCESSORIES = (None, "hat", "bowtie")
 SIZE_SCALES = {"small": 0.75, "normal": 1.0, "large": 1.35}
 SPEED_SCALES = {"slow": 0.7, "normal": 1.0, "fast": 1.5}
 AVATAR_MODES = ("3d", "2d")
-AVATAR_3D_MODELS = ("michelle", "human", "girl", "robot")
+AVATAR_3D_MODELS = ("robot", "michelle", "human", "girl")
 CUSTOM_SIZE = "custom"
 CUSTOM_SCALE_RANGE = (0.5, 2.0)
 
@@ -86,6 +86,16 @@ class Appearance:
             self._data["avatar_mode"] = "3d"
         if self._data.get("avatar_3d_model") not in AVATAR_3D_MODELS:
             self._data["avatar_3d_model"] = AVATAR_3D_MODELS[0]
+        else:
+            try:
+                from nikki.avatar import avatar_3d
+                installed = avatar_3d.installed_models()
+                if installed and self._data["avatar_3d_model"] not in installed:
+                    self._data["avatar_3d_model"] = (
+                        avatar_3d.DEFAULT_MODEL if avatar_3d.DEFAULT_MODEL in installed else installed[0]
+                    )
+            except Exception:
+                pass
         if self._data.get("skin") not in sprites.available_skins():
             self._data["skin"] = DEFAULT_SKIN if DEFAULT_SKIN in sprites.available_skins() else sprites.BUILTIN_SKIN
 

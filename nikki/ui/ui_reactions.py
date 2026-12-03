@@ -12,8 +12,9 @@ from datetime import datetime
 
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QApplication
 
-from nikki.ai import character_brain, goals, memory, moods, relationship_memory, routine, social_awareness, threads
+from nikki.ai import character_brain, goals, llm, memory, moods, relationship_memory, routine, social_awareness, threads
 from nikki.avatar import performance, reactions, signature_behaviors, sprites
 from nikki.companion import daily, music_sense, reminders
 from nikki.core import debug_log, guard, speech_arbiter, state_machine
@@ -47,7 +48,77 @@ _CLIP_ANIMATIONS = {
 _RANDOM_ANIMATIONS = ("jump", "dance", "celebrate", "spin", *_CLIP_ANIMATIONS)
 
 
+_PROACTIVE_LLM_LOCK = threading.Lock()
+
+
 class ReactionsMixin:
+    def _post_to_ui(self, fn) -> bool:
+        """Execute `fn` back on the Qt main thread when running inside a live Bubble."""
+        if not self.__dict__.get("_ui_dispatch_ready", False) or QApplication.instance() is None:
+            return False
+        try:
+            self._ui_dispatch.emit(fn)
+            return True
+        except Exception:
+            return False
+
+    def _run_reaction_speech_async(self, event: str, entry: dict, payload: dict, ctx: dict, state) -> bool:
+        """Resolve LLM-backed reaction speech off the Qt main thread so slow
+        local models never freeze the desktop companion or animations."""
+        if not (
+            self.__dict__.get("_ui_dispatch_ready", False)
+            and QApplication.instance() is not None
+            and (entry.get("prefix") or entry.get("lines"))
+            and llm.available()
+        ):
+            return False
+        if llm.is_interactive_busy():
+            return False
+        if not _PROACTIVE_LLM_LOCK.acquire(blocking=False):
+            return False
+
+        def _worker() -> None:
+            try:
+                line, dyn_mood, _ = reactions.resolve_reaction_speech(
+                    event, entry, ctx=ctx, payload=payload, state=state
+                )
+            except Exception:
+                line, dyn_mood = None, None
+            finally:
+                _PROACTIVE_LLM_LOCK.release()
+            if line:
+                self._post_to_ui(lambda: self._deliver_reaction_speech(event, entry, payload, line, dyn_mood))
+
+        threading.Thread(target=_worker, name=f"nikki-react-{event}", daemon=True).start()
+        return True
+
+    def _deliver_reaction_speech(self, event: str, entry: dict, payload: dict, line: str | None, dyn_mood: str | None) -> None:
+        if not line:
+            return
+        text = payload.get("text") or ""
+        mood = dyn_mood or entry.get("mood") or self.mood
+        cause = _reaction_cause(event, text)
+        if entry.get("ambient", True):
+            if hasattr(self, "_queue_ambient_cause"):
+                self._queue_ambient_cause(event, cause)
+            self._say_ambient(line, mood=entry.get("mood"))
+        else:
+            if hasattr(self, "_speech_arbiter"):
+                verdict = self._speech_arbiter().evaluate(
+                    speech_arbiter.SpeechRequest(kind="direct_reaction", text=line, source=event, cause=cause),
+                    self._speech_signals(),
+                )
+                reason = verdict.reason
+            else:
+                reason = cause
+            debug_log.log("speech", spoke=True, code="direct_reaction", reason=reason, text=line)
+            threading.Thread(
+                target=tts.perform,
+                args=(line, mood),
+                kwargs={"traits": self._personality.traits()},
+                daemon=True,
+            ).start()
+
     def _ambient_gate_open(self) -> bool:
         """True if an AMBIENT-tier reaction (proximity/habit/routine/app
         quips etc) is allowed to fire right now -- centralizes what used to
@@ -139,9 +210,8 @@ class ReactionsMixin:
         self._execute_reaction(entry, payload, event=event)
 
     def _execute_reaction(self, entry: dict, payload: dict, event: str = "reaction") -> None:
-        """Runs a table entry: speaks the line (delegating to dynamic LLM intelligence
-        via reactions.resolve_reaction_speech or using clean fallback), plays the animation,
-        and applies any action (e.g. quiet mode)."""
+        """Runs a table entry: speaks the line (offloading LLM evaluation off the Qt
+        main thread in the live UI), plays the animation, and applies any action."""
         text = payload.get("text") or ""
         state = getattr(self.worker, "state", None) if hasattr(self, "worker") else None
         ctx = {
@@ -151,35 +221,15 @@ class ReactionsMixin:
             "dancing": time.monotonic() < self._dancing_until,
             "text": text,
         }
-        line, dyn_mood, dyn_body = reactions.resolve_reaction_speech(
-            event,
-            entry,
-            ctx=ctx,
-            payload=payload,
-            state=state,
-        )
-        mood = dyn_mood or entry.get("mood") or self.mood
-        cause = _reaction_cause(event, text)
-        if entry.get("ambient", True):
-            if line and hasattr(self, "_queue_ambient_cause"):
-                self._queue_ambient_cause(event, cause)
-            self._say_ambient(line, mood=entry.get("mood"))
-        elif line:
-            if hasattr(self, "_speech_arbiter"):
-                verdict = self._speech_arbiter().evaluate(
-                    speech_arbiter.SpeechRequest(kind="direct_reaction", text=line, source=event, cause=cause),
-                    self._speech_signals(),
-                )
-                reason = verdict.reason
-            else:
-                reason = cause
-            debug_log.log("speech", spoke=True, code="direct_reaction", reason=reason, text=line)
-            threading.Thread(
-                target=tts.perform,
-                args=(line, mood),
-                kwargs={"traits": self._personality.traits()},
-                daemon=True,
-            ).start()
+        if not self._run_reaction_speech_async(event, entry, payload, ctx, state):
+            line, dyn_mood, _ = reactions.resolve_reaction_speech(
+                event,
+                entry,
+                ctx=ctx,
+                payload=payload,
+                state=state,
+            )
+            self._deliver_reaction_speech(event, entry, payload, line, dyn_mood)
 
         now = time.monotonic()
         animation = entry.get("animation")
@@ -302,8 +352,10 @@ class ReactionsMixin:
         needs_v = self.worker.state.needs.snapshot()
         deep_focus = getattr(getattr(self.worker.state, "situation", None), "focus_state", None) == "deep"
         current_app = getattr(self.worker.context, "current_app", None)
+        fake_hour = routine._fake_hour()
+        current_hour = fake_hour if fake_hour is not None else datetime.now().hour
         signals = goals.GoalSignals(
-            hour=datetime.now().hour,
+            hour=current_hour,
             mood=self.mood,
             energy=needs_v["energy"],
             sleepiness=needs_v["sleepiness"],
@@ -321,10 +373,27 @@ class ReactionsMixin:
         new_goal = self.worker.state.daily_life.check(
             signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()
         )
+        phase = routine.phase_for_hour(current_hour)
         if new_goal is None:
+            # Even when continuing an existing goal at night, gently settle to sleep if idle
+            if (
+                phase == "night"
+                and getattr(self.worker.state.daily_life, "current_goal", None) == goals.SLEEP
+                and not getattr(self, "_night_sleeping", False)
+                and self._ambient_gate_open()
+                and self._forced_action is None
+                and getattr(self, "_sim_action", None) is None
+                and self.status == "idle"
+                and self._drag_offset is None
+            ):
+                self._run_routine_simulation("night", announce=False)
             return
         self._adopt_activity_mood(new_goal)
         if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):
+            return
+        if new_goal == goals.SLEEP:
+            if not getattr(self, "_night_sleeping", False):
+                self._run_routine_simulation("night", announce=False)
             return
         if new_goal == goals.GET_ATTENTION:
             self._try_start_follow()
@@ -374,7 +443,7 @@ class ReactionsMixin:
         if line:
             self.worker.state.agenda.propose("milestone", line, 0.4, 2 * 86400.0)
 
-    def _on_app_focused(self, app: str | None = None) -> None:
+    def _on_app_focused(self, app: str | None = None, **_ignored) -> None:
         """Phase 4 (living-companion roadmap): reacts to the focused app
         (opt-in NIKKI_APP_AWARENESS). Daily-help: also checks any
         app-triggered reminders ("remind me when I open vs code to commit")
@@ -414,31 +483,54 @@ class ReactionsMixin:
         )
         state = getattr(self.worker, "state", None) if hasattr(self, "worker") else None
         arbiter = self._speech_arbiter() if hasattr(self, "_speech_arbiter") else None
+
+        def _apply_decision(decision) -> None:
+            debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))
+            if decision is None:
+                return
+            line = decision.speech_text or reaction_for(decision.target, state=state)
+            if line is None:
+                return
+            self._last_app_reaction = now
+            if decision.speech_required:
+                if hasattr(self, "_queue_ambient_cause"):
+                    self._queue_ambient_cause("app_focused", f"I commented on {app} because you switched to it while I was curious.")
+                if decision.emotion:
+                    try:
+                        self._say_ambient(line, mood=decision.emotion)
+                    except TypeError:
+                        self._say_ambient(line)
+                else:
+                    self._say_ambient(line)
+
+        if self.__dict__.get("_ui_dispatch_ready", False) and QApplication.instance() is not None and llm.available():
+            if llm.is_interactive_busy() or not _PROACTIVE_LLM_LOCK.acquire(blocking=False):
+                return
+
+            def _focus_worker() -> None:
+                try:
+                    decision = character_brain.decide_app_focus(
+                        signals, state=state, context={"app": app}, arbiter=arbiter
+                    )
+                except Exception:
+                    decision = None
+                finally:
+                    _PROACTIVE_LLM_LOCK.release()
+                if decision is not None:
+                    self._post_to_ui(lambda: _apply_decision(decision))
+
+            threading.Thread(target=_focus_worker, name="nikki-focus-brain", daemon=True).start()
+            return
+
         decision = character_brain.decide_app_focus(
             signals,
             state=state,
             context={"app": app},
             arbiter=arbiter,
         )
-        debug_log.log("reaction", event="app_focused", selected=decision is not None, reason=getattr(decision, "reason", ""))
-        if decision is None:
-            return
-        line = decision.speech_text or reaction_for(decision.target, state=state)
-        if line is None:
-            return
-        self._last_app_reaction = now
-        if decision.speech_required:
-            if hasattr(self, "_queue_ambient_cause"):
-                self._queue_ambient_cause("app_focused", f"I commented on {app} because you switched to it while I was curious.")
-            if decision.emotion:
-                try:
-                    self._say_ambient(line, mood=decision.emotion)
-                except TypeError:
-                    self._say_ambient(line)
-            else:
-                self._say_ambient(line)
+        _apply_decision(decision)
 
-    def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None) -> None:
+    def _on_habit_detected(self, event: str | None = None, value: str | None = None, hour: int | None = None, **_ignored) -> None:
         """Phase 5: a learned routine recurred (or its usual hour rolled
         around) -- propose its line to the agenda (M2). Phase 6: at Friend
         tier and above the line warms up a notch (see memory.habit_line's
@@ -450,13 +542,86 @@ class ReactionsMixin:
         line = memory.habit_line(event or "", value or "", friend=friend)
         self.worker.state.agenda.propose("habit", line, 0.3, 600.0)
 
-    def _on_routine_transition(self, from_bucket: str | None = None, to_bucket: str | None = None) -> None:
+    def _on_routine_transition(self, from_bucket: str | None = None, to_bucket: str | None = None, **_ignored) -> None:
         """Phase 7: the daily routine bucket changed (e.g. night -> morning)
         -- propose a one-line wake/sleep quip to the agenda (M2), with the
         same low urgency and focus backoff as _on_habit_detected."""
         if not to_bucket:
             return
         self.worker.state.agenda.propose("routine", routine.transition_quip(to_bucket), 0.3, 1800.0)
+
+    def _on_routine_phase_changed(self, from_phase: str | None = None, to_phase: str | None = None, **_ignored) -> None:
+        """Run Nikki's empathetic check-in and embodied simulation choreography
+        when transitioning into a fine-grained daily routine phase."""
+        if not to_phase:
+            return
+        canon = routine.normalize_phase(to_phase)
+        plan = routine.routine_plan_for(canon)
+        routine_sched = getattr(self.worker.state, "routine", None)
+        today = datetime.now().date().isoformat()
+        already_claimed = (
+            routine_sched is not None
+            and hasattr(routine_sched, "claim_phase_beat")
+            and not routine_sched.claim_phase_beat(canon, today)
+        )
+        if not already_claimed:
+            text = daily.phase_checkin_message(self.worker.state, canon)
+            thread = (plan.helper_thread, dict(plan.helper_thread_ctx)) if plan.helper_thread else None
+            self.worker.state.agenda.propose(
+                "routine",
+                text,
+                plan.helper_urgency,
+                2700.0,
+                merge_key=f"routine_care:{canon}",
+                mood=plan.mood,
+                thread=thread,
+            )
+        if canon != "night" and getattr(self, "_night_sleeping", False):
+            self._night_sleeping = False
+            if hasattr(self, "_wake_up"):
+                self._wake_up()
+        if (
+            self._ambient_gate_open()
+            and self.status == "idle"
+            and self._drag_offset is None
+            and self._forced_action is None
+        ):
+            self._run_routine_simulation(canon, announce=False)
+
+    def _run_routine_simulation(self, phase_or_tour: str, *, announce: bool = True) -> None:
+        """Execute Nikki's time-of-day simulation choreography on the avatar."""
+        key = (phase_or_tour or "").strip().lower().replace("-", "_").replace(" ", "_")
+        if hasattr(self, "_halt_activity"):
+            self._halt_activity()
+        elif hasattr(self, "_cancel_sim_sequence"):
+            self._cancel_sim_sequence()
+
+        if key in ("day", "full_day", "tour", "day_tour", "full_day_tour"):
+            steps = routine.day_tour_steps()
+            self.mood = "happy"
+            if hasattr(self, "_play_sim_sequence"):
+                self._play_sim_sequence("day_tour", steps, sleep_after=True)
+            if announce:
+                line = "Here's a quick tour of my daily routine -- morning stretch and hop, lunch break and balance, evening dance and unwind, then peaceful night sleep!"
+                self.worker.state.agenda.propose("routine", line, 0.85, 600.0, merge_key="routine_sim")
+            return
+
+        plan = routine.routine_plan_for(key)
+        self.mood = plan.mood
+        if hasattr(self, "_play_sim_sequence"):
+            self._play_sim_sequence(plan.phase, plan.steps, sleep_after=plan.sleep_mode)
+        elif plan.sleep_mode and hasattr(self, "_enter_night_sleep"):
+            self._enter_night_sleep()
+        if announce:
+            text = daily.phase_checkin_message(self.worker.state, plan.phase)
+            self.worker.state.agenda.propose(
+                "routine",
+                text,
+                0.85,
+                900.0,
+                merge_key=f"routine_sim:{plan.phase}",
+                mood=plan.mood,
+            )
 
     def _chatter_allowed(self) -> bool:
         """Consult the unified speech arbiter for flavor-chatter eligibility."""
@@ -467,7 +632,7 @@ class ReactionsMixin:
             ).allow
         return social_awareness.allows_chatter(self.worker.context.focus_mode, datetime.now().hour)
 
-    def _on_morning_briefing_due(self) -> None:
+    def _on_morning_briefing_due(self, **_ignored) -> None:
         """Daily-help: DailyAnnouncer's once-a-day morning briefing,
         proposed to the agenda so it waits for a moment you can hear it."""
         self.worker.state.agenda.propose(
@@ -475,12 +640,12 @@ class ReactionsMixin:
             thread=(threads.PLAN_TODAY, {"question": "What are we starting with?"}),
         )
 
-    def _on_evening_recap_due(self) -> None:
+    def _on_evening_recap_due(self, **_ignored) -> None:
         """Daily-help: DailyAnnouncer's once-a-day end-of-day recap,
         proposed to the agenda like the briefing."""
         self.worker.state.agenda.propose("recap", daily.evening_recap(self.worker.state), 0.65, 3 * 3600.0)
 
-    def _on_long_session(self, hours: float | None = None) -> None:
+    def _on_long_session(self, hours: float | None = None, **_ignored) -> None:
         """EMO-style: it's been a long time since you last unlocked the
         laptop (session_watch's last unlock, including one Windows saw
         while Nikki was closed). Proposed at
@@ -541,7 +706,7 @@ class ReactionsMixin:
         self._weather_condition = condition
         self.update()
 
-    def _on_guard_alert(self) -> None:
+    def _on_guard_alert(self, **_ignored) -> None:
         """EMO-style guard mode: logs the timestamp and announces it --
         deliberately NOT idle-gated (unlike the other reactions), since
         noticing someone while guarding is the one case that should cut
@@ -643,7 +808,7 @@ class ReactionsMixin:
         self._queue_ambient_cause("vision", "I noticed something in the window you're working in")
         self._say_ambient(text, "curious")
 
-    def _on_break_suggested(self, minutes: int | None = None) -> None:
+    def _on_break_suggested(self, minutes: int | None = None, **_ignored) -> None:
         """Daily-help: a continuous session ran past the configured
         interval -- propose a stretch/water break offer (M2); the agenda
         holds it through a conversation or a meeting."""

@@ -13,7 +13,7 @@ from nikki.ai import history as transcript, llm, social_cues, talk_report, threa
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions
 from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
-from nikki.core import config, guard, updater, version
+from nikki.core import config, guard, permissions, updater, version
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import face_auth, stt, system_control, tts
 from nikki.mind import tasks
@@ -295,8 +295,26 @@ def register_all_intents(cmd_mod: Any) -> None:
             "current date", "tell me today's date", "date today", "date please"
         ))
 
+    def _matches_full_system_report(t: str) -> bool:
+        clean = t.lower().strip()
+        if "full system report" in clean or "system report" in clean:
+            return True
+        has_cpu = any(w in clean for w in ("cpu", "processor"))
+        has_ram = any(w in clean for w in ("ram", "memory"))
+        has_batt = any(w in clean for w in ("battery", "charge"))
+        has_disk = any(w in clean for w in ("disk", "storage"))
+        has_net = any(w in clean for w in ("network", "wifi", "wi-fi", "internet"))
+        count = sum(1 for flag in (has_cpu, has_ram, has_batt, has_disk, has_net) if flag)
+        if count >= 3:
+            return True
+        if has_batt and (has_cpu or has_ram or has_disk):
+            return True
+        return False
+
     def _matches_system_battery(t: str) -> bool:
         clean = t.lower().strip()
+        if any(w in clean for w in ("cpu", "ram", "memory", "disk", "storage", "network")):
+            return False
         if "battery" in clean:
             return True
         return any(p in clean for p in (
@@ -433,7 +451,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         system_control.copy_to_clipboard(phrase)
         return ActionResult(intent="CLIPBOARD_COPY")
 
-    REGISTRY.register(Intent(name="SYSTEM_FULL_REPORT", description="Report CPU, RAM, disk, network, and battery status", risk=Risk.LOW, priority=80, category="System", matcher=["full system report", "system report"], handler=_handle_full_report))
+    REGISTRY.register(Intent(name="SYSTEM_FULL_REPORT", description="Report CPU, RAM, disk, network, and battery status", risk=Risk.LOW, priority=80, category="System", matcher=_matches_full_system_report, handler=_handle_full_report))
     REGISTRY.register(Intent(name="SYSTEM_TIME", description="Current time", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_time, handler=_handle_time))
     REGISTRY.register(Intent(name="SYSTEM_DATE", description="Today's date", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_date, handler=_handle_date))
     REGISTRY.register(Intent(name="SYSTEM_BATTERY", description="Battery percentage", risk=Risk.LOW, priority=60, category="System", matcher=_matches_system_battery, handler=_handle_battery))
@@ -1291,7 +1309,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         re.IGNORECASE,
     )
     _SNAP_RE = re.compile(
-        r"^(?:please\s+)?snap\s+(?:the\s+)?(?P<target>.+?)\s+to\s+(?:the\s+)?(?P<side>left|right)[\s.?!]*$",
+        r"^(?:(?:ok(?:ay)?|hey|nikki|niki)[,\s]+)*"
+        r"(?:(?:can|could|would)\s+you\s+|please\s+)?"
+        r"(?:snap|move|put|tile|place)\s+(?:the\s+|my\s+)?(?P<target>.+?)"
+        r"(?:\s+window)?\s+(?:over\s+)?to\s+(?:the\s+)?(?P<side>left|right)"
+        r"(?:\s+(?:side|half)(?:\s+of\s+(?:the\s+)?screen)?)?[\s.?!]*$",
         re.IGNORECASE,
     )
     _SAVE_RE = re.compile(
@@ -1349,7 +1371,15 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _match_terminal_interrupt(text: str) -> bool:
         return bool(_TERMINAL_INTERRUPT_RE.match(text.strip().lower()))
 
+    def _deny_if_missing(perm: str, intent_name: str, msg: str) -> ActionResult | None:
+        if permissions.is_granted(perm):
+            return None
+        tts.say(msg)
+        return ActionResult(intent=intent_name, ok=False, speech=msg)
+
     def _handle_window_maximize(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("win_control", "WINDOW_MAXIMIZE", "Window control permission is disabled."):
+            return denied
         target = (match_info or {}).get("target") or ""
         if not target:
             m = _match_window_maximize(text)
@@ -1374,6 +1404,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WINDOW_MAXIMIZE", detail=target, is_action=True, ok=False)
 
     def _handle_window_restore(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("win_control", "WINDOW_RESTORE", "Window control permission is disabled."):
+            return denied
         target = (match_info or {}).get("target") or ""
         if not target:
             m = _match_window_restore(text)
@@ -1386,17 +1418,23 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WINDOW_RESTORE", detail=target, is_action=True, ok=False)
 
     def _handle_window_snap(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("win_control", "WINDOW_SNAP", "Window control permission is disabled."):
+            return denied
         info = match_info or _match_window_snap(text) or {}
         target = info.get("target", "")
         side = info.get("side", "left")
         if win32_windows.snap_app(target, side=side):
-            tts.say(f"Snapped {target} to the {side}.")
+            msg = f"Snapped {target} to the {side}."
+            tts.say(msg)
             cmd_mod._action_done(state, "snap_window", f"{target}_{side}")
-            return ActionResult(intent="WINDOW_SNAP", detail=f"{target}:{side}", is_action=True, ok=True)
-        tts.say(f"I couldn't find an open window for {target} to snap.")
-        return ActionResult(intent="WINDOW_SNAP", detail=target, is_action=True, ok=False)
+            return ActionResult(intent="WINDOW_SNAP", detail=f"{target}:{side}", is_action=True, ok=True, data={"for_model": msg})
+        msg = f"I couldn't find an open window for {target} to snap."
+        tts.say(msg)
+        return ActionResult(intent="WINDOW_SNAP", detail=target, is_action=True, ok=False, data={"for_model": msg})
 
     def _handle_window_save(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("win_control", "WINDOW_SAVE", "Window control permission is disabled."):
+            return denied
         info = match_info or _match_window_save(text) or {}
         target = info.get("target", "")
         if system_control.save_file(target):
@@ -1405,6 +1443,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="WINDOW_SAVE", ok=False)
 
     def _handle_terminal_execute(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("win_control", "TERMINAL_EXECUTE", "Window control permission is disabled."):
+            return denied
         info = match_info or _match_terminal_run(text) or {}
         cmd = info.get("command", "")
         if not cmd:
@@ -1419,6 +1459,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="TERMINAL_EXECUTE", detail=cmd, is_action=True, ok=False)
 
     def _handle_terminal_interrupt(state, text, **_kw):
+        if denied := _deny_if_missing("win_control", "TERMINAL_INTERRUPT", "Window control permission is disabled."):
+            return denied
         terminal_target = "powershell" if win32_windows.find_windows("powershell") else ("windowsterminal" if win32_windows.find_windows("windowsterminal") else "cmd")
         if system_control.send_hotkey(terminal_target, ["ctrl", "c"]):
             tts.say("Sent Ctrl C to terminal.")
@@ -1431,7 +1473,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WINDOW_RESTORE", description="Restore a minimized application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_restore, handler=_handle_window_restore))
     REGISTRY.register(Intent(name="WINDOW_SNAP", description="Snap a window to the left or right side of the screen", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_snap, handler=_handle_window_snap))
     REGISTRY.register(Intent(name="WINDOW_SAVE", description="Save active document or file via Ctrl+S", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_save, handler=_handle_window_save))
-    REGISTRY.register(Intent(name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal", risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run, handler=_handle_terminal_execute))
+    REGISTRY.register(Intent(name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal", risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run, handler=_handle_terminal_execute, confirm_voice=True))
     REGISTRY.register(Intent(name="TERMINAL_INTERRUPT", description="Send Ctrl+C to cancel a running command in terminal", risk=Risk.LOW, priority=72, category="Apps", matcher=_match_terminal_interrupt, handler=_handle_terminal_interrupt))
 
     _DESKTOP_TAB_RE = re.compile(
@@ -1500,6 +1542,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return bool(_DESKTOP_REFRESH_RE.match(text.strip().lower()))
 
     def _handle_desktop_browser_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_TAB", "Browser tab access is disabled."):
+            return denied
         m = match_info or _match_desktop_browser_tab(text) or {}
         tab = m.get("tab") or m.get("tab2") or ""
         b = m.get("b1") or "chrome"
@@ -1511,6 +1555,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="DESKTOP_BROWSER_TAB", detail=tab, is_action=True, ok=ok)
 
     def _handle_desktop_browser_new_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_NEW_TAB", "Browser tab access is disabled."):
+            return denied
         m = match_info or _match_desktop_browser_new_tab(text) or {}
         b = m.get("b") or "chrome"
         url = m.get("url") or ""
@@ -1522,6 +1568,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="DESKTOP_BROWSER_NEW_TAB", detail=url, is_action=True, ok=ok)
 
     def _handle_desktop_browser_close_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_CLOSE_TAB", "Browser tab access is disabled."):
+            return denied
         m = match_info or _match_desktop_browser_close_tab(text) or {}
         b = m.get("b") or "chrome"
         from nikki.automation import window_controller
@@ -1532,6 +1580,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="DESKTOP_BROWSER_CLOSE_TAB", detail=b, is_action=True, ok=ok)
 
     def _handle_desktop_browser_refresh(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_REFRESH", "Browser tab access is disabled."):
+            return denied
         from nikki.automation import window_controller
         ok, msg = window_controller.refresh_browser()
         tts.say(msg)
@@ -1547,6 +1597,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return {"b": b}
 
     def _handle_desktop_browser_list_tabs(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_LIST_TABS", "Browser tab access is disabled."):
+            return denied
         m = match_info or _match_desktop_browser_list_tabs(text) or {}
         b = m.get("b") or "chrome"
         from nikki.automation import window_controller
@@ -1560,6 +1612,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return bool(_DESKTOP_NEXT_TAB_RE.match(text.strip()))
 
     def _handle_desktop_browser_next_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_NEXT_TAB", "Browser tab access is disabled."):
+            return denied
         from nikki.automation import window_controller
         ok, msg = window_controller.next_browser_tab()
         tts.say(msg)
@@ -1571,6 +1625,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return bool(_DESKTOP_PREV_TAB_RE.match(text.strip()))
 
     def _handle_desktop_browser_prev_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_PREV_TAB", "Browser tab access is disabled."):
+            return denied
         from nikki.automation import window_controller
         ok, msg = window_controller.previous_browser_tab()
         tts.say(msg)
@@ -1582,6 +1638,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return bool(_DESKTOP_REOPEN_TAB_RE.match(text.strip()))
 
     def _handle_desktop_browser_reopen_tab(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_REOPEN_TAB", "Browser tab access is disabled."):
+            return denied
         from nikki.automation import window_controller
         ok, msg = window_controller.reopen_browser_tab()
         tts.say(msg)
@@ -1596,6 +1654,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return {"dir": m.group("dir").lower()}
 
     def _handle_desktop_browser_zoom(state, text, match_info=None, **_kw):
+        if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_ZOOM", "Browser tab access is disabled."):
+            return denied
         m = match_info or _match_desktop_browser_zoom(text) or {}
         direction = m.get("dir", "in")
         from nikki.automation import window_controller
@@ -2576,7 +2636,42 @@ def register_all_intents(cmd_mod: Any) -> None:
         state.muted = True
         if getattr(state, "threads", None) is not None:
             state.threads.clear()
+        if getattr(state, "bus", None) is not None:
+            state.bus.publish("companion_request", mode="routine_night")
         return _delegate_conversational(state, text, "GOODNIGHT", emotion_hint="sleepy")
+
+    def _handle_routine_phase(state, phase: str, intent_name: str):
+        from nikki.ai import routine as routine_mod
+        from nikki.companion import daily as daily_mod
+
+        plan = routine_mod.routine_plan_for(phase)
+        if getattr(state, "bus", None) is not None:
+            state.bus.publish("companion_request", mode=f"routine_{plan.phase}")
+        line = daily_mod.phase_checkin_message(state, plan.phase)
+        tts.perform(line, plan.mood, body="stretch" if plan.phase != "evening" else "happy")
+        return ActionResult(intent=intent_name, is_action=True, detail=plan.phase)
+
+    def _handle_routine_morning(state, text, **_kw):
+        return _handle_routine_phase(state, "morning", "ROUTINE_MORNING")
+
+    def _handle_routine_lunch(state, text, **_kw):
+        return _handle_routine_phase(state, "lunch", "ROUTINE_LUNCH")
+
+    def _handle_routine_evening(state, text, **_kw):
+        return _handle_routine_phase(state, "evening", "ROUTINE_EVENING")
+
+    def _handle_routine_night(state, text, **_kw):
+        return _handle_routine_phase(state, "night", "ROUTINE_NIGHT")
+
+    def _handle_routine_day_tour(state, text, **_kw):
+        if getattr(state, "bus", None) is not None:
+            state.bus.publish("companion_request", mode="routine_day_tour")
+        tts.perform(
+            "Starting my full-day routine simulation: morning stretch and wave, lunch break and balance, evening unwind dance, and peaceful night sleep!",
+            "happy",
+            body="happy",
+        )
+        return ActionResult(intent="ROUTINE_DAY_TOUR", is_action=True, detail="day_tour")
 
     def _handle_quit(state, text, **_kw):
         if state.on_quit:
@@ -2594,6 +2689,11 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="PET_STAND_UP", description="Ask Nikki to stand up", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _STAND_UP_RE.search(t) is not None, handler=_handle_stand_up))
     REGISTRY.register(Intent(name="PET_PHONE", description="Ask Nikki to check her phone", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _PHONE_RE.search(t) is not None, handler=_handle_phone))
     REGISTRY.register(Intent(name="PET_BALL", description="Ask Nikki to play with her ball", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _BALL_RE.search(t) is not None, handler=_handle_ball))
+    REGISTRY.register(Intent(name="ROUTINE_MORNING", description="Run Nikki's morning routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["morning routine", "simulate morning routine", "start morning routine", "run morning routine"], handler=_handle_routine_morning))
+    REGISTRY.register(Intent(name="ROUTINE_LUNCH", description="Run Nikki's lunch routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["lunch routine", "lunchtime routine", "simulate lunch routine", "start lunch routine", "run lunch routine"], handler=_handle_routine_lunch))
+    REGISTRY.register(Intent(name="ROUTINE_EVENING", description="Run Nikki's evening routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["evening routine", "simulate evening routine", "start evening routine", "run evening routine"], handler=_handle_routine_evening))
+    REGISTRY.register(Intent(name="ROUTINE_NIGHT", description="Run Nikki's night sleep routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["night routine", "sleep routine", "simulate night routine", "start night routine", "run night routine"], handler=_handle_routine_night))
+    REGISTRY.register(Intent(name="ROUTINE_DAY_TOUR", description="Simulate Nikki's full daily routine tour", risk=Risk.LOW, priority=78, category="Pet", matcher=["simulate daily routine", "simulate full day", "show your daily routine", "run full day simulation"], handler=_handle_routine_day_tour))
     REGISTRY.register(Intent(name="FACE_LEARN", description="Take new photos to recognize the user's face better", risk=Risk.LOW, priority=75, category="General", matcher=lambda t: _LEARN_FACE_RE.search(t) is not None, handler=_handle_learn_face))
     REGISTRY.register(Intent(name="USER_NAME_TELL", description="Tell the user's name", risk=Risk.LOW, priority=60, category="General", matcher=["what is my name", "what's my name", "who am i"], handler=_handle_user_name))
     def _match_hello(t: str) -> bool:

@@ -176,10 +176,10 @@ class WanderMixin:
         if not self._is_idle_tier() or self._falling or not self.isVisible():
             self._wander_timer.start(2_000)
             return
-        if self._forced_action is not None:
+        if self._forced_action is not None or getattr(self, "_sim_action", None) is not None:
             self._wander_timer.start(2_000)
             return
-        if self._os_idle_napping:
+        if self._os_idle_napping or getattr(self, "_night_sleeping", False):
             self._wander_timer.start(2_000)
             return
         if self._director is not None and not companion and not self._director.may_wander():
@@ -477,6 +477,20 @@ class WanderMixin:
         elif mode in ("ball", "play_ball"):
             if hasattr(self, "_start_forced_pose"):
                 self._start_forced_pose("ball")
+        elif mode in ("wake", "wake_up"):
+            if hasattr(self, "_cancel_sim_sequence"):
+                self._cancel_sim_sequence()
+            if hasattr(self, "_wake_up"):
+                self._wake_up()
+        elif mode == "sleep":
+            if hasattr(self, "_run_routine_simulation"):
+                self._run_routine_simulation("night", announce=False)
+            elif hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("sleep")
+        elif mode.startswith("routine_"):
+            phase = mode[len("routine_"):]
+            if hasattr(self, "_run_routine_simulation"):
+                self._run_routine_simulation(phase, announce=False)
 
     def _companion_active(self) -> bool:
         return time.monotonic() < self._companion_until

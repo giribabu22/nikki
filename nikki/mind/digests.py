@@ -22,6 +22,13 @@ from nikki.mind import activity
 DIGEST_DIR = DATA_DIR / "digests"
 
 
+_TOUGH_CAUSES = frozenset({"user_crisis", "user_distress", "user_sad", "user_tired"})
+
+
+def _is_tough_day(feelings: list[dict]) -> bool:
+    return any((f.get("cause") or "") in _TOUGH_CAUSES for f in feelings if isinstance(f, dict))
+
+
 def build_digest(journal, day: date, now: float | None = None) -> dict | None:
     """The digest for `day` from the journal, or None when the journal holds
     nothing for it (no empty files)."""
@@ -47,6 +54,7 @@ def build_digest(journal, day: date, now: float | None = None) -> dict | None:
         "breaks": summary["breaks"],
         "plan": summary["plan"],
         "accomplishments": [],
+        "tough_day": _is_tough_day(summary.get("feelings") or []),
     }
 
 

@@ -29,6 +29,8 @@ classifiers = [
 #   pip install -e .[local-brain]  on-device LLM (LiteRT-LM)
 # Neural memory recall needs no extra: its model runs on onnxruntime.
 dependencies = [
+    "SpeechRecognition>=3.10.4",
+    "PyAudio>=0.2.14",
     "faster-whisper>=1.2.1",
     "onnxruntime>=1.20",
     "tokenizers>=0.15",
@@ -41,6 +43,7 @@ dependencies = [
     "PySide6>=6.8.1",
     "sounddevice>=0.5.5",
     "numpy>=1.26.4",
+    "pillow>=12.0.0",
     "python-dotenv>=1.0.1",
     "requests>=2.32.3",
     "beautifulsoup4>=4.12.3",
@@ -53,6 +56,8 @@ dependencies = [
     "opencv-contrib-python>=4.10.0.84",
     "pyautogui>=0.9.54",
     "uiautomation>=2.0.29",
+    "mcp>=2.3.0",
+    "pywin32>=306; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

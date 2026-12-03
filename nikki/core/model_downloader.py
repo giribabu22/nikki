@@ -7,6 +7,7 @@ tests verify progress, failure recovery, and persistence completely offline.
 """
 from __future__ import annotations
 
+import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -78,6 +79,23 @@ def _mark_model_ready(key: str) -> None:
         pass
 
 
+def _bootstrap_missing_packages(
+    progress_cb: Callable[[int, str], None], pct: int, feature: str
+) -> None:
+    """Install missing runtime packages when running from source; fail clearly if packaged."""
+    if getattr(sys, "frozen", False):
+        raise RuntimeError(
+            f"{feature} dependencies are missing from this packaged build. Please reinstall Nikki."
+        )
+    try:
+        from scripts import bootstrap_dependencies
+    except ImportError as exc:
+        raise RuntimeError(
+            f"{feature} dependencies are not installed and bootstrap_dependencies is unavailable."
+        ) from exc
+    bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(pct, str(msg)))
+
+
 def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
     progress_cb(10, f"Loading speech recognition model ({config.STT_MODEL})…")
     try:
@@ -88,8 +106,7 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
     if stt is None or not hasattr(stt, "warmup"):
         progress_cb(20, "Speech packages missing — downloading dependencies…")
         try:
-            from scripts import bootstrap_dependencies
-            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(35, str(msg)))
+            _bootstrap_missing_packages(progress_cb, 35, "Speech recognition")
             import importlib
             import nikki.interaction.stt as stt_mod
             importlib.reload(stt_mod)
@@ -102,8 +119,7 @@ def _default_download_stt(progress_cb: Callable[[int, str], None]) -> None:
     if not result:
         progress_cb(50, "Faster-whisper not ready — downloading package…")
         try:
-            from scripts import bootstrap_dependencies
-            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(60, str(msg)))
+            _bootstrap_missing_packages(progress_cb, 60, "Speech recognition")
             result = stt.warmup(blocking=True, force_retry=True)
         except Exception:
             pass
@@ -145,8 +161,7 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
     if tts is None or getattr(tts, "OmniVoice", None) is None:
         progress_cb(20, "Voice synthesis packages missing — downloading dependencies…")
         try:
-            from scripts import bootstrap_dependencies
-            bootstrap_dependencies.bootstrap(progress_cb=lambda msg: progress_cb(35, str(msg)))
+            _bootstrap_missing_packages(progress_cb, 35, "Voice synthesis")
             import importlib
             import nikki.interaction.tts as tts_mod
             importlib.reload(tts_mod)

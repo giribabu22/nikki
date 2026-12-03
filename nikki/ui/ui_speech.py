@@ -581,8 +581,12 @@ class SpeechMixin:
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
-            tts.perform(text, mood or self.mood, traits=self._personality.traits())
-            if self.status == "speaking":
-                self.worker.bus.publish("state_changed", status="idle")
+            try:
+                tts.perform(text, mood or self.mood, traits=self._personality.traits())
+            except Exception as exc:
+                debug_log.log("tts", action="unprompted_error", error=type(exc).__name__)
+            finally:
+                if self.status == "speaking":
+                    self.worker.bus.publish("state_changed", status="idle")
 
         threading.Thread(target=_speak_and_return, daemon=True).start()

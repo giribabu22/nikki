@@ -1,14 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for a LIGHTWEIGHT Nikki bundle (~250 MB installer).
+"""PyInstaller spec for the slim Nikki bundle (installer well under 1 GB).
 
-Heavy AI/ML packages (torch, ctranslate2, transformers, llvmlite, omnivoice
-weights) are NOT bundled here. They are downloaded by the in-app bootstrapper
-(scripts/bootstrap_dependencies.py) on first launch via pip + HuggingFace Hub.
+Bundled: the app, Qt, speech recognition (faster-whisper on CTranslate2) and
+onnxruntime. Not bundled, fetched after install by the in-app setup with no
+Python needed: the GPL voice front end (espeak-ng and its Python wrapper) as checked
+wheels from PyPI, and the voice, speech and memory model files."""
 
-This produces a ~250 MB installer that installs in seconds and downloads
-AI components in the background on first run.
-"""
-
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files
 
@@ -16,11 +14,12 @@ ROOT = Path(SPECPATH).parent
 
 datas = [
     (str(ROOT / "nikki" / "assets"), "nikki/assets"),
+    (str(ROOT / "gold_dashboard.html"), "."),
     (str(ROOT / ".env.example"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "scripts" / "bootstrap_dependencies.py"), "scripts"),
-] + collect_data_files("mediapipe") + collect_data_files("speech_recognition") + collect_data_files("faster_whisper")
+] + collect_data_files("mediapipe") + collect_data_files("speech_recognition") + collect_data_files("mcp") + collect_data_files("faster_whisper")
 
 hiddenimports = [
     "pyaudio",
@@ -34,7 +33,7 @@ hiddenimports = [
     "sounddevice",
     "playwright",
     "requests",
-    "beautifulsoup4",
+    "bs4",
     "lxml",
     "psutil",
     "pycaw",
@@ -47,6 +46,14 @@ hiddenimports = [
     "pyautogui",
     "speech_recognition",
     "huggingface_hub",
+    "faster_whisper",
+    "ctranslate2",
+    "onnxruntime",
+    "tokenizers",
+    "av",
+    "joblib",
+    "attrs",
+    "dlinfo",
     "mcp",
     "mcp.client.stdio",
     "nikki.core.mcp.servers.agent_browser_server",
@@ -55,19 +62,25 @@ hiddenimports = [
     "nikki.ui.ui_agent_approval",
     "nikki.ui.ui_agent_tasks",
     "nikki.ui.ui_task_chip",
+    "mcp.server.mcpserver",
     "anyio",
+    "anyio._backends._asyncio",
     "win32gui",
     "win32process",
     "win32con",
+    "nikki.ai.local_llm_server",
+    "nikki.core.mcp.servers.windows_automation_server",
+    "nikki.core.mcp.servers.dev_tools_server",
+    "nikki.core.mcp.servers.browser_mcp_server",
 ]
 
 excludes = [
+    "phonemizer",
+    "espeakng_loader",
     "torch",
     "torchaudio",
     "torchvision",
     "transformers",
-    "ctranslate2",
-    "faster_whisper",
     "omnivoice",
     "llvmlite",
     "numba",
@@ -96,6 +109,19 @@ UNUSED_QT_PATTERNS = [
     "qt6datavisualization", "qml/qtdatavisualization", "qt6graphs", "qml/qtgraphs", "qt63d", "qml/qt3d",
 ]
 
+UNWANTED_ASSET_PATTERNS = [
+    "nikki/assets/art/",
+    "nikki/assets/3d/clonex",
+    "nikki/assets/3d/mira",
+    "nikki/assets/3d/michelle",
+    "nikki/assets/3d/xbot",
+    "nikki/assets/3d/meshes",
+    "nikki/assets/3d/kakeruze.glb",
+    "nikki/assets/3d/avatar3dscene.qml",
+    "nikki/assets/3d/nikki_model.qml",
+    "nikki/assets/sprites/nikki-model.glb",
+]
+
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
@@ -110,13 +136,28 @@ a = Analysis(
 )
 
 
-def _used_qt(item) -> bool:
+def _allowed_entry(item) -> bool:
     dest = item[0].lower().replace("\\", "/")
-    return not any(pat in dest for pat in UNUSED_QT_PATTERNS)
+    return not any(pat in dest for pat in (*UNUSED_QT_PATTERNS, *UNWANTED_ASSET_PATTERNS))
 
 
-a.binaries = [item for item in a.binaries if _used_qt(item)]
-a.datas = [item for item in a.datas if _used_qt(item)]
+a.binaries = [item for item in a.binaries if _allowed_entry(item)]
+
+_PY_DLLS = Path(sys.base_prefix) / "DLLs"
+_OPENSSL = ("libssl-3-x64.dll", "libcrypto-3-x64.dll", "libssl-3.dll", "libcrypto-3.dll")
+
+
+def _python_openssl(item):
+    dest, src, kind = item
+    own = _PY_DLLS / Path(dest).name
+    if Path(dest).name.lower() in _OPENSSL and own.is_file():
+        return (dest, str(own), kind)
+    return item
+
+
+a.binaries = [_python_openssl(item) for item in a.binaries]
+
+a.datas = [item for item in a.datas if _allowed_entry(item)]
 
 pyz = PYZ(a.pure)
 

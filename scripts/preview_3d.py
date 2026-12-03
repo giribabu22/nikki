@@ -46,6 +46,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from nikki.ai import routine
+from nikki.avatar import avatar_3d
 from nikki.avatar.avatar_3d import Avatar3DView
 
 _window = None
@@ -94,18 +96,19 @@ class PreviewWindow(QWidget):
                 font-family: 'Segoe UI', sans-serif;
             }
         """)
-        self.resize(400, 680)
+        self.resize(400, 725)
         screen = QApplication.primaryScreen()
         if screen:
             geom = screen.availableGeometry()
             self.move(
                 geom.x() + (geom.width() - 400) // 2,
-                geom.y() + (geom.height() - 680) // 2,
+                geom.y() + (geom.height() - 725) // 2,
             )
 
         self._drag_pos = QPoint()
         self._current_facing = 1
         self._current_model_key = MODELS[0][1]
+        self._routine_token = 0
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -217,6 +220,28 @@ class PreviewWindow(QWidget):
             grid.addWidget(btn, 3, col)
 
         panel_layout.addLayout(grid)
+
+        routine_row = QHBoxLayout()
+        routine_row.setContentsMargins(0, 4, 0, 0)
+        routine_row.setSpacing(4)
+        routine_row.addWidget(QLabel("Routine:"))
+        for btn_label, phase_key in (
+            ("Morning", "morning"),
+            ("Lunch", "lunch"),
+            ("Evening", "evening"),
+            ("Night", "night"),
+            ("Full Day", "day_tour"),
+        ):
+            r_btn = QPushButton(btn_label)
+            r_btn.setToolTip(f"Simulate {btn_label} routine choreography")
+            r_btn.clicked.connect(lambda _=False, p=phase_key: self._start_routine_simulation(p))
+            routine_row.addWidget(r_btn)
+        stop_btn = QPushButton("Stop")
+        stop_btn.setToolTip("Stop routine simulation and return to Idle")
+        stop_btn.clicked.connect(self._stop_routine_simulation)
+        routine_row.addWidget(stop_btn)
+        panel_layout.addLayout(routine_row)
+
         layout.addWidget(panel)
 
         self._poll_timer = QTimer(self)
@@ -226,10 +251,75 @@ class PreviewWindow(QWidget):
 
     def _make_action_handler(self, mapping: dict[str, str], status_desc: str):
         def handler() -> None:
+            self._routine_token += 1
             self.lbl_status.setText(f"Action: {status_desc}")
             action_name = mapping.get(self._current_model_key, "Idle")
+            self.view3d.apply({"hasChair": False, "hasPhone": False, "hasBall": False, "propChair": False, "propPhone": False, "propBall": False})
             self.view3d.set_action(action_name)
         return handler
+
+    def _apply_sim_step(self, step: routine.SimulationStep, label_prefix: str = "") -> None:
+        model = self._current_model_key
+        actions_map = avatar_3d._ACTIONS.get(model, {})
+        default_idle = actions_map.get("idle", "Idle")
+        clip = actions_map.get(step.action, default_idle)
+        if step.facing in (-1, 1):
+            self._current_facing = step.facing
+            self.view3d.set_facing(self._current_facing)
+        has_phone = step.action in ("phone", "check_phone")
+        has_ball = step.action in ("ball", "play_ball")
+        has_chair = step.action in ("sit", "sitting", "sleep", "sleepy", "sit_sleep")
+        self.view3d.apply({
+            "hasPhone": has_phone,
+            "hasBall": has_ball,
+            "hasChair": has_chair,
+            "propPhone": has_phone,
+            "propBall": has_ball,
+            "propChair": has_chair,
+            "mood": step.mood,
+        })
+        self.view3d.set_action(clip)
+        caption = step.caption or step.action
+        self.lbl_status.setText(f"Routine: {label_prefix}{caption}")
+
+    def _start_routine_simulation(self, phase_or_tour: str) -> None:
+        self._routine_token += 1
+        token = self._routine_token
+        if phase_or_tour == "day_tour":
+            steps = routine.day_tour_steps()
+            label_prefix = ""
+            hold_sleep = True
+        else:
+            plan = routine.routine_plan_for(phase_or_tour)
+            steps = list(plan.steps)
+            label_prefix = f"{plan.label} — "
+            hold_sleep = plan.sleep_mode
+
+        def _advance(idx: int) -> None:
+            if self._routine_token != token:
+                return
+            if idx >= len(steps):
+                if hold_sleep:
+                    sleep_step = routine.SimulationStep("sleep", 0.0, "sleepy", caption="Sleeping peacefully")
+                    self._apply_sim_step(sleep_step, label_prefix)
+                else:
+                    default_idle = avatar_3d._ACTIONS.get(self._current_model_key, {}).get("idle", "Idle")
+                    self.view3d.apply({"hasChair": False, "hasPhone": False, "hasBall": False, "propChair": False, "propPhone": False, "propBall": False})
+                    self.view3d.set_action(default_idle)
+                    self.lbl_status.setText("Action: Idle (Looping)")
+                return
+            step = steps[idx]
+            self._apply_sim_step(step, label_prefix)
+            QTimer.singleShot(max(150, int(step.duration_s * 1000)), lambda n=idx + 1: _advance(n))
+
+        _advance(0)
+
+    def _stop_routine_simulation(self) -> None:
+        self._routine_token += 1
+        default_idle = avatar_3d._ACTIONS.get(self._current_model_key, {}).get("idle", "Idle")
+        self.view3d.apply({"hasChair": False, "hasPhone": False, "hasBall": False, "propChair": False, "propPhone": False, "propBall": False})
+        self.view3d.set_action(default_idle)
+        self.lbl_status.setText("Action: Idle (Looping)")
 
     def _sync_action_label(self) -> None:
         try:

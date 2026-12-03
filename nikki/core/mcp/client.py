@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
+import atexit
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -12,6 +12,9 @@ from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
 from nikki.core.mcp.server_config import MCPServerConfig, get_default_server_configs
 from nikki.core.mcp.tool_executor import ToolExecutor
 from nikki.core.mcp.tool_registry import ToolRegistry
+
+_SYNC_CALL_TIMEOUT_MARGIN_S = 35.0
+_DEV_TOOL_NAMES = frozenset({"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"})
 
 
 class MCPClient:
@@ -27,18 +30,64 @@ class MCPClient:
         }
         self.tool_to_server: Dict[str, str] = {}
         self.registry = ToolRegistry()
+        if "dev_tools" not in self.connections:
+            self.registry.remove_tools(_DEV_TOOL_NAMES)
         self.confirmation = ConfirmationManager()
         self._executors: Dict[str, ToolExecutor] = {
             name: ToolExecutor(conn, self.confirmation) for name, conn in self.connections.items()
         }
         self._initialized = False
+        self._loop_lock = threading.Lock()
+        self._bg_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._bg_thread: Optional[threading.Thread] = None
 
     @classmethod
     def get_instance(cls) -> "MCPClient":
         with cls._lock:
             if cls._instance is None:
                 cls._instance = cls()
+                atexit.register(cls._shutdown_singleton)
             return cls._instance
+
+    @classmethod
+    def _shutdown_singleton(cls) -> None:
+        inst = cls._instance
+        if inst is not None:
+            inst.close_sync()
+
+    def _ensure_bg_loop(self) -> asyncio.AbstractEventLoop:
+        """Return a dedicated persistent event loop thread so stdio pipes and
+        asyncio.Lock objects are always accessed from the same owning loop."""
+        with self._loop_lock:
+            if (
+                self._bg_loop is not None
+                and self._bg_thread is not None
+                and self._bg_thread.is_alive()
+                and not self._bg_loop.is_closed()
+            ):
+                return self._bg_loop
+            ready = threading.Event()
+            created: list[asyncio.AbstractEventLoop] = []
+
+            def _runner() -> None:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                created.append(loop)
+                ready.set()
+                try:
+                    loop.run_forever()
+                finally:
+                    try:
+                        loop.close()
+                    except Exception:
+                        pass
+
+            thread = threading.Thread(target=_runner, name="nikki-mcp-loop", daemon=True)
+            thread.start()
+            ready.wait(timeout=5.0)
+            self._bg_loop = created[0]
+            self._bg_thread = thread
+            return self._bg_loop
 
     def register_server(self, config: MCPServerConfig) -> None:
         """Dynamically add and configure a new MCP server."""
@@ -104,7 +153,7 @@ class MCPClient:
 
         server_name = self.tool_to_server.get(name)
         if not server_name:
-            server_name = next(iter(self.connections.keys()), "windows_automation")
+            return f"Error: MCP tool '{name}' is unavailable or its server is disabled."
 
         executor = self._executors.get(server_name)
         if not executor:
@@ -117,24 +166,45 @@ class MCPClient:
         name: str,
         arguments: Dict[str, Any],
         confirmed: bool = False,
+        timeout_s: float = 45.0,
     ) -> str:
-        """Synchronous execution wrapper for callers on non-async threads."""
+        """Synchronous execution wrapper routed through the dedicated persistent MCP loop."""
+        loop = self._ensure_bg_loop()
+        if name in ("create_folder_backup", "run_project_tests"):
+            timeout_s = max(timeout_s, 135.0)
+        elif confirmed:
+            timeout_s = max(timeout_s, 75.0)
+        fut = asyncio.run_coroutine_threadsafe(
+            self.call_tool_async(name, arguments, confirmed=confirmed),
+            loop,
+        )
         try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
+            return fut.result(timeout=timeout_s)
+        except TimeoutError:
+            fut.cancel()
+            debug_log.log("mcp", action="sync_timeout", tool=name, timeout=timeout_s)
+            return f"Operation '{name}' timed out after {timeout_s:.0f} seconds."
+        except Exception as exc:
+            debug_log.log("mcp", action="sync_error", tool=name, error=str(exc))
+            return f"Error executing '{name}': {exc}"
 
-        if loop.is_running():
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(
-                    lambda: asyncio.run(self.call_tool_async(name, arguments, confirmed=confirmed))
-                )
-                return future.result()
-        else:
-            return loop.run_until_complete(
-                self.call_tool_async(name, arguments, confirmed=confirmed)
-            )
+    def close_sync(self) -> None:
+        """Synchronously shut down active servers and stop the background MCP loop."""
+        loop = self._bg_loop
+        thread = self._bg_thread
+        if loop is not None and thread is not None and thread.is_alive() and not loop.is_closed():
+            try:
+                fut = asyncio.run_coroutine_threadsafe(self.close(), loop)
+                fut.result(timeout=5.0)
+            except Exception:
+                pass
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except Exception:
+                pass
+            thread.join(timeout=2.0)
+        self._bg_loop = None
+        self._bg_thread = None
 
     async def close(self) -> None:
         """Shutdown all active server subprocesses."""

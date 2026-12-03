@@ -26,12 +26,28 @@ INNO_SCRIPT = ROOT / "packaging" / "installer.iss"
 
 
 def validate_packaging_files(root: Path = ROOT) -> list[str]:
-    """Validate spec, MSIX manifest XML, version sync, and required bundled files."""
+    """Validate spec, MSIX manifest XML, asset/license exclusions, and required bundled files."""
     errors: list[str] = []
     spec = root / "packaging" / "nikki.spec"
+    slim_spec = root / "packaging" / "nikki_slim.spec"
     manifest = root / "packaging" / "Package.appxmanifest"
-    if not spec.is_file():
-        errors.append(f"Missing PyInstaller spec: {spec}")
+    for spec_path in (spec, slim_spec):
+        if not spec_path.is_file():
+            errors.append(f"Missing PyInstaller spec: {spec_path}")
+        else:
+            txt = spec_path.read_text(encoding="utf-8")
+            before_excludes, sep, excludes_part = txt.partition("excludes =")
+            if not sep:
+                errors.append(f"Missing excludes list in {spec_path}")
+            else:
+                for gpl_pkg in ("phonemizer", "espeakng_loader"):
+                    if gpl_pkg in before_excludes:
+                        errors.append(f"{spec_path.name} references {gpl_pkg} before excludes")
+                    if gpl_pkg not in excludes_part:
+                        errors.append(f"{spec_path.name} does not exclude {gpl_pkg}")
+                for restricted in ("nikki/assets/3d/michelle", "nikki/assets/3d/clonex", "nikki/assets/3d/mira"):
+                    if restricted not in txt:
+                        errors.append(f"{spec_path.name} missing restricted asset filter: {restricted}")
     if not manifest.is_file():
         errors.append(f"Missing MSIX manifest: {manifest}")
     else:
@@ -63,8 +79,13 @@ def find_pyinstaller() -> list[str] | None:
         return None
 
 
-def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT) -> None:
-    """Populate portable extras into dist folder (README, batch launchers, .env.example, license, icon, data template)."""
+def populate_bundle_extras(
+    dist_dir: Path,
+    slim: bool = False,
+    portable: bool = False,
+    root: Path = ROOT,
+) -> None:
+    """Populate clean bundle extras (README, .env.example, license, icon) and optionally portable markers/folders."""
     if not dist_dir.is_dir():
         return
     env_ex = root / ".env.example"
@@ -80,84 +101,84 @@ def populate_bundle_extras(dist_dir: Path, slim: bool = False, root: Path = ROOT
     if ico.is_file():
         shutil.copy2(ico, dist_dir / "nikki.ico")
 
+    for stale_dir in ("data", ".browser_profile"):
+        stale_path = dist_dir / stale_dir
+        if stale_path.exists():
+            shutil.rmtree(stale_path, ignore_errors=True)
+
     launch_bat = dist_dir / "Launch_Nikki.bat"
-    launch_bat.write_text(
-        "@echo off\r\n"
-        "title Nikki AI Companion\r\n"
-        "cd /d \"%~dp0\"\r\n"
-        "start \"\" \"%~dp0Nikki.exe\"\r\n",
-        encoding="utf-8",
-    )
-
     hub_bat = dist_dir / "Launch_App_Hub.bat"
-    hub_bat.write_text(
-        "@echo off\r\n"
-        "title Nikki Control Hub\r\n"
-        "cd /d \"%~dp0\"\r\n"
-        "start \"\" \"%~dp0Nikki.exe\" --app\r\n",
-        encoding="utf-8",
-    )
-
     portable_txt = dist_dir / "portable.txt"
-    portable_txt.write_text(
-        "# Nikki Portable Marker\r\n"
-        "# Presence of this file tells Nikki to keep data, logs, and configuration inside this folder.\r\n",
-        encoding="utf-8",
-    )
+
+    if portable:
+        launch_bat.write_text(
+            "@echo off\r\n"
+            "title Nikki AI Companion\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "start \"\" \"%~dp0Nikki.exe\"\r\n",
+            encoding="utf-8",
+        )
+        hub_bat.write_text(
+            "@echo off\r\n"
+            "title Nikki Control Hub\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "start \"\" \"%~dp0Nikki.exe\" --app\r\n",
+            encoding="utf-8",
+        )
+        portable_txt.write_text(
+            "# Nikki Portable Marker\r\n"
+            "# Presence of this file tells Nikki to keep data, logs, and configuration inside this folder.\r\n",
+            encoding="utf-8",
+        )
+        data_dir = dist_dir / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "appearance.json").write_text(
+            '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "robot"\n}\n',
+            encoding="utf-8",
+        )
+    else:
+        for extra in (launch_bat, hub_bat, portable_txt):
+            extra.unlink(missing_ok=True)
 
     readme_txt = dist_dir / "README.txt"
+    mode_note = (
+        "PORTABLE MODE:\r\n"
+        "  - Because 'portable.txt' is in this folder, all conversations, appearance,\r\n"
+        "    and preferences are stored locally alongside Nikki.exe.\r\n\r\n"
+        if portable
+        else "DATA & PRIVACY:\r\n"
+        "  - Installed builds store user data, preferences, and encrypted API keys under\r\n"
+        "    %LOCALAPPDATA%\\Nikki (never inside the program install directory).\r\n\r\n"
+    )
     readme_content = (
         "===============================================================================\r\n"
         "                           NIKKI - AI DESKTOP COMPANION\r\n"
         "===============================================================================\r\n\r\n"
         "QUICK START:\r\n"
-        "  1. Double-click 'Nikki.exe' or 'Launch_Nikki.bat' to start Nikki.\r\n"
-        "  2. A small floating 3D companion avatar will appear on your desktop.\r\n"
-        "  3. Tap / Click on Nikki to speak with her!\r\n\r\n"
+        "  1. Launch Nikki from the Start Menu, Desktop shortcut, or 'Nikki.exe'.\r\n"
+        "  2. Complete the first-run Permissions & Setup dialogs (name, city, optional API key).\r\n"
+        "  3. Tap / Click on Nikki to speak with her, or double-click for text chat.\r\n\r\n"
         "INTERACTIONS:\r\n"
         "  - Click / Tap: Starts voice listening (Tap-to-Talk).\r\n"
         "  - Double-Click: Opens the floating text Chat Bar.\r\n"
-        "  - Right-Click: Opens the Context Menu with 3D model looks, poses, and settings.\r\n"
+        "  - Right-Click: Opens the Context Menu (Appearance, Setup, Hub, Settings).\r\n"
         "  - Drag: Left-click and hold anywhere on Nikki to move her around the screen.\r\n\r\n"
         "APP CONTROL HUB:\r\n"
-        "  - Run 'Launch_App_Hub.bat' or choose 'Open App Control Hub' in the right-click menu\r\n"
-        "    to access chat history, voice settings, gesture controls, and integrations.\r\n\r\n"
-        "3D AVATAR LOOKS:\r\n"
-        "  - Michelle (Realistic 3D Human with realistic physics and animations)\r\n"
-        "  - Anime Nikki (Stylized 3D character)\r\n"
-        "  - Robot (Expressive playful robot)\r\n"
-        "  Change models anytime in the Right-Click Menu -> Actions & Props -> 3D Model.\r\n\r\n"
-        "OPTIONAL API KEYS (LLM & BRAIN):\r\n"
-        "  - Copy '.env.example' to '.env' in this folder.\r\n"
-        "  - Set GEMINI_API_KEY=your_key_here (Free tier available at https://aistudio.google.com)\r\n"
-        "  - Nikki will automatically use your Gemini key for fast, intelligent reasoning.\r\n\r\n"
-        "PORTABLE MODE:\r\n"
-        "  - Because 'portable.txt' is in this folder, all conversations, appearance,\r\n"
-        "    and preferences are stored locally in this folder.\r\n\r\n"
-        "===============================================================================\r\n"
+        "  - Choose 'Open App Control Hub' in the right-click menu or run 'Nikki.exe --app'\r\n"
+        "    to manage chat history, voice settings, permissions, and AI providers.\r\n\r\n"
+        "3D & 2D AVATARS:\r\n"
+        "  - Ships with Robot (3D, CC0 1.0) as the default 3D companion plus 2D sprite skins.\r\n"
+        "  - See THIRD_PARTY_NOTICES.md for asset and dependency license details.\r\n\r\n"
+        "OPTIONAL AI SETUP (CLOUD OR LOCAL):\r\n"
+        "  - Enter an OpenAI / Gemini / Ollama endpoint & key directly in Setup or Control Hub\r\n"
+        "    (stored encrypted with Windows DPAPI via keystore). No manual .env editing needed.\r\n\r\n"
+        + mode_note
+        + "===============================================================================\r\n"
     )
     readme_txt.write_text(readme_content, encoding="utf-8")
 
-    data_dir = dist_dir / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    app_json = data_dir / "appearance.json"
-    if not app_json.exists():
-        src_app = root / "data" / "appearance.json"
-        if src_app.is_file():
-            shutil.copy2(src_app, app_json)
-        else:
-            app_json.write_text(
-                '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "michelle"\n}\n',
-                encoding="utf-8",
-            )
-    for f in ("models_ready.json", "nikki_voice_prompt.pt"):
-        src_f = root / "data" / f
-        dst_f = data_dir / f
-        if src_f.is_file() and not dst_f.exists():
-            shutil.copy2(src_f, dst_f)
 
-
-def build_pyinstaller(root: Path = ROOT, slim: bool = False) -> int:
+def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = False) -> int:
     cmd = find_pyinstaller()
     if cmd is None:
         print("PyInstaller is not installed. Install it with: pip install pyinstaller", file=sys.stderr)
@@ -169,7 +190,7 @@ def build_pyinstaller(root: Path = ROOT, slim: bool = False) -> int:
     rc = subprocess.call(full_cmd, cwd=str(root))
     if rc == 0:
         dist_name = "Nikki_Slim" if slim else "Nikki_App"
-        populate_bundle_extras(root / "dist" / dist_name, slim=slim, root=root)
+        populate_bundle_extras(root / "dist" / dist_name, slim=slim, portable=portable, root=root)
     return rc
 
 
@@ -177,11 +198,11 @@ def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
     dist_name = "Nikki_Slim" if slim else "Nikki_App"
     dist_dir = root / "dist" / dist_name
     if rebuild or not dist_dir.is_dir():
-        rc = build_pyinstaller(root, slim=slim)
+        rc = build_pyinstaller(root, slim=slim, portable=True)
         if rc != 0:
             return rc
     else:
-        populate_bundle_extras(dist_dir, slim=slim, root=root)
+        populate_bundle_extras(dist_dir, slim=slim, portable=True, root=root)
     try:
         from nikki.core.version import APP_VERSION
         version_str = f"v{APP_VERSION}"
@@ -217,11 +238,11 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
     dist_name = "Nikki_Slim" if slim else "Nikki_App"
     dist_dir = root / "dist" / dist_name
     if rebuild or not dist_dir.is_dir():
-        rc = build_pyinstaller(root, slim=slim)
+        rc = build_pyinstaller(root, slim=slim, portable=False)
         if rc != 0:
             return rc
     else:
-        populate_bundle_extras(dist_dir, slim=slim, root=root)
+        populate_bundle_extras(dist_dir, slim=slim, portable=False, root=root)
     iscc = find_iscc()
     if iscc is None:
         print(

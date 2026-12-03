@@ -67,6 +67,10 @@ class WindowMoveWatcher:
 
     def stop(self) -> None:
         self._stop.set()
+        t = self._thread
+        self._thread = None
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2.0)
 
     def check(self) -> None:
         """One poll: compare the current snapshot to the last one and

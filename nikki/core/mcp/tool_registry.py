@@ -12,18 +12,20 @@ AGENT_INTERNAL = "agent_internal"
 
 _CATEGORY_TOOLS: Dict[str, Set[str]] = {
     "network": {"get_wifi_details", "ping_host", "flush_dns_cache"},
-    "files": {"search_files", "create_folder_backup", "organize_downloads"},
+    "files": {"search_files", "read_file", "create_folder_backup", "organize_downloads"},
     "system": {"detailed_system_summary", "kill_process", "list_matching_processes"},
     "hardware": {"set_display_brightness", "toggle_microphone_mute"},
     "developer": {"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"},
+    "browser": {"get_open_browser_tabs", "fetch_webpage_summary", "open_url_in_browser"},
 }
 
 _CATEGORY_KEYWORDS: Dict[str, re.Pattern] = {
     "network": re.compile(r"\b(wifi|wi-fi|internet|ping|dns|latency|ip|network|offline|online|connection)\b", re.IGNORECASE),
-    "files": re.compile(r"\b(file|files|search|find|pdf|document|documents|download|downloads|folder|backup|zip|organize)\b", re.IGNORECASE),
+    "files": re.compile(r"\b(file|files|read|summarize|summary|search|find|pdf|txt|md|document|documents|download|downloads|folder|backup|zip|organize)\b", re.IGNORECASE),
     "system": re.compile(r"\b(system|process|processes|task|tasks|cpu|ram|memory|health|kill|terminate|stop|uptime|crash)\b", re.IGNORECASE),
     "hardware": re.compile(r"\b(brightness|screen|display|monitor|mic|microphone|mute|unmute)\b", re.IGNORECASE),
     "developer": re.compile(r"\b(git|branch|commit|diff|test|tests|pytest|unittest|error|traceback|failing|diagnose|code|editor)\b", re.IGNORECASE),
+    "browser": re.compile(r"\b(browser|chrome|edge|firefox|brave|tab|tabs|webpage|website|article|url|link|links|web|https?)\b", re.IGNORECASE),
 }
 
 
@@ -85,6 +87,21 @@ class ToolRegistry:
                             "max_results": {"type": "integer", "description": "Maximum number of results to return (default 25)"},
                         },
                         "required": ["pattern"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "description": "Read a text file from Desktop, Documents, Downloads, Projects, or workspace to read or summarize its contents.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "file_path": {"type": "string", "description": "Path or filename to read (e.g. 'notes.txt' or 'Desktop/todo.md')"},
+                            "max_chars": {"type": "integer", "description": "Maximum characters to read (default 6000)"},
+                        },
+                        "required": ["file_path"],
                     },
                 },
             },
@@ -222,6 +239,43 @@ class ToolRegistry:
                             "line_number": {"type": "integer", "description": "Line number to focus (default 1)"},
                         },
                         "required": ["file_path"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_open_browser_tabs",
+                    "description": "List open tabs currently visible in Microsoft Edge, Google Chrome, Firefox, or Brave.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "fetch_webpage_summary",
+                    "description": "Fetch a public HTTP/HTTPS webpage URL and extract its title and main readable text.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "url": {"type": "string", "description": "Public https:// or http:// URL to read"},
+                            "max_chars": {"type": "integer", "description": "Maximum summary length in characters (default 2500)"},
+                        },
+                        "required": ["url"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "open_url_in_browser",
+                    "description": "Open a public HTTP/HTTPS URL in the user's desktop browser.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "url": {"type": "string", "description": "Public https:// or http:// URL to open"},
+                        },
+                        "required": ["url"],
                     },
                 },
             },

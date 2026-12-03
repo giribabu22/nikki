@@ -91,9 +91,14 @@ def test_open_editor_file(monkeypatch, tmp_path):
     assert "Opened hello.py" in res
 
 
-def test_multi_server_configuration_includes_dev_tools():
+def test_multi_server_configuration_includes_dev_tools(monkeypatch):
+    monkeypatch.delenv("NIKKI_DEV_TOOLS", raising=False)
     configs = get_default_server_configs()
     assert "windows_automation" in configs
     assert "dev_tools" in configs
-    assert configs["dev_tools"].enabled is True
+    assert configs["dev_tools"].enabled is False
     assert "dev_tools_server" in " ".join(configs["dev_tools"].args)
+
+    monkeypatch.setenv("NIKKI_DEV_TOOLS", "true")
+    enabled_configs = get_default_server_configs()
+    assert enabled_configs["dev_tools"].enabled is True

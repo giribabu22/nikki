@@ -355,6 +355,22 @@ EMOTION_RULES: dict[str, EmotionRule] = {
         intensity=0.55,
         hold_s=90.0,
     ),
+    "user_sad": EmotionRule(
+        mood_bias={"content": 0.06, "curious": 0.04},
+        cooldown_s=180.0,
+        explain="you looked a bit down",
+        reaction="content",
+        intensity=0.55,
+        hold_s=120.0,
+    ),
+    "user_tired": EmotionRule(
+        mood_bias={"content": 0.05, "sleepy": 0.05},
+        cooldown_s=180.0,
+        explain="you looked tired",
+        reaction="content",
+        intensity=0.5,
+        hold_s=120.0,
+    ),
     "user_expressed_bored": EmotionRule(
         mood_bias={"playful": 0.08, "curious": 0.05},
         cooldown_s=25.0,

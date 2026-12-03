@@ -8,6 +8,7 @@ directly within the app with no technical knowledge required.
 """
 from __future__ import annotations
 
+import html as html_lib
 import os
 import subprocess
 import sys
@@ -42,7 +43,8 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.ai import ollama_manager
-from nikki.core import config, keystore, resources, windows_privacy
+from nikki.avatar import avatar_3d, sprites
+from nikki.core import config, keystore, permissions, resources, settings, windows_privacy
 from nikki.interaction import stt, tts
 from nikki.perception import camera
 from nikki.ui import theme, ui_hub_help, ui_hub_shell, ui_onboarding, ui_polish
@@ -317,6 +319,7 @@ class NikkiAppWindow(QMainWindow):
     llm_models_fetched = Signal(bool, list, str)
     deps_progress_updated = Signal(str)
     deps_finished = Signal(bool, str)
+    embed_finished = Signal(bool, str)
 
     ollama_status_checked = Signal(bool, str, list)
     ollama_pull_progress = Signal(int, str)
@@ -625,13 +628,16 @@ class NikkiAppWindow(QMainWindow):
 
         grp_look_layout.addWidget(QLabel("Character:"))
         self._model_combo = QComboBox()
-        self._model_combo.addItems(["michelle (Realistic 3D)", "human (CloneX 3D)", "girl (Anime 3D)", "robot (Robot 3D)"])
+        installed_3d = avatar_3d.installed_models()
+        for key, label in avatar_3d.MODELS:
+            if not installed_3d or key in installed_3d:
+                self._model_combo.addItem(label, key)
         self._model_combo.currentTextChanged.connect(self._on_change_3d_model)
         grp_look_layout.addWidget(self._model_combo)
 
         grp_look_layout.addWidget(QLabel("Outfit (flat 2D mode):"))
         self._skin_combo = QComboBox()
-        self._skin_combo.addItems(["original", "classic", "winter", "cafe"])
+        self._skin_combo.addItems(sprites.available_skins())
         self._skin_combo.currentTextChanged.connect(self._on_change_skin)
         grp_look_layout.addWidget(self._skin_combo)
 
@@ -908,8 +914,9 @@ class NikkiAppWindow(QMainWindow):
         ollama_status_row.addWidget(self._start_ollama_btn)
 
         self._download_ollama_site_btn = QPushButton("🌐 Install Ollama (Free)")
-        self._download_ollama_site_btn.setToolTip("Open official Ollama download website")
-        self._download_ollama_site_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://ollama.com/download")))
+        self._download_ollama_site_btn.setToolTip("Download official Ollama installer")
+        ollama_dl_url = "https://ollama.com/download/OllamaSetup.exe" if sys.platform == "win32" else "https://ollama.com/download"
+        self._download_ollama_site_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(ollama_dl_url)))
         ollama_status_row.addWidget(self._download_ollama_site_btn)
         ollama_card_layout.addLayout(ollama_status_row)
 
@@ -919,6 +926,12 @@ class NikkiAppWindow(QMainWindow):
 
         quick_btns_layout = QHBoxLayout()
         quick_btns_layout.setSpacing(8)
+
+        self._btn_dl_smol = QPushButton("📥 SmolLM2 (360M - ~271 MB)")
+        self._btn_dl_smol.setStyleSheet("background-color: #10b981; color: white; font-weight: bold; padding: 7px 12px;")
+        self._btn_dl_smol.setToolTip("SmolLM2 360M: Lightest & fastest local model (~271 MB).")
+        self._btn_dl_smol.clicked.connect(lambda: self._on_quick_download_model("smollm2:360m"))
+        quick_btns_layout.addWidget(self._btn_dl_smol)
 
         self._btn_dl_llama = QPushButton("📥 1-Click Install Llama 3.2 (3B - ~2.0 GB)")
         self._btn_dl_llama.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold; padding: 7px 12px;")
@@ -989,11 +1002,29 @@ class NikkiAppWindow(QMainWindow):
         key_row.addWidget(self._get_key_btn)
         llm_layout.addLayout(key_row)
 
+        routing_row = QHBoxLayout()
+        routing_lbl = QLabel("Reply length:")
+        routing_lbl.setStyleSheet("font-weight: 600; min-width: 110px;")
+        routing_row.addWidget(routing_lbl)
+
+        self._llm_backend_combo = QComboBox()
+        self._llm_backend_combo.addItem("Use the brain chosen above", "cloud")
+        self._llm_backend_combo.addItem("Use the built-in brain", "local")
+        self._llm_backend_combo.addItem("Brain above, built-in as backup", "hybrid")
+        routing_row.addWidget(self._llm_backend_combo, 1)
+
+        self._response_length_combo = QComboBox()
+        self._response_length_combo.addItem("Short (1-2 sentences)", "short")
+        self._response_length_combo.addItem("Medium", "balanced")
+        self._response_length_combo.addItem("Detailed", "detailed")
+        routing_row.addWidget(self._response_length_combo)
+        llm_layout.addLayout(routing_row)
+
         self._advanced_chk = QCheckBox("Show advanced settings (server address, backup brain)")
         self._advanced_chk.setStyleSheet("color: #94a3b8; font-size: 12px;")
         self._advanced_chk.toggled.connect(lambda _on: self._apply_advanced())
         llm_layout.addWidget(self._advanced_chk)
-        self._advanced_widgets = [url_lbl, self._llm_url_input]
+        self._advanced_widgets = [url_lbl, self._llm_url_input, self._llm_backend_combo]
 
         btn_row = QHBoxLayout()
         self._test_llm_btn = QPushButton("🔗 Test")
@@ -1027,13 +1058,33 @@ class NikkiAppWindow(QMainWindow):
 
         content_layout.addWidget(llm_grp)
 
+        mem_grp = QGroupBox("🧩 Long-term Memory")
+        mem_layout = QVBoxLayout(mem_grp)
+        mem_layout.setSpacing(8)
+
+        self._embed_recall_chk = QCheckBox("Let Nikki recall past conversations (runs privately on this PC)")
+        self._embed_recall_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
+        self._embed_recall_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_EMBED_RECALL", val))
+        mem_layout.addWidget(self._embed_recall_chk)
+
+        mem_row = QHBoxLayout()
+        self._embed_status_lbl = QLabel("Semantic Model: Checking...")
+        self._embed_status_lbl.setStyleSheet("font-weight: 600; color: #94a3b8;")
+        mem_row.addWidget(self._embed_status_lbl, 1)
+
+        self._embed_download_btn = QPushButton("📥 Download memory model (~87 MB)")
+        self._embed_download_btn.clicked.connect(self._on_download_embed_model)
+        mem_row.addWidget(self._embed_download_btn)
+        mem_layout.addLayout(mem_row)
+        content_layout.addWidget(mem_grp)
+
         tts_grp = QGroupBox("🗣️ Nikki's Voice")
         tts_layout = QVBoxLayout(tts_grp)
         tts_layout.setSpacing(8)
 
         tts_info = QLabel(
-            "Nikki uses OmniVoice for natural, emotive character voice output.\n"
-            "Weights are downloaded locally (~650 MB) and run entirely on your PC."
+            "Nikki's voice runs on this PC. Until it's downloaded she uses the basic Windows voice.\n"
+            "or Windows built-in voice as an instant fallback."
         )
         tts_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
         tts_layout.addWidget(tts_info)
@@ -1043,7 +1094,7 @@ class NikkiAppWindow(QMainWindow):
         self._tts_status_lbl.setStyleSheet("font-weight: 600;")
         tts_row.addWidget(self._tts_status_lbl, 1)
 
-        self._tts_download_btn = QPushButton("📥 Download Voice Weights (~650 MB)")
+        self._tts_download_btn = QPushButton("📥 Download Voice Model")
         self._tts_download_btn.clicked.connect(self._on_download_tts)
         tts_row.addWidget(self._tts_download_btn)
 
@@ -1141,7 +1192,8 @@ class NikkiAppWindow(QMainWindow):
 
         prof_layout.addWidget(QLabel("Your city (for weather):"), 1, 0)
         self._city_input = QLineEdit()
-        self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", "New York"))
+        self._city_input.setPlaceholderText("e.g., Seattle, London, Tokyo")
+        self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", ""))
         prof_layout.addWidget(self._city_input, 1, 1)
 
         save_prof_btn = QPushButton("Save")
@@ -1194,6 +1246,16 @@ class NikkiAppWindow(QMainWindow):
         self._tray_close_chk.setChecked(True)
         app_layout.addWidget(self._tray_close_chk)
 
+        self._proactive_vision_chk = QCheckBox("Let Nikki comment on my screen without being asked")
+        self._proactive_vision_chk.setChecked(os.getenv("NIKKI_PROACTIVE_VISION", "false").strip().lower() == "true")
+        self._proactive_vision_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_PROACTIVE_VISION", val))
+        app_layout.addWidget(self._proactive_vision_chk)
+
+        self._voice_interrupt_chk = QCheckBox("Let me interrupt Nikki by talking (works best with a headset)")
+        self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
+        self._voice_interrupt_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_VOICE_INTERRUPT", val))
+        app_layout.addWidget(self._voice_interrupt_chk)
+
         open_logs = LinkRow("folder", "orange", "Open logs and data folder", "", trailing="open")
         open_logs.clicked.connect(self._on_open_logs)
         app_layout.addWidget(open_logs)
@@ -1233,6 +1295,7 @@ class NikkiAppWindow(QMainWindow):
         self.llm_models_fetched.connect(self._on_llm_models_fetched)
         self.deps_progress_updated.connect(self._update_deps_progress)
         self.deps_finished.connect(self._on_bootstrapper_done)
+        self.embed_finished.connect(self._on_embed_done)
 
         self.ollama_status_checked.connect(self._on_ollama_status_updated)
         self.ollama_pull_progress.connect(self._on_ollama_pull_progress)
@@ -1254,38 +1317,77 @@ class NikkiAppWindow(QMainWindow):
             self._conv_mode_chk.setChecked(getattr(self._worker, "conversation_mode", True))
             if hasattr(st, "appearance"):
                 app = st.appearance
-                idx = self._model_combo.findText(app.avatar_3d_model, Qt.MatchContains)
+                idx = self._model_combo.findData(app.avatar_3d_model)
+                if idx < 0:
+                    idx = self._model_combo.findText(app.avatar_3d_model, Qt.MatchContains)
                 if idx >= 0:
+                    self._model_combo.blockSignals(True)
                     self._model_combo.setCurrentIndex(idx)
+                    self._model_combo.blockSignals(False)
                 s_idx = self._skin_combo.findText(app.skin_name)
                 if s_idx >= 0:
+                    self._skin_combo.blockSignals(True)
                     self._skin_combo.setCurrentIndex(s_idx)
+                    self._skin_combo.blockSignals(False)
                 self._scale_slider.setValue(int(app.size_scale * 100))
                 self._scale_lbl.setText(f"{app.size_scale:.1f}x")
 
             if hasattr(st, "gestures"):
                 self._gesture_chk.setChecked(st.gestures.running)
 
-        current_url = os.getenv("NIKKI_LLM_BASE_URL", "")
-        current_model = os.getenv("NIKKI_LLM_MODEL", "")
+        current_url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
+        current_model = os.getenv("NIKKI_LLM_MODEL", "").strip()
         current_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
         current_backend = os.getenv("NIKKI_LLM_BACKEND", "cloud").strip().lower()
 
         if "11434" in current_url or "ollama" in current_url.lower():
-            self._llm_provider_combo.setCurrentIndex(0)
+            prov_idx = 0
         elif "1234" in current_url:
-            self._llm_provider_combo.setCurrentIndex(1)
+            prov_idx = 1
         elif current_backend == "local":
-            self._llm_provider_combo.setCurrentIndex(4)
+            prov_idx = 4
         elif current_url and "googleapis.com" not in current_url:
-            self._llm_provider_combo.setCurrentIndex(3)
+            prov_idx = 3
+        elif current_key or "googleapis.com" in current_url:
+            prov_idx = 2
         else:
-            self._llm_provider_combo.setCurrentIndex(2)
+            prov_idx = 0
 
-        self._llm_url_input.setText(current_url or "http://127.0.0.1:11434/v1")
-        self._llm_model_input.setText(current_model or "llama3.2:3b")
+        self._llm_provider_combo.blockSignals(True)
+        self._llm_provider_combo.setCurrentIndex(prov_idx)
+        self._llm_provider_combo.blockSignals(False)
+
+        if prov_idx == 2:
+            self._llm_url_input.setText(current_url or "https://generativelanguage.googleapis.com/v1beta/openai")
+            self._llm_model_input.setText(current_model or "gemini-2.5-flash")
+        elif prov_idx == 4:
+            self._llm_url_input.setText(current_url or "http://127.0.0.1:9379/v1")
+            self._llm_model_input.setText(current_model or "gemma4-e2b")
+        elif prov_idx == 1:
+            self._llm_url_input.setText(current_url or "http://127.0.0.1:1234/v1")
+            self._llm_model_input.setText(current_model or "local-model")
+        else:
+            self._llm_url_input.setText(current_url or "http://127.0.0.1:11434/v1")
+            self._llm_model_input.setText(current_model or "llama3.2:3b")
+
         if current_key:
             self._api_key_input.setText(current_key)
+
+        b_idx = self._llm_backend_combo.findData(current_backend)
+        self._llm_backend_combo.setCurrentIndex(b_idx if b_idx >= 0 else 0)
+        cur_len = os.getenv("NIKKI_RESPONSE_LENGTH", "short").strip().lower()
+        r_idx = self._response_length_combo.findData(cur_len)
+        self._response_length_combo.setCurrentIndex(r_idx if r_idx >= 0 else 0)
+
+        self._embed_recall_chk.blockSignals(True)
+        self._embed_recall_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
+        self._embed_recall_chk.blockSignals(False)
+        self._proactive_vision_chk.blockSignals(True)
+        self._proactive_vision_chk.setChecked(os.getenv("NIKKI_PROACTIVE_VISION", "false").strip().lower() == "true")
+        self._proactive_vision_chk.blockSignals(False)
+        self._voice_interrupt_chk.blockSignals(True)
+        self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
+        self._voice_interrupt_chk.blockSignals(False)
 
         self._check_all_model_statuses()
 
@@ -1307,18 +1409,19 @@ class NikkiAppWindow(QMainWindow):
             self._mic_meter.setValue(0)
 
     def _append_chat_message(self, role: str, text: str) -> None:
+        escaped = html_lib.escape(str(text or "")).replace("\n", "<br>")
         if role == "user":
             html = (
                 f"<div style='margin: 8px 0; text-align: right;'>"
                 f"<span style='background-color: #1e293b; color: #93c5fd; padding: 6px 12px; border-radius: 12px; border: 1px solid #3b82f6; display: inline-block; max-width: 80%;'>"
-                f"<b>You:</b> {text}</span></div>"
+                f"<b>You:</b> {escaped}</span></div>"
             )
         else:
             self._last_spoken_text = text
             html = (
                 f"<div style='margin: 8px 0; text-align: left;'>"
                 f"<span style='background-color: #1e1b4b; color: #c4b5fd; padding: 6px 12px; border-radius: 12px; border: 1px solid #6366f1; display: inline-block; max-width: 80%;'>"
-                f"<b>✨ Nikki:</b> {text}</span></div>"
+                f"<b>✨ Nikki:</b> {escaped}</span></div>"
             )
         self._chat_history.append(html)
 
@@ -1392,7 +1495,7 @@ class NikkiAppWindow(QMainWindow):
 
     def _on_change_3d_model(self, text: str) -> None:
         from nikki.avatar.avatar_3d import canonical_model
-        raw = text.split()[0].lower()
+        raw = self._model_combo.currentData() or (text.split()[0].lower() if text else "")
         model_name = canonical_model(raw)
         if self._worker and hasattr(self._worker.state, "appearance"):
             app = self._worker.state.appearance
@@ -1554,6 +1657,13 @@ class NikkiAppWindow(QMainWindow):
             self._start_camera_preview()
 
     def _start_camera_preview(self) -> None:
+        if not permissions.is_granted("camera_access"):
+            QMessageBox.information(
+                self,
+                "Camera Permission Required",
+                "Camera & Vision Access is currently disabled. Enable it in Settings & Security below to preview your camera.",
+            )
+            return
         cam_idx = self._cam_combo.currentData() or 0
         b_text = self._cam_backend_combo.currentText()
         backend = b_text.split()[0].lower()
@@ -1665,6 +1775,7 @@ class NikkiAppWindow(QMainWindow):
             self._start_ollama_btn.setText("▶ Retry Start Ollama")
 
     def _on_quick_download_model(self, model_tag: str) -> None:
+        self._btn_dl_smol.setEnabled(False)
         self._btn_dl_llama.setEnabled(False)
         self._btn_dl_qwen.setEnabled(False)
         self._btn_dl_deepseek.setEnabled(False)
@@ -1692,6 +1803,7 @@ class NikkiAppWindow(QMainWindow):
         self._ollama_dl_status_lbl.setText(status_text)
 
     def _on_ollama_pull_finished(self, ok: bool, msg: str) -> None:
+        self._btn_dl_smol.setEnabled(True)
         self._btn_dl_llama.setEnabled(True)
         self._btn_dl_qwen.setEnabled(True)
         self._btn_dl_deepseek.setEnabled(True)
@@ -1699,7 +1811,7 @@ class NikkiAppWindow(QMainWindow):
         self._ollama_dl_status_lbl.setVisible(False)
 
         if ok:
-            tag = msg.split(":")[0].strip()
+            tag = msg.split(": ", 1)[0].strip()
             self._llm_model_input.setText(tag)
             self._on_save_llm_config()
             QMessageBox.information(
@@ -1717,20 +1829,29 @@ class NikkiAppWindow(QMainWindow):
         try:
             from nikki.interaction import tts as tts_mod
             voice_avail = tts_mod.voice_available()
-            has_prompt = (config.DATA_DIR / "nikki_voice_prompt.pt").is_file()
-            import huggingface_hub
-            cached_weights = huggingface_hub.try_to_load_from_cache("k2-fsa/OmniVoice", "model.safetensors")
-            if cached_weights is not None or (voice_avail and has_prompt):
-                self._tts_status_lbl.setText("✓ Voice Synthesis Ready (OmniVoice active)")
-                self._tts_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
-            elif voice_avail:
-                self._tts_status_lbl.setText("✓ Voice Synthesis Ready (Active)")
+            backend = tts_mod.voice_backend()
+            label_map = {"kokoro": "natural voice", "omnivoice": "studio voice", "light": "basic Windows voice"}
+            if voice_avail and backend in label_map:
+                self._tts_status_lbl.setText(f"✓ Voice ready ({label_map[backend]})")
                 self._tts_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
             else:
-                self._tts_status_lbl.setText("Missing model weights (~650 MB)")
+                self._tts_status_lbl.setText("Voice weights not downloaded (Windows fallback active)")
                 self._tts_status_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
         except Exception:
             self._tts_status_lbl.setText("Not downloaded / Offline fallback")
+
+        try:
+            from nikki.mind import embed_model
+            if embed_model._snapshot() is not None:
+                self._embed_status_lbl.setText("✓ Memory ready")
+                self._embed_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+                self._embed_download_btn.setText("✓ Installed")
+            else:
+                self._embed_status_lbl.setText("Not downloaded yet (optional, ~87 MB)")
+                self._embed_status_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+                self._embed_download_btn.setText("📥 Download memory model (~87 MB)")
+        except Exception:
+            self._embed_status_lbl.setText("Offline hashed recall active")
 
         try:
             import huggingface_hub
@@ -1797,10 +1918,15 @@ class NikkiAppWindow(QMainWindow):
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
 
     def _on_download_tts(self) -> None:
+        from nikki.core.model_downloader import _tts_spec
         self._tts_download_btn.setEnabled(False)
         self._tts_progress.setVisible(True)
         self._tts_progress.setValue(10)
-        self._tts_status_lbl.setText("Downloading voice weights (~650 MB)...")
+        if tts.voice_backend() == "light":
+            self._tts_status_lbl.setText("Configuring built-in Windows voice...")
+        else:
+            spec = _tts_spec()
+            self._tts_status_lbl.setText(f"Downloading {spec.name} (~{spec.size_mb} MB)...")
         self._tts_status_lbl.setStyleSheet("color: #3b82f6; font-weight: 600;")
 
         def run_dl():
@@ -1902,10 +2028,14 @@ class NikkiAppWindow(QMainWindow):
             self._llm_url_input.setText("http://127.0.0.1:9379/v1")
             self._llm_model_input.setText("gemma4-e2b")
             self._api_key_input.setText("local")
+            self._llm_backend_combo.setCurrentIndex(1)
             self._llm_feedback_lbl.setText("Experimental brain built into Nikki. Press \"Start built-in brain\" below.")
             self._llm_feedback_lbl.setStyleSheet("color: #3b82f6; font-size: 12px;")
             self._ollama_card.setVisible(False)
             self._get_key_btn.setVisible(False)
+            return
+        if self._llm_backend_combo.currentData() == "local":
+            self._llm_backend_combo.setCurrentIndex(0)
 
     def _on_fetch_local_models(self) -> None:
         url = self._llm_url_input.text().strip()
@@ -2010,18 +2140,56 @@ class NikkiAppWindow(QMainWindow):
             self._llm_feedback_lbl.setStyleSheet("color: #ef4444; font-weight: bold; font-size: 12px;")
             QMessageBox.warning(self, "Connection Failed", f"Could not connect to AI Brain:\n\n{details}\n{msg}\n\nTip: If using Ollama, ensure it is started and has a model downloaded.")
 
+    def _persist_env_toggle(self, key: str, enabled: bool) -> None:
+        val = "true" if enabled else "false"
+        os.environ[key] = val
+        try:
+            from nikki.core.env_file import update_env
+            update_env(keystore.ENV_PATH, {key: val})
+        except Exception:
+            pass
+
+    def _on_download_embed_model(self) -> None:
+        self._embed_download_btn.setEnabled(False)
+        self._embed_status_lbl.setText("Downloading semantic model (~87 MB)...")
+        self._embed_status_lbl.setStyleSheet("color: #3b82f6; font-weight: 600;")
+
+        def run_fetch() -> None:
+            try:
+                from nikki.mind import embed_model
+                embed_model.fetch()
+                self.embed_finished.emit(True, "Semantic Recall Model ready (all-MiniLM-L6-v2)!")
+            except Exception as exc:
+                self.embed_finished.emit(False, str(exc))
+
+        threading.Thread(target=run_fetch, daemon=True).start()
+
+    def _on_embed_done(self, ok: bool, msg: str) -> None:
+        self._embed_download_btn.setEnabled(True)
+        if ok:
+            self._embed_status_lbl.setText("✓ " + msg)
+            self._embed_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+            if not self._embed_recall_chk.isChecked():
+                self._embed_recall_chk.setChecked(True)
+        else:
+            self._embed_status_lbl.setText(f"❌ {msg}")
+            self._embed_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
+        self._check_all_model_statuses()
+
     def _on_save_llm_config(self) -> None:
         url = self._llm_url_input.text().strip()
         model = self._llm_model_input.text().strip()
         key = self._api_key_input.text().strip()
         prov_idx = self._llm_provider_combo.currentIndex()
-        backend = "local" if prov_idx == 4 else "cloud"
+        backend = self._llm_backend_combo.currentData() or ("local" if prov_idx == 4 else "cloud")
+        resp_len = self._response_length_combo.currentData() or "short"
 
         if url:
             os.environ["NIKKI_LLM_BASE_URL"] = url
         if model:
             os.environ["NIKKI_LLM_MODEL"] = model
         os.environ["NIKKI_LLM_BACKEND"] = backend
+        os.environ["NIKKI_RESPONSE_LENGTH"] = resp_len
         if key:
             os.environ["NIKKI_LLM_API_KEY"] = key
             keystore.set_secret("NIKKI_LLM_API_KEY", key)
@@ -2032,6 +2200,7 @@ class NikkiAppWindow(QMainWindow):
                 "NIKKI_LLM_BASE_URL": url,
                 "NIKKI_LLM_MODEL": model,
                 "NIKKI_LLM_BACKEND": backend,
+                "NIKKI_RESPONSE_LENGTH": resp_len,
             }
             update_env(keystore.ENV_PATH, updates)
         except Exception:
@@ -2042,12 +2211,11 @@ class NikkiAppWindow(QMainWindow):
         self._check_all_model_statuses()
         QMessageBox.information(
             self,
-            "LLM Settings Saved",
-            f"AI Brain configuration has been saved and applied!\n\n"
-            f"• Engine: {self._llm_provider_combo.currentText()}\n"
-            f"• Base URL: {url}\n"
-            f"• Model: {model}\n\n"
-            "Nikki will now use this brain for conversations and reasoning.",
+            "Brain saved",
+            f"Saved! Nikki will use this brain from now on.\n\n"
+            f"• Brain: {self._llm_provider_combo.currentText()}\n"
+            f"• Model: {model}\n"
+            f"• Reply length: {resp_len}",
         )
 
     def _on_toggle_local_brain(self) -> None:
@@ -2099,10 +2267,19 @@ class NikkiAppWindow(QMainWindow):
     def _on_save_profile(self) -> None:
         name = self._user_name_input.text().strip()
         city = self._city_input.text().strip()
+        updates = {}
         if name:
             os.environ["NIKKI_OWNER_NAME"] = name
+            updates["NIKKI_OWNER_NAME"] = name
         if city:
             os.environ["NIKKI_HOME_LOCATION"] = city
+            updates["NIKKI_HOME_LOCATION"] = city
+        if updates:
+            try:
+                from nikki.core.env_file import update_env
+                update_env(keystore.ENV_PATH, updates)
+            except Exception:
+                pass
         QMessageBox.information(self, "Profile Saved", f"Profile updated for {name} ({city}).")
 
     def _on_open_logs(self) -> None:

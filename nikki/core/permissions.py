@@ -10,9 +10,59 @@ Provides explicit consent management for:
 """
 from __future__ import annotations
 
+import ipaddress
+import socket
+import urllib.parse
 
 from nikki.core import config
 from nikki.core.save import load_json, save_json_atomic
+
+_LOCAL_HOSTS = frozenset({"localhost", "localhost.localdomain", "ip6-localhost"})
+
+
+def _is_unsafe_ip(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+    except ValueError:
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def validate_public_http_url(url: str, *, resolve_dns: bool = False) -> tuple[bool, str]:
+    """Allow only public http/https URLs (rejects file://, localhost, and private/loopback IPs)."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False, "A non-empty http/https URL is required."
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except Exception:
+        return False, f"Malformed URL: '{raw}'"
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False, f"Unsupported URL scheme '{parsed.scheme}': only http/https allowed."
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return False, "URL has no valid hostname."
+    if host in _LOCAL_HOSTS or host.endswith(".localhost") or host.endswith(".local"):
+        return False, f"Refusing local/internal host '{host}'."
+    if _is_unsafe_ip(host):
+        return False, f"Refusing private/internal IP address '{host}'."
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except socket.gaierror:
+            return True, ""
+        for info in infos:
+            addr = info[4][0]
+            if _is_unsafe_ip(addr):
+                return False, f"Refusing private/internal destination address for '{host}'."
+    return True, "Allowed"
 
 PERMISSIONS_FILE = config.DATA_DIR / "permissions.json"
 

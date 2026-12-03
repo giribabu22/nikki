@@ -300,7 +300,8 @@ def test_parse_structured_reply_markdown_fenced_json():
 
 def test_parse_structured_reply_json_but_no_speech_key_degrades():
     reply = llm._parse_structured_reply('{"emotion": "happy"}')
-    assert reply == llm.LlmReply('{"emotion": "happy"}', None)
+    # JSON has valid emotion but no speech: keep emotion, raw as speech
+    assert reply == llm.LlmReply('{"emotion": "happy"}', "happy")
 
 
 def test_parse_structured_reply_json_array_degrades():

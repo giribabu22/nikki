@@ -27,6 +27,7 @@ EXPLORE = "EXPLORE"
 OBSERVE = "OBSERVE"
 REST = "REST"
 NAP = "NAP"
+SLEEP = "SLEEP"
 PLAY = "PLAY"
 GET_ATTENTION = "GET_ATTENTION"
 STAY_NEAR_USER = "STAY_NEAR_USER"
@@ -36,6 +37,11 @@ WANDER = "WANDER"
 SUPPORT_FOCUS = "SUPPORT_FOCUS"
 
 _FOCUS_SETTLE_MINUTES = 25.0
+
+
+def _is_sleep_hour(hour: int) -> bool:
+    h = int(hour) % 24
+    return h >= 23 or h < 6
 
 
 @dataclass(frozen=True)
@@ -112,6 +118,13 @@ GOALS: tuple[Goal, ...] = (
         duration_s=(120.0, 300.0),
         cooldown_s=600.0,
         eligible=lambda s: not _busy(s) and s.sleepiness >= 75.0,
+    ),
+    Goal(
+        SLEEP,
+        priority=4.0,
+        duration_s=(300.0, 900.0),
+        cooldown_s=180.0,
+        eligible=lambda s: not _busy(s) and _is_sleep_hour(s.hour) and (not s.working or s.idle_ticks >= 2 or s.sleepiness >= 40.0),
     ),
     Goal(
         PLAY,
@@ -198,6 +211,7 @@ STYLES: dict[str, GoalStyle] = {
     PEEK_AT_WINDOW: GoalStyle(mood="curious", roam="observe", follow=0.5),
     REST: GoalStyle(mood="content", stay=True, sit=1.0, follow=0.0),
     NAP: GoalStyle(mood="sleepy", stay=True, follow=0.0),
+    SLEEP: GoalStyle(mood="sleepy", stay=True, sit=1.0, follow=0.0),
     SUPPORT_FOCUS: GoalStyle(mood="content", stay=True, sit=1.0, follow=0.0),
     DANCE: GoalStyle(mood="excited", stay=True, follow=0.0),
     PLAY: GoalStyle(mood="playful", follow=3.0, sit=0.0, pause=0.5),
@@ -211,17 +225,21 @@ def style_for(name: str | None) -> GoalStyle:
 
 
 RHYTHM: dict[str, dict[str, float]] = {
-    "morning": {EXPLORE: 2.0, OBSERVE: 1.5, PEEK_AT_WINDOW: 1.5, NAP: 0.3, REST: 0.5},
-    "midday": {PLAY: 1.8, GET_ATTENTION: 1.3, DANCE: 1.3, EXPLORE: 1.2},
-    "evening": {STAY_NEAR_USER: 2.0, DANCE: 1.5, PLAY: 1.2, EXPLORE: 0.7},
-    "late_evening": {STAY_NEAR_USER: 2.0, REST: 1.8, PLAY: 0.5, EXPLORE: 0.5},
-    "night": {NAP: 2.5, REST: 2.0, STAY_NEAR_USER: 1.5, PLAY: 0.3, EXPLORE: 0.3, DANCE: 0.5},
+    "morning": {EXPLORE: 2.0, OBSERVE: 1.5, PEEK_AT_WINDOW: 1.5, NAP: 0.3, REST: 0.5, SLEEP: 0.05},
+    "midday": {PLAY: 1.8, GET_ATTENTION: 1.3, DANCE: 1.3, EXPLORE: 1.2, SLEEP: 0.05},
+    "evening": {STAY_NEAR_USER: 2.0, DANCE: 1.5, PLAY: 1.2, EXPLORE: 0.7, SLEEP: 0.05},
+    "late_evening": {STAY_NEAR_USER: 2.0, REST: 1.8, PLAY: 0.5, EXPLORE: 0.5, SLEEP: 0.4},
+    "night": {SLEEP: 5.0, NAP: 2.5, REST: 2.0, STAY_NEAR_USER: 1.0, PLAY: 0.05, EXPLORE: 0.05, DANCE: 0.02},
 }
+_LUNCH_HOURS = (12, 13)
+_LUNCH = {REST: 1.8, STAY_NEAR_USER: 1.5, OBSERVE: 1.3, PLAY: 0.6}
 _SIESTA_HOURS = (14, 15)
 _SIESTA = {REST: 2.0, NAP: 2.0, PLAY: 0.8}
 
 
 def rhythm_weight(goal: str, hour: int) -> float:
+    if hour in _LUNCH_HOURS and goal in _LUNCH:
+        return _LUNCH[goal]
     if hour in _SIESTA_HOURS and goal in _SIESTA:
         return _SIESTA[goal]
     return RHYTHM.get(bucket_for_hour(hour), {}).get(goal, 1.0)

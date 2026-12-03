@@ -58,8 +58,9 @@ class DirectorMixin:
                 or self._celebrating()
                 or now < self._dancing_until
                 or self._forced_action is not None
+                or getattr(self, "_sim_action", None) is not None
             ),
-            napping=self._os_idle_napping,
+            napping=self._os_idle_napping or getattr(self, "_night_sleeping", False),
             focus_mode=self._focus_mode,
             wandering=self._is_wandering and not self._following,
             cursor_play=self._following,

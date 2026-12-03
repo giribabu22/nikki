@@ -240,8 +240,8 @@ first, then the 2D skins. She switches live, and the choice is saved.
 
 | Avatar | Kind | In this repo? | Notes |
 |---|---|---|---|
-| **Michelle** (default) | 3D, realistic young woman | yes | idle, walk, run, samba, wave, cheer, nod, head shake, seated pose, surprise |
-| **Robot** | 3D, cute robot | yes (CC0) | walking, running, dance, sit and stand, wave, yes/no, thumbs up, jump |
+| **Robot** (public default) | 3D, cute robot | yes (CC0, bundled in installers) | walking, running, dance, sit and stand, wave, yes/no, thumbs up, jump |
+| **Michelle** | 3D, realistic young woman | local dev only (excluded from public installers) | idle, walk, run, samba, wave, cheer, nod, head shake, seated pose, surprise |
 | CloneX | 3D, mocap humanoid | no, local only | used automatically if installed (see THIRD_PARTY_NOTICES.md) |
 | Anime Nikki | 3D, chibi anime girl | no, local only | used automatically if installed |
 | Nikki (classic), Milo, Coco, Pip | 2D sprite skins | yes | hand-drawn Nikki, plus three generated skins (`python -m nikki.avatar.make_avatar`) |
@@ -335,12 +335,12 @@ Full design: [docs/CHARACTER.md](docs/CHARACTER.md), "Behavior Director".
 Each avatar speaks in its own voice. Three engines can speak, all through
 the same pipeline (mouth sync, interruptions, mood delivery):
 
-- **Kokoro (the default).** A small neural voice (Kokoro-82M) that runs on
+- **Kokoro (source installs, optional).** A small neural voice (Kokoro-82M) that runs on
   the CPU through ONNX Runtime: no GPU, about 0.5 GB of RAM, a 4-second line
   in 1-2 seconds. Its files (~340 MB) download once, on first use, and are
   checked against pinned checksums. Each avatar gets a preset voice or a
   blend of two, nudged in pitch (below). `NIKKI_KOKORO_MODEL=int8` uses the
-  smaller, slower model file.
+  smaller, slower model file. (Public MIT Windows installers omit GPL-3.0 `phonemizer`/`espeakng-loader` and use Windows' built-in voice by default; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).)
 - **OmniVoice (opt-in, `NIKKI_TTS_BACKEND=omnivoice`).** Each voice is
   designed once on your machine from a short description, checked to be real
   speech, and saved, so it never drifts (delete the saved file for a fresh

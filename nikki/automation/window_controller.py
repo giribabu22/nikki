@@ -210,7 +210,7 @@ def open_file_in_editor(file_path: str, line: int = 1, editor: str = "code") -> 
             code_bin = shutil.which("code") or shutil.which("code.cmd")
             if code_bin:
                 arg = f"{full_path}:{max(1, int(line))}"
-                subprocess.Popen([code_bin, "-g", arg], shell=True)
+                subprocess.Popen([code_bin, "-g", arg])
                 time.sleep(0.3)
                 focus_target("code")
                 return True, f"Opened {os.path.basename(full_path)} at line {line} in VS Code."

@@ -381,10 +381,15 @@ class BrowserWorker:
             elif kind == "tick":
                 self._browser_tick(browser)
             elif kind == "command":
-                if rest[1:] == ["typed"]:
+                is_typed = rest[1:] == ["typed"]
+                if is_typed:
                     with _TYPED_LOCK:
                         self._typed_waiting = max(0, getattr(self, "_typed_waiting", 0) - 1)
-                self._run_command(browser, rest[0])
+                self._current_command_typed = is_typed
+                try:
+                    self._run_command(browser, rest[0])
+                finally:
+                    self._current_command_typed = False
             elif kind == "answer":
                 self._listen_for_answer(browser)
             elif kind == "answer_question":
@@ -657,8 +662,9 @@ class BrowserWorker:
 
     def _run_command(self, browser: Browser, phrase: str) -> None:
         """Menu-triggered command or typed chat input (see submit_command).
-        If her response asks a question, automatically transition to listening
-        for the user's answer hands-free!"""
+        Voice/menu responses that ask a question automatically open the mic;
+        typed chat inputs keep control with the chat bar."""
+        typed = getattr(self, "_current_command_typed", False)
         if self._needs_reauth():
             try:
                 if not self._reverify():
@@ -672,7 +678,7 @@ class BrowserWorker:
         self._question_pending = False
         try:
             self._respond(phrase, browser)
-            if getattr(self, "_question_pending", False) and not self.state.muted and not self._typed_pending():
+            if not typed and getattr(self, "_question_pending", False) and not self.state.muted and not self._typed_pending():
                 self._question_pending = False
                 if self._wait_until_question_asked() and not self._typed_pending():
                     self.bus.publish("state_changed", status="listening")
@@ -680,6 +686,8 @@ class BrowserWorker:
                     self.bus.publish("state_changed", status="thinking")
                     if spoken and not follow_up.is_quiet_closer(spoken):
                         self._converse(spoken, browser)
+            else:
+                self._question_pending = False
         finally:
             self._in_conversation = False
             self.bus.publish("state_changed", status="idle")
@@ -747,6 +755,9 @@ class BrowserWorker:
         self._propose_weekly_review()
         suggestions_module.run_tick(self.state)
         self.state.routine.check()
+        check_phase = getattr(self.state.routine, "check_phase", None)
+        if check_phase is not None:
+            check_phase()
         self.state.daily_announcer.check()
         self.state.uptime_watcher.check()
 
@@ -764,6 +775,11 @@ class BrowserWorker:
 class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, ReactionsMixin, EmotionMixin, AgendaMixin, MenuMixin, HandPlayMixin, Avatar3DMixin, DirectorMixin, QWidget):
     talk_hotkey_pressed = Signal()
     quit_requested_signal = Signal()
+    _ui_dispatch = Signal(object)
+
+    def _invoke_ui_callback(self, fn) -> None:
+        if callable(fn):
+            fn()
 
     def _on_talk_hotkey(self) -> None:
         """Ctrl+Alt+N (or NIKKI_TALK_HOTKEY) from any app: exactly a tap --
@@ -866,6 +882,8 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._mouth_open = False
         self._mouth_level = 0.0
         self._phase = 0.0
+        self._ui_dispatch.connect(self._invoke_ui_callback, Qt.QueuedConnection)
+        self._ui_dispatch_ready = True
         self.quit_requested_signal.connect(self._quit_with_farewell, Qt.QueuedConnection)
         worker.bus.subscribe("state_changed", self._apply_status)
         worker.bus.subscribe("user_said", lambda text="": self._show_user_speech(text))
@@ -876,6 +894,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         worker.bus.subscribe("habit_detected", self._on_habit_detected)
         worker.bus.subscribe("milestone_reached", self._on_milestone_reached)
         worker.bus.subscribe("routine_transition", self._on_routine_transition)
+        worker.bus.subscribe("routine_phase_changed", self._on_routine_phase_changed)
         worker.bus.subscribe("break_suggested", self._on_break_suggested)
         worker.bus.subscribe("proactive_vision_insight", self._on_vision_insight)
         worker.bus.subscribe("morning_briefing_due", self._on_morning_briefing_due)
@@ -959,6 +978,12 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._forced_action: str | None = None
         self._muted_by_pose = False
         self._forced_until = 0.0
+        self._sim_action: str | None = None
+        self._sim_until = 0.0
+        self._sim_seq_token = 0
+        self._sim_sequence_name: str | None = None
+        self._sim_step_caption: str | None = None
+        self._night_sleeping = False
         self._init_hand_play()
         self._init_director()
         worker.bus.subscribe("behavior_mode", self._refresh_tray_tooltip)
@@ -1124,6 +1149,16 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._top_timer.timeout.connect(self._keep_on_top)
         self._top_timer.start(_TOP_CHECK_MS)
 
+        QTimer.singleShot(25_000, self._run_initial_routine_phase)
+
+    def _run_initial_routine_phase(self) -> None:
+        routine_sched = getattr(self.worker.state, "routine", None)
+        if routine_sched is None or not hasattr(routine_sched, "current_phase"):
+            return
+        if self.status != "idle" or self._drag_offset is not None or self._forced_action is not None:
+            return
+        self._on_routine_phase_changed(to_phase=routine_sched.current_phase())
+
 
     def _on_gaze_calibration_done(self, ok: bool = False, reason: str | None = None, **_ignored) -> None:
         """M5: hide the dots and say how it went -- a direct reply to the
@@ -1160,7 +1195,6 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         win.activateWindow()
         if note is not None:
             note.dismiss()
-
 
     def start_onboarding(self) -> None:
         """First start: open the Hub on its Guide tab and walk through the
@@ -1230,7 +1264,7 @@ def run() -> None:
     from nikki.ui import ui_onboarding
     if not ui_onboarding.needs_onboarding():
         from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
-        QTimer.singleShot(600, lambda: prompt_permissions_if_needed(parent=bubble))
+        prompt_permissions_if_needed(parent=bubble)
 
     if "--app" in sys.argv or "--hub" in sys.argv or os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"):
         QTimer.singleShot(100, bubble.open_app_window)

@@ -533,6 +533,34 @@ export on onnxruntime (`nikki/mind/embed_model.py`): identical vectors
 ~650 MB. The `embeddings` extra is gone; re-run
 `python scripts/fetch_embed_model.py` once to fetch the ONNX file.
 
+## 2026-12-02: v4.0.0 public-release hardening
+
+1. *MIT & public-asset compliance.* Public PyInstaller specs
+   ([packaging/nikki.spec](../packaging/nikki.spec), [packaging/nikki_slim.spec](../packaging/nikki_slim.spec))
+   exclude GPL-3.0 Kokoro dependencies (`phonemizer`, `espeakng_loader`),
+   non-distributed assets (`clonex/`, `mira/`, `kakeruze.glb`, `art/`), and
+   Mixamo assets (`michelle/`, `xbot/`), defaulting public builds to the CC0
+   `robot` 3D avatar (`nikki/avatar/avatar_3d.py`, `nikki/avatar/appearance.py`).
+2. *Installed vs. portable data separation.* `scripts/build_package.py` and
+   [packaging/installer.iss](../packaging/installer.iss) no longer ship a
+   `data/` directory, `models_ready.json`, `.browser_profile/`, or
+   `portable.txt` inside installed builds, so user state stays in
+   `%LOCALAPPDATA%\Nikki`.
+3. *Permissions & security.* Enforced OS permissions across mic capture
+   (`mic_access`), camera opens (`camera_access`), screen inspection
+   (`screen_inspection`), calendar/info fetches (`personal_info`), and MCP/browser
+   tools; blocked sensitive workspace paths (`data/`, `secrets.json`, keys);
+   shared SSRF validation across browser & `.ics` calendar fetches; required
+   voice+planner confirmation for `TERMINAL_EXECUTE`; dropped `shell=True`
+   from VS Code launch; escaped chat HTML in the Hub; moved fallback
+   passphrase lookup to encrypted `keystore.py`; and replaced background-thread
+   OpenCV preview enrollment with headless `face_auth.learn_face()`.
+4. *Neutral defaults & Hub UX.* Global RSS news headlines, `NIKKI_TRANSLATE_TARGET=en`,
+   international crisis helpline text, opt-in `NIKKI_DEV_TOOLS` /
+   `NIKKI_GOLD_FEATURES` flags (off by default), dynamic Hub 3D model and
+   2D skin dropdowns, accurate voice status/download labels, and installer
+   launch from the auto-updater dialog.
+
 ## 2026-12-03: web tasks in her own browser (off by default)
 
 Nikki can now research, compare and fill in forms in a separate Edge window

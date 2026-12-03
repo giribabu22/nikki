@@ -24,6 +24,15 @@ DEFAULT_OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
 
 RECOMMENDED_MODELS = [
     {
+        "id": "smollm2:360m",
+        "name": "SmolLM2 (360M)",
+        "tag": "smollm2:360m",
+        "size": "~271 MB",
+        "min_ram_gb": 2.0,
+        "desc": "Smallest & fastest local model. Minimal RAM and download size.",
+        "badge": "🪶 Lightest",
+    },
+    {
         "id": "llama3.2:3b",
         "name": "Meta Llama 3.2 (3B)",
         "tag": "llama3.2:3b",
@@ -246,31 +255,39 @@ def pull_model(
             if response.status_code != 200:
                 return False, f"Server returned error code {response.status_code}: {response.text[:120]}"
 
+            saw_success = False
             for line in response.iter_lines(decode_unicode=True):
                 if not line:
                     continue
                 try:
                     chunk = json.loads(line)
-                    status = chunk.get("status", "")
-                    completed = chunk.get("completed", 0)
-                    total = chunk.get("total", 0)
+                except ValueError:
+                    continue
 
-                    pct = 0
-                    if total and total > 0:
-                        pct = int((completed / total) * 100)
-                        pct = max(0, min(100, pct))
-                        msg = f"{status}: {completed // (1024 * 1024)} MB / {total // (1024 * 1024)} MB ({pct}%)"
-                    else:
-                        msg = status
+                if chunk.get("error"):
+                    return False, f"Pull failed: {chunk['error']}"
 
-                    if progress_cb:
-                        progress_cb(pct, msg)
+                status = chunk.get("status", "")
+                completed = chunk.get("completed", 0)
+                total = chunk.get("total", 0)
 
-                    if chunk.get("status") == "success":
-                        return True, f"✓ Model '{model_tag}' downloaded and ready!"
-                except Exception:
-                    pass
+                pct = 0
+                if total and total > 0:
+                    pct = int((completed / total) * 100)
+                    pct = max(0, min(100, pct))
+                    msg = f"{status}: {completed // (1024 * 1024)} MB / {total // (1024 * 1024)} MB ({pct}%)"
+                else:
+                    msg = status
 
+                if progress_cb:
+                    progress_cb(pct, msg)
+
+                if status == "success":
+                    saw_success = True
+                    return True, f"✓ Model '{model_tag}' downloaded and ready!"
+
+        if not saw_success:
+            return False, f"Download stream ended before '{model_tag}' finished pulling."
         return True, f"✓ Model '{model_tag}' downloaded successfully!"
     except requests.exceptions.Timeout:
         return False, f"Download timed out while downloading '{model_tag}'."

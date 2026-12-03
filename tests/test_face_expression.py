@@ -108,6 +108,39 @@ def test_her_smile_back():
     assert decision is not None and decision.animation_hint in ("look_at_user", "hop")
 
 
+def _full_face(smile: float = 0.0, sad: float = 0.0, eye_open: float = 0.35, mouth_open: float = 0.0):
+    """478 landmarks including eye vertical spans + lower lip for sad/tired tests."""
+    points = _face(smile=smile - 0.8 * sad, mouth_open=mouth_open)
+    if sad > 0:
+        corner_y = 0.60 + 0.012 * sad
+        points[fe.MOUTH_LEFT] = SimpleNamespace(x=0.42, y=corner_y)
+        points[fe.MOUTH_RIGHT] = SimpleNamespace(x=0.58, y=corner_y)
+        points[fe.UPPER_LIP] = SimpleNamespace(x=0.5, y=0.59)
+    half_h = 0.04 * eye_open
+    points[fe.EYE_LEFT_OUTER] = SimpleNamespace(x=0.36, y=0.40)
+    points[fe.LEFT_EYE_INNER] = SimpleNamespace(x=0.44, y=0.40)
+    points[fe.LEFT_EYE_TOP] = SimpleNamespace(x=0.40, y=0.40 - half_h)
+    points[fe.LEFT_EYE_BOTTOM] = SimpleNamespace(x=0.40, y=0.40 + half_h)
+    points[fe.EYE_RIGHT_OUTER] = SimpleNamespace(x=0.56, y=0.40)
+    points[fe.RIGHT_EYE_INNER] = SimpleNamespace(x=0.64, y=0.40)
+    points[fe.RIGHT_EYE_TOP] = SimpleNamespace(x=0.60, y=0.40 - half_h)
+    points[fe.RIGHT_EYE_BOTTOM] = SimpleNamespace(x=0.60, y=0.40 + half_h)
+    return points
+
+
+def test_sad_and_tired_expressions_detected_after_hold():
+    tracker = fe.ExpressionTracker()
+    _run(tracker, _seconds(_full_face(), 2.0))
+
+    sad_events = _run(tracker, _seconds(_full_face(sad=1.0), 2.0), start=2.0)
+    assert any(ev[1] == ["user_sad"] for ev in sad_events)
+    assert emotion_rules.rule_for("user_sad") is not None
+
+    tired_events = _run(tracker, _seconds(_full_face(eye_open=0.14), 2.5), start=5.0)
+    assert any(ev[1] == ["user_tired"] for ev in tired_events)
+    assert emotion_rules.rule_for("user_tired") is not None
+
+
 def test_the_camera_loop_feeds_the_tracker():
     import inspect
 

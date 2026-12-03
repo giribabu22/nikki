@@ -4,6 +4,7 @@ Exposes safe, curated development tools: git status, test execution, error diagn
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -100,7 +101,12 @@ def get_git_diff_summary(limit_files: int = 5, repo_path: str = "") -> str:
 def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
     """Run pytest test suite or specific test file, reporting results and any failures."""
     root = _get_project_root()
-    py_exe = sys.executable
+    if getattr(sys, "frozen", False):
+        py_exe = shutil.which("python") or shutil.which("python3")
+        if not py_exe:
+            return "Cannot run tests from the standalone app: no external Python interpreter found on PATH."
+    else:
+        py_exe = sys.executable
 
     cmd = [py_exe, "-m", "pytest"]
     if test_target.strip():
@@ -153,16 +159,23 @@ def diagnose_terminal_error() -> str:
         from nikki.perception.screen_inspector import inspect_screen
 
         info = inspect_screen()
+        context = f"in {info.active_app} ({info.active_title})" if info.active_app else ""
         if info.detected_errors:
-            err = info.detected_errors[0]
-            context = f"in {info.active_app} ({info.active_title})" if info.active_app else ""
-            return f"Found error {context}: {err.error_type} - {err.message} (file: {err.file_path}, line: {err.line_number})."
+            preview = "; ".join(str(err) for err in info.detected_errors[:2])
+            return f"Found error {context}: {preview}."
 
-        if info.terminal_buffer:
-            for line in reversed(info.terminal_buffer.splitlines()[-15:]):
+        if info.terminal_info:
+            term_title, term_text = info.terminal_info
+            for line in reversed((term_text or "").splitlines()[-15:]):
                 clean = line.strip()
                 if any(k in clean.lower() for k in ("error:", "exception:", "traceback", "failed")):
-                    return f"Detected terminal issue: '{clean}'"
+                    return f"Detected terminal issue ({term_title}): '{clean}'"
+
+        if info.active_text:
+            for line in reversed(info.active_text.splitlines()[-15:]):
+                clean = line.strip()
+                if any(k in clean.lower() for k in ("error:", "exception:", "traceback", "failed")):
+                    return f"Detected issue {context}: '{clean}'"
 
         return "No errors currently detected in open terminals or foreground windows."
     except Exception as exc:

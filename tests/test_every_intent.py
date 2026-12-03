@@ -259,6 +259,11 @@ PHRASES: dict[str, list[str]] = {
     "MCP_GIT_STATUS": ["git status"],
     "MCP_RUN_TESTS": ["run tests"],
     "MCP_DIAGNOSE_ERROR": ["diagnose error"],
+    "ROUTINE_DAY_TOUR": ["simulate daily routine"],
+    "ROUTINE_EVENING": ["evening routine"],
+    "ROUTINE_LUNCH": ["lunch routine"],
+    "ROUTINE_MORNING": ["morning routine"],
+    "ROUTINE_NIGHT": ["night routine"],
 }
 
 

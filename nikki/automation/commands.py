@@ -963,6 +963,7 @@ def _plan_with_tools(
     result = AIPlanner(state, browser=browser).plan_and_run(prompt, history_msgs)
     if not result.ok:
         return False
+    spoke = False
     if result.final_speech:
         from nikki.ai import intelligence, reply_guard
         speech, stage_body = intelligence.clean_for_conversation_ux(result.final_speech)
@@ -973,7 +974,8 @@ def _plan_with_tools(
             emotion = "happy" if has_music else "content"
             body = stage_body or ("dance" if has_music else None)
             tts.perform(speech, emotion=emotion, body=body)
-    return bool(result.steps or result.final_speech)
+            spoke = True
+    return bool(result.steps or spoke)
 
 
 _THINKING_AFTER_S = 2.5
@@ -1066,6 +1068,12 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
                 if state.bus is not None:
                     state.bus.publish("llm_emotion", emotion=emotion)
             if sentence:
+                if reply_emotion is None:
+                    inferred = llm.infer_emotion(sentence)
+                    if inferred:
+                        reply_emotion = inferred
+                        if state.bus is not None:
+                            state.bus.publish("llm_emotion", emotion=inferred)
                 spoke = True
                 queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), body=body, wait=False))
                 if len(queued) > 1:
@@ -1135,18 +1143,23 @@ _ANSWER_INTENTS = frozenset({"CONFIRM", "CANCEL"})
 _ACTION_RE = re.compile(
     r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
     r"weather|forecast|temperature|rain(ing)?|music|song|playlist|interview|practi[cs]e|remember|note|"
-    r"focus|disturb|cpu|battery|charge|power|disk|system|time|date|screenshot|lock|click|type|window|notepad|app|set|turn (on|off)|check|"
-    r"switch|close|minimize|restore|maximize|snap|save|terminal|powershell|cmd|browser|tab|tabs|reload|refresh|navigate|zoom|"
-    r"volume|mute|unmute|"
-    r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm)|"
-    r"can you|could you|would you|will you|please|i want you to|i need you to|help me|capabilities|skills|what can you do|things you can do)\b"
+    r"focus|disturb|cpu|ram|memory|battery|charge|power|disk|system|time|date|screenshot|lock|click|type|window|notepad|app|set|turn (on|off)|check|"
+    r"switch|close|minimize|restore|maximize|snap|move|arrange|tile|split|edge|(?:left|right) (?:side|half)|save|terminal|powershell|cmd|browser|tab|tabs|reload|refresh|navigate|zoom|"
+    r"volume|mute|unmute|read (?:a |the |this |my )?file|summar(?:ize|y)|git status|git diff|run (?:the )?tests|diagnose|"
+    r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm))\b"
+)
+_META_CHAT_RE = re.compile(
+    r"\b(?:what can you do|things you can do|your capabilities|your skills|who are you|"
+    r"tell me about yourself|give (?:me )?(?:very )?short answers?|shorter answers?|answer in short|be brief)\b",
+    re.IGNORECASE,
 )
 
 
 def _wants_action(text: str) -> bool:
-    """Might this need one of the planner's tools? Generous on purpose: a
-    false positive only costs the streamed reply, a false negative a task
-    she could have done."""
+    """Might this need one of the planner's tools? Excludes pure meta/chat requests
+    like asking Nikki to give shorter answers or describing her capabilities."""
+    if _META_CHAT_RE.search(text):
+        return False
     return bool(_ACTION_RE.search(text))
 
 
@@ -1331,9 +1344,10 @@ def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, bro
     the exchange. False if the model couldn't be reached."""
     history_msgs = conv.build_history() if conv is not None else []
     use_tools = tools and AI_TOOLS and _wants_action(spoken_text.lower())
-    replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs, browser=browser)) or _stream_ai_reply(
-        state, spoken_text, history_msgs
-    )
+    with llm.interactive_turn():
+        replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs, browser=browser)) or _stream_ai_reply(
+            state, spoken_text, history_msgs
+        )
     reflector = getattr(state, "reflector", None)
     if replied and reflector is not None:
         reflector.note_exchange()
@@ -1372,7 +1386,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         if _WAKE_RE.search(text):
             state.muted = False
             state.focus_until = None
-            _say(state, "I'm back, Boss.", "happy", reason="I woke back up because you called my name while I was muted.")
+            if bus is not None:
+                bus.publish("companion_request", mode="wake_up")
+            wake_line = f"I'm back, {OWNER_NAME}." if OWNER_NAME and OWNER_NAME != "Boss" else "I'm back."
+            _say(state, wake_line, "happy", reason="I woke back up because you called my name while I was muted.")
             _action_done(state, "unmute")
         elif _muted_reminder_due():
             _say(state, _MUTED_REMINDER, reason="I reminded you I was muted because you spoke without waking me first.")
@@ -1389,14 +1406,38 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
             line = f"Okay, quiet for {minutes} minutes. Call my name if you need me sooner."
         else:
             line = "Okay, I'll be quiet. Call my name when you want me back."
+            if bus is not None and "sleep" in text:
+                bus.publish("companion_request", mode="sleep")
         _say(state, line, reason="I went quiet because you asked me to.")
         _action_done(state, "mute", f"{int(quiet_for.total_seconds() // 60)} minutes" if quiet_for else "")
         return
 
     _feel_social_cue(spoken_text, state)
 
+    distress_level = llm.detect_distress(spoken_text)
+    if distress_level == "crisis":
+        if getattr(state, "journal", None) is not None:
+            state.journal.record("feeling", "user shared acute distress", {"mood": "nervous", "cause": "user_crisis"})
+        with _trace_scope(state, "I stayed supportive and shared crisis helpline resources because you sounded in deep distress.", source="care"):
+            _say(
+                state,
+                "I'm really glad you told me, and you don't have to carry this alone. "
+                "Please reach out to someone you trust right now, or contact your local crisis helpline "
+                "(such as 988 in the US/Canada, 111 in the UK, Tele-MANAS at 14416 in India, or findahelpline.com) for free 24/7 support.",
+                emotion="content",
+                reason="I offered calm crisis support because your message signaled acute distress.",
+            )
+        return
+
     if _resolve_open_thread(spoken_text, state):
         return
+
+    if distress_level == "distress" and llm.available():
+        if getattr(state, "journal", None) is not None:
+            state.journal.record("feeling", "user sounded overwhelmed", {"mood": "nervous", "cause": "user_distress"})
+        with _trace_scope(state, f"I replied gently because you sounded overwhelmed in {speech_arbiter.quote_snippet(spoken_text)}.", source="care"):
+            if _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
+                return
 
     if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
         return

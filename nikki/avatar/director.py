@@ -179,7 +179,7 @@ def mode_for(signals: DirectorSignals, attentive: bool = False) -> str:
         return HANDLED
     if s.status == "reacting" or s.performing:
         return PERFORMING
-    if s.napping or s.goal == goals.NAP:
+    if s.napping or s.goal in (goals.NAP, goals.SLEEP):
         return ASLEEP
     if attentive:
         return ATTENTIVE

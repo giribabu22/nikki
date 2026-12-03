@@ -184,6 +184,7 @@ class EmotionMixin:
         """Out of a nap with a stretch -- never straight from asleep to
         bouncing."""
         self._os_idle_napping = False
+        self._night_sleeping = False
         self._unanswered_checks = 0
         if sprites.STRETCH:
             self._set_action("stretch", sprites.STRETCH, on_done=lambda: self._set_action("idle", sprites.IDLE))

@@ -25,7 +25,7 @@ import time
 from PIL import Image, ImageGrab
 
 from nikki.ai import llm
-from nikki.core import debug_log
+from nikki.core import debug_log, permissions
 
 _ENV = "NIKKI_PROACTIVE_VISION"
 _COOLDOWN_S = 300.0
@@ -94,6 +94,8 @@ def _jpeg(image: Image.Image, quality: int = 80) -> bytes:
 def capture_screen_jpeg() -> bytes:
     """A JPEG of the window you're working in (the whole primary screen if
     that can't be found), or b"" when nothing could be captured."""
+    if not permissions.is_granted("screen_inspection"):
+        return b""
     image = _grab()
     return _jpeg(image) if image is not None else b""
 
@@ -107,12 +109,15 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
        to querying the text LLM with the structured screen context.
     4. If the LLM is unreachable, falls back to a deterministic spoken summary.
     """
+    if not permissions.is_granted("screen_inspection"):
+        return "Screen inspection is disabled in Nikki permissions."
     from nikki.perception.screen_inspector import inspect_screen
 
     structure = inspect_screen()
+    captured_jpeg = jpeg
 
     if llm.vision_available():
-        captured_jpeg = capture_screen_jpeg() if jpeg is None else jpeg
+        captured_jpeg = capture_screen_jpeg() if captured_jpeg is None else captured_jpeg
         if captured_jpeg:
             try:
                 vision_answer = llm.query_vision(
@@ -125,6 +130,23 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
                     return vision_answer.strip()
             except Exception as exc:
                 debug_log.log("vision", action="query_vision_failed", error=type(exc).__name__)
+
+    from nikki.perception import ocr as local_ocr
+    from nikki.perception.screen_inspector import _find_errors
+
+    if local_ocr.available() and not structure.ocr_text and (len(structure.active_text or "") < 120 or not structure.detected_errors):
+        ocr_text = ""
+        if captured_jpeg:
+            ocr_text = local_ocr.ocr_jpeg(captured_jpeg)
+        else:
+            img = _grab()
+            if img is not None:
+                ocr_text = local_ocr.ocr_image(img)
+        if ocr_text:
+            structure.ocr_text = ocr_text
+            for err in _find_errors(ocr_text):
+                if err not in structure.detected_errors:
+                    structure.detected_errors.append(err)
 
     prompt = structure.to_prompt(question)
     messages = [
@@ -194,6 +216,8 @@ class ProactiveVisionMonitor:
 
     def check_once(self, now: float | None = None) -> str | None:
         """One look; returns the remark it published, if any."""
+        if not permissions.is_granted("screen_inspection"):
+            return None
         now = time.monotonic() if now is None else now
         if now - self._last_remark_at < self._cooldown_s or not llm.available():
             return None

@@ -97,6 +97,47 @@ _ALLOWED_ROOTS = {
     "desktop": Path.home() / "Desktop",
     "projects": Path.home() / "Projects",
 }
+_BLOCKED_FILENAMES = frozenset({
+    ".env",
+    "secrets.json",
+    "permissions.json",
+    "crash_reports.json",
+    "updater.json",
+    "appearance.json",
+    "history.txt",
+    "events.jsonl",
+    "id_rsa",
+    "id_rsa.pub",
+    "id_ed25519",
+    "id_ed25519.pub",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+})
+_BLOCKED_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".kdbx", ".sqlite", ".db"})
+_BLOCKED_DIR_PARTS = frozenset({"data", ".browser_profile", ".git", ".ssh", ".aws", ".gnupg"})
+
+
+def _is_sensitive_path(candidate: Path) -> bool:
+    name = candidate.name.lower()
+    if name in _BLOCKED_FILENAMES or ".env." in name or name.startswith(".env"):
+        return True
+    if candidate.suffix.lower() in _BLOCKED_SUFFIXES:
+        return True
+    if any(tok in name for tok in ("secret", "credential", "token", "private_key")):
+        return True
+    parts_lower = {p.lower() for p in candidate.parts}
+    if parts_lower & _BLOCKED_DIR_PARTS:
+        return True
+    try:
+        from nikki.core import config
+        for protected_root in (config.DATA_DIR, config.BROWSER_PROFILE_DIR):
+            prot_resolved = protected_root.resolve()
+            if candidate == prot_resolved or prot_resolved in candidate.parents:
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def _resolve_safe_dir(directory: str) -> Path | None:
@@ -113,6 +154,53 @@ def _resolve_safe_dir(directory: str) -> Path | None:
     return None
 
 
+def _resolve_safe_file(file_path: str) -> Path | None:
+    raw = str(file_path or "").strip()
+    if not raw:
+        return None
+    candidate = Path(raw).expanduser()
+    roots = list(_ALLOWED_ROOTS.values()) + [Path.cwd().resolve()]
+    if not candidate.is_absolute():
+        for root in [Path.cwd().resolve(), *_ALLOWED_ROOTS.values()]:
+            joined = (root / candidate).resolve()
+            if joined.is_file():
+                candidate = joined
+                break
+        else:
+            return None
+    else:
+        candidate = candidate.resolve()
+    if _is_sensitive_path(candidate):
+        return None
+    for root in roots:
+        try:
+            root_resolved = root.resolve()
+            if candidate == root_resolved or root_resolved in candidate.parents:
+                return candidate
+        except Exception:
+            pass
+    return None
+
+
+@server.tool()
+def read_file(file_path: str, max_chars: int = 6000) -> str:
+    """Safely read a UTF-8 text file in Desktop, Documents, Downloads, Projects, or workspace for summarization."""
+    target = _resolve_safe_file(file_path)
+    if target is None or not target.is_file():
+        return f"Cannot access or find file '{file_path}'. Files must exist in Desktop, Documents, Downloads, Projects, or workspace (and secret files are restricted)."
+    limit = max(200, min(16000, int(max_chars)))
+    try:
+        content = target.read_text(encoding="utf-8", errors="replace")
+        truncated = len(content) > limit
+        snippet = content[:limit]
+        header = f"File: {target.name} ({len(content)} chars)"
+        if truncated:
+            header += f" [showing first {limit} chars]"
+        return f"{header}\n{snippet}"
+    except Exception as e:
+        return f"Error reading file '{target.name}': {str(e)}"
+
+
 @server.tool()
 def search_files(pattern: str, directory: str = "Documents", max_results: int = 25) -> str:
     """Search for files by wildcard pattern (e.g. '*.pdf', '*resume*') in allowed folders."""
@@ -124,7 +212,7 @@ def search_files(pattern: str, directory: str = "Documents", max_results: int = 
     matches: list[str] = []
     try:
         for item in target_dir.rglob(pattern):
-            if item.is_file():
+            if item.is_file() and not _is_sensitive_path(item):
                 size_kb = item.stat().st_size / 1024
                 mod_time = datetime.fromtimestamp(item.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
                 matches.append(f"{item.name} ({size_kb:.1f} KB, modified {mod_time}) -> {item.parent}")

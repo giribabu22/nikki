@@ -24,6 +24,7 @@ from nikki.core.config import DATA_DIR, WRITABLE_ROOT
 STORE_PATH = DATA_DIR / "secrets.json"
 ENV_PATH = WRITABLE_ROOT / ".env"
 API_KEY = "NIKKI_LLM_API_KEY"
+PASSPHRASE_KEY = "NIKKI_FALLBACK_PASSPHRASE"
 
 
 class _Blob(ctypes.Structure):
@@ -87,7 +88,10 @@ def get_secret(name: str, path: Path | None = None) -> str | None:
         return None
 
 
-def load_into_environ(path: Path | None = None, names: tuple[str, ...] = (API_KEY,)) -> None:
+def load_into_environ(
+    path: Path | None = None,
+    names: tuple[str, ...] = (API_KEY, PASSPHRASE_KEY),
+) -> None:
     """Fill each unset variable from the store. An empty value counts as unset
     (dotenv sets the blank `KEY=` line the migration leaves behind)."""
     for name in names:

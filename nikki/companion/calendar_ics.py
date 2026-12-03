@@ -17,12 +17,12 @@ import threading
 import time
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 import requests
 
-from nikki.core import config
+from nikki.core import config, permissions
 
 _CACHE_TTL_S = 300.0
 _CACHE_LOCK = threading.Lock()
@@ -318,18 +318,49 @@ def parse_ics(raw: str, target_date: date | None = None, local_tz=None) -> list[
 
 def read_ics_text(source: str | None = None, *, cache_ttl_s: float = _CACHE_TTL_S) -> str:
     """Read-only fetch from a local .ics path or http(s)/webcal URL."""
+    if not permissions.is_granted("personal_info"):
+        return ""
     resolved = normalize_source(source)
     if not resolved:
         return ""
     lower = resolved.lower()
     if lower.startswith(("http://", "https://")):
+        ok, _ = permissions.validate_public_http_url(resolved, resolve_dns=True)
+        if not ok:
+            return ""
         now = time.monotonic()
         with _CACHE_LOCK:
             cached = _FEED_CACHE.get(resolved)
             if cached is not None and (now - cached[0]) < cache_ttl_s:
                 return cached[1]
         try:
-            resp = requests.get(resolved, timeout=6)
+            current = resolved
+            resp = None
+            for _ in range(4):
+                try:
+                    resp = requests.get(current, timeout=6, allow_redirects=False)
+                except TypeError:
+                    resp = requests.get(current, timeout=6)
+                    final_url = str(getattr(resp, "url", "") or "").strip()
+                    if final_url:
+                        ok_final, _ = permissions.validate_public_http_url(final_url, resolve_dns=True)
+                        if not ok_final:
+                            return ""
+                    break
+                status = getattr(resp, "status_code", 200)
+                if isinstance(status, int) and status in (301, 302, 303, 307, 308):
+                    loc = (getattr(resp, "headers", None) or {}).get("Location", "").strip()
+                    if not loc:
+                        break
+                    nxt = urljoin(current, loc)
+                    ok_next, _ = permissions.validate_public_http_url(nxt, resolve_dns=True)
+                    if not ok_next:
+                        return ""
+                    current = nxt
+                    continue
+                break
+            if resp is None:
+                return ""
             resp.raise_for_status()
             text = resp.text
             with _CACHE_LOCK:

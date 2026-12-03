@@ -286,6 +286,12 @@ REACTIONS = {
     "hand_play_point": [
         {"lines": HAND_POINT_LINES, "cooldown_s": 2, "condition": "always", "animation": "random", "mood": "playful"},
     ],
+    "user_sad": [
+        {"lines": ["Hey, you seem a little down. I'm right here if you want to talk."], "cooldown_s": 300, "condition": "idle_and_not_dragging", "mood": "content"},
+    ],
+    "user_tired": [
+        {"lines": ["You look a bit worn out -- maybe take a quick water break or rest your eyes."], "cooldown_s": 300, "condition": "idle_and_not_dragging", "mood": "content"},
+    ],
 }
 
 

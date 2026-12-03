@@ -56,3 +56,7 @@ nikki/assets/art/
 /dist/
 *.egg-info/
 /import_times*.log
+
+# Editor config and generated render outputs
+.vscode/
+/out/

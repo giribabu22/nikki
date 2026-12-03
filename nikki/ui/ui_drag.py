@@ -86,6 +86,9 @@ class DragMixin:
         self._sitting_quiet = False
         self._quiet_sit_reason = None
         self._os_idle_napping = False
+        self._night_sleeping = False
+        if hasattr(self, "_cancel_sim_sequence"):
+            self._cancel_sim_sequence()
         self._on_action_done = None
         self._cancel_forced_pose()
 

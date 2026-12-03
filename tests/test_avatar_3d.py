@@ -45,7 +45,7 @@ def test_every_mapped_action_is_one_the_model_plays(model):
     assert mapped <= known, mapped - known
 
 
-@pytest.mark.parametrize("name,expected", [("clonex", "human"), ("Mira", "girl"), ("roubit", "robot"), ("", "michelle"), ("nope", "michelle")])
+@pytest.mark.parametrize("name,expected", [("clonex", "human"), ("Mira", "girl"), ("roubit", "robot"), ("", "robot"), ("nope", "robot")])
 def test_canonical_model(name, expected):
     assert canonical_model(name) == expected
 
@@ -147,7 +147,7 @@ def test_avatar_3d_model_persists_and_rejects_unknown(tmp_path):
     path = tmp_path / "appearance.json"
     a = Appearance(path=path)
     assert a.avatar_mode == "3d"
-    assert a.avatar_3d_model == "michelle"
+    assert a.avatar_3d_model == "robot"
     a.set_avatar_3d_model("robot")
     a.set_avatar_3d_model("dragon")
     assert Appearance(path=path).avatar_3d_model == "robot"
@@ -156,7 +156,7 @@ def test_avatar_3d_model_persists_and_rejects_unknown(tmp_path):
 def test_corrupt_avatar_3d_model_falls_back(tmp_path):
     path = tmp_path / "appearance.json"
     path.write_text('{"avatar_3d_model": "removed-model"}')
-    assert Appearance(path=path).avatar_3d_model == "michelle"
+    assert Appearance(path=path).avatar_3d_model == "robot"
 
 
 from nikki.avatar import avatar_3d as a3

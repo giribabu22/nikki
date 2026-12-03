@@ -19,7 +19,8 @@ _TOOL_RISK_MAP: Dict[str, RiskMode] = {
     "flush_dns_cache": RiskMode.REVERSIBLE,
 
     "search_files": RiskMode.READ_ONLY,
-    "create_folder_backup": RiskMode.READ_ONLY,
+    "read_file": RiskMode.READ_ONLY,
+    "create_folder_backup": RiskMode.REVERSIBLE,
     "organize_downloads": RiskMode.REVERSIBLE,
 
     "detailed_system_summary": RiskMode.READ_ONLY,
@@ -34,6 +35,10 @@ _TOOL_RISK_MAP: Dict[str, RiskMode] = {
     "run_project_tests": RiskMode.READ_ONLY,
     "diagnose_terminal_error": RiskMode.READ_ONLY,
     "open_editor_file": RiskMode.READ_ONLY,
+
+    "get_open_browser_tabs": RiskMode.READ_ONLY,
+    "fetch_webpage_summary": RiskMode.READ_ONLY,
+    "open_url_in_browser": RiskMode.REVERSIBLE,
 }
 
 

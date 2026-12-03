@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for building standalone Windows Nikki bundle (Phase 3)."""
 
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
@@ -8,13 +9,26 @@ ROOT = Path(SPECPATH).parent
 
 datas = [
     (str(ROOT / "nikki" / "assets"), "nikki/assets"),
-    (str(ROOT / "scripts" / "bootstrap_dependencies.py"), "scripts"),
+    (str(ROOT / "gold_dashboard.html"), "."),
     (str(ROOT / ".env.example"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "LICENSE"), "."),
-] + collect_data_files("mediapipe") + collect_data_files("faster_whisper") + collect_data_files("speech_recognition") + collect_data_files("ctranslate2") + collect_data_files("omnivoice")
+]
+for _pkg in (
+    "mediapipe",
+    "faster_whisper",
+    "speech_recognition",
+    "ctranslate2",
+    "litert_lm",
+    "onnxruntime",
+    "sounddevice",
+    "mcp",
+):
+    datas += collect_data_files(_pkg)
 
-binaries = collect_dynamic_libs("ctranslate2")
+binaries = []
+for _bin_pkg in ("ctranslate2", "litert_lm", "onnxruntime"):
+    binaries += collect_dynamic_libs(_bin_pkg)
 
 hiddenimports = [
     "pyaudio",
@@ -28,9 +42,8 @@ hiddenimports = [
     "mediapipe",
     "cv2",
     "sounddevice",
-    "scipy",
-    "scipy.signal",
-    "scipy.io.wavfile",
+    "litert_lm",
+    "onnxruntime",
     "playwright",
     "psutil",
     "pycaw",
@@ -39,16 +52,13 @@ hiddenimports = [
     "uiautomation",
     "pyperclip",
     "requests",
-    "beautifulsoup4",
+    "bs4",
     "lxml",
     "deep_translator",
     "huggingface_hub",
     "pydantic",
     "speech_recognition",
     "pyautogui",
-    "transformers",
-    "torch",
-    "omnivoice",
     "mcp",
     "mcp.client.stdio",
     "nikki.core.mcp.servers.agent_browser_server",
@@ -57,20 +67,28 @@ hiddenimports = [
     "nikki.ui.ui_agent_approval",
     "nikki.ui.ui_agent_tasks",
     "nikki.ui.ui_task_chip",
+    "mcp.server.mcpserver",
     "anyio",
+    "anyio._backends._asyncio",
     "win32gui",
     "win32process",
     "win32con",
+    "win32com",
+    "pythoncom",
+    "pywintypes",
+    "nikki.ai.local_llm_server",
+    "nikki.core.mcp.servers.windows_automation_server",
+    "nikki.core.mcp.servers.dev_tools_server",
+    "nikki.core.mcp.servers.browser_mcp_server",
 ]
 
 excludes = [
+    "phonemizer",
+    "espeakng_loader",
     "jax",
     "jaxlib",
     "gradio",
     "pytest",
-]
-
-excludes += [
     "torch",
     "torchaudio",
     "omnivoice",
@@ -82,8 +100,6 @@ excludes += [
     "sklearn",
     "pandas",
     "scipy",
-    "phonemizer",
-    "espeakng_loader",
     "PySide6.QtWebEngineCore",
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick",
@@ -100,7 +116,6 @@ excludes += [
     "PySide6.Qt3DLogic",
     "PySide6.Qt3DAnimation",
 ]
-hiddenimports += ["onnxruntime"]
 
 UNUSED_QT_PATTERNS = [
     "qt6webengine",
@@ -126,6 +141,19 @@ UNWANTED_CUDA_PATTERNS = [
     "cudnn_engines_precompiled",
 ]
 
+UNWANTED_ASSET_PATTERNS = [
+    "nikki/assets/art/",
+    "nikki/assets/3d/clonex",
+    "nikki/assets/3d/mira",
+    "nikki/assets/3d/michelle",
+    "nikki/assets/3d/xbot",
+    "nikki/assets/3d/meshes",
+    "nikki/assets/3d/kakeruze.glb",
+    "nikki/assets/3d/avatar3dscene.qml",
+    "nikki/assets/3d/nikki_model.qml",
+    "nikki/assets/sprites/nikki-model.glb",
+]
+
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
@@ -139,23 +167,30 @@ a = Analysis(
     noarchive=False,
 )
 
-a.binaries = [
-    item for item in a.binaries
-    if not any(pat in item[0].lower() for pat in UNWANTED_CUDA_PATTERNS)
-]
-a.datas = [
-    item for item in a.datas
-    if not any(pat in item[0].lower() for pat in UNWANTED_CUDA_PATTERNS)
-]
-
-
-def _used_qt(item) -> bool:
+def _allowed_entry(item) -> bool:
     dest = item[0].lower().replace("\\", "/")
-    return not any(pat in dest for pat in UNUSED_QT_PATTERNS)
+    return not any(
+        pat in dest for pat in (*UNWANTED_CUDA_PATTERNS, *UNUSED_QT_PATTERNS, *UNWANTED_ASSET_PATTERNS)
+    )
 
 
-a.binaries = [item for item in a.binaries if _used_qt(item)]
-a.datas = [item for item in a.datas if _used_qt(item)]
+a.binaries = [item for item in a.binaries if _allowed_entry(item)]
+
+_PY_DLLS = Path(sys.base_prefix) / "DLLs"
+_OPENSSL = ("libssl-3-x64.dll", "libcrypto-3-x64.dll", "libssl-3.dll", "libcrypto-3.dll")
+
+
+def _python_openssl(item):
+    dest, src, kind = item
+    own = _PY_DLLS / Path(dest).name
+    if Path(dest).name.lower() in _OPENSSL and own.is_file():
+        return (dest, str(own), kind)
+    return item
+
+
+a.binaries = [_python_openssl(item) for item in a.binaries]
+
+a.datas = [item for item in a.datas if _allowed_entry(item)]
 pyz = PYZ(a.pure)
 
 exe = EXE(

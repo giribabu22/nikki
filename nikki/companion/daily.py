@@ -57,7 +57,7 @@ from nikki.companion import info, meetings
 from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR, HOME_LOCATION, LONG_SESSION_HOURS
 from nikki.ai import session_journal
 from nikki.ai.needs import describe_needs
-from nikki.ai.routine import bucket_for_hour
+from nikki.ai.routine import bucket_for_hour, care_prompt_for, normalize_phase
 from nikki.core.save import load_json, save_json_atomic
 
 DAILY_ANNOUNCER_FILE = DATA_DIR / "daily_announcer.json"
@@ -134,14 +134,28 @@ def morning_briefing(state, now: datetime | None = None) -> str:
 
 def _yesterday_lines(state, now: datetime) -> list[str]:
     lines = []
+    yesterday = (now - timedelta(days=1)).date()
+    tough_yesterday = False
     journal = getattr(state, "journal", None)
     if journal is not None:
-        y = session_journal.day_summary(journal, (now - timedelta(days=1)).date(), now=now.timestamp())
+        y = session_journal.day_summary(journal, yesterday, now=now.timestamp())
         if y["plan"]:
             lines.append(f"Yesterday you started with {y['plan']}.")
         left = [r for r in y["reminders_snoozed"] if r not in y["reminders_done"]]
         if left:
             lines.append(f"You snoozed {left[-1]} yesterday and never got back to it.")
+        tough_yesterday = any(
+            (f.get("cause") or "") in ("user_crisis", "user_distress", "user_sad", "user_tired")
+            for f in (y.get("feelings") or [])
+            if isinstance(f, dict)
+        )
+    digests = getattr(state, "digests", None)
+    if not tough_yesterday and digests is not None and hasattr(digests, "load"):
+        yd = digests.load(yesterday)
+        if isinstance(yd, dict) and yd.get("tough_day"):
+            tough_yesterday = True
+    if tough_yesterday:
+        lines.append("Yesterday looked a bit heavy -- take things at a gentle pace today if you need to.")
     interviews = getattr(state, "interviews", None)
     last = interviews.last_session() if interviews is not None else None
     if last and str(last.get("date", "")).startswith((now - timedelta(days=1)).date().isoformat()):
@@ -251,6 +265,64 @@ def evening_recap(state, now: datetime | None = None) -> str:
     else:
         parts.append(f"I'm winding down too. {needs_line}")
     return " ".join(parts)
+
+
+def phase_checkin_message(state, phase: str, now: datetime | None = None) -> str:
+    """Build a natural, helpful companion check-in for a routine phase using real state."""
+    now = now or datetime.now()
+    canon = normalize_phase(phase)
+    user_name = ""
+    semantic = getattr(state, "semantic_memory", None)
+    if semantic is not None and hasattr(semantic, "facts_for"):
+        try:
+            names = semantic.facts_for("name")
+            if names:
+                user_name = str(names[-1])
+        except Exception:
+            pass
+    if not user_name:
+        try:
+            from nikki.core.config import OWNER_NAME
+            if OWNER_NAME:
+                user_name = str(OWNER_NAME)
+        except Exception:
+            pass
+
+    water = water_count_today(now)
+    base = care_prompt_for(canon, user_name=user_name, water_today=water)
+
+    pending_count = 0
+    reminders_store = getattr(state, "reminders", None)
+    if reminders_store is not None and hasattr(reminders_store, "pending"):
+        try:
+            pending_count = len(reminders_store.pending())
+        except Exception:
+            pending_count = 0
+
+    extras: list[str] = []
+    if canon == "morning" and pending_count:
+        extras.append(
+            f"You have {pending_count} reminder{'s' if pending_count != 1 else ''} lined up today -- just say the word if you want to review them."
+        )
+    elif canon == "lunch" and water > 0:
+        extras.append(f"You've already had water {water} time{'s' if water != 1 else ''} today -- nice job!")
+    elif canon == "evening":
+        journal = getattr(state, "journal", None)
+        if journal is not None:
+            try:
+                today = session_journal.day_summary(journal, now.date(), now=now.timestamp())
+                done_count = len(today.get("reminders_done") or ())
+                if done_count:
+                    extras.append(
+                        f"You already checked off {done_count} reminder{'s' if done_count != 1 else ''} today."
+                    )
+            except Exception:
+                pass
+    elif canon == "night" and pending_count:
+        extras.append(
+            f"Don't worry about your {pending_count} remaining reminder{'s' if pending_count != 1 else ''} tonight unless something's urgent."
+        )
+    return " ".join([base, *extras]) if extras else base
 
 
 def log_water(now: datetime | None = None) -> int:

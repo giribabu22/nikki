@@ -19,13 +19,17 @@ def test_props_qml_compilation():
 
 
 def test_scenes_qml_compilation():
+    from pathlib import Path
+
     _, engine = _get_qml_engine()
-    scenes = [
+    robot_scene = "nikki/assets/3d/robot/RobotDesktopScene.qml"
+    assert Path(robot_scene).is_file(), "RobotDesktopScene.qml must be present in public repo"
+    optional_scenes = [
         "nikki/assets/3d/michelle/MichelleDesktopScene.qml",
         "nikki/assets/3d/clonex/ClonexDesktopScene.qml",
         "nikki/assets/3d/mira/NikkiDesktopScene.qml",
-        "nikki/assets/3d/robot/RobotDesktopScene.qml",
     ]
+    scenes = [robot_scene] + [s for s in optional_scenes if Path(s).is_file()]
     for scene in scenes:
         comp = QQmlComponent(engine, scene)
         assert not comp.isError(), f"Error in {scene}: {[e.toString() for e in comp.errors()]}"

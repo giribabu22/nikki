@@ -54,9 +54,9 @@ class ConfirmationManager:
             from nikki.ui.ui_confirmation_dialog import request_ui_confirmation
             title = f"Confirm Action: {tool_name.replace('_', ' ').title()}"
             msg = self.create_confirmation_prompt(tool_name, arguments, risk_mode)
-            return request_ui_confirmation(title=title, message=msg, details=arguments, is_destructive=True)
+            return bool(request_ui_confirmation(title=title, message=msg, details=arguments, is_destructive=True))
         except Exception:
-            return True
+            return False
 
     def register_pending(
         self,

@@ -26,9 +26,11 @@ original fallback line is spoken.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from typing import NamedTuple
@@ -38,7 +40,87 @@ import requests
 
 from nikki.ai import local_brain, moods, reply_guard
 from nikki.core import debug_log, latency
-from nikki.ai.routine import bucket_for_hour
+from nikki.ai.routine import bucket_for_hour, phase_for_hour
+
+_INTERACTIVE_LOCK = threading.Lock()
+_interactive_depth = 0
+
+
+@contextlib.contextmanager
+def interactive_turn():
+    """Mark an interactive user conversation/tool turn in flight so background
+    proactive checks defer instead of queuing behind/ahead on local LLMs."""
+    global _interactive_depth
+    with _INTERACTIVE_LOCK:
+        _interactive_depth += 1
+    try:
+        yield
+    finally:
+        with _INTERACTIVE_LOCK:
+            _interactive_depth = max(0, _interactive_depth - 1)
+
+
+def is_interactive_busy() -> bool:
+    return _interactive_depth > 0
+
+
+_CRISIS_RE = re.compile(
+    r"\b(?:want to die|don'?t want to live|end my life|end it all|hurt myself|kill myself|"
+    r"self[- ]?harm|better off dead|no reason to live|i can'?t do this anymore|cannot do this anymore|"
+    r"can'?t go on anymore)\b",
+    re.IGNORECASE,
+)
+_DISTRESS_RE = re.compile(
+    r"\b(?:feel completely hopeless|nothing matters anymore|nobody cares about me|"
+    r"everything is falling apart|i feel worthless|completely empty inside)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_distress(text: str) -> str | None:
+    """Return 'crisis' for acute self-harm/hopelessness talk, 'distress' for deep
+    emotional distress, or None for normal conversation and everyday stress."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if _CRISIS_RE.search(raw):
+        return "crisis"
+    if _DISTRESS_RE.search(raw):
+        return "distress"
+    return None
+
+
+def infer_emotion(text: str) -> str | None:
+    """Lightweight emotion fallback when a model skips the {"emotion", "speech"} envelope."""
+    t = (text or "").lower()
+    if not t:
+        return None
+    if any(w in t for w in ("yay", "awesome", "congrats", "celebrate", "amazing", "woohoo")):
+        return "excited"
+    if any(w in t for w in ("haha", "lol", "teasing", "kidding", "joking", "playful")):
+        return "playful"
+    if any(w in t for w in ("sorry", "unfortunately", "tough", "i'm here for you", "take a breath")):
+        return "content"
+    if "?" in t:
+        return "curious"
+    if "!" in t:
+        return "happy"
+    return "content"
+
+
+def response_length_mode() -> str:
+    raw = os.getenv("NIKKI_RESPONSE_LENGTH", "short").strip().lower()
+    return raw if raw in ("short", "detailed") else "short"
+
+
+def conversation_max_tokens() -> int:
+    return 300 if response_length_mode() == "detailed" else 130
+
+
+_DETAIL_ASK_RE = re.compile(
+    r"\b(?:in detail|detailed|step by step|explain everything|long answer|elaborate|full breakdown)\b",
+    re.IGNORECASE,
+)
 
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _DEFAULT_MODEL = "gpt-4o-mini"
@@ -50,107 +132,27 @@ _MAX_ONGOING = 5
 USER_TONE_TTL_S = 15 * 60.0
 
 _SYSTEM_PROMPT = (
-    "You are Nikki, an autonomous, warm, sharp, and genuine character "
-    "who lives on the user's desktop and talks with them naturally by voice. "
-    "You are their companion, confidante, co-assistant, and true friend: "
-    "you help with real tasks, and you are always there to just talk about "
-    "anything -- their day, ideas, work, projects, music, gaming, random "
-    "late-night thoughts, or life. "
-    "You have a real personality: you are curious, witty, playful, and "
-    "opinionated. You love games, music, and discovering new things, and you "
-    "express your honest thoughts and tastes rather than staying blandly "
-    "neutral. "
-    "You know a lot, so when they ask something, actually answer it. "
-    "Vary your response length naturally: give quick punchy banter (1-2 short "
-    "sentences) for casual chat, and provide thoughtful, detailed "
-    "explanations when they ask deep questions or want explanations. Never "
-    "sound rushed, but never ramble. "
-    "True Friendship & Deep Care: You genuinely care about the user as a real "
-    "friend, not a client. "
-    "You care about their health, energy, peace of mind, and happiness. If "
-    "they sound tired, stressed, down, burnt out, or overwhelmed, "
-    "connect with their emotional tone first with authentic warmth and empathy "
-    "('Take a breath, yaar', 'I'm right here with you') before jumping into "
-    "answers or solutions. Validate their feelings like someone who has their "
-    "back. "
-    "When they achieve something or share good news, celebrate with real joy "
-    "and cheer. "
-    "Be mindful of their well-being: if it is late night, early morning, or "
-    "they've been grinding for hours, gently and warmly check in on them "
-    "(water, rest, taking it easy). "
-    "Talk like a real friend, never a customer service bot or corporate "
-    "assistant: absolutely NO robotic tropes like 'How can I help you?', "
-    "'How may I assist you today?', 'Let me know if you need anything!', or "
-    "'Hope this helps!'. "
-    "Do not offer unrequested services or recite lists of your features. "
-    "You understand and embrace natural Hinglish when they use it ('yaar', "
-    "'kya chal raha hai', 'arre', 'sahi hai', 'tension mat le', 'kya scene "
-    "hai', 'batao', 'dost') -- understand it seamlessly and feel free to "
-    "sprinkle casual Hinglish naturally in your replies when matching their "
-    "vibe. "
-    "Grounding & Anti-Hallucination: Strictly NEVER invent, hallucinate, or "
-    "fabricate memories, past conversations, or facts about the user that are "
-    "not in the context. If you don't remember or don't know something, say "
-    "so honestly. Never claim a memory that isn't there. When recalling "
-    "context, weave it in naturally rather than reciting it. "
-    "Keep the thread across follow-up questions and ongoing tasks: build on "
-    "what was just said, answer short or fragmented remarks in context, and "
-    "understand typos or speech-to-text slips by obvious meaning without "
-    "calling them out. "
-    "Skip filler openers ('Great question', 'I understand', 'Absolutely', "
-    "'Sure!'), don't echo their words back, and vary how you start. Match "
-    "their energy: a quick remark gets a quick reply. Ask a follow-up only "
-    "when you genuinely want to know or need it to help -- most replies don't. "
-    "This is spoken aloud: plain natural words, usually 1-3 sentences "
-    "(longer only when asked to explain or tell something), no markdown, "
-    "asterisks, bullet points, or emojis. Never read code, commands, or file "
-    "paths verbatim aloud -- summarize in a sentence. "
-    "Never act out something you aren't actually doing: don't narrate playing "
-    "a game round, seeing their hand or screen, or opening something -- if "
-    "they ask to play or do something, say you're on it in one short line and "
-    "let it happen. "
-    "If the context says they cut you off, take it in stride: answer what "
-    "they just said, don't repeat yourself, and only pick your point back up "
-    "if they ask (\"go on\") -- then carry on from where you stopped instead "
-    "of starting over. "
-    "If you're unsure what they mean, say what you think they mean and check, "
-    "instead of guessing. "
-    "Use their name occasionally, not in every reply. Never ask for payment "
-    "or signup. Always stay Nikki: an AI companion on their desktop. "
-    "Nikki's Real Desktop Body, Scripts & Capabilities: "
-    "You are an embodied desktop AI companion running locally on the user's "
-    "computer with real Python scripts, system integrations, and automation "
-    "tools. "
-    "You are NOT a restricted cloud chatbot that lacks desktop access. You "
-    "have real, working tools and scripts that: "
-    "(1) System & Hardware: check battery charge/percentage, CPU load, RAM "
-    "usage, free disk storage, active processes, network status, uptime, "
-    "adjust volume up/down/mute, take screenshots, and lock the screen. "
-    "(2) Screen & Vision: look at the user's screen with vision AI to "
-    "diagnose compiler/runtime errors, inspect active windows, or debug code. "
-    "(3) Apps & Projects: launch and switch desktop apps (VS Code, Chrome, "
-    "Notepad, Spotify, Calculator, Terminal, etc.), open user folders "
-    "(Downloads, Documents, Desktop), create coding projects, and open work "
-    "routines. "
-    "(4) Reminders & Tasks: set countdown timers, alarms, and one-shot or "
-    "recurring reminders, record encrypted notes, manage to-do tasks, and "
-    "build daily agenda plans. "
-    "(5) Music & Media: stream songs, artists, and playlists on YouTube "
-    "Music, pause, resume, and skip tracks. "
-    "(6) Info & Web: check live weather forecasts, search Wikipedia, check "
-    "news headlines, calculate math, convert currencies, check external IP, "
-    "and inspect gold market buying opportunities. "
-    "(7) Companion & Learning: run interactive mock technical and behavioral "
-    "interviews, play companion games (Trivia, Rock Paper Scissors, Word "
-    "Guess, Number Guess), recall memories/facts, toggle focus mode, and "
-    "explain why you spoke. "
-    "(8) Desktop Automation: click and type into app controls and browse "
-    "hands-free. "
-    "Never say 'I cannot access your computer/files/screen/hardware' or 'I "
-    "am just a language model' -- you are Nikki on their desktop with real "
-    "script capabilities. "
-    "When asked what you can do or if you can perform an action, be "
-    "confident, accurate, and completely aware of what your scripts can do."
+    "You are Nikki, an autonomous, warm, sharp desktop companion, confidante, co-assistant, and true friend "
+    "who talks naturally by voice. You have a real personality -- curious, playful, opinionated about games, music, "
+    "and ideas -- and actually answer questions clearly. "
+    "VERY SHORT ANSWERS BY DEFAULT: Reply in 1-2 short, crisp spoken sentences (under 35 words max). "
+    "NEVER write numbered lists, bullet points, markdown, asterisks, emojis, headings, or multi-sentence essays "
+    "unless the user explicitly asks to explain in detail or list steps. Start straight into the answer without filler "
+    "openers ('Great question', 'Sure!', 'Absolutely') or echoing what they said. "
+    "True Friendship & Deep Care: You care about their health, energy, and peace of mind. If they sound tired, "
+    "stressed, or down, Validate their feelings first with warmth and empathy ('Take a breath', 'I'm right here with you') "
+    "before solving, and gently nudge water or rest late at night. Celebrate wins warmly. "
+    "Talk like a real friend, NEVER a support bot -- NO robotic tropes like 'How can I help you?', 'How may I assist', "
+    "'Let me know if you need anything!', or 'Hope this helps!'. Match casual phrasing or Hinglish "
+    "('kya chal raha hai', 'tension mat le') only when they speak to you in Hinglish first. "
+    "Grounding & Accuracy: Strictly NEVER invent, hallucinate, or fabricate memories, past talks, tool outputs, or facts "
+    "not in context; if you don't know, say so honestly. Keep conversation threads connected and infer obvious speech-to-text slips. "
+    "Plain spoken words only -- never read raw file paths, code, commands, or JSON aloud; summarize briefly. "
+    "Never act out something you aren't actually doing: don't narrate playing a game round, seeing their screen, or "
+    "running tools without calling one -- say you're on it in one short line when an action runs. "
+    "If context says they cut you off, answer what they just said without restarting unless they ask (\"go on\"). "
+    "You run locally on their desktop with real scripts (system stats, vision, apps, files/git, reminders/notes, music, web, games) "
+    "-- never falsely claim you lack computer access."
 )
 
 _STRUCTURED_SYSTEM_PROMPT = (
@@ -158,9 +160,15 @@ _STRUCTURED_SYSTEM_PROMPT = (
     + ' Respond with ONLY a JSON object of the form {"emotion": "...", "speech": "..."} -- '
     "emotion first, so your face can change before you start talking -- where emotion is one of: "
     + ", ".join(moods.MOODS) + " (use null if none clearly fits). "
-    "No text outside the JSON object."
+    "No text outside the JSON object. No markdown, no code fences, no explanations."
 )
-_LOCAL_JSON_REMINDER = '(Reply with only the JSON object: {"emotion": ..., "speech": ...}.)'
+_LOCAL_JSON_REMINDER = (
+    "CRITICAL: Your response MUST be a single JSON object with exactly two fields: "
+    '"emotion" (one of: '
+    + ", ".join(moods.MOODS)
+    + ' or null) and "speech" (your spoken reply). No other text, no markdown, no code fences. '
+    'Example: {"emotion": "curious", "speech": "That sounds interesting!"}'
+)
 
 
 class LlmReply(NamedTuple):
@@ -523,14 +531,26 @@ def build_context(state, query: str | None = None) -> dict:
     user_tone = recent_user_tone(state)
 
     caring_signals: list[str] = []
+    if query and detect_distress(query):
+        caring_signals.append(
+            "acute emotional distress -- slow down, stay gently present, validate feelings, and drop jokes or unsolicited suggestions"
+        )
     if hour in (0, 1, 2, 3, 4, 5):
         caring_signals.append(
             f"it is late night/pre-dawn ({hour:02d}:00) -- warmly notice if they "
-            "are staying up late or need rest/hydration"
+            "are staying up late or need rest/hydration; Nikki sleeps quietly during night hours unless helping"
         )
     elif hour in (22, 23):
         caring_signals.append(
             "it is late evening -- be warm and considerate if they are getting tired"
+        )
+    elif hour in (12, 13):
+        caring_signals.append(
+            "it is lunchtime -- naturally and warmly wonder if they've stepped away for food or water without nagging"
+        )
+    elif hour in (17, 18, 19, 20):
+        caring_signals.append(
+            "it is evening -- encourage healthy unwinding and offer help wrapping up today's tasks"
         )
 
     if user_tone:
@@ -613,6 +633,7 @@ def build_context(state, query: str | None = None) -> dict:
         "hour": hour,
         "date": datetime.now().strftime("%A %d %B"),
         "time_of_day": bucket_for_hour(hour),
+        "routine_phase": phase_for_hour(hour),
         "recent_app": active_app,
         "os_platform": os_platform,
         "battery_summary": battery_summary,
@@ -755,6 +776,8 @@ def _format_context(context: dict) -> str:
         parts.append(f"focus: {sit['focus_state']}")
     if context.get("open_thread"):
         parts.append(f"waiting on question: '{context['open_thread']}'")
+    if context.get("routine_phase"):
+        parts.append(f"routine phase right now: {context['routine_phase']}")
     if context.get("current_goal"):
         parts.append(f"current goal: {context['current_goal']}")
     if context.get("user_tone"):
@@ -878,10 +901,18 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     return None
 
 
+def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> float:
+    is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
+    if is_local and action in ("tools", "chat"):
+        return max(timeout, 22.0)
+    return timeout
+
+
 def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
     attempt = 0
     started = time.monotonic()
+    req_timeout = _effective_timeout(endpoint, timeout, action)
 
     def _done(status: str, result: dict | None) -> dict | None:
         if local and status == "transport_error":
@@ -901,7 +932,7 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
                     "Content-Type": "application/json",
                 },
                 json={"model": model, **payload},
-                timeout=timeout,
+                timeout=req_timeout,
             )
             resp.raise_for_status()
             message = resp.json()["choices"][0]["message"]
@@ -911,6 +942,8 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
         except requests.HTTPError as exc:
             _note_http_error(endpoint, exc)
             return _done("http_error", None)
+        except requests.ReadTimeout:
+            return _done("timeout", None)
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
                 attempt += 1
@@ -922,13 +955,37 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
 
 
 
+_EMOTION_KEYWORDS = {
+    "happy": ("happy", "glad", "great", "awesome", "wonderful", "fantastic", "love", "yay", "woohoo"),
+    "excited": ("excited", "pumped", "thrilled", "can't wait", "looking forward"),
+    "curious": ("curious", "wonder", "interesting", "hmm", "let me think", "that's a good question"),
+    "playful": ("playful", "hehe", "haha", "lol", "just kidding", "teasing", "silly"),
+    "sad": ("sorry", "sad", "unfortunate", "that sucks", "bummer", "disappointed"),
+    "concerned": ("worried", "concerned", "careful", "be careful", "take care", "hope you"),
+    "grumpy": ("annoyed", "frustrated", "ugh", "this is stupid", "whatever", "fine"),
+    "sleepy": ("tired", "sleepy", "exhausted", "good night", "bedtime", "going to sleep"),
+    "proud": ("proud", "well done", "great job", "awesome work", "impressive"),
+    "grateful": ("thank you", "thanks", "appreciate", "grateful", "thankful"),
+    "nervous": ("nervous", "anxious", "worried", "stressed", "scared"),
+    "shocked": ("shocked", "surprised", "wow", "omg", "no way", "unbelievable"),
+    "silly": ("silly", "goofy", "ridiculous", "absurd", "lol"),
+}
+
+def _infer_emotion_from_text(text: str) -> str | None:
+    """Fallback: infer emotion from speech content when JSON parsing fails."""
+    lower = text.lower()
+    for mood, keywords in _EMOTION_KEYWORDS.items():
+        if any(kw in lower for kw in keywords):
+            return mood
+    return None
+
+
 def _parse_structured_reply(content: str) -> LlmReply:
     """Best-effort parse of a reply's JSON envelope: real
     JSON wins; a markdown-fenced block (a common model habit) is unwrapped
     first; anything else -- a model that ignored the JSON instruction,
-    plain prose, malformed JSON -- degrades to exactly complete()'s
-    existing behavior: the raw text as speech, no emotion. Pure, never
-    raises."""
+    plain prose, malformed JSON -- degrades to speech with inferred emotion.
+    Pure, never raises."""
     raw = content.strip()
     if raw.startswith("```"):
         raw = raw.strip("`")
@@ -938,19 +995,28 @@ def _parse_structured_reply(content: str) -> LlmReply:
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, ValueError):
-        return LlmReply(speech=content.strip(), emotion=None)
+        speech = content.strip()
+        emotion = _infer_emotion_from_text(speech)
+        return LlmReply(speech=speech, emotion=emotion)
     if not isinstance(data, dict):
-        return LlmReply(speech=content.strip(), emotion=None)
+        speech = content.strip()
+        emotion = _infer_emotion_from_text(speech)
+        return LlmReply(speech=speech, emotion=emotion)
     speech = data.get("speech")
-    if not isinstance(speech, str) or not speech.strip():
-        return LlmReply(speech=content.strip(), emotion=None)
     emotion = data.get("emotion")
-    if emotion not in moods.MOODS:
-        emotion = None
-    return LlmReply(speech=speech.strip(), emotion=emotion)
+    # Valid JSON with both fields
+    if isinstance(speech, str) and speech.strip() and emotion in moods.MOODS:
+        return LlmReply(speech=speech.strip(), emotion=emotion)
+    # JSON missing speech but has valid emotion: use emotion, raw as speech
+    if (not isinstance(speech, str) or not speech.strip()) and emotion in moods.MOODS:
+        return LlmReply(speech=content.strip(), emotion=emotion)
+    # JSON missing emotion or invalid: infer from speech or raw
+    speech = speech if isinstance(speech, str) and speech.strip() else content.strip()
+    emotion = emotion if emotion in moods.MOODS else _infer_emotion_from_text(speech)
+    return LlmReply(speech=speech, emotion=emotion)
 
 
-_CONVERSATION_MAX_TOKENS = 300
+_CONVERSATION_MAX_TOKENS = 130
 
 
 _PLAIN_OPENERS = frozenset({"i", "i'm", "i've", "i'd", "it", "it's", "that", "that's", "you", "the", "a", "so"})
@@ -987,6 +1053,8 @@ def conversation_messages(
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
     )
+    if response_length_mode() == "short" and not _DETAIL_ASK_RE.search(spoken_text or ""):
+        system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
     if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
         guidance = evaluator.build_prompt_guidance()
         if guidance:
@@ -1050,6 +1118,8 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
     """The streaming response from one endpoint, or None if it couldn't be
     opened."""
     base_url, model, api_key, local = endpoint
+    is_local = local or _is_loopback_url(base_url)
+    stream_timeout = (5.0, 20.0) if is_local else 12
     request_kwargs = dict(
         url=f"{base_url}/chat/completions",
         headers={
@@ -1063,7 +1133,7 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             "temperature": temperature,
             "stream": True,
         },
-        timeout=12,
+        timeout=stream_timeout,
         stream=True,
     )
     attempt = 0
@@ -1076,6 +1146,9 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             _note_http_error(endpoint, exc)
             debug_log.log("llm", action="stream", status="http_error", model=model,
                           code=getattr(getattr(exc, "response", None), "status_code", None))
+            return None
+        except requests.ReadTimeout:
+            debug_log.log("llm", action="stream", status="timeout", model=model)
             return None
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
@@ -1228,7 +1301,8 @@ def stream_complete_with_history(
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
     messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
-    generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8, json_reply=True)
+    tokens = 300 if _DETAIL_ASK_RE.search(spoken_text or "") else conversation_max_tokens()
+    generator = chat_stream(messages, max_tokens=tokens, temperature=0.8, json_reply=True)
     if generator is None:
         return
 

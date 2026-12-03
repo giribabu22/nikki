@@ -194,7 +194,7 @@ def test_planner_multi_step_execution(mock_win, mock_terminal, monkeypatch):
     assert "terminal" in res2.speech.lower()
 
     from nikki.core.intents import REGISTRY
-    res2_confirmed = REGISTRY.dispatch(state, "in terminal run git status")
+    res2_confirmed = REGISTRY.dispatch(state, "in terminal run git status", confirmed=True)
     assert res2_confirmed.ok is True
     assert res2_confirmed.intent == "TERMINAL_EXECUTE"
 

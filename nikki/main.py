@@ -15,14 +15,34 @@ def _reexec_venv_if_needed() -> None:
     on the main thread before any window could appear."""
     if getattr(sys, "frozen", False):
         bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-        for sub in ("torch/lib", "_internal/torch/lib", ""):
-            p = os.path.join(bundle_dir, *sub.split("/")) if sub else bundle_dir
-            if os.path.isdir(p):
-                try:
-                    os.add_dll_directory(p)
-                except Exception:
-                    pass
-                os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
+        exe_dir = os.path.dirname(sys.executable)
+        dll_subdirs = (
+            "",
+            "_internal",
+            "litert_lm",
+            "_internal/litert_lm",
+            "ctranslate2",
+            "_internal/ctranslate2",
+            "onnxruntime/capi",
+            "_internal/onnxruntime/capi",
+            "espeakng_loader",
+            "_internal/espeakng_loader",
+            "_sounddevice_data/portaudio-binaries",
+            "torch/lib",
+            "_internal/torch/lib",
+        )
+        seen_dirs: set[str] = set()
+        for root_dir in (bundle_dir, exe_dir):
+            for sub in dll_subdirs:
+                p = os.path.join(root_dir, *sub.split("/")) if sub else root_dir
+                norm = os.path.normcase(os.path.abspath(p))
+                if norm not in seen_dirs and os.path.isdir(p):
+                    seen_dirs.add(norm)
+                    try:
+                        os.add_dll_directory(p)
+                    except Exception:
+                        pass
+                    os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
         import tempfile
         for candidate in [
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Nikki", "packages"),
@@ -32,7 +52,7 @@ def _reexec_venv_if_needed() -> None:
             if os.path.isdir(candidate):
                 if candidate not in sys.path:
                     sys.path.insert(0, candidate)
-                for sub in ("torch/lib", ""):
+                for sub in ("torch/lib", "ctranslate2", "onnxruntime/capi", "espeakng_loader", ""):
                     p = os.path.join(candidate, *sub.split("/")) if sub else candidate
                     if os.path.isdir(p):
                         try:
@@ -64,87 +84,153 @@ if _base_dir in sys.path:
     sys.path.remove(_base_dir)
     sys.path.append(_base_dir)
 
-os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
-try:
-    from PySide6.QtGui import QSurfaceFormat
-    _fmt = QSurfaceFormat()
-    _fmt.setAlphaBufferSize(8)
-    _fmt.setDepthBufferSize(24)
-    _fmt.setStencilBufferSize(8)
-    try:
-        from nikki.core import resources as _resources
-        _fmt.setSamples(_resources.pick(low=0, balanced=4))
-    except Exception:
-        _fmt.setSamples(4)
-    _fmt.setSwapInterval(1)
-    QSurfaceFormat.setDefaultFormat(_fmt)
-except Exception:
-    pass
-
-from nikki.ai import local_brain
-from nikki.core import app_log, crash_reporter, keystore, single_instance
-from nikki.ui.bubble import run
+def _extract_flag_module(argv: list[str], flag: str) -> str | None:
+    if flag not in argv:
+        return None
+    idx = argv.index(flag)
+    return argv[idx + 1] if idx + 1 < len(argv) else None
 
 
-def main() -> None:
+def _dispatch_headless_subprocess() -> int | None:
+    """Handle frozen/direct subprocess modes without booting GUI, QML, or single_instance."""
     if "--bootstrap" in sys.argv:
         try:
             from scripts import bootstrap_dependencies
             success = bootstrap_dependencies.bootstrap()
-            sys.exit(0 if success else 1)
+            return 0 if success else 1
         except Exception as exc:
             print(f"Nikki: bootstrap failed ({exc})", file=sys.stderr)
-            sys.exit(1)
+            return 1
 
     if "--local-brain-server" in sys.argv or ("-m" in sys.argv and "nikki.ai.local_llm_server" in sys.argv):
         from nikki.ai import local_llm_server
-        args = [a for a in sys.argv[1:] if a not in ("--local-brain-server", "-m", "nikki.ai.local_llm_server")]
-        sys.exit(local_llm_server.main(args))
+        args = [a for a in sys.argv[1:] if a not in ("--local-brain-server", "-u", "-m", "nikki.ai.local_llm_server")]
+        return int(local_llm_server.main(args) or 0)
+
+    mcp_mod = _extract_flag_module(sys.argv, "--mcp-server")
+    if mcp_mod is None:
+        m_mod = _extract_flag_module(sys.argv, "-m")
+        if m_mod and m_mod.startswith("nikki.core.mcp.servers."):
+            mcp_mod = m_mod
+    if mcp_mod:
+        allowed_prefixes = ("nikki.core.mcp.servers.",)
+        if not mcp_mod.startswith(allowed_prefixes):
+            print(f"Nikki: disallowed MCP module '{mcp_mod}'", file=sys.stderr)
+            return 1
+        import runpy
+        sys.argv = [mcp_mod]
+        runpy.run_module(mcp_mod, run_name="__main__", alter_sys=True)
+        return 0
+    return None
+
+
+def _report_startup_crash(exc: BaseException) -> None:
+    import traceback
+    tb = traceback.format_exc()
+    try:
+        from nikki.core import config
+        log_path = config.DATA_DIR / "nikki.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(f"\n[STARTUP CRASH] {type(exc).__name__}: {exc}\n{tb}\n")
+    except Exception:
+        pass
+    print(tb, file=sys.stderr, flush=True)
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                f"Nikki failed to start ({type(exc).__name__}: {exc}).\nSee data/nikki.log for details.",
+                "Nikki Startup Error",
+                0x10,
+            )
+        except Exception:
+            pass
+
+
+def _configure_qt_surface() -> None:
+    os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
+    try:
+        from PySide6.QtGui import QSurfaceFormat
+        fmt = QSurfaceFormat()
+        fmt.setAlphaBufferSize(8)
+        fmt.setDepthBufferSize(24)
+        fmt.setStencilBufferSize(8)
+        try:
+            from nikki.core import resources as _resources
+            fmt.setSamples(_resources.pick(low=0, balanced=4))
+        except Exception:
+            fmt.setSamples(4)
+        fmt.setSwapInterval(1)
+        QSurfaceFormat.setDefaultFormat(fmt)
+    except Exception:
+        pass
+
+
+def main() -> None:
+    headless_rc = _dispatch_headless_subprocess()
+    if headless_rc is not None:
+        sys.exit(headless_rc)
 
     from nikki.core import supervisor
 
     if supervisor.wanted():
         sys.exit(supervisor.run())
 
-    single_instance.acquire_or_exit()
-    from nikki.ui import ui_splash, ui_toast
-
-    ui_splash.start("Starting…")
-    ui_toast.install()
-    app_log.setup()
-    crash_reporter.get_reporter().install()
-    keystore.migrate_env_key()
-    keystore.load_into_environ()
-
-    ui_splash.step("Checking your setup…", 15)
-    _run_bootstrapper_if_needed()
-
-    import threading
-    threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
-
-    ui_splash.step("Waking up her brain…", 30)
-    local_brain.start()
-
     try:
-        ui_splash.step("Loading voice and speech…", 45)
-        from nikki.core import resources
-        from nikki.interaction import stt, tts
-        print(f"Nikki: running the {resources.describe()}", flush=True)
-        print("Nikki: Pre-warming voice & speech services...", flush=True)
-        stt.preload()
-        if not resources.is_low():
-            tts._ensure_worker()
-        print("Nikki: Services ready. Launching desktop avatar...", flush=True)
-    except Exception:
-        pass
+        _configure_qt_surface()
+        from nikki.core import app_log, crash_reporter, keystore, single_instance
 
-    ui_splash.step("Getting Nikki ready…", 60)
-    run()
-    try:
-        local_brain.stop()
-    except Exception:
-        pass
+        single_instance.acquire_or_exit()
+        from nikki.ui import ui_splash, ui_toast
+
+        ui_splash.start("Starting…")
+        ui_toast.install()
+        from nikki.ai import local_brain
+
+        app_log.setup()
+        crash_reporter.get_reporter().install()
+        keystore.migrate_env_key()
+        keystore.migrate_env_key(name=keystore.PASSPHRASE_KEY)
+        keystore.load_into_environ()
+
+        ui_splash.step("Checking your setup…", 15)
+        _run_bootstrapper_if_needed()
+
+        import threading
+        threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
+
+        ui_splash.step("Waking up her brain…", 30)
+        local_brain.start()
+
+        try:
+            ui_splash.step("Loading voice and speech…", 45)
+            from nikki.core import resources
+            from nikki.interaction import stt, tts
+            print(f"Nikki: running the {resources.describe()}", flush=True)
+            print("Nikki: Pre-warming voice & speech services...", flush=True)
+            stt.preload()
+            if not resources.is_low():
+                tts._ensure_worker()
+            print("Nikki: Services ready. Launching desktop avatar...", flush=True)
+        except Exception:
+            pass
+
+        ui_splash.step("Getting Nikki ready…", 60)
+        from nikki.ui.bubble import run
+
+        run()
+        try:
+            local_brain.stop()
+        except Exception:
+            pass
+    except SystemExit:
+        raise
+    except Exception as exc:
+        _report_startup_crash(exc)
+        sys.exit(1)
     os._exit(0)
 
 
@@ -153,6 +239,7 @@ def _prepare_brain() -> None:
     short of ready also goes to data/nikki.log, since pythonw (start_nikki.bat)
     has no console for the print."""
     from nikki.ai import ollama_manager
+    from nikki.core import app_log
     status = ollama_manager.prepare_brain()
     print(f"Nikki: {status}", flush=True)
     if not status.startswith(("brain: Ollama ready", "brain: not using")):
@@ -166,6 +253,15 @@ def _prepare_brain() -> None:
 def _run_bootstrapper_if_needed() -> None:
     """If this is a slim/lightweight install and ML packages are missing,
     trigger the in-app bootstrap downloader dialog."""
+    import importlib.util
+    if getattr(sys, "frozen", False):
+        if (
+            importlib.util.find_spec("faster_whisper") is not None
+            and importlib.util.find_spec("onnxruntime") is not None
+            and importlib.util.find_spec("sounddevice") is not None
+        ):
+            return
+
     bootstrap_script = None
     if getattr(sys, "frozen", False):
         bases = [
@@ -185,7 +281,6 @@ def _run_bootstrapper_if_needed() -> None:
         return
 
     try:
-        import importlib.util
         spec = importlib.util.spec_from_file_location("bootstrap_dependencies", bootstrap_script)
         bootstrap = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bootstrap)

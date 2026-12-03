@@ -43,6 +43,7 @@ from typing import Any
 import numpy as np
 
 from nikki.perception.camera import camera_turn, cv2, open_camera
+from nikki.core import keystore
 from nikki.core.config import DATA_DIR
 
 
@@ -368,8 +369,7 @@ def identify_or_passphrase(listen_fn) -> str | None:
     from nikki.interaction import tts
 
     if not MODEL_FILE.exists():
-        tts.say("No face is enrolled yet, so I can't check the camera.")
-        print('Enroll one with: python -m nikki.interaction.face_auth "Your Name"')
+        tts.say("No face is enrolled yet. Open Settings -> Re-enroll face from my menu.")
     else:
         name, reason = identify_detailed()
         if name:
@@ -377,13 +377,9 @@ def identify_or_passphrase(listen_fn) -> str | None:
             return display_name(name)
         tts.say(failure_line(reason))
 
-    passphrase = os.getenv("NIKKI_FALLBACK_PASSPHRASE")
+    passphrase = keystore.get_secret(keystore.PASSPHRASE_KEY) or os.getenv("NIKKI_FALLBACK_PASSPHRASE")
     if not passphrase:
-        tts.say("There's also no fallback passphrase set, so I have no way to let you in.")
-        print(
-            "Fix by either enrolling a face, setting NIKKI_FALLBACK_PASSPHRASE in .env, "
-            "or setting NIKKI_AUTH_REQUIRED=false in .env."
-        )
+        tts.say("There's also no fallback passphrase set, so I can't verify you right now.")
         return None
 
     from nikki.core.config import OWNER_NAME

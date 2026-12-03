@@ -43,6 +43,7 @@ from collections import deque
 
 import numpy as np
 import speech_recognition as sr
+from nikki.core import permissions
 from nikki.interaction import audio_lock
 from nikki.interaction.tts import sd
 
@@ -222,6 +223,8 @@ class VoiceInterruptListener:
         -- because the callback thread hadn't run yet when stop() was called
         -- can be told apart from a still-current one instead of blindly
         stopping whatever line happens to be playing by the time it runs."""
+        if not permissions.is_granted("mic_access"):
+            return
         if self._stream is not None:
             return
         with self._lock:

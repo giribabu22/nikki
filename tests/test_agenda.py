@@ -225,7 +225,8 @@ def test_she_waits_for_a_lull_in_your_typing():
 
 
 def test_urgent_lines_do_not_wait_for_typing():
-    from nikki.ai.character_brain import URGENT, hold_reason
+    from nikki.ai.agenda import URGENT
+    from nikki.ai.character_brain import hold_reason
     agenda = Agenda()
     agenda.propose("reminder", "Your meeting starts now.", URGENT, 600.0, now=T0)
     assert hold_reason(agenda.pending(T0)[0], _signals(input_quiet_s=0.1)) is None

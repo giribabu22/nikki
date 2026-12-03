@@ -47,11 +47,18 @@ def acquire_or_exit() -> None:
         except ValueError:
             existing_pid = -1
         if _pid_is_this_app(existing_pid):
-            print(
+            msg = (
                 f"Nikki is already running (PID {existing_pid}). Check your system "
                 "tray -- there's almost certainly a bubble already there. Quit it "
                 "from the tray menu (or Task Manager) before starting a new one."
             )
+            print(msg)
+            if os.name == "nt" and getattr(sys, "frozen", False):
+                try:
+                    import ctypes
+                    ctypes.windll.user32.MessageBoxW(0, msg, "Nikki Already Running", 0x40)
+                except Exception:
+                    pass
             sys.exit(1)
 
     LOCK_FILE.write_text(str(os.getpid()))

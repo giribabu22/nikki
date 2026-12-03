@@ -19,10 +19,17 @@ espeakng-loader==0.2.4
 # Floating tap-to-talk bubble UI
 PySide6==6.8.1
 
+# Image processing (tray/screen inspection)
+pillow==12.3.0
+
 # Live mic-volume waveform animation on the bubble (both already come in
 # transitively via mediapipe/opencv, but the bubble imports them directly now)
 sounddevice==0.5.5
 numpy==1.26.4
+
+# Local MCP servers / desktop tool integration
+mcp==2.3.0
+pywin32==312; sys_platform == "win32"
 
 # Config
 python-dotenv==1.0.1

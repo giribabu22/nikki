@@ -21,7 +21,8 @@ from pathlib import Path
 import random
 from typing import Any, Dict, List, Optional, Tuple
 
-DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+from nikki.core.config import DATA_DIR
+
 CONFIG_FILE = DATA_DIR / "gold_config.json"
 HISTORY_FILE = DATA_DIR / "gold_price_history.json"
 

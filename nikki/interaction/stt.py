@@ -26,7 +26,7 @@ import time
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import debug_log, latency, windows_privacy
+from nikki.core import debug_log, latency, permissions, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
 from nikki.interaction import audio_duck, audio_lock, stt_filter, tts
 
@@ -55,6 +55,7 @@ _baseline_threshold: float | None = None
 _mic_lock = threading.Lock()
 
 last_status: str | None = None
+last_confidence: str | None = None
 
 _device_index: int | None = None
 _device_resolved = False
@@ -156,19 +157,31 @@ def ready() -> bool:
 
 
 def _transcribe_whisper(audio: sr.AudioData, model) -> str:
+    global last_confidence
     raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     segments, _info = model.transcribe(samples, language="en", vad_filter=True, condition_on_previous_text=False)
-    text = " ".join(
-        s.text.strip()
-        for s in segments
-        if s.no_speech_prob < _NO_SPEECH_PROB
-        and s.text.strip()
-        and stt_filter.keep_segment(s.no_speech_prob, getattr(s, "avg_logprob", None), getattr(s, "compression_ratio", None))
-    )
+    kept_parts: list[str] = []
+    probs: list[float] = []
+    for s in segments:
+        txt = s.text.strip()
+        if not txt or s.no_speech_prob >= _NO_SPEECH_PROB:
+            continue
+        avg_lp = getattr(s, "avg_logprob", None)
+        comp = getattr(s, "compression_ratio", None)
+        if stt_filter.keep_segment(s.no_speech_prob, avg_lp, comp):
+            kept_parts.append(txt)
+            if avg_lp is not None:
+                probs.append(float(avg_lp))
+    text = " ".join(kept_parts)
     cleaned = stt_filter.clean_transcript(text)
     if cleaned != text:
         debug_log.log("stt", action="hallucination_dropped", heard=text[:120], kept=cleaned[:120])
+    if cleaned and probs:
+        mean_lp = sum(probs) / len(probs)
+        last_confidence = "low" if mean_lp < stt_filter.MIN_AVG_LOGPROB else "high"
+    else:
+        last_confidence = "high" if cleaned else None
     return cleaned
 
 
@@ -325,6 +338,8 @@ def calibrate(duration: float = _CALIBRATION_S) -> float | None:
     Nikki's first line. Returns the measured ambient energy (None if no
     microphone could be opened), and warns when the mic delivers digital
     silence, which no threshold can fix."""
+    if not permissions.is_granted("mic_access"):
+        return None
     preload()
     with _mic_lock:
         try:
@@ -426,6 +441,9 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     """
     global last_status
     last_status = None
+    if source is None and not permissions.is_granted("mic_access"):
+        last_status = "denied"
+        return None
     if source is None and windows_privacy.is_blocked(windows_privacy.MICROPHONE):
         last_status = "blocked"
         return None

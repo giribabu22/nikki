@@ -12,6 +12,7 @@ import threading
 import numpy as np
 import sounddevice as sd
 
+from nikki.core import permissions
 from nikki.interaction import audio_lock
 
 
@@ -27,6 +28,8 @@ class LevelMeter:
             self._level = min(rms * 15.0, 1.0)
 
     def start(self, device: int | str | None = None) -> None:
+        if not permissions.is_granted("mic_access"):
+            return
         with audio_lock.LOCK:
             if self._stream is not None:
                 return

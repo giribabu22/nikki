@@ -144,7 +144,7 @@ class Avatar3DMixin:
 
     def _sync_avatar_3d(self) -> None:
         """One animation tick's worth of pet state -> the 3D scene."""
-        if self._avatar_3d is None:
+        if self._avatar_3d is None or self._avatar_driver is None:
             return
         dead = self._playing_dead()
         if self._falling:

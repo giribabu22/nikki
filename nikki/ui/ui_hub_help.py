@@ -116,6 +116,7 @@ def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str)
 
 def build(win) -> QWidget:
     from nikki.automation.commands import HELP_SECTIONS, MENU_HELP_SECTIONS
+    from nikki.core import settings
     from nikki.ui import ui_onboarding
     from nikki.ui.ui_rows import scroll_page
 
@@ -157,7 +158,10 @@ def build(win) -> QWidget:
     blocks.append(voice)
 
     menu = _Block("In the right-click menu", layout)
+    gold_on = "NIKKI_GOLD_FEATURES" in settings.SETTINGS and settings.get_bool("NIKKI_GOLD_FEATURES")
     for title, lines in MENU_HELP_SECTIONS:
+        if title.startswith("Gold") and not gold_on:
+            continue
         icon, tone = section_icon(title)
         row, phrases = _expand(icon, tone, title, lines, "")
         menu.add(row, title, phrases)

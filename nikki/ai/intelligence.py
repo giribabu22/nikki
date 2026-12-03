@@ -152,10 +152,22 @@ def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
         clean,
     )
 
+    clean = re.sub(r"<tool_call>[\s\S]*?</tool_call>", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(
+        r"\bjson\s*\{\s*\"name\"\s*:[^}]*\}(?:\s*\})*",
+        "",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    clean = re.sub(
+        r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:\s*(?:\{[^}]*\}|"[^"]*")\s*\}',
+        "",
+        clean,
+    )
     clean = re.sub(r'^\s*\{\s*"speech"\s*:\s*"([^"]+)"[^}]*\}\s*$', r"\1", clean)
 
     clean = re.sub(r"\s+", " ", clean).strip()
-    return clean or text, extracted_action
+    return clean, extracted_action
 
 
 def resolve_body_action(emotion: str | None, candidate: str | None = None) -> str | None:
@@ -327,7 +339,7 @@ def _complete_conversational_response(
         messages = llm.conversation_messages(spoken_text, context, history, evaluator=evaluator)
     except TypeError:
         messages = llm.conversation_messages(spoken_text, context, history)
-    raw = llm.chat(messages, max_tokens=llm._CONVERSATION_MAX_TOKENS, temperature=0.75)
+    raw = llm.chat(messages, max_tokens=llm.conversation_max_tokens(), temperature=0.75)
 
     if not raw:
         return honest_offline_response(state)
@@ -440,6 +452,9 @@ def evaluate_proactive_opportunity(
     if ctx.get("in_meeting") or getattr(state, "in_meeting", False):
         return None
 
+    if llm.is_interactive_busy():
+        return None
+
     if not llm.available():
         return None
 
@@ -489,7 +504,7 @@ def evaluate_proactive_opportunity(
     ]
 
     try:
-        reply_raw = llm.chat(messages, max_tokens=150, temperature=0.6, timeout=10.0)
+        reply_raw = llm.chat(messages, max_tokens=110, temperature=0.6, timeout=8.0)
         if not reply_raw:
             return None
 

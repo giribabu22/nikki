@@ -41,6 +41,20 @@ _ACTION_FRAME_MS = {
     "proud": 420,
     "grateful": 460,
     "shocked": 200,
+    "sim_walk": 130,
+    "sim_run": 90,
+    "sim_dance": 105,
+    "sim_balance": 220,
+    "sim_jump": 150,
+    "sim_land_soft": 160,
+    "sim_land_hard": 160,
+    "sim_stumble_back": 150,
+    "sim_stumble_side": 150,
+    "sim_turn_left": 140,
+    "turn_left": 140,
+    "sleep": 950,
+    "yawn": 155,
+    "thoughtful": 420,
 }
 
 _MOOD_NEUTRAL_ACTIONS = {"idle", "walk", "run", "sitting"}
@@ -57,6 +71,13 @@ _BOUNCE_DURATION_S = 0.8
 
 
 class AnimationMixin:
+    _sim_action: str | None = None
+    _sim_until: float = 0.0
+    _sim_seq_token: int = 0
+    _sim_sequence_name: str | None = None
+    _sim_step_caption: str | None = None
+    _night_sleeping: bool = False
+
     _CONFETTI_PIECES = (
         (-0.35, 0.00, QColor(255, 90, 90)),
         (-0.18, 0.05, QColor(255, 200, 60)),
@@ -565,14 +586,153 @@ class AnimationMixin:
         self._frame_elapsed_ms = 0.0
         self._on_action_done = on_done
 
+    def _frames_for_action(self, name: str) -> list[str]:
+        """Resolve a sprite frame list for timed simulation/choreography playback."""
+        walk = self._walk_clip()
+        mapping = {
+            "walk": walk,
+            "sim_walk": walk,
+            "run": walk,
+            "sim_run": walk,
+            "dance": sprites.DANCE or walk,
+            "sim_dance": sprites.DANCE or walk,
+            "stretch": sprites.STRETCH or sprites.IDLE,
+            "yawn": sprites.STRETCH or sprites.SLEEPY or sprites.IDLE,
+            "wave": sprites.WAVE or sprites.IDLE,
+            "cheer": sprites.CHEER or sprites.IDLE,
+            "celebrate": sprites.CHEER or sprites.IDLE,
+            "jump": sprites.CHEER or sprites.IDLE,
+            "sim_jump": sprites.CHEER or sprites.IDLE,
+            "sit": sprites.SIT[-1:] if sprites.SIT else sprites.IDLE,
+            "sitting": sprites.SIT[-1:] if sprites.SIT else sprites.IDLE,
+            "sleep": sprites.SLEEPY or sprites.IDLE,
+            "sleepy": sprites.SLEEPY or sprites.IDLE,
+            "sit_sleep": sprites.SLEEPY or sprites.IDLE,
+            "turn": sprites.TURN or sprites.IDLE,
+            "turn_left": sprites.TURN or sprites.IDLE,
+            "sim_turn_left": sprites.TURN or sprites.IDLE,
+            "happy": sprites.HAPPY or sprites.IDLE,
+            "thank_you": sprites.GRATEFUL or sprites.IDLE,
+            "bow": sprites.BOW[-1:] if sprites.BOW else sprites.IDLE,
+            "thoughtful": sprites.CURIOUS or sprites.IDLE,
+            "sad": sprites.SAD or sprites.IDLE,
+            "apology": sprites.APOLOGY or sprites.IDLE,
+        }
+        return mapping.get(name) or sprites.IDLE
+
+    def _start_sim_action(
+        self,
+        action: str,
+        duration_s: float = 3.0,
+        *,
+        mood: str | None = None,
+        facing: int | None = None,
+        caption: str | None = None,
+    ) -> None:
+        """Hold a physics/simulation or routine beat for `duration_s` without
+        the 33ms _sync_action tick immediately overwriting it back to idle."""
+        self._sim_action = action
+        self._sim_until = time.monotonic() + max(0.25, float(duration_s))
+        self._sim_step_caption = caption
+        if facing in (-1, 1):
+            self._facing = facing
+        if mood and mood in moods.MOODS:
+            self.mood = mood
+        self._set_action(action, self._frames_for_action(action), on_done=None)
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+
+    def _cancel_sim_sequence(self, *, reset_idle: bool = False) -> None:
+        """Stop any running simulation action or multi-step routine tour."""
+        self._sim_seq_token = getattr(self, "_sim_seq_token", 0) + 1
+        self._sim_action = None
+        self._sim_until = 0.0
+        self._sim_sequence_name = None
+        self._sim_step_caption = None
+        if reset_idle and hasattr(self, "_set_action"):
+            self._set_action("idle", sprites.IDLE)
+
+    def _play_sim_sequence(
+        self,
+        name: str,
+        steps,
+        *,
+        sleep_after: bool = False,
+        on_complete=None,
+    ) -> None:
+        """Run a multi-step embodied simulation choreography using QTimer."""
+        self._cancel_sim_sequence()
+        step_list = list(steps)
+        if not step_list:
+            if sleep_after:
+                self._enter_night_sleep()
+            if on_complete is not None:
+                on_complete()
+            return
+        token = self._sim_seq_token
+        self._sim_sequence_name = name
+
+        def _get(step, key: str, default=None):
+            return step.get(key, default) if isinstance(step, dict) else getattr(step, key, default)
+
+        def _run_step(index: int) -> None:
+            if getattr(self, "_sim_seq_token", 0) != token:
+                return
+            if self._drag_offset is not None or self.status not in ("idle", "reacting"):
+                self._cancel_sim_sequence()
+                return
+            if index >= len(step_list):
+                self._sim_action = None
+                self._sim_until = 0.0
+                self._sim_sequence_name = None
+                self._sim_step_caption = None
+                if sleep_after:
+                    self._enter_night_sleep()
+                else:
+                    self._set_action("idle", sprites.IDLE)
+                    if hasattr(self, "_sync_avatar_3d"):
+                        self._sync_avatar_3d()
+                if on_complete is not None:
+                    on_complete()
+                return
+            step = step_list[index]
+            action = str(_get(step, "action", "idle") or "idle")
+            dur = float(_get(step, "duration_s", 2.0) or 2.0)
+            mood = _get(step, "mood")
+            facing = _get(step, "facing")
+            caption = _get(step, "caption")
+            if sleep_after and action in ("sleep", "sleepy", "sit_sleep"):
+                self._night_sleeping = True
+            self._start_sim_action(action, dur, mood=mood, facing=facing, caption=caption)
+            QTimer.singleShot(max(150, int(dur * 1000)), lambda next_i=index + 1: _run_step(next_i))
+
+        _run_step(0)
+
+    def _enter_night_sleep(self) -> None:
+        """Settle into calm night sleep without breaking idle-tier gating."""
+        self._is_wandering = False
+        self._wander_target = None
+        self._sitting = False
+        self._following = False
+        self._night_sleeping = True
+        if "sleepy" in moods.MOODS:
+            self.mood = "sleepy"
+        if sprites.SLEEPY:
+            self._set_action("sleepy", sprites.SLEEPY)
+        else:
+            self._set_action("sleepy", sprites.IDLE)
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+
     def _sync_action(self) -> None:
         """Picks which clip should be playing right now, every tick -- except
-        while a one-shot (turn/sit_down/stand_up/bow) is mid-playback; those
-        run to completion and their on_done callback decides what's next.
-        A one-shot whose callback was cancelled (e.g. the pet was picked up
-        mid-clip) counts as finished and gets replaced by the right looping
-        clip instead of looping the one-shot forever."""
+        while a one-shot (turn/sit_down/stand_up/bow) or timed simulation
+        action is mid-playback."""
         if self.status != "idle" or self._drag_offset is not None:
+            if getattr(self, "_sim_action", None) is not None:
+                self._cancel_sim_sequence()
+            if self._drag_offset is not None or self.status in ("listening", "thinking"):
+                self._night_sleeping = False
             if (
                 self.status in ("listening", "thinking")
                 and self._drag_offset is None
@@ -580,7 +740,8 @@ class AnimationMixin:
             ):
                 self._set_action("idle", sprites.IDLE)
             elif self.status == "speaking":
-                if self._action in ("walk", "run", "sleepy"):
+                if self._action in ("walk", "run", "sleepy", "sleep"):
+                    self._night_sleeping = False
                     self._set_action("idle", sprites.IDLE)
             return
         if (
@@ -588,6 +749,12 @@ class AnimationMixin:
             and self._on_action_done is not None
         ):
             return
+        if getattr(self, "_sim_action", None) is not None:
+            if time.monotonic() < getattr(self, "_sim_until", 0.0):
+                return
+            self._sim_action = None
+            self._sim_until = 0.0
+            self._sim_step_caption = None
         if self._forced_action is not None:
             if time.monotonic() < self._forced_until:
                 self._apply_forced_pose()
@@ -597,6 +764,9 @@ class AnimationMixin:
             return
         if getattr(self, "_os_idle_napping", False) and sprites.SLEEPY:
             self._set_action("sleepy", sprites.SLEEPY)
+            return
+        if getattr(self, "_night_sleeping", False):
+            self._set_action("sleepy", sprites.SLEEPY or sprites.IDLE)
             return
         if time.monotonic() < self._dancing_until and not self._is_wandering:
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())

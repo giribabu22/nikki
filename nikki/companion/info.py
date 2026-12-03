@@ -24,11 +24,12 @@ try:
 except ImportError:
     GoogleTranslator = None
 
+from nikki.core import config
 from nikki.interaction import tts
 
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Nikki-assistant/2.0)"}
-_TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "te")
+_TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "en")
 
 
 def open_search(query: str) -> None:
@@ -162,35 +163,41 @@ def time_in(place: str) -> str | None:
 
 
 def news_today() -> str | None:
-    """Fetch the top 3 headlines. Tries GNews API (no-key, public feed)
-    first, then falls back to NDTV scraping for robustness. Returns a
-    spoken summary of up to 3 distinct headlines."""
+    """Fetch top 3 global headlines from public English RSS feeds (or GNews if API key/mock provides JSON)."""
+    import xml.etree.ElementTree as ET
+
     headlines: list[str] = []
-
-    try:
-        resp = requests.get(
-            "https://gnews.io/api/v4/top-headlines?lang=en&country=in&max=5&apikey=demo",
-            headers=_HEADERS, timeout=6,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            for article in data.get("articles", [])[:3]:
-                title = (article.get("title") or "").strip()
-                if title:
-                    headlines.append(title)
-    except requests.RequestException:
-        pass
-
-    if not headlines and BeautifulSoup is not None:
+    rss_urls = (
+        "https://feeds.bbci.co.uk/news/world/rss.xml",
+        "https://news.google.com/rss?hl=en&gl=US&ceid=US:en",
+    )
+    for url in rss_urls:
         try:
-            resp = requests.get("https://www.ndtv.com/latest", headers=_HEADERS, timeout=8)
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "lxml")
-            items = [i.get_text(strip=True) for i in soup.find_all("div", class_="news_Itm")]
-            items = [i for i in items if i and "window._taboola" not in i]
-            headlines = items[:3]
+            resp = requests.get(url, headers=_HEADERS, timeout=6)
+            if resp.status_code != 200:
+                continue
+            try:
+                data = resp.json()
+                if isinstance(data, dict) and data.get("articles"):
+                    for article in data.get("articles", [])[:3]:
+                        title = (article.get("title") or "").strip()
+                        if title:
+                            headlines.append(title)
+            except ValueError:
+                pass
+            if not headlines and getattr(resp, "text", ""):
+                try:
+                    root = ET.fromstring(resp.text)
+                    for item in root.findall(".//item/title")[:3]:
+                        title = (item.text or "").strip()
+                        if title:
+                            headlines.append(title)
+                except ET.ParseError:
+                    pass
+            if headlines:
+                break
         except requests.RequestException:
-            pass
+            continue
 
     if not headlines:
         tts.say("I couldn't reach any news sources right now.")
@@ -322,8 +329,7 @@ def set_gold_city(location: str) -> str:
 
 def open_gold_dashboard() -> None:
     """Opens the local interactive HTML5 Gold Opportunity Dashboard in the default browser."""
-    from pathlib import Path
-    dashboard_path = Path(__file__).resolve().parent.parent.parent / "gold_dashboard.html"
+    dashboard_path = config.PROJECT_ROOT / "gold_dashboard.html"
     if dashboard_path.exists():
         tts.say("Opening the Gold Price Dashboard.")
         webbrowser.open(dashboard_path.as_uri())

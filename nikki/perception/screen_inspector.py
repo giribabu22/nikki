@@ -73,6 +73,7 @@ class ScreenInspection:
     browser_tabs: list[str] = field(default_factory=list)
     controls: list[str] = field(default_factory=list)
     detected_errors: list[str] = field(default_factory=list)
+    ocr_text: str = ""
 
     def to_prompt(self, user_question: str) -> str:
         """Structured text prompt for local or cloud LLMs."""
@@ -87,6 +88,8 @@ class ScreenInspection:
         if self.active_text:
             preview = self.active_text[:800].strip()
             parts.append(f'- Visible Text / Editor Content:\n```\n{preview}\n```')
+        if self.ocr_text:
+            parts.append(f'- On-Screen OCR Text (Offline):\n```\n{self.ocr_text[:700].strip()}\n```')
         if self.terminal_info:
             title, text = self.terminal_info
             parts.append(f'- Terminal ({title}):\n```\n{text[:600]}\n```')

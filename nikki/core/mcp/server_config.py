@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from nikki.core import debug_log
-from nikki.core.config import PROJECT_ROOT
+from nikki.core import debug_log, settings
+from nikki.core.config import DATA_DIR
 
 
 @dataclass
@@ -33,8 +33,8 @@ def _str_list(value) -> List[str]:
 
 
 def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str, MCPServerConfig]:
-    """Loads external MCP server configurations from data/mcp_servers.json if present."""
-    path = config_path or (PROJECT_ROOT / "data" / "mcp_servers.json")
+    """Loads external MCP server configurations from DATA_DIR/mcp_servers.json if present."""
+    path = config_path or (DATA_DIR / "mcp_servers.json")
     if not path.is_file():
         return {}
 
@@ -44,15 +44,20 @@ def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str
             data = json.load(f)
 
         servers_dict = data.get("mcpServers") or data.get("servers") or {}
+        frozen = bool(getattr(sys, "frozen", False))
         for name, spec in servers_dict.items():
             if not isinstance(spec, dict):
                 continue
             cmd = spec.get("command", "")
             if not cmd:
                 continue
+            resolved_to_self = False
             if cmd in ("python", "python.exe", "py"):
                 cmd = sys.executable
-            args = spec.get("args") or []
+                resolved_to_self = True
+            args = list(spec.get("args") or [])
+            if frozen and resolved_to_self and len(args) >= 2 and args[0] == "-m" and args[1].startswith("nikki."):
+                args = ["--mcp-server", args[1], *args[2:]]
             env = spec.get("env")
             enabled = bool(spec.get("enabled", True))
             timeout = float(spec.get("startup_timeout_s", 25.0))
@@ -77,15 +82,36 @@ def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str
 def get_default_server_configs() -> Dict[str, MCPServerConfig]:
     """Returns the registered local MCP server configurations merged with any user external configs."""
     py_exe = sys.executable
+    frozen = bool(getattr(sys, "frozen", False))
+
+    def _module_args(module: str) -> List[str]:
+        return ["--mcp-server", module] if frozen else ["-m", module]
+
     configs: Dict[str, MCPServerConfig] = {
         "windows_automation": MCPServerConfig(
             name="windows_automation",
             command=py_exe,
-            args=["-m", "nikki.core.mcp.servers.windows_automation_server"],
+            args=_module_args("nikki.core.mcp.servers.windows_automation_server"),
             enabled=True,
             startup_timeout_s=25.0,
             restart_limit=3,
-        )
+        ),
+        "dev_tools": MCPServerConfig(
+            name="dev_tools",
+            command=py_exe,
+            args=_module_args("nikki.core.mcp.servers.dev_tools_server"),
+            enabled=settings.get_bool("NIKKI_DEV_TOOLS"),
+            startup_timeout_s=15.0,
+            restart_limit=3,
+        ),
+        "browser_automation": MCPServerConfig(
+            name="browser_automation",
+            command=py_exe,
+            args=_module_args("nikki.core.mcp.servers.browser_mcp_server"),
+            enabled=True,
+            startup_timeout_s=15.0,
+            restart_limit=3,
+        ),
     }
     configs.update(load_external_server_configs())
     return configs

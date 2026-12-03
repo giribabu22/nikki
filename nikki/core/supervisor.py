@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+
+ENV_PARENT = "NIKKI_SUPERVISED_BY"
+ENV_SWITCH = "NIKKI_AUTO_RESTART"
+ENV_RESTARTS = "NIKKI_RESTART_COUNT"
+MAX_RESTARTS = 5
+WINDOW_S = 30 * 60
+PAUSE_S = 3.0
+_ABORT_CODES = {3}
+
+
+def is_crash(code: int) -> bool:
+    if code in _ABORT_CODES:
+        return True
+    return (code & 0xFFFFFFFF) >= 0xC0000000
+
+
+def describe(code: int) -> str:
+    return f"0x{code & 0xFFFFFFFF:08X}" if is_crash(code) and code not in _ABORT_CODES else str(code)
+
+
+def _switched_on() -> bool:
+    return os.getenv(ENV_SWITCH, "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def _another_instance_running() -> bool:
+    try:
+        from nikki.core import single_instance
+
+        pid = int(single_instance.LOCK_FILE.read_text().strip())
+        return pid != os.getpid() and single_instance._pid_is_this_app(pid)
+    except Exception:
+        return False
+
+
+def is_child() -> bool:
+    raw = os.getenv(ENV_PARENT, "")
+    if not raw.isdigit():
+        return False
+    try:
+        import psutil
+
+        return any(p.pid == int(raw) for p in psutil.Process().parents()[:4])
+    except Exception:
+        return raw == str(os.getppid())
+
+
+def wanted() -> bool:
+    if not _switched_on() or is_child() or os.getenv("PYTEST_CURRENT_TEST"):
+        return False
+    return not _another_instance_running()
+
+
+def child_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *sys.argv[1:]]
+    return [sys.executable, *sys.argv]
+
+
+def run(
+    spawn: Callable[[list[str], dict], int] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    from nikki.core import app_log
+
+    app_log.setup()
+    log = app_log.get("supervisor")
+    spawn = spawn or (lambda cmd, env: subprocess.call(cmd, env=env))
+    restarts: list[float] = []
+    while True:
+        env = dict(os.environ, **{ENV_PARENT: str(os.getpid()), ENV_RESTARTS: str(len(restarts))})
+        started = clock()
+        code = spawn(child_command(), env)
+        ran_min = (clock() - started) / 60
+        if not is_crash(code):
+            return code
+        now = clock()
+        restarts = [t for t in restarts if now - t < WINDOW_S]
+        if len(restarts) >= MAX_RESTARTS:
+            log.error("Nikki crashed (%s) after %.1f min; %d restarts in %d min, giving up",
+                      describe(code), ran_min, len(restarts), WINDOW_S // 60)
+            return code
+        restarts.append(now)
+        log.error("Nikki crashed (%s) after %.1f min; restarting (%d/%d)",
+                  describe(code), ran_min, len(restarts), MAX_RESTARTS)
+        sleep(PAUSE_S)

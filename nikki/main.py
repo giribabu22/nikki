@@ -102,6 +102,11 @@ def main() -> None:
         args = [a for a in sys.argv[1:] if a not in ("--local-brain-server", "-m", "nikki.ai.local_llm_server")]
         sys.exit(local_llm_server.main(args))
 
+    from nikki.core import supervisor
+
+    if supervisor.wanted():
+        sys.exit(supervisor.run())
+
     single_instance.acquire_or_exit()
     from nikki.ui import ui_splash, ui_toast
 

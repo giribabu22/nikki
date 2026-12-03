@@ -23,7 +23,7 @@ from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, PolicyContext, classify, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
-from nikki.agent.schemas import TERMINAL, AgentAction, TaskStatus, Verdict, check_transition
+from nikki.agent.schemas import TERMINAL, AgentAction, TaskStatus, ToolOutcome, Verdict, check_transition
 from nikki.agent.verifier import Verifier
 
 log = logging.getLogger(__name__)
@@ -104,6 +104,22 @@ def llm_step_model(max_tokens: int = 220, timeout_s: float = 90.0) -> StepModel:
     return step
 
 
+TextModel = Callable[[list, int], Optional[str]]
+
+
+def llm_text_model(timeout_s: float = 90.0) -> TextModel:
+    def complete(messages: list, max_tokens: int) -> Optional[str]:
+        from nikki.ai import llm
+
+        return llm.chat(messages, max_tokens=max_tokens, temperature=0.3, timeout=timeout_s)
+
+    return complete
+
+
+class _TimeUp(RuntimeError):
+    pass
+
+
 def default_max_steps() -> int:
     try:
         from nikki.core import settings
@@ -165,8 +181,12 @@ class TaskRunner:
         time_cap_s: float = TIME_CAP_S,
         clock: Callable[[], float] = time.monotonic,
         verifier: Any = None,
+        text_model: Optional[TextModel] = None,
+        research_pages: int = 3,
     ) -> None:
         self.step_model = step_model
+        self.text_model = text_model or llm_text_model()
+        self.research_pages = int(research_pages)
         self.adapters = dict(adapters)
         self.store = store
         self.broker = broker
@@ -187,6 +207,8 @@ class TaskRunner:
     def _reset_view(self) -> None:
         self.task_id: Optional[str] = None
         self.goal = ""
+        self.task_type = "generic"
+        self.sources: list[dict] = []
         self.status: Optional[TaskStatus] = None
         self.reason = ""
         self.steps: list[dict] = []
@@ -234,6 +256,8 @@ class TaskRunner:
                 "verdict": self.verdict,
                 "summary": self.summary,
                 "pending_approval": self.pending_approval,
+                "task_type": self.task_type,
+                "sources": [dict(s) for s in self.sources],
             }
 
     def start(self, goal: str, task_type: str = "generic", trusted_origins: Any = ()) -> str:
@@ -246,6 +270,7 @@ class TaskRunner:
             self._interrupt.clear()
             self._wake.clear()
             self.goal = str(goal or "").strip()
+            self.task_type = str(task_type or "generic")
             self.budget = int(self.max_steps or default_max_steps())
             self.task_id = self.store.create_task(self.goal, task_type)
             self.status = TaskStatus.CREATED
@@ -383,6 +408,35 @@ class TaskRunner:
             return "", {}
         return _sanitize("browser_snapshot", snap.for_model, SNAPSHOT_CHARS), snap.data
 
+    def _run_research(self, trusted: set[str], policy: AgentPolicy, started: float) -> None:
+        from nikki.agent.skills import research
+
+        ctx = _SkillContext(self, policy, trusted, started)
+        try:
+            result = research.run(ctx, self.goal, self.research_pages, origins_named_in(self.goal))
+        except _TimeUp:
+            self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
+            return
+        self.sources = [{"url": s.url, "title": s.title, "summary": s.summary} for s in result.sources]
+        if self._cancel.is_set() or result.reason == "cancelled":
+            self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+            return
+        if not result.success:
+            self._finish(TaskStatus.FAILED, result.reason or "I couldn't finish the research.")
+            return
+        self.summary = result.report
+        self._set(TaskStatus.VERIFYING)
+        read = len(result.sources)
+        if read >= result.wanted:
+            self.verdict = Verdict.VERIFIED.value
+            evidence = f"read {read} pages"
+        else:
+            self.verdict = Verdict.UNCERTAIN.value
+            evidence = f"I could read only {read} of {result.wanted} pages"
+        self._set(TaskStatus.COMPLETED, evidence)
+        self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary,
+                   sources=self.sources)
+
     def _run(self, trusted: set[str]) -> None:
         self._paused_total = 0.0
         started = self.clock()
@@ -398,6 +452,9 @@ class TaskRunner:
         repeats: deque = deque(maxlen=_SAME_ACTION_LIMIT)
         model_misses = 0
         self._set(TaskStatus.RUNNING)
+        if self.task_type == "research":
+            self._run_research(trusted, policy, started)
+            return
 
         while True:
             if self._cancel.is_set():
@@ -575,6 +632,62 @@ class TaskRunner:
                 self._pause_reason = f"The site is showing {what}. Take over in the browser, then tell me to resume."
                 self._pause.set()
                 page_data = {}
+
+
+class _SkillContext:
+    def __init__(self, runner: TaskRunner, policy: AgentPolicy, trusted: set[str], started: float) -> None:
+        self.runner = runner
+        self.policy = policy
+        self.trusted = trusted
+        self.started = started
+        self.page_url = ""
+        self.llm_calls = 0
+
+    def checkpoint(self) -> bool:
+        r = self.runner
+        if r._cancel.is_set():
+            return False
+        if r._pause.is_set() and not r._wait_while_paused():
+            return False
+        if r.clock() - self.started - r._paused_total > r.time_cap_s:
+            raise _TimeUp()
+        return True
+
+    def act(self, tool: str, args: dict) -> Optional[ToolOutcome]:
+        r = self.runner
+        adapter = r._adapter_for(tool)
+        if adapter is None:
+            return None
+        action = AgentAction(adapter.name, tool, dict(args))
+        decision = classify(action, None, PolicyContext(self.page_url, frozenset(self.trusted)), self.policy)
+        origin = net_guard.origin(self.page_url)
+        event_id = r.store.add_event(r.task_id, adapter.name, tool, args, decision.action_class.value, origin=origin)
+        if not decision.allowed or decision.needs_approval:
+            r.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category or "needs_approval")
+            r._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
+            return None
+        outcome = adapter.call(action)
+        verification = r.verifier.step(action, outcome, decision.action_class)
+        r.store.finish_event(
+            event_id, "done" if outcome.ok else "failed", verdict=verification.verdict.value,
+            result_summary=_first_line(outcome.for_model, 400), error=outcome.error,
+        )
+        r._record_step(tool, args, _first_line(outcome.for_model) or (outcome.error or ""), decision.action_class.value,
+                       verification.verdict.value)
+        if outcome.data.get("url"):
+            self.page_url = str(outcome.data["url"])
+        return outcome
+
+    def llm(self, messages: list, max_tokens: int) -> Optional[str]:
+        self.llm_calls += 1
+        self.runner.step_count += 1
+        return self.runner.text_model(messages, max_tokens)
+
+    def progress(self, text: str) -> None:
+        self.runner._emit("progress", text=text)
+
+    def untrusted(self, tool: str, text: str, cap: int) -> str:
+        return _sanitize(tool, text, cap)
 
 
 _shared: Optional[TaskRunner] = None

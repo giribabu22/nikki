@@ -63,6 +63,7 @@ _GLYPHS = {
     "power": ("", "⏻"),
     "keyboard": ("", "⌨️"),
     "chevron": ("", "›"),
+    "tasks": ("", "🧭"),
 }
 
 _FAMILIES = {

@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from nikki.agent.approvals import ApprovalBroker
+from nikki.agent.policy_file import AgentPolicy
+from nikki.agent.store import AgentStore
+from nikki.agent.task_runner import TaskRunner
+from nikki.ui.ui_agent_tasks import AgentTasksPage, limits_text
+from test_agent_task_runner import FakeBrowser, Script, call, finish
+
+SHOP = "https://shop.example.test"
+
+
+def _app():
+    return QApplication.instance() or QApplication([])
+
+
+def _pump(seconds=0.2):
+    app = _app()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+class FakeControl:
+    def __init__(self):
+        self.calls = []
+
+    def _record(self, name):
+        self.calls.append(name)
+        return True, f"{name} ok"
+
+    def pause(self):
+        return self._record("pause")
+
+    def resume(self):
+        return self._record("resume")
+
+    def stop(self):
+        return self._record("stop")
+
+    def take_control(self):
+        return self._record("take_control")
+
+
+@pytest.fixture
+def env(tmp_path):
+    _app()
+    store = AgentStore(tmp_path / "agent.db", key=b"k" * 32)
+    holder = {"runner": None}
+    control = FakeControl()
+    policy_path = tmp_path / "automation_policy.json"
+    page = AgentTasksPage(runner_getter=lambda: holder["runner"], store_getter=lambda: store,
+                          policy_path=policy_path, control=control)
+    yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path)
+    page._timer.stop()
+    page.deleteLater()
+    runner = holder["runner"]
+    if runner is not None and runner.active:
+        runner.cancel()
+        runner.join(5)
+    store.close()
+
+
+def test_empty_page_has_nothing_to_control(env):
+    p = env.page
+    assert p.goal_label.text() == "No web task is running."
+    assert not any(b.isEnabled() for b in (p.pause_btn, p.resume_btn, p.stop_btn, p.take_btn))
+    assert p.history_list.count() == 0
+
+
+def test_live_task_steps_status_and_buttons(env):
+    release = threading.Event()
+    runner = TaskRunner(step_model=Script(call("browser_open", url=SHOP), call("browser_fill", ref="e1", text="Prem"), finish(),
+                                          gate=lambda n: release.wait(5) if n == 3 else None),
+                        text_model=lambda m, n: None, adapters={"browser": FakeBrowser()}, store=env.store,
+                        broker=ApprovalBroker(env.store), policy_loader=lambda: AgentPolicy(), max_steps=10)
+    env.holder["runner"] = runner
+    runner.start("fill my name on shop.example.test")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and len(runner.view()["steps"]) < 2:
+        time.sleep(0.02)
+    _pump()
+    env.page.refresh()
+    p = env.page
+    assert p.goal_label.text() == "fill my name on shop.example.test"
+    assert p.status_label.text() == "Working"
+    items = [p.steps_list.item(i).text() for i in range(p.steps_list.count())]
+    assert len(items) == 2 and items[1].startswith("✓ 2.") and "Prem" not in " ".join(items)
+    assert p.pause_btn.isEnabled() and p.stop_btn.isEnabled() and not p.resume_btn.isEnabled()
+    p.pause_btn.click()
+    p.take_btn.click()
+    p.stop_btn.click()
+    assert env.control.calls == ["pause", "take_control", "stop"]
+    assert p.action_label.text() == "stop ok"
+    release.set()
+    assert runner.join(5)
+    _pump(0.3)
+    env.page.refresh()
+    assert p.status_label.text() == "Done"
+    assert "checked" in p.reason_label.text()
+    assert not p.stop_btn.isEnabled()
+
+
+def test_history_shows_verdicts_and_details(env):
+    a = env.store.create_task("compare event platforms", "research")
+    env.store.update_task(a, status="completed", verdict="verified", result_summary="Beta is cheapest at $29.")
+    b = env.store.create_task("place my order", "interactive")
+    env.store.update_task(b, status="completed", verdict="uncertain", result_summary="I couldn't confirm step 3")
+    c = env.store.create_task("sign me up", "interactive")
+    env.store.update_task(c, status="cancelled")
+    env.page.refresh()
+    rows = [env.page.history_list.item(i).text() for i in range(env.page.history_list.count())]
+    assert len(rows) == 3
+    assert "Cancelled" in rows[0] and "not confirmed" in rows[1] and "checked" in rows[2]
+    env.page.history_list.setCurrentRow(2)
+    assert env.page.history_detail.text() == "Beta is cheapest at $29."
+
+
+def test_policy_toggles_save_tighten_only_file(env):
+    p = env.page
+    assert not p.fill_chk.isChecked() and not p.download_chk.isChecked()
+    p.fill_chk.setChecked(True)
+    p.download_chk.setChecked(True)
+    p.domains_edit.setText("https://www.Facebook.com/login, not a domain; tiktok.com")
+    p.save_policy()
+    saved = json.loads(env.policy_path.read_text(encoding="utf-8"))
+    assert saved == {"fill_needs_approval": True, "click_needs_approval": False, "download": "auto",
+                     "blocked_domains": ["facebook.com", "tiktok.com"]}
+    assert p.domains_edit.text() == "facebook.com, tiktok.com"
+    assert p.policy_note.text().startswith("Saved")
+
+
+def test_limits_are_listed():
+    lines = limits_text()
+    assert any("steps per task" in line for line in lines)
+    assert any("minutes per task" in line for line in lines)
+
+
+def test_hub_sidebar_has_a_tasks_page():
+    from unittest.mock import MagicMock
+
+    from nikki.core.bus import EventBus
+    from nikki.ui import ui_hub_shell
+    from nikki.ui.ui_app_window import NikkiAppWindow
+
+    _app()
+    worker = MagicMock()
+    worker.bus = EventBus()
+    worker.state.appearance.avatar_3d_model = "girl"
+    worker.state.appearance.skin_name = "original"
+    worker.state.appearance.size_scale = 1.0
+    worker.state.muted = False
+    worker.state.gestures.running = False
+    win = NikkiAppWindow(worker=worker)
+    try:
+        button = win._nav_buttons[ui_hub_shell.TASKS_INDEX]
+        button.click()
+        assert win.tabs.currentIndex() == ui_hub_shell.TASKS_INDEX
+        assert win._page_title.text() == "Tasks"
+        page = win.tabs.widget(ui_hub_shell.TASKS_INDEX).widget()
+        assert isinstance(page, AgentTasksPage)
+        page._timer.stop()
+    finally:
+        win.close()
+        win.deleteLater()
+        NikkiAppWindow._instance = None

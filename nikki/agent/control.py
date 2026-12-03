@@ -117,6 +117,18 @@ def _dialog_presenter(broker: Any) -> Any:
     return presenter(broker)
 
 
+def _open_hub(state: Any, page: str, focus: str = "") -> None:
+    _publish(state, "open_hub", page=page, focus=focus)
+    try:
+        from nikki.ui.ui_agent_tasks import request_open_hub
+    except Exception:
+        return
+    try:
+        request_open_hub(page, focus)
+    except Exception:
+        log.exception("could not open the Hub")
+
+
 def _wire(state: Any, runner: Any) -> None:
     global _wired_state, _speech_listener
     with _wired_lock:
@@ -158,7 +170,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
     if not goal:
         return False, "What should I do on the web?"
     if not enabled():
-        _publish(state, "open_hub", page="permissions", focus=PERMISSION)
+        _open_hub(state, "permissions", PERMISSION)
         return False, REFUSAL
     runner = _runner()
     if runner.active:

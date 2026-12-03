@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import threading
 
@@ -19,6 +20,7 @@ from nikki.core import permissions, windows_privacy
 from nikki.ui.ui_material import IconBadge, glyph
 
 HOME_INDEX = 5
+TASKS_INDEX = 6
 
 OK = "ok"
 WARN = "warn"
@@ -31,6 +33,8 @@ PAGES = (
     (2, "brain", "pink", "AI Brain", "Choose how Nikki thinks. Without a brain she still runs her commands."),
     (3, "settings", "grey", "Settings", "Your name, what Nikki may access, and preferences."),
     (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
+    (TASKS_INDEX, "tasks", "orange", "Tasks",
+     "Web tasks Nikki does in her own browser: what she's doing, what she did, and what she may do."),
 )
 
 _CHIPS = {OK: "Ready", WARN: "Needs a click", OFF: "Off"}
@@ -332,6 +336,17 @@ def _ghost(button: QPushButton) -> QPushButton:
     return button
 
 
+def _build_tasks(win) -> QWidget | None:
+    try:
+        from nikki.ui.ui_agent_tasks import AgentTasksPage
+        page = AgentTasksPage()
+    except Exception:
+        logging.getLogger(__name__).exception("Tasks page unavailable")
+        return None
+    scrolled = getattr(win, "_scrolled", None)
+    return scrolled(page) if scrolled is not None else page
+
+
 def apply_shell(win) -> None:
     win._shell_signals = _Signals()
     win._shell_signals.brain_checked.connect(lambda s, line: _show(win, "brain", brain_card(s, line)))
@@ -339,6 +354,9 @@ def apply_shell(win) -> None:
     for i in range(win.tabs.count()):
         _tighten(win.tabs.widget(i))
     win.tabs.addTab(_build_home(win), "Home")
+    tasks_page = _build_tasks(win)
+    if tasks_page is not None:
+        win.tabs.addTab(tasks_page, "Tasks")
     win.tabs.tabBar().hide()
     win.tabs.setDocumentMode(True)
 
@@ -376,6 +394,8 @@ def apply_shell(win) -> None:
     win._nav_group.setExclusive(True)
     win._nav_buttons = {}
     for index, icon, tone, label, _desc in PAGES:
+        if index >= win.tabs.count():
+            continue
         b = _NavItem(icon, tone, label)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
         win._nav_group.addButton(b)

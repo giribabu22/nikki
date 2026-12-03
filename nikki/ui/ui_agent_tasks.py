@@ -1,0 +1,373 @@
+"""Hub › Tasks: the web task running now (with Pause, Resume, Stop and
+Take control), past tasks from data/agent.db with their verdicts, the
+agent policy the user may change, and the limits in force.
+
+It never starts the agent browser or the task runner by itself: it shows
+the runner only once a task has created it."""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from datetime import datetime
+from typing import Any, Callable, Optional
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from nikki.agent import policy_file
+
+VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
+STEP_MARK = {"verified": "✓", "uncertain": "?", "failed": "✗", None: "•"}
+STATUS_TEXT = {
+    None: "No task yet",
+    "created": "Starting",
+    "planning": "Planning",
+    "running": "Working",
+    "waiting_approval": "Waiting for your OK",
+    "paused": "Paused",
+    "verifying": "Checking the result",
+    "completed": "Done",
+    "failed": "Stopped",
+    "cancelled": "Cancelled",
+}
+_ACTIVE = ("created", "planning", "running", "waiting_approval", "paused", "verifying")
+
+
+def _default_runner() -> Any:
+    from nikki.agent import task_runner
+
+    return task_runner.peek()
+
+
+def _default_store() -> Any:
+    from nikki.agent import store
+
+    return store.shared()
+
+
+def _when(ts: Optional[float]) -> str:
+    if not ts:
+        return ""
+    return datetime.fromtimestamp(float(ts)).strftime("%d %b %H:%M")
+
+
+def limits_text() -> list[str]:
+    from nikki.agent import task_runner
+    from nikki.core import settings
+
+    steps = settings.get_int("NIKKI_AGENT_MAX_STEPS") or task_runner.default_max_steps()
+    cap = settings.get_int("NIKKI_AGENT_TIME_CAP_S") or int(task_runner.TIME_CAP_S)
+    pages = settings.get_int("NIKKI_AGENT_RESEARCH_PAGES") or 3
+    return [
+        f"Up to {steps} steps per task",
+        f"Up to {cap // 60} minutes per task (pauses don't count)",
+        f"Research reads {pages} pages",
+        "One task at a time; approvals expire after 2 minutes",
+    ]
+
+
+class AgentTasksPage(QWidget):
+    _event = Signal(object)
+
+    def __init__(
+        self,
+        runner_getter: Callable[[], Any] = _default_runner,
+        store_getter: Callable[[], Any] = _default_store,
+        policy_path: Any = None,
+        control: Any = None,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("agentTasksPage")
+        self._runner_getter = runner_getter
+        self._store_getter = store_getter
+        self._policy_path = policy_path
+        if control is None:
+            from nikki.agent import control as control_mod
+
+            control = control_mod
+        self._control = control
+        self._listening_to: Any = None
+        self._history_rows: list[dict] = []
+        self._build()
+        self._event.connect(self._on_event)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        self._timer.start(2000)
+        self.refresh()
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
+
+        now = QGroupBox("🧭 Now")
+        now_layout = QVBoxLayout(now)
+        head = QHBoxLayout()
+        self.goal_label = QLabel("No web task is running.")
+        self.goal_label.setWordWrap(True)
+        self.goal_label.setStyleSheet("font-size: 14px; font-weight: 600;")
+        self.status_label = QLabel(STATUS_TEXT[None])
+        self.status_label.setStyleSheet("padding: 2px 10px; border-radius: 10px; background: #1e293b;")
+        head.addWidget(self.goal_label, 1)
+        head.addWidget(self.status_label, 0, Qt.AlignTop)
+        now_layout.addLayout(head)
+        self.reason_label = QLabel("")
+        self.reason_label.setWordWrap(True)
+        self.reason_label.setStyleSheet("color: #94a3b8;")
+        now_layout.addWidget(self.reason_label)
+        self.steps_list = QListWidget()
+        self.steps_list.setMinimumHeight(120)
+        now_layout.addWidget(self.steps_list)
+        buttons = QHBoxLayout()
+        self.pause_btn = QPushButton("⏸ Pause")
+        self.resume_btn = QPushButton("▶ Resume")
+        self.stop_btn = QPushButton("⏹ Stop")
+        self.take_btn = QPushButton("🖐 Take control")
+        self.pause_btn.clicked.connect(lambda: self._do(self._control.pause))
+        self.resume_btn.clicked.connect(lambda: self._do(self._control.resume))
+        self.stop_btn.clicked.connect(lambda: self._do(self._control.stop))
+        self.take_btn.clicked.connect(lambda: self._do(self._control.take_control))
+        for b in (self.pause_btn, self.resume_btn, self.stop_btn, self.take_btn):
+            buttons.addWidget(b)
+        buttons.addStretch()
+        now_layout.addLayout(buttons)
+        self.action_label = QLabel("")
+        self.action_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        now_layout.addWidget(self.action_label)
+        root.addWidget(now)
+
+        hist = QGroupBox("🗂 History")
+        hist_layout = QVBoxLayout(hist)
+        self.history_list = QListWidget()
+        self.history_list.setMinimumHeight(140)
+        self.history_list.currentRowChanged.connect(self._show_history_detail)
+        hist_layout.addWidget(self.history_list)
+        self.history_detail = QLabel("")
+        self.history_detail.setWordWrap(True)
+        self.history_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        hist_layout.addWidget(self.history_detail)
+        root.addWidget(hist)
+
+        pol = QGroupBox("🛡 What the agent may do")
+        pol_layout = QVBoxLayout(pol)
+        always = QLabel(
+            "Always asks before submitting, buying, sending, uploading, deleting or changing account settings. "
+            "Never types passwords, card numbers or codes, and never opens local or private addresses."
+        )
+        always.setWordWrap(True)
+        always.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        pol_layout.addWidget(always)
+        self.fill_chk = QCheckBox("Also ask before typing into ordinary fields")
+        self.click_chk = QCheckBox("Also ask before ordinary clicks")
+        self.download_chk = QCheckBox("Download into NikkiDownloads without asking (programs are never downloaded)")
+        for chk in (self.fill_chk, self.click_chk, self.download_chk):
+            pol_layout.addWidget(chk)
+        domains_row = QHBoxLayout()
+        domains_row.addWidget(QLabel("Never visit:"))
+        self.domains_edit = QLineEdit()
+        self.domains_edit.setPlaceholderText("example.com, another-site.com")
+        domains_row.addWidget(self.domains_edit, 1)
+        pol_layout.addLayout(domains_row)
+        save_row = QHBoxLayout()
+        self.save_policy_btn = QPushButton("Save")
+        self.save_policy_btn.clicked.connect(self.save_policy)
+        self.policy_note = QLabel("")
+        self.policy_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        save_row.addWidget(self.save_policy_btn)
+        save_row.addWidget(self.policy_note, 1)
+        pol_layout.addLayout(save_row)
+        root.addWidget(pol)
+
+        lim = QGroupBox("⏱ Limits")
+        lim_layout = QVBoxLayout(lim)
+        self.limit_labels = []
+        for line in limits_text():
+            lbl = QLabel(f"• {line}")
+            lim_layout.addWidget(lbl)
+            self.limit_labels.append(lbl)
+        lim_note = QLabel("Change these with the NIKKI_AGENT_* keys in .env.")
+        lim_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        lim_layout.addWidget(lim_note)
+        folder_btn = QPushButton("📂 Open NikkiDownloads")
+        folder_btn.clicked.connect(self._open_downloads)
+        lim_layout.addWidget(folder_btn, 0, Qt.AlignLeft)
+        root.addWidget(lim)
+        root.addStretch()
+        self.load_policy()
+
+    def _do(self, fn: Callable[[], tuple[bool, str]]) -> None:
+        _ok, text = fn()
+        self.action_label.setText(text)
+        self.refresh()
+
+    def _listen(self, runner: Any) -> None:
+        if runner is None or runner is self._listening_to:
+            return
+        runner.add_listener(self._event.emit)
+        self._listening_to = runner
+
+    @Slot(object)
+    def _on_event(self, event: dict) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        runner = self._runner_getter()
+        self._listen(runner)
+        view = runner.view() if runner is not None and getattr(runner, "task_id", None) else None
+        self._render_now(view)
+        self._render_history()
+
+    def _render_now(self, view: Optional[dict]) -> None:
+        status = view["status"] if view else None
+        self.status_label.setText(STATUS_TEXT.get(status, status or ""))
+        self.goal_label.setText(view["goal"] if view else "No web task is running.")
+        reason = ""
+        if view:
+            if status == "completed" and view.get("verdict"):
+                reason = f"{VERDICT_BADGE.get(view['verdict'], '')}. {view.get('summary') or ''}".strip()
+            else:
+                reason = view.get("reason") or ""
+        self.reason_label.setText(reason)
+        self.steps_list.clear()
+        for step in (view or {}).get("steps", []):
+            mark = STEP_MARK.get(step.get("verdict"), "•")
+            if str(step.get("summary", "")).startswith(("Not allowed", "You said no")):
+                mark = "⛔"
+            QListWidgetItem(f"{mark} {step['index']}. {step['summary']}", self.steps_list)
+        active = status in _ACTIVE
+        self.pause_btn.setEnabled(active and status != "paused")
+        self.take_btn.setEnabled(active)
+        self.resume_btn.setEnabled(status == "paused")
+        self.stop_btn.setEnabled(active)
+
+    def _render_history(self) -> None:
+        try:
+            rows = self._store_getter().list_tasks(30)
+        except Exception:
+            rows = []
+        if [r["id"] + str(r["status"]) + str(r.get("verdict")) for r in rows] == [
+            r["id"] + str(r["status"]) + str(r.get("verdict")) for r in self._history_rows
+        ]:
+            return
+        self._history_rows = rows
+        current = self.history_list.currentRow()
+        self.history_list.clear()
+        for r in rows:
+            badge = VERDICT_BADGE.get(r.get("verdict")) or STATUS_TEXT.get(r["status"], r["status"])
+            QListWidgetItem(f"{_when(r['created_at'])}  {r['user_request'][:70]}  —  {badge}", self.history_list)
+        if 0 <= current < len(rows):
+            self.history_list.setCurrentRow(current)
+
+    def _show_history_detail(self, row: int) -> None:
+        if 0 <= row < len(self._history_rows):
+            r = self._history_rows[row]
+            self.history_detail.setText(r.get("result_summary") or STATUS_TEXT.get(r["status"], r["status"]))
+        else:
+            self.history_detail.setText("")
+
+    def load_policy(self) -> None:
+        pol = policy_file.load(self._policy_path)
+        self.fill_chk.setChecked(pol.fill_needs_approval)
+        self.click_chk.setChecked(pol.click_needs_approval)
+        self.download_chk.setChecked(pol.download == "auto")
+        self.domains_edit.setText(", ".join(sorted(pol.blocked_domains)))
+
+    def save_policy(self) -> None:
+        raw = {
+            "fill_needs_approval": self.fill_chk.isChecked(),
+            "click_needs_approval": self.click_chk.isChecked(),
+            "download": "auto" if self.download_chk.isChecked() else "approval",
+            "blocked_domains": [d for d in self.domains_edit.text().replace(";", ",").split(",") if d.strip()],
+        }
+        pol = policy_file.parse(raw)
+        policy_file.save(pol, self._policy_path)
+        self.load_policy()
+        self.policy_note.setText(f"Saved at {time.strftime('%H:%M')}.")
+
+    def _open_downloads(self) -> None:
+        from nikki.agent.browser_session import downloads_dir
+
+        folder = downloads_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(folder))
+        except (AttributeError, OSError):
+            pass
+
+
+class _HubOpener(QObject):
+    request = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.request.connect(self._open)
+
+    @Slot(str, str)
+    def _open(self, page: str, focus: str) -> None:
+        open_hub(page, focus)
+
+
+def open_hub(page: str = "tasks", focus: str = "") -> bool:
+    app = QApplication.instance()
+    if app is None:
+        return False
+    bubble = next((w for w in app.topLevelWidgets() if hasattr(w, "open_app_window") and hasattr(w, "worker")), None)
+    if bubble is None:
+        return False
+    bubble.open_app_window()
+    from nikki.ui.ui_app_window import NikkiAppWindow
+
+    win = NikkiAppWindow.get_instance()
+    tabs = getattr(win, "tabs", None)
+    if tabs is None:
+        return True
+    if page == "tasks":
+        for i in range(tabs.count()):
+            if isinstance(tabs.widget(i), AgentTasksPage):
+                tabs.setCurrentIndex(i)
+                break
+        return True
+    for i in range(tabs.count()):
+        if "Settings" in tabs.tabText(i):
+            tabs.setCurrentIndex(i)
+            break
+    chk = getattr(win, "_perm_chks", {}).get(focus)
+    if chk is not None:
+        chk.setFocus()
+        parent = chk.parent()
+        while parent is not None and not hasattr(parent, "ensureWidgetVisible"):
+            parent = parent.parent()
+        if parent is not None:
+            parent.ensureWidgetVisible(chk)
+    return True
+
+
+_opener: Optional[_HubOpener] = None
+_opener_lock = threading.Lock()
+
+
+def request_open_hub(page: str = "tasks", focus: str = "") -> bool:
+    global _opener
+    app = QApplication.instance()
+    if app is None:
+        return False
+    with _opener_lock:
+        if _opener is None:
+            _opener = _HubOpener()
+            _opener.moveToThread(app.thread())
+    _opener.request.emit(page, focus)
+    return True

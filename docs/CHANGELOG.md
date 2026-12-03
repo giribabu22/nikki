@@ -532,3 +532,39 @@ export on onnxruntime (`nikki/mind/embed_model.py`): identical vectors
 (cosine 1.00000), 0.6 s to load instead of 38 s, ~130 MB of RAM instead of
 ~650 MB. The `embeddings` extra is gone; re-run
 `python scripts/fetch_embed_model.py` once to fetch the ONNX file.
+
+## 2026-12-03: web tasks in her own browser (off by default)
+
+Nikki can now research, compare and fill in forms in a separate Edge window
+with its own profile (`.browser_profile-agent`). Turn it on in the Hub under
+Permissions > "Do web tasks for me". Say *"research the best budget
+headphones"*, *"go to example.com and find the pricing"* or *"use your
+browser to download the sample invoice and put it in Documents/Invoices"*.
+
+- **One task at a time, in small steps.** The model picks one action per
+  step from the page's buttons, links and fields. The step budget is 8 with
+  the on-device brain and 30 with the cloud, and a task stops after 10
+  minutes. "Pause", "stop the task", "what are you doing" and "take
+  control" work by voice; the Hub's new Tasks page shows each step live.
+- **She asks before anything that counts.** Submitting, buying, sending,
+  uploading, deleting and changing account settings wait for your yes in a
+  card that shows exactly what will happen (with typed values masked), or
+  by voice. If the button changes after you said yes, she asks again.
+  Passwords, card numbers and codes are never typed for you; she hands you
+  the window instead.
+- **"Done" means checked.** Each step is verified from what the page or the
+  file system shows afterwards, and she says "done" only when every step
+  that changed something was verified.
+- **Pages can't steer her.** Page text reaches the model only as marked,
+  untrusted data. Text a person can't see is left out, tool-call markup is
+  defused, local and private addresses are blocked at a proxy (redirects
+  too), and a form that tries to send itself is stopped.
+- **Files stay contained.** Downloads go to `Downloads/NikkiDownloads`. The
+  only file action is moving a download into Documents, Desktop, Pictures,
+  Music, Videos or Downloads, never overwriting anything.
+
+Measured on an RTX 4060 laptop (`docs/AGENT_MEASUREMENTS.md`): the browser
+side peaks at about 0.6 GB. With gemma4-e4b on the GPU a step is planned in
+about 1.7 s, and it completed the checkout test 4 times out of 4. gemma4-e2b
+managed it once in 4, so web tasks on-device need e4b. The design is in
+`docs/NIKKI_BROWSER_AGENT_PLAN.md`.

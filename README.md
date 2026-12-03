@@ -209,6 +209,30 @@ topic opens with what needed work last time.
 - Persists in `data/accessibility.json` (override with `NIKKI_ACCESSIBILITY_MODE=true`
   and `NIKKI_LARGE_TARGET_MODE=true`).
 
+### Web tasks (off by default)
+
+Nikki can work in her own Edge window, with its own profile, while you do
+something else: research and compare, fill in a form, download a file and
+file it away. Turn it on in the Hub under **Permissions > "Do web tasks for
+me"**, then say *"research the best budget headphones"*, *"go to
+example.com and find the pricing"* or *"use your browser to ..."*.
+
+- Anything that submits, buys, sends, uploads, deletes or changes account
+  settings waits for your yes, in a card or by voice. Passwords, card numbers
+  and codes are never typed for you: she pauses, and you say *"take control"*
+  and type them yourself.
+- *"What are you doing"*, *"pause"*, *"carry on"*, *"stop the task"* and
+  *"take control"* work by voice. The Hub's **Tasks** page shows each step,
+  past tasks and the limits; `data/automation_policy.json` can only make her
+  ask more often, never less.
+- She says "done" only when every step was checked against the page or the
+  file system. Local and private addresses are never opened, and downloads
+  stay in `Downloads/NikkiDownloads` until she moves one into Documents,
+  Desktop, Pictures, Music, Videos or Downloads.
+- Limits live in `.env` (`NIKKI_AGENT_*`). Cost and speed are in
+  [docs/AGENT_MEASUREMENTS.md](docs/AGENT_MEASUREMENTS.md); the design is in
+  [docs/NIKKI_BROWSER_AGENT_PLAN.md](docs/NIKKI_BROWSER_AGENT_PLAN.md).
+
 ## Avatars
 
 Right-click Nikki and pick **Appearance > Avatar**. The 3D models come

@@ -165,6 +165,28 @@ def _wire(state: Any, runner: Any) -> None:
         _install_chip(runner, speaker)
 
 
+_small_brain_warned = False
+SMALL_BRAIN_NOTE = (
+    " Heads-up: my small on-device brain often gets lost in multi-step forms."
+    " The bigger E4B model (NIKKI_LOCAL_LLM_MODEL=gemma4-e4b) does much better."
+)
+
+
+def small_brain_note(kind: str) -> str:
+    global _small_brain_warned
+    if kind == "research" or _small_brain_warned:
+        return ""
+    try:
+        from nikki.ai import local_brain
+
+        if local_brain.mode() != "local" or "e2b" not in local_brain.model_id().lower():
+            return ""
+    except Exception:
+        return ""
+    _small_brain_warned = True
+    return SMALL_BRAIN_NOTE
+
+
 def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
@@ -184,7 +206,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
         return False, f"I couldn't start that task ({type(exc).__name__})."
     if kind == "research":
         return True, "On it. I'll look that up in my browser and tell you what I find."
-    return True, "On it. I'll work in my own browser window and ask before anything important."
+    return True, "On it. I'll work in my own browser window and ask before anything important." + small_brain_note(kind)
 
 
 def pause(reason: str = "You paused the task.") -> tuple[bool, str]:

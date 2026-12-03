@@ -48,9 +48,9 @@ e2b now fills the form and reaches the approval. It then types a made-up value i
 ## Decision on D3
 
 - **Keep 8 steps on-device.** e4b used 5 calls for a 4-action task, so the budget did not limit it. A larger budget would only let e2b loop longer.
-- **On-device, the agent needs gemma4-e4b.** With e2b it fails most multi-step forms. Recommendation: when `NIKKI_LLM_BACKEND=local` and the model is e2b, Nikki should say before a multi-step task that the small model may not finish it. That is a follow-up, not built here.
+- **On-device, the agent needs gemma4-e4b.** With e2b it fails most multi-step forms. When `NIKKI_LLM_BACKEND=local` and the model is e2b, Nikki now says so once per session when a form task starts (research tasks are a fixed skill and aren't affected).
 - **Keep 30 steps for a cloud model,** unmeasured until someone runs the cloud command above.
-- **Memory:** the first agent task adds about 0.6 GB for the browser on top of Nikki, and the on-device brain is already 0.9–1.1 GB. Both are acceptable on this machine. The agent browser stays open after a task until the user closes its window. Closing it a few minutes after the last task would give the 0.6 GB back on a 16 GB machine. That is a follow-up.
+- **Memory:** the first agent task adds about 0.6 GB for the browser on top of Nikki, and the on-device brain is already 0.9–1.1 GB. Both are acceptable on this machine. The runner now closes the agent's browser 10 minutes after a task (`NIKKI_AGENT_IDLE_CLOSE_MIN`, 0 keeps it open), which gives back the browser's ~0.5 GB. If the page changed in the meantime, someone is using it and the timer starts over. The agent_browser server (~0.13 GB) stays running.
 
 ## Notes on the method
 

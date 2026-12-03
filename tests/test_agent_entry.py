@@ -213,3 +213,32 @@ def test_task_kind():
     assert control.task_kind("find out the best rated venue") == "research"
     assert control.task_kind("compare plans and sign up for the cheapest") == "interactive"
     assert control.task_kind("fill the contact form on acme.com") == "interactive"
+
+
+@pytest.mark.parametrize("mode,model,kind,warned", [
+    ("local", "gemma4-e2b", "interactive", True),
+    ("local", "gemma4-e4b", "interactive", False),
+    ("local", "gemma4-e2b", "research", False),
+    ("cloud", "gemma4-e2b", "interactive", False),
+    ("hybrid", "gemma4-e2b", "interactive", False),
+])
+def test_small_on_device_model_is_flagged_once(monkeypatch, mode, model, kind, warned):
+    from nikki.ai import local_brain
+
+    monkeypatch.setattr(local_brain, "mode", lambda: mode)
+    monkeypatch.setattr(local_brain, "model_id", lambda: model)
+    monkeypatch.setattr(control, "_small_brain_warned", False)
+    assert (control.small_brain_note(kind) == control.SMALL_BRAIN_NOTE) == warned
+    assert control.small_brain_note(kind) == ""
+
+
+def test_starting_a_form_task_on_e2b_says_so(env, monkeypatch):
+    from nikki.ai import local_brain
+
+    monkeypatch.setattr(local_brain, "mode", lambda: "local")
+    monkeypatch.setattr(local_brain, "model_id", lambda: "gemma4-e2b")
+    monkeypatch.setattr(control, "_small_brain_warned", False)
+    runner = env.runner_for(Script(call("browser_open", url=SHOP), finish()))
+    ok, line = control.start(env.state, "fill the checkout form on shop.example.test", "interactive")
+    assert ok and line.endswith(control.SMALL_BRAIN_NOTE)
+    assert runner.join(10)

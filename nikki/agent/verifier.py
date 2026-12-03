@@ -80,10 +80,13 @@ class Verifier:
 
     def before(self, action: AgentAction) -> dict:
         if action.adapter == "windows" and action.tool == "move_file":
-            src = Path(str((action.args or {}).get("source") or ""))
+            from nikki.agent import files
+
+            args = action.args or {}
             try:
+                src, _target = files.resolve_move(str(args.get("source") or ""), str(args.get("destination") or ""))
                 return {"size": src.stat().st_size}
-            except OSError:
+            except Exception:
                 return {"size": None}
         return {}
 
@@ -163,8 +166,8 @@ class Verifier:
     def _windows(self, action: AgentAction, outcome: ToolOutcome, before: Mapping[str, Any]) -> Verification:
         if action.tool == "move_file":
             args = action.args or {}
-            src = Path(str(args.get("source") or ""))
-            dest = Path(str(args.get("destination") or ""))
+            src = Path(str(outcome.data.get("source") or args.get("source") or ""))
+            dest = Path(str(outcome.data.get("destination") or args.get("destination") or ""))
             if dest.is_dir() and src.name:
                 dest = dest / src.name
             if not dest.exists():

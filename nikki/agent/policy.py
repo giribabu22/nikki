@@ -234,6 +234,16 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
 
 
 def _windows(action: AgentAction) -> PolicyDecision:
+    if action.tool == "move_file":
+        from nikki.agent import files
+        from nikki.agent.browser_session import AgentError
+
+        args = action.args or {}
+        try:
+            src, target = files.resolve_move(str(args.get("source") or ""), str(args.get("destination") or ""))
+        except AgentError as exc:
+            return _never(exc.message, exc.code)
+        return _allow(ActionClass.INPUT, f"Moving {src.name} to {target.parent.name}; it can be moved back.", "move_file")
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
     mode = RiskEngine.evaluate(action.tool, dict(action.args or {}))

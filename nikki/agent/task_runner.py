@@ -699,12 +699,12 @@ def shared() -> TaskRunner:
     with _shared_lock:
         if _shared is None:
             from nikki.agent import approvals, store
-            from nikki.agent.adapters import BrowserAdapter
+            from nikki.agent.adapters import BrowserAdapter, WindowsAdapter
             from nikki.core import settings
 
             _shared = TaskRunner(
                 step_model=llm_step_model(),
-                adapters={"browser": BrowserAdapter()},
+                adapters={"browser": BrowserAdapter(), "windows": WindowsAdapter()},
                 store=store.shared(),
                 broker=approvals.shared(),
                 max_steps=settings.get_int("NIKKI_AGENT_MAX_STEPS") or None,

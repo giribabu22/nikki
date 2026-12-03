@@ -49,6 +49,15 @@ BROWSER_SCHEMAS: dict[str, dict] = {
     "browser_upload": _fn("browser_upload", "Attach a local file to a file field.", {"ref": _REF, "path": {"type": "string"}}, ["ref", "path"]),
 }
 
+LOCAL_SCHEMAS: dict[str, dict] = {
+    "move_file": _fn(
+        "move_file", "Move a file you downloaded from NikkiDownloads into a folder like Documents/Invoices.",
+        {"source": {"type": "string", "description": "The downloaded file's name"},
+         "destination": {"type": "string", "description": "Folder under the user's home, like Documents/Invoices"}},
+        ["source", "destination"],
+    ),
+}
+
 FINISH_SCHEMA = _fn(
     FINISH_TOOL, "Stop: the goal is done, or it can't be done.",
     {"summary": {"type": "string", "description": "What you found or did, for the user"},
@@ -118,9 +127,10 @@ class BrowserAdapter:
 class WindowsAdapter:
     name = "windows"
 
-    def __init__(self, client: Any = None, tools: Iterable[str] = ("search_files", "read_file")) -> None:
+    def __init__(self, client: Any = None, tools: Iterable[str] = (), local: Iterable[str] = ("move_file",)) -> None:
         self._client = client
         self.tools = tuple(tools)
+        self.local = tuple(n for n in local if n in LOCAL_SCHEMAS)
 
     def _mcp(self) -> Any:
         if self._client is None:
@@ -130,20 +140,37 @@ class WindowsAdapter:
         return self._client
 
     def handles(self, tool: str) -> bool:
-        return tool in self.tools
+        return tool in self.tools or tool in self.local
 
     def tool_schemas(self, names: Optional[Iterable[str]] = None) -> list[dict]:
+        wanted = list(names) if names is not None else [*self.local, *self.tools]
+        out = [LOCAL_SCHEMAS[n] for n in wanted if n in self.local]
+        remote = [n for n in wanted if n in self.tools]
+        if not remote:
+            return out
         registry = getattr(self._mcp(), "registry", None)
         if registry is None:
-            return []
-        out = []
-        for name in names if names is not None else self.tools:
-            schema = registry.get_openai_schema(name) if name in self.tools else None
+            return out
+        for name in remote:
+            schema = registry.get_openai_schema(name)
             if schema:
                 out.append(schema)
         return out
 
+    def _local(self, action: AgentAction) -> ToolOutcome:
+        from nikki.agent import files
+        from nikki.agent.browser_session import AgentError
+
+        args = action.args or {}
+        try:
+            data = files.move_file(str(args.get("source") or ""), str(args.get("destination") or ""))
+        except AgentError as exc:
+            return ToolOutcome(False, exc.message, {}, exc.code)
+        return ToolOutcome(True, f"Moved {data['file']} to {data['folder']}.", data)
+
     def call(self, action: AgentAction) -> ToolOutcome:
+        if action.tool in self.local:
+            return self._local(action)
         if action.tool not in self.tools:
             return ToolOutcome(False, f"{action.tool} isn't available to the agent.", {}, "not_available")
         try:

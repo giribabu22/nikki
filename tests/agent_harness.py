@@ -51,7 +51,7 @@ async def serve_fixture(route) -> None:
         await route.fulfill(status=404, body="not found", content_type="text/plain")
         return
     headers = {}
-    if file.suffix == ".txt":
+    if file.suffix in (".txt", ".pdf"):
         headers["Content-Disposition"] = f'attachment; filename="{file.name}"'
     ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
     await route.fulfill(status=200, body=file.read_bytes(), content_type=ctype, headers=headers)

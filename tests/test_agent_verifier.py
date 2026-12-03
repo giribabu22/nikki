@@ -89,19 +89,27 @@ def test_download_must_be_a_real_file_in_nikki_downloads(v, tmp_path):
     assert v.step(dl, ok(path=str(folder / "gone.txt")), ActionClass.CONSEQUENTIAL).verdict == Verdict.FAILED
 
 
-def test_move_file_checks_destination_source_and_size(v, tmp_path):
-    src = tmp_path / "in" / "invoice.pdf"
-    src.parent.mkdir()
+def test_move_file_checks_destination_source_and_size(tmp_path, monkeypatch):
+    from nikki.agent import files
+
+    home = tmp_path / "home"
+    downloads = home / "Downloads" / "NikkiDownloads"
+    downloads.mkdir(parents=True)
+    monkeypatch.setenv("NIKKI_AGENT_DOWNLOADS_DIR", str(downloads))
+    monkeypatch.setattr(files, "home", lambda: home)
+    v = Verifier(downloads=downloads)
+    src = downloads / "invoice.pdf"
     src.write_bytes(b"%PDF-1.4 data")
-    dest_dir = tmp_path / "Invoices"
-    dest_dir.mkdir()
-    move = AgentAction("windows", "move_file", {"source": str(src), "destination": str(dest_dir)})
+    move = AgentAction("windows", "move_file", {"source": "invoice.pdf", "destination": "Documents/Invoices"})
     before = v.before(move)
-    assert v.step(move, ok(), ActionClass.INPUT, None, before).verdict == Verdict.FAILED
-    src.rename(dest_dir / "invoice.pdf")
-    assert v.step(move, ok(), ActionClass.INPUT, None, before).verdict == Verdict.VERIFIED
-    (dest_dir / "invoice.pdf").write_bytes(b"x")
-    assert v.step(move, ok(), ActionClass.INPUT, None, before).verdict == Verdict.FAILED
+    assert before == {"size": len(b"%PDF-1.4 data")}
+    data = files.move_file("invoice.pdf", "Documents/Invoices")
+    assert v.step(move, ok(**data), ActionClass.INPUT, None, before).verdict == Verdict.VERIFIED
+    src.write_bytes(b"again")
+    assert v.step(move, ok(**data), ActionClass.INPUT, None, before).verdict == Verdict.FAILED
+    src.unlink()
+    (home / "Documents" / "Invoices" / "invoice.pdf").write_bytes(b"x")
+    assert v.step(move, ok(**data), ActionClass.INPUT, None, before).verdict == Verdict.FAILED
 
 
 def test_task_verdict_uses_the_last_try_of_each_change(v):

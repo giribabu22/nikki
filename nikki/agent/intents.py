@@ -87,7 +87,8 @@ def match_resume(text: str) -> bool:
 
 
 def match_take_control(text: str) -> bool:
-    return control.active_runner() is not None and bool(_TAKE.search(text))
+    named = bool(re.search(_EXPLICIT, text))
+    return (named or control.active_runner() is not None) and bool(_TAKE.search(text))
 
 
 def match_status(text: str) -> bool:

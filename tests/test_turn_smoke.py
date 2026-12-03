@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import speech_recognition as sr
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from nikki.core.orchestrator import Trace
 from nikki.ai.conversation import ConversationContext
@@ -34,7 +34,7 @@ class _OpenMic:
 
 @pytest.fixture
 def state(tmp_path):
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     s = SimpleNamespace(
         muted=False,

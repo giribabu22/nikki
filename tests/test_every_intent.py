@@ -36,6 +36,12 @@ PHRASES: dict[str, list[str]] = {
     "ACCESSIBILITY_ON": ["turn on accessibility mode"],
     "ACCESSIBILITY_WIZARD": ["accessibility setup"],
     "AFFECTION_STATUS": ["do you like me"],
+    "AGENT_PAUSE": ["pause the web task"],
+    "AGENT_RESUME": ["resume the web task"],
+    "AGENT_STATUS": ["what's the web task status"],
+    "AGENT_STOP": ["stop the web task"],
+    "AGENT_TAKE_CONTROL": ["take control of the web task"],
+    "AGENT_TASK": ["research the best budget headphones"],
     "APOLOGY": ["sorry nikki"],
     "ASK_NIKKI": ["ask nikki why is the sky blue"],
     "BOOK_SEARCH": ["open the book atomic habits"],
@@ -352,6 +358,9 @@ def sandbox(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher, "launch", lambda *a, **k: (rec(a), True)[1], raising=False)
     monkeypatch.setattr(threading.Thread, "start", lambda self: rec(("thread", self.name)))
     monkeypatch.setattr(commands.history, "record", lambda *a, **k: None)
+    from nikki.agent import control as agent_control
+
+    monkeypatch.setattr(agent_control, "enabled", lambda: False)
     from nikki.interaction import stt
     monkeypatch.setattr(stt, "listen", lambda *a, **k: "sandbox answer")
     monkeypatch.setattr(stt, "ready", lambda: True)

@@ -51,6 +51,21 @@ def _no_real_voice(monkeypatch):
     tts.clear_interrupt()
 
 
+@pytest.fixture(autouse=True)
+def _no_real_microphone(monkeypatch):
+    """No test may open the real microphone: opening sr.Microphone or a
+    sounddevice input stream raises OSError, the no-device path every
+    listener already handles. Mic tests install their own fakes on top."""
+    import sounddevice
+    import speech_recognition as sr
+
+    def _no_mic(*args, **kwargs):
+        raise OSError("no microphone in tests")
+
+    monkeypatch.setattr(sr.Microphone, "__enter__", _no_mic)
+    monkeypatch.setattr(sounddevice, "InputStream", _no_mic)
+
+
 _LLM_ENV = (
     "NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_ALLOW_HTTP",
     "NIKKI_LLM_BACKEND", "NIKKI_LOCAL_LLM_MODEL", "NIKKI_LOCAL_LLM_DEVICE", "NIKKI_LOCAL_LLM_PORT",

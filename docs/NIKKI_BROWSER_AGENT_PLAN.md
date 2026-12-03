@@ -1,6 +1,6 @@
 # Nikki Browser Agent Plan: audit and change list
 
-Status: all of T1–T22 done 2026-12-03, one commit per task (T5 68aae8e … T22 a520b02). Nothing has been run in the live app yet: the next step is [LIVE_SMOKE_CHECKLIST.md](LIVE_SMOKE_CHECKLIST.md) steps 17–21. Measurements and the D3 decision are in [AGENT_MEASUREMENTS.md](AGENT_MEASUREMENTS.md).
+Status: all of T1–T22 done 2026-12-03, one commit per task (T5 68aae8e … T22 a520b02). Nothing has been run in the live app yet: the next step is [LIVE_SMOKE_CHECKLIST.md](LIVE_SMOKE_CHECKLIST.md) steps 17–21. Measurements and the D3 decision are in [AGENT_MEASUREMENTS.md](AGENT_MEASUREMENTS.md). The user confirmed D1, D3 and D6 on 2026-12-03.
 
 This turns the "Optimized Browser Agent" proposal into changes against the code that exists today. The proposal's direction holds: one planner, one shared automation core, adapters for browser and Windows. But about half the components it lists as new already exist here. Some of its technical choices also don't fit this codebase: Playwright MCP over Node, YAML config, screenshots, and Gemma deciding every click.
 
@@ -51,14 +51,14 @@ This turns the "Optimized Browser Agent" proposal into changes against the code 
 
 ## 3. Decisions (recommended defaults; change any of them)
 
-- **D1 — Browser engine: Python Playwright inside Nikki's own `browser_mcp_server`, not `@playwright/mcp`.**
+- **D1 — Browser engine: Python Playwright inside Nikki's own `browser_mcp_server`, not `@playwright/mcp`.** Confirmed by the user 2026-12-03.
   - Reasons: no Node runtime to ship; one Playwright version, already bundled; a curated tool list with no model-authored JavaScript; snapshot output shaped for a 4k window from the start; same subprocess isolation.
   - `@playwright/mcp` stays usable as an opt-in external server through `data/mcp_servers.json` once F3 is fixed. That's useful with a cloud model, or for comparing the two.
 - **D2 — Research doesn't drive the LLM click by click.** A deterministic *research skill* runs search → pick links → read pages → summarize each → compose a report. It costs N + 2 LLM calls in total. The LLM-driven step loop is only for interactive flows.
-- **D3 — Step budget follows the model.** On-device Gemma: at most 8 LLM-chosen actions per task. Cloud model configured: 30. Revisit after T20 measures plan quality. **Decided after T20:** keep 8 on-device and 30 for the cloud. gemma4-e4b completed the checkout fixture 4 of 4 times in 5 calls; gemma4-e2b managed 1 of 4, so on-device web tasks need e4b. The cloud model hasn't been measured.
+- **D3 — Step budget follows the model.** On-device Gemma: at most 8 LLM-chosen actions per task. Cloud model configured: 30. Revisit after T20 measures plan quality. **Decided after T20:** keep 8 on-device and 30 for the cloud. gemma4-e4b completed the checkout fixture 4 of 4 times in 5 calls; gemma4-e2b managed 1 of 4, so on-device web tasks need e4b. The cloud model hasn't been measured. Confirmed by the user 2026-12-03.
 - **D4 — Storage: stdlib `sqlite3`, one file `data/agent.db`.** This is the first SQLite in the codebase; it's justified by history queries and atomic one-time approval consumption. No new dependency.
 - **D5 — No YAML.** Limits go in `.env` keys declared in [settings.py](../nikki/core/settings.py) (group "Agent"). The per-category approval policy lives in `data/automation_policy.json`, which follows the same pattern as `permissions.json`. The user file can **only tighten** the categories that always need approval.
-- **D6 — New permission `browser_agent`, default off.** It is separate from `browser_tabs`, so turning it on is a deliberate opt-in in the Hub.
+- **D6 — New permission `browser_agent`, default off.** It is separate from `browser_tabs`, so turning it on is a deliberate opt-in in the Hub. Confirmed by the user 2026-12-03.
 - **D7 — The agent browser is a visible Edge window with its own profile** (`.browser_profile-agent`). Nothing is embedded in Nikki's UI.
 
 ## 4. Files

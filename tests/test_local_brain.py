@@ -261,3 +261,21 @@ def test_local_mode_keeps_local_first(monkeypatch):
     _hybrid(monkeypatch)
     monkeypatch.setenv("NIKKI_LLM_BACKEND", "local")
     assert llm._endpoints()[0].local is True
+
+
+def test_a_big_brain_log_is_rotated_before_the_next_start(tmp_path, monkeypatch):
+    log = tmp_path / "local_brain.log"
+    log.write_text("x" * 100, encoding="utf-8")
+    monkeypatch.setattr(local_brain, "LOG_FILE", log)
+    monkeypatch.setattr(local_brain, "LOG_MAX_BYTES", 10)
+    local_brain._rotate_log()
+    assert not log.exists()
+    assert (tmp_path / "local_brain.log.1").read_text(encoding="utf-8") == "x" * 100
+
+
+def test_a_small_brain_log_is_kept(tmp_path, monkeypatch):
+    log = tmp_path / "local_brain.log"
+    log.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(local_brain, "LOG_FILE", log)
+    local_brain._rotate_log()
+    assert log.read_text(encoding="utf-8") == "x"

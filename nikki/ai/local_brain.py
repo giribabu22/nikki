@@ -31,6 +31,7 @@ _DEFAULT_DEVICE = "gpu"
 _DEFAULT_PORT = 9379
 _MODEL_HEADROOM_GB = 1.0
 LOG_FILE = DATA_DIR / "local_brain.log"
+LOG_MAX_BYTES = 2 * 1024 * 1024
 
 _POLL_LOADING_S = 1.0
 _POLL_READY_S = 10.0
@@ -195,6 +196,7 @@ def start() -> bool:
         ]
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     with _lock:
+        _rotate_log()
         _log_handle = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
         _log_handle.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} starting: {' '.join(cmd[1:])}\n")
         _process = subprocess.Popen(cmd, stdout=_log_handle, stderr=subprocess.STDOUT, creationflags=flags)
@@ -202,6 +204,14 @@ def start() -> bool:
     debug_log.log("local_brain", action="start", status="started", model=model_id(), device=_device())
     _ensure_watcher()
     return True
+
+
+def _rotate_log() -> None:
+    try:
+        if LOG_FILE.stat().st_size > LOG_MAX_BYTES:
+            LOG_FILE.replace(LOG_FILE.with_name(LOG_FILE.name + ".1"))
+    except OSError:
+        pass
 
 
 def stop() -> None:

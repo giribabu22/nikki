@@ -1665,16 +1665,6 @@ class NikkiAppWindow(QMainWindow):
             self._start_ollama_btn.setText("▶ Retry Start Ollama")
 
     def _on_quick_download_model(self, model_tag: str) -> None:
-        if not ollama_manager.is_running():
-            ok, msg = ollama_manager.start_ollama()
-            if not ok:
-                QMessageBox.warning(
-                    self,
-                    "Ollama Not Running",
-                    f"Please make sure Ollama is installed and running first!\n\n{msg}",
-                )
-                return
-
         self._btn_dl_llama.setEnabled(False)
         self._btn_dl_qwen.setEnabled(False)
         self._btn_dl_deepseek.setEnabled(False)
@@ -1687,6 +1677,11 @@ class NikkiAppWindow(QMainWindow):
             def _cb(pct, status_text):
                 self.ollama_pull_progress.emit(pct, status_text)
 
+            if not ollama_manager.is_running():
+                ok, msg = ollama_manager.start_ollama()
+                if not ok:
+                    self.ollama_pull_finished.emit(False, f"{model_tag}: Ollama isn't running ({msg})")
+                    return
             ok, msg = ollama_manager.pull_model(model_tag, progress_cb=_cb)
             self.ollama_pull_finished.emit(ok, f"{model_tag}: {msg}")
 

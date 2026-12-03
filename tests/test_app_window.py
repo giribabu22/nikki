@@ -144,6 +144,38 @@ def test_app_window_model_hub_signals(monkeypatch):
     win.close()
 
 
+def test_quick_download_starts_ollama_off_the_ui_thread(monkeypatch):
+    import threading
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from nikki.ui import ui_app_window
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args[2]))
+    app = _get_app()
+    win = NikkiAppWindow()
+    ui_thread = threading.get_ident()
+    started_on = []
+
+    def fake_start(*_a, **_k):
+        started_on.append(threading.get_ident())
+        return False, "not installed"
+
+    monkeypatch.setattr(ui_app_window.ollama_manager, "is_running", lambda *a, **k: False)
+    monkeypatch.setattr(ui_app_window.ollama_manager, "start_ollama", fake_start)
+    win._on_quick_download_model("llama3.2:3b")
+    assert not win._btn_dl_llama.isEnabled()
+    deadline = time.monotonic() + 5
+    while not warnings and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert started_on and started_on[0] != ui_thread
+    assert "Ollama isn't running" in warnings[0]
+    assert win._btn_dl_llama.isEnabled()
+
+
 def test_ollama_manager():
     from nikki.ai import ollama_manager
     assert len(ollama_manager.RECOMMENDED_MODELS) >= 3

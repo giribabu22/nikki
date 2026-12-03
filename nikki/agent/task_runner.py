@@ -23,16 +23,8 @@ from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, PolicyContext, classify, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
-from nikki.agent.schemas import (
-    TERMINAL,
-    ActionClass,
-    AgentAction,
-    TaskStatus,
-    ToolOutcome,
-    Verdict,
-    Verification,
-    check_transition,
-)
+from nikki.agent.schemas import TERMINAL, AgentAction, TaskStatus, Verdict, check_transition
+from nikki.agent.verifier import Verifier
 
 log = logging.getLogger(__name__)
 
@@ -122,26 +114,6 @@ def default_max_steps() -> int:
     return STEPS_ON_DEVICE if backend == "local" else STEPS_CLOUD
 
 
-class OutcomeVerifier:
-    def step(self, action: AgentAction, outcome: ToolOutcome, decision_class: ActionClass) -> Verification:
-        if not outcome.ok:
-            return Verification(Verdict.FAILED, outcome.error or "failed")
-        if outcome.data.get("verified") is True:
-            return Verification(Verdict.VERIFIED, "the page shows it")
-        if outcome.data.get("verified") is False:
-            return Verification(Verdict.FAILED, "the page doesn't show it")
-        return Verification(Verdict.UNCERTAIN, "no check for this step")
-
-    def task(self, steps: list[dict], success: bool) -> Verification:
-        if not success:
-            return Verification(Verdict.FAILED, "the agent said it couldn't finish")
-        needed = [s for s in steps if s.get("class") in (ActionClass.INPUT.value, ActionClass.CONSEQUENTIAL.value)]
-        weak = [s for s in needed if s.get("verdict") != Verdict.VERIFIED.value]
-        if weak:
-            return Verification(Verdict.UNCERTAIN, f"I couldn't confirm step {weak[0]['index']} ({weak[0]['tool']})")
-        return Verification(Verdict.VERIFIED, "every step checked out")
-
-
 def origins_named_in(goal: str) -> set[str]:
     found = set()
     for match in _URL_IN_TEXT.finditer(goal or ""):
@@ -202,7 +174,7 @@ class TaskRunner:
         self.max_steps = max_steps
         self.time_cap_s = float(time_cap_s)
         self.clock = clock
-        self.verifier = verifier or OutcomeVerifier()
+        self.verifier = verifier or Verifier()
         self._lock = threading.RLock()
         self._listeners: list[Callable[[dict], None]] = []
         self._thread: Optional[threading.Thread] = None
@@ -562,8 +534,15 @@ class TaskRunner:
                     self.store.finish_event(event_id, "paused")
                     continue
 
+            before = self.verifier.before(action)
             outcome = adapter.call(action)
-            verification = self.verifier.step(action, outcome, decision.action_class)
+            looked = False
+            if adapter is browser and tool not in READ_TOOLS and tool != "browser_read" and (outcome.ok or outcome.error == "stale_ref"):
+                page, page_data = self._refresh_page(adapter)
+                looked = True
+                if page_data.get("url"):
+                    page_url = str(page_data["url"])
+            verification = self.verifier.step(action, outcome, decision.action_class, page_data if looked else None, before)
             self.store.finish_event(
                 event_id,
                 "done" if outcome.ok else "failed",
@@ -588,10 +567,6 @@ class TaskRunner:
                 last_result = ""
             else:
                 last_result = _sanitize(tool, outcome.for_model or (outcome.error or ""), RESULT_CHARS)
-                if adapter is browser and tool not in READ_TOOLS and tool != "browser_read" and (outcome.ok or outcome.error == "stale_ref"):
-                    page, page_data = self._refresh_page(adapter)
-                    if page_data.get("url"):
-                        page_url = str(page_data["url"])
 
             wall = takeover_reason(page_data) if page_data else ""
             if wall:

@@ -41,6 +41,7 @@ class FakeBrowser:
         self.inspect_count = {}
         self.page_text = "Checkout\ne1 textbox \"Full name\"\ne3 button \"Place order\" [submit,danger]"
         self.extra_refs = []
+        self.click_changes = True
 
     def handles(self, tool):
         return tool.startswith("browser_")
@@ -70,7 +71,7 @@ class FakeBrowser:
         if tool == "browser_fill":
             return ToolOutcome(True, f"Typed into '{self.elements[args['ref']]['name']}'.", {"url": self.url, "verified": True})
         if tool == "browser_click":
-            return ToolOutcome(True, f"Clicked '{self.elements[args['ref']]['name']}'.", {"url": self.url, "changed": True})
+            return ToolOutcome(True, f"Clicked '{self.elements[args['ref']]['name']}'.", {"url": self.url, "changed": self.click_changes})
         if tool == "browser_snapshot":
             return self.snapshot()
         if tool == "browser_read":
@@ -164,6 +165,7 @@ def test_happy_path_is_verified(env):
 
 
 def test_unconfirmed_click_makes_the_task_uncertain(env):
+    env.browser.click_changes = False
     view = run(env.make(Script(call("browser_open", url="https://shop.example.test"), call("browser_click", ref="e4"), finish())))
     assert view["status"] == "completed" and view["verdict"] == "uncertain"
 

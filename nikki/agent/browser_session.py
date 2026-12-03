@@ -403,6 +403,8 @@ class AgentBrowser:
             items = await (await handle.get_property("items")).json_value()
             headings = await (await handle.get_property("headings")).json_value()
             total = await (await handle.get_property("total")).json_value()
+            alerts = await (await handle.get_property("alerts")).json_value() or []
+            invalid = await (await handle.get_property("invalid")).json_value() or 0
             els = await (await handle.get_property("els")).get_properties()
         finally:
             await handle.dispose()
@@ -419,8 +421,11 @@ class AgentBrowser:
             refs.append({"ref": ref, **item})
         self.ref_epoch = self.epoch
         where = await self.where()
-        text = render_snapshot(where, headings, refs, total)
-        return {**where, "refs": refs, "headings": headings, "total": total, "shown": len(refs), "text": text}
+        text = render_snapshot(where, headings, refs, total, alerts)
+        return {
+            **where, "refs": refs, "headings": headings, "alerts": alerts, "invalid": int(invalid),
+            "total": total, "shown": len(refs), "text": text,
+        }
 
     def _ref(self, ref: str):
         key = str(ref or "").strip().split("@")[0]
@@ -637,10 +642,12 @@ def _short_link(href: str) -> str:
     return f"{parts.hostname or ''}{tail}"
 
 
-def render_snapshot(where: dict, headings: list, refs: list[dict], total: int) -> str:
+def render_snapshot(where: dict, headings: list, refs: list[dict], total: int, alerts: Optional[list] = None) -> str:
     lines = [f"Page: {where.get('title') or '(no title)'} — {where.get('url', '')}"]
     if headings:
         lines.append("Headings: " + " | ".join(headings[:5]))
+    if alerts:
+        lines.append("Alerts: " + " | ".join(alerts[:3]))
     used = sum(len(line) + 1 for line in lines)
     shown = 0
     for r in refs:

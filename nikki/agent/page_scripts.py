@@ -94,7 +94,11 @@ SNAPSHOT_JS = r"""
   }
   const headings = Array.from(document.querySelectorAll('h1,h2,h3'))
     .filter(visible).map((h) => clean(h.innerText).slice(0, 100)).filter(Boolean).slice(0, 8);
-  return {items, els, headings, total};
+  const ALERT_SEL = '[role=alert],[role=status],[aria-live],.alert,.error,.errors,.success,.notice,.invalid-feedback,.form-error,.toast';
+  const alerts = Array.from(document.querySelectorAll(ALERT_SEL))
+    .filter(visible).map((a) => clean(a.innerText).slice(0, 160)).filter(Boolean);
+  const invalid = Array.from(document.querySelectorAll('[aria-invalid=true]')).filter(visible).length;
+  return {items, els, headings, total, alerts: Array.from(new Set(alerts)).slice(0, 5), invalid};
 }
 """
 

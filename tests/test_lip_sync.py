@@ -75,9 +75,9 @@ def test_playback_attaches_the_real_envelope(monkeypatch):
         seen["perf"] = tts.current_performance
         seen["latency"] = tts.output_latency_s
 
-    monkeypatch.setattr(tts.sd, "play", lambda *_a: None)
-    monkeypatch.setattr(tts.sd, "wait", wait)
-    monkeypatch.setattr(tts.sd, "get_stream", lambda: types.SimpleNamespace(latency=0.08))
+    monkeypatch.setattr(tts._player, "play", lambda *_a: None)
+    monkeypatch.setattr(tts._player, "wait", wait)
+    monkeypatch.setattr(tts._player, "get_stream", lambda: types.SimpleNamespace(latency=0.08))
     playback = queue.Queue()
     audio = np.concatenate([_tone(0.3), _silence(0.2)])
     playback.put(("Hi there.", audio, len(audio) / RATE, "happy", None, None, None, done))
@@ -92,7 +92,7 @@ def test_unknown_stream_latency_is_zero(monkeypatch):
     def boom():
         raise RuntimeError("no stream")
 
-    monkeypatch.setattr(tts.sd, "get_stream", boom)
+    monkeypatch.setattr(tts._player, "get_stream", boom)
     assert tts._stream_latency() == 0.0
 
 

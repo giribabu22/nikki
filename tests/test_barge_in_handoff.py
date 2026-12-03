@@ -196,9 +196,9 @@ def test_no_handoff_without_a_barge_in_or_with_a_named_mic(monkeypatch, triggere
 
 
 def _play_one(monkeypatch, listener):
-    monkeypatch.setattr(tts.sd, "play", lambda *_a: None)
-    monkeypatch.setattr(tts.sd, "wait", lambda: None)
-    monkeypatch.setattr(tts.sd, "get_stream", lambda: SimpleNamespace(latency=0.0))
+    monkeypatch.setattr(tts._player, "play", lambda *_a: None)
+    monkeypatch.setattr(tts._player, "wait", lambda: None)
+    monkeypatch.setattr(tts._player, "get_stream", lambda: SimpleNamespace(latency=0.0))
     done = threading.Event()
     playback = queue.Queue()
     playback.put(("Hello there.", np.zeros(2400, dtype=np.float32), 0.1, None, None, None, None, done))

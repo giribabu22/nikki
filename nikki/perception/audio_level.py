@@ -12,6 +12,8 @@ import threading
 import numpy as np
 import sounddevice as sd
 
+from nikki.interaction import audio_lock
+
 
 class LevelMeter:
     def __init__(self) -> None:
@@ -25,26 +27,33 @@ class LevelMeter:
             self._level = min(rms * 15.0, 1.0)
 
     def start(self, device: int | str | None = None) -> None:
-        if self._stream is not None:
-            return
-        try:
-            self._stream = sd.InputStream(device=device, channels=1, samplerate=16_000, callback=self._callback)
-            self._stream.start()
-        except Exception:
-            try:
-                self._stream = sd.InputStream(channels=1, samplerate=16_000, callback=self._callback)
-                self._stream.start()
-            except Exception:
-                self._stream = None
+        with audio_lock.LOCK:
+            if self._stream is not None:
+                return
+            for target in (device, None) if device is not None else (None,):
+                stream = None
+                try:
+                    stream = sd.InputStream(device=target, channels=1, samplerate=16_000, callback=self._callback)
+                    stream.start()
+                    self._stream = stream
+                    return
+                except Exception:
+                    if stream is not None:
+                        try:
+                            stream.close(ignore_errors=True)
+                        except Exception:
+                            pass
+            self._stream = None
 
     def stop(self) -> None:
-        if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
-            self._stream = None
+        with audio_lock.LOCK:
+            stream, self._stream = self._stream, None
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
         with self._lock:
             self._level = 0.0
 

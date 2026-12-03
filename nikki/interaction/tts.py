@@ -118,8 +118,85 @@ def _import_voice_stack() -> bool:
 
 from nikki.avatar import performance
 from nikki.core import debug_log, latency, resources
-from nikki.interaction import kokoro_voice, light_voice, voice_delivery, voice_interrupt
+from nikki.interaction import audio_lock, kokoro_voice, light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
+
+
+class _Player:
+    _GRACE_S = 3.0
+
+    def __init__(self) -> None:
+        self._stream = None
+        self._done = threading.Event()
+        self._halt = threading.Event()
+        self._duration_s = 0.0
+
+    def play(self, samples, rate: int) -> None:
+        self._close()
+        data = np.asarray(samples)
+        if data.dtype.kind == "f" and data.dtype != np.float32:
+            data = data.astype(np.float32)
+        if data.ndim == 1:
+            data = data.reshape(-1, 1)
+        data = np.ascontiguousarray(data)
+        self._done.clear()
+        self._halt.clear()
+        self._duration_s = len(data) / float(rate)
+        position = [0]
+        halt = self._halt
+
+        def callback(outdata, frames, _time_info, _status) -> None:
+            if halt.is_set():
+                outdata.fill(0)
+                raise sd.CallbackAbort
+            start = position[0]
+            chunk = data[start:start + frames]
+            count = len(chunk)
+            outdata[:count] = chunk
+            position[0] = start + count
+            if count < frames:
+                outdata[count:] = 0
+                raise sd.CallbackStop
+
+        with audio_lock.LOCK:
+            stream = sd.OutputStream(
+                samplerate=rate, channels=data.shape[1], dtype=data.dtype,
+                callback=callback, finished_callback=self._done.set,
+            )
+            try:
+                stream.start()
+            except Exception:
+                stream.close(ignore_errors=True)
+                raise
+            self._stream = stream
+
+    def wait(self) -> None:
+        if self._stream is None:
+            return
+        self._done.wait(self._duration_s + self._GRACE_S)
+        self._close()
+
+    def stop(self) -> None:
+        self._halt.set()
+        self._done.set()
+
+    def get_stream(self):
+        if self._stream is None:
+            raise RuntimeError("nothing is playing")
+        return self._stream
+
+    def _close(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is None:
+            return
+        with audio_lock.LOCK:
+            try:
+                stream.close(ignore_errors=True)
+            except Exception:
+                pass
+
+
+_player = _Player()
 
 _SEPARATOR_RE = re.compile(r"[_/|\\]")
 _STAGE_DIRECTION_RE = re.compile(r"\*[^*\n]{1,60}\*")
@@ -496,8 +573,9 @@ def _load_or_bootstrap_voice(model: OmniVoice, voice: Voice | None = None) -> Vo
     prompt = model.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=_BOOTSTRAP_LINE)
     prompt.save(str(voice.prompt_file))
     if voice is VOICES[DEFAULT_VOICE]:
-        sd.play(audio[0], _SAMPLE_RATE)
-        sd.wait()
+        preview = _Player()
+        preview.play(audio[0], _SAMPLE_RATE)
+        preview.wait()
     return prompt
 
 
@@ -669,7 +747,8 @@ _speaker_spec_applied = False
 def list_speakers() -> list[tuple[int, str]]:
     """All audio output devices as (index, name), one entry per name."""
     try:
-        devices = sd.query_devices()
+        with audio_lock.LOCK:
+            devices = sd.query_devices()
     except Exception:
         return []
     speakers: list[tuple[int, str]] = []
@@ -716,7 +795,7 @@ def _apply_speaker_from_env() -> None:
 def _stream_latency() -> float:
     """The running output stream's latency in seconds (0 if unknown)."""
     try:
-        value = sd.get_stream().latency
+        value = _player.get_stream().latency
         value = value[1] if isinstance(value, (tuple, list)) else value
         return min(max(float(value), 0.0), 0.5)
     except Exception:
@@ -750,10 +829,10 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 interrupt_listener.start(my_generation)
             try:
                 _apply_speaker_from_env()
-                sd.play(samples, _SAMPLE_RATE)
+                _player.play(samples, _SAMPLE_RATE)
                 output_latency_s = _stream_latency()
                 _announce_said(done)
-                sd.wait()
+                _player.wait()
             except Exception as exc:
                 debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
                 print(f"Nikki: audio playback failed ({type(exc).__name__}) -- speaker unavailable?", flush=True)
@@ -879,8 +958,8 @@ def perform(
 
 def is_speaking() -> bool:
     """True while audio from a say() call is actually playing -- anchored
-    to playback_started_at (set right before sd.play(), cleared as soon as
-    sd.wait() returns, whether that's from finishing naturally or from
+    to playback_started_at (set right before _player.play(), cleared as soon as
+    _player.wait() returns, whether that's from finishing naturally or from
     stop_speaking()). Distinct from Bubble.status: the primary command-
     response path (handle() -> say(), synchronous) never sets a "speaking"
     status at all, so callers that need to know "is she actually talking
@@ -891,8 +970,8 @@ def is_speaking() -> bool:
 
 
 def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
-    """Cuts off in-progress audio immediately (sd.stop() halts the active
-    stream; the worker's sd.wait() returns as soon as playback stops,
+    """Cuts off in-progress audio immediately (_player.stop() aborts the
+    active stream; the worker's _player.wait() returns as soon as playback stops,
     finished or not, so the normal done.set() cleanup still runs). A no-op
     if nothing is currently playing -- including while model.generate() is
     still synthesizing the *next* line, since there's no audio yet to stop
@@ -917,7 +996,7 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
         playing = current_performance.text if (playback_started_at is not None and current_performance is not None) else None
         _start_cut_off(playing, time.monotonic())
     _interrupted.set()
-    sd.stop()
+    _player.stop()
     playback_started_at = None
     debug_log.log("tts", action="interrupt", source=source)
     for fn in list(_interrupt_listeners):

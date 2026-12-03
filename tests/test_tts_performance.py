@@ -1,7 +1,7 @@
 """Tests for nikki/interaction/tts.py's Nikki-performance-sync additions (is_speaking/
 stop_speaking, and the current_performance/playback_started_at module
 state) -- driven directly against the module-level state, monkeypatching
-sd.stop so nothing touches real audio or loads the model."""
+_player.stop so nothing touches real audio or loads the model."""
 from nikki.avatar import performance
 from nikki.interaction import tts
 
@@ -39,7 +39,7 @@ def test_is_speaking_false_once_duration_elapses():
 def test_stop_speaking_calls_sd_stop_and_clears_playback_started_at(monkeypatch):
     _reset()
     calls = []
-    monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
+    monkeypatch.setattr(tts._player, "stop", lambda: calls.append(True))
     tts.current_performance = performance.build_performance("Hi", 3.0)
     tts.playback_started_at = tts.time.monotonic()
     tts.stop_speaking()
@@ -51,7 +51,7 @@ def test_stop_speaking_calls_sd_stop_and_clears_playback_started_at(monkeypatch)
 def test_stop_speaking_is_a_safe_noop_when_nothing_playing(monkeypatch):
     _reset()
     calls = []
-    monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
+    monkeypatch.setattr(tts._player, "stop", lambda: calls.append(True))
     tts.stop_speaking()
     assert calls == [True]
     assert tts.playback_started_at is None
@@ -68,7 +68,7 @@ def test_stop_speaking_with_no_generation_always_acts(monkeypatch):
     _reset()
     _reset_generation()
     calls = []
-    monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
+    monkeypatch.setattr(tts._player, "stop", lambda: calls.append(True))
     tts.current_performance = performance.build_performance("Hi", 3.0)
     tts.playback_started_at = tts.time.monotonic()
     tts.stop_speaking()
@@ -80,7 +80,7 @@ def test_stop_speaking_with_matching_generation_acts(monkeypatch):
     _reset()
     _reset_generation()
     calls = []
-    monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
+    monkeypatch.setattr(tts._player, "stop", lambda: calls.append(True))
     with tts._generation_lock:
         tts._playback_generation = 5
     tts.current_performance = performance.build_performance("Hi", 3.0)
@@ -99,7 +99,7 @@ def test_stop_speaking_with_stale_generation_is_a_noop(monkeypatch):
     _reset()
     _reset_generation()
     calls = []
-    monkeypatch.setattr(tts.sd, "stop", lambda: calls.append(True))
+    monkeypatch.setattr(tts._player, "stop", lambda: calls.append(True))
     with tts._generation_lock:
         tts._playback_generation = 5
     tts.current_performance = performance.build_performance("New line", 3.0)

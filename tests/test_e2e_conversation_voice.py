@@ -61,9 +61,9 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "_worker_thread", None)
     monkeypatch.setattr(tts, "_queue", queue.Queue())
     monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
-    monkeypatch.setattr(tts.sd, "play", lambda *_a: None)
-    monkeypatch.setattr(tts.sd, "stop", lambda: None)
-    monkeypatch.setattr(tts.sd, "get_stream", lambda: type("S", (), {"latency": 0.0})())
+    monkeypatch.setattr(tts._player, "play", lambda *_a: None)
+    monkeypatch.setattr(tts._player, "stop", lambda: None)
+    monkeypatch.setattr(tts._player, "get_stream", lambda: type("S", (), {"latency": 0.0})())
     played = []
     hooks = {"during_play": None}
 
@@ -82,7 +82,7 @@ def world(monkeypatch, tmp_path):
         if hooks["during_play"] is not None:
             hooks["during_play"](perf.text)
 
-    monkeypatch.setattr(tts.sd, "wait", wait)
+    monkeypatch.setattr(tts._player, "wait", wait)
     monkeypatch.setattr(commands, "_THINKING_AFTER_S", 30.0)
 
     phrases = []

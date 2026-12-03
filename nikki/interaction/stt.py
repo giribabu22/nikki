@@ -28,7 +28,7 @@ import speech_recognition as sr
 
 from nikki.core import debug_log, latency, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
-from nikki.interaction import audio_duck, stt_filter, tts
+from nikki.interaction import audio_duck, audio_lock, stt_filter, tts
 
 _MIN_ENERGY = 40.0
 _MAX_ENERGY = 4000.0
@@ -215,15 +215,16 @@ def _resolve_device() -> int | None:
     try:
         import pyaudio
 
-        audio = pyaudio.PyAudio()
-        try:
-            inputs = [
-                (i, info["name"])
-                for i in range(audio.get_device_count())
-                if (info := audio.get_device_info_by_index(i))["maxInputChannels"] > 0
-            ]
-        finally:
-            audio.terminate()
+        with audio_lock.LOCK:
+            audio = pyaudio.PyAudio()
+            try:
+                inputs = [
+                    (i, info["name"])
+                    for i in range(audio.get_device_count())
+                    if (info := audio.get_device_info_by_index(i))["maxInputChannels"] > 0
+                ]
+            finally:
+                audio.terminate()
     except Exception as exc:
         print(f"Nikki: couldn't list microphones ({type(exc).__name__}: {exc}) -- using the default", flush=True)
         return None
@@ -241,23 +242,24 @@ def list_microphones() -> list[tuple[int, str]]:
     """Return all available audio input devices as (index, name) tuples."""
     try:
         import pyaudio
-        audio = pyaudio.PyAudio()
-        try:
-            inputs = []
-            seen_names = set()
-            for i in range(audio.get_device_count()):
-                try:
-                    info = audio.get_device_info_by_index(i)
-                    if info.get("maxInputChannels", 0) > 0:
-                        name = info.get("name", f"Microphone {i}")
-                        if name not in seen_names:
-                            inputs.append((i, name))
-                            seen_names.add(name)
-                except Exception:
-                    pass
-            return inputs
-        finally:
-            audio.terminate()
+        with audio_lock.LOCK:
+            audio = pyaudio.PyAudio()
+            try:
+                inputs = []
+                seen_names = set()
+                for i in range(audio.get_device_count()):
+                    try:
+                        info = audio.get_device_info_by_index(i)
+                        if info.get("maxInputChannels", 0) > 0:
+                            name = info.get("name", f"Microphone {i}")
+                            if name not in seen_names:
+                                inputs.append((i, name))
+                                seen_names.add(name)
+                    except Exception:
+                        pass
+                return inputs
+            finally:
+                audio.terminate()
     except Exception:
         return []
 
@@ -277,9 +279,22 @@ def set_microphone_device(target: str | int | None) -> None:
     _device_resolved = True
 
 
-def _microphone() -> sr.Microphone:
+class _GuardedMicrophone:
+    def __init__(self, mic) -> None:
+        self._mic = mic
+
+    def __enter__(self):
+        with audio_lock.LOCK:
+            return self._mic.__enter__()
+
+    def __exit__(self, *exc):
+        with audio_lock.LOCK:
+            return self._mic.__exit__(*exc)
+
+
+def _microphone() -> _GuardedMicrophone:
     index = _resolve_device()
-    return sr.Microphone() if index is None else sr.Microphone(device_index=index)
+    return _GuardedMicrophone(sr.Microphone() if index is None else sr.Microphone(device_index=index))
 
 
 def microphone_name() -> str:
@@ -288,12 +303,13 @@ def microphone_name() -> str:
     try:
         import pyaudio
 
-        audio = pyaudio.PyAudio()
-        try:
-            info = audio.get_default_input_device_info() if index is None else audio.get_device_info_by_index(index)
-            return info["name"]
-        finally:
-            audio.terminate()
+        with audio_lock.LOCK:
+            audio = pyaudio.PyAudio()
+            try:
+                info = audio.get_default_input_device_info() if index is None else audio.get_device_info_by_index(index)
+                return info["name"]
+            finally:
+                audio.terminate()
     except Exception:
         return "unknown microphone"
 

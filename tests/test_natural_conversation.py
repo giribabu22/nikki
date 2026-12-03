@@ -331,8 +331,8 @@ def test_tts_synthesizes_the_next_line_while_this_one_plays(monkeypatch):
         time.sleep(0.2)
         log.append(("play_end", time.monotonic()))
 
-    monkeypatch.setattr(tts.sd, "play", play)
-    monkeypatch.setattr(tts.sd, "wait", wait)
+    monkeypatch.setattr(tts._player, "play", play)
+    monkeypatch.setattr(tts._player, "wait", wait)
     started = time.monotonic()
     first = tts.say("First line of the reply.", wait=False)
     second = tts.say("Second line of the reply.", wait=False)
@@ -354,9 +354,9 @@ def test_interrupt_drops_the_line_waiting_to_play(monkeypatch):
     monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
     monkeypatch.setattr(tts, "_queue", queue.Queue())
     played = []
-    monkeypatch.setattr(tts.sd, "play", lambda *_a: played.append(1))
-    monkeypatch.setattr(tts.sd, "wait", lambda: time.sleep(0.2))
-    monkeypatch.setattr(tts.sd, "stop", lambda: None)
+    monkeypatch.setattr(tts._player, "play", lambda *_a: played.append(1))
+    monkeypatch.setattr(tts._player, "wait", lambda: time.sleep(0.2))
+    monkeypatch.setattr(tts._player, "stop", lambda: None)
     first = tts.say("First line of the reply.", wait=False)
     second = tts.say("Second line of the reply.", wait=False)
     deadline = time.monotonic() + 5

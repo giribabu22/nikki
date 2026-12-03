@@ -1,13 +1,13 @@
 """Regression tests for nikki/interaction/tts.py's _worker(): synthesis or
 playback failures must never crash the worker thread or leave say()'s
 done.wait() hanging forever. Before this fix, an unhandled exception from
-model.generate() or sd.play()/sd.wait() (e.g. no speaker connected) would
+model.generate() or _player.play()/_player.wait() (e.g. no speaker connected) would
 propagate straight out of _worker()'s while-loop body: the thread died
 mid-item, done.set() was never reached, and every future say() call queued
 up behind a worker that would never come back.
 
 _load_model/_load_or_bootstrap_voice are monkeypatched so no real model
-loads; model.generate and sd.play/sd.wait are monkeypatched per-test to
+loads; model.generate and _player.play/_player.wait are monkeypatched per-test to
 simulate the failure being exercised.
 """
 import threading
@@ -53,8 +53,8 @@ def _enqueue_and_wait(text="hi", timeout=5.0):
 
 
 def test_normal_synthesis_and_playback_completes(monkeypatch):
-    monkeypatch.setattr(tts.sd, "play", lambda *a, **k: None)
-    monkeypatch.setattr(tts.sd, "wait", lambda: None)
+    monkeypatch.setattr(tts._player, "play", lambda *a, **k: None)
+    monkeypatch.setattr(tts._player, "wait", lambda: None)
     worker, finished = _enqueue_and_wait()
     assert finished is True
     time.sleep(0.05)
@@ -65,8 +65,8 @@ def test_playback_failure_still_completes_done_and_survives(monkeypatch):
     def _boom(*a, **k):
         raise OSError("no default output device")
 
-    monkeypatch.setattr(tts.sd, "play", _boom)
-    monkeypatch.setattr(tts.sd, "wait", lambda: None)
+    monkeypatch.setattr(tts._player, "play", _boom)
+    monkeypatch.setattr(tts._player, "wait", lambda: None)
     worker, finished = _enqueue_and_wait()
     assert finished is True
     time.sleep(0.05)
@@ -79,8 +79,8 @@ def test_synthesis_failure_still_completes_done_and_survives(monkeypatch):
         raise RuntimeError("CUDA out of memory")
 
     monkeypatch.setattr(tts, "_load_model", lambda: _FakeModel(generate_fn=_boom_generate))
-    monkeypatch.setattr(tts.sd, "play", lambda *a, **k: None)
-    monkeypatch.setattr(tts.sd, "wait", lambda: None)
+    monkeypatch.setattr(tts._player, "play", lambda *a, **k: None)
+    monkeypatch.setattr(tts._player, "wait", lambda: None)
     worker, finished = _enqueue_and_wait()
     assert finished is True
     time.sleep(0.05)
@@ -88,8 +88,8 @@ def test_synthesis_failure_still_completes_done_and_survives(monkeypatch):
 
 
 def test_worker_processes_a_second_item_after_a_playback_failure(monkeypatch):
-    monkeypatch.setattr(tts.sd, "play", lambda *a, **k: (_ for _ in ()).throw(OSError("no output device")))
-    monkeypatch.setattr(tts.sd, "wait", lambda: None)
+    monkeypatch.setattr(tts._player, "play", lambda *a, **k: (_ for _ in ()).throw(OSError("no output device")))
+    monkeypatch.setattr(tts._player, "wait", lambda: None)
     worker, first_done = _enqueue_and_wait(text="first line")
     assert first_done is True
 

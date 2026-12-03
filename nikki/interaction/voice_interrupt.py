@@ -43,6 +43,7 @@ from collections import deque
 
 import numpy as np
 import speech_recognition as sr
+from nikki.interaction import audio_lock
 from nikki.interaction.tts import sd
 
 _ENV = "NIKKI_VOICE_INTERRUPT"
@@ -243,22 +244,31 @@ class VoiceInterruptListener:
                 self._callback(indata, frames, time_info, status)
 
         self._stream_sink = sink
-        try:
-            blocksize = int(BLOCK_S * _SAMPLE_RATE) if self._reference is not None else 0
-            self._stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, blocksize=blocksize, callback=callback)
-            self._stream.start()
-        except Exception:
-            self._stream = None
+        blocksize = int(BLOCK_S * _SAMPLE_RATE) if self._reference is not None else 0
+        with audio_lock.LOCK:
+            stream = None
+            try:
+                stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, blocksize=blocksize, callback=callback)
+                stream.start()
+                self._stream = stream
+            except Exception:
+                if stream is not None:
+                    try:
+                        stream.close(ignore_errors=True)
+                    except Exception:
+                        pass
+                self._stream = None
 
     def stop(self) -> None:
-        if self._stream is None:
+        stream, self._stream = self._stream, None
+        if stream is None:
             return
-        try:
-            self._stream.stop()
-            self._stream.close()
-        except Exception:
-            pass
-        self._stream = None
+        with audio_lock.LOCK:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
 
 
 def _pcm16(indata) -> bytes:
@@ -315,11 +325,12 @@ class HandoffSource(sr.AudioSource):
             self._closed = True
             self._cond.notify_all()
         self._expiry.cancel()
-        try:
-            self._stream.stop()
-            self._stream.close()
-        except Exception:
-            pass
+        with audio_lock.LOCK:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
 
     def __enter__(self):
         return self

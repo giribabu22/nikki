@@ -45,9 +45,9 @@ def voice(monkeypatch):
         monkeypatch.setattr(tts.voice_interrupt, "enabled", lambda: False)
         monkeypatch.setattr(tts, "_queue", queue.Queue())
         played = []
-        monkeypatch.setattr(tts.sd, "play", lambda *_a: played.append(tts.current_performance.text))
-        monkeypatch.setattr(tts.sd, "wait", lambda: time.sleep(play_s))
-        monkeypatch.setattr(tts.sd, "stop", lambda: None)
+        monkeypatch.setattr(tts._player, "play", lambda *_a: played.append(tts.current_performance.text))
+        monkeypatch.setattr(tts._player, "wait", lambda: time.sleep(play_s))
+        monkeypatch.setattr(tts._player, "stop", lambda: None)
         heard = []
         monkeypatch.setattr(tts, "_said_listeners", [lambda text, mood, priority: heard.append(text)])
         return played, heard
@@ -93,7 +93,7 @@ def test_no_speaker_still_counts_as_said(voice, monkeypatch):
     def no_device(*_a):
         raise OSError("no default output device")
 
-    monkeypatch.setattr(tts.sd, "play", no_device)
+    monkeypatch.setattr(tts._player, "play", no_device)
     tts.say("You can still read this one.")
     assert heard == ["You can still read this one."]
 
@@ -104,7 +104,7 @@ def test_a_playback_error_after_starting_records_the_line_once(voice, monkeypatc
     def dies(*_a):
         raise OSError("device unplugged")
 
-    monkeypatch.setattr(tts.sd, "wait", dies)
+    monkeypatch.setattr(tts._player, "wait", dies)
     tts.say("Halfway through this line.")
     assert heard == ["Halfway through this line."]
 

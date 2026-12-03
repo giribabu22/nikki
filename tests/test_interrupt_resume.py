@@ -17,7 +17,7 @@ from nikki.interaction import tts
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     tts.forget_cut_off()
-    monkeypatch.setattr(tts.sd, "stop", lambda: None)
+    monkeypatch.setattr(tts._player, "stop", lambda: None)
     monkeypatch.setattr(tts, "current_performance", None)
     monkeypatch.setattr(tts, "playback_started_at", None)
     yield

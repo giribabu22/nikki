@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 SCHEMA_VERSION = 1
-_KEY_NAME = "NIKKI_AGENT_HMAC_KEY"
+_KEY_NAME = "agent_hmac_key"
 KEEP_TASKS = 200
 KEEP_DAYS = 30
 

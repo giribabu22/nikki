@@ -126,6 +126,15 @@ _TABLE = [
     _s("NIKKI_OPEN_APP", "bool", False, "System", "Auto-open App Hub on startup"),
     _s("NIKKI_PERFORMANCE_PROFILE", "str", "", "System",
        "low, balanced or high; empty picks from installed RAM (core/resources.py)"),
+    _s("NIKKI_AGENT_BROWSER_CHANNEL", "str", "", "Agent",
+       "Browser the task agent drives: msedge, chrome or chromium; empty is Edge on Windows"),
+    _s("NIKKI_AGENT_HEADLESS", "bool", False, "Agent", "Hide the agent's browser window (testing only)"),
+    _s("NIKKI_AGENT_MAX_TABS", "int", 5, "Agent", "Most tabs the agent's browser keeps open"),
+    _s("NIKKI_AGENT_PROFILE_DIR", "str", "", "Agent", "Agent browser profile; empty is .browser_profile-agent"),
+    _s("NIKKI_AGENT_DOWNLOADS_DIR", "str", "", "Agent", "Where agent downloads land; empty is Downloads/NikkiDownloads"),
+    _s("NIKKI_AGENT_UPLOAD_ROOTS", "str", "", "Agent",
+       "Folders the agent may upload from, separated by ;  empty is NikkiDownloads, Documents and Desktop"),
+    _s("NIKKI_AGENT_SEARCH_URL", "str", "", "Agent", "Search page with {q}; empty is DuckDuckGo HTML", "cloud"),
 ]
 
 SETTINGS: dict[str, Setting] = {s.name: s for s in _TABLE}

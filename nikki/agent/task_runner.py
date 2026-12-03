@@ -154,6 +154,15 @@ def _brief(tool: str, args: Mapping[str, Any]) -> str:
     return f"{tool.replace('browser_', '')}({inner})"
 
 
+def _model_brief(tool: str, args: Mapping[str, Any]) -> str:
+    if "text" not in args:
+        return _brief(tool, args)
+    text = str(args["text"])
+    shown = text if len(text) <= 40 else text[:37] + "..."
+    rest = {k: v for k, v in args.items() if k != "text"}
+    return _brief(tool, rest)[:-1] + (", " if rest else "") + f'text="{shown}")'
+
+
 def _first_line(text: str, n: int = 160) -> str:
     line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
     return line if len(line) <= n else line[: n - 1] + "…"
@@ -353,7 +362,7 @@ class TaskRunner:
     def _messages(self, summaries: deque, last_result: str, page: str) -> list[dict]:
         lines = [f'The user\'s goal: "{self.goal}"', f"Step {self.step_count + 1} of at most {self.budget}."]
         if summaries:
-            lines.append("Recent steps:")
+            lines.append("Steps already done (don't repeat them; go on to the next part of the goal):")
             lines.extend(f"- {s}" for s in summaries)
         if last_result:
             lines.append("Last result:")
@@ -520,7 +529,7 @@ class TaskRunner:
                 if element is None:
                     page, page_data = self._refresh_page(adapter)
                     last_result = _sanitize(tool, inspected.for_model or "That element is gone.", RESULT_CHARS)
-                    summaries.append(f"{_brief(tool, args)}: {_first_line(inspected.for_model)}")
+                    summaries.append(f"{_model_brief(tool, args)}: {_first_line(inspected.for_model)}")
                     continue
                 page_url = str(element.get("url") or page_url)
             origin = str((element or {}).get("origin") or net_guard.origin(page_url))
@@ -530,14 +539,14 @@ class TaskRunner:
             if not decision.allowed:
                 self.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category)
                 self._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
-                summaries.append(f"{_brief(tool, args)}: not allowed ({decision.reason})")
+                summaries.append(f"{_model_brief(tool, args)}: not allowed ({decision.reason})")
                 last_result = f"Not allowed: {decision.reason} Find another way, or finish."
                 continue
 
             if decision.needs_approval:
                 if self.broker.was_rejected(self.task_id, action, origin, element):
                     self.store.finish_event(event_id, "rejected")
-                    summaries.append(f"{_brief(tool, args)}: the user already said no")
+                    summaries.append(f"{_model_brief(tool, args)}: the user already said no")
                     last_result = "The user already said no to exactly that. Find another way, or finish."
                     continue
                 self._set(TaskStatus.WAITING_APPROVAL, decision.reason)
@@ -553,7 +562,7 @@ class TaskRunner:
                     return
                 if outcome == Outcome.CANCELLED and self._pause.is_set():
                     self.store.finish_event(event_id, "paused")
-                    summaries.append(f"{_brief(tool, args)}: paused before approval")
+                    summaries.append(f"{_model_brief(tool, args)}: paused before approval")
                     last_result = "The task was paused before the user answered. Ask again only if it's still needed."
                     if not self._wait_while_paused():
                         self._finish(TaskStatus.CANCELLED, "You stopped the task.")
@@ -563,14 +572,14 @@ class TaskRunner:
                     self.store.finish_event(event_id, "rejected")
                     self._set(TaskStatus.RUNNING, "You said no.")
                     self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
-                    summaries.append(f"{_brief(tool, args)}: the user said no")
+                    summaries.append(f"{_model_brief(tool, args)}: the user said no")
                     last_result = "The user said no to that. Don't try it again; find another way, or finish."
                     continue
                 if outcome != Outcome.APPROVED:
                     self.store.finish_event(event_id, outcome.value)
                     self._pause_reason = "You didn't answer my question, so I paused."
                     self._pause.set()
-                    summaries.append(f"{_brief(tool, args)}: no answer")
+                    summaries.append(f"{_model_brief(tool, args)}: no answer")
                     last_result = "The user didn't answer in time."
                     if not self._wait_while_paused():
                         self._finish(TaskStatus.CANCELLED, "You stopped the task.")
@@ -584,7 +593,7 @@ class TaskRunner:
                 if used != Outcome.APPROVED:
                     self.store.finish_event(event_id, "changed" if used == Outcome.CHANGED else "expired")
                     page, page_data = self._refresh_page(adapter)
-                    summaries.append(f"{_brief(tool, args)}: the page changed after approval")
+                    summaries.append(f"{_model_brief(tool, args)}: the page changed after approval")
                     last_result = "The page changed after the user approved, so I didn't act. Look again; I'll ask again."
                     continue
                 if self._pause.is_set() or self._cancel.is_set():
@@ -611,7 +620,7 @@ class TaskRunner:
                 tool, args, _first_line(outcome.for_model) or (outcome.error or ""), decision.action_class.value,
                 verification.verdict.value,
             )
-            summaries.append(f"{step['brief']}: {step['summary']}")
+            summaries.append(f"{_model_brief(tool, args)}: {step['summary']}")
             if outcome.data.get("url"):
                 page_url = str(outcome.data["url"])
             if decision.needs_approval and outcome.ok and page_url:

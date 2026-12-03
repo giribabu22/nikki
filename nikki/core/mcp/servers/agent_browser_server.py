@@ -1,0 +1,111 @@
+"""MCP server for the agent's own browser (nikki/agent/browser_session.py).
+
+Started only when an agent task needs it, by nikki/agent/mcp_link.py,
+never by the conversational MCPClient. Every tool returns one JSON
+object: {"ok", "for_model", "error"?, ...data}. "for_model" is the only
+part a model ever sees; the rest is for the task runner, policy and
+verifier. No tool takes JavaScript or a selector from the caller."""
+from __future__ import annotations
+
+import json
+from typing import Any, Awaitable, Callable
+
+from mcp.server.mcpserver import MCPServer
+
+from nikki.agent.browser_session import AgentBrowser, AgentError, BrowserGone
+
+server = MCPServer("nikki-agent-browser")
+_browser = AgentBrowser()
+
+
+def _out(ok: bool, for_model: str = "", error: str = "", **data: Any) -> str:
+    payload: dict[str, Any] = {"ok": ok, "for_model": for_model}
+    if error:
+        payload["error"] = error
+    payload.update(data)
+    return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+def _describe(where: dict) -> str:
+    title = where.get("title") or "(no title)"
+    return f"{title} — {where.get('url', '')}"
+
+
+async def _call(fn: Callable[[], Awaitable[dict]], describe: Callable[[dict], str] = _describe) -> str:
+    try:
+        data = await fn()
+    except BrowserGone as exc:
+        await _browser.close()
+        return _out(False, exc.message, error=exc.code)
+    except AgentError as exc:
+        return _out(False, exc.message, error=exc.code)
+    except Exception as exc:
+        if not _browser.started:
+            await _browser.close()
+            return _out(False, "The browser window was closed.", error="browser_gone")
+        return _out(False, f"That didn't work ({type(exc).__name__}).", error="failed")
+    notes = _browser.take_notes()
+    text = describe(data)
+    if notes:
+        text = f"{text}\n" + "\n".join(notes)
+    return _out(True, text, **data)
+
+
+@server.tool()
+async def browser_open(url: str) -> str:
+    """Open a public http(s) page in the agent browser's current tab."""
+    return await _call(lambda: _browser.open(url))
+
+
+@server.tool()
+async def browser_back() -> str:
+    """Go back one page in the current tab."""
+    return await _call(_browser.back)
+
+
+@server.tool()
+async def browser_tabs(action: str = "list", index: int = -1, url: str = "") -> str:
+    """List tabs, or switch/close tab `index`, or open a new tab (optionally at `url`)."""
+    act = (action or "list").strip().lower()
+    if act == "switch":
+        return await _call(lambda: _browser.tab_switch(index))
+    if act == "close":
+        return await _call(lambda: _browser.tab_close(index))
+    if act == "new":
+        return await _call(lambda: _browser.tab_new(url))
+
+    async def listing() -> dict:
+        return {"tabs": await _browser.tabs()}
+
+    def describe(data: dict) -> str:
+        return "\n".join(
+            f"[{t['index']}]{'*' if t['active'] else ''} {t['title'] or '(no title)'} — {t['url']}" for t in data["tabs"]
+        )
+
+    return await _call(listing, describe)
+
+
+@server.tool()
+async def browser_status() -> str:
+    """Whether the browser is open, and its current page."""
+    async def status() -> dict:
+        return await _browser.status()
+
+    def describe(data: dict) -> str:
+        return _describe(data) if data.get("alive") else "The browser isn't open."
+
+    return await _call(status, describe)
+
+
+@server.tool()
+async def browser_close() -> str:
+    """Close the agent browser window."""
+    async def close() -> dict:
+        await _browser.close()
+        return {"closed": True}
+
+    return await _call(close, lambda _d: "Closed the browser.")
+
+
+if __name__ == "__main__":
+    server.run("stdio")

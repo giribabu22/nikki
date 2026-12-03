@@ -27,6 +27,7 @@ from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabl
 from nikki.core.state import NikkiState
 from nikki.core.intents import REGISTRY, respond, Risk
 from nikki.automation import command_intents, learning_intents, planning_intents
+from nikki.agent import intents as agent_intents
 
 
 _ASK_MARKERS = ("ask nikki", "ask niki")
@@ -1451,3 +1452,4 @@ def _muted_reminder_due() -> bool:
 command_intents.register_all_intents(sys.modules[__name__])
 planning_intents.register(sys.modules[__name__])
 learning_intents.register(sys.modules[__name__])
+agent_intents.register(sys.modules[__name__])

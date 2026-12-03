@@ -700,14 +700,22 @@ def shared() -> TaskRunner:
         if _shared is None:
             from nikki.agent import approvals, store
             from nikki.agent.adapters import BrowserAdapter
+            from nikki.core import settings
 
             _shared = TaskRunner(
                 step_model=llm_step_model(),
                 adapters={"browser": BrowserAdapter()},
                 store=store.shared(),
                 broker=approvals.shared(),
+                max_steps=settings.get_int("NIKKI_AGENT_MAX_STEPS") or None,
+                time_cap_s=float(settings.get_int("NIKKI_AGENT_TIME_CAP_S") or TIME_CAP_S),
+                research_pages=settings.get_int("NIKKI_AGENT_RESEARCH_PAGES") or 3,
             )
         return _shared
+
+
+def peek() -> Optional[TaskRunner]:
+    return _shared
 
 
 def reset_shared_for_tests(runner: Optional[TaskRunner] = None) -> None:

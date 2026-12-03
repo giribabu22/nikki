@@ -1,0 +1,216 @@
+"""The one place voice intents and the planner start, pause, resume, stop
+and ask about agent tasks. It checks the browser_agent permission, picks
+research or an interactive run, and hooks approvals up to voice and the
+dialog the first time a task starts."""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from typing import Any, Optional
+
+log = logging.getLogger(__name__)
+
+PERMISSION = "browser_agent"
+REFUSAL = (
+    "Web tasks are switched off. Turn on 'Do web tasks for me' in the Hub's Permissions, then ask me again."
+)
+_RESEARCH_WORDS = re.compile(
+    r"\b(research|compare|comparison|find out|look up|look into|what(?:'s| is| are) the (?:price|cost|best)|"
+    r"prices?|pricing|reviews?|summari[sz]e|pros and cons|which is (?:better|cheaper)|options for)\b",
+    re.IGNORECASE,
+)
+_ACTION_WORDS = re.compile(
+    r"\b(fill|book|buy|order|purchase|sign up|signup|register|submit|apply|download|upload|send|post|"
+    r"subscribe|log ?in|sign in|checkout|check out|add to cart|reserve|pay)\b",
+    re.IGNORECASE,
+)
+_WEB_WORDS = re.compile(r"\b(research|compare|browse|website|web ?site|online|web task|look up|find out)\b", re.IGNORECASE)
+
+RUN_WEB_TASK_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "run_web_task",
+        "description": (
+            "Hand a web task to Nikki's own browser: research and compare things online, or fill in a form "
+            "on a site. Runs in the background; consequential steps ask the user first."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string", "description": "The task in the user's words"},
+                "kind": {"type": "string", "enum": ["research", "interactive"]},
+            },
+            "required": ["goal"],
+        },
+    },
+}
+
+_wired_lock = threading.Lock()
+_wired_state: Any = None
+_speech_listener: Any = None
+
+
+def enabled() -> bool:
+    try:
+        from nikki.core import permissions
+
+        return bool(permissions.is_granted(PERMISSION))
+    except Exception:
+        return False
+
+
+def task_kind(goal: str) -> str:
+    text = goal or ""
+    if _RESEARCH_WORDS.search(text) and not _ACTION_WORDS.search(text):
+        return "research"
+    return "interactive"
+
+
+def planner_tools(user_query: str = "") -> list[dict]:
+    if enabled() or _WEB_WORDS.search(user_query or ""):
+        return [RUN_WEB_TASK_TOOL]
+    return []
+
+
+def command_text(args: dict) -> str:
+    goal = str((args or {}).get("goal") or "").strip()
+    kind = str((args or {}).get("kind") or "").strip().lower()
+    if kind == "research":
+        return f"web research: {goal}"
+    return f"web task: {goal}"
+
+
+def _runner(create: bool = True) -> Any:
+    from nikki.agent import task_runner
+
+    return task_runner.shared() if create else task_runner.peek()
+
+
+def active_runner() -> Any:
+    runner = _runner(create=False)
+    return runner if runner is not None and runner.active else None
+
+
+def _say(text: str) -> None:
+    from nikki.interaction import tts
+
+    tts.say(text)
+
+
+def _publish(state: Any, event: str, **data: Any) -> None:
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        try:
+            bus.publish(event, **data)
+        except Exception:
+            log.exception("bus publish failed")
+
+
+def _wire(state: Any, runner: Any) -> None:
+    global _wired_state, _speech_listener
+    with _wired_lock:
+        if _wired_state is state and _speech_listener is not None:
+            return
+        from nikki.agent import approvals
+
+        broker = approvals.shared()
+        broker.add_presenter(approvals.voice_presenter(state))
+        broker.add_presenter(approvals.dialog_presenter(broker))
+        if _speech_listener is not None:
+            runner.remove_listener(_speech_listener)
+
+        def on_event(event: dict) -> None:
+            _publish(state, "agent_task", **event)
+            if event.get("type") == "finished":
+                _say(finish_line(event))
+
+        runner.add_listener(on_event)
+        _speech_listener = on_event
+        _wired_state = state
+
+
+def finish_line(event: dict) -> str:
+    from nikki.agent.verifier import speech_for
+
+    status = str(event.get("status") or "")
+    verdict = event.get("verdict")
+    summary = str(event.get("summary") or "").strip()
+    line = speech_for(status, verdict, "" if status == "completed" else summary)
+    if status == "completed" and summary:
+        short = summary if len(summary) <= 300 else summary[:297].rsplit(" ", 1)[0] + "…"
+        return f"{line} {short}"
+    return line
+
+
+def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:
+    goal = str(goal or "").strip(" .?!")
+    if not goal:
+        return False, "What should I do on the web?"
+    if not enabled():
+        _publish(state, "open_hub", page="permissions", focus=PERMISSION)
+        return False, REFUSAL
+    runner = _runner()
+    if runner.active:
+        return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
+    kind = kind if kind in ("research", "interactive") else task_kind(goal)
+    _wire(state, runner)
+    try:
+        runner.start(goal, task_type=kind)
+    except Exception as exc:
+        log.exception("could not start agent task")
+        return False, f"I couldn't start that task ({type(exc).__name__})."
+    if kind == "research":
+        return True, "On it. I'll look that up in my browser and tell you what I find."
+    return True, "On it. I'll work in my own browser window and ask before anything important."
+
+
+def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
+    runner = active_runner()
+    if runner is None:
+        return False, "I'm not working on a task right now."
+    if runner.view()["status"] == "paused":
+        return True, "It's already paused. Say 'resume the task' when you're ready."
+    runner.pause(reason)
+    return True, "Paused. Say 'resume the task' when you're ready."
+
+
+def take_control() -> tuple[bool, str]:
+    ok, _ = pause("You took over the browser.")
+    if not ok:
+        return False, "I'm not working on a task right now."
+    return True, "Okay, the browser is yours. Tell me to resume when you're done."
+
+
+def resume() -> tuple[bool, str]:
+    runner = active_runner()
+    if runner is None:
+        return False, "There's no task to resume."
+    if not runner.resume():
+        return False, "The task isn't paused."
+    return True, "Resuming."
+
+
+def stop() -> tuple[bool, str]:
+    runner = active_runner()
+    if runner is None:
+        return False, "I'm not working on a task right now."
+    runner.cancel()
+    return True, "Stopping the task."
+
+
+def status_line() -> str:
+    runner = _runner(create=False)
+    if runner is None or runner.task_id is None:
+        return "I'm not working on any web task."
+    view = runner.view()
+    status = view["status"] or "starting"
+    goal = view["goal"]
+    if status == "waiting_approval":
+        return f"I'm waiting for your OK on '{goal}': {view['reason']}"
+    if status == "paused":
+        return f"'{goal}' is paused. {view['reason']}".strip()
+    if status in ("completed", "failed", "cancelled"):
+        return f"My last task, '{goal}', is {status}. {view.get('summary') or view['reason']}".strip()
+    last = view["steps"][-1]["summary"] if view["steps"] else "getting started"
+    return f"I'm working on '{goal}', step {view['step_count']} of {view['budget']}: {last}"

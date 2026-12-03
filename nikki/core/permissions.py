@@ -19,6 +19,7 @@ PERMISSIONS_FILE = config.DATA_DIR / "permissions.json"
 DEFAULT_PERMISSIONS: dict[str, bool] = {
     "win_control": True,
     "browser_tabs": True,
+    "browser_agent": False,
     "personal_info": True,
     "mic_access": True,
     "camera_access": False,
@@ -36,6 +37,12 @@ PERMISSION_METADATA: dict[str, dict[str, str]] = {
         "title": "Use your browser tabs",
         "description": "Allow Nikki to inspect active tabs, navigate websites, and perform web actions.",
         "icon": "🌐",
+        "category": "Web & Browser",
+    },
+    "browser_agent": {
+        "title": "Do web tasks for me",
+        "description": "Let Nikki research, compare and fill in forms in her own browser window. Anything that submits, buys, sends, uploads or deletes still asks you first.",
+        "icon": "🧭",
         "category": "Web & Browser",
     },
     "personal_info": {

@@ -245,6 +245,12 @@ def voice_presenter(state: Any, say: Optional[Callable[[str], Any]] = None) -> C
 
 
 def _qt_ask(req: ApprovalRequest) -> Optional[bool]:
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError:
+        return None
+    if QApplication.instance() is None:
+        return None
     from nikki.ui.ui_confirmation_dialog import request_ui_confirmation
 
     started = time.monotonic()

@@ -796,6 +796,11 @@ def _ui_tool_definitions() -> list[dict]:
 def tool_definitions(user_query: str = "") -> list[dict]:
     """The tools offered to the model this turn, dynamically incorporating MCP automation tools."""
     tools = list(TOOL_DEFINITIONS)
+    try:
+        from nikki.agent import control as agent_control
+        tools.extend(agent_control.planner_tools(user_query))
+    except Exception:
+        pass
     if ui_automation.enabled():
         tools.extend(_ui_tool_definitions())
     try:
@@ -1074,6 +1079,9 @@ class AIPlanner:
             return f"open a new tab in chrome for {url}"
         elif tool_name == "list_browser_tabs":
             return "list browser tabs"
+        elif tool_name == "run_web_task":
+            from nikki.agent import control as agent_control
+            return agent_control.command_text(args)
         elif tool_name == "next_browser_tab":
             return "next tab"
         elif tool_name == "previous_browser_tab":

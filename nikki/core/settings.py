@@ -135,6 +135,9 @@ _TABLE = [
     _s("NIKKI_AGENT_UPLOAD_ROOTS", "str", "", "Agent",
        "Folders the agent may upload from, separated by ;  empty is NikkiDownloads, Documents and Desktop"),
     _s("NIKKI_AGENT_SEARCH_URL", "str", "", "Agent", "Search page with {q}; empty is DuckDuckGo HTML", "cloud"),
+    _s("NIKKI_AGENT_MAX_STEPS", "int", None, "Agent", "Most model-chosen steps per web task; empty is 8 on-device, 30 cloud"),
+    _s("NIKKI_AGENT_TIME_CAP_S", "int", 600, "Agent", "Longest a web task may run, in seconds (pauses don't count)"),
+    _s("NIKKI_AGENT_RESEARCH_PAGES", "int", 3, "Agent", "Pages a research task reads"),
 ]
 
 SETTINGS: dict[str, Setting] = {s.name: s for s in _TABLE}

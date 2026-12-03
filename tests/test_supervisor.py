@@ -171,3 +171,32 @@ def test_the_child_arms_the_marker_on_about_to_quit(tmp_path, monkeypatch):
     assert connected == [supervisor.note_quit]
     connected[0]()
     assert marker.read_text(encoding="utf-8") == "quit"
+
+
+def _root_launcher():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("nikki_root_launcher", Path(__file__).resolve().parent.parent / "main.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("flag", ["--mcp-server", "--local-brain-server", "--bootstrap", "-m"])
+def test_the_launcher_never_watches_her_helper_processes(flag, monkeypatch):
+    launcher = _root_launcher()
+    monkeypatch.setattr(supervisor, "wanted", lambda: True)
+    monkeypatch.setattr(supervisor, "run", lambda: pytest.fail("supervised a helper"))
+    monkeypatch.setattr(launcher.sys, "argv", ["main.py", flag, "x"])
+    launcher._supervise_if_wanted()
+
+
+def test_the_launcher_watches_a_normal_start_before_loading_the_app(monkeypatch):
+    launcher = _root_launcher()
+    monkeypatch.setattr(supervisor, "wanted", lambda: True)
+    monkeypatch.setattr(supervisor, "run", lambda: 0)
+    monkeypatch.setattr(launcher.sys, "argv", ["main.py"])
+    with pytest.raises(SystemExit) as exited:
+        launcher._supervise_if_wanted()
+    assert exited.value.code == 0

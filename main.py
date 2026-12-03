@@ -3,8 +3,9 @@
 PyInstaller specs, scripts/build_package.py, start_nikki.bat and
 `python main.py` all start from here.
 
-All it adds is the hand-over to the project's .venv, which has to be
-relative to the repo root (nikki/main.py would look in nikki/.venv).
+It adds the hand-over to the project's .venv, which has to be relative to
+the repo root (nikki/main.py would look in nikki/.venv), and starts the
+crash watcher (nikki/core/supervisor.py) before nikki.main imports Qt.
 """
 from __future__ import annotations
 
@@ -26,6 +27,19 @@ def _reexec_venv_if_needed() -> None:
     sys.exit(subprocess.call([venv_py] + sys.argv))
 
 _reexec_venv_if_needed()
+
+
+def _supervise_if_wanted() -> None:
+    if any(flag in sys.argv for flag in ("--bootstrap", "--local-brain-server", "--mcp-server", "-m")):
+        return
+    from nikki.core import supervisor
+
+    if supervisor.wanted():
+        sys.exit(supervisor.run())
+
+
+if __name__ == "__main__":
+    _supervise_if_wanted()
 
 from nikki.main import main
 

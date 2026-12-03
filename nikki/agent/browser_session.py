@@ -13,11 +13,15 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from nikki.agent import net_guard
+from nikki.agent import net_guard, page_scripts
+from nikki.agent.danger import danger_reasons
 from nikki.agent.egress_proxy import EgressProxy
 
 _BUNDLED = ("chromium", "bundled", "playwright")
 _NAV_TIMEOUT_MS = 20_000
+_DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
+SNAPSHOT_CHAR_CAP = 4800
+_MAX_RESULTS = 8
 
 
 class AgentError(RuntimeError):
@@ -105,6 +109,10 @@ class AgentBrowser:
         self.epoch = 0
         self.last_blocked = ""
         self.notes: list[str] = []
+        self.refs: dict[str, tuple[Any, dict]] = {}
+        self.ref_epoch = -1
+        self.search_url = os.getenv("NIKKI_AGENT_SEARCH_URL", "").strip() or _DEFAULT_SEARCH_URL
+        self.last_results: list[dict] = []
 
     @property
     def started(self) -> bool:
@@ -199,6 +207,8 @@ class AgentBrowser:
         self._proxy = None
 
     async def _reset(self) -> None:
+        self.refs = {}
+        self.ref_epoch = -1
         ctx, self.context, self._active = self.context, None, None
         if ctx is not None:
             try:
@@ -312,3 +322,158 @@ class AgentBrowser:
     def take_notes(self) -> list[str]:
         notes, self.notes = self.notes, []
         return notes
+
+    async def _drop_refs(self) -> None:
+        old, self.refs = self.refs, {}
+        for handle, _info in old.values():
+            try:
+                await handle.dispose()
+            except Exception:
+                pass
+
+    async def snapshot(self, max_items: int = 60) -> dict:
+        page = await self.ensure()
+        limit = max(10, min(int(max_items or 60), 120))
+        handle = await page.evaluate_handle(page_scripts.SNAPSHOT_JS, limit)
+        try:
+            items = await (await handle.get_property("items")).json_value()
+            headings = await (await handle.get_property("headings")).json_value()
+            total = await (await handle.get_property("total")).json_value()
+            els = await (await handle.get_property("els")).get_properties()
+        finally:
+            await handle.dispose()
+        await self._drop_refs()
+        refs = []
+        for idx, item in enumerate(items):
+            el_handle = els.get(str(idx))
+            element = el_handle.as_element() if el_handle is not None else None
+            if element is None:
+                continue
+            ref = f"e{idx + 1}"
+            item["danger"] = danger_reasons(item)
+            self.refs[ref] = (element, item)
+            refs.append({"ref": ref, **item})
+        self.ref_epoch = self.epoch
+        where = await self.where()
+        text = render_snapshot(where, headings, refs, total)
+        return {**where, "refs": refs, "headings": headings, "total": total, "shown": len(refs), "text": text}
+
+    def _ref(self, ref: str):
+        key = str(ref or "").strip().split("@")[0]
+        if self.ref_epoch != self.epoch:
+            raise AgentError("stale_ref", "The page changed since the last snapshot; take a new one.")
+        entry = self.refs.get(key)
+        if entry is None:
+            raise AgentError("unknown_ref", f"There is no element {key} in the last snapshot.")
+        return entry
+
+    async def inspect(self, ref: str) -> dict:
+        element, item = self._ref(ref)
+        try:
+            fp = await element.evaluate(page_scripts.FINGERPRINT_JS)
+        except Exception:
+            fp = None
+        if not fp:
+            raise AgentError("stale_ref", "That element is gone from the page; take a new snapshot.")
+        fp["role"] = item.get("role", "")
+        fp["danger"] = danger_reasons(fp)
+        page = self.page()
+        fp["origin"] = net_guard.origin(page.url)
+        fp["url"] = page.url
+        fp["ref"] = str(ref).split("@")[0]
+        return fp
+
+    async def read(self, max_chars: int = 3000) -> dict:
+        page = await self.ensure()
+        cap = max(300, min(int(max_chars or 3000), 8000))
+        data = await page.evaluate(page_scripts.READ_JS, cap)
+        where = await self.where()
+        return {**where, "text": data.get("text", ""), "truncated": bool(data.get("truncated"))}
+
+    async def search(self, query: str) -> dict:
+        from urllib.parse import quote_plus
+
+        q = str(query or "").strip()
+        if not q:
+            raise AgentError("empty_query", "Search for what?")
+        engine = self.search_url.replace("{q}", quote_plus(q))
+        where = await self.open(engine)
+        links = await self.page().evaluate(page_scripts.LINKS_JS)
+        self.last_results = pick_results(links, engine)
+        return {**where, "query": q, "results": self.last_results}
+
+
+def _short_link(href: str) -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(href)
+    except ValueError:
+        return ""
+    tail = (parts.path or "/")[:40]
+    return f"{parts.hostname or ''}{tail}"
+
+
+def render_snapshot(where: dict, headings: list, refs: list[dict], total: int) -> str:
+    lines = [f"Page: {where.get('title') or '(no title)'} — {where.get('url', '')}"]
+    if headings:
+        lines.append("Headings: " + " | ".join(headings[:5]))
+    used = sum(len(line) + 1 for line in lines)
+    shown = 0
+    for r in refs:
+        flags = list(r.get("danger") or [])
+        if r.get("danger"):
+            flags = ["danger", *flags]
+        for key in ("secret", "filled", "checked", "disabled"):
+            if r.get(key):
+                flags.append(key)
+        line = f"{r['ref']} {r.get('role', '')} \"{r.get('name', '')}\""
+        if r.get("selected"):
+            line += f" = \"{r['selected']}\""
+        if r.get("href"):
+            line += f" -> {_short_link(r['href'])}"
+        if flags:
+            line += f" [{','.join(dict.fromkeys(flags))}]"
+        if used + len(line) + 1 > SNAPSHOT_CHAR_CAP - 60:
+            break
+        lines.append(line)
+        used += len(line) + 1
+        shown += 1
+    if total > shown:
+        lines.append(f"... {total - shown} more elements not shown")
+    return "\n".join(lines)
+
+
+def pick_results(links: list[dict], engine_url: str) -> list[dict]:
+    from urllib.parse import parse_qs, unquote, urlsplit
+
+    engine_host = (urlsplit(engine_url).hostname or "").lower()
+    seen: set[str] = set()
+    out: list[dict] = []
+    for link in links:
+        href = str(link.get("href", ""))
+        try:
+            parts = urlsplit(href)
+        except ValueError:
+            continue
+        qs = parse_qs(parts.query)
+        if "uddg" in qs:
+            href = unquote(qs["uddg"][0])
+            try:
+                parts = urlsplit(href)
+            except ValueError:
+                continue
+        host = (parts.hostname or "").lower()
+        if not net_guard.check(href, allow_blank=False)[0]:
+            continue
+        if host == engine_host or "duckduckgo." in host:
+            continue
+        key = href.split("#")[0].rstrip("/")
+        text = str(link.get("text", "")).strip()
+        if key in seen or len(text) < 3:
+            continue
+        seen.add(key)
+        out.append({"i": len(out) + 1, "title": text, "url": href})
+        if len(out) >= _MAX_RESULTS:
+            break
+    return out

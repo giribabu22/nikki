@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head><title>Pricing</title></head>
+<body>
+<main id="m"><h1 id="h">Pricing</h1><p id="p"></p></main>
+<script>
+const plans = {
+  alpha: 'Alpha Events costs 49 dollars a month for up to 500 guests.',
+  beta: 'Beta Planner costs 29 dollars a month, with a free tier for 50 guests.',
+  gamma: 'Gamma Hub costs 99 dollars a month and includes ticketing.'
+};
+const key = location.hostname.split('.')[0];
+document.title = key.charAt(0).toUpperCase() + key.slice(1) + ' pricing';
+document.getElementById('h').textContent = document.title;
+document.getElementById('p').textContent = plans[key] || 'No plan.';
+</script>
+</body>
+</html>

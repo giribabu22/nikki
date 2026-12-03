@@ -86,6 +86,39 @@ async def browser_tabs(action: str = "list", index: int = -1, url: str = "") -> 
 
 
 @server.tool()
+async def browser_snapshot(max_items: int = 60) -> str:
+    """The page's visible buttons, links and fields as refs (e1, e2, ...), capped in size."""
+    return await _call(lambda: _browser.snapshot(max_items), lambda d: d["text"])
+
+
+@server.tool()
+async def browser_read(max_chars: int = 3000) -> str:
+    """The page's main readable text."""
+    def describe(d: dict) -> str:
+        more = "\n[more text not shown]" if d.get("truncated") else ""
+        return f"{_describe(d)}\n{d.get('text', '')}{more}"
+
+    return await _call(lambda: _browser.read(max_chars), describe)
+
+
+@server.tool()
+async def browser_search(query: str) -> str:
+    """Search the web in the agent browser and list the top results."""
+    def describe(d: dict) -> str:
+        if not d["results"]:
+            return f"No results found for '{d['query']}'."
+        return "\n".join(f"[{r['i']}] {r['title']} — {r['url']}" for r in d["results"])
+
+    return await _call(lambda: _browser.search(query), describe)
+
+
+@server.tool()
+async def browser_inspect(ref: str) -> str:
+    """What element `ref` is right now (for policy and approvals)."""
+    return await _call(lambda: _browser.inspect(ref), lambda d: f"{d.get('ref')}: {d.get('name')}")
+
+
+@server.tool()
 async def browser_status() -> str:
     """Whether the browser is open, and its current page."""
     async def status() -> dict:

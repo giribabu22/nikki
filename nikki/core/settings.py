@@ -138,6 +138,8 @@ _TABLE = [
     _s("NIKKI_AGENT_MAX_STEPS", "int", None, "Agent", "Most model-chosen steps per web task; empty is 8 on-device, 30 cloud"),
     _s("NIKKI_AGENT_TIME_CAP_S", "int", 600, "Agent", "Longest a web task may run, in seconds (pauses don't count)"),
     _s("NIKKI_AGENT_RESEARCH_PAGES", "int", 3, "Agent", "Pages a research task reads"),
+    _s("NIKKI_AGENT_IDLE_CLOSE_MIN", "int", 10, "Agent",
+       "Close the agent's browser this many minutes after a task if nobody used it; 0 keeps it open"),
 ]
 
 SETTINGS: dict[str, Setting] = {s.name: s for s in _TABLE}

@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 STEPS_ON_DEVICE = 8
 STEPS_CLOUD = 30
 TIME_CAP_S = 600.0
+IDLE_CLOSE_MIN = 10
 RESULT_CHARS = 3000
 SNAPSHOT_CHARS = 4800
 _SAME_ACTION_LIMIT = 3
@@ -192,8 +193,11 @@ class TaskRunner:
         verifier: Any = None,
         text_model: Optional[TextModel] = None,
         research_pages: int = 3,
+        idle_close_s: Optional[float] = None,
     ) -> None:
         self.step_model = step_model
+        self.idle_close_s = idle_close_s
+        self._idle_timer: Optional[threading.Timer] = None
         self.text_model = text_model or llm_text_model()
         self.research_pages = int(research_pages)
         self.adapters = dict(adapters)
@@ -273,6 +277,7 @@ class TaskRunner:
         with self._lock:
             if self.active:
                 raise Busy("A task is already running.")
+            self._disarm_idle_close()
             self._reset_view()
             self._cancel.clear()
             self._pause.clear()
@@ -410,6 +415,65 @@ class TaskRunner:
                     self._finish(TaskStatus.FAILED, f"Something went wrong inside the agent ({type(exc).__name__}).")
                 except Exception:
                     log.exception("could not record the crash")
+        finally:
+            self._arm_idle_close(self.task_id)
+
+    def _browser_state(self) -> Optional[dict]:
+        browser = self.adapters.get("browser")
+        context = getattr(browser, "context", None)
+        if context is None:
+            return None
+        try:
+            state = context()
+        except Exception:
+            return None
+        return state if isinstance(state, dict) and state.get("alive") else None
+
+    def _disarm_idle_close(self) -> None:
+        with self._lock:
+            timer, self._idle_timer = self._idle_timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _arm_idle_close(self, task_id: Optional[str], epoch: Any = None) -> None:
+        if not self.idle_close_s or self.idle_close_s <= 0:
+            return
+        if epoch is None:
+            state = self._browser_state()
+            if state is None:
+                return
+            epoch = state.get("epoch")
+        timer = threading.Timer(float(self.idle_close_s), self._idle_close, args=(task_id, epoch))
+        timer.daemon = True
+        with self._lock:
+            busy = self.active and threading.current_thread() is not self._thread
+            if busy or self.task_id != task_id:
+                return
+            old, self._idle_timer = self._idle_timer, timer
+        if old is not None:
+            old.cancel()
+        timer.start()
+
+    def _idle_close(self, task_id: Optional[str], epoch: Any) -> None:
+        with self._lock:
+            if self.active or self.task_id != task_id:
+                return
+        state = self._browser_state()
+        if state is None:
+            return
+        if state.get("epoch") != epoch:
+            self._arm_idle_close(task_id, state.get("epoch"))
+            return
+        browser = self.adapters.get("browser")
+        with self._lock:
+            if self.active or self.task_id != task_id:
+                return
+        try:
+            browser.call(AgentAction("browser", "browser_close", {}))
+        except Exception:
+            log.exception("closing the idle agent browser failed")
+            return
+        self._emit("browser_closed", reason="idle")
 
     def _refresh_page(self, adapter: Any) -> tuple[str, dict]:
         snap = adapter.snapshot() if hasattr(adapter, "snapshot") else None
@@ -702,6 +766,11 @@ class _SkillContext:
         return _sanitize(tool, text, cap)
 
 
+def _idle_minutes(settings: Any) -> float:
+    value = settings.get_int("NIKKI_AGENT_IDLE_CLOSE_MIN")
+    return float(IDLE_CLOSE_MIN if value is None else value)
+
+
 _shared: Optional[TaskRunner] = None
 _shared_lock = threading.Lock()
 
@@ -722,6 +791,7 @@ def shared() -> TaskRunner:
                 max_steps=settings.get_int("NIKKI_AGENT_MAX_STEPS") or None,
                 time_cap_s=float(settings.get_int("NIKKI_AGENT_TIME_CAP_S") or TIME_CAP_S),
                 research_pages=settings.get_int("NIKKI_AGENT_RESEARCH_PAGES") or 3,
+                idle_close_s=60.0 * float(_idle_minutes(settings)),
             )
         return _shared
 

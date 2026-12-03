@@ -21,6 +21,8 @@ def logged(monkeypatch):
         def error(self, msg, *args):
             lines.append(msg % args)
 
+        warning = error
+
     monkeypatch.setattr(app_log, "setup", lambda *a, **k: None)
     monkeypatch.setattr(app_log, "get", lambda name: _Log())
     return lines
@@ -127,3 +129,45 @@ def test_the_child_runs_the_same_launch(monkeypatch):
     monkeypatch.setattr(supervisor.sys, "frozen", True, raising=False)
     monkeypatch.setattr(supervisor.sys, "argv", ["C:/Nikki/Nikki.exe", "--x"])
     assert supervisor.child_command() == [supervisor.sys.executable, "--x"]
+
+
+def test_a_crash_while_quitting_is_not_undone(logged):
+    clock = _Clock()
+    calls = []
+
+    def spawn(cmd, env):
+        calls.append(env)
+        clock.now += 120
+        supervisor.os.environ[supervisor.ENV_QUIT_MARKER] = env[supervisor.ENV_QUIT_MARKER]
+        try:
+            supervisor.note_quit()
+        finally:
+            del supervisor.os.environ[supervisor.ENV_QUIT_MARKER]
+        return 0xC0000005
+
+    assert supervisor.run(spawn=spawn, clock=clock, sleep=lambda s: None) == 0xC0000005
+    assert len(calls) == 1
+    assert logged == ["Nikki crashed while quitting (0xC0000005) after 2.0 min; not restarting"]
+    assert not supervisor.Path(calls[0][supervisor.ENV_QUIT_MARKER]).exists()
+
+
+def test_a_marker_left_from_an_earlier_run_does_not_block_a_restart(logged):
+    clock = _Clock()
+    marker = supervisor.Path(supervisor.tempfile.gettempdir()) / f"nikki-quit-{os.getpid()}.flag"
+    marker.write_text("quit", encoding="utf-8")
+    spawn, calls = _spawner([0xC0000005, 0], clock)
+    assert supervisor.run(spawn=spawn, clock=clock, sleep=lambda s: None) == 0
+    assert len(calls) == 2
+
+
+def test_the_child_arms_the_marker_on_about_to_quit(tmp_path, monkeypatch):
+    marker = tmp_path / "quit.flag"
+    connected = []
+    app = type("App", (), {"aboutToQuit": type("Sig", (), {"connect": staticmethod(connected.append)})()})()
+    monkeypatch.delenv(supervisor.ENV_QUIT_MARKER, raising=False)
+    assert not supervisor.arm_quit_marker(app)
+    monkeypatch.setenv(supervisor.ENV_QUIT_MARKER, str(marker))
+    assert supervisor.arm_quit_marker(app)
+    assert connected == [supervisor.note_quit]
+    connected[0]()
+    assert marker.read_text(encoding="utf-8") == "quit"

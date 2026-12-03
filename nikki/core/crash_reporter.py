@@ -177,6 +177,12 @@ class CrashReporter:
         sys.excepthook = _sys_hook
         if hasattr(threading, "excepthook"):
             threading.excepthook = _thread_hook
+        try:
+            from nikki.core import supervisor
+
+            supervisor.arm_quit_marker()
+        except Exception:
+            pass
 
 
 _DEFAULT_REPORTER: CrashReporter | None = None

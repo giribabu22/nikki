@@ -3,12 +3,15 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 ENV_PARENT = "NIKKI_SUPERVISED_BY"
 ENV_SWITCH = "NIKKI_AUTO_RESTART"
 ENV_RESTARTS = "NIKKI_RESTART_COUNT"
+ENV_QUIT_MARKER = "NIKKI_QUIT_MARKER"
 MAX_RESTARTS = 5
 WINDOW_S = 30 * 60
 PAUSE_S = 3.0
@@ -57,6 +60,39 @@ def wanted() -> bool:
     return not _another_instance_running()
 
 
+def note_quit() -> None:
+    path = os.getenv(ENV_QUIT_MARKER, "")
+    if not path:
+        return
+    try:
+        Path(path).write_text("quit", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def arm_quit_marker(app=None) -> bool:
+    if not os.getenv(ENV_QUIT_MARKER):
+        return False
+    if app is None:
+        from PySide6.QtCore import QCoreApplication
+
+        app = QCoreApplication.instance()
+    if app is None:
+        return False
+    app.aboutToQuit.connect(note_quit)
+    return True
+
+
+def _quit_was_requested(marker: Path) -> bool:
+    try:
+        if marker.exists():
+            marker.unlink()
+            return True
+    except OSError:
+        return True
+    return False
+
+
 def child_command() -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable, *sys.argv[1:]]
@@ -74,12 +110,20 @@ def run(
     log = app_log.get("supervisor")
     spawn = spawn or (lambda cmd, env: subprocess.call(cmd, env=env))
     restarts: list[float] = []
+    marker = Path(tempfile.gettempdir()) / f"nikki-quit-{os.getpid()}.flag"
     while True:
-        env = dict(os.environ, **{ENV_PARENT: str(os.getpid()), ENV_RESTARTS: str(len(restarts))})
+        _quit_was_requested(marker)
+        env = dict(os.environ, **{
+            ENV_PARENT: str(os.getpid()), ENV_RESTARTS: str(len(restarts)), ENV_QUIT_MARKER: str(marker),
+        })
         started = clock()
         code = spawn(child_command(), env)
         ran_min = (clock() - started) / 60
+        quitting = _quit_was_requested(marker)
         if not is_crash(code):
+            return code
+        if quitting:
+            log.warning("Nikki crashed while quitting (%s) after %.1f min; not restarting", describe(code), ran_min)
             return code
         now = clock()
         restarts = [t for t in restarts if now - t < WINDOW_S]

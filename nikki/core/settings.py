@@ -120,6 +120,7 @@ _TABLE = [
     _s("NIKKI_AUTO_RESTART", "bool", True, "System", "Start Nikki again after a crash (core/supervisor.py)"),
     _s("NIKKI_SUPERVISED_BY", "str", "", "System", "Set by the supervisor for its child; not a user setting"),
     _s("NIKKI_RESTART_COUNT", "int", 0, "System", "Set by the supervisor: restarts so far; not a user setting"),
+    _s("NIKKI_QUIT_MARKER", "str", "", "System", "Set by the supervisor: file the child writes when it quits; not a user setting"),
     _s("NIKKI_UPDATE_URL", "str", "", "System", "Update feed URL", "cloud"),
     _s("NIKKI_AIRCURSOR_DWELL_RADIUS", "int", 24, "Sensing", "Dwell click radius in pixels"),
     _s("NIKKI_AIRCURSOR_DWELL_SECONDS", "float", 1.2, "Sensing", "Dwell click hold duration in seconds"),

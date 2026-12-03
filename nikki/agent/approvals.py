@@ -9,6 +9,7 @@ id, never the arguments."""
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import uuid
@@ -54,18 +55,63 @@ def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
     return fp
 
 
+_SECRET_WORDS = re.compile(
+    r"(pass|pwd|card|cvv|cvc|otp|one.?time|pin|token|secret|security code|ssn|aadhaar|pan|iban|account n)",
+    re.IGNORECASE,
+)
+_DIGIT_RUN = re.compile(r"\d[\d \-]{4,}\d")
+_MAX_SHOWN = 120
+
+
+def _mask_digits(match: re.Match) -> str:
+    digits = re.sub(r"\D", "", match.group(0))
+    if len(digits) < 6:
+        return match.group(0)
+    return "•" * (len(digits) - 2) + digits[-2:]
+
+
+def mask_value(value: Any, *labels: str) -> str:
+    text = str(value if value is not None else "")
+    if any(_SECRET_WORDS.search(str(label or "")) for label in labels):
+        return "•" * max(4, min(len(text), 8))
+    text = _DIGIT_RUN.sub(_mask_digits, text)
+    if len(text) > _MAX_SHOWN:
+        text = text[: _MAX_SHOWN - 1] + "…"
+    return text
+
+
+def mask_details(details: Mapping[str, Any]) -> dict[str, str]:
+    element = str(details.get("element") or "")
+    out: dict[str, str] = {}
+    for key, value in details.items():
+        if key == "value":
+            out[key] = mask_value(value, key, element)
+        elif key in ("site", "action"):
+            out[key] = str(value)[:_MAX_SHOWN]
+        else:
+            out[key] = mask_value(value, key)
+    return out
+
+
 def _site(origin: str) -> str:
     return urllib.parse.urlsplit(origin or "").hostname or "this page"
 
 
 def _details(action: AgentAction, site: str, element: Optional[Mapping[str, Any]]) -> dict[str, str]:
-    details = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
+    args = action.args or {}
+    details: dict[str, Any] = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
     if element and element.get("name"):
         details["element"] = str(element["name"])[:80]
-    path = (action.args or {}).get("path")
+    if action.tool == "browser_fill" and "text" in args:
+        details["value"] = args["text"]
+    if action.tool == "browser_select" and "option" in args:
+        details["value"] = args["option"]
+    if element and element.get("form_action"):
+        details["sends to"] = _site(str(element["form_action"]))
+    path = args.get("path")
     if path:
         details["file"] = str(path).replace("\\", "/").rsplit("/", 1)[-1]
-    return details
+    return mask_details(details)
 
 
 class ApprovalBroker:

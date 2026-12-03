@@ -31,7 +31,7 @@ def env(tmp_path, monkeypatch):
     approvals.reset_shared_for_tests(broker)
     monkeypatch.setattr(control, "_wired_state", None)
     monkeypatch.setattr(control, "_speech_listener", None)
-    monkeypatch.setattr(approvals, "dialog_presenter", lambda b, ask=None: (lambda req: None))
+    monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
     allowed = {"on": True}
     monkeypatch.setattr(control, "enabled", lambda: allowed["on"])
     bus = EventBus()

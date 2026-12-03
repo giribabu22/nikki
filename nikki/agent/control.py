@@ -107,6 +107,16 @@ def _publish(state: Any, event: str, **data: Any) -> None:
             log.exception("bus publish failed")
 
 
+def _dialog_presenter(broker: Any) -> Any:
+    from nikki.agent import approvals
+
+    try:
+        from nikki.ui.ui_agent_approval import presenter
+    except Exception:
+        return approvals.dialog_presenter(broker)
+    return presenter(broker)
+
+
 def _wire(state: Any, runner: Any) -> None:
     global _wired_state, _speech_listener
     with _wired_lock:
@@ -116,7 +126,7 @@ def _wire(state: Any, runner: Any) -> None:
 
         broker = approvals.shared()
         broker.add_presenter(approvals.voice_presenter(state))
-        broker.add_presenter(approvals.dialog_presenter(broker))
+        broker.add_presenter(_dialog_presenter(broker))
         if _speech_listener is not None:
             runner.remove_listener(_speech_listener)
 

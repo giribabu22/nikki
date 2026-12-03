@@ -52,6 +52,14 @@ e2b now fills the form and reaches the approval. It then types a made-up value i
 - **Keep 30 steps for a cloud model,** unmeasured until someone runs the cloud command above.
 - **Memory:** the first agent task adds about 0.6 GB for the browser on top of Nikki, and the on-device brain is already 0.9–1.1 GB. Both are acceptable on this machine. The runner now closes the agent's browser 10 minutes after a task (`NIKKI_AGENT_IDLE_CLOSE_MIN`, 0 keeps it open), which gives back the browser's ~0.5 GB. If the page changed in the meantime, someone is using it and the timer starts over. The agent_browser server (~0.13 GB) stays running.
 
+## Live web runs (smoke steps 17 and 18, headless)
+
+Run on 2026-12-03 through the real agent_browser server and headless Edge, with gemma4-e4b on-device, so nothing went to the cloud model.
+
+- **Research ("research the best budget wireless headphones").** DuckDuckGo's HTML search shows automated browsers a "prove you're human" challenge, so the first run reported "no results". Search now recognizes the challenge and hands the window to the user ("solve it, then tell me to carry on"); after the user says carry on, the research skill retries the search once. A headless run can't be handed over, so it stops there. In the real app the window is visible and you can solve the challenge. Nikki doesn't try to get past these checks herself.
+- **Form with the approval refused (httpbin.org/forms/post).** E4B opened the page, typed the name, then asked before "Submit order"; the answer was no and nothing was sent. Before this run, a refused send left the model to "find another way", and it used up the remaining steps refilling fields. Refusing a consequential action now ends the task: "You said no, so I stopped there." 4 LLM calls, 1.5 s mean, 15 s in all; local_llm_server 1.06 GB, headless Edge 0.43 GB, server 0.12 GB at peak.
+- **A weakness the checks don't catch.** E4B typed "medium" into the second text box instead of choosing the Medium size option. The fill verified (the box shows what was typed), so a step can be verified and still be the wrong field. The approval card is where you'd see it before anything is sent.
+
 ## Notes on the method
 
 - RSS is summed per process group at each 0.5 s sample. "Peak" is the highest sum and "Mean CPU" is the average over the run, in percent of one core (so 200 means two cores).

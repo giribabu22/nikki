@@ -684,6 +684,17 @@ class AgentBrowser:
         where = await self.open(engine)
         links = await self.page().evaluate(page_scripts.LINKS_JS)
         self.last_results = pick_results(links, engine)
+        if not self.last_results:
+            from nikki.agent.policy import looks_like_human_check
+
+            text = await self.page().evaluate(page_scripts.READ_JS, 1500)
+            page_text = " ".join([str(where.get("title", "")), str((text or {}).get("text", ""))])
+            if looks_like_human_check(page_text):
+                raise AgentError(
+                    "human_check",
+                    "The search page wants proof that a person is searching. "
+                    "Solve it in my browser window, then tell me to carry on.",
+                )
         return {**where, "query": q, "results": self.last_results}
 
 

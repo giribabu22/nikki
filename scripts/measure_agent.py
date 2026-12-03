@@ -20,7 +20,8 @@ run        runs one agent task and samples while it runs.
            on-device brain for the run and clears the cloud key in this process,
            so nothing is sent to the cloud.
 
-Approvals are accepted automatically. --out appends a Markdown report to a file.
+Approvals are accepted (--approve yes, the default) or refused (--approve no).
+--kind research runs the research skill. --out appends a Markdown report to a file.
 """
 from __future__ import annotations
 
@@ -234,8 +235,12 @@ def render(report: Report) -> str:
         lines.append(f"- Result: {view.get('status')}, verdict {view.get('verdict')}, "
                      f"{view.get('step_count')} of {view.get('budget')} steps, {report.approvals} approval(s), "
                      f"{report.seconds:.1f} s")
-        if view.get("reason") or view.get("summary"):
-            lines.append(f"- Ended with: {view.get('reason') or view.get('summary')}")
+        if view.get("reason"):
+            lines.append(f"- Ended with: {view.get('reason')}")
+        if view.get("summary"):
+            lines.append(f"- Answer: {' '.join(str(view['summary']).split())[:700]}")
+        for src in view.get("sources") or []:
+            lines.append(f"- Source: {src.get('title') or ''} {src.get('url') or ''}".rstrip())
     else:
         lines.append(f"- Sampled for {report.seconds:.1f} s")
     lines += ["", "| Process group | Processes | Peak RSS (MB) | Mean CPU (% of a core) | Peak CPU |", "| --- | ---: | ---: | ---: | ---: |"]
@@ -326,7 +331,8 @@ def start_local_brain(timeout_s: float = 300.0) -> float:
     return time.perf_counter() - started
 
 
-def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, visible: bool) -> Report:
+def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, visible: bool,
+             kind: str = "generic", approve_all: bool = True) -> Report:
     from nikki.agent.adapters import BrowserAdapter, to_outcome
     from nikki.agent.approvals import ApprovalBroker
     from nikki.agent.policy_file import AgentPolicy
@@ -396,7 +402,7 @@ def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, vi
 
     def approve(req) -> None:
         approvals.append(req.approval_id)
-        broker.decide(req.approval_id, True, "dialog")
+        broker.decide(req.approval_id, approve_all, "dialog")
 
     broker.add_presenter(approve)
     runner = TaskRunner(step_model=step, text_model=text, adapters={"browser": browser}, store=store, broker=broker,
@@ -404,11 +410,18 @@ def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, vi
     marks: list[float] = []
     runner.add_listener(lambda e: marks.append(time.perf_counter()) if e.get("type") == "step" else None)
 
+    def on_takeover(event: dict) -> None:
+        if event.get("type") == "takeover" and not visible:
+            notes.append(f"Handed over to a person ({event.get('reason')}); nobody can take over a headless run, so it stopped")
+            threading.Thread(target=runner.cancel, daemon=True).start()
+
+    runner.add_listener(on_takeover)
+
     sampler = Sampler(interval=0.5)
     sampler.start()
     started = time.perf_counter()
     try:
-        runner.start(goal)
+        runner.start(goal, task_type=kind)
         finished = runner.join(900)
         if not finished:
             runner.cancel()
@@ -441,6 +454,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run.add_argument("--backend", choices=("local", "cloud"))
     run.add_argument("--goal")
     run.add_argument("--steps", type=int, default=8)
+    run.add_argument("--kind", choices=("generic", "research"), default="generic")
+    run.add_argument("--approve", choices=("yes", "no"), default="yes")
     run.add_argument("--visible", action="store_true")
     run.add_argument("--out")
     args = parser.parse_args(argv)
@@ -457,7 +472,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.cmd == "snapshot":
         report = snapshot(args.seconds)
     else:
-        report = run_task(args.site, args.model, args.goal, args.steps, args.visible)
+        report = run_task(args.site, args.model, args.goal, args.steps, args.visible, args.kind, args.approve == "yes")
     text = render(report)
     print(text)
     if args.out:

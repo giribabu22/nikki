@@ -27,7 +27,9 @@ _SETTINGS_WORDS = re.compile(
 _CARD_RUN = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _CAPTCHA = re.compile(
     r"(captcha|i'?m not a robot|are you a robot|verify (?:that )?you(?:'re| are) (?:a )?human|"
-    r"unusual traffic|checking your browser|press and hold|security check to continue)",
+    r"unusual traffic|checking your browser|press and hold|security check to continue|"
+    r"bots use \w+ too|confirm (?:that )?(?:this search was made by|you are) a human|"
+    r"prove (?:that )?you(?:'re| are) (?:a )?human)",
     re.IGNORECASE,
 )
 
@@ -268,6 +270,10 @@ def classify(
     if action.adapter == "windows":
         return _windows(action)
     return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")
+
+
+def looks_like_human_check(text: str) -> bool:
+    return bool(_CAPTCHA.search(str(text or "")))
 
 
 def takeover_reason(snapshot: Mapping[str, Any]) -> str:

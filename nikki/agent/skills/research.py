@@ -43,6 +43,8 @@ class SkillContext(Protocol):
 
     def progress(self, text: str) -> None: ...
 
+    def handover(self, why: str) -> bool: ...
+
     def untrusted(self, tool: str, text: str, cap: int) -> str: ...
 
 
@@ -151,6 +153,12 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
             return ResearchResult("", False, [], pages, "cancelled")
         ctx.progress("Searching the web.")
         found = ctx.act("browser_search", {"query": plan.query})
+        if found is not None and found.error == "human_check":
+            if not ctx.handover(found.for_model or "The search page wants proof that a person is searching."):
+                return ResearchResult("", False, [], pages, "cancelled")
+            found = ctx.act("browser_search", {"query": plan.query})
+        if found is not None and found.error == "human_check":
+            return ResearchResult("", False, [], pages, "The search page still wants proof that a person is searching.")
         if found is None or not found.ok:
             return ResearchResult("", False, [], pages, "The search didn't work.")
         urls = pick_urls(list(found.data.get("results") or []), pages)

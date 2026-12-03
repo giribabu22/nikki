@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 
 import pytest
 
@@ -152,3 +153,27 @@ def test_pick_urls_keeps_one_page_per_public_site():
         {"url": "https://b.example.test/"}, {"url": "file:///C:/x"}, {"url": "https://c.example.test/"},
     ]
     assert pick_urls(results, 2) == ["https://a.example.test/1", "https://b.example.test/"]
+
+
+def test_a_search_page_that_wants_a_human_is_handed_over_then_retried(h, make):
+    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
+    runner = make(CountingLLM())
+    seen = []
+
+    def on_event(event):
+        if event["type"] == "takeover":
+            seen.append(event["reason"])
+            h.browser.search_url = f"{BASE}/search.html?q={{q}}"
+            threading.Thread(target=lambda: (time.sleep(0.2), runner.resume()), daemon=True).start()
+
+    runner.add_listener(on_event)
+    view = _run(runner)
+    assert seen == ["captcha"]
+    assert view["status"] == "completed" and view["verdict"] == "verified", view["reason"]
+    assert [s["tool"] for s in view["steps"]][:2] == ["browser_search", "browser_search"]
+
+
+def test_search_reports_a_human_check_instead_of_no_results(h):
+    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
+    out = json.loads(h.run(srv.browser_search(query="headphones")))
+    assert not out["ok"] and out["error"] == "human_check"

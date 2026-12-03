@@ -217,7 +217,21 @@ def test_rejected_click_never_runs_and_is_not_asked_again(env):
     script = Script(call("browser_open", url=SHOP), call("browser_click", ref="e3"), call("browser_click", ref="e3"), finish())
     view = run(env.make(script))
     assert env.browser.ran("browser_click") == []
-    assert len(shown) == 1
+    assert len(shown) == 1 and len(script.messages) == 2
+    assert view["status"] == "cancelled" and view["reason"] == "You said no, so I stopped there."
+
+
+def test_saying_no_to_an_input_step_lets_the_task_go_on(env):
+    shown = []
+
+    def no(req):
+        shown.append(req)
+        env.broker.decide(req.approval_id, False, "voice")
+
+    env.broker.add_presenter(no)
+    script = Script(call("browser_open", url=SHOP), call("browser_fill", ref="e1", text="Sam"), finish())
+    view = run(env.make(script, policy_loader=lambda: AgentPolicy(fill_needs_approval=True)))
+    assert env.browser.ran("browser_fill") == [] and len(shown) == 1
     assert "said no" in script.messages[2][1]["content"]
     assert view["status"] == "completed"
 
@@ -396,3 +410,21 @@ def test_origins_named_in_goal():
     assert origins_named_in("compare prices on www.alpha.example.test and https://beta.example.test/pricing") >= {
         "https://www.alpha.example.test", "https://alpha.example.test", "https://beta.example.test",
     }
+
+
+def test_a_human_check_pauses_and_hands_over(env):
+    class Challenged(FakeBrowser):
+        def call(self, action):
+            if action.tool == "browser_search":
+                self.calls.append((action.tool, dict(action.args)))
+                return ToolOutcome(False, "The search page wants proof that a person is searching.", {}, "human_check")
+            return super().call(action)
+
+    env.browser.__class__ = Challenged
+    runner = env.make(Script(call("browser_search", query="headphones"), finish()))
+    runner.start("search for headphones")
+    assert wait_for(lambda: runner.view()["status"] == "paused")
+    assert any(e["type"] == "takeover" and e["reason"] == "captcha" for e in env.events)
+    assert "proof that a person" in runner.view()["reason"] or "CAPTCHA" in runner.view()["reason"]
+    runner.cancel()
+    assert runner.join(5)

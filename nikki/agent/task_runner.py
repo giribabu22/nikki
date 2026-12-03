@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 STEPS_ON_DEVICE = 8
 STEPS_CLOUD = 30
 TIME_CAP_S = 600.0
+HUMAN_CHECK = "human_check"
 IDLE_CLOSE_MIN = 10
 RESULT_CHARS = 3000
 SNAPSHOT_CHARS = 4800
@@ -637,6 +638,9 @@ class TaskRunner:
                     self.store.finish_event(event_id, "rejected")
                     self._set(TaskStatus.RUNNING, "You said no.")
                     self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
+                    if decision.action_class == ActionClass.CONSEQUENTIAL:
+                        self._finish(TaskStatus.CANCELLED, "You said no, so I stopped there.")
+                        return
                     summaries.append(f"{_model_brief(tool, args)}: the user said no")
                     last_result = "The user said no to that. Don't try it again; find another way, or finish."
                     continue
@@ -701,7 +705,7 @@ class TaskRunner:
             else:
                 last_result = _sanitize(tool, outcome.for_model or (outcome.error or ""), RESULT_CHARS)
 
-            wall = takeover_reason(page_data) if page_data else ""
+            wall = "captcha" if outcome.error == HUMAN_CHECK else (takeover_reason(page_data) if page_data else "")
             if wall:
                 what = "a CAPTCHA" if wall == "captcha" else "a sign-in page"
                 self._emit("takeover", reason=wall)
@@ -753,6 +757,13 @@ class _SkillContext:
         if outcome.data.get("url"):
             self.page_url = str(outcome.data["url"])
         return outcome
+
+    def handover(self, why: str) -> bool:
+        r = self.runner
+        r._emit("takeover", reason="captcha")
+        r._pause_reason = why
+        r._pause.set()
+        return self.checkpoint()
 
     def llm(self, messages: list, max_tokens: int) -> Optional[str]:
         self.llm_calls += 1

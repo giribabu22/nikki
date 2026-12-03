@@ -1151,11 +1151,15 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             self._pause_before_wandering()
 
     def open_app_window(self) -> None:
+        from nikki.ui import ui_toast
         from nikki.ui.ui_app_window import NikkiAppWindow
+        note = ui_toast.busy("Opening Nikki Hub…") if NikkiAppWindow._instance is None else None
         win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
         win.show()
         win.raise_()
         win.activateWindow()
+        if note is not None:
+            note.dismiss()
 
 
     def start_onboarding(self) -> None:
@@ -1210,6 +1214,10 @@ def run() -> None:
     worker = BrowserWorker(bus)
     sprites.set_skin(worker.state.appearance.skin_name)
 
+    from nikki.ui import ui_splash, ui_toast
+
+    ui_toast.install()
+    ui_splash.step("Drawing Nikki…", 80)
     print("Nikki: Initializing companion window & 3D avatar viewport...", flush=True)
     bubble = Bubble(worker)
     print(f"Nikki: Showing companion window at desktop coordinates ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]...", flush=True)
@@ -1217,6 +1225,7 @@ def run() -> None:
     bubble.bring_to_top()
     bubble.raise_()
     bubble.activateWindow()
+    ui_splash.finish()
 
     from nikki.ui import ui_onboarding
     if not ui_onboarding.needs_onboarding():
@@ -1234,6 +1243,9 @@ def run() -> None:
         print(f"Nikki: press {talk_hotkey.display(bubble._talk_hotkey.spec)} anywhere to talk", flush=True)
     elif bubble._talk_hotkey.spec:
         print(f"Nikki: talk hotkey not available ({bubble._talk_hotkey.status})", flush=True)
+    key = talk_hotkey.display(bubble._talk_hotkey.spec) if bubble._talk_hotkey.status.startswith("on") else ""
+    ui_toast.show("Nikki is ready", f"Press {key} or click her to talk." if key else "Click her to talk, or right-click for more.",
+                  "check", "green")
     bus.subscribe("quit_requested", bubble.request_quit)
 
     signal.signal(signal.SIGINT, lambda *_args: bubble.request_quit())

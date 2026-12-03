@@ -103,19 +103,26 @@ def main() -> None:
         sys.exit(local_llm_server.main(args))
 
     single_instance.acquire_or_exit()
+    from nikki.ui import ui_splash, ui_toast
+
+    ui_splash.start("Starting…")
+    ui_toast.install()
     app_log.setup()
     crash_reporter.get_reporter().install()
     keystore.migrate_env_key()
     keystore.load_into_environ()
 
+    ui_splash.step("Checking your setup…", 15)
     _run_bootstrapper_if_needed()
 
     import threading
     threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
 
+    ui_splash.step("Waking up her brain…", 30)
     local_brain.start()
 
     try:
+        ui_splash.step("Loading voice and speech…", 45)
         from nikki.core import resources
         from nikki.interaction import stt, tts
         print(f"Nikki: running the {resources.describe()}", flush=True)
@@ -127,6 +134,7 @@ def main() -> None:
     except Exception:
         pass
 
+    ui_splash.step("Getting Nikki ready…", 60)
     run()
     try:
         local_brain.stop()
@@ -144,6 +152,10 @@ def _prepare_brain() -> None:
     print(f"Nikki: {status}", flush=True)
     if not status.startswith(("brain: Ollama ready", "brain: not using")):
         app_log.get("brain").warning(status)
+        from nikki.ui import ui_toast
+
+        ui_toast.post("Nikki is in basic mode", "She still runs her commands. Connect a brain in Nikki Hub, AI Brain.",
+                      "brain", "orange", 8000)
 
 
 def _run_bootstrapper_if_needed() -> None:

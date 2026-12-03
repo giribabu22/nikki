@@ -242,6 +242,13 @@ class AgentStore:
                 (decision, approval_id),
             )
 
+    def was_rejected(self, task_id: str, action_hash: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM action_approvals WHERE task_id = ? AND action_hash = ? AND decision = 'rejected' LIMIT 1",
+            (task_id, action_hash),
+        ).fetchone()
+        return row is not None
+
     def get_approval(self, approval_id: str) -> Optional[dict]:
         row = self._db.execute("SELECT * FROM action_approvals WHERE id = ?", (approval_id,)).fetchone()
         return dict(row) if row else None

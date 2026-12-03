@@ -781,6 +781,9 @@ def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState)
 
 def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     yes = threads.parse_yes_no(text)
+    if thread.context.get("approval_id"):
+        from nikki.agent import approvals
+        return approvals.answer_by_voice(thread.context["approval_id"], yes, state)
     if yes is True:
         pending_mcp_tool = thread.context.get("pending_mcp_tool")
         if pending_mcp_tool:
@@ -924,6 +927,9 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
         return False
     text = spoken_text.lower().strip()
     if threads.is_cancel(text):
+        if thread.context.get("approval_id"):
+            from nikki.agent import approvals
+            approvals.answer_by_voice(thread.context["approval_id"], False, state, speak=False)
         store.finish(thread, "cancelled")
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True

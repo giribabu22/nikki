@@ -1,0 +1,322 @@
+"""Approvals for consequential agent actions.
+
+An approval is bound to one action: the tool, its arguments, the page
+origin and a fingerprint of the element read fresh from the server. It
+lasts 120 seconds, is consumed once, and is checked again against a new
+fingerprint right before the action runs. The dialog and the voice
+question resolve the same approval id; the voice thread carries only that
+id, never the arguments."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+import urllib.parse
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Mapping, Optional
+
+from nikki.agent.danger import danger_reasons
+from nikki.agent.schemas import AgentAction
+
+log = logging.getLogger(__name__)
+
+APPROVAL_TTL_S = 120.0
+FINGERPRINT_KEYS = ("tag", "type", "role", "name", "submit", "secret_form", "form_action", "href")
+
+
+class Outcome(str, Enum):
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+    CHANGED = "changed"
+
+
+@dataclass(frozen=True)
+class ApprovalRequest:
+    approval_id: str
+    task_id: str
+    action_id: str
+    summary: str
+    site: str
+    expires_at: float
+    details: Mapping[str, str] = field(default_factory=dict)
+
+
+def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
+    if not element:
+        return {}
+    fp = {k: element.get(k) for k in FINGERPRINT_KEYS}
+    merged = set(element.get("danger") or []) | set(danger_reasons(dict(element)))
+    fp["danger"] = sorted(merged)
+    return fp
+
+
+def _site(origin: str) -> str:
+    return urllib.parse.urlsplit(origin or "").hostname or "this page"
+
+
+def _details(action: AgentAction, site: str, element: Optional[Mapping[str, Any]]) -> dict[str, str]:
+    details = {"site": site, "action": action.tool.replace("browser_", "").replace("_", " ")}
+    if element and element.get("name"):
+        details["element"] = str(element["name"])[:80]
+    path = (action.args or {}).get("path")
+    if path:
+        details["file"] = str(path).replace("\\", "/").rsplit("/", 1)[-1]
+    return details
+
+
+class ApprovalBroker:
+    def __init__(self, store: Any, ttl_s: float = APPROVAL_TTL_S, clock: Callable[[], float] = time.time) -> None:
+        self.store = store
+        self.ttl_s = float(ttl_s)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._events: dict[str, threading.Event] = {}
+        self._presenters: list[Callable[[ApprovalRequest], None]] = []
+        self._listeners: list[Callable[[str, Outcome], None]] = []
+
+    def add_presenter(self, fn: Callable[[ApprovalRequest], None]) -> None:
+        with self._lock:
+            if fn not in self._presenters:
+                self._presenters.append(fn)
+
+    def remove_presenter(self, fn: Callable[[ApprovalRequest], None]) -> None:
+        with self._lock:
+            if fn in self._presenters:
+                self._presenters.remove(fn)
+
+    def add_listener(self, fn: Callable[[str, Outcome], None]) -> None:
+        with self._lock:
+            if fn not in self._listeners:
+                self._listeners.append(fn)
+
+    def action_hash(self, action: AgentAction, origin: str, element: Optional[Mapping[str, Any]]) -> str:
+        return self.store.hash_args({
+            "adapter": action.adapter,
+            "tool": action.tool,
+            "args": dict(action.args or {}),
+            "origin": origin or "",
+            "element": element_fingerprint(element),
+        })
+
+    def was_rejected(self, task_id: str, action: AgentAction, origin: str, element: Optional[Mapping[str, Any]]) -> bool:
+        return self.store.was_rejected(task_id, self.action_hash(action, origin, element))
+
+    def request(
+        self,
+        task_id: str,
+        action: AgentAction,
+        origin: str,
+        element: Optional[Mapping[str, Any]],
+        summary: str,
+        action_id: str = "",
+    ) -> ApprovalRequest:
+        action_hash = self.action_hash(action, origin, element)
+        act_id = action_id or uuid.uuid4().hex
+        approval_id = self.store.create_approval(task_id, act_id, action_hash, summary, self.ttl_s)
+        site = _site(origin)
+        req = ApprovalRequest(
+            approval_id=approval_id,
+            task_id=task_id,
+            action_id=act_id,
+            summary=summary,
+            site=site,
+            expires_at=float(self._clock()) + self.ttl_s,
+            details=_details(action, site, element),
+        )
+        with self._lock:
+            self._events[approval_id] = threading.Event()
+            presenters = list(self._presenters)
+        for present in presenters:
+            try:
+                present(req)
+            except Exception:
+                log.exception("approval presenter failed")
+        return req
+
+    def _finish(self, approval_id: str, outcome: Outcome) -> None:
+        with self._lock:
+            event = self._events.get(approval_id)
+            listeners = list(self._listeners)
+        if event is not None:
+            event.set()
+        for listener in listeners:
+            try:
+                listener(approval_id, outcome)
+            except Exception:
+                log.exception("approval listener failed")
+
+    def decide(self, approval_id: str, approved: bool, via: str) -> bool:
+        if not self.store.decide_approval(approval_id, bool(approved), via):
+            return False
+        self._finish(approval_id, Outcome.APPROVED if approved else Outcome.REJECTED)
+        return True
+
+    def cancel(self, approval_id: str, outcome: Outcome = Outcome.CANCELLED) -> None:
+        self.store.void_approval(approval_id, outcome.value)
+        self._finish(approval_id, outcome)
+
+    def is_pending(self, approval_id: str) -> bool:
+        row = self.store.get_approval(approval_id)
+        return bool(row) and row["decision"] == "pending" and row["expires_at"] > float(self._clock())
+
+    def wait(self, approval_id: str, cancel: Optional[threading.Event] = None, poll_s: float = 0.2) -> Outcome:
+        with self._lock:
+            event = self._events.setdefault(approval_id, threading.Event())
+        while True:
+            row = self.store.get_approval(approval_id)
+            if row is None:
+                return Outcome.CANCELLED
+            decision = row["decision"]
+            if decision == "approved":
+                return Outcome.APPROVED
+            if decision == "rejected":
+                return Outcome.REJECTED
+            if decision != "pending":
+                return Outcome(decision) if decision in Outcome._value2member_map_ else Outcome.CANCELLED
+            if cancel is not None and cancel.is_set():
+                self.cancel(approval_id, Outcome.CANCELLED)
+                return Outcome.CANCELLED
+            if row["expires_at"] <= float(self._clock()):
+                self.cancel(approval_id, Outcome.EXPIRED)
+                return Outcome.EXPIRED
+            event.wait(poll_s)
+
+    def consume(
+        self,
+        approval_id: str,
+        action: AgentAction,
+        origin: str,
+        fresh_element: Optional[Mapping[str, Any]],
+    ) -> Outcome:
+        row = self.store.get_approval(approval_id)
+        if row is None:
+            return Outcome.CANCELLED
+        if row["action_hash"] != self.action_hash(action, origin, fresh_element):
+            self.cancel(approval_id, Outcome.CHANGED)
+            return Outcome.CHANGED
+        if self.store.consume_approval(approval_id, row["action_hash"]):
+            with self._lock:
+                self._events.pop(approval_id, None)
+            return Outcome.APPROVED
+        return Outcome.EXPIRED
+
+    def ask(
+        self,
+        task_id: str,
+        action: AgentAction,
+        origin: str,
+        element: Optional[Mapping[str, Any]],
+        summary: str,
+        cancel: Optional[threading.Event] = None,
+    ) -> tuple[Outcome, Optional[ApprovalRequest]]:
+        if self.was_rejected(task_id, action, origin, element):
+            return Outcome.REJECTED, None
+        req = self.request(task_id, action, origin, element, summary)
+        return self.wait(req.approval_id, cancel), req
+
+
+def question_for(req: ApprovalRequest) -> str:
+    text = req.summary.rstrip()
+    if not text.endswith((".", "?", "!")):
+        text += "."
+    return f"{text} Should I go ahead?"
+
+
+def voice_presenter(state: Any, say: Optional[Callable[[str], Any]] = None) -> Callable[[ApprovalRequest], None]:
+    def present(req: ApprovalRequest) -> None:
+        from nikki.ai import threads
+
+        store = getattr(state, "threads", None)
+        question = question_for(req)
+        if store is not None:
+            store.open(threads.CONFIRM, question, context={"approval_id": req.approval_id})
+        speak = say
+        if speak is None:
+            from nikki.interaction import tts
+
+            speak = tts.say
+        speak(question)
+
+    return present
+
+
+def _qt_ask(req: ApprovalRequest) -> Optional[bool]:
+    from nikki.ui.ui_confirmation_dialog import request_ui_confirmation
+
+    started = time.monotonic()
+    answer = request_ui_confirmation(
+        title=f"Nikki wants your OK on {req.site}",
+        message=question_for(req),
+        details=dict(req.details),
+        is_destructive=True,
+    )
+    if not answer and time.monotonic() - started >= 59.0:
+        return None
+    return bool(answer)
+
+
+def dialog_presenter(
+    broker: ApprovalBroker, ask: Optional[Callable[[ApprovalRequest], Optional[bool]]] = None
+) -> Callable[[ApprovalRequest], None]:
+    def present(req: ApprovalRequest) -> None:
+        def run() -> None:
+            try:
+                answer = (ask or _qt_ask)(req)
+            except Exception:
+                log.exception("approval dialog failed")
+                return
+            if answer is not None and broker.is_pending(req.approval_id):
+                broker.decide(req.approval_id, answer, "dialog")
+
+        threading.Thread(target=run, daemon=True, name="agent-approval-dialog").start()
+
+    return present
+
+
+def answer_by_voice(
+    approval_id: str,
+    yes: Optional[bool],
+    state: Any = None,
+    say: Optional[Callable[[str], Any]] = None,
+    speak: bool = True,
+) -> Optional[str]:
+    if yes is None:
+        return None
+    broker = shared()
+    decided = broker.decide(approval_id, yes, "voice")
+    if not speak:
+        return "yes" if (decided and yes) else "no"
+    talk = say
+    if talk is None:
+        from nikki.interaction import tts
+
+        talk = tts.say
+    if not decided:
+        talk("That request already closed, so I didn't act on it.")
+        return "stale"
+    talk("Okay, going ahead." if yes else "Okay, I won't do that.")
+    return "yes" if yes else "no"
+
+
+_shared: Optional[ApprovalBroker] = None
+_shared_lock = threading.Lock()
+
+
+def shared() -> ApprovalBroker:
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            from nikki.agent import store
+
+            _shared = ApprovalBroker(store.shared())
+        return _shared
+
+
+def reset_shared_for_tests(broker: Optional[ApprovalBroker] = None) -> None:
+    global _shared
+    with _shared_lock:
+        _shared = broker

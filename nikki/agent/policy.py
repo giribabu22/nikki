@@ -17,6 +17,7 @@ from nikki.agent.schemas import ActionClass, AgentAction, PolicyDecision
 
 READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
 ELEMENT_TOOLS = frozenset({"browser_click", "browser_fill", "browser_select", "browser_download", "browser_upload"})
+SUBMIT_TOOLS = frozenset({"browser_click", "browser_press"})
 _FORBIDDEN_HREF_SCHEMES = frozenset({"file", "data", "chrome", "edge", "view-source", "blob", "filesystem", "ms-settings"})
 _SETTINGS_PATH = re.compile(r"/(account|accounts|settings|security|profile|billing|password|privacy|preferences)\b", re.IGNORECASE)
 _SETTINGS_WORDS = re.compile(

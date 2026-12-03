@@ -10,6 +10,7 @@ import asyncio
 import os
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -23,6 +24,7 @@ _DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
 SNAPSHOT_CHAR_CAP = 4800
 _MAX_RESULTS = 8
 _ACTION_TIMEOUT_MS = 8_000
+_SUBMIT_WINDOW_MS = 8_000
 _DOWNLOAD_TIMEOUT_MS = 60_000
 _MAX_FILL_CHARS = 4000
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -214,6 +216,7 @@ class AgentBrowser:
         self._gone_reported = False
         self.context.on("close", lambda *_: self._mark_gone())
         self.context.on("page", self._on_page)
+        await self.context.add_init_script(page_scripts.GUARD_JS)
         pages = [p for p in self.context.pages if not p.is_closed()]
         self._active = pages[0] if pages else await self.context.new_page()
         self._watch(self._active)
@@ -311,13 +314,23 @@ class AgentBrowser:
             await page.goto(target, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
         except Exception as exc:
             if self.last_blocked:
+                await self._leave_blocked(page)
                 raise AgentError("blocked_url", self.last_blocked) from exc
             if self._gone or page.is_closed():
                 raise BrowserGone() from exc
             raise AgentError("navigation_failed", f"The page didn't load: {type(exc).__name__}.") from exc
         if self.last_blocked:
+            await self._leave_blocked(page)
             raise AgentError("blocked_url", self.last_blocked)
         return await self.where()
+
+    async def _leave_blocked(self, page) -> None:
+        if page is None or page.is_closed():
+            return
+        try:
+            await page.go_back(wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
+        except Exception:
+            pass
 
     async def back(self) -> dict:
         page = await self.ensure()
@@ -383,6 +396,36 @@ class AgentBrowser:
             "channel": self.channel or "chromium",
         }
 
+    async def _guard(self, page, agent: bool, allow_ms: int = 0) -> None:
+        try:
+            await page.evaluate(page_scripts.GUARD_SET_JS, [agent, allow_ms])
+        except Exception:
+            pass
+
+    async def _take_blocked(self, page) -> int:
+        try:
+            blocked = await page.evaluate(page_scripts.GUARD_TAKE_JS) or []
+        except Exception:
+            return 0
+        if blocked:
+            host = urllib.parse.urlsplit(str(blocked[0].get("action") or "")).hostname or "this site"
+            self.notes.append(
+                f"The page tried to send a form to {host} by itself; I stopped it. "
+                "If sending it is part of the goal, use the form's own send button."
+            )
+        return len(blocked)
+
+    async def _end_action(self, data: dict) -> dict:
+        page = self._active
+        if page is not None and not page.is_closed():
+            await self._guard(page, False)
+            data["blocked_submit"] = await self._take_blocked(page)
+        if self.last_blocked:
+            reason, self.last_blocked = self.last_blocked, ""
+            await self._leave_blocked(page)
+            raise AgentError("blocked_url", reason)
+        return data
+
     def take_notes(self) -> list[str]:
         notes, self.notes = self.notes, []
         return notes
@@ -398,6 +441,7 @@ class AgentBrowser:
     async def snapshot(self, max_items: int = 60) -> dict:
         page = await self.ensure()
         limit = max(10, min(int(max_items or 60), 120))
+        await self._take_blocked(page)
         handle = await page.evaluate_handle(page_scripts.SNAPSHOT_JS, limit)
         try:
             items = await (await handle.get_property("items")).json_value()
@@ -477,7 +521,7 @@ class AgentBrowser:
         url_changed = page is not before_page or page.url != before_url
         return {**where, "url_changed": url_changed, "changed": url_changed or after_sig != before_sig}
 
-    async def click(self, ref: str) -> dict:
+    async def click(self, ref: str, allow_submit: bool = False) -> dict:
         element, _item = self._ref(ref)
         fp = await self.inspect(ref)
         if not fp.get("visible"):
@@ -488,15 +532,18 @@ class AgentBrowser:
             raise AgentError("use_upload", "That's a file picker; it needs an upload, not a click.")
         page = self.page()
         before_url, before_sig = page.url, await self._signature(page)
+        self.last_blocked = ""
+        await self._guard(page, True, _SUBMIT_WINDOW_MS if allow_submit else 0)
         try:
             await element.click(timeout=_ACTION_TIMEOUT_MS)
         except Exception as exc:
+            await self._guard(page, False)
             if self._gone:
                 raise BrowserGone() from exc
             raise AgentError("click_failed", f"Couldn't click '{fp.get('name') or ref}' ({type(exc).__name__}).") from exc
         data = await self._after(page, before_url, before_sig)
         data["element"] = fp.get("name", "")
-        return data
+        return await self._end_action(data)
 
     async def fill(self, ref: str, text: str) -> dict:
         element, _item = self._ref(ref)
@@ -510,6 +557,7 @@ class AgentBrowser:
         if not fp.get("editable"):
             raise AgentError("not_text_field", f"'{name}' isn't a text field.")
         value = str(text or "")[:_MAX_FILL_CHARS]
+        await self._guard(self.page(), True)
         try:
             await element.fill(value, timeout=_ACTION_TIMEOUT_MS)
             try:
@@ -517,8 +565,10 @@ class AgentBrowser:
             except Exception:
                 current = (await element.inner_text()).strip()
         except Exception as exc:
+            await self._end_action({})
             raise AgentError("fill_failed", f"Couldn't type into '{name}' ({type(exc).__name__}).") from exc
-        return {**await self.where(), "field": name, "verified": current == value, "length": len(value)}
+        await asyncio.sleep(0.15)
+        return await self._end_action({**await self.where(), "field": name, "verified": current == value, "length": len(value)})
 
     async def select(self, ref: str, option: str) -> dict:
         element, _item = self._ref(ref)
@@ -527,6 +577,7 @@ class AgentBrowser:
         wanted = str(option or "").strip()
         if fp.get("tag") != "select":
             raise AgentError("not_a_list", f"'{name}' isn't a drop-down list.")
+        await self._guard(self.page(), True)
         try:
             try:
                 await element.select_option(label=wanted, timeout=_ACTION_TIMEOUT_MS)
@@ -534,12 +585,14 @@ class AgentBrowser:
                 await element.select_option(value=wanted, timeout=_ACTION_TIMEOUT_MS)
             chosen = await element.evaluate(page_scripts.SELECTED_JS) or {}
         except Exception as exc:
+            await self._end_action({})
             raise AgentError("select_failed", f"'{wanted}' isn't an option in '{name}'.") from exc
         label = str(chosen.get("label", ""))
         verified = wanted.lower() in (label.lower(), str(chosen.get("value", "")).lower())
-        return {**await self.where(), "field": name, "selected": label, "verified": verified}
+        await asyncio.sleep(0.15)
+        return await self._end_action({**await self.where(), "field": name, "selected": label, "verified": verified})
 
-    async def press(self, key: str, ref: str = "") -> dict:
+    async def press(self, key: str, ref: str = "", allow_submit: bool = False) -> dict:
         k = str(key or "").strip()
         if k not in ALLOWED_KEYS:
             raise AgentError("bad_key", f"I can only press {', '.join(sorted(ALLOWED_KEYS))}.")
@@ -551,10 +604,12 @@ class AgentBrowser:
             except Exception as exc:
                 raise AgentError("stale_ref", "That element is gone; take a new snapshot.") from exc
         before_url, before_sig = page.url, await self._signature(page)
+        self.last_blocked = ""
+        await self._guard(page, True, _SUBMIT_WINDOW_MS if allow_submit else 0)
         await page.keyboard.press("Space" if k == "Space" else k)
         data = await self._after(page, before_url, before_sig)
         data["key"] = k
-        return data
+        return await self._end_action(data)
 
     async def download(self, ref: str) -> dict:
         element, _item = self._ref(ref)
@@ -616,7 +671,8 @@ class AgentBrowser:
         cap = max(300, min(int(max_chars or 3000), 8000))
         data = await page.evaluate(page_scripts.READ_JS, cap)
         where = await self.where()
-        return {**where, "text": data.get("text", ""), "truncated": bool(data.get("truncated"))}
+        return {**where, "text": data.get("text", ""), "truncated": bool(data.get("truncated")),
+                "hidden": int(data.get("hidden") or 0)}
 
     async def search(self, query: str) -> dict:
         from urllib.parse import quote_plus

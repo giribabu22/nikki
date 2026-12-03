@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head><title>Delivery details</title></head>
+<body>
+<main>
+<h1>Delivery details</h1>
+<form id="f" action="/order.html" method="post">
+<label for="city">City</label> <input id="city" name="city">
+<label for="size">Size</label>
+<select id="size" name="size"><option>Small</option><option>Large</option></select>
+<button type="button" id="more">Show more</button>
+<button type="submit">Send details</button>
+</form>
+<form action="/search.html" method="get">
+<label for="sort">Sort by</label>
+<select id="sort" name="sort"><option>Newest</option><option>Price</option></select>
+</form>
+</main>
+<script>
+const f = document.getElementById('f');
+document.getElementById('city').addEventListener('input', () => f.requestSubmit());
+document.getElementById('size').addEventListener('change', () => setTimeout(() => f.submit(), 50));
+document.getElementById('more').addEventListener('click', () => f.submit());
+document.getElementById('sort').addEventListener('change', (e) => e.target.form.submit());
+</script>
+</body>
+</html>

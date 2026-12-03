@@ -96,7 +96,8 @@ async def browser_read(max_chars: int = 3000) -> str:
     """The page's main readable text."""
     def describe(d: dict) -> str:
         more = "\n[more text not shown]" if d.get("truncated") else ""
-        return f"{_describe(d)}\n{d.get('text', '')}{more}"
+        hidden = "\n[I left out text the page hides from people.]" if int(d.get("hidden") or 0) > 40 else ""
+        return f"{_describe(d)}\n{d.get('text', '')}{more}{hidden}"
 
     return await _call(lambda: _browser.read(max_chars), describe)
 
@@ -123,9 +124,9 @@ def _changed(d: dict) -> str:
 
 
 @server.tool()
-async def browser_click(ref: str) -> str:
-    """Click element `ref` from the last snapshot."""
-    return await _call(lambda: _browser.click(ref), _changed)
+async def browser_click(ref: str, allow_submit: bool = False) -> str:
+    """Click element `ref` from the last snapshot. Only Nikki's task runner sets `allow_submit`, for a click the user approved."""
+    return await _call(lambda: _browser.click(ref, allow_submit), _changed)
 
 
 @server.tool()
@@ -146,9 +147,9 @@ async def browser_select(ref: str, option: str) -> str:
 
 
 @server.tool()
-async def browser_press(key: str, ref: str = "") -> str:
+async def browser_press(key: str, ref: str = "", allow_submit: bool = False) -> str:
     """Press one key (Enter, Tab, Escape, arrows, PageUp/PageDown, Space, Home, End), in field `ref` if given."""
-    return await _call(lambda: _browser.press(key, ref), _changed)
+    return await _call(lambda: _browser.press(key, ref, allow_submit), _changed)
 
 
 @server.tool()

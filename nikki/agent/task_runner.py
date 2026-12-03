@@ -20,10 +20,10 @@ from typing import Any, Callable, Mapping, Optional
 from nikki.agent import net_guard
 from nikki.agent.adapters import FINISH_SCHEMA, FINISH_TOOL
 from nikki.agent.approvals import ApprovalBroker, Outcome
-from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, PolicyContext, classify, takeover_reason
+from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, SUBMIT_TOOLS, PolicyContext, classify, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
-from nikki.agent.schemas import TERMINAL, AgentAction, TaskStatus, ToolOutcome, Verdict, check_transition
+from nikki.agent.schemas import TERMINAL, ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, check_transition
 from nikki.agent.verifier import Verifier
 
 log = logging.getLogger(__name__)
@@ -506,6 +506,7 @@ class TaskRunner:
                 return
 
             tool, args = choice.tool, dict(choice.args or {})
+            args.pop("allow_submit", None)
             if tool not in offered or tool == FINISH_TOOL:
                 last_result = f"There is no tool called '{tool}'. Use one of the listed tools."
                 summaries.append(f"{tool}: not a tool")
@@ -600,6 +601,8 @@ class TaskRunner:
                     self.store.finish_event(event_id, "paused")
                     continue
 
+            if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:
+                action = AgentAction(adapter.name, tool, {**args, "allow_submit": True})
             before = self.verifier.before(action)
             outcome = adapter.call(action)
             looked = False

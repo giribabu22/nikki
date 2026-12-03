@@ -201,7 +201,7 @@ def test_local_navigation_is_refused(env):
 def test_approved_danger_click_runs_once(env):
     env.broker.add_presenter(lambda req: env.broker.decide(req.approval_id, True, "dialog"))
     view = run(env.make(Script(call("browser_open", url=SHOP), call("browser_click", ref="e3"), finish())))
-    assert env.browser.ran("browser_click") == [{"ref": "e3"}]
+    assert env.browser.ran("browser_click") == [{"ref": "e3", "allow_submit": True}]
     assert "waiting_approval" in statuses(env.events)
     assert view["status"] == "completed"
 
@@ -258,7 +258,7 @@ def test_pause_mid_approval_drops_it_and_asks_again_after_resume(env):
     assert wait_for(lambda: runner.pending_approval is not None and runner.pending_approval != first)
     env.broker.decide(runner.pending_approval, True, "voice")
     assert runner.join(5)
-    assert env.browser.ran("browser_click") == [{"ref": "e3"}]
+    assert env.browser.ran("browser_click") == [{"ref": "e3", "allow_submit": True}]
     assert len(shown) == 2
 
 

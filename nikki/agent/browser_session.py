@@ -148,6 +148,7 @@ class AgentBrowser:
         self.context = None
         self._active = None
         self._gone = False
+        self._gone_reported = False
         self.epoch = 0
         self.last_blocked = ""
         self.notes: list[str] = []
@@ -156,12 +157,25 @@ class AgentBrowser:
         self.search_url = os.getenv("NIKKI_AGENT_SEARCH_URL", "").strip() or _DEFAULT_SEARCH_URL
         self.last_results: list[dict] = []
         self.upload_roots: list[Path] = upload_roots()
+        self.on_launch: list[Callable] = []
+        self.launches = 0
 
     @property
     def started(self) -> bool:
         return self.context is not None and not self._gone
 
+    def _report_gone(self) -> BrowserGone:
+        self._gone_reported = True
+        return BrowserGone()
+
     async def ensure(self):
+        if self.context is not None and self._gone:
+            reported = self._gone_reported
+            await self._reset()
+            if not reported:
+                self._gone_reported = True
+                raise BrowserGone()
+            self._gone_reported = False
         if self.context is not None and not self._gone:
             page = self._active
             if page is None or page.is_closed():
@@ -197,11 +211,15 @@ class AgentBrowser:
             self.channel = None
             self.context = await self._open(options, None)
         self._gone = False
+        self._gone_reported = False
         self.context.on("close", lambda *_: self._mark_gone())
         self.context.on("page", self._on_page)
         pages = [p for p in self.context.pages if not p.is_closed()]
         self._active = pages[0] if pages else await self.context.new_page()
         self._watch(self._active)
+        self.launches += 1
+        for hook in self.on_launch:
+            await hook(self.context)
 
     async def _open(self, options: dict, channel: Optional[str]):
         if self._launcher is not None:
@@ -221,6 +239,7 @@ class AgentBrowser:
                 self.epoch += 1
 
         page.on("framenavigated", on_nav)
+        page.on("crash", lambda *_: self._mark_gone())
 
     async def _on_page(self, page) -> None:
         open_pages = [p for p in self.context.pages if not p.is_closed()]
@@ -265,6 +284,8 @@ class AgentBrowser:
         await self._reset()
 
     def page(self):
+        if self.context is not None and self._gone:
+            raise self._report_gone()
         if self._active is None or self._active.is_closed():
             raise AgentError("no_page", "No page is open.")
         return self._active
@@ -403,6 +424,8 @@ class AgentBrowser:
 
     def _ref(self, ref: str):
         key = str(ref or "").strip().split("@")[0]
+        if self.context is not None and self._gone:
+            raise self._report_gone()
         if self.ref_epoch != self.epoch:
             raise AgentError("stale_ref", "The page changed since the last snapshot; take a new one.")
         entry = self.refs.get(key)

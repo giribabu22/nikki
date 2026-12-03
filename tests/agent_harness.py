@@ -67,11 +67,14 @@ class Harness:
             downloads=tmp / "downloads",
             max_tabs=max_tabs,
         )
+        self.browser.on_launch.append(self._route)
         self.run(self._setup())
+
+    async def _route(self, context) -> None:
+        await context.route(HOST_RE, serve_fixture)
 
     async def _setup(self) -> None:
         await self.browser.ensure()
-        await self.browser.context.route(HOST_RE, serve_fixture)
 
     def run(self, coro, timeout: float = 60.0):
         return self.lt.run(coro, timeout)

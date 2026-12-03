@@ -40,6 +40,10 @@ async def serve_fixture(route) -> None:
     if path == "/redirect-localhost":
         await route.fulfill(status=302, headers={"Location": "http://localhost:8080/secret"})
         return
+    if path == "/setup.exe":
+        await route.fulfill(status=200, body=b"not really a program", content_type="application/octet-stream",
+                            headers={"Content-Disposition": 'attachment; filename="setup.exe"'})
+        return
     if path == "/":
         path = "/index.html"
     file = (SITE / path.lstrip("/")).resolve()

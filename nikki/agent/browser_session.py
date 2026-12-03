@@ -22,6 +22,21 @@ _NAV_TIMEOUT_MS = 20_000
 _DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
 SNAPSHOT_CHAR_CAP = 4800
 _MAX_RESULTS = 8
+_ACTION_TIMEOUT_MS = 8_000
+_DOWNLOAD_TIMEOUT_MS = 60_000
+_MAX_FILL_CHARS = 4000
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+ALLOWED_KEYS = frozenset({"Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Space", "Home", "End"})
+EXECUTABLE_EXTS = frozenset({
+    ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".psm1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".dll", ".lnk", ".reg", ".cpl", ".msc", ".pif", ".sys",
+})
+_SECRET_FILE_RE = re.compile(
+    r"(^\.env|id_rsa|id_ed25519|\.pem$|\.key$|\.pfx$|\.p12$|\.kdbx$|secrets?\.json$|credentials|\.ssh|wallet)",
+    re.IGNORECASE,
+)
+_BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED_NAMES = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))})
 
 
 class AgentError(RuntimeError):
@@ -72,6 +87,33 @@ def downloads_dir() -> Path:
     return Path(raw) if raw else Path.home() / "Downloads" / "NikkiDownloads"
 
 
+def upload_roots() -> list[Path]:
+    raw = os.getenv("NIKKI_AGENT_UPLOAD_ROOTS", "").strip()
+    if raw:
+        return [Path(p) for p in raw.split(os.pathsep) if p.strip()]
+    home = Path.home()
+    return [downloads_dir(), home / "Documents", home / "Desktop"]
+
+
+def safe_filename(name: str) -> str:
+    base = Path(str(name or "")).name
+    base = _BAD_NAME_CHARS.sub("_", base).strip(" .")
+    stem = base.split(".")[0].lower()
+    if not base or stem in _RESERVED_NAMES:
+        base = f"download_{base or 'file'}"
+    return base[:120]
+
+
+def unique_path(folder: Path, name: str) -> Path:
+    candidate = folder / name
+    stem, suffix = candidate.stem, candidate.suffix
+    n = 1
+    while candidate.exists():
+        candidate = folder / f"{stem} ({n}){suffix}"
+        n += 1
+    return candidate
+
+
 _SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+-]*):(?!\d)")
 
 
@@ -113,6 +155,7 @@ class AgentBrowser:
         self.ref_epoch = -1
         self.search_url = os.getenv("NIKKI_AGENT_SEARCH_URL", "").strip() or _DEFAULT_SEARCH_URL
         self.last_results: list[dict] = []
+        self.upload_roots: list[Path] = upload_roots()
 
     @property
     def started(self) -> bool:
@@ -382,6 +425,163 @@ class AgentBrowser:
         fp["url"] = page.url
         fp["ref"] = str(ref).split("@")[0]
         return fp
+
+    async def _signature(self, page) -> str:
+        try:
+            return str(await page.evaluate(page_scripts.SIGNATURE_JS))
+        except Exception:
+            return ""
+
+    async def _settle(self, page) -> None:
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=5_000)
+        except Exception:
+            pass
+        await asyncio.sleep(0.3)
+
+    async def _after(self, before_page, before_url: str, before_sig: str) -> dict:
+        page = self._active if self._active is not None and not self._active.is_closed() else before_page
+        await self._settle(page)
+        if page.is_closed():
+            raise BrowserGone()
+        after_sig = await self._signature(page)
+        where = await self.where()
+        url_changed = page is not before_page or page.url != before_url
+        return {**where, "url_changed": url_changed, "changed": url_changed or after_sig != before_sig}
+
+    async def click(self, ref: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        if not fp.get("visible"):
+            raise AgentError("not_visible", f"'{fp.get('name') or ref}' isn't visible right now.")
+        if fp.get("disabled"):
+            raise AgentError("disabled", f"'{fp.get('name') or ref}' is disabled.")
+        if fp.get("type") == "file":
+            raise AgentError("use_upload", "That's a file picker; it needs an upload, not a click.")
+        page = self.page()
+        before_url, before_sig = page.url, await self._signature(page)
+        try:
+            await element.click(timeout=_ACTION_TIMEOUT_MS)
+        except Exception as exc:
+            if self._gone:
+                raise BrowserGone() from exc
+            raise AgentError("click_failed", f"Couldn't click '{fp.get('name') or ref}' ({type(exc).__name__}).") from exc
+        data = await self._after(page, before_url, before_sig)
+        data["element"] = fp.get("name", "")
+        return data
+
+    async def fill(self, ref: str, text: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        name = fp.get("name") or ref
+        if fp.get("secret"):
+            raise AgentError(
+                "secret_field",
+                f"'{name}' is a password, card or code field. You type those yourself; say 'take control' when you're ready.",
+            )
+        if not fp.get("editable"):
+            raise AgentError("not_text_field", f"'{name}' isn't a text field.")
+        value = str(text or "")[:_MAX_FILL_CHARS]
+        try:
+            await element.fill(value, timeout=_ACTION_TIMEOUT_MS)
+            try:
+                current = await element.input_value(timeout=_ACTION_TIMEOUT_MS)
+            except Exception:
+                current = (await element.inner_text()).strip()
+        except Exception as exc:
+            raise AgentError("fill_failed", f"Couldn't type into '{name}' ({type(exc).__name__}).") from exc
+        return {**await self.where(), "field": name, "verified": current == value, "length": len(value)}
+
+    async def select(self, ref: str, option: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        name = fp.get("name") or ref
+        wanted = str(option or "").strip()
+        if fp.get("tag") != "select":
+            raise AgentError("not_a_list", f"'{name}' isn't a drop-down list.")
+        try:
+            try:
+                await element.select_option(label=wanted, timeout=_ACTION_TIMEOUT_MS)
+            except Exception:
+                await element.select_option(value=wanted, timeout=_ACTION_TIMEOUT_MS)
+            chosen = await element.evaluate(page_scripts.SELECTED_JS) or {}
+        except Exception as exc:
+            raise AgentError("select_failed", f"'{wanted}' isn't an option in '{name}'.") from exc
+        label = str(chosen.get("label", ""))
+        verified = wanted.lower() in (label.lower(), str(chosen.get("value", "")).lower())
+        return {**await self.where(), "field": name, "selected": label, "verified": verified}
+
+    async def press(self, key: str, ref: str = "") -> dict:
+        k = str(key or "").strip()
+        if k not in ALLOWED_KEYS:
+            raise AgentError("bad_key", f"I can only press {', '.join(sorted(ALLOWED_KEYS))}.")
+        page = await self.ensure()
+        if ref:
+            element, _item = self._ref(ref)
+            try:
+                await element.focus()
+            except Exception as exc:
+                raise AgentError("stale_ref", "That element is gone; take a new snapshot.") from exc
+        before_url, before_sig = page.url, await self._signature(page)
+        await page.keyboard.press("Space" if k == "Space" else k)
+        data = await self._after(page, before_url, before_sig)
+        data["key"] = k
+        return data
+
+    async def download(self, ref: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        page = self.page()
+        try:
+            async with page.expect_download(timeout=_DOWNLOAD_TIMEOUT_MS) as info:
+                await element.click(timeout=_ACTION_TIMEOUT_MS)
+            dl = await info.value
+        except Exception as exc:
+            raise AgentError("download_failed", f"Clicking '{fp.get('name') or ref}' didn't start a download.") from exc
+        name = safe_filename(dl.suggested_filename)
+        if Path(name).suffix.lower() in EXECUTABLE_EXTS:
+            try:
+                await dl.cancel()
+                await dl.delete()
+            except Exception:
+                pass
+            raise AgentError("blocked_file_type", f"'{name}' is a program or script, so I won't download it. You can, if you trust it.")
+        self.downloads.mkdir(parents=True, exist_ok=True)
+        dest = unique_path(self.downloads, name)
+        await dl.save_as(str(dest))
+        try:
+            await dl.delete()
+        except Exception:
+            pass
+        return {**await self.where(), "file": dest.name, "path": str(dest), "size": dest.stat().st_size}
+
+    def check_upload_path(self, path: str) -> Path:
+        try:
+            p = Path(str(path or "")).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise AgentError("no_file", "I can't find that file.") from exc
+        if not p.is_file():
+            raise AgentError("no_file", "That isn't a file.")
+        roots = [r.expanduser().resolve() for r in self.upload_roots]
+        if not any(root == p.parent or root in p.parents for root in roots):
+            raise AgentError("upload_outside_roots", "I only upload files from NikkiDownloads, Documents or Desktop.")
+        if any(_SECRET_FILE_RE.search(part) for part in p.parts[-3:]):
+            raise AgentError("secret_file", f"'{p.name}' looks like a key or secrets file, so I won't upload it.")
+        if p.stat().st_size > _MAX_UPLOAD_BYTES:
+            raise AgentError("file_too_big", f"'{p.name}' is over 50 MB.")
+        return p
+
+    async def upload(self, ref: str, path: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        if fp.get("type") != "file":
+            raise AgentError("not_file_input", f"'{fp.get('name') or ref}' isn't a file picker.")
+        p = self.check_upload_path(path)
+        try:
+            await element.set_input_files(str(p), timeout=_ACTION_TIMEOUT_MS)
+        except Exception as exc:
+            raise AgentError("upload_failed", f"Couldn't attach '{p.name}' ({type(exc).__name__}).") from exc
+        return {**await self.where(), "file": p.name, "size": p.stat().st_size, "field": fp.get("name", "")}
 
     async def read(self, max_chars: int = 3000) -> dict:
         page = await self.ensure()

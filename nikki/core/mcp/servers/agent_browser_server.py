@@ -118,6 +118,51 @@ async def browser_inspect(ref: str) -> str:
     return await _call(lambda: _browser.inspect(ref), lambda d: f"{d.get('ref')}: {d.get('name')}")
 
 
+def _changed(d: dict) -> str:
+    return f"{_describe(d)}\n" + ("The page changed." if d.get("changed") else "Nothing visible changed.")
+
+
+@server.tool()
+async def browser_click(ref: str) -> str:
+    """Click element `ref` from the last snapshot."""
+    return await _call(lambda: _browser.click(ref), _changed)
+
+
+@server.tool()
+async def browser_fill(ref: str, text: str) -> str:
+    """Type `text` into field `ref`, replacing what's there. Refuses password, card and code fields."""
+    def describe(d: dict) -> str:
+        if d.get("verified"):
+            return f"Filled '{d['field']}'."
+        return f"Typed into '{d['field']}', but the field shows something different."
+
+    return await _call(lambda: _browser.fill(ref, text), describe)
+
+
+@server.tool()
+async def browser_select(ref: str, option: str) -> str:
+    """Choose `option` (its visible label or value) in drop-down `ref`."""
+    return await _call(lambda: _browser.select(ref, option), lambda d: f"'{d['field']}' is now '{d['selected']}'.")
+
+
+@server.tool()
+async def browser_press(key: str, ref: str = "") -> str:
+    """Press one key (Enter, Tab, Escape, arrows, PageUp/PageDown, Space, Home, End), in field `ref` if given."""
+    return await _call(lambda: _browser.press(key, ref), _changed)
+
+
+@server.tool()
+async def browser_download(ref: str) -> str:
+    """Click `ref` to download a file into the NikkiDownloads folder. Programs and scripts are refused."""
+    return await _call(lambda: _browser.download(ref), lambda d: f"Downloaded {d['file']} ({d['size']} bytes).")
+
+
+@server.tool()
+async def browser_upload(ref: str, path: str) -> str:
+    """Attach the file at `path` (NikkiDownloads, Documents or Desktop only) to file picker `ref`."""
+    return await _call(lambda: _browser.upload(ref, path), lambda d: f"Attached {d['file']}.")
+
+
 @server.tool()
 async def browser_status() -> str:
     """Whether the browser is open, and its current page."""

@@ -129,8 +129,17 @@ FINGERPRINT_JS = r"""
     href: el.tagName === 'A' ? (el.href || '') : '',
     visible: visible,
     disabled: !!el.disabled,
+    editable: el.isContentEditable || el.tagName === 'TEXTAREA' ||
+      (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes((el.type || 'text').toLowerCase())),
+    search_form: (el.type || '').toLowerCase() === 'search' ||
+      /^(q|query|search|s|keywords?|search_query)$/i.test(el.name || '') ||
+      (!!form && ((form.getAttribute('role') || '').toLowerCase() === 'search' || /search/i.test(form.action || ''))),
   };
 }
+"""
+
+SELECTED_JS = r"""
+(el) => (el && el.options && el.selectedIndex >= 0) ? {label: el.options[el.selectedIndex].text.trim(), value: el.value} : null
 """
 
 READ_JS = r"""

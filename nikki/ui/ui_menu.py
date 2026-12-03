@@ -12,7 +12,18 @@ from datetime import datetime
 import psutil
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
+)
 
 from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
@@ -24,7 +35,6 @@ from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
 from nikki.ai.context import activity_insights_enabled, app_awareness_enabled
 from nikki.ui import ui_setup
-from nikki.ui.ui_help import HelpDialog
 from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
 _FORCED_POSE_DURATION_S = (300.0, 600.0)
@@ -47,59 +57,100 @@ _GESTURE_NOTICES = {
     "camera_recovered": "Camera's back.",
 }
 _GESTURE_NOTICE_GAP_S = 60.0
+_MENU_STATUS = {"listening": "Listening…", "thinking": "Thinking…", "speaking": "Speaking…", "reacting": "Ready"}
+
+
+def _icon(name: str):
+    from nikki.ui.ui_material import glyph_icon
+
+    return glyph_icon(name, size=18)
+
 
 class MenuMixin:
     _forced_clip: list[str] | None = None
 
     def _build_menu(self) -> QMenu:
         """Everyday things on top, everything else one level down:
-        Talk / Today / Activities / Appearance / Settings / Quit."""
-        menu = QMenu()
+        Hub / Type / Look / Mute, then Today / Activities / Moves / Appearance /
+        Settings, then Help / Quit. Top-level items carry a glyph icon,
+        toggles carry a check mark in the same column."""
         from nikki.ui import ui_material
 
-        menu.setStyleSheet(ui_material.menu_css())
+        menu = QMenu()
         menu.setAccessibleName("Nikki menu")
-        menu.addAction("✨ Open Nikki Hub...", self.open_app_window)
-        menu.addAction("👁️ Show/Hide Desktop Avatar", self.toggle_avatar_visible)
+        self._build_menu_header(menu)
+        menu.addSeparator()
+        menu.addAction(_icon("home"), "Open Nikki Hub", self.open_app_window)
+        menu.addAction(_icon("keyboard"), "Type to Nikki…", self._type_to_nikki)
+        menu.addAction(_icon("screen"), "Look at my screen", self._look_at_screen)
+        self._mute_action = menu.addAction(_icon("mute"), "Unmute" if self.worker.state.muted else "Mute",
+                                           self._toggle_mute)
         menu.addSeparator()
 
-        menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
-        menu.addAction("Look at My Screen", self._look_at_screen)
-        self._mute_action = menu.addAction("Mute", self._toggle_mute)
-        self._mute_action.setCheckable(True)
-        self._mute_action.setChecked(self.worker.state.muted)
-        self._conversation_action = menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
-        self._conversation_action.setCheckable(True)
-        self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
-        menu.addSeparator()
+        today_menu = menu.addMenu(_icon("calendar"), "Today")
+        today_menu.addAction("Day view and notes…", self._show_day_view)
+        today_menu.addAction("Reflection dashboard…", self._show_dashboard)
+        today_menu.addAction("Conversation history…", self._show_conversation_history)
 
-        today_menu = menu.addMenu("Today")
-        today_menu.addAction("Day View and Notes...", self._show_day_view)
-        today_menu.addAction("Reflection Dashboard...", self._show_dashboard)
-        today_menu.addAction("Conversation History...", self._show_conversation_history)
-
-        activities_menu = menu.addMenu("Activities")
+        activities_menu = menu.addMenu(_icon("games"), "Activities")
         self._build_games_menu(activities_menu)
         self._build_interview_menu(activities_menu)
         self._build_inside_apps_menu(activities_menu)
         self._build_gold_menu(activities_menu)
 
+        self._build_moves_menu(menu.addMenu(_icon("moves"), "Moves"))
         self._build_appearance_menu(menu)
+        self._build_settings_menu(menu.addMenu(_icon("settings"), "Settings"))
+        menu.addSeparator()
+        menu.addAction(_icon("help"), "Help", self._show_help)
+        menu.addAction(_icon("power"), "Quit Nikki", self._quit_with_farewell)
+        ui_material.style_menu(menu)
+        menu.aboutToShow.connect(self._refresh_menu)
+        return menu
 
-        settings_menu = menu.addMenu("Settings")
+    def _build_menu_header(self, menu: QMenu) -> None:
+        from nikki.ui.ui_material import IconBadge
+
+        box = QWidget()
+        box.setObjectName("menuHeader")
+        row = QHBoxLayout(box)
+        row.setContentsMargins(14, 10, 14, 8)
+        row.setSpacing(12)
+        row.addWidget(IconBadge("person", "purple", 36))
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        title = QLabel("Nikki")
+        title.setObjectName("menuTitle")
+        self._menu_status = QLabel(self._menu_status_text())
+        self._menu_status.setObjectName("menuStatus")
+        col.addWidget(title)
+        col.addWidget(self._menu_status)
+        row.addLayout(col, 1)
+        header = QWidgetAction(menu)
+        header.setDefaultWidget(box)
+        menu.addAction(header)
+
+    def _menu_status_text(self) -> str:
+        if self.worker.state.muted:
+            return "Muted · call her name to wake her"
+        if not self.isVisible() and not getattr(getattr(self, "_avatar_3d_view", None), "isVisible", lambda: False)():
+            return "Hidden from the desktop"
+        return _MENU_STATUS.get(getattr(self, "status", "idle"), "Ready")
+
+    def _refresh_menu(self) -> None:
+        self._mute_action.setText("Unmute" if self.worker.state.muted else "Mute")
+        if getattr(self, "_menu_status", None) is not None:
+            self._menu_status.setText(self._menu_status_text())
+        if getattr(self, "_avatar_visible_action", None) is not None:
+            self._avatar_visible_action.setText("Hide from the desktop" if self.isVisible() else "Show on the desktop")
+
+    def _build_settings_menu(self, settings_menu: QMenu) -> None:
+        settings_menu.addAction("All settings in Nikki Hub…", self._open_hub_settings)
+        settings_menu.addSeparator()
         self._build_behavior_menu(settings_menu)
-        self._gesture_action = settings_menu.addAction("Start gesture control", self._toggle_gesture_control)
-        self._gesture_action.setCheckable(True)
-        self._build_hand_play_menu(settings_menu)
-        a11y_menu = settings_menu.addMenu("Accessibility Mode")
-        a11y_state = getattr(self.worker.state, "accessibility", None)
-        self._a11y_action = a11y_menu.addAction("Enable Accessibility Mode", self._toggle_accessibility_mode)
-        self._a11y_action.setCheckable(True)
-        self._a11y_action.setChecked(bool(getattr(a11y_state, "enabled", False)))
-        self._large_target_action = a11y_menu.addAction("Large-Target Mode", self._toggle_large_target_mode)
-        self._large_target_action.setCheckable(True)
-        self._large_target_action.setChecked(bool(getattr(a11y_state, "large_target", False)))
-        a11y_menu.addAction("Calibration Wizard...", self._show_accessibility_wizard)
+        self._conversation_action = settings_menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
+        self._conversation_action.setCheckable(True)
+        self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
         self._follow_action = settings_menu.addAction("Follow cursor", self._toggle_cursor_follow)
         self._follow_action.setCheckable(True)
         self._follow_action.setChecked(self._cursor_follow_enabled)
@@ -107,51 +158,66 @@ class MenuMixin:
         self._window_sit_action.setCheckable(True)
         self._window_sit_action.setChecked(self._window_sit_enabled)
         settings_menu.addSeparator()
-        settings_menu.addAction("Re-enroll face", self._reenroll_face)
-        settings_menu.addAction("Setup and API Keys...", self._show_setup)
-        settings_menu.addAction("Download Voice Models...", self._show_model_downloader)
-        self._crash_action = settings_menu.addAction("Opt-in Crash Reports", self._toggle_crash_reports)
+        self._gesture_action = settings_menu.addAction("Start gesture control", self._toggle_gesture_control)
+        self._gesture_action.setCheckable(True)
+        self._build_hand_play_menu(settings_menu)
+        a11y_menu = settings_menu.addMenu("Accessibility Mode")
+        a11y_state = getattr(self.worker.state, "accessibility", None)
+        self._a11y_action = a11y_menu.addAction("Accessibility Mode", self._toggle_accessibility_mode)
+        self._a11y_action.setCheckable(True)
+        self._a11y_action.setChecked(bool(getattr(a11y_state, "enabled", False)))
+        self._large_target_action = a11y_menu.addAction("Large targets", self._toggle_large_target_mode)
+        self._large_target_action.setCheckable(True)
+        self._large_target_action.setChecked(bool(getattr(a11y_state, "large_target", False)))
+        a11y_menu.addAction("Calibration Wizard…", self._show_accessibility_wizard)
+        settings_menu.addSeparator()
+        settings_menu.addAction("Setup and API keys…", self._show_setup)
+        settings_menu.addAction("Download voice models…", self._show_model_downloader)
+        settings_menu.addAction("Re-enroll face…", self._reenroll_face)
+        settings_menu.addSeparator()
+        settings_menu.addAction("Feature status…", self._show_feature_status)
+        settings_menu.addAction("Check for updates…", self._check_for_updates)
+        self._crash_action = settings_menu.addAction("Send crash reports", self._toggle_crash_reports)
         self._crash_action.setCheckable(True)
         self._crash_action.setChecked(crash_reporter.get_reporter().opt_in)
-        settings_menu.addSeparator()
-        settings_menu.addAction("Check for Updates...", self._check_for_updates)
-        settings_menu.addAction("Feature Status", self._show_feature_status)
-        settings_menu.addAction("Help", self._show_help)
         if debug_log.ENABLED:
-            settings_menu.addAction("Debug: Show Internal State", self._show_debug_state)
+            settings_menu.addAction("Debug: show internal state…", self._show_debug_state)
 
-        pose_menu = menu.addMenu("Actions & Props (Sit / Phone / Ball)")
-        pose_menu.addAction("Sit (in Chair)", lambda: self._start_forced_pose("sit"))
-        pose_menu.addAction("Check Phone", lambda: self._start_forced_pose("phone"))
-        pose_menu.addAction("Play with Ball", lambda: self._start_forced_pose("ball"))
+    def _build_moves_menu(self, pose_menu: QMenu) -> None:
+        pose_menu.addAction("Sit in my chair", lambda: self._start_forced_pose("sit"))
+        pose_menu.addAction("Check my phone", lambda: self._start_forced_pose("phone"))
+        pose_menu.addAction("Play with my ball", lambda: self._start_forced_pose("ball"))
         pose_menu.addAction("Dance", lambda: self._start_forced_pose("dance"))
         pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
         pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
         pose_menu.addSeparator()
-        sim_menu = pose_menu.addMenu("Physics & Sim Moves (Jump / Balance / Land)")
-        sim_menu.addAction("Physics Jump", lambda: self._trigger_sim_action("jump"))
-        sim_menu.addAction("Physics Samba Dance", lambda: self._trigger_sim_action("sim_dance"))
-        sim_menu.addAction("Balance Recovery (Stumble Back)", lambda: self._trigger_sim_action("stumble_back"))
-        sim_menu.addAction("Side Perturbation (Stumble Side)", lambda: self._trigger_sim_action("stumble_side"))
-        sim_menu.addAction("Soft Landing", lambda: self._trigger_sim_action("land_soft"))
-        sim_menu.addAction("Hard Landing", lambda: self._trigger_sim_action("land_hard"))
-        sim_menu.addAction("Balance Hold (Simulated)", lambda: self._trigger_sim_action("sim_balance"))
-        sim_menu.addAction("Turn Left (Simulated)", lambda: self._trigger_sim_action("sim_turn_left"))
+        sim_menu = pose_menu.addMenu("Physics moves")
+        sim_menu.addAction("Jump", lambda: self._trigger_sim_action("jump"))
+        sim_menu.addAction("Samba dance", lambda: self._trigger_sim_action("sim_dance"))
+        sim_menu.addAction("Stumble back and recover", lambda: self._trigger_sim_action("stumble_back"))
+        sim_menu.addAction("Stumble sideways", lambda: self._trigger_sim_action("stumble_side"))
+        sim_menu.addAction("Soft landing", lambda: self._trigger_sim_action("land_soft"))
+        sim_menu.addAction("Hard landing", lambda: self._trigger_sim_action("land_hard"))
+        sim_menu.addAction("Hold balance", lambda: self._trigger_sim_action("sim_balance"))
+        sim_menu.addAction("Turn left", lambda: self._trigger_sim_action("sim_turn_left"))
         pose_menu.addSeparator()
-        pose_menu.addAction("Stand Up (Back to normal)", lambda: self._cancel_forced_pose(say_standing=True))
-        menu.addSeparator()
-        menu.addAction("Quit", self._quit_with_farewell)
-        return menu
+        pose_menu.addAction("Stand up", lambda: self._cancel_forced_pose(say_standing=True))
+
+    def _open_hub_settings(self) -> None:
+        self.open_app_window()
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        NikkiAppWindow.get_instance(bubble=self, worker=self.worker).tabs.setCurrentIndex(3)
 
     _GAMES_MENU = [
         ("Trivia", "play trivia"),
-        ("Word Guess (Hangman)", "play word guess"),
-        ("Guess the Number", "play guess the number"),
-        ("Rock Paper Scissors", "play rock paper scissors"),
-        ("Hide and Seek *", "play hide and seek"),
-        ("Memory Cards *", "play memory cards"),
-        ("Reaction Time *", "play reaction time"),
-        ("Quick Draw *", "play quick draw"),
+        ("Word guess (hangman)", "play word guess"),
+        ("Guess the number", "play guess the number"),
+        ("Rock paper scissors", "play rock paper scissors"),
+        ("Hide and seek *", "play hide and seek"),
+        ("Memory cards *", "play memory cards"),
+        ("Reaction time *", "play reaction time"),
+        ("Quick draw *", "play quick draw"),
     ]
 
     def _build_games_menu(self, parent_menu: QMenu) -> None:
@@ -194,7 +260,7 @@ class MenuMixin:
         menu = parent_menu.addMenu("Inside Apps")
         if not ui_automation.enabled():
             menu.addAction("Off -- I can't work inside your apps yet").setEnabled(False)
-            menu.addAction("Turn it on in Setup...", self._show_setup)
+            menu.addAction("Turn it on in Setup…", self._show_setup)
             return
         if not ui_automation.available():
             menu.addAction("Needs the uiautomation package (pip install uiautomation)").setEnabled(False)
@@ -202,7 +268,7 @@ class MenuMixin:
         for label, phrase in self._INSIDE_APPS_MENU:
             menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
         menu.addSeparator()
-        menu.addAction("Click or type something... (I'll ask first)", self._type_to_nikki)
+        menu.addAction("Click or type something… (I'll ask first)", self._type_to_nikki)
 
     def _build_interview_menu(self, parent_menu: QMenu) -> None:
         """Interview Buddy from the menu instead of only by voice ("start
@@ -214,23 +280,23 @@ class MenuMixin:
         reads the level/type keyword back out regardless of what else is in
         the phrase, same as it does for a fully spoken request."""
         menu = parent_menu.addMenu("Interview Buddy")
-        menu.addAction("Quick Interview (5 min)", lambda: self.worker.submit_command("start a 5 minute interview"))
-        menu.addAction("Standard Interview (15 min)", lambda: self.worker.submit_command("start a 15 minute interview"))
-        topic_menu = menu.addMenu("Practice a Topic")
+        menu.addAction("Quick interview (5 min)", lambda: self.worker.submit_command("start a 5 minute interview"))
+        menu.addAction("Standard interview (15 min)", lambda: self.worker.submit_command("start a 15 minute interview"))
+        topic_menu = menu.addMenu("Practice a topic")
         for label, topic in self._INTERVIEW_TOPICS_MENU:
             topic_menu.addAction(label, lambda t=topic: self.worker.submit_command(f"start interview {t}"))
-        level_menu = menu.addMenu("Experience Level")
+        level_menu = menu.addMenu("Experience level")
         for label, level in self._INTERVIEW_LEVELS_MENU:
             level_menu.addAction(label, lambda lv=level: self.worker.submit_command(f"start a 15 minute {lv} interview"))
-        type_menu = menu.addMenu("Interview Type")
+        type_menu = menu.addMenu("Interview type")
         for label, itype in self._INTERVIEW_TYPES_MENU:
             type_menu.addAction(label, lambda ty=itype: self.worker.submit_command(f"start a 15 minute {ty} interview"))
         menu.addSeparator()
-        menu.addAction("Practice My Weak Topic", lambda: self.worker.submit_command("practice my weak topic"))
-        menu.addAction("Revise Last Interview", lambda: self.worker.submit_command("revise my last interview"))
+        menu.addAction("Practice my weak topic", lambda: self.worker.submit_command("practice my weak topic"))
+        menu.addAction("Revise my last interview", lambda: self.worker.submit_command("revise my last interview"))
         menu.addSeparator()
-        menu.addAction("Interview Stats", lambda: self.worker.submit_command("interview stats"))
-        menu.addAction("Open Interview Dashboard", self._show_interview_dashboard)
+        menu.addAction("Interview stats", lambda: self.worker.submit_command("interview stats"))
+        menu.addAction("Interview dashboard…", self._show_interview_dashboard)
 
     def _show_interview_dashboard(self) -> None:
         """Opens the live dashboard on demand (it also auto-opens on
@@ -243,18 +309,18 @@ class MenuMixin:
     def _build_gold_menu(self, parent_menu: QMenu) -> None:
         """Right-click menu section for Gold Buying Opportunities & Rates."""
         gold_menu = parent_menu.addMenu("Gold Buying Opportunity")
-        gold_menu.addAction("Open Gold Dashboard 📊", info.open_gold_dashboard)
+        gold_menu.addAction("Gold dashboard…", info.open_gold_dashboard)
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Gold Price and Score", lambda: self.worker.submit_command("gold price"))
-        gold_menu.addAction("Live Rates (24K Pure)", lambda: info.gold_opportunity(carat="24k"))
-        gold_menu.addAction("Live Rates (22K Jewellery)", lambda: info.gold_opportunity(carat="22k"))
-        gold_menu.addAction("Live Rates (18K Diamond)", lambda: info.gold_opportunity(carat="18k"))
+        gold_menu.addAction("Check gold price and score", lambda: self.worker.submit_command("gold price"))
+        gold_menu.addAction("Live rates (24K pure)", lambda: info.gold_opportunity(carat="24k"))
+        gold_menu.addAction("Live rates (22K jewellery)", lambda: info.gold_opportunity(carat="22k"))
+        gold_menu.addAction("Live rates (18K diamond)", lambda: info.gold_opportunity(carat="18k"))
         gold_menu.addSeparator()
-        gold_menu.addAction("Calculate Total Cost (8g / 1 Pavan)", lambda: info.gold_calculate_cost(weight_grams=8.0, carat="22k"))
-        gold_menu.addAction("Calculate Total Cost (10g / 1 Tola)", lambda: info.gold_calculate_cost(weight_grams=10.0, carat="22k"))
+        gold_menu.addAction("Total cost of 8 g (1 pavan)", lambda: info.gold_calculate_cost(weight_grams=8.0, carat="22k"))
+        gold_menu.addAction("Total cost of 10 g (1 tola)", lambda: info.gold_calculate_cost(weight_grams=10.0, carat="22k"))
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Target Price Alert", lambda: info.gold_opportunity())
-        gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
+        gold_menu.addAction("Check target price alert", lambda: info.gold_opportunity())
+        gold_menu.addAction("Run the hourly gold check", lambda: self.worker.submit_command("check gold opportunity"))
 
 
     def _toggle_accessibility_mode(self) -> None:
@@ -342,25 +408,18 @@ class MenuMixin:
             ui_setup.mark_done()
 
     def _show_help(self) -> None:
-        """Right-click menu Help: a section-picker window (sidebar of
-        topics + detail pane, see ui_help.HelpDialog) covering both spoken
-        commands (HELP_SECTIONS) and menu-only features (appearance,
-        gestures, gold dashboard, poses...) via MENU_HELP_SECTIONS, plus a
-        short spoken pointer -- instead of expecting someone to remember
-        one long spoken sentence or scroll one wall-of-text popup. Built
-        once and reused (lazy singleton, same shape as the interview
-        dashboard) so the section picked last time is still selected next
-        time it's opened."""
+        """Right-click menu Help: the Hub's Help page, searchable, covering
+        both spoken commands (HELP_SECTIONS) and menu features
+        (MENU_HELP_SECTIONS), plus a short spoken pointer."""
         threading.Thread(
             target=tts.say,
-            args=("Here's everything I can do -- take a look at the Help window.",),
+            args=("Here's everything I can do. It's all on the Help page.",),
             daemon=True,
         ).start()
-        if self._help_dialog is None:
-            self._help_dialog = HelpDialog(self)
-        self._help_dialog.show()
-        self._help_dialog.raise_()
-        self._help_dialog.activateWindow()
+        self.open_app_window()
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        NikkiAppWindow.get_instance(bubble=self, worker=self.worker).show_guide()
 
     def _show_day_view(self) -> None:
         """Opens the Day View & Notes window (today's meetings, to-dos, notes,
@@ -627,7 +686,9 @@ class MenuMixin:
         (not a standalone QMenu attached after the fact) so Qt parents the
         submenu correctly."""
         appearance = self.worker.state.appearance
-        menu = parent_menu.addMenu("Appearance")
+        menu = parent_menu.addMenu(_icon("palette"), "Appearance")
+        self._avatar_visible_action = menu.addAction("Hide from the desktop", self.toggle_avatar_visible)
+        menu.addSeparator()
 
         avatar_menu = menu.addMenu("Avatar")
         avatar_group = QActionGroup(self)
@@ -664,7 +725,7 @@ class MenuMixin:
             action.setChecked(appearance.size_name == value)
             size_group.addAction(action)
 
-        speed_menu = menu.addMenu("Walking Speed")
+        speed_menu = menu.addMenu("Walking speed")
         speed_group = QActionGroup(self)
         speed_group.setExclusive(True)
         for label, value in (("Slow", "slow"), ("Normal", "normal"), ("Fast", "fast")):
@@ -674,7 +735,7 @@ class MenuMixin:
             speed_group.addAction(action)
 
         menu.addSeparator()
-        menu.addAction("Open 3D Nikki Companion...", self._open_3d_companion_window)
+        menu.addAction("3D Nikki companion…", self._open_3d_companion_window)
 
     def _open_3d_companion_window(self) -> None:
         """Launch or focus the interactive 3D Nikki Companion."""
@@ -852,7 +913,6 @@ class MenuMixin:
         self.tray.setToolTip(self._tooltip_text())
 
     def contextMenuEvent(self, event) -> None:
-        self._mute_action.setChecked(self.worker.state.muted)
         self._menu.exec(event.globalPos())
 
     def _toggle_mute(self) -> None:

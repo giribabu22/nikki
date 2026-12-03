@@ -45,7 +45,7 @@ from nikki.ai import ollama_manager
 from nikki.core import config, keystore, resources, windows_privacy
 from nikki.interaction import stt, tts
 from nikki.perception import camera
-from nikki.ui import theme, ui_hub_shell, ui_onboarding, ui_polish
+from nikki.ui import theme, ui_hub_help, ui_hub_shell, ui_onboarding, ui_polish
 
 
 class _CameraPreviewWidget(QLabel):
@@ -468,7 +468,7 @@ class NikkiAppWindow(QMainWindow):
         self.tabs.addTab(self._scrolled(self._build_devices_tab(pal)), "🎛️ Devices")
         self.tabs.addTab(self._build_models_tab(pal), "🧠 AI Brain")
         self.tabs.addTab(self._scrolled(self._build_settings_tab(pal)), "⚙️ Settings")
-        self.tabs.addTab(self._build_guide_tab(pal), "❓ Help")
+        self.tabs.addTab(ui_hub_help.build(self), "Help")
         root_layout.addWidget(self.tabs)
         ui_hub_shell.apply_shell(self)
         self._polish_widgets()
@@ -509,9 +509,8 @@ class NikkiAppWindow(QMainWindow):
     def _refresh_windows_privacy(self) -> None:
         for device, (lbl, fix_btn) in self._win_privacy_rows.items():
             state = windows_privacy.status(device)
-            icon = "🎙️" if device == windows_privacy.MICROPHONE else "📷"
             ok = state in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
-            lbl.setText(f"{icon}  {windows_privacy.explain(device, state)}")
+            lbl.setText(windows_privacy.explain(device, state))
             lbl.setStyleSheet("color: #10b981; font-size: 12px;" if ok else "color: #f59e0b; font-weight: 600; font-size: 12px;")
             fix_btn.setVisible(not ok)
 
@@ -1117,13 +1116,21 @@ class NikkiAppWindow(QMainWindow):
         layout.addWidget(scroll)
         return tab
 
+    _PERMISSION_ICONS = {
+        "win_control": ("window", "blue"), "browser_tabs": ("tasks", "teal"), "browser_agent": ("tasks", "orange"),
+        "personal_info": ("lock", "purple"), "mic_access": ("mic", "green"), "camera_access": ("camera", "orange"),
+        "screen_inspection": ("screen", "pink"),
+    }
+
     def _build_settings_tab(self, pal: theme.Palette) -> QWidget:
+        from nikki.ui.ui_rows import LinkRow, Row, SwitchGroup, SwitchRow, group, section
+
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setSpacing(6)
 
-        grp_profile = QGroupBox("About You")
+        grp_profile = QGroupBox("About you")
         prof_layout = QGridLayout(grp_profile)
         prof_layout.setSpacing(10)
 
@@ -1137,253 +1144,62 @@ class NikkiAppWindow(QMainWindow):
         self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", "New York"))
         prof_layout.addWidget(self._city_input, 1, 1)
 
-        save_prof_btn = QPushButton("Save Profile")
-        save_prof_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold;")
+        save_prof_btn = QPushButton("Save")
+        save_prof_btn.setProperty("variant", "primary")
         save_prof_btn.clicked.connect(self._on_save_profile)
         prof_layout.addWidget(save_prof_btn, 2, 1, Qt.AlignRight)
 
         layout.addWidget(grp_profile)
 
         from nikki.core import permissions as perms_mod
-        grp_perms = QGroupBox("🛡️ What Nikki Can Access")
-        perms_layout = QVBoxLayout(grp_perms)
-        perms_layout.setSpacing(8)
-
-        perms_info = QLabel("Switch off anything you don't want Nikki to use. Changes apply right away; hover an item for details.")
-        perms_info.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        perms_layout.addWidget(perms_info)
-
+        layout.addSpacing(12)
+        layout.addWidget(section("What Nikki can access"))
         self._perm_chks: dict[str, QCheckBox] = {}
         current_perms = perms_mod.get_all_permissions()
+        perm_rows = []
         for p_key, p_meta in perms_mod.PERMISSION_METADATA.items():
-            chk = QCheckBox(f"{p_meta['icon']} {p_meta['title']}")
-            chk.setChecked(current_perms.get(p_key, False))
-            chk.setToolTip(p_meta['description'])
-            chk.toggled.connect(lambda val, k=p_key: perms_mod.set_permission(k, val))
-            self._perm_chks[p_key] = chk
-            perms_layout.addWidget(chk)
+            icon, tone = self._PERMISSION_ICONS.get(p_key, ("shield", "grey"))
+            row = SwitchRow(icon, tone, p_meta["title"], p_meta["description"])
+            row.switch.setChecked(current_perms.get(p_key, False))
+            row.switch.toggled.connect(lambda val, k=p_key: perms_mod.set_permission(k, val))
+            self._perm_chks[p_key] = row.switch
+            perm_rows.append(row)
+        explain = LinkRow("info", "grey", "Explain each permission", "What each one lets Nikki do")
+        explain.clicked.connect(self._on_open_permissions_dialog)
+        layout.addLayout(group(perm_rows + [explain]))
 
-        win_title = QLabel("Windows privacy switches (Windows can block a device even when Nikki is allowed):")
-        win_title.setWordWrap(True)
-        win_title.setStyleSheet("color: #94a3b8; font-size: 12px; margin-top: 8px;")
-        perms_layout.addWidget(win_title)
+        layout.addSpacing(12)
+        layout.addWidget(section("Windows privacy"))
         self._win_privacy_rows: dict[str, tuple[QLabel, QPushButton]] = {}
-        for device in (windows_privacy.MICROPHONE, windows_privacy.CAMERA):
-            row = QHBoxLayout()
-            lbl = QLabel()
-            lbl.setWordWrap(True)
-            row.addWidget(lbl, 1)
-            fix_btn = QPushButton("Open Windows settings")
+        win_rows = []
+        for device, icon, tone, title in ((windows_privacy.MICROPHONE, "mic", "green", "Microphone"),
+                                          (windows_privacy.CAMERA, "camera", "orange", "Camera")):
+            row = Row(icon, tone, title, "Checking…")
+            fix_btn = row.trail(QPushButton("Open Windows settings"))
+            fix_btn.setCursor(Qt.PointingHandCursor)
             fix_btn.clicked.connect(lambda _=False, d=device: windows_privacy.open_settings(d))
-            row.addWidget(fix_btn)
-            perms_layout.addLayout(row)
-            self._win_privacy_rows[device] = (lbl, fix_btn)
+            self._win_privacy_rows[device] = (row.sub, fix_btn)
+            win_rows.append(row)
+        recheck = LinkRow("sync", "blue", "Check Windows again", "Windows can block a device even when Nikki is allowed",
+                          trailing="")
+        recheck.clicked.connect(self._refresh_windows_privacy)
+        layout.addLayout(group(win_rows + [recheck]))
         self._refresh_windows_privacy()
 
-        perm_btn_row = QHBoxLayout()
-        recheck_btn = QPushButton("🔄 Check Windows again")
-        recheck_btn.clicked.connect(self._refresh_windows_privacy)
-        perm_btn_row.addWidget(recheck_btn)
-        manage_perms_btn = QPushButton("Explain each permission…")
-        manage_perms_btn.clicked.connect(self._on_open_permissions_dialog)
-        perm_btn_row.addWidget(manage_perms_btn)
-        perm_btn_row.addStretch()
-        perms_layout.addLayout(perm_btn_row)
-
-        layout.addWidget(grp_perms)
-
-        grp_app = QGroupBox("Preferences")
-        app_layout = QVBoxLayout(grp_app)
-        app_layout.setSpacing(10)
+        app_layout = SwitchGroup(layout, "Preferences", {
+            "closing": ("window", "blue"), "screen": ("screen", "teal"), "interrupt": ("mic", "green"),
+        })
 
         self._tray_close_chk = QCheckBox("Closing this window keeps Nikki running in the background")
         self._tray_close_chk.setChecked(True)
         app_layout.addWidget(self._tray_close_chk)
 
-        log_row = QHBoxLayout()
-        open_logs_btn = QPushButton("📂 Open Logs & Data Folder")
-        open_logs_btn.clicked.connect(self._on_open_logs)
-        log_row.addWidget(open_logs_btn)
-        log_row.addStretch()
-        app_layout.addLayout(log_row)
-
-        quit_row = QHBoxLayout()
-        full_quit_btn = QPushButton("🛑 Quit Nikki")
-        full_quit_btn.setStyleSheet(
-            "QPushButton { background-color: #ef4444; color: white; font-weight: bold; padding: 8px 16px; border-radius: 8px; }"
-            "QPushButton:hover { background-color: #dc2626; }"
-        )
-        full_quit_btn.clicked.connect(self._on_quit_app)
-        quit_row.addWidget(full_quit_btn)
-        quit_row.addStretch()
-        app_layout.addLayout(quit_row)
-
-        layout.addWidget(grp_app)
+        open_logs = LinkRow("folder", "orange", "Open logs and data folder", "", trailing="open")
+        open_logs.clicked.connect(self._on_open_logs)
+        app_layout.addWidget(open_logs)
         layout.addStretch()
 
         return tab
-
-    def _build_guide_tab(self, pal: theme.Palette) -> QWidget:
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setSpacing(16)
-
-        welcome_frame = QFrame()
-        welcome_frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px;")
-        welcome_layout = QVBoxLayout(welcome_frame)
-        welcome_layout.setSpacing(8)
-
-        welcome_title_row = QHBoxLayout()
-        welcome_title = QLabel("👋 Welcome to Nikki")
-        welcome_title.setStyleSheet("font-size: 18px; font-weight: 800; color: #a5b4fc;")
-        welcome_title_row.addWidget(welcome_title)
-        welcome_title_row.addStretch()
-
-        launch_tour_btn = QPushButton("🚀 Run Getting-Started Setup")
-        launch_tour_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold; padding: 6px 14px;")
-        launch_tour_btn.setToolTip("Microphone, speaker, camera, permissions, AI brain and how to talk to Nikki")
-        launch_tour_btn.clicked.connect(self.run_onboarding)
-        welcome_title_row.addWidget(launch_tour_btn)
-        welcome_layout.addLayout(welcome_title_row)
-
-        welcome_desc = QLabel(
-            "Nikki is a desktop companion who listens, talks back and helps with everyday PC tasks: "
-            "timers, reminders, music, weather, opening apps and more.\n\n"
-            "New here? Press \"Run Getting-Started Setup\". It takes about two minutes and sets up "
-            "your microphone, speaker, camera and permissions."
-        )
-        welcome_desc.setWordWrap(True)
-        welcome_desc.setStyleSheet("color: #cbd5e1; font-size: 13px; line-height: 1.5;")
-        welcome_layout.addWidget(welcome_desc)
-        content_layout.addWidget(welcome_frame)
-
-        examples_box = QGroupBox("💡 Things to Try (click to send)")
-        examples_layout = QGridLayout(examples_box)
-        examples_layout.setSpacing(12)
-
-        cards_data = [
-            ("🖥️ Screen Vision", "Look at my screen and tell me what you see", "Nikki inspects your desktop, active window, tabs, and terminal buffer."),
-            ("⚡ PC Speed & Health", "Check my CPU load, RAM usage, and battery", "Instant report on how fast your computer is running."),
-            ("🪟 Network & Windows Checks", "Check my WiFi status and ping google.com", "Tests your internet, finds files and diagnoses Windows problems."),
-            ("📁 Folder Organizer", "Organize my Downloads folder", "Automatically organizes downloaded files into categorized folders with confirmation."),
-            ("🌤️ Live Weather", "What's the weather today?", "Live forecast for your home city."),
-            ("🎵 Play Music", "Play chill lo-fi study beats on YouTube", "Hands-free music streaming right from your desktop."),
-            ("⏰ Countdown Timer", "Set a timer for 15 minutes", "Nikki keeps track and speaks aloud when time is up."),
-            ("🪑 3D Animations", "Sit down in your chair", "Ask Nikki to sit, stand, check her phone, or play with her ball."),
-            ("😂 Joke & Fun", "Tell me a funny joke", "Casual witty banter and lighthearted company."),
-            ("💼 Mock Interview", "Let's do a practice interview for a software job", "Interactive question & answer session with feedback."),
-        ]
-
-        for i, (title, prompt, note) in enumerate(cards_data):
-            row = i // 2
-            col = i % 2
-            card = QFrame()
-            card.setStyleSheet("background-color: #0b0f19; border: 1px solid #334155; border-radius: 10px; padding: 12px;")
-            card_l = QVBoxLayout(card)
-            card_l.setSpacing(6)
-
-            c_title = QLabel(title)
-            c_title.setStyleSheet("font-weight: 700; color: #a5b4fc; font-size: 13px;")
-            card_l.addWidget(c_title)
-
-            c_prompt = QLabel(f"🗣️ \"{prompt}\"")
-            c_prompt.setWordWrap(True)
-            c_prompt.setStyleSheet("color: #f8fafc; font-style: italic; font-size: 12px;")
-            card_l.addWidget(c_prompt)
-
-            c_note = QLabel(note)
-            c_note.setWordWrap(True)
-            c_note.setStyleSheet("color: #94a3b8; font-size: 11px;")
-            card_l.addWidget(c_note)
-
-            try_btn = QPushButton("Try it ➤")
-            try_btn.setStyleSheet(
-                "QPushButton { background-color: #334155; color: #cbd5e1; font-size: 11px; padding: 5px 10px; }"
-                "QPushButton:hover { background-color: #6366f1; color: white; }"
-            )
-            try_btn.clicked.connect(lambda _=False, p=prompt: self._execute_guide_prompt(p))
-            card_l.addWidget(try_btn, 0, Qt.AlignRight)
-
-            examples_layout.addWidget(card, row, col)
-
-        content_layout.addWidget(examples_box)
-        content_layout.addWidget(self._build_guide_info_box(
-            "🗣️ How to Talk to Nikki",
-            [(icon, title, desc.format(hotkey=self._talk_hotkey_label())) for icon, title, desc in ui_onboarding.HOW_TO_TALK],
-        ))
-
-        basic_box = self._build_guide_info_box(
-            "🧠 No AI Brain Installed? Nikki Still Works (Basic Mode)",
-            list(ui_onboarding.WORKS_WITHOUT_BRAIN),
-            intro="Without Ollama or a cloud API key, Nikki runs in basic mode: every command below works, "
-                  "and anything else gets an honest \"my brain is offline\" reply instead of a made-up answer.",
-        )
-        basic_box.layout().addWidget(self._guide_subhead("🔒 Unlocks once a brain is connected:"))
-        for icon, title, desc in ui_onboarding.NEEDS_BRAIN:
-            basic_box.layout().addWidget(self._guide_line(icon, title, desc))
-        brain_btn = QPushButton("Connect a Brain ➜")
-        brain_btn.setStyleSheet("background-color: #6366f1; color: white; font-weight: bold;")
-        brain_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
-        basic_box.layout().addWidget(brain_btn, 0, Qt.AlignRight)
-        content_layout.addWidget(basic_box)
-
-        privacy_box = self._build_guide_info_box(
-            "🛡️ Privacy, Devices & Access",
-            [
-                ("🎙️", "Microphone", "Only opens after you click Nikki or press the hotkey. Choose it on the Devices tab."),
-                ("🔊", "Speaker", "Choose where her voice plays on the Devices tab."),
-                ("📷", "Camera", "Off until you allow it. Frames stay on this PC and are never saved."),
-                ("🪟", "Windows, browser, calendar, screen", "Each one is a separate permission you can switch off."),
-            ],
-        )
-        row = QHBoxLayout()
-        perms_btn = QPushButton("Manage Permissions…")
-        perms_btn.clicked.connect(self._on_open_permissions_dialog)
-        row.addWidget(perms_btn)
-        devices_btn = QPushButton("Open Devices ➜")
-        devices_btn.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
-        row.addWidget(devices_btn)
-        row.addStretch()
-        privacy_box.layout().addLayout(row)
-        content_layout.addWidget(privacy_box)
-        content_layout.addStretch()
-
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
-        return tab
-
-    def _guide_subhead(self, text: str) -> QLabel:
-        lbl = QLabel(text)
-        lbl.setStyleSheet("font-weight: 700; color: #f59e0b; font-size: 13px; margin-top: 6px;")
-        return lbl
-
-    def _guide_line(self, icon: str, title: str, desc: str) -> QLabel:
-        lbl = QLabel(f"{icon}  <b>{title}</b> — <span style='color:#94a3b8'>{desc}</span>")
-        lbl.setWordWrap(True)
-        lbl.setTextFormat(Qt.RichText)
-        lbl.setStyleSheet("color: #f8fafc; font-size: 12px;")
-        return lbl
-
-    def _build_guide_info_box(self, title: str, rows: list, intro: str = "") -> QGroupBox:
-        box = QGroupBox(title)
-        box_layout = QVBoxLayout(box)
-        box_layout.setSpacing(8)
-        if intro:
-            intro_lbl = QLabel(intro)
-            intro_lbl.setWordWrap(True)
-            intro_lbl.setStyleSheet("color: #cbd5e1; font-size: 12px;")
-            box_layout.addWidget(intro_lbl)
-        for icon, row_title, desc in rows:
-            box_layout.addWidget(self._guide_line(icon, row_title, desc))
-        return box
 
     def _talk_hotkey_label(self) -> str:
         from nikki.interaction import talk_hotkey
@@ -1513,11 +1329,11 @@ class NikkiAppWindow(QMainWindow):
         new_visible = not is_visible
         self._bubble.set_avatar_visible(new_visible)
         if new_visible:
-            self._avatar_toggle_btn.setText("👁️ Hide Nikki")
+            self._avatar_toggle_btn.setText("Hide Nikki")
             self._avatar_info_lbl.setText("Nikki is on your desktop")
             self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #10b981;")
         else:
-            self._avatar_toggle_btn.setText("👁️ Show Nikki")
+            self._avatar_toggle_btn.setText("Show Nikki")
             self._avatar_info_lbl.setText("Nikki is hidden (only this window)")
             self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #f59e0b;")
 
@@ -1958,7 +1774,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setText(f"● Connected to Local Ollama ({cur_model or 'llama3.2'}). 100% private.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #10b981; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText(f"🧠 Local: {cur_model or 'llama3.2'}")
+                self._header_brain_pill.setText(f"Local: {cur_model or 'llama3.2'}")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif local_brain.ready():
             self._brain_status_lbl.setText("🧠 AI Brain: built-in brain")
@@ -1966,7 +1782,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setText("● Using the built-in on-device brain. 100% private.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #10b981; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText("🧠 Built-in brain")
+                self._header_brain_pill.setText("Built-in brain")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif llm.available():
             self._brain_status_lbl.setText("🧠 AI Brain: Cloud API Active")
@@ -1974,7 +1790,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setText("● Using a cloud AI with your API key.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #38bdf8; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText("🧠 Cloud API")
+                self._header_brain_pill.setText("Cloud API")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #0c4a6e; color: #7dd3fc; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #0284c7; }")
         else:
             self._brain_status_lbl.setText("🧠 AI Brain: Offline (Click to Setup)")
@@ -1982,7 +1798,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setText("⚠️ No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
             self._hub_overview_lbl.setStyleSheet("font-size: 12px; color: #f59e0b; font-weight: 600;")
             if hasattr(self, "_header_brain_pill"):
-                self._header_brain_pill.setText("⚠️ Basic mode")
+                self._header_brain_pill.setText("Basic mode")
                 self._header_brain_pill.setStyleSheet("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
 
     def _on_download_tts(self) -> None:

@@ -6,11 +6,14 @@
 2. A style set on a plain QFrame without a selector ("border: ...") also
    applies to every QLabel inside it (QLabel is a QFrame), so each line
    of text gets its own box. The style is scoped to the frame itself.
+3. Buttons and group titles carry no emoji: icons come from the glyph set
+   in ui_material, so a leading or trailing emoji or arrow is dropped.
 
 polish() is safe to call more than once."""
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGroupBox, QTabWidget, QWidget
 
@@ -21,13 +24,35 @@ def escape_amp(text: str) -> str:
     return _LONE_AMP.sub("&&", text)
 
 
+def _is_symbol(ch: str) -> bool:
+    if ord(ch) >= 0x1F000 or 0x2190 <= ord(ch) <= 0x21FF or ch in "\ufe0f\u200d\u20e3":
+        return True
+    return unicodedata.category(ch) in ("So", "Sk", "Cf", "Mn")
+
+
+def strip_emoji(text: str) -> str:
+    words = text.split(" ")
+    while len(words) > 1 and words[0] and all(_is_symbol(c) for c in words[0]):
+        words.pop(0)
+    while len(words) > 1 and words[-1] and all(_is_symbol(c) for c in words[-1]):
+        words.pop()
+    out = " ".join(words).strip()
+    return out if any(c.isalnum() for c in out) else text
+
+
 def polish(root: QWidget) -> None:
     for button in root.findChildren(QAbstractButton):
-        if "&" in button.text():
-            button.setText(escape_amp(button.text()))
+        text = strip_emoji(button.text())
+        if "&" in text:
+            text = escape_amp(text)
+        if text != button.text():
+            button.setText(text)
     for group in root.findChildren(QGroupBox):
-        if "&" in group.title():
-            group.setTitle(escape_amp(group.title()))
+        title = strip_emoji(group.title())
+        if "&" in title:
+            title = escape_amp(title)
+        if title != group.title():
+            group.setTitle(title)
     for tabs in root.findChildren(QTabWidget):
         for i in range(tabs.count()):
             tabs.setTabText(i, escape_amp(tabs.tabText(i)))

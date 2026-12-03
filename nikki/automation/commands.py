@@ -184,32 +184,33 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
 
 MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Talking to Nikki", [
-        "Show/Hide -- toggle Nikki's visibility on desktop",
-        "Chat with Nikki (Type)... -- double-click Nikki or click here to type messages",
-        "Look at My Screen -- inspect active window (code, errors, questions)",
+        "Open Nikki Hub -- status, chat, devices, AI brain, settings and this help, in one window",
+        "Type to Nikki… -- double-click Nikki or click here to type messages",
+        "Look at my screen -- inspect active window (code, errors, questions)",
         "Mute -- stop Nikki listening/speaking",
         "Ctrl+Alt+N, from any app -- talk without tapping her, or cut her off mid-sentence "
         "(change it with NIKKI_TALK_HOTKEY)",
         "Keep listening after I answer -- after she replies, the mic stays open a few seconds for your "
         "next sentence, so one tap carries a back-and-forth; stay quiet or say \"that's all\" to end it. "
         "When she asks you something herself (a reminder, a break), she listens for your answer too",
-        "Help -- this searchable guide of everything Nikki can do",
-        "Day View & Notes... -- today's calendar meetings, to-dos, notes, and what Nikki noticed",
-        "Setup & API Keys... -- your name, home city, calendar (.ics), AI key, vision model, and privacy switches",
-        "Feature Status -- see which optional features are configured on",
+        "Help -- this page: everything Nikki can do, searchable",
+        "Today > Day view and notes… -- today's calendar meetings, to-dos, notes, and what Nikki noticed",
+        "Settings > Setup and API keys… -- your name, home city, calendar (.ics), AI key, vision model, "
+        "and privacy switches",
+        "Settings > Feature status… -- see which optional features are configured on",
     ]),
     ("Inside Apps", [
         "Inside Apps submenu -- see what you can click in Notepad, File Explorer or VS Code, "
         "have Notepad read aloud, or hear how it's gone, with one click",
-        "Click or type something... -- opens the typing bar for \"click save in notepad\" or "
+        "Click or type something… -- opens the typing bar for \"click save in notepad\" or "
         "\"type hello into notepad\"; she always asks before clicking or typing, even when you say it",
-        "Off by default -- turn it on with the \"Work inside ...\" box in Setup..., then restart Nikki",
+        "Off by default -- turn it on with the \"Work inside ...\" switch in Setup…, then restart Nikki",
         "Never: passwords, browsers, sign-in or admin prompts, a window's own Close button, "
         "typing over existing text (say \"replace\"), or Delete-type buttons you didn't name exactly",
     ]),
     ("Accessibility Mode", [
-        "Accessibility Mode submenu -- enable Accessibility Mode, toggle Large-Target Mode, or open Calibration Wizard...",
-        "Calibration Wizard... -- guided 4-step head-cursor recenter, sensitivity presets, large-target test, and eye calibration",
+        "Settings > Accessibility Mode -- switch it on, use large targets, or open the Calibration Wizard…",
+        "Calibration Wizard… -- guided 4-step head-cursor recenter, sensitivity presets, large-target test, and eye calibration",
     ]),
     ("Camera & Gestures", [
         "Start/Stop gesture control -- turn your head to steer the cursor, pinch to click/drag, two fingers to scroll",
@@ -221,34 +222,35 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "Sit on windows -- Nikki perches on your active window's title bar",
     ]),
     ("Games", [
-        "Games submenu -- start any game with one click instead of saying it",
+        "Activities > Games -- start any game with one click instead of saying it",
         "(same games as the Games voice section above, Close-Friend ones marked *)",
     ]),
     ("Interview Buddy", [
-        "Interview Buddy submenu -- pick a quick/standard interview, a topic, "
+        "Activities > Interview Buddy -- pick a quick/standard interview, a topic, "
         "experience level, or type without speaking",
-        "Open Interview Dashboard -- live view of the current/last session",
+        "Interview dashboard… -- live view of the current/last session",
     ]),
     ("Gold Buying Opportunity", [
-        "Open Gold Dashboard -- rates, trend and buy/wait score in a window",
-        "Check Gold Price & Score",
-        "Hyderabad Gold Rates (24K / 22K)",
-        "Check Target Price alert",
-        "Run Hourly Gold Check",
+        "Gold dashboard… -- rates, trend and buy/wait score in a window",
+        "Check gold price and score",
+        "Live rates (24K / 22K / 18K)",
+        "Check target price alert",
+        "Run the hourly gold check",
     ]),
     ("Appearance", [
+        "Hide from the desktop -- hide Nikki; show her again from here or from the Hub",
         "Avatar -- switch Nikki's skin",
         "Outfit -- hat, bowtie or none",
         "Size -- small, normal or large",
-        "Walking Speed -- slow, normal or fast",
+        "Walking speed -- slow, normal or fast",
     ]),
     ("Behavior", [
         "Quiet Nikki / Balanced Nikki / Playful Nikki / Very Social Nikki -- "
         "how chatty and proactive Nikki is, without changing her personality",
     ]),
-    ("Hold a Pose (5-10 min)", [
-        "Sit / Dance / Sleep / Bow -- freeze Nikki in one pose for a while",
-        "Back to normal -- cancel early",
+    ("Moves", [
+        "Sit in my chair / Check my phone / Dance / Sleep / Bow -- she holds the pose for 5 to 10 minutes",
+        "Stand up -- back to normal early",
     ]),
 ]
 

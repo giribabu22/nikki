@@ -1089,7 +1089,8 @@ docs/            design notes, plans, audits, changelog
 | [`ui_emotion.py`](nikki/ui/ui_emotion.py) | Bubble mixin |
 | [`ui_gaze_calibration.py`](nikki/ui/ui_gaze_calibration.py) | Gaze calibration overlay |
 | [`ui_hand_play.py`](nikki/ui/ui_hand_play.py) | Bubble mixin |
-| [`ui_help.py`](nikki/ui/ui_help.py) | Help window |
+| [`ui_hub_help.py`](nikki/ui/ui_hub_help.py) | The Hub's Help page: searchable list of everything Nikki can do |
+| [`ui_rows.py`](nikki/ui/ui_rows.py) | Shared Hub parts: grouped rows, switch rows, expandable rows, search field |
 | [`ui_interview_dashboard.py`](nikki/ui/ui_interview_dashboard.py) | Interview Dashboard |
 | [`ui_menu.py`](nikki/ui/ui_menu.py) | Bubble mixin |
 | [`ui_model_downloader.py`](nikki/ui/ui_model_downloader.py) | GUI Model Downloader dialog — zero-terminal voice & speech setup. |

@@ -968,7 +968,6 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._last_shown_speech: str | None = None
         self._performance_mood: str | None = None
         self._debug_hud = DebugHUD() if debug_log.ENABLED else None
-        self._help_dialog = None
         self._day_view_dialog = None
         worker.bus.subscribe("open_day_view", lambda **_k: self._show_day_view())
         worker.bus.subscribe("open_dashboard", lambda **_k: self._show_dashboard())

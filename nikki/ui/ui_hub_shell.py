@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.core import permissions, windows_privacy
-from nikki.ui.ui_material import IconBadge, glyph
+from nikki.ui.ui_material import M, IconBadge, glyph_icon
+from nikki.ui.ui_polish import strip_emoji
+from nikki.ui.ui_rows import LinkRow, StatusCard, group, section
 
 HOME_INDEX = 5
 TASKS_INDEX = 6
@@ -96,94 +98,6 @@ class _Signals(QObject):
     brain_checked = Signal(str, str)
 
 
-def _repolish(widget: QWidget) -> None:
-    widget.style().unpolish(widget)
-    widget.style().polish(widget)
-
-
-def _set_pos(widget: QWidget, i: int, n: int) -> None:
-    widget.setProperty("group", "only" if n == 1 else "first" if i == 0 else "last" if i == n - 1 else "mid")
-    _repolish(widget)
-
-
-def _texts(title: str, sub: str = "") -> tuple[QVBoxLayout, QLabel, QLabel]:
-    col = QVBoxLayout()
-    col.setSpacing(2)
-    t = QLabel(title)
-    t.setObjectName("rowTitle")
-    s = QLabel(sub)
-    s.setObjectName("rowSub")
-    s.setWordWrap(True)
-    for label in (t, s):
-        label.setAttribute(Qt.WA_TransparentForMouseEvents)
-    col.addWidget(t)
-    col.addWidget(s)
-    return col, t, s
-
-
-class _StatusCard(QFrame):
-    def __init__(self, icon: str, tone: str, title: str) -> None:
-        super().__init__()
-        self.setObjectName("row")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(20, 16, 20, 16)
-        row.setSpacing(16)
-        row.addWidget(IconBadge(icon, tone))
-        col, _t, self.status = _texts(title, "Checking…")
-        row.addLayout(col, 1)
-        self.chip = QLabel()
-        row.addWidget(self.chip, 0, Qt.AlignVCenter)
-        self.button = QPushButton()
-        self.button.setCursor(Qt.PointingHandCursor)
-        row.addWidget(self.button, 0, Qt.AlignVCenter)
-        self.action = ""
-
-    def show_state(self, level: str, text: str, label: str) -> None:
-        self.status.setText(text)
-        self.chip.setText(_CHIPS.get(level, ""))
-        self.chip.setProperty("chip", level)
-        _repolish(self.chip)
-        self.chip.updateGeometry()
-        self.button.setText(label)
-        self.button.setProperty("variant", "primary" if level == WARN else "")
-        _repolish(self.button)
-
-
-class _LinkRow(QPushButton):
-    def __init__(self, icon: str, tone: str, title: str, sub: str) -> None:
-        super().__init__()
-        self.setObjectName("linkRow")
-        self.setCursor(Qt.PointingHandCursor)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(20, 14, 20, 14)
-        row.setSpacing(16)
-        row.addWidget(IconBadge(icon, tone))
-        col, _t, _s = _texts(title, sub)
-        row.addLayout(col, 1)
-        text, family = glyph("chevron")
-        chev = QLabel(text)
-        chev.setAttribute(Qt.WA_TransparentForMouseEvents)
-        chev.setStyleSheet(f"font-family: '{family}'; font-size: 14px; color: #cac4d0;" if family
-                           else "font-size: 20px; color: #cac4d0;")
-        row.addWidget(chev)
-        self.setMinimumHeight(76)
-
-
-def _group(widgets: list[QWidget]) -> QVBoxLayout:
-    box = QVBoxLayout()
-    box.setSpacing(3)
-    for i, w in enumerate(widgets):
-        _set_pos(w, i, len(widgets))
-        box.addWidget(w)
-    return box
-
-
-def _section(text: str) -> QLabel:
-    label = QLabel(text)
-    label.setObjectName("section")
-    return label
-
-
 def _build_home(win) -> QWidget:
     from nikki.core import config
 
@@ -217,11 +131,13 @@ def _build_home(win) -> QWidget:
     btn_col = QVBoxLayout()
     btn_col.setSpacing(10)
     talk = QPushButton("Talk to Nikki")
+    talk.setIcon(glyph_icon("mic", M["on_primary"], 18))
     talk.setProperty("variant", "primary")
     talk.setCursor(Qt.PointingHandCursor)
     talk.clicked.connect(win._trigger_voice_talk)
     btn_col.addWidget(talk)
     type_btn = QPushButton("Type a message")
+    type_btn.setIcon(glyph_icon("keyboard", M["on_pc"], 18))
     type_btn.setProperty("variant", "hero")
     type_btn.setCursor(Qt.PointingHandCursor)
     type_btn.clicked.connect(lambda: win.tabs.setCurrentIndex(0))
@@ -230,19 +146,19 @@ def _build_home(win) -> QWidget:
     layout.addWidget(hero)
 
     layout.addSpacing(12)
-    layout.addWidget(_section("Is everything working?"))
+    layout.addWidget(section("Is everything working?"))
     win._home_cards = {
-        "mic": _StatusCard("mic", "green", "Microphone"),
-        "speaker": _StatusCard("speaker", "teal", "Speaker"),
-        "brain": _StatusCard("brain", "pink", "AI brain"),
-        "camera": _StatusCard("camera", "orange", "Camera"),
+        "mic": StatusCard("mic", "green", "Microphone"),
+        "speaker": StatusCard("speaker", "teal", "Speaker"),
+        "brain": StatusCard("brain", "pink", "AI brain"),
+        "camera": StatusCard("camera", "orange", "Camera"),
     }
     for key, card in win._home_cards.items():
         card.button.clicked.connect(lambda _=False, k=key: _run_action(win, k))
-    layout.addLayout(_group(list(win._home_cards.values())))
+    layout.addLayout(group(list(win._home_cards.values())))
 
     layout.addSpacing(12)
-    layout.addWidget(_section("More"))
+    layout.addWidget(section("More"))
     links = []
     for icon, tone, title, sub_text, slot in (
         ("restart", "purple", "Run the setup again", "Mic, speaker, camera and access, step by step",
@@ -252,10 +168,10 @@ def _build_home(win) -> QWidget:
         ("shield", "blue", "What Nikki can access", "Turn each permission on or off",
          lambda: win.tabs.setCurrentIndex(3)),
     ):
-        row = _LinkRow(icon, tone, title, sub_text)
+        row = LinkRow(icon, tone, title, sub_text)
         row.clicked.connect(slot)
         links.append(row)
-    layout.addLayout(_group(links))
+    layout.addLayout(group(links))
     layout.addStretch()
     scroll.setWidget(body)
     outer.addWidget(scroll)
@@ -281,7 +197,7 @@ def _show(win, key: str, state: tuple[str, str, str]) -> None:
     level, text, action = state
     card = win._home_cards[key]
     card.action = action
-    card.show_state(level, text, _ACTION_LABELS.get((key, action), "Open"))
+    card.show_state(level, text, _ACTION_LABELS.get((key, action), "Open"), _CHIPS.get(level, ""))
 
 
 def refresh_home(win) -> None:
@@ -324,14 +240,14 @@ class _NavItem(QPushButton):
 
     def _mark(self, on: bool) -> None:
         self.label.setStyleSheet(f"font-size: 15px; font-weight: {700 if on else 500}; "
-                                 f"color: {'#e8def8' if on else '#cac4d0'};")
+                                 f"color: {M['on_sc'] if on else M['onv']};")
 
 
-def _ghost(button: QPushButton) -> QPushButton:
-    text = "".join(ch for ch in button.text() if ch.isascii() or ch.isalpha()).strip()
-    button.setText(text)
+def _ghost(button: QPushButton, icon: str) -> QPushButton:
+    button.setText(strip_emoji(button.text()))
     button.setStyleSheet("")
     button.setProperty("ghost", "true")
+    button.setIcon(glyph_icon(icon, M["onv"], 18))
     button.setCursor(Qt.PointingHandCursor)
     return button
 
@@ -402,8 +318,8 @@ def apply_shell(win) -> None:
         win._nav_buttons[index] = b
         side.addWidget(b)
     side.addStretch()
-    for b in (win._doctor_btn, win._avatar_toggle_btn, win._quit_btn):
-        side.addWidget(_ghost(b))
+    for b, icon in ((win._doctor_btn, "repair"), (win._avatar_toggle_btn, "eye"), (win._quit_btn, "power")):
+        side.addWidget(_ghost(b, icon))
     row.addWidget(sidebar)
 
     main = QWidget()
@@ -422,6 +338,8 @@ def apply_shell(win) -> None:
     titles.addWidget(win._page_subtitle)
     header.addLayout(titles, 1)
     win._talk_btn.setStyleSheet("")
+    win._talk_btn.setText(strip_emoji(win._talk_btn.text()))
+    win._talk_btn.setIcon(glyph_icon("mic", M["on_primary"], 18))
     win._talk_btn.setProperty("variant", "primary")
     win._talk_btn.setCursor(Qt.PointingHandCursor)
     header.addWidget(win._talk_btn, 0, Qt.AlignVCenter)

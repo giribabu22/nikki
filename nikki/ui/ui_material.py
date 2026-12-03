@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QWidget
 
 M = {
@@ -47,24 +47,59 @@ TONES = {
 }
 
 _GLYPHS = {
-    "home": ("", "🏠"),
-    "chat": ("", "💬"),
-    "devices": ("", "🎛️"),
-    "brain": ("", "🧠"),
-    "settings": ("", "⚙️"),
-    "help": ("", "❓"),
-    "mic": ("", "🎙️"),
-    "speaker": ("", "🔊"),
-    "camera": ("", "📷"),
-    "shield": ("", "🛡️"),
-    "restart": ("", "🚀"),
-    "repair": ("", "🩺"),
-    "person": ("", "🙂"),
-    "power": ("", "⏻"),
-    "keyboard": ("", "⌨️"),
-    "chevron": ("", "›"),
-    "tasks": ("", "🧭"),
+    "home": ("\ue80f", "🏠"),
+    "chat": ("\ue8bd", "💬"),
+    "devices": ("\ue772", "🎛️"),
+    "brain": ("\ue99a", "🧠"),
+    "settings": ("\ue713", "⚙️"),
+    "help": ("\ue897", "❓"),
+    "mic": ("\ue720", "🎙️"),
+    "speaker": ("\ue767", "🔊"),
+    "camera": ("\ue722", "📷"),
+    "shield": ("\uea18", "🛡️"),
+    "restart": ("\ue72c", "🚀"),
+    "repair": ("\ue90f", "🩺"),
+    "person": ("\ue77b", "🙂"),
+    "power": ("\ue7e8", "⏻"),
+    "keyboard": ("\ue765", "⌨️"),
+    "chevron": ("\ue76c", "›"),
+    "chevron_down": ("\ue70d", "⌄"),
+    "chevron_up": ("\ue70e", "⌃"),
+    "tasks": ("\ue774", "🧭"),
+    "calendar": ("\ue787", "📅"),
+    "games": ("\ue7fc", "🎮"),
+    "moves": ("\ue805", "🚶"),
+    "palette": ("\ue790", "🎨"),
+    "eye": ("\ue890", "👁️"),
+    "screen": ("\ue7f4", "🖥️"),
+    "search": ("\ue721", "🔍"),
+    "mute": ("\ue74f", "🔇"),
+    "history": ("\ue81c", "🕘"),
+    "note": ("\ue70b", "📝"),
+    "chart": ("\ue9d2", "📊"),
+    "info": ("\ue946", "ℹ️"),
+    "lock": ("\ue72e", "🔒"),
+    "bulb": ("\uea80", "💡"),
+    "send": ("\ue724", "➤"),
+    "check": ("\ue73e", "✓"),
+    "timer": ("\ue916", "⏱️"),
+    "music": ("\uec4f", "🎵"),
+    "download": ("\ue896", "⬇️"),
+    "sync": ("\ue895", "🔄"),
+    "bug": ("\uebe8", "🐞"),
+    "access": ("\ue776", "♿"),
+    "hand": ("\ue815", "✋"),
+    "star": ("\ue734", "⭐"),
+    "emoji": ("\ue76e", "😊"),
+    "open": ("\ue8a7", "↗"),
+    "list": ("\ue71d", "☰"),
+    "warning": ("\ue7ba", "⚠️"),
+    "folder": ("\ue8b7", "📁"),
+    "talk": ("\ue8f2", "🗨️"),
+    "flash": ("\ue945", "⚡"),
+    "window": ("\ue7c4", "🪟"),
 }
+
 
 _FAMILIES = {
     "dark0": ("#090d16", "#0b0f19", "#0f172a", "#1e1b4b"),
@@ -121,6 +156,28 @@ def glyph(name: str) -> tuple[str, str]:
     symbol, emoji = _GLYPHS.get(name, ("", "•"))
     family = icon_family()
     return (symbol, family) if family and symbol else (emoji, "")
+
+
+def glyph_icon(name: str, color: str = "", size: int = 20) -> QIcon:
+    from PySide6.QtGui import QFont, QPixmap
+
+    text, family = glyph(name)
+    icon = QIcon()
+    for scale in (1, 2):
+        pix = QPixmap(size * scale, size * scale)
+        pix.fill(Qt.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        font = QFont(family) if family else QFont()
+        font.setPixelSize(int(size * scale * (0.8 if family else 0.7)))
+        p.setFont(font)
+        p.setPen(QColor(color or M["onv"]))
+        p.drawText(QRectF(0, 0, size * scale, size * scale), Qt.AlignCenter, text)
+        p.end()
+        pix.setDevicePixelRatio(scale)
+        icon.addPixmap(pix)
+    return icon
 
 
 def remap_css(css: str, role_hint: str = "") -> str:
@@ -255,6 +312,24 @@ def _chevron_down(p: QPainter) -> None:
     p.drawPath(path)
 
 
+def _chevron_right(p: QPainter) -> None:
+    path = QPainterPath()
+    path.moveTo(5, 3)
+    path.lineTo(9, 7)
+    path.lineTo(5, 11)
+    p.setPen(QPen(QColor(M["onv"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPath(path)
+
+
+def _check(p: QPainter) -> None:
+    path = QPainterPath()
+    path.moveTo(3.5, 9.5)
+    path.lineTo(7, 13)
+    path.lineTo(14.5, 5.5)
+    p.setPen(QPen(QColor(M["primary"]), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPath(path)
+
+
 def _make_assets() -> dict[str, str]:
     files = {
         "switch_on": (52, 32, _switch(True)),
@@ -262,6 +337,8 @@ def _make_assets() -> dict[str, str]:
         "switch_on_dis": (52, 32, _switch(True, True)),
         "switch_off_dis": (52, 32, _switch(False, True)),
         "chevron_down": (14, 14, _chevron_down),
+        "chevron_right": (14, 14, _chevron_right),
+        "check": (18, 18, _check),
     }
     for name, (w, h, draw) in files.items():
         _save(name, w, h, draw)
@@ -375,6 +452,16 @@ QLabel[chip="warn"] {{ background: {m['amber_c']}; color: {m['amber']}; border-r
     min-height: 18px; font-size: 12px; font-weight: 600; }}
 QLabel[chip="off"] {{ background: {m['highest']}; color: {m['onv']}; border-radius: 13px; padding: 4px 14px;
     min-height: 18px; font-size: 12px; font-weight: 600; }}
+QLabel[chip="busy"] {{ background: {m['pc']}; color: {m['on_pc']}; border-radius: 13px; padding: 4px 14px;
+    min-height: 18px; font-size: 12px; font-weight: 600; }}
+QFrame#row[clickable="true"]:hover {{ background: {m['high']}; }}
+QPushButton#expandHead {{ background: transparent; border: none; border-radius: 6px; padding: 0; text-align: left;
+    min-height: 68px; }}
+QPushButton#expandHead:hover {{ background: rgba(230, 224, 233, 0.05); }}
+QLineEdit#search {{ background: {m['high']}; border: 2px solid transparent; border-radius: 22px;
+    padding: 8px 14px; min-height: 24px; font-size: 15px; }}
+QLineEdit#search:focus {{ border: 2px solid {m['primary']}; }}
+QLabel#emptyState {{ font-size: 14px; color: {m['onv']}; padding: 24px; }}
 """
 
 
@@ -408,12 +495,34 @@ def theme(root: QWidget) -> None:
 
 def menu_css() -> str:
     m = M
-    return (f"QMenu {{ background: {m['con']}; color: {m['on']}; border: 1px solid {m['ov']}; border-radius: 14px;"
-            f" padding: 8px; font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 14px; }}"
-            f" QMenu::item {{ padding: 9px 22px 9px 14px; border-radius: 10px; background: transparent; }}"
-            f" QMenu::item:selected {{ background: {m['sc']}; color: {m['on_sc']}; }}"
+    a = _make_assets()
+    return (f"QMenu {{ background: {m['con']}; color: {m['on']}; border: 1px solid {m['ov']}; border-radius: 16px;"
+            f" padding: 6px; font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 14px; }}"
+            f" QMenu::item {{ padding: 8px 36px 8px 14px; border-radius: 10px; background: transparent;"
+            f" min-height: 20px; margin: 1px 0; }}"
+            f" QMenu::item:selected {{ background: {m['high']}; color: {m['on']}; }}"
             f" QMenu::item:disabled {{ color: {m['outline']}; }}"
-            f" QMenu::separator {{ height: 1px; background: {m['ov']}; margin: 6px 10px; }}")
+            f" QMenu::icon {{ padding-left: 12px; }}"
+            f" QMenu::indicator {{ width: 18px; height: 18px; padding-left: 12px; }}"
+            f" QMenu::indicator:checked {{ image: url({a['check']}); }}"
+            f" QMenu::indicator:unchecked {{ image: none; }}"
+            f" QMenu::right-arrow {{ image: url({a['chevron_right']}); width: 14px; height: 14px; padding-right: 12px; }}"
+            f" QMenu::separator {{ height: 1px; background: {m['ov']}; margin: 6px 14px; }}"
+            f" QWidget#menuHeader {{ background: transparent; }}"
+            f" QLabel#menuTitle {{ font-size: 15px; font-weight: 600; color: {m['on']}; }}"
+            f" QLabel#menuStatus {{ font-size: 12px; color: {m['onv']}; }}")
+
+
+def style_menu(menu) -> None:
+    from PySide6.QtWidgets import QMenu
+
+    if not menu.styleSheet():
+        menu.setStyleSheet(menu_css())
+    menus = [menu, *menu.findChildren(QMenu)]
+    for each in menus:
+        each.setAttribute(Qt.WA_TranslucentBackground, True)
+        each.setWindowFlag(Qt.FramelessWindowHint, True)
+        each.setWindowFlag(Qt.NoDropShadowWindowHint, True)
 
 
 def _theme_window(widget: QWidget) -> None:

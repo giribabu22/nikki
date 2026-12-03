@@ -53,3 +53,9 @@ class RiskEngine:
                 return RiskMode.DESTRUCTIVE
 
         return mode
+
+    @staticmethod
+    def classify_agent_action(action: Any, element: Any = None, context: Any = None, policy: Any = None) -> Any:
+        from nikki.agent.policy import classify
+
+        return classify(action, element, context, policy)

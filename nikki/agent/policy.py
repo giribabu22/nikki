@@ -1,0 +1,272 @@
+"""Decides what each agent action is and whether it may run, needs the
+user's OK, or is never allowed. The model picks a tool and a ref; this
+module looks only at what the server says that ref is, the page it is on
+and the user's policy file."""
+from __future__ import annotations
+
+import re
+import urllib.parse
+from dataclasses import dataclass
+from typing import Any, Mapping, Optional
+
+from nikki.agent import net_guard
+from nikki.agent.danger import danger_reasons, is_clickable
+from nikki.agent.policy_file import AgentPolicy
+from nikki.agent.policy_file import load as load_policy
+from nikki.agent.schemas import ActionClass, AgentAction, PolicyDecision
+
+READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
+ELEMENT_TOOLS = frozenset({"browser_click", "browser_fill", "browser_select", "browser_download", "browser_upload"})
+_FORBIDDEN_HREF_SCHEMES = frozenset({"file", "data", "chrome", "edge", "view-source", "blob", "filesystem", "ms-settings"})
+_SETTINGS_PATH = re.compile(r"/(account|accounts|settings|security|profile|billing|password|privacy|preferences)\b", re.IGNORECASE)
+_SETTINGS_WORDS = re.compile(
+    r"\b(save|update|change|enable|disable|turn on|turn off|remove|apply|link|unlink|connect|disconnect|verify)\b",
+    re.IGNORECASE,
+)
+_CARD_RUN = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+_CAPTCHA = re.compile(
+    r"(captcha|i'?m not a robot|are you a robot|verify (?:that )?you(?:'re| are) (?:a )?human|"
+    r"unusual traffic|checking your browser|press and hold|security check to continue)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class PolicyContext:
+    page_url: str = ""
+    trusted_origins: frozenset[str] = frozenset()
+
+
+def _allow(cls: ActionClass, reason: str, category: str = "") -> PolicyDecision:
+    return PolicyDecision(cls, True, False, reason, category)
+
+
+def _ask(cls: ActionClass, reason: str, category: str) -> PolicyDecision:
+    return PolicyDecision(cls, True, True, reason, category)
+
+
+def _never(reason: str, category: str) -> PolicyDecision:
+    return PolicyDecision(ActionClass.FORBIDDEN, False, False, reason, category)
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if i % 2:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def looks_like_card_number(text: str) -> bool:
+    for match in _CARD_RUN.finditer(str(text or "")):
+        digits = re.sub(r"\D", "", match.group(0))
+        if 13 <= len(digits) <= 19 and _luhn(digits):
+            return True
+    return False
+
+
+def _url_decision(url: str, policy: AgentPolicy) -> Optional[PolicyDecision]:
+    from nikki.agent.browser_session import normalize_url
+
+    target = normalize_url(url)
+    ok, why = net_guard.check(target)
+    if not ok:
+        return _never(why, "local_or_scheme")
+    if policy.blocks(target):
+        host = urllib.parse.urlsplit(target).hostname or target
+        return _never(f"You blocked {host} for the agent.", "blocked_domain")
+    return None
+
+
+def _href_decision(href: str, policy: AgentPolicy) -> Optional[PolicyDecision]:
+    raw = str(href or "").strip()
+    if not raw:
+        return None
+    scheme = raw.split(":", 1)[0].lower() if ":" in raw else ""
+    if scheme in _FORBIDDEN_HREF_SCHEMES:
+        return _never(f"That link goes to a '{scheme}' address, which the agent never opens.", "local_or_scheme")
+    if scheme in ("http", "https"):
+        return _url_decision(raw, policy)
+    return None
+
+
+def _origin_of(element: Optional[Mapping[str, Any]], ctx: PolicyContext) -> str:
+    if element and element.get("origin"):
+        return str(element["origin"])
+    return net_guard.origin(ctx.page_url)
+
+
+def _page_url(element: Optional[Mapping[str, Any]], ctx: PolicyContext) -> str:
+    if element and element.get("url"):
+        return str(element["url"])
+    return ctx.page_url
+
+
+def _site(origin: str) -> str:
+    return urllib.parse.urlsplit(origin).hostname or "this site"
+
+
+def _label(element: Mapping[str, Any]) -> str:
+    name = str(element.get("name") or "").strip()
+    return f"'{name}'" if name else "that element"
+
+
+def _reasons(element: Mapping[str, Any]) -> list[str]:
+    merged = list(element.get("danger") or [])
+    for r in danger_reasons(dict(element)):
+        if r not in merged:
+            merged.append(r)
+    return merged
+
+
+def _settings_change(element: Mapping[str, Any], page_url: str) -> bool:
+    path = urllib.parse.urlsplit(page_url or "").path
+    return bool(_SETTINGS_PATH.search(path)) and bool(_SETTINGS_WORDS.search(str(element.get("name") or "")))
+
+
+def _activation(element: Mapping[str, Any], page_url: str, policy: AgentPolicy, verb: str) -> PolicyDecision:
+    site = _site(net_guard.origin(page_url))
+    label = _label(element)
+    reasons = _reasons(element)
+    if reasons == ["submit"] and element.get("search_form") and not element.get("secret_form"):
+        reasons = []
+    if reasons:
+        if "file_input" in reasons:
+            return _ask(ActionClass.CONSEQUENTIAL, f"{verb} {label} on {site} opens a file upload.", "upload")
+        return _ask(ActionClass.CONSEQUENTIAL, f"{verb} {label} on {site} may submit, send, buy or delete something.", "danger_click")
+    if _settings_change(element, page_url):
+        return _ask(ActionClass.CONSEQUENTIAL, f"{verb} {label} changes account or security settings on {site}.", "account_settings")
+    if policy.click_needs_approval:
+        return _ask(ActionClass.INPUT, f"You asked me to check before every click ({label} on {site}).", "click_policy")
+    return _allow(ActionClass.INPUT, f"{verb} {label}.")
+
+
+def _cross_origin(origin: str, ctx: PolicyContext) -> bool:
+    return bool(origin) and origin not in ctx.trusted_origins
+
+
+def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: PolicyContext, policy: AgentPolicy) -> PolicyDecision:
+    tool, args = action.tool, action.args or {}
+
+    if tool in READ_TOOLS:
+        return _allow(ActionClass.READ, "Looking at the page.")
+    if tool == "browser_search":
+        query = str(args.get("query") or "")
+        if looks_like_card_number(query):
+            return _never("That search contains what looks like a card number.", "secret_value")
+        return _allow(ActionClass.NAVIGATE, "Searching the web.")
+    if tool == "browser_open":
+        return _url_decision(str(args.get("url") or ""), policy) or _allow(ActionClass.NAVIGATE, "Opening the page.")
+    if tool in ("browser_back", "browser_close"):
+        return _allow(ActionClass.NAVIGATE, "Moving around the browser.")
+    if tool == "browser_tabs":
+        act = str(args.get("action") or "list").lower()
+        if act == "list":
+            return _allow(ActionClass.READ, "Listing tabs.")
+        if act == "new" and args.get("url"):
+            return _url_decision(str(args["url"]), policy) or _allow(ActionClass.NAVIGATE, "Opening a new tab.")
+        if act in ("switch", "close", "new"):
+            return _allow(ActionClass.NAVIGATE, "Switching tabs.")
+        return _never(f"'{act}' isn't a tab action I know.", "unknown_tool")
+
+    if tool == "browser_press":
+        key = str(args.get("key") or "")
+        if key not in ("Enter", "Space"):
+            return _allow(ActionClass.INPUT, f"Pressing {key}.")
+        if not args.get("ref"):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Pressing {key} without knowing what has focus could submit a form.", "enter_unknown_focus")
+        if not element:
+            return _never("I need a fresh look at that element first.", "element_unknown")
+        page_url = _page_url(element, ctx)
+        if key == "Enter" and not element.get("search_form") and (element.get("form_action") or element.get("submit")):
+            site = _site(net_guard.origin(page_url))
+            return _ask(ActionClass.CONSEQUENTIAL, f"Pressing Enter in {_label(element)} submits the form on {site}.", "enter_in_form")
+        if is_clickable(dict(element)) or element.get("submit"):
+            return _activation(element, page_url, policy, f"Pressing {key} on")
+        return _allow(ActionClass.INPUT, f"Pressing {key}.")
+
+    if tool not in ELEMENT_TOOLS:
+        return _never(f"'{tool}' isn't something the agent may do.", "unknown_tool")
+    if not element:
+        return _never("I need a fresh look at that element first.", "element_unknown")
+
+    page_url = _page_url(element, ctx)
+    origin = _origin_of(element, ctx)
+    site = _site(origin)
+    label = _label(element)
+
+    if tool == "browser_fill":
+        if element.get("secret"):
+            return _never(
+                f"{label} is a password, card or code field. You type those yourself; say 'take control'.", "secret_field"
+            )
+        if looks_like_card_number(str(args.get("text") or "")):
+            return _never("That text looks like a card number; you type those yourself.", "secret_value")
+        if policy.fill_needs_approval:
+            return _ask(ActionClass.INPUT, f"You asked me to check before typing into {label} on {site}.", "fill_policy")
+        return _allow(ActionClass.INPUT, f"Typing into {label}.")
+
+    if tool == "browser_select":
+        if policy.fill_needs_approval:
+            return _ask(ActionClass.INPUT, f"You asked me to check before choosing in {label} on {site}.", "fill_policy")
+        return _allow(ActionClass.INPUT, f"Choosing an option in {label}.")
+
+    if tool == "browser_upload":
+        name = str(args.get("path") or "").replace("\\", "/").rsplit("/", 1)[-1]
+        return _ask(ActionClass.CONSEQUENTIAL, f"Upload '{name}' to {label} on {site}.", "upload")
+
+    href = _href_decision(str(element.get("href") or ""), policy)
+    if href is not None:
+        return href
+
+    if tool == "browser_download":
+        if policy.download != "auto":
+            return _ask(ActionClass.CONSEQUENTIAL, f"Download the file behind {label} from {site} into NikkiDownloads.", "download")
+        if _cross_origin(origin, ctx):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Download from {site}, a site you didn't name.", "cross_origin")
+        return _allow(ActionClass.CONSEQUENTIAL, f"Downloading into NikkiDownloads from {site}.", "download")
+
+    return _activation(element, page_url, policy, "Clicking")
+
+
+def _windows(action: AgentAction) -> PolicyDecision:
+    from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
+
+    mode = RiskEngine.evaluate(action.tool, dict(action.args or {}))
+    if mode == RiskMode.READ_ONLY:
+        return _allow(ActionClass.READ, f"Reading with {action.tool}.")
+    if mode == RiskMode.REVERSIBLE:
+        return _allow(ActionClass.INPUT, f"Running {action.tool}; it can be undone.")
+    return _ask(ActionClass.CONSEQUENTIAL, f"{action.tool} can't be undone.", "destructive")
+
+
+def classify(
+    action: AgentAction,
+    element: Optional[Mapping[str, Any]] = None,
+    context: Optional[PolicyContext] = None,
+    policy: Optional[AgentPolicy] = None,
+) -> PolicyDecision:
+    ctx = context or PolicyContext()
+    pol = policy if policy is not None else load_policy()
+    if action.adapter == "browser":
+        return _browser(action, element, ctx, pol)
+    if action.adapter == "windows":
+        return _windows(action)
+    return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")
+
+
+def takeover_reason(snapshot: Mapping[str, Any]) -> str:
+    refs = list(snapshot.get("refs") or [])
+    blob = " ".join(
+        [str(snapshot.get("title") or ""), " ".join(str(h) for h in snapshot.get("headings") or [])]
+        + [str(r.get("name") or "") for r in refs]
+    )
+    if _CAPTCHA.search(blob):
+        return "captcha"
+    if any(r.get("type") == "password" for r in refs):
+        return "login"
+    return ""

@@ -9,6 +9,7 @@ facts, API keys, and Windows usernames are scrubbed before saving or sending.
 """
 from __future__ import annotations
 
+import faulthandler
 import os
 import platform
 import re
@@ -26,6 +27,9 @@ from nikki.core.save import load_json, save_json_atomic
 CRASH_PREFS_FILE = config.DATA_DIR / "crash_reports.json"
 CRASH_DIR = config.DATA_DIR / "crashes"
 CRASH_REPORT_URL = os.getenv("NIKKI_CRASH_REPORT_URL", "").strip()
+NATIVE_LOG_NAME = "native.log"
+NATIVE_LOG_MAX_BYTES = 1024 * 1024
+_FATAL_MARKERS = ("Windows fatal exception", "Fatal Python error")
 
 _USER_PATH_RE = re.compile(r"([A-Za-z]:\\Users\\|/home/|/Users/)([^\\/:\s]+)")
 _SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]+)", re.IGNORECASE)
@@ -51,6 +55,39 @@ class CrashReporter:
         else:
             self.opt_in = bool(data.get("opt_in", False))
         self._installed = False
+        self._native_handle = None
+
+    @property
+    def native_log_path(self) -> Path:
+        return self._crash_dir / NATIVE_LOG_NAME
+
+    def previous_native_fault(self) -> str | None:
+        try:
+            text = self.native_log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        last_run = text.rsplit("\n--- ", 1)[-1]
+        for line in last_run.splitlines():
+            if line.startswith(_FATAL_MARKERS):
+                return line.strip()
+        return None
+
+    def enable_native_log(self) -> Path | None:
+        if self._native_handle is not None:
+            return self.native_log_path
+        path = self.native_log_path
+        try:
+            self._crash_dir.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.stat().st_size > NATIVE_LOG_MAX_BYTES:
+                path.replace(path.with_name(NATIVE_LOG_NAME + ".1"))
+            handle = open(path, "a", encoding="utf-8")
+            handle.write(f"\n--- {datetime.now().isoformat(timespec='seconds')} pid {os.getpid()} {version.APP_VERSION}\n")
+            handle.flush()
+            faulthandler.enable(file=handle, all_threads=True)
+        except (OSError, RuntimeError, ValueError):
+            return None
+        self._native_handle = handle
+        return path
 
     def set_opt_in(self, enabled: bool) -> bool:
         with self._lock:
@@ -114,6 +151,10 @@ class CrashReporter:
         if self._installed:
             return
         self._installed = True
+        fault = self.previous_native_fault()
+        if fault:
+            app_log.get("crash").error("the last run hit a native fault: %s (see %s)", fault, self.native_log_path.name)
+        self.enable_native_log()
         prev_sys_hook = sys.excepthook
         prev_thread_hook = getattr(threading, "excepthook", None)
 

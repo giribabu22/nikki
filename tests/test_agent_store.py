@@ -137,5 +137,71 @@ def test_cascade_delete_removes_events(store):
 
 def test_database_file_is_plain_sqlite(store):
     con = sqlite3.connect(str(store.path))
-    assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    row = con.execute("SELECT version FROM schema_versions WHERE component = 'agent'").fetchone()
+    assert row[0] == SCHEMA_VERSION
     con.close()
+
+
+def _old_agent_db(path):
+    from nikki.agent.store import _SCHEMA_V1
+
+    con = sqlite3.connect(str(path))
+    con.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version = 1;COMMIT;")
+    con.execute(
+        "INSERT INTO agent_tasks (id, user_request, task_type, status, created_at, updated_at)"
+        " VALUES ('t-old', 'old task', 'research', 'completed', 1.0, 1.0)"
+    )
+    con.commit()
+    con.close()
+
+
+def test_an_old_agent_db_file_still_opens(tmp_path):
+    _old_agent_db(tmp_path / "agent.db")
+    s = AgentStore(tmp_path / "agent.db", key=b"k" * 32)
+    assert s.schema_version == SCHEMA_VERSION
+    assert s.get_task("t-old")["user_request"] == "old task"
+    s.close()
+
+
+def test_old_agent_history_moves_into_nikki_db(tmp_path, monkeypatch):
+    from nikki.agent import store as store_mod
+    from nikki.core.db import Database
+
+    old = tmp_path / "agent.db"
+    _old_agent_db(old)
+    db = Database(tmp_path / "nikki.db")
+    monkeypatch.setattr(store_mod, "shared_database", lambda: db)
+    monkeypatch.setattr(store_mod, "legacy_path", lambda: old)
+    s = AgentStore(key=b"k" * 32)
+    assert s.path == tmp_path / "nikki.db"
+    assert s.get_task("t-old")["status"] == "completed"
+    assert not old.exists() and (tmp_path / "agent.db.migrated").exists()
+    again = AgentStore(key=b"k" * 32)
+    assert [t["id"] for t in again.list_tasks()] == ["t-old"]
+    db.close()
+
+
+def test_the_audit_log_sees_steps_and_approvals_without_typed_values(store, tmp_path):
+    from nikki.core import audit
+    from nikki.core.db import Database
+
+    db = Database(tmp_path / "audit.db")
+    log = audit.AuditLog(db, key=b"a" * 32)
+    audit.reset_shared_for_tests(log)
+    try:
+        tid = store.create_task("log in to my bank", "interactive")
+        ev = store.add_event(tid, "browser", "browser_type", {"ref": "e3", "text": "s3cret-value"}, "fill")
+        store.finish_event(ev, "done", verdict="verified")
+        ap = store.create_approval(tid, ev, "h", "Type into the password box", ttl_s=60)
+        store.decide_approval(ap, True, "voice")
+        store.update_task(tid, status="completed", result_summary="Logged in.")
+        rows = list(reversed(log.recent(task_id=tid)))
+        assert [(r["kind"], r["outcome"]) for r in rows] == [
+            ("task", "started"), ("tool", "verified"), ("approval", "approved"), ("task", "completed")
+        ]
+        assert rows[1]["name"] == "browser_type" and rows[1]["risk"] == "fill"
+        assert all("s3cret-value" not in (r["args"] or "") for r in rows)
+        assert log.verify() == (True, None)
+    finally:
+        audit.reset_shared_for_tests(None)
+        db.close()

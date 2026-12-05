@@ -1,4 +1,4 @@
-"""data/agent.db: tasks, their action events and approvals.
+"""Agent tasks, their action events and approvals, kept in data/nikki.db.
 
 Never stores typed values, cookies, page text or screenshots. Arguments
 are kept only as an HMAC whose key lives in the DPAPI keystore, so a
@@ -16,7 +16,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from nikki.core import audit
+from nikki.core.db import Database
+from nikki.core.db import shared as shared_database
+
 SCHEMA_VERSION = 1
+COMPONENT = "agent"
 _KEY_NAME = "agent_hmac_key"
 KEEP_TASKS = 200
 KEEP_DAYS = 30
@@ -42,7 +47,7 @@ CREATE INDEX ix_tasks_created ON agent_tasks(created_at);
 """
 
 
-def default_path() -> Path:
+def legacy_path() -> Path:
     from nikki.core.config import DATA_DIR
 
     return DATA_DIR / "agent.db"
@@ -80,34 +85,36 @@ class AgentStore:
         path: Optional[Path] = None,
         key: Optional[bytes] = None,
         clock: Callable[[], float] = time.time,
+        database: Optional[Database] = None,
     ) -> None:
-        self.path = Path(path) if path else default_path()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if database is not None:
+            self.database, self._owns_db = database, False
+        elif path is not None:
+            self.database, self._owns_db = Database(Path(path)), True
+        else:
+            self.database, self._owns_db = shared_database(), False
+        self.path = self.database.path
         self._key = key if key is not None else load_hmac_key()
         self._clock = clock
-        self._lock = threading.RLock()
-        self._db = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA foreign_keys = ON")
-        try:
-            self._db.execute("PRAGMA journal_mode = WAL")
-        except sqlite3.DatabaseError:
-            pass
+        self._lock = self.database.lock
+        self._db = self.database.conn
         self._migrate()
+        if database is None and path is None:
+            import_legacy(self, legacy_path())
 
     def close(self) -> None:
-        with self._lock:
-            self._db.close()
+        if self._owns_db:
+            self.database.close()
 
     def _migrate(self) -> None:
         with self._lock:
-            version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if version < 1:
-                self._db.executescript("BEGIN;" + _SCHEMA_V1 + f"PRAGMA user_version = {SCHEMA_VERSION};COMMIT;")
+            if self.database.version(COMPONENT) == 0 and self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+                self.database.set_version(COMPONENT, 1)
+            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1])
 
     @property
     def schema_version(self) -> int:
-        return int(self._db.execute("PRAGMA user_version").fetchone()[0])
+        return self.database.version(COMPONENT)
 
     def hash_args(self, value: Any) -> str:
         return hmac.new(self._key, canonical(value).encode("utf-8"), hashlib.sha256).hexdigest()
@@ -124,6 +131,7 @@ class AgentStore:
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (task_id, _clip(user_request, 1000), task_type, canonical(plan) if plan is not None else None, status, now, now),
             )
+        audit.record("task", _clip(user_request, 200), actor="user", args={"type": task_type}, outcome="started", task_id=task_id)
         return task_id
 
     def update_task(self, task_id: str, **fields: Any) -> None:
@@ -150,6 +158,15 @@ class AgentStore:
             vals.append(now)
         with self._lock:
             self._db.execute(f"UPDATE agent_tasks SET {', '.join(cols)} WHERE id = ?", (*vals, task_id))
+        if fields.get("status") in ("completed", "failed", "cancelled"):
+            audit.record(
+                "task",
+                fields.get("task_type") or "task",
+                actor="agent",
+                outcome=fields["status"],
+                detail=_clip(fields.get("result_summary"), 300),
+                task_id=task_id,
+            )
 
     def get_task(self, task_id: str) -> Optional[dict]:
         row = self._db.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
@@ -198,6 +215,21 @@ class AgentStore:
                 " completed_at = ? WHERE id = ?",
                 (status, verdict, _clip(result_summary), _clip(error), self._now(), event_id),
             )
+            row = self._db.execute(
+                "SELECT task_id, adapter, tool_name, arguments_hash, action_class FROM agent_action_events WHERE id = ?",
+                (event_id,),
+            ).fetchone()
+        if row is not None:
+            audit.record(
+                "tool",
+                row["tool_name"],
+                actor="agent",
+                risk=row["action_class"],
+                args={"adapter": row["adapter"], "args_hash": row["arguments_hash"][:16]},
+                outcome=verdict or status,
+                detail=_clip(error, 300),
+                task_id=row["task_id"],
+            )
 
     def events(self, task_id: str) -> list[dict]:
         rows = self._db.execute(
@@ -223,7 +255,20 @@ class AgentStore:
                 "WHERE id = ? AND decision = 'pending' AND expires_at > ?",
                 ("approved" if approved else "rejected", via, approval_id, self._now()),
             )
-            return cur.rowcount == 1
+            decided = cur.rowcount == 1
+            row = self._db.execute(
+                "SELECT task_id, summary FROM action_approvals WHERE id = ?", (approval_id,)
+            ).fetchone()
+        if decided and row is not None:
+            audit.record(
+                "approval",
+                row["summary"],
+                actor="user",
+                args={"via": via},
+                outcome="approved" if approved else "rejected",
+                task_id=row["task_id"],
+            )
+        return decided
 
     def consume_approval(self, approval_id: str, action_hash: str) -> bool:
         with self._lock:
@@ -262,6 +307,25 @@ class AgentStore:
                 (cutoff, int(keep)),
             )
             return cur.rowcount
+
+
+def import_legacy(store: AgentStore, old: Path) -> int:
+    if not old.exists() or old.resolve() == Path(store.path).resolve():
+        return 0
+    moved = 0
+    try:
+        with store._lock:
+            store._db.execute("ATTACH DATABASE ? AS legacy", (str(old),))
+            try:
+                for table in ("agent_tasks", "agent_action_events", "action_approvals"):
+                    cur = store._db.execute(f"INSERT OR IGNORE INTO main.{table} SELECT * FROM legacy.{table}")
+                    moved += max(cur.rowcount, 0)
+            finally:
+                store._db.execute("DETACH DATABASE legacy")
+        old.rename(old.with_name(old.name + ".migrated"))
+    except (sqlite3.DatabaseError, OSError):
+        pass
+    return moved
 
 
 _shared: Optional[AgentStore] = None

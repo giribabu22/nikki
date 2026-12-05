@@ -1,5 +1,5 @@
 """Hub › Tasks: the web task running now (with Pause, Resume, Stop and
-Take control), past tasks from data/agent.db with their verdicts, the
+Take control), past tasks from data/nikki.db with their verdicts, the
 agent policy the user may change, and the limits in force.
 
 It never starts the agent browser or the task runner by itself: it shows

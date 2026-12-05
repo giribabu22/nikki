@@ -112,3 +112,98 @@ def test_module_record_never_raises(monkeypatch):
         assert audit.record("tool", "x") is None
     finally:
         audit.reset_shared_for_tests(None)
+
+
+@pytest.fixture
+def audited(db):
+    log = audit.AuditLog(db, key=b"k" * 32)
+    audit.reset_shared_for_tests(log)
+    yield log
+    audit.reset_shared_for_tests(None)
+
+
+def _registry(risk, handler):
+    from nikki.core.intents import Intent, IntentRegistry
+
+    reg = IntentRegistry()
+    reg.register(Intent(name="DO_THING", risk=risk, matcher=["do the thing"], handler=handler))
+    return reg
+
+
+def test_every_dispatched_intent_is_audited(audited):
+    from types import SimpleNamespace
+
+    from nikki.core.intents import ActionResult, Risk
+
+    reg = _registry(Risk.LOW, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
+    reg.dispatch(SimpleNamespace(), "do the thing", source="voice")
+    row = audited.recent()[0]
+    assert (row["kind"], row["name"], row["actor"], row["risk"], row["outcome"]) == (
+        "intent", "DO_THING", "user", "low", "ok"
+    )
+    assert "do the thing" in row["args"]
+
+
+def test_a_crashing_handler_is_audited_as_an_error(audited):
+    from types import SimpleNamespace
+
+    from nikki.core.intents import Risk
+
+    def boom(*a, **k):
+        raise ValueError("no window")
+
+    _registry(Risk.LOW, boom).dispatch(SimpleNamespace(), "do the thing", source="voice")
+    row = audited.recent()[0]
+    assert row["outcome"] == "error" and "no window" in row["detail"]
+
+
+def test_a_confirmation_request_is_audited(audited):
+    from types import SimpleNamespace
+
+    from nikki.core.intents import ActionResult, Risk
+
+    reg = _registry(Risk.MEDIUM, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
+    reg.dispatch(SimpleNamespace(), "do the thing", source="planner")
+    row = audited.recent()[0]
+    assert (row["actor"], row["risk"], row["outcome"]) == ("planner", "medium", "asked to confirm")
+
+
+def test_mcp_tool_calls_are_audited(audited):
+    import asyncio
+
+    from nikki.core.mcp.tool_executor import ToolExecutor
+
+    class Conn:
+        async def call_tool(self, name, args):
+            return "CPU Load 3%"
+
+    ex = ToolExecutor(Conn())
+    asyncio.run(ex.execute("detailed_system_summary", {}))
+    asyncio.run(ex.execute("kill_process", {"pid": 999999}))
+    rows = list(reversed(audited.recent()))
+    assert [(r["kind"], r["name"], r["outcome"]) for r in rows] == [
+        ("mcp", "detailed_system_summary", "ok"), ("mcp", "kill_process", "asked to confirm")
+    ]
+    assert rows[1]["risk"] == "destructive"
+
+
+def test_planner_refusals_and_confirm_requests_are_audited(audited):
+    from unittest.mock import patch
+
+    from nikki.ai import threads
+    from nikki.ai.planner import AIPlanner
+    from nikki.automation import commands
+    from nikki.automation.command_intents import register_all_intents
+    from nikki.core.state import NikkiState
+
+    register_all_intents(commands)
+    state = NikkiState()
+    state.threads = threads.ThreadStore()
+    planner = AIPlanner(state)
+    planner.execute_tool("open_app", {"app_name": "notepad"})
+    with patch.object(planner, "_map_tool_to_command", return_value="clear all memory"):
+        planner.execute_tool("forget_all", {})
+    rows = list(reversed(audited.recent()))
+    assert [(r["actor"], r["risk"], r["outcome"]) for r in rows] == [
+        ("ai_planner", "medium", "asked to confirm"), ("ai_planner", "high", "refused")
+    ]

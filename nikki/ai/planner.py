@@ -14,10 +14,10 @@ from typing import Any, Optional
 
 from nikki.ai import llm, threads
 from nikki.automation import ui_automation, ui_policy
-from nikki.core import debug_log, settings
+from nikki.core import audit, debug_log, settings
 from nikki.perception import win32_windows
 from nikki.interaction import tts
-from nikki.core.intents import ActionResult, REGISTRY, Risk
+from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent
 
 _MAX_PLANNER_STEPS = 5
 _HANDOFF_TOOLS = frozenset({"run_web_task"})
@@ -1025,6 +1025,8 @@ class AIPlanner:
             return self._list_windows()
 
         if tool_name == "click_control" and ui_policy.is_destructive(str(args.get("control", ""))):
+            audit.record("tool", tool_name, actor="ai_planner", risk="destructive",
+                         args={"control": str(args.get("control", ""))[:120]}, outcome="refused")
             return ActionResult(intent="UI_CLICK_CONTROL", ok=False,
                                 data={"for_model": {"error": "destructive_needs_user",
                                                     "hint": "Ask the user to say this click themselves."}})
@@ -1061,6 +1063,7 @@ class AIPlanner:
         if matched:
             intent, match_info = matched
             if intent.risk == Risk.HIGH:
+                audit_intent(intent, command_text, "ai_planner", "refused")
                 return ActionResult(intent=intent.name, ok=False, speech="This action is restricted.")
 
             if intent.risk == Risk.MEDIUM:
@@ -1073,6 +1076,7 @@ class AIPlanner:
                         self.state.threads.open(threads.CONFIRM, q, context={
                             "pending_intent": intent.name, "text": command_text, "source": "ai_planner",
                             "match_info": match_info})
+                    audit_intent(intent, command_text, "ai_planner", "asked to confirm")
                     self._say(q)
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 

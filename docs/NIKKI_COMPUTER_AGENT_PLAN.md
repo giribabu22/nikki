@@ -17,9 +17,9 @@ orchestrator, and fits everything into the 8 GB, CPU-only budget.
 
 | Phase | Gives Nikki | Size | Depends on | Status |
 |---|---|---|---|---|
-| A0 Land and measure | In-flight web-goal work committed; CPU-only baseline numbers | S | – | open |
+| A0 Land and measure | In-flight web-goal work committed; CPU-only baseline numbers | S | – | code in (f9795f6, 4405b52); baselines running |
 | A1 Fit in 8 GB | Model residency rules, quantized SmolLM, lazy servers, a measured budget | M | A0 | open |
-| A2 One database, one audit log | `data/nikki.db` (SQLite), every action audited, agent.db folded in | M | A0 | open |
+| A2 One database, one audit log | `data/nikki.db` (SQLite), every action audited, agent.db folded in | M | A0 | done |
 | A3 One tool registry | Every intent and MCP tool described once: schema, action class, permission, verifier | M | A2 | open |
 | A4 One orchestrator | Any multi-step goal runs through the agent's runner with every adapter | L | A3 | open |
 | A5 Files and apps as agent tools | Safe file operations with undo; app and window control through UIA | M–L | A4 | open |
@@ -331,12 +331,16 @@ Rules:
 
 ## 7. Memory and data: `data/nikki.db`
 
-SQLite in WAL mode, one file, opened through `nikki/core/db.py` (new). `agent.db`'s three
-tables are folded in during A2. Other stores move in B2, each behind its existing class
-so consumers don't change.
+SQLite in WAL mode, one file, opened through `nikki/core/db.py`. Each component migrates
+its own tables with `Database.ensure_schema(component, migrations)`; versions live in
+`schema_versions`. Built in A2: `audit_log`, and `agent.db`'s three tables
+(`agent_tasks`, `agent_action_events`, `action_approvals`) moved in under their old names;
+an old `agent.db` is copied in once and renamed `agent.db.migrated`. The `tasks` /
+`task_steps` / `approvals` shapes below replace them when A4 generalises the runner.
+Other stores move in B2, each behind its existing class so consumers don't change.
 
 ```sql
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE schema_versions (component TEXT PRIMARY KEY, version INTEGER NOT NULL, updated_at REAL NOT NULL);
 
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY, goal_text TEXT NOT NULL, goal_kind TEXT NOT NULL, goal_slots TEXT,
@@ -357,9 +361,9 @@ CREATE TABLE approvals (
   decided_via TEXT, expires_at REAL NOT NULL, consumed_at REAL, created_at REAL NOT NULL);
 
 CREATE TABLE audit_log (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor TEXT NOT NULL,
-  source TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT, action_class TEXT, risk TEXT,
-  task_id TEXT, summary TEXT NOT NULL, outcome TEXT, prev_hmac TEXT NOT NULL, hmac TEXT NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL,
+  kind TEXT NOT NULL, name TEXT NOT NULL, risk TEXT, args TEXT, outcome TEXT,
+  detail TEXT, task_id TEXT, prev_mac TEXT NOT NULL, mac TEXT NOT NULL);
 
 CREATE TABLE undo_log (
   id TEXT PRIMARY KEY, step_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL,
@@ -379,13 +383,16 @@ CREATE TABLE workflows (
 
 CREATE INDEX ix_steps_task ON task_steps(task_id, seq);
 CREATE INDEX ix_tasks_created ON tasks(created_at);
-CREATE INDEX ix_audit_at ON audit_log(at);
+CREATE INDEX idx_audit_ts ON audit_log(ts);
 CREATE INDEX ix_memories_kind ON memories(kind, updated_at);
 ```
 
-- `audit_log` is append-only and chained: each row's `hmac` = HMAC(key, prev_hmac +
-  row). The key comes from `keystore.py`; this reuses the agent store's existing HMAC
-  key. "Verify the log" is a test and a Hub button.
+- `audit_log` is append-only and chained: each row's `mac` = HMAC(key, prev_mac +
+  row). The key is its own `audit_hmac_key` in `keystore.py`. `kind` is `intent`, `mcp`,
+  `tool` (an agent step), `approval` or `task`; `actor` is `user`, `nikki`, `agent` or the
+  source (`ai_planner`, `gesture`, ...). Agent steps carry only the arguments' hash;
+  other `args` pass through `audit.redact`, which blanks password/token/OTP/card-like
+  keys. `audit.verify()` names the first broken row; a Hub button for it is still to do.
 - `args_redacted` never holds typed text, passwords or file contents. It keeps the shape
   ("text: 14 chars"), the same rule `agent/store.py` follows today.
 - Short-term memory stays in-process: the conversation context, the session journal (14
@@ -586,7 +593,7 @@ triggers that start tasks, macOS/Linux, a local vision model.
 ### A2 One database, one audit log · M
 
 1. `core/db.py`: connection factory, `PRAGMA journal_mode=WAL`, versioned migrations
-   in code (`meta.schema_version`).
+   in code, one version per component in the `schema_versions` table.
 2. `core/audit.py`: `record()`, `verify()`, and the HMAC chain with the keystore key.
 3. `agent/store.py`: write to `nikki.db`; a one-time migration copies `agent.db` rows,
    then renames it to `agent.db.migrated`.

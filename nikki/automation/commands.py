@@ -25,7 +25,7 @@ from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import REGISTRY, respond, Risk
+from nikki.core.intents import REGISTRY, audit_intent, outcome_of, respond, Risk
 from nikki.automation import command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
@@ -808,6 +808,7 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
                 source = thread.context.get("source", "voice")
                 browser = thread.context.get("browser", None)
                 res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source)
+                audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
                 if res:
                     respond(state, res, source=source)
         else:

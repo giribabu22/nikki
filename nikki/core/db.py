@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional, Sequence
@@ -65,20 +66,21 @@ class Database:
         row = self.one("SELECT version FROM schema_versions WHERE component = ?", (component,))
         return int(row["version"]) if row else 0
 
-    def ensure_schema(self, component: str, migrations: Sequence[str]) -> int:
-        import time
+    def set_version(self, component: str, version: int) -> None:
+        self.execute(
+            "INSERT INTO schema_versions (component, version, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(component) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at",
+            (component, int(version), time.time()),
+        )
 
+    def ensure_schema(self, component: str, migrations: Sequence[str]) -> int:
         with self.lock:
             current = self.version(component)
             for target in range(current + 1, len(migrations) + 1):
                 with self.transaction() as conn:
                     for statement in _statements(migrations[target - 1]):
                         conn.execute(statement)
-                    conn.execute(
-                        "INSERT INTO schema_versions (component, version, updated_at) VALUES (?, ?, ?) "
-                        "ON CONFLICT(component) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at",
-                        (component, target, time.time()),
-                    )
+                    self.set_version(component, target)
             return self.version(component)
 
 

@@ -242,6 +242,7 @@ class IntentRegistry:
                 emotion="curious",
                 follow_up=("confirm", q, thread_ctx),
             )
+            audit_intent(intent, text, source, "asked to confirm")
             reason = f"I asked for confirmation because you requested {speech_arbiter.quote_snippet(text)}."
             scope = trace.reason_scope(reason, source="confirm") if trace is not None else contextlib.nullcontext()
             with scope:
@@ -258,16 +259,43 @@ class IntentRegistry:
             with scope:
                 try:
                     res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
+                    audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
                     if res:
                         respond(state, res, source=source)
                     return res
                 except Exception as exc:
                     debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                    audit_intent(intent, text, source, "error", detail=str(exc), confirmed=confirmed)
                     failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
                     respond(state, failed, source=source)
                     return failed
 
         return None
+
+
+def outcome_of(res: Any) -> str:
+    if res is None:
+        return "no result"
+    ok = getattr(res, "ok", None)
+    if ok is None:
+        return "done"
+    return "ok" if ok else "failed"
+
+
+def audit_intent(
+    intent: Intent, text: str, source: str, outcome: str, detail: str | None = None, confirmed: bool = False
+) -> None:
+    from nikki.core import audit
+
+    audit.record(
+        "intent",
+        intent.name,
+        actor="user" if source == "voice" or source == "text" else source,
+        risk=intent.risk.value if isinstance(intent.risk, Risk) else str(intent.risk),
+        args={"text": text[:200], "source": source, "confirmed": confirmed},
+        outcome=outcome,
+        detail=detail,
+    )
 
 
 REGISTRY = IntentRegistry()

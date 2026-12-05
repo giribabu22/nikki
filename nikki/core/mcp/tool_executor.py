@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, Optional
 
-from nikki.core import debug_log
+from nikki.core import audit, debug_log
 from nikki.core.mcp.connection_manager import ConnectionManager
 from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
 from nikki.core.mcp.security.permission_manager import PermissionManager
@@ -63,6 +63,7 @@ class ToolExecutor:
         is_allowed, reason = PermissionManager.validate_tool_call(tool_name, arguments)
         if not is_allowed:
             debug_log.log("mcp", action="blocked", reason=reason, tool=tool_name)
+            _audit(tool_name, arguments, None, "blocked", reason, confirmed)
             return f"Action blocked: {reason}"
 
         risk_mode = RiskEngine.evaluate(tool_name, arguments)
@@ -71,11 +72,13 @@ class ToolExecutor:
             if not confirmed:
                 prompt = self.confirmation.create_confirmation_prompt(tool_name, arguments, risk_mode)
                 debug_log.log("mcp", action="needs_confirmation", mode=risk_mode.value, tool=tool_name)
+                _audit(tool_name, arguments, risk_mode, "asked to confirm", None, confirmed)
                 return f"CONFIRMATION_REQUIRED: {prompt}"
             elif risk_mode == RiskMode.DESTRUCTIVE:
                 ui_approved = self.confirmation.request_ui_approval(tool_name, arguments, risk_mode)
                 if not ui_approved:
                     debug_log.log("mcp", action="ui_cancelled", tool=tool_name)
+                    _audit(tool_name, arguments, risk_mode, "cancelled", None, confirmed)
                     return f"Action '{tool_name}' was cancelled in the confirmation dialog."
 
         timeout_s = _OPERATION_TIMEOUTS.get(tool_name, _DEFAULT_TIMEOUT_S)
@@ -88,10 +91,28 @@ class ToolExecutor:
             )
         except asyncio.TimeoutError:
             debug_log.log("mcp", action="timeout", tool=tool_name, timeout=timeout_s)
+            _audit(tool_name, arguments, risk_mode, "timeout", None, confirmed)
             return f"Operation '{tool_name}' timed out after {timeout_s:.0f} seconds."
         except Exception as e:
             debug_log.log("mcp", action="exec_failed", tool=tool_name, error=str(e))
+            _audit(tool_name, arguments, risk_mode, "error", str(e), confirmed)
             return f"Error executing '{tool_name}': {str(e)}"
 
         sanitized = OutputSanitizer.sanitize(tool_name, raw_result)
+        _audit(tool_name, arguments, risk_mode, "ok", None, confirmed)
         return sanitized
+
+
+def _audit(
+    tool_name: str, arguments: Dict[str, Any], risk_mode: Optional[RiskMode], outcome: str,
+    detail: Optional[str], confirmed: bool,
+) -> None:
+    audit.record(
+        "mcp",
+        tool_name,
+        actor="nikki",
+        risk=risk_mode.value if risk_mode is not None else None,
+        args={"arguments": arguments, "confirmed": confirmed},
+        outcome=outcome,
+        detail=detail,
+    )

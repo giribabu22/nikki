@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods, ollama_manager, reply_guard, smol_brain
+from nikki.ai import local_brain, moods, ollama_manager, reply_guard, router, smol_brain
 from nikki.core import debug_log, latency
 from nikki.ai.routine import bucket_for_hour, phase_for_hour
 
@@ -306,8 +306,11 @@ _model_cooling_until: dict[str, float] = {}
 _no_tools_models: set[str] = set()
 
 
+_Endpoint = router.Endpoint
+
+
 def _is_smol(endpoint) -> bool:
-    return smol_brain.is_endpoint(endpoint.base_url) and endpoint.model == smol_brain.model_id()
+    return router.is_smol(endpoint)
 
 
 def _note_http_error(endpoint, exc: requests.HTTPError, action: str = "") -> None:
@@ -328,19 +331,11 @@ def _mark_local_unhealthy(endpoint) -> None:
         local_brain.mark_unhealthy()
 
 
-class _Endpoint(NamedTuple):
-    base_url: str
-    model: str
-    api_key: str
-    local: bool
-
-
 def _endpoints() -> list[_Endpoint]:
     """Where a request goes, in order: SmolLM (the default brain) when it's
     up, then the on-device brain, then the cloud when a key is set -- so a
     local failure mid-session still gets an answer if one is configured."""
-    smol = [_Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)] if smol_brain.ready() else []
-    return smol + _other_endpoints()
+    return router.endpoints_for("chat", other_endpoints=_other_endpoints())
 
 
 def _work_endpoints(action: str) -> list[_Endpoint]:
@@ -349,21 +344,19 @@ def _work_endpoints(action: str) -> list[_Endpoint]:
     never SmolLM while one exists (it can't call tools and is too small to
     read web pages), then the other brains, skipping models already known to
     refuse tools. "work" still falls back to SmolLM when nothing else answers."""
-    lead: list[_Endpoint] = []
-    tools = smol_brain.tools_model()
-    if tools:
-        lead.append(_Endpoint(smol_brain.base_url(), tools, "ollama", True))
-    smol = [_Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)] if smol_brain.ready() else []
-    rest = [e for e in _other_endpoints() if not any(e.base_url == l.base_url and e.model == l.model for l in lead)]
-    if action == "tools":
-        ordered = lead + ([] if lead else smol) + rest
-        return [e for e in ordered if e.model not in _no_tools_models]
-    return lead + rest + smol if lead else smol + rest
+    return router.endpoints_for(
+        action,
+        other_endpoints=_other_endpoints(),
+        no_tools_models=_no_tools_models,
+    )
 
 
 def tools_available() -> bool:
     """Some brain other than SmolLM is there to take tool calls."""
-    return any(not _is_smol(e) for e in _work_endpoints("tools"))
+    return router.tools_available(
+        other_endpoints=_other_endpoints(),
+        no_tools_models=_no_tools_models,
+    )
 
 
 def _other_endpoints() -> list[_Endpoint]:

@@ -87,3 +87,21 @@ def test_scripted_fixture_run_is_measured():
     assert report.view["status"] == "completed" and report.view["verdict"] == "verified"
     assert report.approvals == 1 and len(report.step_seconds) == 4
     assert measure.AGENT_BROWSER in report.stats and report.stats[measure.AGENT_BROWSER].peak_rss > 0
+
+
+def test_ollama_is_its_own_group():
+    assert measure.own_group("ollama.exe", ["ollama.exe", "runner", "--model", "x"], 7, 1) == "ollama (models)"
+
+
+def test_cpu_only_makes_a_no_gpu_copy_of_the_tools_model(monkeypatch):
+    from nikki.ai import ollama_manager
+
+    made = []
+    monkeypatch.setattr(ollama_manager, "create_model", lambda name, tag, params: made.append((name, tag, params)) or (True, "ok"))
+    monkeypatch.setattr(ollama_manager, "prepare_brain", lambda: "brain: ready")
+    monkeypatch.delenv("NIKKI_TOOLS_MODEL", raising=False)
+    note = measure.prepare_tools_model("qwen2.5:1.5b-instruct", cpu_only=True)
+    assert made == [("nikki-cpu-qwen2.5-1.5b-instruct", "qwen2.5:1.5b-instruct", {"num_gpu": 0})]
+    assert measure.os.environ["NIKKI_TOOLS_MODEL"] == "nikki-cpu-qwen2.5-1.5b-instruct"
+    assert note.startswith("Tools model: nikki-cpu-qwen2.5-1.5b-instruct (CPU only)")
+    monkeypatch.delenv("NIKKI_TOOLS_MODEL", raising=False)

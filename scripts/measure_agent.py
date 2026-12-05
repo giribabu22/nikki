@@ -5,7 +5,7 @@ prompt size.
     python scripts/measure_agent.py snapshot [--seconds 5]
     python scripts/measure_agent.py run [--site fixture|web] [--model scripted|live]
                                         [--backend local|cloud] [--goal TEXT] [--steps N]
-                                        [--visible] [--out FILE]
+                                        [--visible] [--out FILE] [--tools-model TAG] [--cpu-only]
 
 snapshot   samples the Nikki processes already running (the app, local_llm_server,
            every MCP server, the agent's Edge) without starting anything.
@@ -22,6 +22,8 @@ run        runs one agent task and samples while it runs.
 
 Approvals are accepted (--approve yes, the default) or refused (--approve no).
 --kind research runs the research skill. --out appends a Markdown report to a file.
+--tools-model picks the Ollama model that takes tool calls (default: the best installed one).
+--cpu-only runs it from a copy with no GPU layers, to measure an 8 GB CPU-only machine on this one.
 """
 from __future__ import annotations
 
@@ -47,6 +49,7 @@ BROWSER_EXES = frozenset({"msedge.exe", "chrome.exe", "chromium.exe", "headless_
 AGENT_BROWSER = "agent browser"
 NIKKI_BROWSER = "nikki browser (music, meet)"
 DRIVER = "playwright driver"
+OLLAMA = "ollama (models)"
 SELF = "this script"
 _MCP_RE = re.compile(r"nikki[./\\]core[./\\]mcp[./\\]servers[./\\](\w+)")
 
@@ -67,6 +70,8 @@ def own_group(name: str, cmdline: Iterable[str], pid: int, self_pid: int) -> Opt
         return f"mcp: {tail[0].rsplit('.', 1)[-1]}" if tail else "mcp: ?"
     if low.endswith("unified_server.py") or "unified_server.py " in low:
         return "mcp: windows_automation (external)"
+    if exe in ("ollama.exe", "ollama"):
+        return OLLAMA
     if exe in BROWSER_EXES and ".browser_profile-agent" in low:
         return AGENT_BROWSER
     if exe.startswith("nikki") or "nikki.main" in low or "nikki/main.py" in low:
@@ -331,6 +336,30 @@ def start_local_brain(timeout_s: float = 300.0) -> float:
     return time.perf_counter() - started
 
 
+def cpu_variant(tag: str) -> str:
+    from nikki.ai import ollama_manager
+
+    name = "nikki-cpu-" + tag.replace(":", "-").replace("/", "-")
+    ok, msg = ollama_manager.create_model(name, tag, {"num_gpu": 0})
+    if not ok:
+        raise SystemExit(f"couldn't make a CPU-only copy of {tag}: {msg}")
+    return name
+
+
+def prepare_tools_model(tag: Optional[str], cpu_only: bool) -> str:
+    from nikki.ai import ollama_manager
+
+    tag = (tag or os.getenv("NIKKI_TOOLS_MODEL", "")).strip()
+    if not tag:
+        tag = ollama_manager.choose_tools_model(ollama_manager.list_models_detailed())
+    if tag and cpu_only:
+        tag = cpu_variant(tag)
+    if tag:
+        os.environ["NIKKI_TOOLS_MODEL"] = tag
+    status = ollama_manager.prepare_brain()
+    return f"Tools model: {tag or 'none'}{' (CPU only)' if cpu_only else ''}; {status}"
+
+
 def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, visible: bool,
              kind: str = "generic", approve_all: bool = True) -> Report:
     from nikki.agent.adapters import BrowserAdapter, to_outcome
@@ -359,7 +388,7 @@ def run_task(site: str, model_kind: str, goal: Optional[str], max_steps: int, vi
             notes.append(f"Model: live, on-device {local_brain.model_id()} on {os.getenv('NIKKI_LOCAL_LLM_DEVICE') or 'default device'}, "
                          f"loaded in {waited:.0f} s (not counted below)")
         else:
-            notes.append("Model: live, cloud backend")
+            notes.append("Model: live, through llm.py (SmolLM chats; tool calls go to the tools model)")
     goal = goal or default_goal
     if site == "fixture":
         sys.path.insert(0, str(ROOT / "tests"))
@@ -458,6 +487,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run.add_argument("--approve", choices=("yes", "no"), default="yes")
     run.add_argument("--visible", action="store_true")
     run.add_argument("--out")
+    run.add_argument("--tools-model", help="Ollama tag that takes the agent's tool calls")
+    run.add_argument("--cpu-only", action="store_true", help="run the tools model with no GPU layers")
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
@@ -472,7 +503,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.cmd == "snapshot":
         report = snapshot(args.seconds)
     else:
+        brain_note = prepare_tools_model(args.tools_model, args.cpu_only) if args.model == "live" else ""
         report = run_task(args.site, args.model, args.goal, args.steps, args.visible, args.kind, args.approve == "yes")
+        if brain_note:
+            report.notes.insert(0, brain_note)
     text = render(report)
     print(text)
     if args.out:

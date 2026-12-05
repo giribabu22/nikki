@@ -431,6 +431,26 @@ def _stream_conversational_response(
             )
 
 
+_PROACTIVE_HISTORY_TURNS = 6
+_PROACTIVE_HISTORY_CHARS = 1200
+
+
+def _recent_conversation(state: Any) -> str:
+    conv = getattr(state, "conversation", None)
+    if conv is None or not hasattr(conv, "build_history"):
+        return ""
+    speaker = {"user": "Them", "assistant": "You"}
+    try:
+        turns = conv.build_history(max_turns=_PROACTIVE_HISTORY_TURNS, max_chars=_PROACTIVE_HISTORY_CHARS)
+        if not isinstance(turns, list):
+            return ""
+        return "\n".join(
+            f"{speaker.get(t['role'], t['role'])}: {t['content']}" for t in turns if isinstance(t, dict) and t.get("content")
+        )
+    except Exception:
+        return ""
+
+
 def evaluate_proactive_opportunity(
     state: Any,
     event_type: str,
@@ -472,10 +492,12 @@ def evaluate_proactive_opportunity(
     active_app = ctx.get("app") or ctx.get("recent_app") or ""
 
     system_instruction = (
-        "You are Nikki's autonomous social brain and caring desktop companion.\n"
-        "Your task is to decide whether Nikki should speak aloud to the user "
-        "or remain completely silent.\n\n"
+        "You are Nikki, the user's caring desktop companion. " + llm.IDENTITY + "\n"
+        "Something just happened on their PC. Decide whether you should say something "
+        "aloud or stay completely silent.\n\n"
         "RULES:\n"
+        "- If you speak, it is you talking to them directly, in first person, "
+        "and it should fit what you two were just talking about.\n"
         "- Default to SILENCE (should_speak: false) ~80% of the time. "
         "Only speak if you have a genuinely witty, observant, empathetic, "
         "caring, or helpful line.\n"
@@ -495,8 +517,12 @@ def evaluate_proactive_opportunity(
     user_event_desc = (
         f"Event: {event_type}\n"
         f"Details: {json.dumps(ctx, default=str)}\n"
-        f"Nikki's mood: {mood}, Affection: {affection}, Active app: {active_app}"
+        f"Your mood: {mood}, Affection: {affection}, Active app: {active_app}"
     )
+
+    recent = _recent_conversation(state)
+    if recent:
+        user_event_desc = f"What you two said recently:\n{recent}\n\n{user_event_desc}"
 
     messages = [
         {"role": "system", "content": system_instruction},
@@ -523,6 +549,9 @@ def evaluate_proactive_opportunity(
         speech = str(data.get("speech", "")).strip()
 
         if not should_speak or not speech:
+            return None
+        if reply_guard.is_out_of_character(speech):
+            debug_log.log("intelligence", action="evaluate_proactive", status="out_of_character")
             return None
 
         raw_emotion = data.get("emotion")

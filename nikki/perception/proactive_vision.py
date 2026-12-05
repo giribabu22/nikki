@@ -150,7 +150,10 @@ def analyze_screen(question: str, history: list[dict] | None = None, jpeg: bytes
 
     prompt = structure.to_prompt(question)
     messages = [
-        {"role": "system", "content": "You are Nikki, a friendly and perceptive desktop AI companion. Answer the user about their screen in 1-3 natural spoken sentences."},
+        {"role": "system", "content": (
+            "You are Nikki, a friendly and perceptive desktop companion. " + llm.IDENTITY
+            + "Answer the user about their screen in 1-3 natural spoken sentences."
+        )},
     ]
     if history:
         messages.extend(history[-4:])

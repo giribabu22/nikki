@@ -232,3 +232,51 @@ def test_evaluate_proactive_suppresses_repetitive_comment(monkeypatch):
 
     res = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "code", "cooldown_s": 0})
     assert res is None
+
+
+def _state_with_real_conversation():
+    from nikki.ai.conversation import ConversationContext
+
+    state = DummyState()
+    state.conversation = ConversationContext()
+    state.conversation.add_user("I'm stuck on the login bug")
+    state.conversation.add_spoken("Let's look at the token check first.")
+    return state
+
+
+def test_proactive_brain_sees_the_recent_conversation_and_speaks_as_herself(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+    seen = []
+
+    def fake_chat(messages, **kwargs):
+        seen.extend(messages)
+        return '{"should_speak": true, "speech": "Did the token fix work?", "emotion": "curious"}'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    res = intelligence.evaluate_proactive_opportunity(
+        _state_with_real_conversation(), "app_focused", {"app": "code", "cooldown_s": 0}
+    )
+    assert res is not None and res.speech == "Did the token fix work?"
+    system, user = seen[0]["content"], seen[1]["content"]
+    assert llm.IDENTITY in system
+    assert "Nikki's autonomous social brain" not in system
+    assert "Them: I'm stuck on the login bug" in user
+    assert "You: Let's look at the token check first." in user
+
+
+def test_proactive_line_that_breaks_character_stays_silent(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(
+        llm, "chat",
+        lambda *_a, **_k: '{"should_speak": true, "speech": "As a chatbot for Nikki, I noticed VS Code.", "emotion": "happy"}',
+    )
+    state = DummyState()
+    assert intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": "code", "cooldown_s": 0}) is None
+
+
+def test_every_nikki_voice_carries_identity_capabilities_and_memory():
+    assert llm.IDENTITY in llm._SYSTEM_PROMPT
+    assert llm.CAPABILITIES in llm._SYSTEM_PROMPT
+    assert llm.MEMORY_NOTE in llm._SYSTEM_PROMPT
+    assert llm.IDENTITY in llm._STRUCTURED_SYSTEM_PROMPT
+    assert llm.IDENTITY in llm._VISION_SYSTEM

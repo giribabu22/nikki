@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -78,74 +77,78 @@ class SystemDoctorDialog(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("🩺 Fix Problems")
-        self.resize(560, 700)
-        self.setMinimumSize(520, 640)
-        self.setMinimumSize(480, 480)
-        self.setStyleSheet(
-            "QDialog { background-color: #0b0f19; color: #f8fafc; font-family: 'Segoe UI', system-ui, sans-serif; }"
-            "QFrame { background-color: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }"
-            "QLabel { color: #f8fafc; }"
-            "QPushButton { background-color: #334155; color: white; border: 1px solid #475569; border-radius: 8px; padding: 8px 16px; font-weight: 600; }"
-            "QPushButton:hover { background-color: #475569; border-color: #818cf8; }"
-        )
+        from nikki.ui.ui_material import IconBadge
+        from nikki.ui.ui_rows import Row, group
+
+        self.setWindowTitle("Fix Problems")
+        self.resize(600, 720)
+        self.setMinimumSize(480, 520)
         layout = QVBoxLayout(self)
-        layout.setSpacing(14)
-        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(16)
+        layout.setContentsMargins(24, 24, 24, 20)
 
         header = QHBoxLayout()
-        icon = QLabel("🩺")
-        icon.setStyleSheet("font-size: 28px;")
-        header.addWidget(icon)
-
+        header.setSpacing(16)
+        header.addWidget(IconBadge("repair", "blue", 52))
         title_col = QVBoxLayout()
+        title_col.setSpacing(4)
         title = QLabel("Fix Problems")
-        title.setStyleSheet("font-size: 16px; font-weight: 800; color: #a5b4fc;")
+        title.setStyleSheet("font-size: 24px; font-weight: 600;")
         subtitle = QLabel("Checks your microphone, voice, AI brain and camera, and fixes what it can.")
-        subtitle.setStyleSheet("font-size: 12px; color: #94a3b8;")
+        subtitle.setObjectName("rowSub")
+        subtitle.setWordWrap(True)
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
         header.addLayout(title_col, 1)
         layout.addLayout(header)
 
-        self._cards_layout = QVBoxLayout()
-        self._cards_layout.setSpacing(8)
-
-        self._items = {
-            "mic": self._create_status_row("🎙️ Microphone", "Checking…"),
-            "voice": self._create_status_row("🗣️ Nikki's voice", "Checking…"),
-            "stt": self._create_status_row("👂 Understanding your speech", "Checking…"),
-            "brain": self._create_status_row("🧠 AI brain", "Checking…"),
-            "cam": self._create_status_row("📷 Camera", "Checking…"),
-            "mcp": self._create_status_row("⚡ PC tools", "Checking…"),
-            "pc": self._create_status_row("💻 PC memory", "Checking…"),
-        }
-        for row in self._items.values():
-            self._cards_layout.addWidget(row["frame"])
+        self._items = {}
+        rows = []
+        for key, icon, tone, label in (
+            ("mic", "mic", "green", "Microphone"),
+            ("voice", "speaker", "pink", "Nikki's voice"),
+            ("stt", "talk", "blue", "Understanding your speech"),
+            ("brain", "brain", "purple", "AI brain"),
+            ("cam", "camera", "orange", "Camera"),
+            ("mcp", "flash", "teal", "PC tools"),
+            ("pc", "chart", "grey", "PC memory"),
+        ):
+            row = Row(icon, tone, label, "Checking…")
+            row.setMinimumHeight(64)
+            self._items[key] = {"frame": row, "title": row.title, "status": row.sub}
+            rows.append(row)
+        self._cards_layout = group(rows)
         layout.addLayout(self._cards_layout)
 
         self._progress = QProgressBar()
         self._progress.setVisible(False)
-        self._progress.setFixedHeight(12)
+        self._progress.setTextVisible(False)
+        self._progress.setFixedHeight(8)
         layout.addWidget(self._progress)
 
         self._status_summary = QLabel("Press \"Check everything\" to start.")
-        self._status_summary.setStyleSheet("color: #94a3b8; font-size: 12px; font-weight: 600;")
+        self._status_summary.setObjectName("rowSub")
+        self._status_summary.setWordWrap(True)
         layout.addWidget(self._status_summary)
+        layout.addStretch()
 
         btn_box = QHBoxLayout()
-        self._scan_btn = QPushButton("🔍 Check everything")
+        btn_box.setSpacing(10)
+        self._scan_btn = QPushButton("Check everything")
+        self._scan_btn.setCursor(Qt.PointingHandCursor)
         self._scan_btn.clicked.connect(self.run_diagnostics)
         btn_box.addWidget(self._scan_btn)
-
-        self._auto_fix_btn = QPushButton("⚡ Fix automatically")
-        self._auto_fix_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
-        self._auto_fix_btn.clicked.connect(self.run_auto_fix)
-        btn_box.addWidget(self._auto_fix_btn)
-
+        btn_box.addStretch()
         close_btn = QPushButton("Close")
+        close_btn.setProperty("variant", "text")
+        close_btn.setCursor(Qt.PointingHandCursor)
         close_btn.clicked.connect(self.accept)
         btn_box.addWidget(close_btn)
+        self._auto_fix_btn = QPushButton("Fix automatically")
+        self._auto_fix_btn.setProperty("variant", "primary")
+        self._auto_fix_btn.setCursor(Qt.PointingHandCursor)
+        self._auto_fix_btn.clicked.connect(self.run_auto_fix)
+        btn_box.addWidget(self._auto_fix_btn)
         layout.addLayout(btn_box)
         ui_polish.polish(self)
 
@@ -154,26 +157,10 @@ class SystemDoctorDialog(QDialog):
 
         QTimer.singleShot(200, self.run_diagnostics)
 
-    def _create_status_row(self, title: str, initial_text: str) -> dict:
-        frame = QFrame()
-        frame.setStyleSheet("background-color: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px;")
-        l = QHBoxLayout(frame)
-        l.setContentsMargins(10, 6, 10, 6)
-
-        lbl_t = QLabel(title)
-        lbl_t.setStyleSheet("font-weight: 700; font-size: 12px; color: #f8fafc;")
-        l.addWidget(lbl_t)
-        l.addStretch()
-
-        lbl_s = QLabel(initial_text)
-        lbl_s.setStyleSheet("font-size: 11px; font-weight: 600; color: #94a3b8;")
-        l.addWidget(lbl_s)
-        return {"frame": frame, "title": lbl_t, "status": lbl_s}
-
     def run_diagnostics(self) -> None:
         self._scan_btn.setEnabled(False)
         self._status_summary.setText("Checking… this takes a few seconds.")
-        self._status_summary.setStyleSheet("color: #3b82f6; font-size: 12px;")
+        self._status_summary.setStyleSheet("color: #3b82f6;")
 
         def _do_scan():
             results = {}
@@ -251,18 +238,19 @@ class SystemDoctorDialog(QDialog):
         for key, (ok, text) in results.items():
             if key in self._items:
                 lbl = self._items[key]["status"]
-                lbl.setText(("✓ " if ok else "⚠️ ") + text)
-                lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: " + ("#10b981;" if ok else "#f59e0b;"))
+                lbl.setText(text)
+                lbl.setStyleSheet("color: " + ("#10b981;" if ok else "#f59e0b;"))
                 if not ok:
                     issues_count += 1
 
         if issues_count == 0:
-            self._status_summary.setText("🎉 Everything looks good (all green).")
-            self._status_summary.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
+            self._status_summary.setText("Everything looks good. All green.")
+            self._status_summary.setStyleSheet("color: #10b981;")
             self._auto_fix_btn.setEnabled(False)
         else:
-            self._status_summary.setText(f"Found {issues_count} problem(s). Press \"Fix automatically\" to try fixing them.")
-            self._status_summary.setStyleSheet("color: #f59e0b; font-weight: bold; font-size: 12px;")
+            noun = "problem" if issues_count == 1 else "problems"
+            self._status_summary.setText(f"Found {issues_count} {noun}. Press Fix automatically to try fixing them.")
+            self._status_summary.setStyleSheet("color: #f59e0b;")
             self._auto_fix_btn.setEnabled(True)
 
     def run_auto_fix(self) -> None:
@@ -291,8 +279,8 @@ class SystemDoctorDialog(QDialog):
 
     def _on_fix_finished(self, ok: bool, msg: str) -> None:
         self._progress.setVisible(False)
-        self._status_summary.setText(f"✓ Done: {msg}")
-        self._status_summary.setStyleSheet("color: #10b981; font-weight: bold; font-size: 12px;")
+        self._status_summary.setText(f"Done: {msg}")
+        self._status_summary.setStyleSheet("color: #10b981;")
         self.run_diagnostics()
 
 

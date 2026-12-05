@@ -7,6 +7,7 @@ MEDIUM: confirmed first, HIGH: prohibited).
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 from dataclasses import dataclass, field
@@ -934,8 +935,70 @@ class PlanResult:
 _TEXT_TOOL_RE = re.compile(r"<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>", re.IGNORECASE)
 
 
-_CALL_SYNTAX_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?=\{)")
+_CALL_SYNTAX_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 _ARG_KEYS = ("arguments", "parameters", "args", "input")
+_JSON_NAMES = {"true": True, "false": False, "null": None, "True": True, "False": False, "None": None}
+
+
+def _eval_literal(node: ast.AST) -> Any:
+    if isinstance(node, ast.Name) and node.id in _JSON_NAMES:
+        return _JSON_NAMES[node.id]
+    if isinstance(node, ast.List):
+        return [_eval_literal(elt) for elt in node.elts]
+    if isinstance(node, ast.Dict):
+        keys = [_eval_literal(k) for k in node.keys if k is not None]
+        if len(keys) != len(node.keys):
+            raise ValueError("dict unpacking not supported")
+        return dict(zip(keys, (_eval_literal(v) for v in node.values)))
+    return ast.literal_eval(node)
+
+
+def _parse_kwarg_call(raw: str, start: int) -> tuple[dict, int] | None:
+    depth = 1
+    quote: str | None = None
+    escaped = False
+    pos = start
+    n = len(raw)
+    while pos < n:
+        ch = raw[pos]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+        else:
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+        pos += 1
+    if depth != 0:
+        return None
+    inner = raw[start:pos].strip()
+    if not inner:
+        return {}, pos + 1
+    try:
+        tree = ast.parse(f"f({inner})", mode="eval")
+    except SyntaxError:
+        return None
+    call = tree.body
+    if not isinstance(call, ast.Call) or call.args:
+        return None
+    args: dict[str, Any] = {}
+    for kw in call.keywords:
+        if kw.arg is None:
+            return None
+        try:
+            args[kw.arg] = _eval_literal(kw.value)
+        except Exception:
+            return None
+    return args, pos + 1
 
 
 def _call_from_obj(obj: Any) -> tuple[str, dict] | None:
@@ -968,16 +1031,26 @@ def _scan_text_calls(raw: str) -> tuple[list[tuple[str, dict]], list[tuple[int, 
     for m in _CALL_SYNTAX_RE.finditer(raw):
         if m.start() < taken:
             continue
-        try:
-            obj, end = decoder.raw_decode(raw, m.end())
-        except ValueError:
-            continue
-        close = re.match(r"\s*\)", raw[end:])
-        if not isinstance(obj, dict) or close is None:
-            continue
-        calls.append((m.group(1), obj))
-        taken = end + close.end()
-        spans.append((m.start(), taken))
+        arg_start = m.end()
+        while arg_start < len(raw) and raw[arg_start].isspace():
+            arg_start += 1
+        if arg_start < len(raw) and raw[arg_start] == "{":
+            try:
+                obj, end = decoder.raw_decode(raw, arg_start)
+            except ValueError:
+                obj, end = None, 0
+            close = re.match(r"\s*\)", raw[end:]) if obj is not None else None
+            if isinstance(obj, dict) and close is not None:
+                calls.append((m.group(1), obj))
+                taken = end + close.end()
+                spans.append((m.start(), taken))
+                continue
+        kw = _parse_kwarg_call(raw, m.end())
+        if kw is not None:
+            args, end = kw
+            calls.append((m.group(1), args))
+            taken = end
+            spans.append((m.start(), taken))
     i = 0
     while i < len(raw):
         if raw[i] in "{[" and not any(a <= i < b for a, b in spans):

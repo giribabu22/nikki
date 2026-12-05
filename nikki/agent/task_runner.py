@@ -97,15 +97,17 @@ class StepChoice:
 
 
 _INTENTION = re.compile(
-    r"^\s*(i will|i'll|i am going to|i'm going to|let's|let me|next,? i|now,? i|i need to|first,? i)\b"
-    r"|\b(i will now|i'll now|please proceed|step \d+ of at most)\b",
+    r"(?:^|[.!?:,;\n\u2026]\s*|\band\s+|\bso\s+)"
+    r"(i will|i'll|i am going to|i'm going to|let's|let me|next,? i|now,? i|i need to|first,? i|i should|i can now)\b"
+    r"|\b(please proceed|step \d+ of at most|httprequest|httpresponse)\b",
     re.IGNORECASE,
 )
+_TOOLISH = re.compile(r"\b(browser_[a-z_]+|finish|move_file)\s*\(", re.IGNORECASE)
 
 
 def only_an_intention(text: str) -> bool:
     body = str(text or "").strip()
-    return not body or body[0] in "[{" or bool(_INTENTION.search(body))
+    return not body or body[0] in "[{" or bool(_INTENTION.search(body)) or bool(_TOOLISH.search(body))
 
 
 StepModel = Callable[[list, list], Optional[StepChoice]]
@@ -632,8 +634,12 @@ class TaskRunner:
                 self._set(TaskStatus.VERIFYING)
                 verification = self.verifier.task(self.steps, choice.success)
                 self.verdict = verification.verdict.value
+                evidence = verification.evidence
+                if choice.from_text and choice.success and verification.verdict == Verdict.VERIFIED:
+                    self.verdict = Verdict.UNCERTAIN.value
+                    evidence = "The model replied in plain text instead of calling finish"
                 if choice.success:
-                    self._set(TaskStatus.COMPLETED, verification.evidence)
+                    self._set(TaskStatus.COMPLETED, evidence)
                     self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary)
                 else:
                     self._finish(TaskStatus.FAILED, choice.final, Verdict.FAILED.value)

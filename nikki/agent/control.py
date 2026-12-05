@@ -17,7 +17,9 @@ REFUSAL = (
 )
 _RESEARCH_WORDS = re.compile(
     r"\b(research|compare|comparison|find out|look up|look into|what(?:'s| is| are) the (?:price|cost|best)|"
-    r"prices?|pricing|reviews?|summari[sz]e|pros and cons|which is (?:better|cheaper)|options for)\b",
+    r"prices?|pricing|reviews?|summari[sz]e|pros and cons|which is (?:better|cheaper)|options for|"
+    r"how (?:much|many|old|long|tall|big|far)|what(?:'s| is| are| was| were)|when (?:is|was|were|did|does|do)|"
+    r"who (?:is|was|are|were)|where (?:is|was|are|can)|tell me)\b",
     re.IGNORECASE,
 )
 _ACTION_WORDS = re.compile(

@@ -323,3 +323,15 @@ SIGNATURE_JS = r"""
   return b ? (b.innerText || '').length + ':' + document.querySelectorAll('*').length + ':' + location.href : location.href;
 }
 """
+
+
+MEDIA_JS = r"""
+() => {
+  const all = Array.from(document.querySelectorAll('video, audio'))
+    .filter(m => Number.isFinite(m.duration) && m.duration > 0);
+  if (!all.length) return null;
+  const m = all.find(x => !x.paused) || all.sort((a, b) => b.duration - a.duration)[0];
+  return {kind: m.tagName.toLowerCase(), playing: !m.paused && !m.ended, at: m.currentTime,
+          length: m.duration, muted: m.muted || m.volume === 0};
+}
+"""

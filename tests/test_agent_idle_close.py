@@ -15,9 +15,10 @@ class LiveBrowser(FakeBrowser):
         super().__init__()
         self.alive = True
         self.epoch = 1
+        self.playing = False
 
     def context(self):
-        return {"alive": self.alive, "epoch": self.epoch, "url": self.url}
+        return {"alive": self.alive, "epoch": self.epoch, "url": self.url, "playing": self.playing}
 
     def call(self, action):
         if action.tool == "browser_close":
@@ -110,3 +111,15 @@ def test_idle_minutes_come_from_settings():
     assert _idle_minutes(S(None)) == IDLE_CLOSE_MIN
     assert _idle_minutes(S(0)) == 0
     assert _idle_minutes(S(3)) == 3
+
+
+def test_music_that_is_still_playing_keeps_the_browser_open(tmp_path):
+    browser = LiveBrowser()
+    browser.playing = True
+    runner, _ = make(tmp_path, browser, 0.15)
+    runner.start("play something on shop.example.test")
+    assert runner.join(5)
+    time.sleep(0.6)
+    assert not browser.ran("browser_close")
+    browser.playing = False
+    assert wait(lambda: browser.ran("browser_close"), 2.0)

@@ -127,6 +127,15 @@ def named_urls(plan: Plan, goal_origins: set[str], limit: int) -> list[str]:
     return urls
 
 
+def _search_page(url: str, query: str) -> str:
+    try:
+        from nikki.automation.web_goal import search_page_for
+
+        return search_page_for(url, query)
+    except Exception:
+        return url
+
+
 def sites_the_user_named(sites: list[str], goal: str) -> list[str]:
     said = goal.lower()
     kept = []
@@ -148,6 +157,7 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
     plan.sites = sites_the_user_named(plan.sites, goal)
 
     urls = named_urls(plan, set(goal_origins or ()), pages) if (plan.sites or goal_origins) else []
+    urls = [_search_page(url, plan.query) for url in urls]
     if not urls:
         if not ctx.checkpoint():
             return ResearchResult("", False, [], pages, "cancelled")

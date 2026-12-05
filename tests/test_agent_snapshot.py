@@ -116,3 +116,23 @@ def test_danger_words():
     assert danger_reasons({"role": "button", "name": "Delete account"}) == ["wording"]
     assert danger_reasons({"role": "link", "name": "Read more"}) == []
     assert "file_input" in danger_reasons({"role": "file", "type": "file", "name": "Resume"})
+
+
+def test_the_snapshot_says_when_something_is_playing():
+    from nikki.agent.browser_session import media_line, render_snapshot
+
+    where = {"title": "Song - YouTube", "url": "https://www.youtube.com/watch?v=abc"}
+    text = render_snapshot(where, [], [], 0, None, {"kind": "video", "playing": True, "at": 62.4, "length": 225})
+    assert text.splitlines()[1] == "Media: the video is playing at 1:02 of 3:45"
+    assert media_line({"kind": "audio", "playing": False, "at": 0, "length": 30, "muted": True}) == \
+        "Media: the audio is paused at 0:00 of 0:30, muted"
+    assert media_line(None) == ""
+    assert "Media:" not in render_snapshot(where, [], [], 0)
+
+
+def test_links_keep_their_query_so_the_model_sees_which_video_it_is():
+    from nikki.agent.browser_session import render_snapshot
+
+    refs = [{"ref": "e1", "role": "link", "name": "Kesariya", "href": "https://www.youtube.com/watch?v=BddP6PYo2gs&t=4"}]
+    text = render_snapshot({"title": "r", "url": "u"}, [], refs, 1)
+    assert '-> www.youtube.com/watch?v=BddP6PYo2gs&t=4' in text

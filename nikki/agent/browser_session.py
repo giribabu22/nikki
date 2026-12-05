@@ -204,6 +204,7 @@ class AgentBrowser:
             "accept_downloads": True,
             "downloads_path": str(self.downloads),
             "proxy": {"server": self._proxy.url, "bypass": "<-loopback>"},
+            "args": ["--autoplay-policy=no-user-gesture-required"],
         }
         try:
             self.context = await self._open(options, self.channel)
@@ -403,7 +404,15 @@ class AgentBrowser:
             "title": await self._title(page) if page is not None and not page.is_closed() else "",
             "epoch": self.epoch,
             "channel": self.channel or "chromium",
+            "playing": await self._anything_playing(),
         }
+
+    async def _anything_playing(self) -> bool:
+        for page in [p for p in self.context.pages if not p.is_closed()]:
+            media = await self._media(page)
+            if media and media.get("playing"):
+                return True
+        return False
 
     async def _guard(self, page, agent: bool, allow_ms: int = 0) -> None:
         try:
@@ -474,11 +483,18 @@ class AgentBrowser:
             refs.append({"ref": ref, **item})
         self.ref_epoch = self.epoch
         where = await self.where()
-        text = render_snapshot(where, headings, refs, total, alerts)
+        media = await self._media(page)
+        text = render_snapshot(where, headings, refs, total, alerts, media)
         return {
             **where, "refs": refs, "headings": headings, "alerts": alerts, "invalid": int(invalid),
-            "total": total, "shown": len(refs), "text": text,
+            "total": total, "shown": len(refs), "text": text, "media": media,
         }
+
+    async def _media(self, page) -> Optional[dict]:
+        try:
+            return await page.evaluate(page_scripts.MEDIA_JS)
+        except Exception:
+            return None
 
     def _ref(self, ref: str):
         key = str(ref or "").strip().split("@")[0]
@@ -720,12 +736,36 @@ def _short_link(href: str) -> str:
         parts = urlsplit(href)
     except ValueError:
         return ""
-    tail = (parts.path or "/")[:40]
-    return f"{parts.hostname or ''}{tail}"
+    tail = parts.path or "/"
+    if parts.query:
+        tail = f"{tail}?{parts.query}"
+    return f"{parts.hostname or ''}{tail[:60]}"
 
 
-def render_snapshot(where: dict, headings: list, refs: list[dict], total: int, alerts: Optional[list] = None) -> str:
+def media_line(media: Optional[dict]) -> str:
+    if not media:
+        return ""
+    state = "playing" if media.get("playing") else "paused"
+    kind = media.get("kind") or "video"
+
+    def clock(seconds: Any) -> str:
+        try:
+            total = int(float(seconds))
+        except (TypeError, ValueError):
+            return "?"
+        return f"{total // 60}:{total % 60:02d}"
+
+    line = f"Media: the {kind} is {state} at {clock(media.get('at'))} of {clock(media.get('length'))}"
+    if media.get("muted"):
+        line += ", muted"
+    return line
+
+
+def render_snapshot(where: dict, headings: list, refs: list[dict], total: int, alerts: Optional[list] = None,
+                    media: Optional[dict] = None) -> str:
     lines = [f"Page: {where.get('title') or '(no title)'} — {where.get('url', '')}"]
+    if media_line(media):
+        lines.append(media_line(media))
     if headings:
         lines.append("Headings: " + " | ".join(headings[:5]))
     if alerts:

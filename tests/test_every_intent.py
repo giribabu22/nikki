@@ -181,6 +181,7 @@ PHRASES: dict[str, list[str]] = {
     "VISION_ANALYZE_SCREEN": ["can you see my screen"],
     "WEATHER_CURRENT": ["what's the weather"],
     "WEATHER_LOCATION": ["what's the weather in london"],
+    "WEB_GOAL": ["open amazon and search for wireless earbuds"],
     "WEB_SEARCH": ["search for python tutorials"],
     "WHAT_AM_I_DOING": ["what am i doing right now"],
     "WHAT_CAN_YOU_DO": ["what can you do", "what kind of things can you do"],

@@ -11,7 +11,7 @@ from typing import Any
 
 from nikki.ai import history as transcript, llm, social_cues, talk_report, threads
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
-from nikki.automation import app_launcher, calc, ui_intents, web_actions
+from nikki.automation import app_launcher, calc, ui_intents, web_actions, web_goal
 from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
 from nikki.core import config, guard, permissions, updater, version
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
@@ -152,6 +152,7 @@ _WEATHER_ASK_RE = re.compile(r"\b(?:what'?s|what is|how'?s|how is|check|today|ou
 _PROJECT_NAME_RE = re.compile(r"\b(?:called|named|name it|for)\s+(?P<name>[\w][\w .-]{0,40})$", re.IGNORECASE)
 _TIME_IN_RE = re.compile(r"\btime (?:is it |now |right now )?(?:in|at) (?!home\b)[a-z]")
 _DOMAIN_RE = re.compile(r"\b(?:open|go to|visit)\s+(?:https?://)?(?:www\.)?[\w-]+\.(?:com|org|net|io|in|dev|ai|co|edu|gov|app)\b")
+_DOMAIN_IN_TEXT_RE = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|in|dev|ai|co|edu|gov|app)\b(?:/\S*)?")
 _CURRENCY_WORDS_RE = re.compile(r"\b(?:dollars?|rupees?|euros?|pounds?|yen|usd|eur|gbp|inr|jpy|aud|dirhams?|yuan)\b")
 _FOCUS_RE = re.compile(
     r"\bfocus (?:mode|time|session|timer|for \d|for (?:a|an|one|two|half|ten|fifteen|twenty|thirty|forty|sixty))\b"
@@ -1036,8 +1037,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="GOLD_PRICE")
 
     def _handle_open_website(state, text, browser=None, **_kw):
-        idx = text.lower().find("website")
-        target = text[idx + 8 :].strip()
+        domain = _DOMAIN_IN_TEXT_RE.search(text.lower())
+        if domain:
+            target = domain.group(0)
+        else:
+            low = web_goal.clean(text)
+            target = re.sub(r"\b(?:open|go to|visit|the|website|site|web ?page|page)\b", " ", low)
+            target = re.sub(r"\s+", " ", target).strip()
         a11y = getattr(state, "accessibility", None)
         if browser is not None and a11y is not None and a11y.enabled:
             web_actions.browse_open(browser, target, large_target=a11y.large_target)
@@ -1206,7 +1212,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             return None
         if target.startswith("mode") or target.startswith("volume") or "volume" in target:
             return None
-        if any(target.endswith(tld) for tld in (".com", ".org", ".net", ".edu", ".io", ".dev", ".ai", ".in")):
+        if _DOMAIN_IN_TEXT_RE.search(target):
             return None
         return {"target": target}
 
@@ -1752,8 +1758,13 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="STOP_MUSIC")
 
     def _handle_youtube_search(state, text, browser=None, **_kw):
-        idx = text.lower().find("youtube")
-        query = text[idx + 8 :].strip()
+        goal = web_goal.parse(text)
+        if goal is not None and goal.site == "youtube" and goal.query:
+            query = goal.query
+        else:
+            low = web_goal.clean(text)
+            query = re.sub(r"\b(?:on|in|from|at|open|go to|search|play|watch|for|and|the)\b|\byoutube\b", " ", low)
+            query = re.sub(r"\s+", " ", query).strip()
         web_actions.open_youtube_search(browser, query)
         cmd_mod._action_done(state, "youtube_search", query)
         return ActionResult(intent="youtube_search", detail=query, is_action=False)

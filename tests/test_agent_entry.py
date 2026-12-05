@@ -110,22 +110,21 @@ def test_site_task_is_interactive_and_only_matches_when_enabled(env):
     assert matched is None or matched[0].name != "AGENT_TASK"
 
 
-@pytest.mark.parametrize("text,goal,kind", [
-    ("go to flipkart and find the cheapest iphone 15", "go to flipkart and find the cheapest iphone 15", ""),
-    ("nikki open amazon and add a usb c cable to the cart", "open amazon and add a usb c cable to the cart", ""),
-    ("check irctc and see trains to chennai tomorrow", "check irctc and see trains to chennai tomorrow", ""),
-    ("fill the form on example.com", "fill the form on example.com", "interactive"),
-    ("please submit the signup form at naukri", "submit the signup form at naukri", "interactive"),
+@pytest.mark.parametrize("text,goal", [
+    ("fill the form on example.com", "fill the form on example.com"),
+    ("please submit the signup form at naukri", "submit the signup form at naukri"),
 ])
-def test_a_named_site_or_a_web_form_is_an_agent_task(env, text, goal, kind):
+def test_a_web_form_is_an_interactive_agent_task(env, text, goal):
     intent, info = REGISTRY.match(text)
-    assert intent.name == "AGENT_TASK"
-    assert info == {"goal": goal, "kind": kind}
+    if intent.name == "WEB_GOAL":
+        assert info["kind"] == "task" and info["goal"] == goal
+        assert control.task_kind(goal) == "interactive"
+    else:
+        assert intent.name == "AGENT_TASK"
+        assert info == {"goal": goal, "kind": "interactive"}
 
 
 @pytest.mark.parametrize("text", [
-    "open amazon and search for wireless earbuds",
-    "open youtube and play lofi music",
     "open notepad and find the word hello",
     "fill the form in notepad",
 ])
@@ -157,9 +156,9 @@ def test_without_a_brain_that_can_call_tools_it_says_so_instead_of_starting(env,
     assert env.store.list_tasks() == []
 
 
-def test_named_sites_wait_for_the_permission(env):
+def test_web_forms_wait_for_the_permission(env):
     env.allowed["on"] = False
-    for text in ("go to flipkart and find the cheapest iphone 15", "fill the form on example.com"):
+    for text in ("fill the form on example.com", "please submit the signup form at naukri"):
         matched = REGISTRY.match(text)
         assert matched is None or matched[0].name != "AGENT_TASK"
 
@@ -268,6 +267,10 @@ def test_task_kind():
     assert control.task_kind("find out the best rated venue") == "research"
     assert control.task_kind("compare plans and sign up for the cheapest") == "interactive"
     assert control.task_kind("fill the contact form on acme.com") == "interactive"
+    assert control.task_kind("how many subscribers does mrbeast have on youtube") == "research"
+    assert control.task_kind("open wikipedia and tell me when the eiffel tower was built") == "research"
+    assert control.task_kind("play arijit singh songs on youtube") == "interactive"
+    assert control.task_kind("book a train ticket and tell me the price") == "interactive"
 
 
 @pytest.mark.parametrize("mode,model,kind,warned", [

@@ -7,6 +7,7 @@ What changed and when is in [CHANGELOG.md](CHANGELOG.md).
 
 | Doc | What it's for |
 | --- | --- |
+| [NIKKI_COMPUTER_AGENT_PLAN.md](NIKKI_COMPUTER_AGENT_PLAN.md) | Computer-use agent architecture and MVP (A0–A6, B1–B5): one orchestrator, tool registry, SQLite + audit, 8 GB CPU-only budget |
 | [NIKKI_EMBODIMENT_PLAN.md](NIKKI_EMBODIMENT_PLAN.md) | One body for voice, emotion and movement (E0–E6), the physics-sandbox clips |
 | [NIKKI_INTELLIGENCE_PLAN.md](NIKKI_INTELLIGENCE_PLAN.md) | Nikki V2 engines (P0–P10): understanding, memory, planning, projects, proactive help, learning, analytics. P0–P9 built, P10 open |
 | [NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) | M9: seeing and using controls inside apps (UI Automation) |

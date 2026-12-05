@@ -1060,7 +1060,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._active_performance = None
         self._speech_hide_timer = QTimer(self)
         self._speech_hide_timer.setSingleShot(True)
-        self._speech_hide_timer.timeout.connect(self._speech.hide)
+        self._speech_hide_timer.timeout.connect(self._hide_speech_softly)
 
         self._drag_times: list[float] = []
         self._annoyed_shown = False

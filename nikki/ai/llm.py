@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods, reply_guard
+from nikki.ai import local_brain, moods, reply_guard, smol_brain
 from nikki.core import debug_log, latency
 from nikki.ai.routine import bucket_for_hour, phase_for_hour
 
@@ -194,6 +194,28 @@ _LOCAL_JSON_REMINDER = (
 )
 
 
+_SMALL_SYSTEM_PROMPT = (
+    "You are Nikki, a warm, playful friend who lives on the user's desktop and talks with them by voice. "
+    + IDENTITY
+    + "You can check their PC, open apps, set reminders and timers, keep notes, play music, look at their screen, "
+    "and search the web. "
+    "The earlier messages are your real conversation with them: use them and stay on the same topic. "
+    "Answer in one or two short, friendly sentences of plain spoken words. No JSON, no labels, no lists. "
+    "If you don't know something, say so."
+)
+
+
+def _for_small_model(messages: list[dict]) -> list[dict]:
+    """The conversation as SmolLM gets it: the short persona in place of the
+    full JSON-envelope one, keeping the live context that follows it."""
+    if not messages or messages[0].get("role") != "system":
+        return messages
+    content = messages[0].get("content", "")
+    if not isinstance(content, str) or not content.startswith(_STRUCTURED_SYSTEM_PROMPT):
+        return messages
+    return [dict(messages[0], content=_SMALL_SYSTEM_PROMPT + content[len(_STRUCTURED_SYSTEM_PROMPT):]), *messages[1:]]
+
+
 class LlmReply(NamedTuple):
     """Structured result of _parse_structured_reply(): speech is always a
     usable string (falling back to the model's raw text when it didn't
@@ -208,7 +230,7 @@ def available() -> bool:
     loaded (NIKKI_LLM_BACKEND=local, see local_brain.py), or the cloud when
     an API key is configured. Read lazily so tests (and the user) can toggle
     it."""
-    return local_brain.ready() or _cloud_available()
+    return smol_brain.ready() or local_brain.ready() or _cloud_available()
 
 
 def vision_available() -> bool:
@@ -281,10 +303,24 @@ _SKIP_STATUSES = frozenset({404, 408, 429, 500, 502, 503, 504})
 _model_cooling_until: dict[str, float] = {}
 
 
-def _note_http_error(endpoint, exc: requests.HTTPError) -> None:
+_no_tools_models: set[str] = set()
+
+
+def _note_http_error(endpoint, exc: requests.HTTPError, action: str = "") -> None:
     status = getattr(getattr(exc, "response", None), "status_code", None)
+    if action == "tools" and status == 400 and smol_brain.is_endpoint(endpoint.base_url):
+        _no_tools_models.add(endpoint.model)
+    if smol_brain.is_endpoint(endpoint.base_url) and status == 404:
+        smol_brain.mark_unhealthy()
     if not endpoint.local and status in _SKIP_STATUSES:
         _model_cooling_until[endpoint.model] = time.monotonic() + _MODEL_COOLDOWN_S
+
+
+def _mark_local_unhealthy(endpoint) -> None:
+    if smol_brain.is_endpoint(endpoint.base_url):
+        smol_brain.mark_unhealthy()
+    else:
+        local_brain.mark_unhealthy()
 
 
 class _Endpoint(NamedTuple):
@@ -295,9 +331,14 @@ class _Endpoint(NamedTuple):
 
 
 def _endpoints() -> list[_Endpoint]:
-    """Where a request goes, in order: the on-device brain when it's up,
-    then the cloud when a key is set -- so a local failure mid-session
-    still gets an answer if one is configured."""
+    """Where a request goes, in order: SmolLM (the default brain) when it's
+    up, then the on-device brain, then the cloud when a key is set -- so a
+    local failure mid-session still gets an answer if one is configured."""
+    smol = [_Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)] if smol_brain.ready() else []
+    return smol + _other_endpoints()
+
+
+def _other_endpoints() -> list[_Endpoint]:
     local = []
     if local_brain.ready():
         local.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
@@ -919,7 +960,12 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     local brain, then the cloud): one retry on a transport failure, none on
     an HTTP error status or a malformed body, then on to the next."""
     for endpoint in _endpoints():
-        message = _complete_message_at(endpoint, payload, timeout, action)
+        if action == "tools" and endpoint.model in _no_tools_models and smol_brain.is_endpoint(endpoint.base_url):
+            continue
+        sent = payload
+        if smol_brain.is_endpoint(endpoint.base_url) and "messages" in payload:
+            sent = dict(payload, messages=_for_small_model(payload["messages"]))
+        message = _complete_message_at(endpoint, sent, timeout, action)
         if message is not None:
             return message
     return None
@@ -940,7 +986,7 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
 
     def _done(status: str, result: dict | None) -> dict | None:
         if local and status == "transport_error":
-            local_brain.mark_unhealthy()
+            _mark_local_unhealthy(endpoint)
         debug_log.log(
             "llm", action=action, status=status, attempts=attempt + 1, duration_s=round(time.monotonic() - started, 3),
             backend="local" if local else "cloud",
@@ -964,7 +1010,7 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
                 return _done("malformed_response", None)
             return _done("ok", message)
         except requests.HTTPError as exc:
-            _note_http_error(endpoint, exc)
+            _note_http_error(endpoint, exc, action)
             return _done("http_error", None)
         except requests.ReadTimeout:
             return _done("timeout", None)
@@ -1106,7 +1152,9 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     resp = None
     for endpoint in _endpoints():
         sent = messages
-        if json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
+        if smol_brain.is_endpoint(endpoint.base_url):
+            sent = _for_small_model(messages)
+        elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
             sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
         resp = _open_stream(endpoint, sent, max_tokens, temperature)
         if resp is not None:
@@ -1180,7 +1228,7 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
                 time.sleep(_RETRY_BACKOFF_S)
                 continue
             if local:
-                local_brain.mark_unhealthy()
+                _mark_local_unhealthy(endpoint)
             return None
 
 

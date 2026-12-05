@@ -224,3 +224,23 @@ def test_streamed_identity_break_is_replaced(monkeypatch):
 def test_system_prompt_pins_her_identity():
     assert "you ARE Nikki" in llm._SYSTEM_PROMPT
     assert "Nikkei" in llm._SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("line", [
+    "I am an intelligent bot that can help you with various tasks!",
+    "I am designed to engage in natural conversations.",
+    "My purpose is to provide insights on many topics.",
+    'I am Nikki, my speech is "This is a test."',
+    "I'm an AI.",
+])
+def test_small_model_self_descriptions_are_caught(line):
+    assert reply_guard.is_out_of_character(line)
+
+
+@pytest.mark.parametrize("line", [
+    "I'm a huge fan of AI art.",
+    "I'm your friend, not a bot.",
+    "That bot in your game is cheating.",
+])
+def test_talk_about_bots_and_ai_still_passes(line):
+    assert not reply_guard.is_out_of_character(line)

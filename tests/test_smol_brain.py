@@ -1,0 +1,201 @@
+import subprocess
+
+import pytest
+import requests
+
+from nikki.ai import llm, local_brain, ollama_manager as om, smol_brain
+
+
+@pytest.fixture(autouse=True)
+def _fresh(monkeypatch):
+    smol_brain._ready.clear()
+    monkeypatch.setattr(smol_brain, "_model_name", "")
+    monkeypatch.setattr(smol_brain, "_setup_allowed", lambda: True)
+    monkeypatch.setattr(smol_brain, "_tell", lambda *a: None)
+    monkeypatch.delenv("NIKKI_SMOLLM", raising=False)
+    monkeypatch.delenv("NIKKI_SMOLLM_MODEL", raising=False)
+    llm._no_tools_models.clear()
+    yield
+    smol_brain._ready.clear()
+
+
+def _fake_ollama(monkeypatch, *, installed=True, models=(), install_ok=True, create_ok=True):
+    calls = []
+    state = {"installed": installed, "models": list(models)}
+
+    def install(progress=None):
+        calls.append("install")
+        state["installed"] = install_ok
+        return install_ok, "ok" if install_ok else "network down"
+
+    def pull(tag, progress_cb=None):
+        calls.append(("pull", tag))
+        state["models"].append(tag)
+        return True, "ok"
+
+    def create(name, from_tag, params):
+        calls.append(("create", name, from_tag, params))
+        if create_ok:
+            state["models"].append(f"{name}:latest")
+        return create_ok, "ok"
+
+    monkeypatch.setattr(om, "is_installed", lambda: state["installed"])
+    monkeypatch.setattr(om, "install_ollama", install)
+    monkeypatch.setattr(om, "start_ollama", lambda *a: (calls.append("start") or True, "running"))
+    monkeypatch.setattr(om, "list_models", lambda *a: list(state["models"]))
+    monkeypatch.setattr(om, "pull_model", pull)
+    monkeypatch.setattr(om, "create_model", create)
+    return calls
+
+
+def test_a_bare_laptop_gets_ollama_the_model_and_a_big_context(monkeypatch):
+    calls = _fake_ollama(monkeypatch, installed=False)
+    status = smol_brain.ensure()
+    assert calls[:3] == ["install", "start", ("pull", "smollm2:360m")]
+    assert calls[3] == ("create", "nikki-smollm2-360m", "smollm2:360m", {"num_ctx": smol_brain.CONTEXT_TOKENS})
+    assert smol_brain.ready() and smol_brain.model_id() == "nikki-smollm2-360m"
+    assert status == "smollm: ready (nikki-smollm2-360m)"
+
+
+def test_an_already_set_up_laptop_installs_nothing(monkeypatch):
+    calls = _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    assert calls == ["start"]
+    assert smol_brain.ready()
+
+
+def test_without_the_bigger_context_copy_it_still_uses_the_plain_model(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m"], create_ok=False)
+    smol_brain.ensure()
+    assert smol_brain.ready() and smol_brain.model_id() == "smollm2:360m"
+
+
+def test_a_failed_install_leaves_the_other_brains_in_charge(monkeypatch):
+    _fake_ollama(monkeypatch, installed=False, install_ok=False)
+    status = smol_brain.ensure()
+    assert not smol_brain.ready()
+    assert "couldn't install Ollama" in status and "network down" in status
+
+
+def test_it_can_be_turned_off(monkeypatch):
+    calls = _fake_ollama(monkeypatch, installed=False)
+    monkeypatch.setenv("NIKKI_SMOLLM", "false")
+    assert smol_brain.ensure().startswith("smollm: off")
+    assert calls == [] and not smol_brain.ready()
+
+
+def test_another_tag_can_be_chosen(monkeypatch):
+    calls = _fake_ollama(monkeypatch)
+    monkeypatch.setenv("NIKKI_SMOLLM_MODEL", "smollm2:1.7b")
+    smol_brain.ensure()
+    assert ("pull", "smollm2:1.7b") in calls
+    assert smol_brain.model_id() == "nikki-smollm2-1.7b"
+
+
+def test_smollm_answers_before_every_other_brain(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    monkeypatch.setattr(local_brain, "ready", lambda: True)
+    monkeypatch.setattr(llm, "_cloud_available", lambda: True)
+    monkeypatch.setattr(llm, "_config", lambda: ("https://cloud.example/v1", "m", "key"))
+    monkeypatch.setattr(llm, "_cloud_models", lambda: ["cloud-model"])
+    endpoints = llm._endpoints()
+    assert endpoints[0] == llm._Endpoint(om.DEFAULT_OLLAMA_API_URL, "nikki-smollm2-360m", "ollama", True)
+    assert endpoints[1].base_url == local_brain.base_url()
+    assert endpoints[2].model == "cloud-model"
+    assert llm.available()
+
+
+class _Resp:
+    def __init__(self, status):
+        self.status_code = status
+
+
+def test_a_model_without_tool_support_is_skipped_for_tool_calls(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    monkeypatch.setattr(llm, "_other_endpoints", lambda: [llm._Endpoint("https://cloud.example/v1", "c", "k", False)])
+    tried = []
+
+    def fake_at(endpoint, payload, timeout, action):
+        tried.append(endpoint.model)
+        if smol_brain.is_endpoint(endpoint.base_url):
+            llm._note_http_error(endpoint, requests.HTTPError(response=_Resp(400)), action)
+            return None
+        return {"content": "done"}
+
+    monkeypatch.setattr(llm, "_complete_message_at", fake_at)
+    assert llm.chat_with_tools([], []) == {"content": "done"}
+    assert llm.chat_with_tools([], []) == {"content": "done"}
+    assert tried == ["nikki-smollm2-360m", "c", "c"]
+
+
+def test_a_dead_ollama_is_routed_around(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    monkeypatch.setattr(smol_brain, "_setup_allowed", lambda: False)
+    local_marks = []
+    monkeypatch.setattr(local_brain, "mark_unhealthy", lambda: local_marks.append(True))
+    llm._mark_local_unhealthy(llm._Endpoint(om.DEFAULT_OLLAMA_API_URL, "x", "ollama", True))
+    assert not smol_brain.ready() and local_marks == []
+
+
+def test_prepare_brain_reports_smollm_first(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    monkeypatch.setenv("NIKKI_LLM_BASE_URL", "https://cloud.example/v1")
+    status = om.prepare_brain()
+    assert status.startswith("brain: Ollama ready with nikki-smollm2-360m first")
+
+
+class _Download:
+    headers = {"content-length": "6"}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size):
+        yield b"abc"
+        yield b"def"
+
+
+def test_install_ollama_runs_the_installer_silently(monkeypatch, tmp_path):
+    import nikki.core.config as config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(om.sys, "platform", "win32")
+    monkeypatch.setattr(om.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    found = iter([False, True])
+    monkeypatch.setattr(om, "is_installed", lambda: next(found))
+    monkeypatch.setattr(om.requests, "get", lambda *a, **k: _Download())
+    ran = []
+
+    def fake_run(cmd, **kw):
+        ran.append(cmd)
+        assert (tmp_path / "downloads" / "OllamaSetup.exe").read_bytes() == b"abcdef"
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(om.subprocess, "run", fake_run)
+    progress = []
+    ok, msg = om.install_ollama(lambda pct, text: progress.append(pct))
+    assert ok, msg
+    assert ran[0][1:] == ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
+    assert 100 in progress
+    assert not (tmp_path / "downloads" / "OllamaSetup.exe").exists()
+
+
+def test_install_ollama_reports_a_failed_installer(monkeypatch, tmp_path):
+    import nikki.core.config as config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(om.sys, "platform", "win32")
+    monkeypatch.setattr(om, "is_installed", lambda: False)
+    monkeypatch.setattr(om.requests, "get", lambda *a, **k: _Download())
+    monkeypatch.setattr(om.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5))
+    ok, msg = om.install_ollama()
+    assert not ok and "code 5" in msg

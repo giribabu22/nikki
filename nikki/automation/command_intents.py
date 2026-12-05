@@ -31,8 +31,23 @@ _ARE_YOU_NIKKI_RE = re.compile(
 )
 
 
+_WHO_ARE_YOU_RE = re.compile(
+    r"^(?:(?:hey|hi|ok|okay|so|but|nikki|tell me)[, ]+)*(?:who|what) (?:are|r) (?:you|u)(?: exactly| really| actually)?[ .!?]*$",
+    re.IGNORECASE,
+)
+
+
+_ARE_YOU_A_BOT_RE = re.compile(
+    r"\b(?:are|r) (?:you|u)(?: just| really| actually)? (?:a |an )?(?:real )?"
+    r"(?:chat ?bot|bot|robot|ai|a\.i\.?|human|person|machine|program|computer|language model)\b",
+    re.IGNORECASE,
+)
+
+
 def _asks_are_you_nikki(text: str) -> bool:
-    return bool(_ARE_YOU_NIKKI_RE.search(text))
+    return bool(
+        _ARE_YOU_NIKKI_RE.search(text) or _WHO_ARE_YOU_RE.search(text.strip()) or _ARE_YOU_A_BOT_RE.search(text)
+    )
 
 
 def _asks_about_nikki(text: str) -> bool:
@@ -2530,8 +2545,18 @@ def register_all_intents(cmd_mod: Any) -> None:
         return _delegate_conversational(state, text, "USER_EMPATHY")
 
     def _handle_about_nikki(state, text, **_kw):
-        if _asks_are_you_nikki(text):
+        if _ARE_YOU_NIKKI_RE.search(text):
             tts.perform("Yes, I'm Nikki! I live right here on your desktop, and I'm ready to help.", "happy")
+            return ActionResult(intent="ABOUT_NIKKI")
+        if _ARE_YOU_A_BOT_RE.search(text):
+            tts.perform("I'm Nikki! I live on your desktop and I'm here with you, so no boring chatbot talk.", "playful")
+            return ActionResult(intent="ABOUT_NIKKI")
+        if _asks_are_you_nikki(text):
+            tts.perform(
+                "I'm Nikki, your desktop buddy. I chat with you, keep your reminders and notes, open apps, "
+                "play music, and help with whatever's on your screen.",
+                "happy",
+            )
             return ActionResult(intent="ABOUT_NIKKI")
         return _delegate_conversational(state, text, "ABOUT_NIKKI", emotion_hint="happy", body_hint="jump")
 

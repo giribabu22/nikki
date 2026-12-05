@@ -65,6 +65,12 @@ _OUT_OF_CHARACTER = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\b(?:i'?m|i am)(?: just| only| actually| really| more like| basically| simply)* (?:a|an|your)"
     r"(?: [\w-]+){0,3} (?:chat ?bot|language model|ai model|ai program|computer program|virtual assistant"
     r"|digital assistant|assistant program)\b",
+    r"\b(?:i'?m|i am)(?: just| only| actually| really| basically| simply)* (?:a|an|your)"
+    r"(?: (?:intelligent|smart|friendly|helpful|virtual|digital|ai|simple|little|computer|conversational))*"
+    r" (?:bot|ai|assistant|program)\b",
+    r"\b(?:i'?m|i am|i was) (?:designed|programmed|built|trained) to\b",
+    r"\bmy (?:main |primary |sole )?purpose is\b",
+    r"\bmy (?:speech|emotion) (?:is|field)\b",
     r"\bas an? (?:ai|language model|chat ?bot|virtual assistant|digital assistant)\b",
     r"\bchat ?bot (?:chat ?bot|assistant)\b",
 ))

@@ -200,3 +200,21 @@ def test_are_you_nikki_counts_misheard_names():
         assert _asks_are_you_nikki(asked) and _asks_about_nikki(asked)
     for other in ("open nikki's settings", "hey nikki what time is it", "are you okay"):
         assert not _asks_are_you_nikki(other)
+
+
+def test_who_are_you_gets_a_fixed_answer_but_chat_about_her_does_not():
+    from nikki.automation.command_intents import _asks_are_you_nikki
+
+    for asked in ("who are you", "Who are you exactly?", "but what are you", "nikki, who are you"):
+        assert _asks_are_you_nikki(asked)
+    for other in ("tell me about yourself", "who made you", "who are you talking to"):
+        assert not _asks_are_you_nikki(other)
+
+
+def test_are_you_a_bot_gets_a_fixed_answer():
+    from nikki.automation.command_intents import _asks_about_nikki
+
+    for asked in ("are you a chatbot?", "Are you an AI", "are you a real human", "r u a bot"):
+        assert _asks_about_nikki(asked)
+    for other in ("are you available", "are you okay", "are you there"):
+        assert not _asks_about_nikki(other)

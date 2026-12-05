@@ -295,6 +295,83 @@ def pull_model(
         return False, f"Download failed: {exc}"
 
 
+OLLAMA_SETUP_URL = "https://ollama.com/download/OllamaSetup.exe"
+_SILENT_INSTALL_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
+_INSTALL_TIMEOUT_S = 900
+
+
+def install_ollama(
+    progress_cb: Callable[[int, str], None] | None = None,
+    setup_url: str = OLLAMA_SETUP_URL,
+) -> tuple[bool, str]:
+    """Download Ollama's Windows installer and run it silently for this user
+    (no admin prompt). Returns (installed, message); never raises."""
+    if is_installed():
+        return True, "Ollama is already installed."
+    if sys.platform != "win32":
+        return False, "automatic install is Windows-only; get Ollama from https://ollama.com/download"
+    from nikki.core.config import DATA_DIR
+
+    target = DATA_DIR / "downloads" / "OllamaSetup.exe"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_suffix(".part")
+        with requests.get(setup_url, stream=True, timeout=(10, 120)) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("content-length") or 0)
+            done = 0
+            with open(partial, "wb") as fh:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if progress_cb and total:
+                        pct = int(done * 100 / total)
+                        progress_cb(pct, f"Downloading Ollama: {done >> 20} MB / {total >> 20} MB ({pct}%)")
+        partial.replace(target)
+        if progress_cb:
+            progress_cb(100, "Installing Ollama…")
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        result = subprocess.run([str(target), *_SILENT_INSTALL_ARGS], timeout=_INSTALL_TIMEOUT_S, creationflags=flags)
+        if result.returncode != 0:
+            return False, f"the Ollama installer exited with code {result.returncode}"
+    except subprocess.TimeoutExpired:
+        return False, "the Ollama installer took too long"
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    finally:
+        for leftover in (target, target.with_suffix(".part")):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
+    if not is_installed():
+        return False, "the installer finished but Ollama wasn't found"
+    return True, "✓ Ollama installed."
+
+
+def create_model(
+    name: str,
+    from_tag: str,
+    parameters: dict,
+    base_url: str = DEFAULT_OLLAMA_URL,
+) -> tuple[bool, str]:
+    """Make `name` in Ollama: `from_tag` with `parameters` (e.g. num_ctx)."""
+    clean = base_url.replace("/v1", "").rstrip("/")
+    try:
+        r = requests.post(
+            f"{clean}/api/create",
+            json={"model": name, "from": from_tag, "parameters": parameters, "stream": False},
+            timeout=120,
+        )
+        if r.status_code == 200:
+            return True, f"✓ Created '{name}'."
+        return False, f"HTTP {r.status_code} ({r.text[:80]})"
+    except Exception as exc:
+        return False, f"create failed: {exc}"
+
+
 def get_hardware_recommendation() -> dict:
     """Analyze PC specs and return a friendly recommended AI brain configuration."""
     total_ram = resources.total_ram_gb()
@@ -369,7 +446,28 @@ def choose_models(configured: list[str], installed: list[dict]) -> list[str]:
 
 
 def prepare_brain() -> str:
-    """Run once at startup, off the UI thread. When NIKKI_LLM_BASE_URL points
+    """Run once at startup, off the UI thread: make the default SmolLM brain
+    ready (installing Ollama and the model when missing), then prepare a
+    configured Ollama endpoint as below. Returns a one-line status; never
+    raises."""
+    from nikki.ai import smol_brain
+
+    smol = smol_brain.ensure()
+    rest = _prepare_configured_ollama()
+    if smol_brain.ready():
+        return f"brain: Ollama ready with {smol_brain.model_id()} first; {rest}"
+    if smol_brain.enabled() and smol != "smollm: setup skipped":
+        try:
+            from nikki.core import app_log
+
+            app_log.get("brain").warning(smol)
+        except Exception:
+            pass
+    return rest
+
+
+def _prepare_configured_ollama() -> str:
+    """When NIKKI_LLM_BASE_URL points
     at a local Ollama: start the server if it's down, and swap
     NIKKI_LLM_MODEL for installed models when the configured ones aren't
     pulled (llm.py reads the variable on every request). Returns a one-line

@@ -1,0 +1,140 @@
+"""SmolLM2 through Ollama: Nikki's default brain, asked before anything else.
+
+ensure() runs once at startup, off the UI thread. It installs Ollama when the
+laptop doesn't have it (Windows, per-user, silent), starts the server, pulls
+the SmolLM2 model when it isn't there, and makes a copy of it with a context
+window large enough for Nikki's instructions plus the conversation so far
+(Ollama's default window would cut her instructions off). Until it finishes,
+ready() is False and llm.py uses the other brains exactly as before.
+
+NIKKI_SMOLLM=false turns it off; NIKKI_SMOLLM_MODEL picks another Ollama tag.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from typing import Callable
+
+from nikki.ai import ollama_manager
+from nikki.core import debug_log
+
+DEFAULT_MODEL = "smollm2:360m"
+CONTEXT_TOKENS = 8192
+_RECHECK_S = 15.0
+
+_ready = threading.Event()
+_lock = threading.Lock()
+_model_name = ""
+_rechecking = False
+
+
+def enabled() -> bool:
+    return os.getenv("NIKKI_SMOLLM", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def model_tag() -> str:
+    return os.getenv("NIKKI_SMOLLM_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def tuned_name(tag: str) -> str:
+    return "nikki-" + tag.replace(":", "-").replace("/", "-")
+
+
+def base_url() -> str:
+    return ollama_manager.DEFAULT_OLLAMA_API_URL
+
+
+def ready() -> bool:
+    return enabled() and _ready.is_set()
+
+
+def model_id() -> str:
+    return _model_name or model_tag()
+
+
+def is_endpoint(url: str) -> bool:
+    return url.rstrip("/") == base_url().rstrip("/")
+
+
+def _setup_allowed() -> bool:
+    return not os.environ.get("PYTEST_CURRENT_TEST")
+
+
+def _installed(tag: str, names: list[str]) -> bool:
+    return any(ollama_manager._same_model(tag, n) for n in names)
+
+
+def _tell(title: str, body: str) -> None:
+    try:
+        from nikki.ui import ui_toast
+
+        ui_toast.post(title, body, "brain", "blue", 8000)
+    except Exception:
+        pass
+
+
+def ensure(progress: Callable[[int, str], None] | None = None) -> str:
+    """Make SmolLM ready, installing whatever is missing. Returns a one-line
+    status; never raises."""
+    global _model_name
+    if not enabled():
+        return "smollm: off (NIKKI_SMOLLM=false)"
+    if not _setup_allowed():
+        return "smollm: setup skipped"
+    try:
+        if not ollama_manager.is_installed():
+            _tell("Setting up Nikki's brain", "Installing Ollama so Nikki can think on this laptop. This runs once.")
+            ok, msg = ollama_manager.install_ollama(progress)
+            if not ok:
+                return f"smollm: couldn't install Ollama ({msg})"
+        ok, msg = ollama_manager.start_ollama()
+        if not ok:
+            return f"smollm: Ollama didn't start ({msg})"
+        tag = model_tag()
+        names = ollama_manager.list_models()
+        if not _installed(tag, names):
+            _tell("Setting up Nikki's brain", f"Downloading {tag}. Nikki uses her other brains until it's ready.")
+            ok, msg = ollama_manager.pull_model(tag, progress_cb=progress)
+            if not ok:
+                return f"smollm: couldn't download {tag} ({msg})"
+            names = ollama_manager.list_models()
+        chosen = tuned_name(tag)
+        if not _installed(chosen, names):
+            ok, _msg = ollama_manager.create_model(chosen, tag, {"num_ctx": CONTEXT_TOKENS})
+            if not ok:
+                chosen = tag
+        _model_name = chosen
+        _ready.set()
+        debug_log.log("smol_brain", action="ensure", status="ready", model=chosen)
+        return f"smollm: ready ({chosen})"
+    except Exception as exc:
+        return f"smollm: setup failed ({type(exc).__name__}: {exc})"
+
+
+def mark_unhealthy() -> None:
+    """A request to Ollama failed at the transport level: route around it and
+    keep checking in the background until it answers again."""
+    global _rechecking
+    if _ready.is_set():
+        _ready.clear()
+        debug_log.log("smol_brain", action="health", status="not_ready")
+    with _lock:
+        if _rechecking or not _setup_allowed():
+            return
+        _rechecking = True
+    threading.Thread(target=_recheck, name="smol-brain-recheck", daemon=True).start()
+
+
+def _recheck() -> None:
+    global _rechecking
+    try:
+        while enabled() and not _ready.is_set():
+            time.sleep(_RECHECK_S)
+            ok, _msg = ollama_manager.start_ollama()
+            if ok and _installed(model_id(), ollama_manager.list_models()):
+                _ready.set()
+                debug_log.log("smol_brain", action="health", status="ready")
+    finally:
+        with _lock:
+            _rechecking = False

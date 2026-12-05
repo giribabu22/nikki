@@ -2165,6 +2165,7 @@ class NikkiAppWindow(QMainWindow):
         threading.Thread(target=run_fetch, daemon=True).start()
 
     def _on_embed_done(self, ok: bool, msg: str) -> None:
+        self._check_all_model_statuses()
         self._embed_download_btn.setEnabled(True)
         if ok:
             self._embed_status_lbl.setText("✓ " + msg)
@@ -2174,7 +2175,6 @@ class NikkiAppWindow(QMainWindow):
         else:
             self._embed_status_lbl.setText(f"❌ {msg}")
             self._embed_status_lbl.setStyleSheet("color: #ef4444; font-weight: 600;")
-        self._check_all_model_statuses()
 
     def _on_save_llm_config(self) -> None:
         url = self._llm_url_input.text().strip()

@@ -4,10 +4,11 @@ import logging
 import os
 import threading
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -513,8 +514,23 @@ def _tighten(page: QWidget) -> None:
             inner.layout().setContentsMargins(0, 0, 10, 12)
 
 
+def _fade_in(widget: QWidget | None) -> None:
+    if widget is None or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    effect = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(effect)
+    fade = QPropertyAnimation(effect, b"opacity", widget)
+    fade.setDuration(140)
+    fade.setStartValue(0.0)
+    fade.setEndValue(1.0)
+    fade.setEasingCurve(QEasingCurve.OutCubic)
+    fade.finished.connect(lambda: widget.setGraphicsEffect(None))
+    fade.start(QPropertyAnimation.DeleteWhenStopped)
+
+
 def _on_page(win, index: int) -> None:
     page(win, index)
+    _fade_in(win.tabs.widget(index))
     for i, _icon, _tone, label, desc in PAGES:
         if i == index:
             win._page_title.setText(label)

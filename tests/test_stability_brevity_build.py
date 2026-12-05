@@ -299,7 +299,7 @@ def test_frozen_mcp_configs_and_spec_validity(monkeypatch):
     assert "nikki/assets/3d/michelle" in full_spec
 
     slim_spec = (root / "packaging" / "nikki_slim.spec").read_text(encoding="utf-8")
-    assert 'collect_data_files("faster_whisper")' not in slim_spec
+    assert 'collect_data_files("faster_whisper")' in slim_spec
 
 
 def test_window_watch_stop_joins_thread():

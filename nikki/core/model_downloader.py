@@ -60,7 +60,44 @@ DEFAULT_MODELS: tuple[ModelSpec, ...] = (
         required=True,
     ),
     _tts_spec(),
+    ModelSpec(
+        key="memory",
+        name="Memory Recall (MiniLM)",
+        description="A small model that helps Nikki find what you told her before, even in other words.",
+        size_mb=90,
+        required=False,
+    ),
+    ModelSpec(
+        key="brain",
+        name="Nikki's Brain (SmolLM2 through Ollama)",
+        description="Her default brain on this PC. Installs Ollama first when it isn't here.",
+        size_mb=271,
+        required=False,
+    ),
 )
+
+
+def _default_download_memory(progress_cb: Callable[[int, str], None]) -> None:
+    progress_cb(10, "Downloading the memory recall model…")
+    from nikki.mind import embed_model
+
+    if not embed_model.available():
+        embed_model.fetch()
+    if not embed_model.available():
+        raise RuntimeError("the memory model downloaded but isn't readable")
+    _mark_model_ready("memory")
+    progress_cb(100, "Memory recall ready ✓")
+
+
+def _default_download_brain(progress_cb: Callable[[int, str], None]) -> None:
+    from nikki.ai import smol_brain
+
+    progress_cb(5, "Checking Ollama and SmolLM…")
+    status = smol_brain.ensure(progress_cb)
+    if not smol_brain.ready():
+        raise RuntimeError(status.removeprefix("smollm: "))
+    _mark_model_ready("brain")
+    progress_cb(100, "Nikki's brain is ready ✓")
 
 
 def _mark_model_ready(key: str) -> None:
@@ -207,6 +244,8 @@ def _default_download_tts(progress_cb: Callable[[int, str], None]) -> None:
 _DEFAULT_FETCHERS: dict[str, Callable[[Callable[[int, str], None]], None]] = {
     "stt": _default_download_stt,
     "tts": _default_download_tts,
+    "memory": _default_download_memory,
+    "brain": _default_download_brain,
 }
 
 

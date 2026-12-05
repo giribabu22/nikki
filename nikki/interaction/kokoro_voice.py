@@ -33,7 +33,6 @@ against pinned SHA-256 sums before use.
 """
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import os
@@ -131,23 +130,18 @@ def download_size_mb(which: str | None = None) -> int:
     return MODEL_FILES[which or variant()].size_mb + VOICES_FILE.size_mb
 
 
-def _http_chunks(url: str) -> Iterable[bytes]:
-    import requests
-
-    with requests.get(url, stream=True, timeout=30) as response:
-        response.raise_for_status()
-        yield from response.iter_content(chunk_size=1 << 20)
-
-
 def download(
     progress_cb: Callable[[int, str], None] | None = None,
     which: str | None = None,
     model_dir: Path | None = None,
-    fetch: Callable[[str], Iterable[bytes]] = _http_chunks,
+    fetch: Callable[[str], Iterable[bytes]] | None = None,
 ) -> None:
     """Fetch whichever model files are missing, each verified against its
-    pinned SHA-256 before it replaces anything. A file that fails the check
-    is deleted and KokoroUnavailable raised; nothing half-written is kept."""
+    pinned SHA-256 before it replaces anything. Over HTTP a dropped
+    connection is retried and resumed; a file that fails the check is
+    deleted and KokoroUnavailable raised. `fetch` swaps in a chunk source."""
+    from nikki.core.fetch import DownloadError, download_file
+
     target_dir = model_dir or MODEL_DIR
     wanted_files = [MODEL_FILES[which or variant()], VOICES_FILE]
     missing = [f for f in wanted_files if not (target_dir / f.name).is_file()]
@@ -155,27 +149,19 @@ def download(
         return
     target_dir.mkdir(parents=True, exist_ok=True)
     total = sum(f.size_mb for f in missing) * 2**20
-    done = 0
+    before = 0
     for spec in missing:
-        final = target_dir / spec.name
-        partial = final.with_suffix(final.suffix + ".part")
-        digest = hashlib.sha256()
+        def _progress(done: int, _total: int, base: int = before) -> None:
+            if progress_cb is not None:
+                got = base + done
+                pct = min(99, int(100 * got / max(total, 1)))
+                progress_cb(pct, f"Downloading Nikki's voice ({got // 2**20} of {total // 2**20} MB)")
+
         try:
-            with open(partial, "wb") as out:
-                for chunk in fetch(spec.url):
-                    out.write(chunk)
-                    digest.update(chunk)
-                    done += len(chunk)
-                    if progress_cb is not None:
-                        pct = min(99, int(100 * done / max(total, 1)))
-                        progress_cb(pct, f"Downloading Nikki's voice ({done // 2**20} of {total // 2**20} MB)")
-        except Exception as exc:
-            partial.unlink(missing_ok=True)
-            raise KokoroUnavailable(f"couldn't download {spec.name}: {exc}") from exc
-        if digest.hexdigest() != spec.sha256:
-            partial.unlink(missing_ok=True)
-            raise KokoroUnavailable(f"{spec.name} failed its checksum; not using it")
-        os.replace(partial, final)
+            download_file(spec.url, target_dir / spec.name, sha256=spec.sha256, progress=_progress, chunks=fetch)
+        except DownloadError as exc:
+            raise KokoroUnavailable(str(exc)) from exc
+        before += (target_dir / spec.name).stat().st_size
     if progress_cb is not None:
         progress_cb(100, "Nikki's voice is downloaded")
 

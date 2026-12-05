@@ -22,6 +22,8 @@ from nikki.core import debug_log
 DEFAULT_MODEL = "smollm2:360m"
 CONTEXT_TOKENS = 8192
 _RECHECK_S = 15.0
+_PULL_ATTEMPTS = 3
+_PULL_BACKOFF_S = 5.0
 
 _ready = threading.Event()
 _lock = threading.Lock()
@@ -74,14 +76,24 @@ def _tell(title: str, body: str) -> None:
         pass
 
 
+_setup_lock = threading.Lock()
+
+
 def ensure(progress: Callable[[int, str], None] | None = None) -> str:
     """Make SmolLM ready, installing whatever is missing. Returns a one-line
-    status; never raises."""
-    global _model_name
+    status; never raises. A second caller waits for the first one's setup."""
     if not enabled():
         return "smollm: off (NIKKI_SMOLLM=false)"
     if not _setup_allowed():
         return "smollm: setup skipped"
+    with _setup_lock:
+        if _ready.is_set():
+            return f"smollm: ready ({model_id()})"
+        return _ensure(progress)
+
+
+def _ensure(progress: Callable[[int, str], None] | None) -> str:
+    global _model_name
     try:
         if not ollama_manager.is_installed():
             _tell("Setting up Nikki's brain", "Installing Ollama so Nikki can think on this laptop. This runs once.")
@@ -95,7 +107,12 @@ def ensure(progress: Callable[[int, str], None] | None = None) -> str:
         names = ollama_manager.list_models()
         if not _installed(tag, names):
             _tell("Setting up Nikki's brain", f"Downloading {tag}. Nikki uses her other brains until it's ready.")
-            ok, msg = ollama_manager.pull_model(tag, progress_cb=progress)
+            ok, msg = False, ""
+            for attempt in range(_PULL_ATTEMPTS):
+                ok, msg = ollama_manager.pull_model(tag, progress_cb=progress)
+                if ok:
+                    break
+                time.sleep(_PULL_BACKOFF_S * (attempt + 1))
             if not ok:
                 return f"smollm: couldn't download {tag} ({msg})"
             names = ollama_manager.list_models()

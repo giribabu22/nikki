@@ -64,6 +64,10 @@ def _launch(playwright, channel: str | None):
     options = {"user_data_dir": str(profile_dir(channel)), "headless": False, "viewport": None}
     if channel is not None:
         options["channel"] = channel
+    else:
+        from nikki.core import browser_install
+
+        browser_install.ensure_chromium(getattr(playwright.chromium, "executable_path", None))
     return playwright.chromium.launch_persistent_context(**options)
 
 

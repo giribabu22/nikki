@@ -13,6 +13,8 @@ faster-whisper==1.2.1
 # first use. phonemizer + espeakng-loader turn text into phonemes; both are
 # GPL-3.0 -- see THIRD_PARTY_NOTICES.md before bundling them in a build.
 onnxruntime==1.31.1
+tokenizers==0.22.2
+huggingface-hub==1.27.0
 phonemizer==3.6.0
 espeakng-loader==0.2.4
 
@@ -31,8 +33,9 @@ numpy==1.26.4
 mcp==2.3.0
 pywin32==312; sys_platform == "win32"
 
-# Config
+# Config, and the dependency checker (python -m nikki.core.deps_check)
 python-dotenv==1.0.1
+packaging==26.2
 
 # No-browser info lookups (weather/time/who-is/news) + translation
 requests==2.32.3

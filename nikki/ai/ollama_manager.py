@@ -298,6 +298,7 @@ def pull_model(
 OLLAMA_SETUP_URL = "https://ollama.com/download/OllamaSetup.exe"
 _SILENT_INSTALL_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
 _INSTALL_TIMEOUT_S = 900
+_INSTALL_FREE_BYTES = 5 * 1024**3
 
 
 def install_ollama(
@@ -311,25 +312,20 @@ def install_ollama(
     if sys.platform != "win32":
         return False, "automatic install is Windows-only; get Ollama from https://ollama.com/download"
     from nikki.core.config import DATA_DIR
+    from nikki.core.fetch import DownloadError, download_file
 
     target = DATA_DIR / "downloads" / "OllamaSetup.exe"
+
+    def _progress(done: int, total: int) -> None:
+        if progress_cb and total:
+            pct = int(done * 100 / total)
+            progress_cb(pct, f"Downloading Ollama: {done >> 20} MB / {total >> 20} MB ({pct}%)")
+
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_suffix(".part")
-        with requests.get(setup_url, stream=True, timeout=(10, 120)) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("content-length") or 0)
-            done = 0
-            with open(partial, "wb") as fh:
-                for chunk in response.iter_content(chunk_size=1024 * 1024):
-                    if not chunk:
-                        continue
-                    fh.write(chunk)
-                    done += len(chunk)
-                    if progress_cb and total:
-                        pct = int(done * 100 / total)
-                        progress_cb(pct, f"Downloading Ollama: {done >> 20} MB / {total >> 20} MB ({pct}%)")
-        partial.replace(target)
+        download_file(setup_url, target, progress=_progress, extra_free_bytes=_INSTALL_FREE_BYTES)
+    except DownloadError as exc:
+        return False, str(exc)
+    try:
         if progress_cb:
             progress_cb(100, "Installing Ollama…")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -341,11 +337,10 @@ def install_ollama(
     except Exception as exc:
         return False, f"{type(exc).__name__}: {exc}"
     finally:
-        for leftover in (target, target.with_suffix(".part")):
-            try:
-                leftover.unlink(missing_ok=True)
-            except OSError:
-                pass
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
     if not is_installed():
         return False, "the installer finished but Ollama wasn't found"
     return True, "✓ Ollama installed."

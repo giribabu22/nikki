@@ -230,6 +230,12 @@ class AgentBrowser:
         opts = dict(options)
         if channel is not None:
             opts["channel"] = channel
+        else:
+            from nikki.core import browser_install
+
+            await asyncio.to_thread(
+                browser_install.ensure_chromium, getattr(self._pw.chromium, "executable_path", None)
+            )
         return await self._pw.chromium.launch_persistent_context(**opts)
 
     def _mark_gone(self) -> None:

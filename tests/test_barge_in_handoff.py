@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import speech_recognition as sr
 
 from nikki.interaction import stt, tts, voice_interrupt as vi
 

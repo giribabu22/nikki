@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import queue
-import random
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -13,7 +12,6 @@ from PySide6.QtWidgets import QApplication
 from nikki.ai import goals, llm, moods, routine, semantic_memory, threads
 from nikki.avatar import appearance, avatar_3d, director, sprites
 from nikki.companion import daily
-from nikki.core import config
 from nikki.core.bus import EventBus
 from nikki.core.state import NikkiState
 from nikki.interaction import tts

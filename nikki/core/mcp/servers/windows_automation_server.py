@@ -441,7 +441,7 @@ def set_display_brightness(level: int) -> str:
         )
         if proc.returncode == 0:
             return f"Display brightness set to {level}%."
-        return f"Could not adjust brightness (may be an external monitor or unsupported driver)."
+        return "Could not adjust brightness (may be an external monitor or unsupported driver)."
     except Exception as e:
         return f"Error setting brightness: {str(e)}"
 

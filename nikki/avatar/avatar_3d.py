@@ -443,7 +443,7 @@ class Avatar3DView(QQuickWidget):
     def _on_frame_swapped(self) -> None:
         if not getattr(self, "_rendered_first_frame", False):
             self._rendered_first_frame = True
-            print(f"Nikki 3D: First frame rendered to display! 3D avatar is active and visible.", flush=True)
+            print("Nikki 3D: First frame rendered to display! 3D avatar is active and visible.", flush=True)
         if not self._ready_signaled:
             self._ready_signaled = True
             if callable(self._on_ready):

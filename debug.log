@@ -1,6 +1,0 @@
-[1203/015927.842:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
-[1203/015929.355:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
-[1203/015934.374:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
-[1203/150217.235:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
-[1203/150217.379:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
-[1203/150222.249:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.

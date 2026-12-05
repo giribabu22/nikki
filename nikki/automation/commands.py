@@ -939,7 +939,7 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
     with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
         outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
     if outcome is None and thread.kind == threads.CONFIRM:
-        _say(state, thread.question, reason=f"I repeated the question because your answer was unclear.")
+        _say(state, thread.question, reason="I repeated the question because your answer was unclear.")
         store.open(thread.kind, thread.question, thread.context)
         return True
     store.finish(thread, outcome or "ignored")

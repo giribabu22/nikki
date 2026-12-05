@@ -3,7 +3,6 @@ tool-call completion, MCP read_file/threading, and frozen packaging fixes.
 """
 from __future__ import annotations
 
-import json
 import sys
 import threading
 import time
@@ -11,7 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import pytest
 import requests
 
 from nikki.ai import intelligence, llm, planner

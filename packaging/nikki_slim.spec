@@ -14,7 +14,6 @@ ROOT = Path(SPECPATH).parent
 
 datas = [
     (str(ROOT / "nikki" / "assets"), "nikki/assets"),
-    (str(ROOT / "gold_dashboard.html"), "."),
     (str(ROOT / ".env.example"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "LICENSE"), "."),

@@ -113,7 +113,7 @@ from nikki.ui.ui_debug_hud import DebugHUD
 from nikki.ui.ui_director import DirectorMixin
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
 from nikki.ui import ui_setup
-from nikki.ui.ui_interview_dashboard import InterviewDashboard
+from nikki.ui.ui_interview_dashboard import InterviewPage
 from nikki.ui.ui_chat_bar import QuickChatBar
 from nikki.ui.ui_speech import SpeechBubble, SpeechMixin
 from nikki.ui.ui_perch import PerchMixin
@@ -993,13 +993,13 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._last_shown_speech: str | None = None
         self._performance_mood: str | None = None
         self._debug_hud = DebugHUD() if debug_log.ENABLED else None
-        self._day_view_dialog = None
         worker.bus.subscribe("open_day_view", lambda **_k: self._show_day_view())
         worker.bus.subscribe("open_dashboard", lambda **_k: self._show_dashboard())
         worker.bus.subscribe("notes_updated", self._refresh_day_view)
         from nikki.interaction import tts as _tts, stt as _stt
 
-        self._interview_dashboard = InterviewDashboard()
+        self._interview_dashboard = InterviewPage()
+        self._interview_dashboard.set_command_callback(worker.submit_command)
 
         def _on_extend():
             worker.state.interview_extend_event.set()
@@ -1027,6 +1027,7 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
 
         def _on_interview_started(config, recall_hint, total):
             self._interview_dashboard.on_interview_started(config, recall_hint, total)
+            self.open_hub_page("interview")
             self.bring_to_top()
             if self._avatar_3d is not None:
                 self._avatar_3d.raise_()
@@ -1224,6 +1225,16 @@ def _gaze_calibration_line(ok: bool, reason: str | None) -> str:
     )
 
 
+def _warm_up_speech() -> None:
+    from nikki.core import resources
+    from nikki.interaction import stt, tts
+
+    print("Nikki: Pre-warming voice & speech services...", flush=True)
+    stt.preload()
+    if not resources.is_low():
+        tts._ensure_worker()
+
+
 def run() -> None:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
     try:
@@ -1251,7 +1262,7 @@ def run() -> None:
     from nikki.ui import ui_splash, ui_toast
 
     ui_toast.install()
-    ui_splash.step("Drawing Nikki…", 80)
+    ui_splash.step("Drawing Nikki…", 70)
     print("Nikki: Initializing companion window & 3D avatar viewport...", flush=True)
     bubble = Bubble(worker)
     print(f"Nikki: Showing companion window at desktop coordinates ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]...", flush=True)
@@ -1259,6 +1270,14 @@ def run() -> None:
     bubble.bring_to_top()
     bubble.raise_()
     bubble.activateWindow()
+    from nikki.core import settings
+
+    open_hub = "--app" in sys.argv or "--hub" in sys.argv or settings.get_bool("NIKKI_OPEN_APP")
+    if open_hub:
+        ui_splash.step("Opening Nikki Hub…", 88)
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        NikkiAppWindow.get_instance(bubble=bubble, worker=worker)
     ui_splash.finish()
 
     from nikki.ui import ui_onboarding
@@ -1266,8 +1285,9 @@ def run() -> None:
         from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
         prompt_permissions_if_needed(parent=bubble)
 
-    if "--app" in sys.argv or "--hub" in sys.argv or os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"):
-        QTimer.singleShot(100, bubble.open_app_window)
+    if open_hub:
+        QTimer.singleShot(0, bubble.open_app_window)
+    QTimer.singleShot(400, _warm_up_speech)
 
     worker.start()
     print(f"Nikki: 3D avatar window visible at screen position ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]", flush=True)

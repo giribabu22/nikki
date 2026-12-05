@@ -228,10 +228,10 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Interview Buddy", [
         "Activities > Interview Buddy -- pick a quick/standard interview, a topic, "
         "experience level, or type without speaking",
-        "Interview dashboard… -- live view of the current/last session",
+        "Interview page… -- the live session and your last one, in Nikki Hub",
     ]),
     ("Gold Buying Opportunity", [
-        "Gold dashboard… -- rates, trend and buy/wait score in a window",
+        "Gold page… -- rates, trend, buy score and cost calculator in Nikki Hub",
         "Check gold price and score",
         "Live rates (24K / 22K / 18K)",
         "Check target price alert",

@@ -62,7 +62,7 @@ class _Block:
     def __init__(self, title: str, layout: QVBoxLayout, always: bool = False) -> None:
         self.label = section(title)
         self.box = QVBoxLayout()
-        self.box.setSpacing(3)
+        self.box.setSpacing(1)
         self.rows: list[tuple[QWidget, str, list[tuple[QLabel, str]]]] = []
         self.always = always
         layout.addSpacing(8)

@@ -57,20 +57,20 @@ def _titles(page, kind):
 
 def test_every_menu_feature_has_a_hub_page():
     bubble, win = _setup()
-    activities = win.tabs.widget(ui_hub_shell.ACTIVITIES_INDEX)
-    character = win.tabs.widget(ui_hub_shell.CHARACTER_INDEX)
+    assert win.tabs.widget(ui_hub_shell.ACTIVITIES_INDEX).page is None
+    activities = ui_hub_shell.page(win, ui_hub_shell.ACTIVITIES_INDEX)
+    character = ui_hub_shell.page(win, ui_hub_shell.CHARACTER_INDEX)
     assert {"Games", "Interview Buddy", "Inside Apps"} <= set(_titles(activities, ExpandRow))
-    assert "Conversation history" in _titles(activities, LinkRow)
     assert {"Dance", "Sleep", "Stand up"} <= set(_titles(character, LinkRow))
     assert "Physics moves" in _titles(character, ExpandRow)
     labels = [b.label.text() for b in win._nav_buttons.values()]
-    assert labels[:4] == ["Home", "Chat", "Activities", "Character"] and labels[-1] == "Help"
+    assert labels[:6] == ["Home", "Chat", "History", "Today", "Interview", "Gold"] and labels[-1] == "Help"
     win.deleteLater()
 
 
 def test_hub_rows_drive_the_same_menu_actions():
     bubble, win = _setup()
-    _titles(win.tabs.widget(ui_hub_shell.CHARACTER_INDEX), LinkRow)["Dance"].click()
+    _titles(ui_hub_shell.page(win, ui_hub_shell.CHARACTER_INDEX), LinkRow)["Dance"].click()
     assert bubble.calls
     sit = _titles(win.tabs.widget(ui_hub_shell.SETTINGS_INDEX), SwitchRow)["Sit on windows"]
     action = next(a for a in ui_menu_icons.submenus(bubble._menu)["Settings"].actions() if a.text() == "Sit on windows")
@@ -87,7 +87,7 @@ def test_without_the_desktop_nikki_the_pages_say_so():
     from nikki.ui.ui_app_window import NikkiAppWindow
 
     win = NikkiAppWindow(worker=_worker())
-    page = win.tabs.widget(ui_hub_shell.ACTIVITIES_INDEX)
+    page = ui_hub_shell.page(win, ui_hub_shell.ACTIVITIES_INDEX)
     assert any(w.objectName() == "emptyState" for w in page.findChildren(QWidget))
     win.deleteLater()
 

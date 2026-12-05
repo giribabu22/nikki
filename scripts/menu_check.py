@@ -55,7 +55,6 @@ import webbrowser
 webbrowser.open = recorder("webbrowser.open")
 from nikki.companion import info
 
-info.open_gold_dashboard = recorder("gold dashboard (browser)")
 info.gold_opportunity = recorder("gold_opportunity (network)")
 
 from nikki.core.intents import REGISTRY

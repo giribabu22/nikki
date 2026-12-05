@@ -150,13 +150,13 @@ def test_dashboard_model_has_three_tabs_and_the_suggestion_record(tmp_path):
     assert bare.tabs["Today"] == ["Not much recorded yet."] and bare.suggestions == ""
 
 
-def test_dashboard_dialog_is_importable_and_wired_to_the_model():
-    """The window is not instantiated here: creating real Qt widgets inside the
-    full suite is unsafe (the other UI tests avoid it too). Its content is the
-    DashboardModel tested above."""
+def test_today_page_is_wired_to_the_model():
+    """The page is not instantiated here: creating real Qt widgets inside the
+    full suite is unsafe (the other UI tests avoid it too). Its Looking back
+    section is the DashboardModel tested above."""
     import inspect
 
-    from nikki.ui import ui_dashboard
+    from nikki.ui import ui_hub_pages
 
-    assert callable(ui_dashboard.DashboardDialog.refresh)
-    assert "DashboardModel.build" in inspect.getsource(ui_dashboard.DashboardDialog.refresh)
+    source = inspect.getsource(ui_hub_pages.TodayPage.refresh)
+    assert "DashboardModel.build" in source and "DayViewModel.build" in source

@@ -34,7 +34,8 @@ def test_app_window_instantiation():
 
     win = NikkiAppWindow(worker=worker_mock)
     assert win is not None
-    assert win.tabs.count() == 9
+    assert win.tabs.count() == 13
+    assert [win.tabs.tabText(i) for i in range(9, 13)] == ["Today", "Interview", "Gold", "History"]
     assert "Home" in win.tabs.tabText(5)
     assert "Tasks" in win.tabs.tabText(6)
     assert win.tabs.currentIndex() == 5

@@ -51,7 +51,7 @@ def section(text: str) -> QLabel:
 
 def group(widgets: list[QWidget]) -> QVBoxLayout:
     box = QVBoxLayout()
-    box.setSpacing(3)
+    box.setSpacing(1)
     regroup(widgets)
     for w in widgets:
         box.addWidget(w)
@@ -59,7 +59,7 @@ def group(widgets: list[QWidget]) -> QVBoxLayout:
 
 
 def regroup(widgets: list[QWidget]) -> None:
-    shown = [w for w in widgets if not w.isHidden()]
+    shown = [w for w in widgets if not (w.isHidden() and w.testAttribute(Qt.WA_WState_ExplicitShowHide))]
     for i, w in enumerate(shown):
         set_pos(w, i, len(shown))
 
@@ -78,6 +78,7 @@ class Row(QFrame):
     def __init__(self, icon: str, tone: str, title: str, sub: str = "") -> None:
         super().__init__()
         self.setObjectName("row")
+        self.setMinimumHeight(56)
         self.line = QHBoxLayout(self)
         self.line.setContentsMargins(20, 14, 20, 14)
         self.line.setSpacing(16)
@@ -135,7 +136,7 @@ class SwitchGroup:
         parent.addSpacing(12)
         parent.addWidget(section(title))
         self.box = QVBoxLayout()
-        self.box.setSpacing(3)
+        self.box.setSpacing(1)
         parent.addLayout(self.box)
         self.icons = icons or {}
         self.rows: list[QWidget] = []

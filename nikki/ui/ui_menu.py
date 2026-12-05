@@ -90,7 +90,7 @@ class MenuMixin:
 
         today_menu = menu.addMenu(_icon("calendar"), "Today")
         today_menu.addAction("Day view and notes…", self._show_day_view)
-        today_menu.addAction("Reflection dashboard…", self._show_dashboard)
+        today_menu.addAction("How the week went…", self._show_dashboard)
         today_menu.addAction("Conversation history…", self._show_conversation_history)
 
         activities_menu = menu.addMenu(_icon("games"), "Activities")
@@ -308,20 +308,17 @@ class MenuMixin:
         menu.addAction("Revise my last interview", lambda: self.worker.submit_command("revise my last interview"))
         menu.addSeparator()
         menu.addAction("Interview stats", lambda: self.worker.submit_command("interview stats"))
-        menu.addAction("Interview dashboard…", self._show_interview_dashboard)
+        menu.addAction("Interview page…", self._show_interview_dashboard)
 
     def _show_interview_dashboard(self) -> None:
-        """Opens the live dashboard on demand (it also auto-opens on
-        interview_started -- see Bubble.__init__'s bus subscriptions) so a
-        session's history/summary can be reviewed even when idle."""
-        self._interview_dashboard.show()
-        self._interview_dashboard.raise_()
-        self._interview_dashboard.activateWindow()
+        """The Hub's Interview page. It also opens by itself on
+        interview_started (see Bubble.__init__'s bus subscriptions)."""
+        self.open_hub_page("interview")
 
     def _build_gold_menu(self, parent_menu: QMenu) -> None:
         """Right-click menu section for Gold Buying Opportunities & Rates."""
         gold_menu = parent_menu.addMenu("Gold Buying Opportunity")
-        gold_menu.addAction("Gold dashboard…", info.open_gold_dashboard)
+        gold_menu.addAction("Gold page…", lambda: self.open_hub_page("gold"))
         gold_menu.addSeparator()
         gold_menu.addAction("Check gold price and score", lambda: self.worker.submit_command("gold price"))
         gold_menu.addAction("Live rates (24K pure)", lambda: info.gold_opportunity(carat="24k"))
@@ -442,40 +439,27 @@ class MenuMixin:
         NikkiAppWindow.get_instance(bubble=self, worker=self.worker).show_guide()
 
     def _show_day_view(self) -> None:
-        """Opens the Day View & Notes window (today's meetings, to-dos, notes,
-        and what Nikki noticed today)."""
-        if not hasattr(self, "_day_view_dialog") or self._day_view_dialog is None:
-            from nikki.ui.ui_day_view import DayViewDialog
-            self._day_view_dialog = DayViewDialog(self.worker.state, self)
-        self._day_view_dialog.refresh()
-        self._day_view_dialog.show()
-        self._day_view_dialog.raise_()
-        self._day_view_dialog.activateWindow()
+        """The Hub's Today page: meetings, plan, to-dos, notes and what
+        Nikki noticed today."""
+        self.open_hub_page("today")
 
     def _show_dashboard(self) -> None:
-        """Opens the read-only reflection window: today, this week, this month."""
-        if getattr(self, "_dashboard_dialog", None) is None:
-            from nikki.ui.ui_dashboard import DashboardDialog
-            self._dashboard_dialog = DashboardDialog(self.worker.state, self)
-        self._dashboard_dialog.refresh()
-        self._dashboard_dialog.show()
-        self._dashboard_dialog.raise_()
-        self._dashboard_dialog.activateWindow()
+        """The Hub's Today page, whose Looking back section holds today, this
+        week and this month."""
+        self.open_hub_page("today")
 
     def _refresh_day_view(self, **_ignored) -> None:
-        dlg = getattr(self, "_day_view_dialog", None)
-        if dlg is not None and dlg.isVisible():
-            dlg.refresh()
+        from nikki.ui import ui_hub_shell
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        win = NikkiAppWindow._instance
+        page = ui_hub_shell.built(win, ui_hub_shell.TODAY_INDEX) if win is not None else None
+        if page is not None and page.isVisible() and hasattr(page, "refresh"):
+            page.refresh()
 
     def _show_conversation_history(self) -> None:
-        """Opens the transcript dialog displaying recent exchanges between user and Nikki."""
-        if not hasattr(self, "_history_dialog") or self._history_dialog is None:
-            from nikki.ui.ui_chat_history import ConversationHistoryDialog
-            self._history_dialog = ConversationHistoryDialog(self.worker.state, self)
-        self._history_dialog.reload_history()
-        self._history_dialog.show()
-        self._history_dialog.raise_()
-        self._history_dialog.activateWindow()
+        """The Hub's History page."""
+        self.open_hub_page("history")
 
     def _type_to_nikki(self) -> None:
         """A text fallback for when voice just isn't cooperating (noisy
@@ -911,6 +895,16 @@ class MenuMixin:
         win.show()
         win.raise_()
         win.activateWindow()
+
+    def open_hub_page(self, name: str) -> None:
+        from nikki.ui import ui_hub_shell
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        self.open_app_window()
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        if win.isMinimized():
+            win.showNormal()
+        ui_hub_shell.open_page(win, name)
 
     def toggle_avatar_visible(self) -> None:
         if hasattr(self, "set_avatar_visible"):

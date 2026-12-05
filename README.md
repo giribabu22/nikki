@@ -1079,10 +1079,9 @@ docs/            design notes, plans, audits, changelog
 | [`ui_app_window.py`](nikki/ui/ui_app_window.py) | Nikki App Layer |
 | [`ui_avatar_3d.py`](nikki/ui/ui_avatar_3d.py) | Bubble mixin |
 | [`ui_chat_bar.py`](nikki/ui/ui_chat_bar.py) | Quick floating chat input bar for Nikki -- lets users communicate by typing seamlessly alongside or instead of voice. |
-| [`ui_chat_history.py`](nikki/ui/ui_chat_history.py) | Conversation history dialog for Nikki -- lets users review recent dialogue. |
 | [`ui_confirmation_dialog.py`](nikki/ui/ui_confirmation_dialog.py) | Interactive UI Confirmation Dialog for High-Risk MCP Operations in Nikki. |
-| [`ui_dashboard.py`](nikki/ui/ui_dashboard.py) | Reflection dashboard (P9.2 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
-| [`ui_day_view.py`](nikki/ui/ui_day_view.py) | Day View & Notes window |
+| [`ui_dashboard.py`](nikki/ui/ui_dashboard.py) | Reflection model for the Today page (P9.2 of docs/NIKKI_INTELLIGENCE_PLAN.md) |
+| [`ui_day_view.py`](nikki/ui/ui_day_view.py) | Day view model for the Today page |
 | [`ui_debug_hud.py`](nikki/ui/ui_debug_hud.py) | DebugHUD widget (Character 2.0 Phase 14) |
 | [`ui_director.py`](nikki/ui/ui_director.py) | Bubble mixin |
 | [`ui_drag.py`](nikki/ui/ui_drag.py) | Bubble mixin |
@@ -1090,8 +1089,9 @@ docs/            design notes, plans, audits, changelog
 | [`ui_gaze_calibration.py`](nikki/ui/ui_gaze_calibration.py) | Gaze calibration overlay |
 | [`ui_hand_play.py`](nikki/ui/ui_hand_play.py) | Bubble mixin |
 | [`ui_hub_help.py`](nikki/ui/ui_hub_help.py) | The Hub's Help page: searchable list of everything Nikki can do |
+| [`ui_hub_pages.py`](nikki/ui/ui_hub_pages.py) | The Hub's Today, History and Gold pages |
 | [`ui_rows.py`](nikki/ui/ui_rows.py) | Shared Hub parts: grouped rows, switch rows, expandable rows, search field |
-| [`ui_interview_dashboard.py`](nikki/ui/ui_interview_dashboard.py) | Interview Dashboard |
+| [`ui_interview_dashboard.py`](nikki/ui/ui_interview_dashboard.py) | The Hub's Interview page |
 | [`ui_menu.py`](nikki/ui/ui_menu.py) | Bubble mixin |
 | [`ui_model_downloader.py`](nikki/ui/ui_model_downloader.py) | GUI Model Downloader dialog — zero-terminal voice & speech setup. |
 | [`ui_perch.py`](nikki/ui/ui_perch.py) | Bubble mixin |

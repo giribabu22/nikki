@@ -865,6 +865,7 @@ def analyze_gold_opportunity(
         "purchase_calculation": purchase_calc,
         "city_comparison": city_comparison,
         "carat_rates": carat_rates,
+        "trend_30d": [h["price"] for h in history if not h.get("is_hourly")][-30:],
         "config": cfg,
     }
 

@@ -9,41 +9,45 @@ from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QPaint
 from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QWidget
 
 M = {
-    "bg": "#141218",
-    "low": "#1d1b20",
-    "con": "#211f26",
-    "high": "#2b2930",
-    "highest": "#36343b",
-    "on": "#e6e0e9",
-    "onv": "#cac4d0",
-    "outline": "#938f99",
-    "ov": "#49454f",
-    "primary": "#d0bcff",
-    "on_primary": "#381e72",
-    "pc": "#4f378b",
-    "on_pc": "#eaddff",
-    "sc": "#4a4458",
-    "on_sc": "#e8def8",
-    "green": "#8bd8a1",
-    "green_c": "#1f3d2a",
-    "amber": "#ffb868",
-    "amber_c": "#4a2f0c",
-    "red": "#f2b8b5",
-    "red_c": "#8c1d18",
-    "blue": "#a8c7fa",
-    "blue_c": "#0f3a66",
-    "pink": "#ffb0c9",
-    "pink_c": "#5c1f38",
+    "bg": "#050505",
+    "low": "#121214",
+    "con": "#1c1c1e",
+    "high": "#262629",
+    "highest": "#313135",
+    "on": "#fafafa",
+    "onv": "#a1a1a8",
+    "outline": "#6c6c73",
+    "ov": "#2e2e32",
+    "primary": "#3e91ff",
+    "on_primary": "#ffffff",
+    "pc": "#10284d",
+    "on_pc": "#ffffff",
+    "sc": "#1b2d4a",
+    "on_sc": "#d6e6ff",
+    "green": "#4cd380",
+    "green_c": "#12341f",
+    "amber": "#ffb340",
+    "amber_c": "#3d2a08",
+    "red": "#ff6b5e",
+    "red_c": "#5c1712",
+    "blue": "#6aaeff",
+    "blue_c": "#10284d",
+    "pink": "#ff7aa6",
+    "pink_c": "#4d1428",
+    "gold": "#f2c14e",
+    "gold_c": "#3d2f0a",
 }
 
 TONES = {
-    "purple": ("#d0bcff", "#381e72"),
-    "blue": ("#a8c7fa", "#062e6f"),
-    "green": ("#a6dbb0", "#0a3818"),
-    "orange": ("#ffb868", "#4a2800"),
-    "pink": ("#ffb0c9", "#5e1133"),
-    "teal": ("#80d5d0", "#003735"),
-    "grey": ("#cac4d0", "#322f35"),
+    "purple": ("#8b6cf6", "#ffffff"),
+    "blue": ("#3e91ff", "#ffffff"),
+    "green": ("#2fbf71", "#ffffff"),
+    "orange": ("#ff8a2b", "#ffffff"),
+    "pink": ("#ff4f8b", "#ffffff"),
+    "teal": ("#19b5a9", "#ffffff"),
+    "grey": ("#7d7d85", "#ffffff"),
+    "gold": ("#e0a526", "#ffffff"),
+    "red": ("#f0483e", "#ffffff"),
 }
 
 _GLYPHS = {
@@ -361,13 +365,13 @@ QListWidget::item:hover, QListView::item:hover, QTreeView::item:hover {{ backgro
 QHeaderView::section {{ background: {m['high']}; color: {m['onv']}; border: none; padding: 6px 10px; }}
 QPushButton {{ background: {m['sc']}; color: {m['on_sc']}; border: none; border-radius: 20px;
     padding: 10px 22px; font-weight: 600; min-height: 20px; }}
-QPushButton:hover {{ background: #5a5369; }}
-QPushButton:pressed {{ background: #645c74; }}
-QPushButton:disabled {{ background: #2a2830; color: #6f6a76; }}
+QPushButton:hover {{ background: #3a3a3f; }}
+QPushButton:pressed {{ background: #45454b; }}
+QPushButton:disabled {{ background: #1f1f22; color: #5d5d63; }}
 QPushButton[variant="primary"] {{ background: {m['primary']}; color: {m['on_primary']}; }}
-QPushButton[variant="primary"]:hover {{ background: #dccbff; }}
+QPushButton[variant="primary"]:hover {{ background: #5aa2ff; }}
 QPushButton[variant="text"] {{ background: transparent; color: {m['primary']}; padding: 10px 12px; }}
-QPushButton[variant="text"]:hover {{ background: rgba(208, 188, 255, 0.10); }}
+QPushButton[variant="text"]:hover {{ background: rgba(62, 145, 255, 0.12); }}
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{
     background: {m['highest']}; color: {m['on']}; border: 1px solid {m['ov']}; border-radius: 12px;
     padding: 8px 12px; selection-background-color: {m['pc']}; }}
@@ -417,22 +421,22 @@ QMenu {{ background: {m['con']}; border: none; border-radius: 12px; padding: 6px
 QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
 QMenu::item:selected {{ background: {m['sc']}; }}
 QMessageBox {{ background: {m['high']}; }}
-QFrame#sidebar {{ background: {m['low']}; border: none; border-radius: 28px; }}
+QFrame#sidebar {{ background: {m['low']}; border: none; border-radius: 26px; }}
 QLabel#brand {{ font-size: 22px; font-weight: 600; color: {m['on']}; }}
-QLabel#pageTitle {{ font-family: 'Segoe UI Variable Display', 'Segoe UI'; font-size: 30px; font-weight: 600; }}
+QLabel#pageTitle {{ font-family: 'Segoe UI Variable Display', 'Segoe UI'; font-size: 34px; font-weight: 600; }}
 QLabel#pageSubtitle {{ font-size: 14px; color: {m['onv']}; }}
-QLabel#section {{ font-size: 14px; font-weight: 600; color: {m['primary']}; padding: 0 0 0 18px; }}
+QLabel#section {{ font-size: 13px; font-weight: 600; color: {m['onv']}; padding: 6px 0 2px 20px; }}
 QLabel#rowTitle {{ font-size: 16px; color: {m['on']}; }}
 QLabel#rowSub {{ font-size: 13px; color: {m['onv']}; }}
 QLabel#muted {{ font-size: 13px; color: {m['onv']}; }}
-QPushButton[nav="true"] {{ background: transparent; border-radius: 26px; padding: 0; text-align: left;
-    min-height: 52px; max-height: 52px; }}
+QPushButton[nav="true"] {{ background: transparent; border-radius: 20px; padding: 0; text-align: left;
+    min-height: 40px; max-height: 40px; }}
 QPushButton[nav="true"]:hover {{ background: {m['con']}; }}
 QPushButton[nav="true"]:checked {{ background: {m['sc']}; }}
 QPushButton[ghost="true"] {{ background: transparent; color: {m['onv']}; text-align: left;
-    padding: 10px 18px; border-radius: 22px; }}
+    padding: 6px 16px; border-radius: 18px; min-height: 18px; }}
 QPushButton[ghost="true"]:hover {{ background: {m['con']}; color: {m['on']}; }}
-QFrame#row, QPushButton#linkRow {{ background: {m['con']}; border: none; border-radius: 6px; }}
+QFrame#row, QPushButton#linkRow {{ background: {m['con']}; border: none; border-radius: 0px; }}
 QPushButton#linkRow {{ padding: 0; text-align: left; min-height: 76px; }}
 QPushButton#linkRow:hover {{ background: {m['high']}; }}
 QFrame#row[group="first"], QPushButton#linkRow[group="first"] {{
@@ -440,12 +444,13 @@ QFrame#row[group="first"], QPushButton#linkRow[group="first"] {{
 QFrame#row[group="last"], QPushButton#linkRow[group="last"] {{
     border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }}
 QFrame#row[group="only"], QPushButton#linkRow[group="only"] {{ border-radius: 26px; }}
-QFrame#heroCard {{ background: {m['pc']}; border: none; border-radius: 32px; }}
+QFrame#heroCard {{ border: none; border-radius: 28px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1d4fa3, stop:1 #0c2148); }}
 QLabel#heroTitle {{ font-family: 'Segoe UI Variable Display', 'Segoe UI'; font-size: 28px; font-weight: 600;
     color: {m['on_pc']}; }}
-QLabel#heroSub {{ font-size: 14px; color: #d9c9f5; }}
-QPushButton[variant="hero"] {{ background: rgba(234, 221, 255, 0.14); color: {m['on_pc']}; }}
-QPushButton[variant="hero"]:hover {{ background: rgba(234, 221, 255, 0.22); }}
+QLabel#heroSub {{ font-size: 14px; color: #b9cdf0; }}
+QPushButton[variant="hero"] {{ background: rgba(255, 255, 255, 0.12); color: {m['on_pc']}; }}
+QPushButton[variant="hero"]:hover {{ background: rgba(255, 255, 255, 0.20); }}
 QLabel[chip="ok"] {{ background: {m['green_c']}; color: {m['green']}; border-radius: 13px; padding: 4px 14px;
     min-height: 18px; font-size: 12px; font-weight: 600; }}
 QLabel[chip="warn"] {{ background: {m['amber_c']}; color: {m['amber']}; border-radius: 13px; padding: 4px 14px;
@@ -455,13 +460,31 @@ QLabel[chip="off"] {{ background: {m['highest']}; color: {m['onv']}; border-radi
 QLabel[chip="busy"] {{ background: {m['pc']}; color: {m['on_pc']}; border-radius: 13px; padding: 4px 14px;
     min-height: 18px; font-size: 12px; font-weight: 600; }}
 QFrame#row[clickable="true"]:hover {{ background: {m['high']}; }}
-QPushButton#expandHead {{ background: transparent; border: none; border-radius: 6px; padding: 0; text-align: left;
+QPushButton#expandHead {{ background: transparent; border: none; border-radius: 0px; padding: 0; text-align: left;
     min-height: 68px; }}
-QPushButton#expandHead:hover {{ background: rgba(230, 224, 233, 0.05); }}
+QPushButton#expandHead:hover {{ background: rgba(255, 255, 255, 0.04); }}
 QLineEdit#search {{ background: {m['high']}; border: 2px solid transparent; border-radius: 22px;
     padding: 8px 14px; min-height: 24px; font-size: 15px; }}
 QLineEdit#search:focus {{ border: 2px solid {m['primary']}; }}
 QLabel#emptyState {{ font-size: 14px; color: {m['onv']}; padding: 24px; }}
+QFrame#card {{ background: {m['con']}; border: none; border-radius: 24px; }}
+QLabel#cardTitle {{ font-size: 13px; font-weight: 600; color: {m['onv']}; }}
+QLabel#bigNumber {{ font-family: 'Segoe UI Variable Display', 'Segoe UI'; font-size: 40px; font-weight: 600; }}
+QLabel#cardBody {{ font-size: 15px; color: {m['on']}; }}
+QPushButton[seg="true"] {{ background: transparent; color: {m['onv']}; border-radius: 18px; padding: 8px 18px; }}
+QPushButton[seg="true"]:checked {{ background: {m['primary']}; color: {m['on_primary']}; }}
+QPushButton[variant="danger"] {{ background: {m['red_c']}; color: {m['red']}; }}
+QPushButton[variant="ok"] {{ background: #1f8f55; color: #ffffff; }}
+QPushButton[variant="ok"]:hover {{ background: #26a864; }}
+QPushButton[small="true"] {{ padding: 6px 14px; min-height: 16px; font-size: 13px; }}
+QFrame#bubbleMe {{ background: {m['primary']}; border: none; border-radius: 20px; }}
+QFrame#bubbleNikki {{ background: {m['high']}; border: none; border-radius: 20px; }}
+QFrame#navPanel {{ background: transparent; }}
+QPushButton[chip="true"] {{ background: {m['con']}; color: {m['on']}; border: 1px solid {m['ov']};
+    border-radius: 17px; padding: 7px 14px; font-weight: 500; font-size: 13px; min-height: 18px; }}
+QPushButton[chip="true"]:hover {{ background: {m['high']}; }}
+QPushButton#sendButton {{ background: {m['primary']}; border-radius: 22px; padding: 0; min-height: 0; }}
+QPushButton#sendButton:hover {{ background: #5aa2ff; }}
 """
 
 
@@ -491,6 +514,8 @@ def theme(root: QWidget) -> None:
     root._material_watcher.watch(root)
     if root.isVisible():
         _refresh(root)
+    else:
+        root._material_fresh = True
 
 
 def menu_css() -> str:

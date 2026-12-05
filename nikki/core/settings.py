@@ -130,7 +130,7 @@ _TABLE = [
     _s("NIKKI_AIRCURSOR_SENSITIVITY", "float", 1.0, "Sensing", "Air cursor motion sensitivity multiplier"),
     _s("NIKKI_HYBRID_LOCAL_FIRST", "bool", False, "Brain", "Prefer local brain before cloud in hybrid mode"),
     _s("NIKKI_WRITABLE_ROOT", "str", "", "System", "Override writable directory for downloaded models and packages"),
-    _s("NIKKI_OPEN_APP", "bool", False, "System", "Auto-open App Hub on startup"),
+    _s("NIKKI_OPEN_APP", "bool", True, "System", "Open Nikki Hub when Nikki starts"),
     _s("NIKKI_DEV_TOOLS", "bool", False, "System", "Enable developer tools MCP server (git, pytest, terminal diagnostics)"),
     _s("NIKKI_GOLD_FEATURES", "bool", False, "Companion", "Enable experimental regional gold-rate alerts and calculator"),
     _s("NIKKI_PERFORMANCE_PROFILE", "str", "", "System",

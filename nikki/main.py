@@ -206,19 +206,13 @@ def main() -> None:
         local_brain.start()
 
         try:
-            ui_splash.step("Loading voice and speech…", 45)
+            ui_splash.step("Checking your PC…", 45)
             from nikki.core import resources
-            from nikki.interaction import stt, tts
             print(f"Nikki: running the {resources.describe()}", flush=True)
-            print("Nikki: Pre-warming voice & speech services...", flush=True)
-            stt.preload()
-            if not resources.is_low():
-                tts._ensure_worker()
-            print("Nikki: Services ready. Launching desktop avatar...", flush=True)
         except Exception:
             pass
 
-        ui_splash.step("Getting Nikki ready…", 60)
+        ui_splash.step("Getting Nikki ready…", 55)
         from nikki.ui.bubble import run
 
         run()

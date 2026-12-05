@@ -215,11 +215,19 @@ def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price(
     assert gold_opportunity.SIMULATION_NOTE in summary
 
 
-def test_the_dashboard_says_it_is_a_simulation():
-    from pathlib import Path
+def test_the_gold_page_says_it_is_a_simulation():
+    import inspect
 
-    html = (Path(gold_opportunity.__file__).resolve().parents[2] / "gold_dashboard.html").read_text(encoding="utf-8")
-    assert "Simulated data" in html and "Real-Time Price Analytics" not in html
+    from nikki.ui import ui_hub_pages
+
+    source = inspect.getsource(ui_hub_pages.GoldPage)
+    assert "SIMULATION_NOTE" in source and "simulated history" in source
+
+
+def test_analysis_carries_a_30_day_trend():
+    analysis = gold_opportunity.analyze_gold_opportunity(override_current_price=7500.0)
+    assert len(analysis["trend_30d"]) == 30
+    assert analysis["trend_30d"][-1] == analysis["current_price"]
 
 
 if __name__ == "__main__":

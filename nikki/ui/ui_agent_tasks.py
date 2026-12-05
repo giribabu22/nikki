@@ -335,11 +335,9 @@ def open_hub(page: str = "tasks", focus: str = "") -> bool:
     tabs = getattr(win, "tabs", None)
     if tabs is None:
         return True
-    if page == "tasks":
-        for i in range(tabs.count()):
-            if isinstance(tabs.widget(i), AgentTasksPage):
-                tabs.setCurrentIndex(i)
-                break
+    from nikki.ui import ui_hub_shell
+
+    if page != "settings" and ui_hub_shell.open_page(win, page):
         return True
     for i in range(tabs.count()):
         if "Settings" in tabs.tabText(i):

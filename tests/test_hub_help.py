@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 from PySide6.QtWidgets import QApplication
 
 from nikki.core.bus import EventBus
-from nikki.ui import ui_hub_help
+from nikki.ui import ui_hub_help, ui_hub_shell
 from nikki.ui.ui_rows import ExpandRow
 
 
@@ -28,7 +28,7 @@ def test_help_page_lives_in_the_hub_and_search_opens_matching_sections():
     win.show_guide()
     assert win._page_title.text() == "Help"
     rows = {}
-    for row in win.tabs.widget(4).findChildren(ExpandRow):
+    for row in ui_hub_shell.page(win, 4).findChildren(ExpandRow):
         rows.setdefault(row.title.text(), row)
     assert "Games" in rows and "Moves" in rows
     win._help_search.setText("trivia")

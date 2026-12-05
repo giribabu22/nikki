@@ -512,7 +512,7 @@ class OnboardingWizard(QDialog):
             tl.addWidget(lbl)
         layout.addWidget(try_card)
         self._open_hub_box = QCheckBox("Open the Nikki Hub every time Nikki starts")
-        self._open_hub_box.setChecked(os.getenv("NIKKI_OPEN_APP", "").lower() in ("1", "true"))
+        self._open_hub_box.setChecked(os.getenv("NIKKI_OPEN_APP", "true").strip().lower() in ("1", "true", "yes", "on"))
         layout.addWidget(self._open_hub_box)
         note = QLabel("You can run this setup again from the Hub's Help tab. "
                       "To open the Hub any time, right-click me → Open Nikki Hub.")

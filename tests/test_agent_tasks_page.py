@@ -166,7 +166,7 @@ def test_hub_sidebar_has_a_tasks_page():
         button.click()
         assert win.tabs.currentIndex() == ui_hub_shell.TASKS_INDEX
         assert win._page_title.text() == "Tasks"
-        page = win.tabs.widget(ui_hub_shell.TASKS_INDEX).widget()
+        page = ui_hub_shell.page(win, ui_hub_shell.TASKS_INDEX).widget()
         assert isinstance(page, AgentTasksPage)
         page._timer.stop()
     finally:

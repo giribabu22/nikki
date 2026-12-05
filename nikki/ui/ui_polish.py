@@ -41,6 +41,13 @@ def strip_emoji(text: str) -> str:
 
 
 def polish(root: QWidget) -> None:
+    fix_texts(root)
+    from nikki.ui import ui_material
+
+    ui_material.theme(root)
+
+
+def fix_texts(root: QWidget) -> None:
     for button in root.findChildren(QAbstractButton):
         text = strip_emoji(button.text())
         if "&" in text:
@@ -61,6 +68,3 @@ def polish(root: QWidget) -> None:
         if type(frame) is QFrame and style and "{" not in style:
             frame.setObjectName(frame.objectName() or f"nikkiCard{n}")
             frame.setStyleSheet(f"QFrame#{frame.objectName()} {{ {style} }}")
-    from nikki.ui import ui_material
-
-    ui_material.theme(root)

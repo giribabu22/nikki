@@ -25,6 +25,10 @@ HOME_INDEX = 5
 TASKS_INDEX = 6
 ACTIVITIES_INDEX = 7
 CHARACTER_INDEX = 8
+TODAY_INDEX = 9
+INTERVIEW_INDEX = 10
+GOLD_INDEX = 11
+HISTORY_INDEX = 12
 SETTINGS_INDEX = 3
 
 OK = "ok"
@@ -34,8 +38,11 @@ OFF = "off"
 PAGES = (
     (HOME_INDEX, "home", "purple", "Home", "See at a glance that everything works, and fix what doesn't."),
     (0, "chat", "blue", "Chat", "Talk or type to Nikki. Her replies show here."),
-    (ACTIVITIES_INDEX, "games", "orange", "Activities",
-     "Your day, games, interview practice and help inside other apps."),
+    (HISTORY_INDEX, "history", "teal", "History", "Everything you and Nikki said, searchable."),
+    (TODAY_INDEX, "calendar", "purple", "Today", "Your meetings, plan, to-dos and notes, and how the week went."),
+    (INTERVIEW_INDEX, "talk", "blue", "Interview", "Practice interviews out loud. Nikki asks, listens and scores."),
+    (GOLD_INDEX, "star", "gold", "Gold", "Today's gold rates, a buy score and what jewellery will cost."),
+    (ACTIVITIES_INDEX, "games", "orange", "Activities", "Games and help inside other apps."),
     (CHARACTER_INDEX, "moves", "teal", "Character", "What Nikki does on your desktop and how she looks."),
     (1, "devices", "green", "Devices", "Pick your microphone, speaker and camera, and test them."),
     (2, "brain", "pink", "AI Brain", "Choose how Nikki thinks. Without a brain she still runs her commands."),
@@ -45,8 +52,14 @@ PAGES = (
     (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
 )
 
+PAGE_NAMES = {
+    "chat": 0, "devices": 1, "brain": 2, "settings": SETTINGS_INDEX, "help": 4, "home": HOME_INDEX,
+    "tasks": TASKS_INDEX, "activities": ACTIVITIES_INDEX, "character": CHARACTER_INDEX, "today": TODAY_INDEX,
+    "interview": INTERVIEW_INDEX, "gold": GOLD_INDEX, "history": HISTORY_INDEX,
+}
+
 MENU_PAGES = (
-    (ACTIVITIES_INDEX, "Activities", (("Today", "Today"), ("Activities", "Activities"))),
+    (ACTIVITIES_INDEX, "Activities", (("Activities", "Activities"),)),
     (CHARACTER_INDEX, "Character", (("Moves", "Moves"), ("Appearance", "Appearance"))),
 )
 
@@ -107,6 +120,48 @@ _ACTION_LABELS = {
 
 class _Signals(QObject):
     brain_checked = Signal(str, str)
+
+
+class LazyPage(QWidget):
+    """Holds a Hub page's place in the stack and builds the page the first
+    time it is opened, so the Hub only builds and themes what is used."""
+
+    def __init__(self, build, tighten: bool = False) -> None:
+        super().__init__()
+        self._build = build
+        self._tighten = tighten
+        self.page: QWidget | None = None
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+
+    def ensure(self) -> QWidget:
+        if self.page is None:
+            from nikki.ui import ui_polish
+
+            build, self._build = self._build, None
+            try:
+                page = build()
+            except Exception:
+                logging.getLogger(__name__).exception("Hub page failed to build")
+                page = None
+            page = page if page is not None else QWidget()
+            ui_polish.fix_texts(page)
+            if self._tighten:
+                _tighten(page)
+            self.page = page
+            self.layout().addWidget(page)
+            page.show()
+        return self.page
+
+
+def page(win, index: int) -> QWidget | None:
+    widget = win.tabs.widget(index)
+    return widget.ensure() if isinstance(widget, LazyPage) else widget
+
+
+def built(win, index: int) -> QWidget | None:
+    widget = win.tabs.widget(index)
+    return widget.page if isinstance(widget, LazyPage) else widget
 
 
 def _build_home(win) -> QWidget:
@@ -238,11 +293,11 @@ class _NavItem(QPushButton):
         self.setProperty("nav", "true")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(46)
+        self.setFixedHeight(40)
         row = QHBoxLayout(self)
-        row.setContentsMargins(8, 5, 16, 5)
-        row.setSpacing(14)
-        row.addWidget(IconBadge(icon, tone, 32))
+        row.setContentsMargins(6, 3, 14, 3)
+        row.setSpacing(12)
+        row.addWidget(IconBadge(icon, tone, 30))
         self.label = QLabel(label)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self.label, 1)
@@ -263,15 +318,21 @@ def _ghost(button: QPushButton, icon: str) -> QPushButton:
     return button
 
 
-def _build_tasks(win) -> QWidget | None:
+def _tasks_available() -> bool:
     try:
         from nikki.ui.ui_agent_tasks import AgentTasksPage
-        page = AgentTasksPage()
     except Exception:
         logging.getLogger(__name__).exception("Tasks page unavailable")
-        return None
+        return False
+    return AgentTasksPage is not None
+
+
+def _build_tasks(win) -> QWidget:
+    from nikki.ui.ui_agent_tasks import AgentTasksPage
+
+    tasks = AgentTasksPage()
     scrolled = getattr(win, "_scrolled", None)
-    return scrolled(page) if scrolled is not None else page
+    return scrolled(tasks) if scrolled is not None else tasks
 
 
 def _bubble(win):
@@ -283,7 +344,7 @@ def _add_menu_pages(win) -> None:
     from nikki.ui import ui_hub_menu
 
     for _index, label, sections in MENU_PAGES:
-        win.tabs.addTab(ui_hub_menu.build_page(_bubble(win), sections), label)
+        win.tabs.addTab(LazyPage(lambda s=sections: ui_hub_menu.build_page(_bubble(win), s)), label)
     page = win.tabs.widget(SETTINGS_INDEX)
     target = page.widget() if isinstance(page, QScrollArea) else page
     layout = target.layout() if target is not None else None
@@ -295,16 +356,51 @@ def _add_menu_pages(win) -> None:
         layout.insertLayout(max(layout.count() - 1, 0), box)
 
 
+def _add_window_pages(win) -> None:
+    from nikki.ui.ui_hub_pages import GoldPage, HistoryPage, TodayPage
+    from nikki.ui.ui_interview_dashboard import InterviewPage
+
+    def state():
+        worker = getattr(win, "_worker", None)
+        return getattr(worker, "state", None) if worker is not None else None
+
+    def interview() -> QWidget:
+        bubble = _bubble(win)
+        made = getattr(bubble, "_interview_dashboard", None) if bubble is not None else None
+        if isinstance(made, InterviewPage):
+            return made
+        made = InterviewPage()
+        worker = getattr(win, "_worker", None)
+        if worker is not None and callable(getattr(worker, "submit_command", None)):
+            made.set_command_callback(worker.submit_command)
+        return made
+
+    win.tabs.addTab(LazyPage(lambda: TodayPage(state())), "Today")
+    win.tabs.addTab(LazyPage(interview), "Interview")
+    win.tabs.addTab(LazyPage(GoldPage), "Gold")
+    win.tabs.addTab(LazyPage(lambda: HistoryPage(state())), "History")
+
+
+def open_page(win, name: str) -> bool:
+    index = PAGE_NAMES.get(name)
+    if index is None or index >= win.tabs.count():
+        return False
+    win.tabs.setCurrentIndex(index)
+    return True
+
+
 def apply_shell(win) -> None:
     win._shell_signals = _Signals()
     win._shell_signals.brain_checked.connect(lambda s, line: _show(win, "brain", brain_card(s, line)))
 
     for i in range(win.tabs.count()):
-        _tighten(win.tabs.widget(i))
+        if not isinstance(win.tabs.widget(i), LazyPage):
+            _tighten(win.tabs.widget(i))
     win.tabs.addTab(_build_home(win), "Home")
-    tasks_page = _build_tasks(win)
-    win.tabs.addTab(tasks_page if tasks_page is not None else QWidget(), "Tasks")
+    has_tasks = _tasks_available()
+    win.tabs.addTab(LazyPage(lambda: _build_tasks(win)) if has_tasks else QWidget(), "Tasks")
     _add_menu_pages(win)
+    _add_window_pages(win)
     win.tabs.tabBar().hide()
     win.tabs.setDocumentMode(True)
 
@@ -336,20 +432,32 @@ def apply_shell(win) -> None:
         status_row.addWidget(pill)
     status_row.addStretch()
     side.addLayout(status_row)
-    side.addSpacing(18)
+    side.addSpacing(10)
 
+    nav_panel = QFrame()
+    nav_panel.setObjectName("navPanel")
+    nav = QVBoxLayout(nav_panel)
+    nav.setContentsMargins(0, 0, 0, 0)
+    nav.setSpacing(2)
     win._nav_group = QButtonGroup(sidebar)
     win._nav_group.setExclusive(True)
     win._nav_buttons = {}
     for index, icon, tone, label, _desc in PAGES:
-        if index >= win.tabs.count() or (index == TASKS_INDEX and tasks_page is None):
+        if index >= win.tabs.count() or (index == TASKS_INDEX and not has_tasks):
             continue
         b = _NavItem(icon, tone, label)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
         win._nav_group.addButton(b)
         win._nav_buttons[index] = b
-        side.addWidget(b)
-    side.addStretch()
+        nav.addWidget(b)
+    nav.addStretch()
+    nav_scroll = QScrollArea()
+    nav_scroll.setWidgetResizable(True)
+    nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    nav_scroll.setFrameShape(QFrame.NoFrame)
+    nav_scroll.setWidget(nav_panel)
+    side.addWidget(nav_scroll, 1)
+    side.addSpacing(8)
     for b, icon in ((win._doctor_btn, "repair"), (win._avatar_toggle_btn, "eye"), (win._quit_btn, "power")):
         side.addWidget(_ghost(b, icon))
     row.addWidget(sidebar)
@@ -400,6 +508,7 @@ def _tighten(page: QWidget) -> None:
 
 
 def _on_page(win, index: int) -> None:
+    page(win, index)
     for i, _icon, _tone, label, desc in PAGES:
         if i == index:
             win._page_title.setText(label)

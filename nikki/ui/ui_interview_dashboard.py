@@ -1,26 +1,27 @@
-"""Interview Dashboard: a live, full-window studio for Interview Buddy
-(nikki/companion/interview.py) -- displays the current question in large,
-readable typography, live transcription of what Nikki heard, interactive
-candidate controls (Repeat Question, Keep Answering, Done Answering),
-a session timeline, and an honest closing scorecard.
+"""The Interview page of Nikki Hub: the live mock interview for Interview
+Buddy (nikki/companion/interview.py) -- the current question in large type,
+what Nikki heard, the candidate controls (Repeat question, I need more time,
+Done answering), the session timeline and an honest closing scorecard.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QPushButton,
-    QSplitter,
+    QScrollArea,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
+
+from nikki.ui.ui_material import M, IconBadge, glyph_icon
+from nikki.ui.ui_rows import LinkRow, Row, group, regroup, section, set_pos
 
 
 @dataclass
@@ -101,285 +102,176 @@ class DashboardModel:
         self.summary = "\n".join(lines)
 
 
-_DASHBOARD_STYLE = """
-QDialog {
-    background-color: #11141c;
-    color: #e2e8f0;
-}
-QFrame#card {
-    background-color: #1a1f2c;
-    border: 1px solid #283044;
-    border-radius: 10px;
-    padding: 14px;
-}
-QFrame#tipCard {
-    background-color: #162438;
-    border: 1px solid #1e3a5f;
-    border-radius: 8px;
-    padding: 10px;
-}
-QLabel {
-    color: #cbd5e1;
-}
-QLabel#headerTitle {
-    font-size: 20px;
-    font-weight: bold;
-    color: #f8fafc;
-}
-QLabel#statusPill {
-    background-color: #243048;
-    color: #60a5fa;
-    font-weight: 600;
-    font-size: 13px;
-    padding: 6px 14px;
-    border-radius: 12px;
-    border: 1px solid #3b82f6;
-}
-QLabel#questionText {
-    font-size: 17px;
-    font-weight: 600;
-    color: #ffffff;
-    line-height: 1.4;
-}
-QLabel#tipText {
-    font-size: 13px;
-    color: #93c5fd;
-}
-QTextEdit {
-    background-color: #0f1219;
-    color: #e2e8f0;
-    border: 1px solid #283044;
-    border-radius: 8px;
-    padding: 10px;
-    font-size: 14px;
-}
-QListWidget {
-    background-color: #0f1219;
-    color: #cbd5e1;
-    border: 1px solid #283044;
-    border-radius: 8px;
-    padding: 8px;
-    font-size: 13px;
-}
-QListWidget::item {
-    border-bottom: 1px solid #1e2536;
-    padding: 10px;
-    margin-bottom: 4px;
-}
-QPushButton {
-    background-color: #2563eb;
-    color: #ffffff;
-    font-weight: 600;
-    font-size: 13px;
-    border-radius: 8px;
-    padding: 9px 18px;
-    border: none;
-}
-QPushButton:hover {
-    background-color: #1d4ed8;
-}
-QPushButton:disabled {
-    background-color: #2b3346;
-    color: #64748b;
-}
-QPushButton#repeatBtn {
-    background-color: #334155;
-    color: #f1f5f9;
-}
-QPushButton#repeatBtn:hover {
-    background-color: #475569;
-}
-QPushButton#doneBtn {
-    background-color: #059669;
-    color: #ffffff;
-}
-QPushButton#doneBtn:hover {
-    background-color: #047857;
-}
-QPushButton#stopBtn {
-    background-color: #451a1a;
-    color: #fca5a5;
-    border: 1px solid #7f1d1d;
-}
-QPushButton#stopBtn:hover {
-    background-color: #7f1d1d;
-    color: #ffffff;
-}
-"""
-
-
-class InterviewDashboard(QDialog):
-    """The full-window live mock interview studio.
-    Constructed once by Bubble and shown/raised on interview_started in full window mode."""
+class InterviewPage(QWidget):
+    """The Interview page of the Hub. Bubble builds it once and the Hub shows
+    it as a page, so a live session and its history stay in the one window."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Nikki -- Mock Interview Studio")
-        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
-        self.resize(1060, 720)
-        self.setMinimumSize(850, 580)
-        self.setStyleSheet(_DASHBOARD_STYLE)
-
         self.model = DashboardModel()
         self._extend_requested_cb = None
         self._done_requested_cb = None
         self._repeat_requested_cb = None
         self._stop_requested_cb = None
+        self._command_cb = None
 
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(18, 16, 18, 16)
-        root_layout.setSpacing(14)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 10, 16)
+        layout.setSpacing(12)
 
-        top_bar = QHBoxLayout()
-        header_box = QVBoxLayout()
+        status_card = _card()
+        sc = QHBoxLayout(status_card)
+        sc.setContentsMargins(24, 20, 20, 20)
+        sc.setSpacing(16)
+        sc.addWidget(IconBadge("talk", "blue", 48))
+        head_col = QVBoxLayout()
+        head_col.setSpacing(4)
         self._header_label = QLabel()
-        self._header_label.setObjectName("headerTitle")
+        self._header_label.setObjectName("rowTitle")
         self._header_label.setWordWrap(True)
-        header_box.addWidget(self._header_label)
-
-        top_bar.addLayout(header_box, stretch=1)
-
         self._status_label = QLabel()
-        self._status_label.setObjectName("statusPill")
-        self._status_label.setAlignment(Qt.AlignCenter)
-        top_bar.addWidget(self._status_label)
-
-        self._stop_btn = QPushButton("✕ Stop Interview")
-        self._stop_btn.setObjectName("stopBtn")
+        self._status_label.setObjectName("rowSub")
+        self._status_label.setWordWrap(True)
+        head_col.addWidget(self._header_label)
+        head_col.addWidget(self._status_label)
+        sc.addLayout(head_col, 1)
+        self._stop_btn = QPushButton("Stop interview")
+        self._stop_btn.setProperty("variant", "danger")
+        self._stop_btn.setCursor(Qt.PointingHandCursor)
         self._stop_btn.clicked.connect(self._on_stop_clicked)
-        top_bar.addWidget(self._stop_btn)
+        sc.addWidget(self._stop_btn, 0, Qt.AlignVCenter)
+        layout.addWidget(status_card)
 
-        root_layout.addLayout(top_bar)
+        self._start_box = QWidget()
+        start_layout = QVBoxLayout(self._start_box)
+        start_layout.setContentsMargins(0, 0, 0, 0)
+        start_layout.setSpacing(6)
+        start_layout.addWidget(section("Start practicing"))
+        starts = []
+        for icon, tone, title, sub, phrase in _STARTS:
+            row = LinkRow(icon, tone, title, sub)
+            row.clicked.connect(lambda _=False, p=phrase: self._run(p))
+            starts.append(row)
+        start_layout.addLayout(group(starts))
+        layout.addWidget(self._start_box)
 
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.setHandleWidth(8)
+        self._live_box = QWidget()
+        live = QVBoxLayout(self._live_box)
+        live.setContentsMargins(0, 0, 0, 0)
+        live.setSpacing(12)
 
-        left_widget = QWidget()
-        left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 6, 0)
-        left_layout.setSpacing(12)
-
-        q_card = QFrame()
-        q_card.setObjectName("card")
-        q_card_layout = QVBoxLayout(q_card)
-        q_card_layout.setSpacing(8)
-
-        q_top_row = QHBoxLayout()
-        q_badge = QLabel("CURRENT QUESTION")
-        q_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
-        q_top_row.addWidget(q_badge)
-        q_top_row.addStretch()
-
-        self._repeat_btn = QPushButton("🔊 Repeat Question")
-        self._repeat_btn.setObjectName("repeatBtn")
+        q_card = _card()
+        q_layout = QVBoxLayout(q_card)
+        q_layout.setContentsMargins(24, 20, 24, 22)
+        q_layout.setSpacing(10)
+        q_top = QHBoxLayout()
+        q_title = QLabel("Current question")
+        q_title.setObjectName("cardTitle")
+        q_top.addWidget(q_title)
+        q_top.addStretch()
+        self._repeat_btn = QPushButton("Repeat question")
+        self._repeat_btn.setIcon(glyph_icon("speaker", M["on_sc"], 16))
+        self._repeat_btn.setProperty("small", "true")
+        self._repeat_btn.setCursor(Qt.PointingHandCursor)
         self._repeat_btn.clicked.connect(self._on_repeat_clicked)
-        q_top_row.addWidget(self._repeat_btn)
-        q_card_layout.addLayout(q_top_row)
-
+        q_top.addWidget(self._repeat_btn)
+        q_layout.addLayout(q_top)
         self._question_label = QLabel()
-        self._question_label.setObjectName("questionText")
         self._question_label.setWordWrap(True)
-        q_card_layout.addWidget(self._question_label)
-        left_layout.addWidget(q_card)
+        self._question_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._question_label.setStyleSheet("font-size: 20px; font-weight: 600;")
+        q_layout.addWidget(self._question_label)
+        live.addWidget(q_card)
 
-        a_card = QFrame()
-        a_card.setObjectName("card")
-        a_card_layout = QVBoxLayout(a_card)
-        a_card_layout.setSpacing(8)
-
-        a_badge = QLabel("YOUR ANSWER (TRANSCRIPT)")
-        a_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
-        a_card_layout.addWidget(a_badge)
-
+        a_card = _card()
+        a_layout = QVBoxLayout(a_card)
+        a_layout.setContentsMargins(24, 20, 24, 22)
+        a_layout.setSpacing(10)
+        a_title = QLabel("Your answer")
+        a_title.setObjectName("cardTitle")
+        a_layout.addWidget(a_title)
         self._answer_view = QTextEdit()
         self._answer_view.setReadOnly(True)
         self._answer_view.setPlaceholderText(
-            "Speak your answer naturally. Take your time to think -- pauses are completely fine and you won't be cut off."
+            "Speak your answer naturally. Pauses are fine, you won't be cut off."
         )
-        self._answer_view.setMinimumHeight(130)
-        a_card_layout.addWidget(self._answer_view)
-
+        self._answer_view.setMinimumHeight(120)
+        a_layout.addWidget(self._answer_view)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
-
-        self._done_answering_btn = QPushButton("✓ Done Answering")
-        self._done_answering_btn.setObjectName("doneBtn")
-        self._done_answering_btn.setToolTip("Click when you've finished answering to proceed (or press Ctrl+Enter)")
+        self._done_answering_btn = QPushButton("Done answering")
+        self._done_answering_btn.setProperty("variant", "primary")
+        self._done_answering_btn.setCursor(Qt.PointingHandCursor)
+        self._done_answering_btn.setToolTip("Click when you've finished answering (Ctrl+Enter)")
         self._done_answering_btn.clicked.connect(self._on_done_answering_clicked)
         btn_row.addWidget(self._done_answering_btn)
-
-        self._keep_answering_btn = QPushButton("➕ Keep Answering / Need More Time")
+        self._keep_answering_btn = QPushButton("I need more time")
         self._keep_answering_btn.setEnabled(False)
-        self._keep_answering_btn.setToolTip("Click to keep speaking if the mic paused (or press Space)")
+        self._keep_answering_btn.setCursor(Qt.PointingHandCursor)
+        self._keep_answering_btn.setToolTip("Keep speaking if the mic paused")
         self._keep_answering_btn.clicked.connect(self._on_keep_answering_clicked)
         btn_row.addWidget(self._keep_answering_btn)
-
         btn_row.addStretch()
-        a_card_layout.addLayout(btn_row)
+        a_layout.addLayout(btn_row)
+        live.addWidget(a_card)
 
-        left_layout.addWidget(a_card, stretch=1)
+        tip = Row("bulb", "gold", "Take a breath before you answer",
+                  "A three second pause is fine. Try Situation, Task, Action, Result.")
+        set_pos(tip, 0, 1)
+        live.addWidget(tip)
+        layout.addWidget(self._live_box)
 
-        tip_card = QFrame()
-        tip_card.setObjectName("tipCard")
-        tip_layout = QHBoxLayout(tip_card)
-        tip_icon = QLabel("💡")
-        tip_icon.setStyleSheet("font-size: 18px;")
-        tip_layout.addWidget(tip_icon)
-        self._tip_label = QLabel(
-            "Confidence Tip: It's completely okay to pause for 3 seconds to structure your thoughts. "
-            "Use STAR: Situation, Task, Action, Result. Speak steadily."
-        )
-        self._tip_label.setObjectName("tipText")
-        self._tip_label.setWordWrap(True)
-        tip_layout.addWidget(self._tip_label, stretch=1)
-        left_layout.addWidget(tip_card)
-
-        splitter.addWidget(left_widget)
-
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(6, 0, 0, 0)
-        right_layout.setSpacing(12)
-
-        history_card = QFrame()
-        history_card.setObjectName("card")
-        history_layout = QVBoxLayout(history_card)
-        history_layout.setSpacing(8)
-
-        h_badge = QLabel("SESSION TIMELINE")
-        h_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
-        history_layout.addWidget(h_badge)
-
-        self._history_list = QListWidget()
-        history_layout.addWidget(self._history_list, stretch=1)
-
-        s_badge = QLabel("EVALUATION & SCORECARD")
-        s_badge.setStyleSheet("font-size: 11px; font-weight: bold; color: #94a3b8; letter-spacing: 1px;")
-        history_layout.addWidget(s_badge)
+        self._summary_box = QWidget()
+        summary_layout = QVBoxLayout(self._summary_box)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.setSpacing(6)
+        summary_layout.addWidget(section("Scorecard"))
+        s_card = _card()
+        s_inner = QVBoxLayout(s_card)
+        s_inner.setContentsMargins(24, 18, 24, 18)
+        self._summary_label = QLabel()
+        self._summary_label.setObjectName("cardBody")
+        self._summary_label.setWordWrap(True)
+        s_inner.addWidget(self._summary_label)
+        summary_layout.addWidget(s_card)
+        layout.addWidget(self._summary_box)
 
         self._feedback_label = QLabel()
+        self._feedback_label.setObjectName("rowSub")
         self._feedback_label.setWordWrap(True)
-        self._feedback_label.setStyleSheet("color: #94a3b8; font-style: italic; font-size: 12px;")
-        history_layout.addWidget(self._feedback_label)
+        layout.addWidget(self._feedback_label)
 
-        self._summary_label = QLabel()
-        self._summary_label.setWordWrap(True)
-        self._summary_label.setStyleSheet("color: #f1f5f9; font-size: 13px; font-weight: 500;")
-        history_layout.addWidget(self._summary_label)
+        self._history_title = section("Session timeline")
+        layout.addWidget(self._history_title)
+        self._history_box = QVBoxLayout()
+        self._history_box.setSpacing(1)
+        layout.addLayout(self._history_box)
+        layout.addStretch()
 
-        right_layout.addWidget(history_card)
-        splitter.addWidget(right_widget)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
 
-        splitter.setStretchFactor(0, 6)
-        splitter.setStretchFactor(1, 4)
-        root_layout.addWidget(splitter, stretch=1)
+        for keys, slot in (("Ctrl+Return", self._on_done_answering_clicked), ("Space", self._on_space_pressed)):
+            shortcut = QShortcut(QKeySequence(keys), self, slot)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self._refresh()
 
-        QShortcut(QKeySequence("Ctrl+Return"), self, self._on_done_answering_clicked)
-        QShortcut(QKeySequence("Space"), self, self._on_space_pressed)
+    def _run(self, phrase: str) -> None:
+        if self._command_cb is not None:
+            self._command_cb(phrase)
 
     def _on_space_pressed(self) -> None:
         if self._keep_answering_btn.isEnabled():
             self._on_keep_answering_clicked()
+
+    def set_command_callback(self, callback) -> None:
+        self._command_cb = callback
 
     def set_extend_requested_callback(self, callback) -> None:
         self._extend_requested_cb = callback
@@ -396,7 +288,7 @@ class InterviewDashboard(QDialog):
     def _on_keep_answering_clicked(self) -> None:
         if self._extend_requested_cb is not None:
             self._extend_requested_cb()
-        self._status_label.setText("⏱ Time extended -- take all the time you need!")
+        self._status_label.setText("Time extended. Take all the time you need.")
 
     def _on_done_answering_clicked(self) -> None:
         self._status_label.setText("Submitting answer...")
@@ -413,36 +305,49 @@ class InterviewDashboard(QDialog):
         if self._stop_requested_cb is not None:
             self._stop_requested_cb()
 
+    def is_live(self) -> bool:
+        status = self.model.status.lower()
+        return status != "idle" and "wrap" not in status and "stopped" not in status
+
     def _refresh(self) -> None:
         m = self.model
+        live = self.is_live()
         self._header_label.setText(m.header)
         self._status_label.setText(m.status)
+        self._start_box.setVisible(not live)
+        self._live_box.setVisible(live or bool(m.question))
         self._question_label.setText(m.question or "Waiting for the first question...")
         self._answer_view.setPlainText(m.answer)
         self._feedback_label.setText(f"Last transition: {m.feedback}" if m.feedback else "")
+        self._feedback_label.setVisible(bool(m.feedback))
 
-        is_answering = (
-            m.extension_enabled
-            or "your turn" in m.status.lower()
-            or "listening" in m.status.lower()
-            or "want to add" in m.status.lower()
-        )
+        status = m.status.lower()
+        is_answering = m.extension_enabled or "your turn" in status or "listening" in status or "want to add" in status
         self._keep_answering_btn.setEnabled(is_answering)
         self._done_answering_btn.setEnabled(is_answering)
-        not_ended = "wrap" not in m.status.lower() and "stopped" not in m.status.lower()
-        self._repeat_btn.setEnabled(not_ended)
-        self._stop_btn.setEnabled(not_ended)
+        self._repeat_btn.setEnabled(live)
+        self._stop_btn.setVisible(live)
 
-        self._history_list.clear()
-        self._history_list.addItems(m.history)
+        while self._history_box.count():
+            item = self._history_box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        rows = []
+        for n, entry in enumerate(m.history, 1):
+            lines = entry.split("\n")
+            row = Row("", "blue", f"Question {n}", "\n".join(lines))
+            row.sub.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            rows.append(row)
+        regroup(rows)
+        for row in rows:
+            self._history_box.addWidget(row)
+        self._history_title.setVisible(bool(rows))
         self._summary_label.setText(m.summary or "")
+        self._summary_box.setVisible(bool(m.summary))
 
     def on_interview_started(self, config, recall_hint, total) -> None:
         self.model.on_started(config, recall_hint, total)
         self._refresh()
-        self.showMaximized()
-        self.raise_()
-        self.activateWindow()
 
     def on_interview_question(self, index, total, question) -> None:
         self.model.on_question(index, total, question)
@@ -476,3 +381,17 @@ class InterviewDashboard(QDialog):
         self.model.status = "Stopped before any answers -- nothing saved."
         self.model.extension_enabled = False
         self._refresh()
+
+
+_STARTS = (
+    ("talk", "blue", "Start a 15 minute interview", "Nikki asks, you answer out loud", "start a 15 minute interview"),
+    ("bulb", "orange", "Practice my weak topic", "Questions on what you found hardest", "practice my weak topic"),
+    ("history", "purple", "Revise my last interview", "Go over the questions from last time", "revise my last interview"),
+    ("chart", "green", "Interview stats", "Your scores so far", "interview stats"),
+)
+
+
+def _card() -> QFrame:
+    card = QFrame()
+    card.setObjectName("card")
+    return card

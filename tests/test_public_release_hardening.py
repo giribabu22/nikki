@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from PySide6.QtWidgets import QApplication
 
 from nikki.ai.planner import _select_static_tools
-from nikki.avatar import avatar_3d, sprites
 from nikki.companion import calendar_ics, gold_opportunity, info
 from nikki.core import config, keystore, permissions, settings
 from nikki.core.intents import REGISTRY
@@ -127,18 +126,16 @@ def test_hub_ui_hardening_and_defaults(tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     win = NikkiAppWindow()
     try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+
         win._append_chat_message("user", "<script>alert(1)</script> & Hello")
-        html_out = win._chat_history.toHtml()
-        assert "<script>alert(1)</script>" not in html_out
-        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_out
+        assert win._chat_history.texts()[-1] == "<script>alert(1)</script> & Hello"
+        shown = win._chat_history.widget().findChildren(QLabel, "bubbleText")
+        assert shown and all(label.textFormat() == Qt.PlainText for label in shown)
 
         assert win._city_input.text() == ""
         assert win._voice_interrupt_chk.isChecked() is True
-        combo_keys = [win._model_combo.itemData(i) for i in range(win._model_combo.count())]
-        installed = avatar_3d.installed_models()
-        if installed:
-            assert set(combo_keys) == set(installed)
-        assert [win._skin_combo.itemText(i) for i in range(win._skin_combo.count())] == sprites.available_skins()
         # With empty config, Gemini must not be shown alongside localhost Ollama URL
         assert win._llm_provider_combo.currentIndex() == 0
         assert "11434" in win._llm_url_input.text()

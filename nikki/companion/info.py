@@ -328,13 +328,13 @@ def set_gold_city(location: str) -> str:
 
 
 def open_gold_dashboard() -> None:
-    """Opens the local interactive HTML5 Gold Opportunity Dashboard in the default browser."""
-    dashboard_path = config.PROJECT_ROOT / "gold_dashboard.html"
-    if dashboard_path.exists():
-        tts.say("Opening the Gold Price Dashboard.")
-        webbrowser.open(dashboard_path.as_uri())
+    """Shows the Gold page of Nikki Hub: rates, the buy score and the cost calculator."""
+    from nikki.ui.ui_agent_tasks import request_open_hub
+
+    if request_open_hub("gold"):
+        tts.say("Here are today's gold rates.")
     else:
-        tts.say("Gold dashboard file not found.")
+        tts.say("Open Nikki Hub to see the gold rates.")
 
 
 def currency_rate(from_currency: str, to_currency: str = "INR") -> str | None:

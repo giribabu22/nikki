@@ -56,7 +56,7 @@ def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
 
 
 _SECRET_WORDS = re.compile(
-    r"(pass|pwd|card|cvv|cvc|otp|one.?time|pin|token|secret|security code|ssn|aadhaar|pan|iban|account n)",
+    r"(pass|pwd|card|cvv|cvc|otp|one.?time|\bpin\b|token|secret|security code|ssn|aadhaar|pan\b|iban|account n)",
     re.IGNORECASE,
 )
 _DIGIT_RUN = re.compile(r"\d[\d \-]{4,}\d")

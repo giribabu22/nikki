@@ -34,6 +34,9 @@ def _pump(seconds=0.3):
     ("+91 98765 43210", (), "10", "98765"),
     ("Prem Kumar", ("value", "Full name"), "Prem Kumar", None),
     ("Order 42", (), "Order 42", None),
+    ("4321", ("value", "PIN"), "••••", "4321"),
+    ("ABCDE1234F", ("value", "PAN"), "••••", "ABCDE1234F"),
+    ("Spinach", ("value", "Grocery item"), "Spinach", None),
 ])
 def test_mask_value(value, labels, shown, hidden):
     out = mask_value(value, *labels)

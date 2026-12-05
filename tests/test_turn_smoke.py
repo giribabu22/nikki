@@ -191,3 +191,12 @@ def test_a_request_with_more_in_it_is_not_taken_for_follow_me(state, turn, monke
     _heard(monkeypatch, "come here and tell me a joke")
     turn._listen_and_respond(browser=None)
     assert requests == []
+
+
+def test_are_you_nikki_counts_misheard_names():
+    from nikki.automation.command_intents import _asks_about_nikki, _asks_are_you_nikki
+
+    for asked in ("are you nikki?", "Are you Nicky", "is this nikkei", "you are niki right", "are you really nikki"):
+        assert _asks_are_you_nikki(asked) and _asks_about_nikki(asked)
+    for other in ("open nikki's settings", "hey nikki what time is it", "are you okay"):
+        assert not _asks_are_you_nikki(other)

@@ -24,10 +24,23 @@ from nikki.perception.camera import camera_turn
 _SMALLTALK_WHAT_ARE_YOU = re.compile(r"\bwhat(?:'s| is| are)? (?:you|u) (?:doing|up to|thinking|working on|watching|listening)\b", re.IGNORECASE)
 
 
+_ARE_YOU_NIKKI_RE = re.compile(
+    r"\b(?:are you|r u|is (?:this|that|it)|you are|you're)(?: really| actually| the real)? "
+    r"(?:nikki|nicky|niki|nicki|nikky|nikkei)\b(?!'s)",
+    re.IGNORECASE,
+)
+
+
+def _asks_are_you_nikki(text: str) -> bool:
+    return bool(_ARE_YOU_NIKKI_RE.search(text))
+
+
 def _asks_about_nikki(text: str) -> bool:
     lowered = text.lower()
     if _SMALLTALK_WHAT_ARE_YOU.search(lowered):
         return False
+    if _asks_are_you_nikki(lowered):
+        return True
     return any(p in lowered for p in ("who are you", "what are you", "tell me about yourself", "who made you", "who created you"))
 
 
@@ -2517,6 +2530,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         return _delegate_conversational(state, text, "USER_EMPATHY")
 
     def _handle_about_nikki(state, text, **_kw):
+        if _asks_are_you_nikki(text):
+            tts.perform("Yes, I'm Nikki! I live right here on your desktop, and I'm ready to help.", "happy")
+            return ActionResult(intent="ABOUT_NIKKI")
         return _delegate_conversational(state, text, "ABOUT_NIKKI", emotion_hint="happy", body_hint="jump")
 
     def _handle_what_can_you_do(state, text, **_kw):
@@ -2721,7 +2737,8 @@ def register_all_intents(cmd_mod: Any) -> None:
             "what else can you do", "what kind of things can you do", "what things can you do",
             "what all can you do", "what can nikki do", "things nikki can do", "overall things nikki can do",
             "what are all the things you can do", "tell me what you can do", "show what you can do",
-            "what can you do based on", "things you can do", "show your capabilities", "your capabilities"
+            "what can you do based on", "things you can do", "show your capabilities", "your capabilities",
+            "how can i use you", "how do i use you", "how should i use you", "your use cases", "use cases"
         )
         if any(p in clean for p in phrases):
             return True

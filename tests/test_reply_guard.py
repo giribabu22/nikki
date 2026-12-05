@@ -163,3 +163,64 @@ def test_streamed_reply_stops_at_a_claim(monkeypatch):
     assert len(spoken) == 2
     assert ("", "happy") in items
     assert closed == [True]
+
+
+@pytest.mark.parametrize("line", [
+    "I'm here to help you with anything related to Nikki, my assistant chatbot.",
+    "I'm actually a chatbot assistant for an AI program.",
+    "I'm more like a digital assistant for a program called Nicky.",
+    "So yes, I am both Nick and Nikki!",
+    "I'm not the original Nick character or anything.",
+    "As a chatbot chatbot, I can help answer questions about Nikki features.",
+    "I can help with Nikki's user-friendly interface.",
+    "As an AI, I don't have feelings.",
+])
+def test_out_of_character_lines_are_caught(line):
+    assert reply_guard.is_out_of_character(line)
+
+
+@pytest.mark.parametrize("line", [
+    "Yes, I'm Nikki!",
+    "Hi, I'm Nikki, your desktop buddy.",
+    "Nikki's here, what's up?",
+    "My name is Nikki and I love lo-fi beats.",
+    "That bug is in your loop condition.",
+    "I'm a huge fan of that game.",
+])
+def test_in_character_lines_pass(line):
+    assert not reply_guard.is_out_of_character(line)
+
+
+def test_identity_break_at_the_start_becomes_an_identity_line():
+    text = (
+        "I'm actually a chatbot assistant for an AI program. "
+        "I can open apps, set reminders and play music for you."
+    )
+    out = clean(text, _rng())
+    first, rest = out.split(". ", 1)
+    assert first + "." in reply_guard.IDENTITY_LINES
+    assert rest == "I can open apps, set reminders and play music for you."
+
+
+def test_identity_break_later_in_a_reply_is_just_dropped():
+    text = "Yes, I'm Nikki! I'm more like a digital assistant for a program called Nicky."
+    assert clean(text, _rng()) == "Yes, I'm Nikki!"
+
+
+def test_a_reply_that_is_only_out_of_character_still_says_who_she_is():
+    out = clean("I'm a chatbot. So yes, I am both Nick and Nikki!", _rng())
+    assert out in reply_guard.IDENTITY_LINES
+
+
+def test_streamed_identity_break_is_replaced(monkeypatch):
+    raw = '{"emotion": "happy", "speech": "I\'m a chatbot assistant for an AI program. I can play music for you."}'
+    monkeypatch.setattr(llm, "chat_stream", lambda *_a, **_k: iter([raw[i:i + 9] for i in range(0, len(raw), 9)]))
+    monkeypatch.setattr(llm, "conversation_messages", lambda *a, **k: [])
+    spoken = [s for s, _ in llm.stream_complete_with_history("are you nikki", {}, []) if s]
+    assert spoken[0] in reply_guard.IDENTITY_LINES
+    assert spoken[1:] == ["I can play music for you."]
+
+
+def test_system_prompt_pins_her_identity():
+    assert "you ARE Nikki" in llm._SYSTEM_PROMPT
+    assert "Nikkei" in llm._SYSTEM_PROMPT

@@ -48,6 +48,32 @@ _FILLER = tuple(re.compile(p, re.IGNORECASE) for p in (
 ))
 _FILLER_MAX_WORDS = 18
 
+_NAME = r"(?:nikki|nicky|niki|nicki|nikky|nikkei)"
+_SELF_POSSESSIVE_OK = (
+    r"(?!\s+(?:here|back|got|gonna|going|ready|on|been|not|always|never|still|all|just|feeling|happy|proud|so"
+    r"|really|very|right|listening|thinking)\b)"
+)
+
+_OUT_OF_CHARACTER = tuple(re.compile(p, re.IGNORECASE) for p in (
+    rf"\b{_NAME}'s\b{_SELF_POSSESSIVE_OK}",
+    rf"\b(?:related to|about|regarding|for|version of|part of|behind|like) {_NAME}\b",
+    rf"\b(?:program|app|application|assistant|bot|chatbot|character|person|someone|somebody|software|tool|ai)"
+    rf" (?:called|named) {_NAME}\b",
+    rf"\b(?:another|other|real|original|actual) (?:{_NAME}|nick)\b",
+    rf"\bnot (?:the |really |actually )*(?:{_NAME}|nick)\b",
+    rf"\bboth (?:{_NAME}|nick)\b",
+    r"\b(?:i'?m|i am)(?: just| only| actually| really| more like| basically| simply)* (?:a|an|your)"
+    r"(?: [\w-]+){0,3} (?:chat ?bot|language model|ai model|ai program|computer program|virtual assistant"
+    r"|digital assistant|assistant program)\b",
+    r"\bas an? (?:ai|language model|chat ?bot|virtual assistant|digital assistant)\b",
+    r"\bchat ?bot (?:chat ?bot|assistant)\b",
+))
+
+IDENTITY_LINES = (
+    "I'm Nikki, and I'm ready to help.",
+    "It's me, Nikki, right here and ready to help.",
+)
+
 HONEST_LINES = (
     "Wait, I haven't actually done anything there. What do you want me to do?",
     "Hold on, I didn't actually do that. Can you tell me again what you need?",
@@ -63,6 +89,10 @@ def is_action_claim(sentence: str) -> bool:
 
 def is_narration(sentence: str) -> bool:
     return any(p.search(sentence) for p in _NARRATION)
+
+
+def is_out_of_character(sentence: str) -> bool:
+    return any(p.search(sentence) for p in _OUT_OF_CHARACTER)
 
 
 def is_filler(sentence: str) -> bool:
@@ -89,6 +119,12 @@ class ReplyGuard:
             self.blocked = True
             debug_log.log("reply_guard", action="blocked_claim", sentence=text[:160])
             return [self._honest()]
+        if is_out_of_character(text):
+            debug_log.log("reply_guard", action="dropped_out_of_character", sentence=text[:160])
+            if self._spoke:
+                return []
+            self._spoke = True
+            return [self._rng.choice(IDENTITY_LINES)]
         if is_narration(text):
             self._dropped_narration = True
             return []

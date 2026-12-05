@@ -21,7 +21,7 @@ from nikki.interaction import tts
 from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent
 
 _MAX_PLANNER_STEPS = 5
-_HANDOFF_TOOLS = frozenset({"run_web_task"})
+_HANDOFF_TOOLS = frozenset({"run_task", "run_web_task"})
 
 
 TOOL_DEFINITIONS = [
@@ -1361,7 +1361,7 @@ class AIPlanner:
             return f"open a new tab in chrome for {url}"
         elif tool_name == "list_browser_tabs":
             return "list browser tabs"
-        elif tool_name == "run_web_task":
+        elif tool_name in ("run_task", "run_web_task"):
             from nikki.agent import control as agent_control
             return agent_control.command_text(args)
         elif tool_name == "next_browser_tab":

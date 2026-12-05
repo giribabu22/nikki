@@ -29,16 +29,15 @@ _ACTION_WORDS = re.compile(
 )
 _WEB_WORDS = re.compile(r"\b(research|compare|browse|website|web ?site|online|web task|look up|find out)\b", re.IGNORECASE)
 
-RUN_WEB_TASK_TOOL = {
+RUN_TASK_TOOL = {
     "type": "function",
     "function": {
-        "name": "run_web_task",
+        "name": "run_task",
         "description": (
-            "Hand a job on the web to Nikki's own browser: research or compare things online (prices, hotels, "
-            "flights, reviews), or do something on a site (book, order, shop, add to cart, fill in a form, sign up). "
-            "Use it whenever the user wants something found or done on a website, not just a page opened. "
-            "Call it once with the user's request as the goal; it runs in the background and asks the user "
-            "before anything consequential like paying or submitting."
+            "Hand a multi-step job to Nikki's task runner: research or compare things online (prices, hotels, "
+            "flights, reviews), act on a site (book, order, shop, add to cart, fill in a form, sign up), "
+            "or organize files/apps. Call it once with the user's request as the goal; it runs in the background "
+            "and asks the user before anything consequential like paying, submitting, or deleting."
         ),
         "parameters": {
             "type": "object",
@@ -50,6 +49,7 @@ RUN_WEB_TASK_TOOL = {
         },
     },
 }
+RUN_WEB_TASK_TOOL = RUN_TASK_TOOL
 
 _wired_lock = threading.Lock()
 _wired_state: Any = None
@@ -74,7 +74,7 @@ def task_kind(goal: str) -> str:
 
 def planner_tools(user_query: str = "") -> list[dict]:
     if enabled() or _WEB_WORDS.search(user_query or ""):
-        return [RUN_WEB_TASK_TOOL]
+        return [RUN_TASK_TOOL]
     return []
 
 

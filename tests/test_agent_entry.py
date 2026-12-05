@@ -252,11 +252,11 @@ def test_second_task_is_refused_while_one_runs(env):
         runner.join(5)
 
 
-def test_planner_offers_and_routes_run_web_task(env):
+def test_planner_offers_and_routes_run_task(env):
     names = [t["function"]["name"] for t in planner.tool_definitions("compare laptop prices online")]
-    assert "run_web_task" in names
+    assert "run_task" in names
     env.allowed["on"] = False
-    assert "run_web_task" not in [t["function"]["name"] for t in planner.tool_definitions("set a timer")]
+    assert "run_task" not in [t["function"]["name"] for t in planner.tool_definitions("set a timer")]
     text = control.command_text({"goal": "compare laptop prices", "kind": "research"})
     intent, info = REGISTRY.match(text)
     assert intent.name == "AGENT_TASK" and info == {"goal": "compare laptop prices", "kind": "research"}

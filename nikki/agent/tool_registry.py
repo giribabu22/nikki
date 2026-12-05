@@ -91,7 +91,7 @@ _PLANNER = _specs("intent", [
     ("inspect_window", R, "win_control", LOW),
     ("click_control", C, "win_control", MED),
     ("type_into_control", I, "win_control", MED),
-    ("run_web_task", N, "none", LOW, "slow"),
+    ("run_task", N, "none", LOW, "slow"),
 ])
 
 _BROWSER = _specs("browser", [

@@ -1758,6 +1758,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="STOP_MUSIC")
 
     def _handle_youtube_search(state, text, browser=None, **_kw):
+        from nikki.agent.skills import play_media
+
         goal = web_goal.parse(text)
         if goal is not None and goal.site == "youtube" and goal.query:
             query = goal.query
@@ -1765,7 +1767,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             low = web_goal.clean(text)
             query = re.sub(r"\b(?:on|in|from|at|open|go to|search|play|watch|for|and|the)\b|\byoutube\b", " ", low)
             query = re.sub(r"\s+", " ", query).strip()
-        web_actions.open_youtube_search(browser, query)
+        play_media.run("youtube", query, browser=browser)
         cmd_mod._action_done(state, "youtube_search", query)
         return ActionResult(intent="youtube_search", detail=query, is_action=False)
 

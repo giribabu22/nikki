@@ -265,29 +265,24 @@ def register(cmd_mod: Any) -> None:
                           "and I'll do the rest myself.")
             _say(speech)
             return ActionResult(intent="WEB_GOAL", ok=True, speech=speech, data={"for_model": speech})
-        if kind == "play" and key in ("youtube music", "yt music"):
-            from nikki.automation import web_actions
+        if kind == "play":
+            from nikki.agent.skills import play_media
 
-            web_actions.play_song(browser, query)
-            cmd_mod._action_done(state, "play_music", query)
-            return ActionResult(intent="WEB_GOAL", detail=query, is_action=False)
-        if kind in ("play", "site_search"):
-            url = search_url(key, query)
-            if not url:
-                open_url(site.home)
-                speech = f"I opened {name}; it has no search I can jump to, so look for {query} there."
-            else:
-                open_url(url)
-                speech = f"Searching {name} for {query}." if kind == "site_search" else f"Opening {query} on {name}."
-            _say(speech)
-            cmd_mod._action_done(state, "web_search", f"{name}: {query}")
-            return ActionResult(intent="WEB_GOAL", ok=True, speech=speech, data={"for_model": speech})
-        if kind == "open" and site:
-            open_url(site.home)
-            speech = f"Opening {name}."
-            _say(speech)
-            cmd_mod._action_done(state, "open_website", name)
-            return ActionResult(intent="WEB_GOAL", ok=True, speech=speech, data={"for_model": speech})
+            ok, speech, spoke = play_media.run(key, query, browser=browser, open_url=open_url)
+            if not spoke:
+                _say(speech)
+            action = "play_music" if key in ("youtube music", "yt music") else "web_search"
+            detail = query if action == "play_music" else f"{name}: {query}"
+            cmd_mod._action_done(state, action, detail)
+            return ActionResult(intent="WEB_GOAL", ok=ok, speech="" if spoke else speech, detail=query, is_action=not spoke, data={"for_model": speech})
+        if kind in ("site_search", "open"):
+            from nikki.agent.skills import site_search
+
+            ok, speech = site_search.run(key, query, kind=kind, open_url=open_url)
+            if ok:
+                _say(speech)
+                cmd_mod._action_done(state, "open_website" if kind == "open" else "web_search", name if kind == "open" else f"{name}: {query}")
+                return ActionResult(intent="WEB_GOAL", ok=True, speech=speech, data={"for_model": speech})
         return ActionResult(intent="WEB_GOAL", ok=False, speech="", data={"for_model": "nothing to do"})
 
     REGISTRY.register(Intent(name="WEB_GOAL", description="Search a site, open it, or do a job on it, as asked",

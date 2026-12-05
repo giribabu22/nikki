@@ -208,13 +208,13 @@ def test_handing_a_job_to_the_browser_agent_ends_the_planner_turn(monkeypatch):
     def tool_call(goal):
         resp = MagicMock(status_code=200)
         resp.json.return_value = {"choices": [{"message": {"role": "assistant", "tool_calls": [{
-            "id": "c", "function": {"name": "run_web_task", "arguments": '{"goal": "%s"}' % goal}}]}}]}
+            "id": "c", "function": {"name": "run_task", "arguments": '{"goal": "%s"}' % goal}}]}}]}
         return resp
 
     with patch("requests.post", side_effect=[tool_call("find a hotel in goa"), tool_call("find the best laptop")]) as post:
         result = planner.plan_and_run("find me a good hotel in goa")
 
-    assert ran == [("run_web_task", {"goal": "find a hotel in goa"})]
+    assert ran == [("run_task", {"goal": "find a hotel in goa"})]
     assert post.call_count == 1
     assert result.ok and result.final_speech == ""
 

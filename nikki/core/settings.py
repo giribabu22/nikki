@@ -33,6 +33,7 @@ _TABLE = [
     _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, local (on-device first) or hybrid (cloud first, on-device when it fails)", "cloud"),
     _s("NIKKI_SMOLLM", "bool", True, "Brain", "SmolLM through Ollama answers first; installs Ollama and the model when missing"),
     _s("NIKKI_SMOLLM_MODEL", "str", None, "Brain", "Ollama tag for the default brain (default smollm2:360m in ai/smol_brain.py)"),
+    _s("NIKKI_TOOLS_MODEL", "str", None, "Brain", "Ollama model for tool calls and web tasks; default: the best installed one that can call tools"),
     _s("NIKKI_LLM_BASE_URL", "str", None, "Brain", "Chat endpoint; https or localhost only (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_MODEL", "str", None, "Brain", "Model name, or a comma list tried in order (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_API_KEY", "str", "", "Brain", "API key; moved into the encrypted store at startup", "cloud"),

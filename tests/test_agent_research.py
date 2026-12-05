@@ -173,6 +173,15 @@ def test_a_search_page_that_wants_a_human_is_handed_over_then_retried(h, make):
     assert [s["tool"] for s in view["steps"]][:2] == ["browser_search", "browser_search"]
 
 
+def test_a_search_site_that_turns_the_browser_away_is_reported_as_that(h, make):
+    h.browser.search_url = f"{BASE}/no-search-here?q={{q}}"
+    out = json.loads(h.run(srv.browser_search(query="headphones")))
+    assert not out["ok"] and out["error"] == "search_refused"
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "failed"
+    assert "turned my browser away (HTTP 404)" in view["reason"]
+
+
 def test_search_reports_a_human_check_instead_of_no_results(h):
     h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
     out = json.loads(h.run(srv.browser_search(query="headphones")))

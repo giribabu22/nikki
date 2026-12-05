@@ -159,6 +159,8 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
             found = ctx.act("browser_search", {"query": plan.query})
         if found is not None and found.error == "human_check":
             return ResearchResult("", False, [], pages, "The search page still wants proof that a person is searching.")
+        if found is not None and found.error == "search_refused":
+            return ResearchResult("", False, [], pages, found.for_model)
         if found is None or not found.ok:
             return ResearchResult("", False, [], pages, "The search didn't work.")
         urls = pick_urls(list(found.data.get("results") or []), pages)

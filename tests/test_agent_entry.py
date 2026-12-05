@@ -33,6 +33,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(control, "_speech_listener", None)
     monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
     monkeypatch.setattr(control, "_install_chip", lambda runner, speaker: None)
+    monkeypatch.setattr(control, "_brain_can_act", lambda: True)
     allowed = {"on": True}
     monkeypatch.setattr(control, "enabled", lambda: allowed["on"])
     bus = EventBus()
@@ -107,6 +108,60 @@ def test_site_task_is_interactive_and_only_matches_when_enabled(env):
     env.allowed["on"] = False
     matched = REGISTRY.match("go to shop.example.test and fill the checkout form")
     assert matched is None or matched[0].name != "AGENT_TASK"
+
+
+@pytest.mark.parametrize("text,goal,kind", [
+    ("go to flipkart and find the cheapest iphone 15", "go to flipkart and find the cheapest iphone 15", ""),
+    ("nikki open amazon and add a usb c cable to the cart", "open amazon and add a usb c cable to the cart", ""),
+    ("check irctc and see trains to chennai tomorrow", "check irctc and see trains to chennai tomorrow", ""),
+    ("fill the form on example.com", "fill the form on example.com", "interactive"),
+    ("please submit the signup form at naukri", "submit the signup form at naukri", "interactive"),
+])
+def test_a_named_site_or_a_web_form_is_an_agent_task(env, text, goal, kind):
+    intent, info = REGISTRY.match(text)
+    assert intent.name == "AGENT_TASK"
+    assert info == {"goal": goal, "kind": kind}
+
+
+@pytest.mark.parametrize("text", [
+    "open amazon and search for wireless earbuds",
+    "open youtube and play lofi music",
+    "open notepad and find the word hello",
+    "fill the form in notepad",
+])
+def test_simple_searches_and_desktop_apps_keep_their_own_commands(env, text):
+    matched = REGISTRY.match(text)
+    assert matched is None or matched[0].name != "AGENT_TASK"
+
+
+@pytest.mark.parametrize("text,action", [
+    ("book a train ticket from hyderabad to chennai", True),
+    ("order a pizza from dominos", True),
+    ("get me the cheapest flight from delhi to mumbai next friday", True),
+    ("what is the price of bitcoin today", True),
+    ("which phone should i buy under 20000", True),
+    ("how are you today", False),
+    ("in order to sleep better i drink tea", False),
+])
+def test_web_jobs_reach_the_planner_and_chat_does_not(text, action):
+    assert commands._wants_action(text) is action
+    assert commands._is_conversation(text) is not action
+
+
+def test_without_a_brain_that_can_call_tools_it_says_so_instead_of_starting(env, monkeypatch):
+    monkeypatch.setattr(control, "_brain_can_act", lambda: False)
+    env.runner_for(Script(finish()))
+    name, res = say(env, "research the best budget phones")
+    assert name == "AGENT_TASK" and not res.ok
+    assert res.speech == control.NO_TOOLS_BRAIN
+    assert env.store.list_tasks() == []
+
+
+def test_named_sites_wait_for_the_permission(env):
+    env.allowed["on"] = False
+    for text in ("go to flipkart and find the cheapest iphone 15", "fill the form on example.com"):
+        matched = REGISTRY.match(text)
+        assert matched is None or matched[0].name != "AGENT_TASK"
 
 
 def test_stop_the_task_cancels_within_one_action(env):

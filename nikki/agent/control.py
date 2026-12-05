@@ -32,8 +32,11 @@ RUN_WEB_TASK_TOOL = {
     "function": {
         "name": "run_web_task",
         "description": (
-            "Hand a web task to Nikki's own browser: research and compare things online, or fill in a form "
-            "on a site. Runs in the background; consequential steps ask the user first."
+            "Hand a job on the web to Nikki's own browser: research or compare things online (prices, hotels, "
+            "flights, reviews), or do something on a site (book, order, shop, add to cart, fill in a form, sign up). "
+            "Use it whenever the user wants something found or done on a website, not just a page opened. "
+            "Call it once with the user's request as the goal; it runs in the background and asks the user "
+            "before anything consequential like paying or submitting."
         ),
         "parameters": {
             "type": "object",
@@ -187,6 +190,21 @@ def small_brain_note(kind: str) -> str:
     return SMALL_BRAIN_NOTE
 
 
+NO_TOOLS_BRAIN = (
+    "I can't do web tasks yet: none of my brains can drive a browser. "
+    "Install one that can, like qwen2.5:3b in Ollama, and ask me again."
+)
+
+
+def _brain_can_act() -> bool:
+    try:
+        from nikki.ai import llm
+
+        return llm.tools_available()
+    except Exception:
+        return True
+
+
 def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
@@ -194,6 +212,8 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
     if not enabled():
         _open_hub(state, "permissions", PERMISSION)
         return False, REFUSAL
+    if not _brain_can_act():
+        return False, NO_TOOLS_BRAIN
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."

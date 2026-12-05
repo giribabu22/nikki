@@ -199,6 +199,26 @@ def test_planner_multi_step_execution(monkeypatch):
     assert result.final_speech == "I've set your reminder and prepared your review session."
 
 
+def test_handing_a_job_to_the_browser_agent_ends_the_planner_turn(monkeypatch):
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
+    planner = AIPlanner(NikkiState())
+    ran = []
+    monkeypatch.setattr(planner, "execute_tool", lambda name, args: ran.append((name, args)) or MagicMock(ok=True, intent="AGENT_TASK", speech="On it.", data={}))
+
+    def tool_call(goal):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"choices": [{"message": {"role": "assistant", "tool_calls": [{
+            "id": "c", "function": {"name": "run_web_task", "arguments": '{"goal": "%s"}' % goal}}]}}]}
+        return resp
+
+    with patch("requests.post", side_effect=[tool_call("find a hotel in goa"), tool_call("find the best laptop")]) as post:
+        result = planner.plan_and_run("find me a good hotel in goa")
+
+    assert ran == [("run_web_task", {"goal": "find a hotel in goa"})]
+    assert post.call_count == 1
+    assert result.ok and result.final_speech == ""
+
+
 def test_ask_user_speaks_through_the_orchestrator_when_state_has_one():
     calls = []
     state = NikkiState()

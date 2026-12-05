@@ -153,6 +153,7 @@ class AgentBrowser:
         self._gone_reported = False
         self.epoch = 0
         self.last_blocked = ""
+        self.last_status: Optional[int] = None
         self.notes: list[str] = []
         self.refs: dict[str, tuple[Any, dict]] = {}
         self.ref_epoch = -1
@@ -316,8 +317,9 @@ class AgentBrowser:
             raise AgentError("blocked_url", reason)
         page = await self.ensure()
         self.last_blocked = ""
+        self.last_status = None
         try:
-            await page.goto(target, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
+            response = await page.goto(target, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
         except Exception as exc:
             if self.last_blocked:
                 await self._leave_blocked(page)
@@ -325,6 +327,7 @@ class AgentBrowser:
             if self._gone or page.is_closed():
                 raise BrowserGone() from exc
             raise AgentError("navigation_failed", f"The page didn't load: {type(exc).__name__}.") from exc
+        self.last_status = getattr(response, "status", None)
         if self.last_blocked:
             await self._leave_blocked(page)
             raise AgentError("blocked_url", self.last_blocked)
@@ -700,6 +703,12 @@ class AgentBrowser:
                     "human_check",
                     "The search page wants proof that a person is searching. "
                     "Solve it in my browser window, then tell me to carry on.",
+                )
+            if isinstance(self.last_status, int) and self.last_status >= 400:
+                raise AgentError(
+                    "search_refused",
+                    f"The search site turned my browser away (HTTP {self.last_status}), so I couldn't search. "
+                    "NIKKI_AGENT_SEARCH_URL can point me at another search page.",
                 )
         return {**where, "query": q, "results": self.last_results}
 

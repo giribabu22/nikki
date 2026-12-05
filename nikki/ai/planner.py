@@ -20,6 +20,7 @@ from nikki.interaction import tts
 from nikki.core.intents import ActionResult, REGISTRY, Risk
 
 _MAX_PLANNER_STEPS = 5
+_HANDOFF_TOOLS = frozenset({"run_web_task"})
 
 
 TOOL_DEFINITIONS = [
@@ -1318,6 +1319,10 @@ class AIPlanner:
                             "tool_call_id": call.get("id", f"call_{step_idx}"),
                             "content": json.dumps(tool_result_content(action_res)),
                         })
+                        if fn_name in _HANDOFF_TOOLS:
+                            break
+                    if any(s.tool_name in _HANDOFF_TOOLS for s in result.steps):
+                        break
                 else:
                     raw_text = (message.get("content") or "").strip()
                     _, fallback_clean = _extract_embedded_tool_calls(raw_text, allowed_names) if raw_text else ([], "")

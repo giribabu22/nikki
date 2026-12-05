@@ -21,6 +21,18 @@ _WHEN_ON = (
     re.compile(_LEAD + r"(?:start|run|do) (?:a |this )?(?:web |browser )?task(?: to)?:?\s+(?P<goal>.+)$"),
     re.compile(_LEAD + r"(?P<goal>find (?:and|then) .+)$"),
 )
+_SITES = (
+    r"(?:amazon|flipkart|myntra|meesho|ajio|nykaa|snapdeal|ebay|walmart|etsy|aliexpress|bestbuy|"
+    r"swiggy|zomato|bigbasket|blinkit|zepto|irctc|makemytrip|goibibo|cleartrip|booking|airbnb|expedia|"
+    r"skyscanner|tripadvisor|redbus|bookmyshow|wikipedia|reddit|github|stack ?overflow|linkedin|indeed|naukri|"
+    r"quora|imdb|google maps)"
+)
+_SITE_TASK = re.compile(_LEAD + r"(?P<goal>(?:go to|go on|open|visit|use|check) " + _SITES + r" and (?P<rest>.+))$")
+_FORM_TASK = re.compile(
+    _LEAD + r"(?P<goal>(?:fill(?: in| out)?|complete|submit)\b.*\bform\b.*\b(?:on|at)\s+"
+    r"(?:(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\S*|" + _SITES + r")\b.*)$"
+)
+_SIMPLE_REST = re.compile(r"^(?:search(?: for)?|play|watch|listen to)\b(?!.*\b(?:and|then)\b)")
 _EXPLICIT = r"(?:web task|agent task|browser task|the agent|your agent|web research)"
 _TASK_WORD = r"(?:task|research|browsing|it|that|this)"
 _STOP = re.compile(rf"\b(?:stop|cancel|end|abort|quit|kill)\b(?:\s+(?:the|your|my|this|that))?\s*{_TASK_WORD}?\b")
@@ -53,6 +65,12 @@ def match_task(text: str) -> dict | None:
     if m:
         return {"goal": m.group("goal").strip(), "kind": ""}
     if control.enabled():
+        m = _SITE_TASK.match(text)
+        if m and not _SIMPLE_REST.match(m.group("rest")):
+            return {"goal": m.group("goal").strip(), "kind": ""}
+        m = _FORM_TASK.match(text)
+        if m:
+            return {"goal": m.group("goal").strip(), "kind": "interactive"}
         for pattern in _WHEN_ON:
             m = pattern.match(text)
             if m:

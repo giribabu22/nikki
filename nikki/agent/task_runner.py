@@ -113,7 +113,7 @@ def llm_text_model(timeout_s: float = 90.0) -> TextModel:
     def complete(messages: list, max_tokens: int) -> Optional[str]:
         from nikki.ai import llm
 
-        return llm.chat(messages, max_tokens=max_tokens, temperature=0.3, timeout=timeout_s)
+        return llm.chat(messages, max_tokens=max_tokens, temperature=0.3, timeout=timeout_s, work=True)
 
     return complete
 

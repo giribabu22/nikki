@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods, reply_guard, smol_brain
+from nikki.ai import local_brain, moods, ollama_manager, reply_guard, smol_brain
 from nikki.core import debug_log, latency
 from nikki.ai.routine import bucket_for_hour, phase_for_hour
 
@@ -306,11 +306,16 @@ _model_cooling_until: dict[str, float] = {}
 _no_tools_models: set[str] = set()
 
 
+def _is_smol(endpoint) -> bool:
+    return smol_brain.is_endpoint(endpoint.base_url) and endpoint.model == smol_brain.model_id()
+
+
 def _note_http_error(endpoint, exc: requests.HTTPError, action: str = "") -> None:
     status = getattr(getattr(exc, "response", None), "status_code", None)
-    if action == "tools" and status == 400 and smol_brain.is_endpoint(endpoint.base_url):
+    on_ollama = smol_brain.is_endpoint(endpoint.base_url) or ollama_manager.is_ollama_url(endpoint.base_url)
+    if action == "tools" and status == 400 and on_ollama:
         _no_tools_models.add(endpoint.model)
-    if smol_brain.is_endpoint(endpoint.base_url) and status == 404:
+    if _is_smol(endpoint) and status == 404:
         smol_brain.mark_unhealthy()
     if not endpoint.local and status in _SKIP_STATUSES:
         _model_cooling_until[endpoint.model] = time.monotonic() + _MODEL_COOLDOWN_S
@@ -336,6 +341,29 @@ def _endpoints() -> list[_Endpoint]:
     local failure mid-session still gets an answer if one is configured."""
     smol = [_Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)] if smol_brain.ready() else []
     return smol + _other_endpoints()
+
+
+def _work_endpoints(action: str) -> list[_Endpoint]:
+    """Where a tool call ("tools") or the browser agent's reading and
+    summing up ("work") goes: the Ollama model that can call tools first,
+    never SmolLM while one exists (it can't call tools and is too small to
+    read web pages), then the other brains, skipping models already known to
+    refuse tools. "work" still falls back to SmolLM when nothing else answers."""
+    lead: list[_Endpoint] = []
+    tools = smol_brain.tools_model()
+    if tools:
+        lead.append(_Endpoint(smol_brain.base_url(), tools, "ollama", True))
+    smol = [_Endpoint(smol_brain.base_url(), smol_brain.model_id(), "ollama", True)] if smol_brain.ready() else []
+    rest = [e for e in _other_endpoints() if not any(e.base_url == l.base_url and e.model == l.model for l in lead)]
+    if action == "tools":
+        ordered = lead + ([] if lead else smol) + rest
+        return [e for e in ordered if e.model not in _no_tools_models]
+    return lead + rest + smol if lead else smol + rest
+
+
+def tools_available() -> bool:
+    """Some brain other than SmolLM is there to take tool calls."""
+    return any(not _is_smol(e) for e in _work_endpoints("tools"))
 
 
 def _other_endpoints() -> list[_Endpoint]:
@@ -871,14 +899,17 @@ _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
 
 
-def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0) -> str | None:
+def chat(
+    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0, work: bool = False
+) -> str | None:
     """Low-level chat-completion call shared by complete() (the unmatched-
     input fallback) and other callers that need the model in a different
     persona/shape, e.g. interview.py's interviewer/evaluator prompts.
     Returns the reply text, or None on any failure (no key, network error,
     timeout, malformed response). Never raises."""
     message = _complete_message(
-        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout, action="chat"
+        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout,
+        action="work" if work else "chat",
     )
     if message is None:
         return None
@@ -959,11 +990,10 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
     local brain, then the cloud): one retry on a transport failure, none on
     an HTTP error status or a malformed body, then on to the next."""
-    for endpoint in _endpoints():
-        if action == "tools" and endpoint.model in _no_tools_models and smol_brain.is_endpoint(endpoint.base_url):
-            continue
+    endpoints = _work_endpoints(action) if action in ("tools", "work") else _endpoints()
+    for endpoint in endpoints:
         sent = payload
-        if smol_brain.is_endpoint(endpoint.base_url) and "messages" in payload:
+        if _is_smol(endpoint) and "messages" in payload:
             sent = dict(payload, messages=_for_small_model(payload["messages"]))
         message = _complete_message_at(endpoint, sent, timeout, action)
         if message is not None:
@@ -973,7 +1003,7 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
 
 def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> float:
     is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
-    if is_local and action in ("tools", "chat"):
+    if is_local and action in ("tools", "chat", "work"):
         return max(timeout, 22.0)
     return timeout
 

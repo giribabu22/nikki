@@ -215,6 +215,7 @@ def list_models_detailed(base_url: str = DEFAULT_OLLAMA_URL) -> list[dict]:
                     "parameter_size": details.get("parameter_size", ""),
                     "quantization": details.get("quantization_level", ""),
                     "family": details.get("family", ""),
+                    "capabilities": m.get("capabilities"),
                 })
             return results
     except Exception:
@@ -440,6 +441,41 @@ def choose_models(configured: list[str], installed: list[dict]) -> list[str]:
     return [pick["name"]]
 
 
+_TOOL_FAMILY_PREFIXES = (
+    "qwen2.5", "qwen3", "qwen2", "llama3.1", "llama3.2", "llama3.3", "mistral", "mixtral",
+    "command-r", "granite3", "hermes3", "firefunction", "phi4-mini",
+)
+
+
+def can_call_tools(model: dict) -> bool:
+    """Whether an installed model (list_models_detailed) accepts tool calls:
+    Ollama's own capabilities list when it reports one, else the model's
+    family name."""
+    caps = model.get("capabilities")
+    if isinstance(caps, list):
+        return "tools" in caps
+    name = str(model.get("name", "")).lower()
+    return name.startswith(_TOOL_FAMILY_PREFIXES)
+
+
+def choose_tools_model(installed: list[dict], preferred: str = "") -> str:
+    """The Ollama model that does Nikki's tool calls (the planner and the
+    browser agent): `preferred` when it's installed, else the largest
+    installed tool-capable model under _FAST_MODEL_MAX_BYTES, else the
+    smallest one. "" when none can call tools."""
+    named = [m for m in installed if m.get("name") and not any(h in m["name"] for h in _EMBED_HINTS)]
+    if preferred:
+        for m in named:
+            if _same_model(preferred, m["name"]):
+                return m["name"]
+    able = [m for m in named if can_call_tools(m)]
+    if not able:
+        return ""
+    fast = [m for m in able if m.get("size_bytes", 0) <= _FAST_MODEL_MAX_BYTES]
+    pick = max(fast, key=lambda m: m.get("size_bytes", 0)) if fast else min(able, key=lambda m: m.get("size_bytes", 0))
+    return pick["name"]
+
+
 def prepare_brain() -> str:
     """Run once at startup, off the UI thread: make the default SmolLM brain
     ready (installing Ollama and the model when missing), then prepare a
@@ -450,7 +486,18 @@ def prepare_brain() -> str:
     smol = smol_brain.ensure()
     rest = _prepare_configured_ollama()
     if smol_brain.ready():
-        return f"brain: Ollama ready with {smol_brain.model_id()} first; {rest}"
+        tools = smol_brain.tools_model()
+        if not tools:
+            try:
+                from nikki.core import app_log
+
+                app_log.get("brain").warning(
+                    "no installed Ollama model can call tools, so the planner and web tasks can't act; "
+                    "run `ollama pull qwen2.5:3b` or set NIKKI_TOOLS_MODEL"
+                )
+            except Exception:
+                pass
+        return f"brain: Ollama ready with {smol_brain.model_id()} first, tools on {tools or 'none'}; {rest}"
     if smol_brain.enabled() and smol != "smollm: setup skipped":
         try:
             from nikki.core import app_log

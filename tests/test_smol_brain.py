@@ -10,6 +10,8 @@ from nikki.ai import llm, local_brain, ollama_manager as om, smol_brain
 def _fresh(monkeypatch):
     smol_brain._ready.clear()
     monkeypatch.setattr(smol_brain, "_model_name", "")
+    monkeypatch.setattr(smol_brain, "_tools_model", "")
+    monkeypatch.delenv("NIKKI_TOOLS_MODEL", raising=False)
     monkeypatch.setattr(smol_brain, "_setup_allowed", lambda: True)
     monkeypatch.setattr(smol_brain, "_tell", lambda *a: None)
     monkeypatch.delenv("NIKKI_SMOLLM", raising=False)
@@ -19,9 +21,10 @@ def _fresh(monkeypatch):
     smol_brain._ready.clear()
 
 
-def _fake_ollama(monkeypatch, *, installed=True, models=(), install_ok=True, create_ok=True):
+def _fake_ollama(monkeypatch, *, installed=True, models=(), install_ok=True, create_ok=True, detailed=()):
     calls = []
     state = {"installed": installed, "models": list(models)}
+    monkeypatch.setattr(om, "list_models_detailed", lambda *a: list(detailed))
 
     def install(progress=None):
         calls.append("install")
@@ -54,7 +57,7 @@ def test_a_bare_laptop_gets_ollama_the_model_and_a_big_context(monkeypatch):
     assert calls[:3] == ["install", "start", ("pull", "smollm2:360m")]
     assert calls[3] == ("create", "nikki-smollm2-360m", "smollm2:360m", {"num_ctx": smol_brain.CONTEXT_TOKENS})
     assert smol_brain.ready() and smol_brain.model_id() == "nikki-smollm2-360m"
-    assert status == "smollm: ready (nikki-smollm2-360m)"
+    assert status.startswith("smollm: ready (nikki-smollm2-360m); no installed model can call tools")
 
 
 def test_an_already_set_up_laptop_installs_nothing(monkeypatch):
@@ -128,6 +131,87 @@ def test_a_model_without_tool_support_is_skipped_for_tool_calls(monkeypatch):
     assert llm.chat_with_tools([], []) == {"content": "done"}
     assert llm.chat_with_tools([], []) == {"content": "done"}
     assert tried == ["nikki-smollm2-360m", "c", "c"]
+
+
+GB = 1024**3
+INSTALLED = [
+    {"name": "smollm2:360m", "size_bytes": int(0.7 * GB), "capabilities": ["completion"]},
+    {"name": "nikki-smollm2-360m:latest", "size_bytes": int(0.7 * GB), "capabilities": ["completion"]},
+    {"name": "qwen2.5:3b", "size_bytes": int(1.9 * GB), "capabilities": ["completion", "tools"]},
+    {"name": "qwen2.5:7b-instruct", "size_bytes": int(4.7 * GB), "capabilities": ["completion", "tools"]},
+    {"name": "qwen2.5:14b-instruct", "size_bytes": int(9.0 * GB), "capabilities": ["completion", "tools"]},
+    {"name": "gemma3:4b", "size_bytes": int(3.3 * GB), "capabilities": ["completion"]},
+    {"name": "mxbai-embed-large:latest", "size_bytes": int(0.6 * GB), "capabilities": ["embedding"]},
+]
+
+
+def test_the_tools_model_is_the_largest_fast_one_that_can_call_tools():
+    assert om.choose_tools_model(INSTALLED) == "qwen2.5:7b-instruct"
+    assert om.choose_tools_model(INSTALLED, "qwen2.5:3b") == "qwen2.5:3b"
+    assert om.choose_tools_model(INSTALLED, "llama3.1:8b") == "qwen2.5:7b-instruct"
+    assert om.choose_tools_model(INSTALLED[:2]) == ""
+    assert om.choose_tools_model([{"name": "qwen2.5:14b-instruct", "size_bytes": 9 * GB, "capabilities": ["tools"]}]) == "qwen2.5:14b-instruct"
+
+
+def test_an_older_ollama_without_capabilities_is_judged_by_family():
+    assert om.can_call_tools({"name": "llama3.1:8b"})
+    assert not om.can_call_tools({"name": "smollm2:360m"})
+    assert not om.can_call_tools({"name": "qwen2.5:3b", "capabilities": ["completion"]})
+
+
+def _ready_with_tools(monkeypatch, cloud=()):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"], detailed=INSTALLED)
+    status = smol_brain.ensure()
+    monkeypatch.setattr(llm, "_other_endpoints", lambda: list(cloud))
+    return status
+
+
+def test_tool_calls_and_agent_work_go_to_the_tools_model_and_chat_stays_on_smollm(monkeypatch):
+    cloud = llm._Endpoint("https://cloud.example/v1", "c", "k", False)
+    status = _ready_with_tools(monkeypatch, [cloud])
+    assert status.endswith("tools: qwen2.5:7b-instruct")
+    tools = [e.model for e in llm._work_endpoints("tools")]
+    work = [e.model for e in llm._work_endpoints("work")]
+    assert tools == ["qwen2.5:7b-instruct", "c"]
+    assert work == ["qwen2.5:7b-instruct", "c", "nikki-smollm2-360m"]
+    assert llm._endpoints()[0].model == "nikki-smollm2-360m"
+
+
+def test_the_tools_model_gets_the_full_prompt_not_smollms(monkeypatch):
+    _ready_with_tools(monkeypatch)
+    seen = []
+
+    def fake_at(endpoint, payload, timeout, action):
+        seen.append((endpoint.model, payload["messages"][0]["content"], action))
+        return {"content": "ok"}
+
+    monkeypatch.setattr(llm, "_complete_message_at", fake_at)
+    system = [{"role": "system", "content": llm._STRUCTURED_SYSTEM_PROMPT + " tail"}]
+    llm.chat_with_tools(system, [])
+    llm.chat(system, work=True)
+    llm.chat(system)
+    assert seen[0] == ("qwen2.5:7b-instruct", system[0]["content"], "tools")
+    assert seen[1] == ("qwen2.5:7b-instruct", system[0]["content"], "work")
+    assert seen[2][0] == "nikki-smollm2-360m" and seen[2][1].startswith(llm._SMALL_SYSTEM_PROMPT)
+
+
+def test_an_ollama_model_in_the_cloud_slot_that_refuses_tools_is_skipped(monkeypatch):
+    slot = llm._Endpoint(om.DEFAULT_OLLAMA_API_URL, "smollm2:360m", "local", False)
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    monkeypatch.setattr(llm, "_other_endpoints", lambda: [slot])
+    llm._note_http_error(slot, requests.HTTPError(response=_Resp(400)), "tools")
+    assert "smollm2:360m" in llm._no_tools_models
+    assert [e.model for e in llm._work_endpoints("tools")] == ["nikki-smollm2-360m"]
+
+
+def test_tools_are_available_only_through_a_brain_other_than_smollm(monkeypatch):
+    _fake_ollama(monkeypatch, models=["smollm2:360m", "nikki-smollm2-360m:latest"])
+    smol_brain.ensure()
+    monkeypatch.setattr(llm, "_other_endpoints", lambda: [])
+    assert not llm.tools_available()
+    monkeypatch.setattr(smol_brain, "_tools_model", "qwen2.5:3b")
+    assert llm.tools_available()
 
 
 def test_a_dead_ollama_is_routed_around(monkeypatch):

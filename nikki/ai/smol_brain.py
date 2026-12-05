@@ -7,7 +7,11 @@ window large enough for Nikki's instructions plus the conversation so far
 (Ollama's default window would cut her instructions off). Until it finishes,
 ready() is False and llm.py uses the other brains exactly as before.
 
-NIKKI_SMOLLM=false turns it off; NIKKI_SMOLLM_MODEL picks another Ollama tag.
+SmolLM can't call tools, so tool calls (the planner, the browser agent) go
+to the best installed Ollama model that can: tools_model().
+
+NIKKI_SMOLLM=false turns it off; NIKKI_SMOLLM_MODEL picks another Ollama tag;
+NIKKI_TOOLS_MODEL picks the tool-calling model.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ _PULL_BACKOFF_S = 5.0
 _ready = threading.Event()
 _lock = threading.Lock()
 _model_name = ""
+_tools_model = ""
 _rechecking = False
 
 
@@ -53,6 +58,17 @@ def ready() -> bool:
 
 def model_id() -> str:
     return _model_name or model_tag()
+
+
+def tools_model() -> str:
+    return _tools_model if ready() else ""
+
+
+def _pick_tools_model() -> str:
+    global _tools_model
+    preferred = os.getenv("NIKKI_TOOLS_MODEL", "").strip()
+    _tools_model = ollama_manager.choose_tools_model(ollama_manager.list_models_detailed(), preferred)
+    return _tools_model
 
 
 def is_endpoint(url: str) -> bool:
@@ -122,9 +138,12 @@ def _ensure(progress: Callable[[int, str], None] | None) -> str:
             if not ok:
                 chosen = tag
         _model_name = chosen
+        tools = _pick_tools_model()
         _ready.set()
-        debug_log.log("smol_brain", action="ensure", status="ready", model=chosen)
-        return f"smollm: ready ({chosen})"
+        debug_log.log("smol_brain", action="ensure", status="ready", model=chosen, tools_model=tools or "none")
+        if not tools:
+            return f"smollm: ready ({chosen}); no installed model can call tools -- run `ollama pull qwen2.5:3b`"
+        return f"smollm: ready ({chosen}); tools: {tools}"
     except Exception as exc:
         return f"smollm: setup failed ({type(exc).__name__}: {exc})"
 

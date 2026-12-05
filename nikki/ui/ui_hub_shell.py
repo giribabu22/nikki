@@ -44,13 +44,15 @@ PAGES = (
     (GOLD_INDEX, "star", "gold", "Gold", "Today's gold rates, a buy score and what jewellery will cost."),
     (ACTIVITIES_INDEX, "games", "orange", "Activities", "Games and help inside other apps."),
     (CHARACTER_INDEX, "moves", "teal", "Character", "What Nikki does on your desktop and how she looks."),
+    (TASKS_INDEX, "tasks", "orange", "Tasks",
+     "Web tasks Nikki does in her own browser: what she's doing, what she did, and what she may do."),
     (1, "devices", "green", "Devices", "Pick your microphone, speaker and camera, and test them."),
     (2, "brain", "pink", "AI Brain", "Choose how Nikki thinks. Without a brain she still runs her commands."),
     (SETTINGS_INDEX, "settings", "grey", "Settings", "Your name, what Nikki may access, and preferences."),
-    (TASKS_INDEX, "tasks", "orange", "Tasks",
-     "Web tasks Nikki does in her own browser: what she's doing, what she did, and what she may do."),
     (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
 )
+
+NAV_SECTIONS = {TODAY_INDEX: "Your day", ACTIVITIES_INDEX: "With Nikki", 1: "Setup"}
 
 PAGE_NAMES = {
     "chat": 0, "devices": 1, "brain": 2, "settings": SETTINGS_INDEX, "help": 4, "home": HOME_INDEX,
@@ -293,11 +295,11 @@ class _NavItem(QPushButton):
         self.setProperty("nav", "true")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(40)
+        self.setFixedHeight(36)
         row = QHBoxLayout(self)
-        row.setContentsMargins(6, 3, 14, 3)
+        row.setContentsMargins(6, 2, 14, 2)
         row.setSpacing(12)
-        row.addWidget(IconBadge(icon, tone, 30))
+        row.addWidget(IconBadge(icon, tone, 28))
         self.label = QLabel(label)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents)
         row.addWidget(self.label, 1)
@@ -445,6 +447,10 @@ def apply_shell(win) -> None:
     for index, icon, tone, label, _desc in PAGES:
         if index >= win.tabs.count() or (index == TASKS_INDEX and not has_tasks):
             continue
+        if index in NAV_SECTIONS:
+            heading = QLabel(NAV_SECTIONS[index])
+            heading.setObjectName("navSection")
+            nav.addWidget(heading)
         b = _NavItem(icon, tone, label)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
         win._nav_group.addButton(b)

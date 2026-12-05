@@ -21,11 +21,8 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QComboBox,
     QDialog,
     QFrame,
-    QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -54,10 +51,8 @@ class _CameraPreviewWidget(QLabel):
         super().__init__(parent)
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(320, 240)
-        self.setStyleSheet(
-            "background-color: #090d16; border: 2px dashed #334155; border-radius: 10px; color: #94a3b8; font-size: 13px;"
-        )
-        self.setText("📷 Camera Preview Offline\nClick '▶ Start Camera Preview' below to test.")
+        self.setStyleSheet("background-color: #000000; border-radius: 18px; color: #a1a1a8; font-size: 14px;")
+        self.setText("Camera preview is off.\nPress Start preview to check your camera.")
 
     def update_frame(self, frame_bgr: np.ndarray) -> None:
         if frame_bgr is None or frame_bgr.size == 0:
@@ -70,7 +65,7 @@ class _CameraPreviewWidget(QLabel):
         scaled = pixmap.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
         self.setPixmap(scaled)
 
-    def reset_view(self, message: str = "Camera Preview Stopped") -> None:
+    def reset_view(self, message: str = "Camera preview is off.") -> None:
         self.clear()
         self.setText(message)
 
@@ -468,7 +463,7 @@ class NikkiAppWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_assistant_tab(pal), "💬 Chat")
-        self.tabs.addTab(self._scrolled(self._build_devices_tab(pal)), "🎛️ Devices")
+        self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices")
         self.tabs.addTab(self._build_models_tab(pal), "🧠 AI Brain")
         self.tabs.addTab(self._scrolled(self._build_settings_tab(pal)), "⚙️ Settings")
         self.tabs.addTab(ui_hub_shell.LazyPage(lambda: ui_hub_help.build(self), tighten=True), "Help")
@@ -552,115 +547,9 @@ class NikkiAppWindow(QMainWindow):
             tts.say("Hello! I'm Nikki, ready whenever you are.")
 
     def _build_devices_tab(self, pal: theme.Palette) -> QWidget:
-        tab = QWidget()
-        layout = QHBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(16)
+        from nikki.ui import ui_hub_devices
 
-        mic_grp = QGroupBox("🎙️ Microphone and Speaker")
-        mic_layout = QVBoxLayout(mic_grp)
-        mic_layout.setSpacing(12)
-
-        mic_layout.addWidget(QLabel("Microphone you talk into:"))
-        self._mic_combo = QComboBox()
-        self._mic_combo.currentIndexChanged.connect(self._on_mic_device_changed)
-        mic_layout.addWidget(self._mic_combo)
-
-        mic_layout.addWidget(QLabel("Speech recognition:"))
-        self._stt_backend_combo = QComboBox()
-        self._stt_backend_combo.addItems(["On this PC (private, works offline)", "Google online (needs internet)"])
-        self._stt_backend_combo.currentIndexChanged.connect(self._on_stt_backend_changed)
-        mic_layout.addWidget(self._stt_backend_combo)
-
-        mic_layout.addWidget(QLabel("Sound level (moves when you talk):"))
-        self._mic_meter = QProgressBar()
-        self._mic_meter.setRange(0, 100)
-        self._mic_meter.setValue(0)
-        self._mic_meter.setFixedHeight(20)
-        self._mic_meter.setStyleSheet(
-            "QProgressBar { border: 1px solid #334155; border-radius: 10px; text-align: center; background: #0b0f19; font-weight: bold; color: white; }"
-            "QProgressBar::chunk { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10b981, stop:0.7 #3b82f6, stop:1 #ec4899); border-radius: 9px; }"
-        )
-        mic_layout.addWidget(self._mic_meter)
-
-        test_mic_box = QHBoxLayout()
-        self._test_mic_btn = QPushButton("🎤 Test microphone (speak for 3 seconds)")
-        self._test_mic_btn.setStyleSheet("font-weight: bold; background-color: #3b82f6; color: white;")
-        self._test_mic_btn.clicked.connect(self._on_test_microphone)
-        test_mic_box.addWidget(self._test_mic_btn)
-        mic_layout.addLayout(test_mic_box)
-
-        self._test_mic_result = QLabel("Press Test and say something.")
-        self._test_mic_result.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        self._test_mic_result.setWordWrap(True)
-        mic_layout.addWidget(self._test_mic_result)
-
-        refresh_mics_btn = QPushButton("🔄 Refresh devices")
-        refresh_mics_btn.clicked.connect(self._refresh_mic_devices)
-        mic_layout.addWidget(refresh_mics_btn)
-
-        speaker_title = QLabel("🔊 Speaker (where Nikki's voice plays):")
-        speaker_title.setStyleSheet("font-weight: 700; color: #a5b4fc; margin-top: 10px;")
-        mic_layout.addWidget(speaker_title)
-        self._speaker_combo = QComboBox()
-        self._speaker_combo.currentIndexChanged.connect(self._on_speaker_changed)
-        mic_layout.addWidget(self._speaker_combo)
-        test_speaker_btn = QPushButton("▶ Play test voice")
-        test_speaker_btn.clicked.connect(self._on_test_voice)
-        mic_layout.addWidget(test_speaker_btn)
-
-        mic_layout.addStretch()
-        layout.addWidget(mic_grp, 1)
-
-        cam_grp = QGroupBox("📷 Camera (optional)")
-        cam_layout = QVBoxLayout(cam_grp)
-        cam_layout.setSpacing(12)
-
-        cam_sel_row = QHBoxLayout()
-        cam_sel_row.addWidget(QLabel("Camera:"))
-        self._cam_combo = QComboBox()
-        self._cam_combo.currentIndexChanged.connect(self._on_camera_device_changed)
-        cam_sel_row.addWidget(self._cam_combo, 1)
-        cam_layout.addLayout(cam_sel_row)
-
-        cam_backend_row = QHBoxLayout()
-        cam_backend_row.addWidget(QLabel("Driver (advanced):"))
-        self._cam_backend_combo = QComboBox()
-        self._cam_backend_combo.addItems(["dshow (DirectShow - Standard)", "msmf (Media Foundation)", "any (Auto)"])
-        self._cam_backend_combo.currentTextChanged.connect(self._on_camera_backend_changed)
-        cam_backend_row.addWidget(self._cam_backend_combo, 1)
-        cam_layout.addLayout(cam_backend_row)
-
-        self._cam_preview = _CameraPreviewWidget()
-        cam_layout.addWidget(self._cam_preview)
-
-        preview_btns = QHBoxLayout()
-        self._cam_preview_btn = QPushButton("▶ Start Camera Preview")
-        self._cam_preview_btn.setStyleSheet("font-weight: bold; background-color: #6366f1; color: white;")
-        self._cam_preview_btn.clicked.connect(self._toggle_camera_preview)
-        preview_btns.addWidget(self._cam_preview_btn)
-
-        rescan_cam_btn = QPushButton("🔄 Re-scan Cameras")
-        rescan_cam_btn.clicked.connect(self._refresh_camera_devices)
-        preview_btns.addWidget(rescan_cam_btn)
-        cam_layout.addLayout(preview_btns)
-
-        self._gesture_chk = QCheckBox("Control Nikki with head and hand gestures")
-        self._gesture_chk.toggled.connect(self._on_toggle_gesture_control)
-        cam_layout.addWidget(self._gesture_chk)
-
-        self._presence_chk = QCheckBox("Say hi when I sit down at my PC")
-        self._presence_chk.toggled.connect(self._on_toggle_presence)
-        cam_layout.addWidget(self._presence_chk)
-
-        self._proactive_chk = QCheckBox("Watch my screen for errors and offer help")
-        self._proactive_chk.toggled.connect(self._on_toggle_proactive_vision)
-        cam_layout.addWidget(self._proactive_chk)
-
-        cam_layout.addStretch()
-        layout.addWidget(cam_grp, 1)
-
-        return tab
+        return ui_hub_devices.build(self)
 
     def _build_models_tab(self, pal: theme.Palette) -> QWidget:
         from nikki.ui import ui_hub_brain
@@ -678,30 +567,27 @@ class NikkiAppWindow(QMainWindow):
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(0, 0, 10, 16)
         layout.setSpacing(6)
 
-        grp_profile = QGroupBox("About you")
-        prof_layout = QGridLayout(grp_profile)
-        prof_layout.setSpacing(10)
-
-        prof_layout.addWidget(QLabel("What should Nikki call you?"), 0, 0)
+        layout.addWidget(section("About you"))
         self._user_name_input = QLineEdit()
         self._user_name_input.setText(config.OWNER_NAME)
-        prof_layout.addWidget(self._user_name_input, 0, 1)
-
-        prof_layout.addWidget(QLabel("Your city (for weather):"), 1, 0)
+        self._user_name_input.setMinimumWidth(280)
         self._city_input = QLineEdit()
-        self._city_input.setPlaceholderText("e.g., Seattle, London, Tokyo")
+        self._city_input.setPlaceholderText("e.g. Hyderabad, London, Tokyo")
         self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", ""))
-        prof_layout.addWidget(self._city_input, 1, 1)
-
+        self._city_input.setMinimumWidth(280)
+        name_row = Row("person", "purple", "Your name", "What Nikki calls you")
+        name_row.trail(self._user_name_input)
+        city_row = Row("home", "blue", "Your city", "For weather and local news")
+        city_row.trail(self._city_input)
         save_prof_btn = QPushButton("Save")
         save_prof_btn.setProperty("variant", "primary")
+        save_prof_btn.setCursor(Qt.PointingHandCursor)
         save_prof_btn.clicked.connect(self._on_save_profile)
-        prof_layout.addWidget(save_prof_btn, 2, 1, Qt.AlignRight)
-
-        layout.addWidget(grp_profile)
+        city_row.trail(save_prof_btn)
+        layout.addLayout(group([name_row, city_row]))
 
         from nikki.core import permissions as perms_mod
         layout.addSpacing(12)
@@ -1011,7 +897,7 @@ class NikkiAppWindow(QMainWindow):
 
     def _on_test_microphone(self) -> None:
         self._test_mic_btn.setEnabled(False)
-        self._test_mic_result.setText("Listening for 3 seconds... please speak into your microphone.")
+        self._test_mic_result.setText("Listening for 3 seconds. Say something…")
         self._test_mic_result.setStyleSheet("color: #3b82f6; font-size: 12px; font-weight: bold;")
         self._start_mic_monitoring()
 
@@ -1113,8 +999,9 @@ class NikkiAppWindow(QMainWindow):
             )
             return
         self._cam_preview_running = True
-        self._cam_preview_btn.setText("⏹ Stop Camera Preview")
-        self._cam_preview_btn.setStyleSheet("font-weight: bold; background-color: #ef4444; color: white;")
+        from nikki.ui.ui_hub_devices import set_preview_running
+
+        set_preview_running(self._cam_preview_btn, True)
         self._cam_timer.start(33)
 
     def _stop_camera_preview(self) -> None:
@@ -1126,9 +1013,10 @@ class NikkiAppWindow(QMainWindow):
                 pass
             self._cam_capture = None
         self._cam_preview_running = False
-        self._cam_preview_btn.setText("▶ Start Camera Preview")
-        self._cam_preview_btn.setStyleSheet("font-weight: bold; background-color: #6366f1; color: white;")
-        self._cam_preview.reset_view("Camera Preview Stopped")
+        from nikki.ui.ui_hub_devices import set_preview_running
+
+        set_preview_running(self._cam_preview_btn, False)
+        self._cam_preview.reset_view("Camera preview is off.")
 
     def _fetch_camera_frame(self) -> None:
         if self._cam_capture is None or not self._cam_capture.isOpened():

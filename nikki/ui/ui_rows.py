@@ -100,6 +100,7 @@ class StatusCard(Row):
         self.chip = self.trail(QLabel())
         self.button = self.trail(QPushButton())
         self.button.setCursor(Qt.PointingHandCursor)
+        self.button.hide()
         self.action = ""
 
     def show_state(self, level: str, text: str, label: str, chip: str) -> None:
@@ -110,6 +111,7 @@ class StatusCard(Row):
         repolish(self.chip)
         self.chip.updateGeometry()
         self.button.setText(label)
+        self.button.setVisible(bool(label))
         self.button.setProperty("variant", "primary" if level == "warn" else "")
         repolish(self.button)
 

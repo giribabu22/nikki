@@ -429,8 +429,8 @@ QLabel#section {{ font-size: 13px; font-weight: 600; color: {m['onv']}; padding:
 QLabel#rowTitle {{ font-size: 16px; color: {m['on']}; }}
 QLabel#rowSub {{ font-size: 13px; color: {m['onv']}; }}
 QLabel#muted {{ font-size: 13px; color: {m['onv']}; }}
-QPushButton[nav="true"] {{ background: transparent; border-radius: 20px; padding: 0; text-align: left;
-    min-height: 40px; max-height: 40px; }}
+QPushButton[nav="true"] {{ background: transparent; border-radius: 18px; padding: 0; text-align: left;
+    min-height: 36px; max-height: 36px; }}
 QPushButton[nav="true"]:hover {{ background: {m['con']}; }}
 QPushButton[nav="true"]:checked {{ background: {m['sc']}; }}
 QPushButton[ghost="true"] {{ background: transparent; color: {m['onv']}; text-align: left;
@@ -480,6 +480,7 @@ QPushButton[small="true"] {{ padding: 6px 14px; min-height: 16px; font-size: 13p
 QFrame#bubbleMe {{ background: {m['primary']}; border: none; border-radius: 20px; }}
 QFrame#bubbleNikki {{ background: {m['high']}; border: none; border-radius: 20px; }}
 QFrame#navPanel {{ background: transparent; }}
+QLabel#navSection {{ font-size: 12px; font-weight: 600; color: {m['outline']}; padding: 8px 0 2px 14px; }}
 QPushButton[chip="true"] {{ background: {m['con']}; color: {m['on']}; border: 1px solid {m['ov']};
     border-radius: 17px; padding: 7px 14px; font-weight: 500; font-size: 13px; min-height: 18px; }}
 QPushButton[chip="true"]:hover {{ background: {m['high']}; }}

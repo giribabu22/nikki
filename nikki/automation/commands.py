@@ -1141,30 +1141,12 @@ _AI_DID_YOU_MEAN_CUTOFF = 0.8
 
 _ANSWER_INTENTS = frozenset({"CONFIRM", "CANCEL"})
 
-_ACTION_RE = re.compile(
-    r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
-    r"weather|forecast|temperature|rain(ing)?|music|song|playlist|interview|practi[cs]e|remember|note|"
-    r"focus|disturb|cpu|ram|memory|battery|charge|power|disk|system|time|date|screenshot|lock|click|type|window|notepad|app|set|turn (on|off)|check|"
-    r"switch|close|minimize|restore|maximize|snap|move|arrange|tile|split|edge|(?:left|right) (?:side|half)|save|terminal|powershell|cmd|browser|tab|tabs|reload|refresh|navigate|zoom|"
-    r"volume|mute|unmute|read (?:a |the |this |my )?file|summar(?:ize|y)|git status|git diff|run (?:the )?tests|diagnose|"
-    r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm)|"
-    r"book (?:a|an|me|my|the|tickets?|flights?|hotels?|tables?|cabs?|rooms?|seats?)|"
-    r"order (?:a|an|me|some|the|food|pizza|groceries)|buy|purchase|add to (?:my |the )?cart|checkout|cheapest|"
-    r"prices?|compare|research|flights?|hotels?|fill (?:in |out )?(?:the |a |this )?form|sign up|website|online)\b"
-)
-_META_CHAT_RE = re.compile(
-    r"\b(?:what can you do|things you can do|your capabilities|your skills|who are you|"
-    r"tell me about yourself|give (?:me )?(?:very )?short answers?|shorter answers?|answer in short|be brief)\b",
-    re.IGNORECASE,
-)
-
-
 def _wants_action(text: str) -> bool:
     """Might this need one of the planner's tools? Excludes pure meta/chat requests
     like asking Nikki to give shorter answers or describing her capabilities."""
-    if _META_CHAT_RE.search(text):
-        return False
-    return bool(_ACTION_RE.search(text))
+    from nikki.agent import goals
+
+    return goals.wants_action(text)
 
 
 def _answers_her_question(text: str, conv) -> bool:

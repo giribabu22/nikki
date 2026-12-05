@@ -219,6 +219,21 @@ def _first_line(text: str, n: int = 160) -> str:
     return line if len(line) <= n else line[: n - 1] + "…"
 
 
+def _validate_tool_args(tool: str, args: Mapping[str, Any], schemas_by_name: Mapping[str, dict]) -> Optional[str]:
+    schema = schemas_by_name.get(tool)
+    params = (schema or {}).get("function", {}).get("parameters") or {}
+    for req in params.get("required") or ():
+        val = args.get(req)
+        if req not in args or val is None or (isinstance(val, str) and not val.strip()):
+            return f"missing required parameter '{req}'"
+    props = params.get("properties") or {}
+    for k, val in args.items():
+        enum = (props.get(k) or {}).get("enum")
+        if enum and val not in enum:
+            return f"'{k}' must be one of {enum}"
+    return None
+
+
 def _sanitize(tool: str, text: str, cap: int) -> str:
     from nikki.core.mcp.security.sanitizer import OutputSanitizer
 
@@ -414,16 +429,24 @@ class TaskRunner:
                 return adapter
         return None
 
-    def _tools(self) -> list[dict]:
+    def _tools(self, domain: str = "general") -> list[dict]:
+        if domain == "files":
+            chosen = [a for name, a in self.adapters.items() if name != "browser"]
+        elif domain == "web" and "browser" in self.adapters:
+            chosen = [self.adapters["browser"]]
+        else:
+            chosen = list(self.adapters.values())
+        if not chosen:
+            chosen = list(self.adapters.values())
         schemas: list[dict] = []
-        for adapter in self.adapters.values():
+        for adapter in chosen:
             schemas.extend(adapter.tool_schemas())
         schemas.append(FINISH_SCHEMA)
         return schemas
 
-    def _messages(self, summaries: deque, last_result: str, page: str) -> list[dict]:
+    def _messages(self, summaries: deque, last_result: str, page: str, *, has_browser: bool = True) -> list[dict]:
         lines = [f'The user\'s goal: "{self.goal}"', f"Step {self.step_count + 1} of at most {self.budget}."]
-        hint = _site_hint(self.goal)
+        hint = _site_hint(self.goal) if has_browser else ""
         if hint and not page:
             lines.append(hint)
         if summaries:
@@ -435,7 +458,7 @@ class TaskRunner:
         if page:
             lines.append("Current page:")
             lines.append(page)
-        else:
+        elif has_browser:
             lines.append("No page is open yet.")
         return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": "\n".join(lines)}]
 
@@ -571,13 +594,18 @@ class TaskRunner:
                    sources=self.sources)
 
     def _run(self, trusted: set[str]) -> None:
+        from nikki.agent import goals
+
         self._paused_total = 0.0
         started = self.clock()
         self._set(TaskStatus.PLANNING)
         policy = self.policy_loader()
-        tools = self._tools()
-        offered = {t["function"]["name"] for t in tools}
-        browser = self.adapters.get("browser")
+        goal_domain = goals.parse(self.goal).domain
+        tools = self._tools(goal_domain)
+        schemas_by_name = {t["function"]["name"]: t for t in tools}
+        offered = set(schemas_by_name)
+        has_browser = any(n.startswith("browser_") for n in offered)
+        browser = self.adapters.get("browser") if has_browser else None
         page, page_data = "", {}
         page_url = ""
         self._budget = self.prompt_budget or prompt_budget()
@@ -585,6 +613,7 @@ class TaskRunner:
         last_result = ""
         repeats: deque = deque(maxlen=_SAME_ACTION_LIMIT)
         model_misses = 0
+        arg_retries = 0
         self._set(TaskStatus.RUNNING)
         if self.task_type == "research":
             self._run_research(trusted, policy, started)
@@ -605,7 +634,7 @@ class TaskRunner:
                 self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
                 return
 
-            choice = self.step_model(self._messages(summaries, last_result, page), tools)
+            choice = self.step_model(self._messages(summaries, last_result, page, has_browser=has_browser), tools)
             self.step_count += 1
             if self._cancel.is_set():
                 continue
@@ -651,6 +680,15 @@ class TaskRunner:
                 last_result = f"There is no tool called '{tool}'. Use one of the listed tools."
                 summaries.append(f"{tool}: not a tool")
                 continue
+            arg_err = _validate_tool_args(tool, args, schemas_by_name)
+            if arg_err:
+                arg_retries += 1
+                if arg_retries >= 2:
+                    self._finish(TaskStatus.FAILED, f"Invalid arguments for '{tool}': {arg_err}.")
+                    return
+                last_result = f"Invalid arguments for '{tool}': {arg_err}. Fix the arguments and call the tool again."
+                continue
+            arg_retries = 0
             key = json.dumps([tool, args], sort_keys=True, default=str)
             repeats.append(key)
             if len(repeats) == _SAME_ACTION_LIMIT and len(set(repeats)) == 1:

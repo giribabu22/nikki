@@ -72,7 +72,7 @@ def env(tmp_path):
 
 def test_empty_page_has_nothing_to_control(env):
     p = env.page
-    assert p.goal_label.text() == "No web task is running."
+    assert p.goal_label.text() == "No task is running."
     assert not any(b.isEnabled() for b in (p.pause_btn, p.resume_btn, p.stop_btn, p.take_btn))
     assert p.history_list.count() == 0
 
@@ -112,17 +112,26 @@ def test_live_task_steps_status_and_buttons(env):
 
 def test_history_shows_verdicts_and_details(env):
     a = env.store.create_task("compare event platforms", "research")
+    ev = env.store.add_event(a, "browser", "browser_open", {"url": "https://example.com"}, "navigate")
+    env.store.finish_event(ev, "ok", verdict="verified", result_summary="Opened example.com")
+    ap = env.store.create_approval(a, ev, "h1", "Submit form", 120)
+    env.store.decide_approval(ap, True, "dialog")
     env.store.update_task(a, status="completed", verdict="verified", result_summary="Beta is cheapest at $29.")
     b = env.store.create_task("place my order", "interactive")
     env.store.update_task(b, status="completed", verdict="uncertain", result_summary="I couldn't confirm step 3")
     c = env.store.create_task("sign me up", "interactive")
     env.store.update_task(c, status="cancelled")
     env.page.refresh()
+    env.page.history_list.setCurrentRow(2)
+    detail = env.page.history_detail.text()
+    assert "Beta is cheapest at $29." in detail
+    assert "Opened example.com" in detail
+    assert "Submit form (approved)" in detail
     rows = [env.page.history_list.item(i).text() for i in range(env.page.history_list.count())]
     assert len(rows) == 3
     assert "Cancelled" in rows[0] and "not confirmed" in rows[1] and "checked" in rows[2]
     env.page.history_list.setCurrentRow(2)
-    assert env.page.history_detail.text() == "Beta is cheapest at $29."
+    assert "Beta is cheapest at $29." in env.page.history_detail.text()
 
 
 def test_policy_toggles_save_tighten_only_file(env):

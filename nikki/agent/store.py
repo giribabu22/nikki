@@ -237,6 +237,12 @@ class AgentStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def approvals(self, task_id: str) -> list[dict]:
+        rows = self._db.execute(
+            "SELECT * FROM action_approvals WHERE task_id = ? ORDER BY created_at", (task_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def create_approval(self, task_id: str, action_id: str, action_hash: str, summary: str, ttl_s: float) -> str:
         approval_id = uuid.uuid4().hex
         now = self._now()

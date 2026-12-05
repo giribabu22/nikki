@@ -104,6 +104,8 @@ class Verifier:
             return Verification(Verdict.FAILED, outcome.error or "the action failed")
         if action.adapter == "windows":
             return self._windows(action, outcome, before or {})
+        if action.adapter in ("files", "apps"):
+            return self._local_adapter(action, outcome, decision_class)
         tool, args, data = action.tool, action.args or {}, outcome.data
 
         if tool in _LOOK_TOOLS:
@@ -183,6 +185,25 @@ class Verifier:
 
         if RiskEngine.evaluate(action.tool, dict(action.args or {})) == RiskMode.READ_ONLY:
             return Verification(Verdict.VERIFIED, "read")
+        return Verification(Verdict.UNCERTAIN, "no check for this step")
+
+    def _local_adapter(self, action: AgentAction, outcome: ToolOutcome, decision_class: ActionClass) -> Verification:
+        data = outcome.data or {}
+        if data.get("verified") is True:
+            return Verification(Verdict.VERIFIED, str(data.get("evidence") or "verified"))
+        if decision_class == ActionClass.READ:
+            if any(data.get(k) is not None for k in ("items", "files", "text", "content", "output", "windows")):
+                return Verification(Verdict.VERIFIED, "read target")
+            return Verification(Verdict.UNCERTAIN, "empty read result")
+        if decision_class == ActionClass.NAVIGATE:
+            target = data.get("window") or data.get("app") or data.get("focused")
+            if target:
+                return Verification(Verdict.VERIFIED, f"focused {target}")
+            return Verification(Verdict.UNCERTAIN, "window focus not confirmed")
+        if decision_class == ActionClass.DESTRUCTIVE and (
+            data.get("recycled") or data.get("undo_id") or data.get("deleted")
+        ):
+            return Verification(Verdict.VERIFIED, "moved to Recycle Bin")
         return Verification(Verdict.UNCERTAIN, "no check for this step")
 
     def task(self, steps: list[dict], success: bool) -> Verification:

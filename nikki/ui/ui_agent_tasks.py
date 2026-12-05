@@ -65,7 +65,7 @@ def _default_audit() -> Any:
     return audit.log()
 
 
-KIND_TEXT = {"intent": "command", "mcp": "tool", "tool": "web step", "approval": "your answer", "task": "task"}
+KIND_TEXT = {"intent": "command", "mcp": "tool", "tool": "step", "approval": "your answer", "task": "task"}
 OUTCOME_MARK = {
     "ok": "✓", "verified": "✓", "done": "✓", "approved": "👍", "completed": "✓", "started": "▶",
     "failed": "✗", "error": "✗", "rejected": "✋", "refused": "⛔", "blocked": "⛔", "cancelled": "⏹",
@@ -144,7 +144,7 @@ class AgentTasksPage(QWidget):
         now = QGroupBox("🧭 Now")
         now_layout = QVBoxLayout(now)
         head = QHBoxLayout()
-        self.goal_label = QLabel("No web task is running.")
+        self.goal_label = QLabel("No task is running.")
         self.goal_label.setWordWrap(True)
         self.goal_label.setStyleSheet("font-size: 14px; font-weight: 600;")
         self.status_label = QLabel(STATUS_TEXT[None])
@@ -312,7 +312,12 @@ class AgentTasksPage(QWidget):
     def _render_now(self, view: Optional[dict]) -> None:
         status = view["status"] if view else None
         self.status_label.setText(STATUS_TEXT.get(status, status or ""))
-        self.goal_label.setText(view["goal"] if view else "No web task is running.")
+        if view:
+            t_type = view.get("task_type")
+            goal_text = f"[{t_type}] {view['goal']}" if t_type and t_type != "generic" else view["goal"]
+        else:
+            goal_text = "No task is running."
+        self.goal_label.setText(goal_text)
         reason = ""
         if view:
             if status == "completed" and view.get("verdict"):
@@ -353,7 +358,33 @@ class AgentTasksPage(QWidget):
     def _show_history_detail(self, row: int) -> None:
         if 0 <= row < len(self._history_rows):
             r = self._history_rows[row]
-            self.history_detail.setText(r.get("result_summary") or STATUS_TEXT.get(r["status"], r["status"]))
+            lines = [r.get("result_summary") or STATUS_TEXT.get(r["status"], r["status"])]
+            store = self._store_getter()
+            try:
+                events = store.events(r["id"])
+            except Exception:
+                events = []
+            if events:
+                lines.append("")
+                lines.append("Steps:")
+                for ev in events:
+                    mark = STEP_MARK.get(ev.get("verdict"), "•")
+                    if ev.get("status") == "refused":
+                        mark = "⛔"
+                    what = ev.get("result_summary") or ev.get("error") or str(ev.get("tool") or "").replace("_", " ")
+                    lines.append(f"  {mark} {ev.get('seq', '')}. {what}")
+            try:
+                approvals = store.approvals(r["id"]) if hasattr(store, "approvals") else []
+            except Exception:
+                approvals = []
+            if approvals:
+                lines.append("")
+                lines.append("Approvals:")
+                for ap in approvals:
+                    dec = ap.get("decision") or "pending"
+                    mark = "👍" if dec == "approved" else ("✋" if dec == "rejected" else "•")
+                    lines.append(f"  {mark} {ap.get('summary') or ''} ({dec})")
+            self.history_detail.setText("\n".join(lines))
         else:
             self.history_detail.setText("")
 

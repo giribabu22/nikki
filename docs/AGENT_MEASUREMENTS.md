@@ -138,3 +138,20 @@ Run on 2026-12-03 through the real agent_browser server and headless Edge, with 
 | 6 | `fill(ref=e1, text=<3 chars>)` | input | verified | 1.0 |
 | 7 | `select(option=Japan, ref=e3)` | input | verified | 0.9 |
 | 8 | `fill(ref=e1, text=<3 chars>)` | input | verified | 1.0 |
+
+## CPU-only Ollama runs (8 GB target, A0/A1)
+
+Measured on 2026-12-06 with `scripts/measure_agent.py run --site fixture --model live --backend local --cpu-only --tools-model <tag>` (after the text-tool-call and intention-guard fixes in `76bc3d3`, with `NIKKI_LOW_MEMORY=true` and the lean prompt budget).
+
+| Tools model | Latency (mean / max) | Prompt (mean) | Ollama peak RSS | Sum of peaks | Outcome (4-action checkout fixture) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `qwen2.5:1.5b` | 13.3 s / 16.2 s | 1,972 chars (~493 tok) | 1,417 MB | 2,441 MB | Failed honestly (3/8 steps): opened page, then kept describing what it would do |
+| `phi4-mini` | 18.9 s / 53.5 s | 2,088 chars (~522 tok) | 4,444 MB | 5,501 MB | Failed honestly (6/8 steps): ran `search`, `open`, `fill`, `select`, then described what it would do |
+| `qwen2.5:3b` | 7.6 s / 25.4 s | 1,814 chars (~453 tok) | 5,393 MB | 6,426 MB | Failed (8/8 steps): ran out of steps repeating `search` and `open()` |
+| `llama3.2:3b` | 11.1 s / 28.4 s | 2,073 chars (~518 tok) | 5,154 MB | 6,189 MB | Failed (5/8 steps): stopped by repeat guard on `fill(ref=e2)` |
+
+Notes:
+- **Prompt size:** lean step prompts are ~453–522 tokens (1,814–2,088 chars), down from ~1,100 tokens.
+- **8 GB memory budget:** `qwen2.5:1.5b` (~1.42 GB Ollama peak, ~2.44 GB total across processes) is the only tested tools model that fits 8 GB comfortably alongside the browser and app. `phi4-mini`, `qwen2.5:3b`, and `llama3.2:3b` peak at 4.4–5.4 GB in Ollama alone (5.5–6.4 GB total across processes). Note that Ollama stayed running across sequential `measure_agent.py` invocations (`ollama (models)` process count rose from 6 to 8 after the first run), which can keep prior models resident if not restarted.
+- **Multi-step reliability:** On CPU, none of the tested 1.5B–3.8B models completed the 4-action checkout fixture reliably. With the `76bc3d3` guards, `qwen2.5:1.5b` and `phi4-mini` now fail honestly instead of reporting false `completed, verified` results, and `phi4-mini`'s `browser_search(query=...)` kwarg call executes as a real step.
+

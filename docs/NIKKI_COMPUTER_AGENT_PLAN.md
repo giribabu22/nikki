@@ -17,10 +17,10 @@ orchestrator, and fits everything into the 8 GB, CPU-only budget.
 
 | Phase | Gives Nikki | Size | Depends on | Status |
 |---|---|---|---|---|
-| A0 Land and measure | In-flight web-goal work committed; CPU-only baseline numbers | S | – | code in (f9795f6, 4405b52); baselines running |
-| A1 Fit in 8 GB | Model residency rules, quantized SmolLM, lazy servers, a measured budget | M | A0 | open |
+| A0 Land and measure | In-flight web-goal work committed; CPU-only baseline numbers | S | – | done; see AGENT_MEASUREMENTS.md |
+| A1 Fit in 8 GB | Model residency rules, quantized SmolLM, lazy servers, a measured budget | M | A0 | done (tools moved in-process: not yet) |
 | A2 One database, one audit log | `data/nikki.db` (SQLite), every action audited, agent.db folded in | M | A0 | done |
-| A3 One tool registry | Every intent and MCP tool described once: schema, action class, permission, verifier | M | A2 | open |
+| A3 One tool registry | Every intent and MCP tool described once: schema, action class, permission, verifier | M | A2 | done (verifiers and `run_task` rename move to A4) |
 | A4 One orchestrator | Any multi-step goal runs through the agent's runner with every adapter | L | A3 | open |
 | A5 Files and apps as agent tools | Safe file operations with undo; app and window control through UIA | M–L | A4 | open |
 | A6 Prove it | 60-goal scenario suite, success rate per model, live smoke | M | A4, A5 | open |

@@ -13,7 +13,7 @@ from nikki.agent import net_guard
 from nikki.agent.danger import danger_reasons, is_clickable
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
-from nikki.agent.schemas import ActionClass, AgentAction, PolicyDecision
+from nikki.agent.schemas import COMMITTING, ActionClass, AgentAction, PolicyDecision
 
 READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
 ELEMENT_TOOLS = frozenset({"browser_click", "browser_fill", "browser_select", "browser_download", "browser_upload"})
@@ -249,12 +249,20 @@ def _windows(action: AgentAction) -> PolicyDecision:
         return _allow(ActionClass.INPUT, f"Moving {src.name} to {target.parent.name}; it can be moved back.", "move_file")
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
+    from nikki.agent import tool_registry
+
+    spec = tool_registry.spec_for(action.tool)
     mode = RiskEngine.evaluate(action.tool, dict(action.args or {}))
     if mode == RiskMode.READ_ONLY:
-        return _allow(ActionClass.READ, f"Reading with {action.tool}.")
+        cls = spec.action_class if spec.action_class not in COMMITTING else ActionClass.INPUT
+        if cls == ActionClass.READ:
+            return _allow(ActionClass.READ, f"Reading with {action.tool}.")
+        return _allow(cls, f"Running {action.tool}.")
     if mode == RiskMode.REVERSIBLE:
+        if spec.action_class == ActionClass.SYSTEM:
+            return _ask(ActionClass.SYSTEM, f"{action.tool} changes a system setting.", "system")
         return _allow(ActionClass.INPUT, f"Running {action.tool}; it can be undone.")
-    return _ask(ActionClass.CONSEQUENTIAL, f"{action.tool} can't be undone.", "destructive")
+    return _ask(ActionClass.DESTRUCTIVE, f"{action.tool} can't be undone.", "destructive")
 
 
 def classify(

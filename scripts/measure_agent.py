@@ -23,7 +23,8 @@ run        runs one agent task and samples while it runs.
 Approvals are accepted (--approve yes, the default) or refused (--approve no).
 --kind research runs the research skill. --out appends a Markdown report to a file.
 --tools-model picks the Ollama model that takes tool calls (default: the best installed one).
---cpu-only runs it from a copy with no GPU layers, to measure an 8 GB CPU-only machine on this one.
+--cpu-only runs it from a copy with no GPU layers and the lean prompt budget, to measure an 8 GB CPU-only
+machine on this one.
 """
 from __future__ import annotations
 
@@ -354,6 +355,7 @@ def prepare_tools_model(tag: Optional[str], cpu_only: bool) -> str:
         tag = ollama_manager.choose_tools_model(ollama_manager.list_models_detailed())
     if tag and cpu_only:
         tag = cpu_variant(tag)
+        os.environ["NIKKI_LOW_MEMORY"] = "true"
     if tag:
         os.environ["NIKKI_TOOLS_MODEL"] = tag
     status = ollama_manager.prepare_brain()

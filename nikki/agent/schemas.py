@@ -51,7 +51,12 @@ class ActionClass(str, Enum):
     NAVIGATE = "navigate"
     INPUT = "input"
     CONSEQUENTIAL = "consequential"
+    DESTRUCTIVE = "destructive"
+    SYSTEM = "system"
     FORBIDDEN = "forbidden"
+
+
+COMMITTING = frozenset({ActionClass.CONSEQUENTIAL, ActionClass.DESTRUCTIVE, ActionClass.SYSTEM})
 
 
 class Verdict(str, Enum):

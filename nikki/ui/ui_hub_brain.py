@@ -32,7 +32,7 @@ PROVIDERS = (
 )
 
 QUICK_MODELS = (
-    ("_btn_dl_smol", "SmolLM2 · 271 MB", "smollm2:360m", "The lightest and fastest model"),
+    ("_btn_dl_smol", "SmolLM2 · 390 MB", "smollm2:360m-instruct-q8_0", "The lightest and fastest model"),
     ("_btn_dl_llama", "Llama 3.2 · 2 GB", "llama3.2:3b", "Fast and smart, a good fit for Nikki"),
     ("_btn_dl_qwen", "Qwen 2.5 · 1.9 GB", "qwen2.5:3b", "Strong at many languages"),
     ("_btn_dl_deepseek", "DeepSeek R1 · 1.1 GB", "deepseek-r1:1.5b", "A small reasoning model"),
@@ -304,6 +304,10 @@ def build(win) -> QWidget:
     _hardware_tip(col)
     col.addSpacing(8)
     _thinking(win, col)
+    col.addSpacing(8)
+    from nikki.ui import ui_hub_runtime
+
+    ui_hub_runtime.add_section(win, col)
     col.addSpacing(8)
     _memory(win, col)
     col.addSpacing(8)

@@ -25,7 +25,9 @@ _ERROR_TEXT = re.compile(
 )
 _NAV_TOOLS = frozenset({"browser_back", "browser_tabs", "browser_close"})
 _LOOK_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
-_CHANGE_CLASSES = (ActionClass.INPUT.value, ActionClass.CONSEQUENTIAL.value)
+_CHANGE_CLASSES = (
+    ActionClass.INPUT.value, ActionClass.CONSEQUENTIAL.value, ActionClass.DESTRUCTIVE.value, ActionClass.SYSTEM.value,
+)
 
 
 def _host(url: str) -> str:

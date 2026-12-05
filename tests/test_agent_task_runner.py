@@ -428,3 +428,38 @@ def test_a_human_check_pauses_and_hands_over(env):
     assert "proof that a person" in runner.view()["reason"] or "CAPTCHA" in runner.view()["reason"]
     runner.cancel()
     assert runner.join(5)
+
+
+def _user_text(messages):
+    return messages[-1]["content"]
+
+
+def test_the_lean_budget_keeps_the_step_prompt_small(env):
+    from nikki.agent.task_runner import LEAN_BUDGET
+
+    env.browser.page_text = "Checkout\n" + "\n".join(f'e{i} link "Result number {i}"' for i in range(200))
+    script = Script(
+        call("browser_open", url="shop.example.test/checkout.html"),
+        call("browser_snapshot"),
+        call("browser_read"),
+        call("browser_click", ref="e4"),
+        finish(),
+    )
+    run(env.make(script, budget=LEAN_BUDGET))
+    last = _user_text(script.messages[-1])
+    page = last.split("Current page:\n", 1)[1]
+    assert len(page) <= LEAN_BUDGET.snapshot_chars + 120
+    assert all(line.endswith('"') for line in page.splitlines() if line.startswith("e"))
+    done = [line for line in last.splitlines() if line.startswith("- ")]
+    assert len(done) == LEAN_BUDGET.summaries
+    read_result = _user_text(script.messages[3]).split("Last result:\n", 1)[1].split("\nCurrent page:", 1)[0]
+    assert len(read_result) <= LEAN_BUDGET.result_chars + 120
+
+
+def test_low_memory_picks_the_lean_budget(monkeypatch):
+    from nikki.agent import task_runner
+
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
+    assert task_runner.prompt_budget() == task_runner.LEAN_BUDGET
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
+    assert task_runner.prompt_budget() == task_runner.PromptBudget()

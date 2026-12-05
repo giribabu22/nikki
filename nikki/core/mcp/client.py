@@ -14,6 +14,13 @@ from nikki.core.mcp.tool_executor import ToolExecutor
 from nikki.core.mcp.tool_registry import ToolRegistry
 
 _SYNC_CALL_TIMEOUT_MARGIN_S = 35.0
+def idle_seconds() -> float:
+    from nikki.core import settings
+
+    value = settings.get_int("NIKKI_MCP_IDLE_S")
+    return float(value) if value is not None else 300.0
+
+
 _DEV_TOOL_NAMES = frozenset({"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"})
 
 
@@ -40,6 +47,7 @@ class MCPClient:
         self._loop_lock = threading.Lock()
         self._bg_loop: Optional[asyncio.AbstractEventLoop] = None
         self._bg_thread: Optional[threading.Thread] = None
+        self._reaper: Optional[asyncio.Task] = None
 
     @classmethod
     def get_instance(cls) -> "MCPClient":
@@ -150,6 +158,7 @@ class MCPClient:
         """Route tool execution asynchronously to its corresponding server."""
         if not self._initialized:
             await self.initialize()
+        self._ensure_reaper()
 
         server_name = self.tool_to_server.get(name)
         if not server_name:
@@ -206,8 +215,26 @@ class MCPClient:
         self._bg_loop = None
         self._bg_thread = None
 
+    def _ensure_reaper(self) -> None:
+        idle_s = idle_seconds()
+        if idle_s <= 0 or (self._reaper is not None and not self._reaper.done()):
+            return
+        self._reaper = asyncio.get_running_loop().create_task(self._reap_idle(idle_s))
+
+    async def _reap_idle(self, idle_s: float) -> None:
+        while True:
+            await asyncio.sleep(max(1.0, min(30.0, idle_s / 2)))
+            for conn in list(self.connections.values()):
+                try:
+                    await conn.close_if_idle(idle_s)
+                except Exception as exc:
+                    debug_log.log("mcp", action="idle_stop_failed", server=conn.config.name, error=str(exc))
+
     async def close(self) -> None:
         """Shutdown all active server subprocesses."""
+        if self._reaper is not None:
+            self._reaper.cancel()
+            self._reaper = None
         for conn in self.connections.values():
             await conn.disconnect()
         self._initialized = False

@@ -100,7 +100,9 @@ def test_cpu_only_makes_a_no_gpu_copy_of_the_tools_model(monkeypatch):
     monkeypatch.setattr(ollama_manager, "create_model", lambda name, tag, params: made.append((name, tag, params)) or (True, "ok"))
     monkeypatch.setattr(ollama_manager, "prepare_brain", lambda: "brain: ready")
     monkeypatch.delenv("NIKKI_TOOLS_MODEL", raising=False)
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
     note = measure.prepare_tools_model("qwen2.5:1.5b-instruct", cpu_only=True)
+    assert measure.os.environ["NIKKI_LOW_MEMORY"] == "true"
     assert made == [("nikki-cpu-qwen2.5-1.5b-instruct", "qwen2.5:1.5b-instruct", {"num_gpu": 0})]
     assert measure.os.environ["NIKKI_TOOLS_MODEL"] == "nikki-cpu-qwen2.5-1.5b-instruct"
     assert note.startswith("Tools model: nikki-cpu-qwen2.5-1.5b-instruct (CPU only)")

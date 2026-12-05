@@ -1,6 +1,7 @@
 """Hub › Tasks: the web task running now (with Pause, Resume, Stop and
 Take control), past tasks from data/nikki.db with their verdicts, the
-agent policy the user may change, and the limits in force.
+activity log of everything Nikki did, the agent policy the user may change,
+and the limits in force.
 
 It never starts the agent browser or the task runner by itself: it shows
 the runner only once a task has created it."""
@@ -58,6 +59,29 @@ def _default_store() -> Any:
     return store.shared()
 
 
+def _default_audit() -> Any:
+    from nikki.core import audit
+
+    return audit.log()
+
+
+KIND_TEXT = {"intent": "command", "mcp": "tool", "tool": "web step", "approval": "your answer", "task": "task"}
+OUTCOME_MARK = {
+    "ok": "✓", "verified": "✓", "done": "✓", "approved": "👍", "completed": "✓", "started": "▶",
+    "failed": "✗", "error": "✗", "rejected": "✋", "refused": "⛔", "blocked": "⛔", "cancelled": "⏹",
+    "asked to confirm": "❔", "uncertain": "❔", "timeout": "⌛",
+}
+
+
+def audit_line(row: dict) -> str:
+    mark = OUTCOME_MARK.get(str(row.get("outcome") or ""), "•")
+    who = {"user": "you", "nikki": "Nikki", "agent": "agent", "ai_planner": "AI"}.get(row.get("actor"), row.get("actor") or "")
+    kind = KIND_TEXT.get(row.get("kind"), row.get("kind") or "")
+    name = str(row.get("name") or "").replace("_", " ")
+    outcome = row.get("outcome") or ""
+    return f"{_when(row.get('ts'))}  {mark} {kind}: {name[:60]}  ({who}{', ' + outcome if outcome else ''})"
+
+
 def _when(ts: Optional[float]) -> str:
     if not ts:
         return ""
@@ -86,6 +110,7 @@ class AgentTasksPage(QWidget):
         self,
         runner_getter: Callable[[], Any] = _default_runner,
         store_getter: Callable[[], Any] = _default_store,
+        audit_getter: Callable[[], Any] = _default_audit,
         policy_path: Any = None,
         control: Any = None,
         parent=None,
@@ -94,6 +119,8 @@ class AgentTasksPage(QWidget):
         self.setObjectName("agentTasksPage")
         self._runner_getter = runner_getter
         self._store_getter = store_getter
+        self._audit_getter = audit_getter
+        self._audit_top: Any = None
         self._policy_path = policy_path
         if control is None:
             from nikki.agent import control as control_mod
@@ -161,6 +188,30 @@ class AgentTasksPage(QWidget):
         self.history_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         hist_layout.addWidget(self.history_detail)
         root.addWidget(hist)
+
+        log_box = QGroupBox("📜 Activity log")
+        log_layout = QVBoxLayout(log_box)
+        log_note = QLabel(
+            "Everything Nikki did or was asked to do: commands, tools, web steps and your answers. "
+            "Typed text and passwords are never kept here."
+        )
+        log_note.setWordWrap(True)
+        log_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        log_layout.addWidget(log_note)
+        self.audit_list = QListWidget()
+        self.audit_list.setMinimumHeight(160)
+        log_layout.addWidget(self.audit_list)
+        check_row = QHBoxLayout()
+        self.verify_btn = QPushButton("🔒 Check the log")
+        self.verify_btn.setToolTip("Confirms no entry was changed or removed since Nikki wrote it")
+        self.verify_btn.clicked.connect(self.verify_log)
+        self.verify_label = QLabel("")
+        self.verify_label.setWordWrap(True)
+        self.verify_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        check_row.addWidget(self.verify_btn)
+        check_row.addWidget(self.verify_label, 1)
+        log_layout.addLayout(check_row)
+        root.addWidget(log_box)
 
         pol = QGroupBox("🛡 What the agent may do")
         pol_layout = QVBoxLayout(pol)
@@ -230,6 +281,33 @@ class AgentTasksPage(QWidget):
         view = runner.view() if runner is not None and getattr(runner, "task_id", None) else None
         self._render_now(view)
         self._render_history()
+        self._render_audit()
+
+    def _render_audit(self) -> None:
+        try:
+            rows = self._audit_getter().recent(50)
+        except Exception:
+            rows = []
+        top = rows[0]["id"] if rows else None
+        if top == self._audit_top:
+            return
+        self._audit_top = top
+        self.audit_list.clear()
+        for r in rows:
+            QListWidgetItem(audit_line(r), self.audit_list)
+
+    def verify_log(self) -> None:
+        try:
+            log = self._audit_getter()
+            ok, bad = log.verify()
+            count = log.count()
+        except Exception as exc:
+            self.verify_label.setText(f"Couldn't check the log: {exc}")
+            return
+        if ok:
+            self.verify_label.setText(f"✅ The log is intact: {count} entries, none changed or removed.")
+        else:
+            self.verify_label.setText(f"⚠️ Entry {bad} was changed or an entry before it was removed.")
 
     def _render_now(self, view: Optional[dict]) -> None:
         status = view["status"] if view else None

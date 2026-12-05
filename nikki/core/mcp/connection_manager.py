@@ -42,6 +42,8 @@ class ConnectionManager:
         self._next_attempt_at = 0.0
         self._down_until = 0.0
         self._clock = clock
+        self._in_flight = 0
+        self._last_used = clock()
 
     @property
     def status(self) -> str:
@@ -141,9 +143,17 @@ class ConnectionManager:
                 self._is_connected = False
                 raise
 
+    async def close_if_idle(self, idle_s: float) -> bool:
+        if not self.is_connected or self._in_flight or self._clock() - self._last_used < idle_s:
+            return False
+        await self.disconnect()
+        debug_log.log("mcp", action="idle_stop", server=self.config.name, idle_s=idle_s)
+        return True
+
     async def list_tools(self) -> List[Any]:
         """Query tools from the active MCP session."""
         session = await self.connect()
+        self._last_used = self._clock()
         try:
             result = await session.list_tools()
         except Exception:
@@ -168,6 +178,14 @@ class ConnectionManager:
         """Call a tool on the active session and return the text result.
         Automatically reconnects once if a stale pipe or crashed server is detected.
         """
+        self._in_flight += 1
+        try:
+            return await self._call_tool(name, arguments)
+        finally:
+            self._in_flight -= 1
+            self._last_used = self._clock()
+
+    async def _call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
         last_exc: Exception | None = None
         for attempt in range(2):
             session = await self.connect()

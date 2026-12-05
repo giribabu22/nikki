@@ -204,7 +204,7 @@ def test_unknown_tools_and_adapters_are_forbidden():
 def test_windows_actions_follow_the_risk_engine():
     assert is_auto(decide(AgentAction("windows", "search_files", {"query": "x"})))
     d = decide(AgentAction("windows", "kill_process", {"pid": 42}))
-    assert is_ask(d) and d.action_class == ActionClass.CONSEQUENTIAL
+    assert is_ask(d) and d.action_class == ActionClass.DESTRUCTIVE
     assert is_ask(decide(AgentAction("windows", "never_heard_of_it", {})))
 
 

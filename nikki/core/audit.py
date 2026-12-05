@@ -126,6 +126,10 @@ class AuditLog:
             )
         return self.db.query("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
 
+    def count(self) -> int:
+        row = self.db.one("SELECT COUNT(*) AS n FROM audit_log")
+        return int(row["n"]) if row else 0
+
     def verify(self) -> tuple[bool, Optional[int]]:
         prev_mac = _GENESIS
         for row in self.db.query("SELECT * FROM audit_log ORDER BY id"):

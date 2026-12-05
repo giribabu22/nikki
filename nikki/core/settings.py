@@ -32,7 +32,8 @@ def _s(name, kind, default, group, summary, privacy=""):
 _TABLE = [
     _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, local (on-device first) or hybrid (cloud first, on-device when it fails)", "cloud"),
     _s("NIKKI_SMOLLM", "bool", True, "Brain", "SmolLM through Ollama answers first; installs Ollama and the model when missing"),
-    _s("NIKKI_SMOLLM_MODEL", "str", None, "Brain", "Ollama tag for the default brain (default smollm2:360m in ai/smol_brain.py)"),
+    _s("NIKKI_SMOLLM_MODEL", "str", None, "Brain", "Ollama tag for the default brain (default smollm2:360m-instruct-q8_0 in ai/smol_brain.py)"),
+    _s("NIKKI_LOW_MEMORY", "bool", None, "Brain", "Run Ollama with one model loaded and a small tools model; default: on when the PC has under 12 GB of RAM"),
     _s("NIKKI_TOOLS_MODEL", "str", None, "Brain", "Ollama model for tool calls and web tasks; default: the best installed one that can call tools"),
     _s("NIKKI_LLM_BASE_URL", "str", None, "Brain", "Chat endpoint; https or localhost only (default in ai/llm.py)", "cloud"),
     _s("NIKKI_LLM_MODEL", "str", None, "Brain", "Model name, or a comma list tried in order (default in ai/llm.py)", "cloud"),
@@ -133,6 +134,7 @@ _TABLE = [
     _s("NIKKI_WRITABLE_ROOT", "str", "", "System", "Override writable directory for downloaded models and packages"),
     _s("NIKKI_OPEN_APP", "bool", True, "System", "Open Nikki Hub when Nikki starts"),
     _s("NIKKI_DEV_TOOLS", "bool", False, "System", "Enable developer tools MCP server (git, pytest, terminal diagnostics)"),
+    _s("NIKKI_MCP_IDLE_S", "int", 300, "System", "Stop a tool server after this many seconds unused; it starts again on its next call (0 keeps them running)"),
     _s("NIKKI_GOLD_FEATURES", "bool", False, "Companion", "Enable experimental regional gold-rate alerts and calculator"),
     _s("NIKKI_PERFORMANCE_PROFILE", "str", "", "System",
        "low, balanced or high; empty picks from installed RAM (core/resources.py)"),

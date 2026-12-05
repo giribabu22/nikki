@@ -23,8 +23,8 @@ from typing import Callable
 from nikki.ai import ollama_manager
 from nikki.core import debug_log
 
-DEFAULT_MODEL = "smollm2:360m"
-CONTEXT_TOKENS = 8192
+DEFAULT_MODEL = "smollm2:360m-instruct-q8_0"
+CONTEXT_TOKENS = 4096
 _RECHECK_S = 15.0
 _PULL_ATTEMPTS = 3
 _PULL_BACKOFF_S = 5.0
@@ -69,6 +69,35 @@ def _pick_tools_model() -> str:
     preferred = os.getenv("NIKKI_TOOLS_MODEL", "").strip()
     _tools_model = ollama_manager.choose_tools_model(ollama_manager.list_models_detailed(), preferred)
     return _tools_model
+
+
+def repick_tools_model() -> str:
+    try:
+        return _pick_tools_model()
+    except Exception:
+        return _tools_model
+
+
+def runtime_summary() -> dict:
+    try:
+        installed = ollama_manager.list_models_detailed()
+    except Exception:
+        installed = []
+    able = [
+        m for m in installed
+        if m.get("name") and not m["name"].startswith("nikki-") and ollama_manager.can_call_tools(m)
+    ]
+    able.sort(key=lambda m: m.get("size_bytes", 0))
+    return {
+        "chat": model_id() if ready() else "",
+        "tools": tools_model(),
+        "preferred": os.getenv("NIKKI_TOOLS_MODEL", "").strip(),
+        "choices": [(m["name"], round(m.get("size_bytes", 0) / 1024**3, 1)) for m in able],
+        "low_memory": ollama_manager.low_memory(),
+        "low_memory_setting": os.getenv("NIKKI_LOW_MEMORY", "").strip().lower(),
+        "ram_gb": round(ollama_manager.total_ram_bytes() / 1024**3),
+        "ceiling_gb": round(ollama_manager.tools_model_ceiling() / 1024**3, 1),
+    }
 
 
 def is_endpoint(url: str) -> bool:

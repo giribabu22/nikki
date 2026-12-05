@@ -880,7 +880,15 @@ def tool_definitions(user_query: str = "") -> list[dict]:
                     seen.add(name)
     except Exception:
         pass
-    return tools
+    return _permitted(tools)
+
+
+def _permitted(tools: list[dict]) -> list[dict]:
+    from nikki.agent import tool_registry
+    from nikki.core import permissions
+
+    granted = permissions.get_all_permissions()
+    return [t for t in tools if tool_registry.allowed(t.get("function", {}).get("name", ""), granted)]
 
 
 def tool_result_content(res: ActionResult) -> dict[str, Any]:
@@ -926,44 +934,109 @@ class PlanResult:
 _TEXT_TOOL_RE = re.compile(r"<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>", re.IGNORECASE)
 
 
+_CALL_SYNTAX_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?=\{)")
+_ARG_KEYS = ("arguments", "parameters", "args", "input")
+
+
+def _call_from_obj(obj: Any) -> tuple[str, dict] | None:
+    if not isinstance(obj, dict):
+        return None
+    src = obj.get("function") if isinstance(obj.get("function"), dict) else obj
+    name = src.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    args: Any = next((src[k] for k in _ARG_KEYS if k in src), {})
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except Exception:
+            args = {}
+    return name.strip(), args if isinstance(args, dict) else {}
+
+
+def _calls_in(obj: Any) -> list[tuple[str, dict]]:
+    items = obj if isinstance(obj, list) else [obj]
+    found = [_call_from_obj(o) for o in items]
+    return [c for c in found if c is not None] if all(c is not None for c in found) and found else []
+
+
+def _scan_text_calls(raw: str) -> tuple[list[tuple[str, dict]], list[tuple[int, int]]]:
+    decoder = json.JSONDecoder()
+    calls: list[tuple[str, dict]] = []
+    spans: list[tuple[int, int]] = []
+    taken = 0
+    for m in _CALL_SYNTAX_RE.finditer(raw):
+        if m.start() < taken:
+            continue
+        try:
+            obj, end = decoder.raw_decode(raw, m.end())
+        except ValueError:
+            continue
+        close = re.match(r"\s*\)", raw[end:])
+        if not isinstance(obj, dict) or close is None:
+            continue
+        calls.append((m.group(1), obj))
+        taken = end + close.end()
+        spans.append((m.start(), taken))
+    i = 0
+    while i < len(raw):
+        if raw[i] in "{[" and not any(a <= i < b for a, b in spans):
+            try:
+                obj, end = decoder.raw_decode(raw, i)
+            except ValueError:
+                i += 1
+                continue
+            found = _calls_in(obj)
+            if found:
+                calls.extend(found)
+                spans.append((i, end))
+                i = end
+                continue
+        i += 1
+    order = sorted(range(len(spans)), key=lambda k: spans[k][0])
+    return [calls[k] for k in order], [spans[k] for k in order]
+
+
 def _extract_embedded_tool_calls(content: str, allowed_names: set[str]) -> tuple[list[dict], str]:
-    """Parse tool calls from message['content'] when local models emit JSON or
-    <tool_call>{...}</tool_call> instead of OpenAI `tool_calls`. Also strips
-    unrecognized raw tool JSON so it is never read aloud verbatim."""
+    """Parse tool calls from message['content'] when local models write them
+    as text instead of OpenAI `tool_calls`: <tool_call>{...}</tool_call>,
+    {"name", "arguments"|"parameters"} objects or lists of them (also wrapped
+    as {"type": "function", "function": {...}}), and name({...}) call syntax.
+    Only allowed names become calls; any tool-shaped text is stripped so it
+    is never read aloud verbatim."""
     raw = (content or "").strip()
     if not raw:
         return [], ""
 
-    calls: list[dict] = []
-    candidates: list[str] = [m.group(1) for m in _TEXT_TOOL_RE.finditer(raw)]
-    if not candidates and '"name"' in raw and '"arguments"' in raw:
-        for m in re.finditer(r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:\s*\{[\s\S]*?\}\s*\}', raw):
-            candidates.append(m.group(0))
-
+    found: list[tuple[str, dict]] = []
     cleaned = raw
-    for idx, blob in enumerate(candidates):
-        try:
-            obj = json.loads(blob)
-        except Exception:
-            cleaned = cleaned.replace(blob, "").strip()
-            continue
-        if isinstance(obj, dict) and isinstance(obj.get("name"), str):
-            name = obj["name"].strip()
-            args = obj.get("arguments")
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except Exception:
-                    args = {}
-            if not isinstance(args, dict):
-                args = {}
-            if name in allowed_names:
-                calls.append({
-                    "id": f"text_call_{idx}",
-                    "function": {"name": name, "arguments": json.dumps(args)},
-                })
+    tagged = [m.group(1) for m in _TEXT_TOOL_RE.finditer(raw)]
+    if tagged:
+        for blob in tagged:
+            try:
+                call = _call_from_obj(json.loads(blob))
+            except Exception:
+                call = None
+            if call is not None:
+                found.append(call)
             cleaned = cleaned.replace(f"<tool_call>{blob}</tool_call>", "").replace(blob, "").strip()
+    else:
+        found, spans = _scan_text_calls(raw)
+        for a, b in reversed(spans):
+            cleaned = (cleaned[:a] + cleaned[b:]).strip() if cleaned is raw or len(cleaned) == len(raw) else cleaned
+        if spans:
+            parts, last = [], 0
+            for a, b in spans:
+                parts.append(raw[last:a])
+                last = b
+            parts.append(raw[last:])
+            cleaned = "".join(parts).strip()
 
+    calls = [
+        {"id": f"text_call_{i}", "function": {"name": name, "arguments": json.dumps(args)}}
+        for i, (name, args) in enumerate(found)
+        if name in allowed_names
+    ]
     cleaned = re.sub(r"</?tool_call>", "", cleaned, flags=re.I)
     cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", cleaned).strip()
     return calls, cleaned

@@ -24,10 +24,10 @@ DEFAULT_OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
 
 RECOMMENDED_MODELS = [
     {
-        "id": "smollm2:360m",
+        "id": "smollm2:360m-instruct-q8_0",
         "name": "SmolLM2 (360M)",
-        "tag": "smollm2:360m",
-        "size": "~271 MB",
+        "tag": "smollm2:360m-instruct-q8_0",
+        "size": "~390 MB",
         "min_ram_gb": 2.0,
         "desc": "Smallest & fastest local model. Minimal RAM and download size.",
         "badge": "🪶 Lightest",
@@ -172,10 +172,11 @@ def start_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
         if sys.platform == "win32":
             flags = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
 
+        env = server_env()
         if app_exe.is_file():
-            subprocess.Popen([str(app_exe)], creationflags=flags)
+            subprocess.Popen([str(app_exe)], creationflags=flags, env=env)
         else:
-            subprocess.Popen([str(exe), "serve"], creationflags=flags)
+            subprocess.Popen([str(exe), "serve"], creationflags=flags, env=env)
 
         for _ in range(12):
             time.sleep(0.5)
@@ -414,6 +415,42 @@ def get_hardware_recommendation() -> dict:
 
 _EMBED_HINTS = ("embed", "bge-", "minilm", "nomic")
 _FAST_MODEL_MAX_BYTES = int(5.5 * 1024**3)
+_LOW_MEMORY_BELOW_BYTES = 12 * 1024**3
+_LOW_MEMORY_MODEL_SHARE = 0.3
+
+
+def total_ram_bytes() -> int:
+    try:
+        import psutil
+
+        return int(psutil.virtual_memory().total)
+    except Exception:
+        return 0
+
+
+def low_memory() -> bool:
+    forced = os.getenv("NIKKI_LOW_MEMORY", "").strip().lower()
+    if forced in ("1", "true", "yes", "on"):
+        return True
+    if forced in ("0", "false", "no", "off"):
+        return False
+    total = total_ram_bytes()
+    return 0 < total < _LOW_MEMORY_BELOW_BYTES
+
+
+def tools_model_ceiling() -> int:
+    if not low_memory():
+        return _FAST_MODEL_MAX_BYTES
+    total = total_ram_bytes() or 8 * 1024**3
+    return min(_FAST_MODEL_MAX_BYTES, int(total * _LOW_MEMORY_MODEL_SHARE))
+
+
+def server_env(base: dict | None = None) -> dict:
+    env = dict(os.environ if base is None else base)
+    env.setdefault("OLLAMA_NUM_PARALLEL", "1")
+    if low_memory():
+        env.setdefault("OLLAMA_MAX_LOADED_MODELS", "1")
+    return env
 
 
 def is_ollama_url(url: str) -> bool:
@@ -461,9 +498,10 @@ def can_call_tools(model: dict) -> bool:
 def choose_tools_model(installed: list[dict], preferred: str = "") -> str:
     """The Ollama model that does Nikki's tool calls (the planner and the
     browser agent): `preferred` when it's installed, else the largest
-    installed tool-capable model under _FAST_MODEL_MAX_BYTES, else the
+    installed tool-capable model under tools_model_ceiling(), else the
     smallest one. "" when none can call tools."""
     named = [m for m in installed if m.get("name") and not any(h in m["name"] for h in _EMBED_HINTS)]
+    named = [m for m in named if not m["name"].startswith("nikki-") or _same_model(preferred, m["name"])]
     if preferred:
         for m in named:
             if _same_model(preferred, m["name"]):
@@ -471,7 +509,8 @@ def choose_tools_model(installed: list[dict], preferred: str = "") -> str:
     able = [m for m in named if can_call_tools(m)]
     if not able:
         return ""
-    fast = [m for m in able if m.get("size_bytes", 0) <= _FAST_MODEL_MAX_BYTES]
+    ceiling = tools_model_ceiling()
+    fast = [m for m in able if m.get("size_bytes", 0) <= ceiling]
     pick = max(fast, key=lambda m: m.get("size_bytes", 0)) if fast else min(able, key=lambda m: m.get("size_bytes", 0))
     return pick["name"]
 

@@ -1,0 +1,132 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from nikki.agent import tool_registry as reg
+from nikki.agent.schemas import ActionClass, AgentAction
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _planner_tool_names():
+    from nikki.agent import control
+    from nikki.ai import planner
+
+    defs = list(planner.TOOL_DEFINITIONS) + list(planner._GOLD_TOOL_DEFINITIONS) + list(planner._ui_tool_definitions())
+    defs.append(control.RUN_WEB_TASK_TOOL)
+    return {d["function"]["name"] for d in defs}
+
+
+def _mcp_server_tool_names():
+    found = set()
+    for path in (ROOT / "nikki" / "core" / "mcp" / "servers").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        found.update(re.findall(r"@server\.tool\(\)\s*\n\s*(?:async\s+)?def\s+(\w+)", text))
+    return found
+
+
+def _every_offered_tool():
+    from nikki.agent.adapters import BROWSER_SCHEMAS, LOCAL_SCHEMAS
+    from nikki.core.mcp.security.risk_engine import _TOOL_RISK_MAP
+
+    return _planner_tool_names() | set(BROWSER_SCHEMAS) | set(LOCAL_SCHEMAS) | _mcp_server_tool_names() | set(_TOOL_RISK_MAP)
+
+
+def test_the_server_scan_finds_tools():
+    names = _mcp_server_tool_names()
+    assert {"kill_process", "browser_click", "get_git_status", "open_url_in_browser"} <= names
+
+
+def test_every_tool_nikki_can_offer_has_a_spec():
+    missing = sorted(n for n in _every_offered_tool() if reg.get(n) is None)
+    assert not missing, f"add to nikki/agent/tool_registry.py: {missing}"
+
+
+def test_every_spec_has_a_class_and_a_known_permission():
+    for spec in reg.SPECS.values():
+        assert isinstance(spec.action_class, ActionClass) and spec.action_class != ActionClass.FORBIDDEN, spec.name
+        assert spec.permission in reg.PERMISSIONS, spec.name
+
+
+def test_no_spec_names_a_tool_that_no_longer_exists():
+    stale = sorted(set(reg.SPECS) - _every_offered_tool())
+    assert not stale, f"remove from nikki/agent/tool_registry.py: {stale}"
+
+
+def test_mcp_risk_matches_what_the_executor_confirms():
+    from nikki.core.mcp.security.risk_engine import RiskMode, _TOOL_RISK_MAP
+
+    for name, mode in _TOOL_RISK_MAP.items():
+        expected = reg.LOW if mode == RiskMode.READ_ONLY else reg.MED
+        assert reg.get(name).risk == expected, name
+
+
+def test_planner_risk_matches_the_intent_it_runs():
+    from nikki.ai import planner
+    from nikki.automation import commands
+    from nikki.automation.command_intents import register_all_intents
+    from nikki.core.intents import REGISTRY
+
+    register_all_intents(commands)
+    p = planner.AIPlanner.__new__(planner.AIPlanner)
+    checked = 0
+    for d in list(planner.TOOL_DEFINITIONS) + list(planner._ui_tool_definitions()):
+        f = d["function"]
+        args = {}
+        for key, prop in f.get("parameters", {}).get("properties", {}).items():
+            if prop.get("type") in ("integer", "number"):
+                args[key] = 50
+            else:
+                args[key] = "notepad" if "app" in key else "chrome" if ("window" in key or "title" in key) else "test thing"
+        cmd = p._map_tool_to_command(f["name"], args)
+        matched = REGISTRY.match(cmd) if cmd else None
+        if matched is None:
+            continue
+        checked += 1
+        assert reg.get(f["name"]).risk == matched[0].risk, f["name"]
+    assert checked >= 40
+
+
+def test_unknown_tools_are_treated_as_destructive():
+    spec = reg.spec_for("some_external_tool")
+    assert spec.action_class == ActionClass.DESTRUCTIVE and spec.risk == reg.MED
+
+
+def test_permissions_gate_by_the_spec():
+    assert reg.allowed("get_weather", {})
+    assert not reg.allowed("kill_process", {"win_control": False})
+    assert reg.allowed("kill_process", {"win_control": True})
+    assert not reg.allowed("browser_click", {"browser_agent": False})
+
+
+@pytest.mark.parametrize("tool,args,cls,needs_approval", [
+    ("detailed_system_summary", {}, ActionClass.READ, False),
+    ("organize_downloads", {"dry_run": True}, ActionClass.INPUT, False),
+    ("organize_downloads", {"dry_run": False}, ActionClass.INPUT, False),
+    ("flush_dns_cache", {}, ActionClass.SYSTEM, True),
+    ("toggle_microphone_mute", {}, ActionClass.SYSTEM, True),
+    ("kill_process", {"pid": 4242}, ActionClass.DESTRUCTIVE, True),
+    ("some_external_tool", {}, ActionClass.DESTRUCTIVE, True),
+])
+def test_the_agent_policy_reads_the_spec(tool, args, cls, needs_approval):
+    from nikki.agent.policy import classify
+    from nikki.agent.policy_file import AgentPolicy
+
+    decision = classify(AgentAction("windows", tool, args), policy=AgentPolicy())
+    assert decision.action_class == cls
+    assert decision.needs_approval == needs_approval
+
+
+def test_the_planner_does_not_offer_tools_whose_switch_is_off(monkeypatch):
+    from nikki.ai import planner
+    from nikki.core import permissions
+
+    base = dict(permissions.DEFAULT_PERMISSIONS)
+    monkeypatch.setattr(permissions, "get_all_permissions", lambda: dict(base))
+    offered = {t["function"]["name"] for t in planner.tool_definitions("")}
+    assert {"set_reminder", "focus_window"} <= offered
+    base.update(personal_info=False, win_control=False)
+    offered = {t["function"]["name"] for t in planner.tool_definitions("")}
+    assert "set_reminder" not in offered and "focus_window" not in offered
+    assert "get_weather" in offered

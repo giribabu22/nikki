@@ -16,6 +16,8 @@ def _fresh(monkeypatch):
     monkeypatch.setattr(smol_brain, "_tell", lambda *a: None)
     monkeypatch.delenv("NIKKI_SMOLLM", raising=False)
     monkeypatch.delenv("NIKKI_SMOLLM_MODEL", raising=False)
+    monkeypatch.setattr(smol_brain, "DEFAULT_MODEL", "smollm2:360m")
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
     llm._no_tools_models.clear()
     yield
     smol_brain._ready.clear()
@@ -283,3 +285,47 @@ def test_install_ollama_reports_a_failed_installer(monkeypatch, tmp_path):
     monkeypatch.setattr(om.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5))
     ok, msg = om.install_ollama()
     assert not ok and "code 5" in msg
+
+
+def test_the_default_brain_is_the_q8_build_with_a_4k_window(monkeypatch):
+    monkeypatch.undo()
+    assert smol_brain.DEFAULT_MODEL == "smollm2:360m-instruct-q8_0"
+    assert smol_brain.CONTEXT_TOKENS == 4096
+
+
+def test_low_memory_follows_ram_and_the_override(monkeypatch):
+    monkeypatch.delenv("NIKKI_LOW_MEMORY", raising=False)
+    monkeypatch.setattr(om, "total_ram_bytes", lambda: 8 * GB)
+    assert om.low_memory()
+    monkeypatch.setattr(om, "total_ram_bytes", lambda: 32 * GB)
+    assert not om.low_memory()
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
+    assert om.low_memory()
+    monkeypatch.setattr(om, "total_ram_bytes", lambda: 8 * GB)
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "off")
+    assert not om.low_memory()
+
+
+def test_on_8_gb_the_tools_model_must_fit_a_third_of_ram(monkeypatch):
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
+    monkeypatch.setattr(om, "total_ram_bytes", lambda: 8 * GB)
+    assert om.tools_model_ceiling() == int(8 * GB * 0.3)
+    assert om.choose_tools_model(INSTALLED) == "qwen2.5:3b"
+    assert om.choose_tools_model(INSTALLED, "qwen2.5:7b-instruct") == "qwen2.5:7b-instruct"
+
+
+def test_nikkis_own_model_copies_are_never_picked_for_tools():
+    copies = INSTALLED + [
+        {"name": "nikki-cpu-qwen2.5-7b-instruct:latest", "size_bytes": int(5.0 * GB), "capabilities": ["tools"]},
+    ]
+    assert om.choose_tools_model(copies) == "qwen2.5:7b-instruct"
+    assert om.choose_tools_model(copies, "nikki-cpu-qwen2.5-7b-instruct") == "nikki-cpu-qwen2.5-7b-instruct:latest"
+
+
+def test_the_ollama_nikki_starts_keeps_one_request_and_on_8_gb_one_model(monkeypatch):
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
+    env = om.server_env({})
+    assert env == {"OLLAMA_NUM_PARALLEL": "1"}
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
+    env = om.server_env({"OLLAMA_NUM_PARALLEL": "2"})
+    assert env == {"OLLAMA_NUM_PARALLEL": "2", "OLLAMA_MAX_LOADED_MODELS": "1"}

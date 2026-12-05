@@ -23,7 +23,7 @@ from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, SUBMIT_TOOLS, PolicyContext, classify, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
-from nikki.agent.schemas import TERMINAL, ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, check_transition
+from nikki.agent.schemas import COMMITTING, TERMINAL, ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, check_transition
 from nikki.agent.verifier import Verifier
 
 log = logging.getLogger(__name__)
@@ -36,6 +36,25 @@ IDLE_CLOSE_MIN = 10
 RESULT_CHARS = 3000
 SNAPSHOT_CHARS = 4800
 _SAME_ACTION_LIMIT = 3
+
+
+@dataclass(frozen=True)
+class PromptBudget:
+    snapshot_chars: int = SNAPSHOT_CHARS
+    result_chars: int = RESULT_CHARS
+    summaries: int = 3
+
+
+LEAN_BUDGET = PromptBudget(snapshot_chars=1600, result_chars=600, summaries=2)
+
+
+def prompt_budget() -> PromptBudget:
+    try:
+        from nikki.ai import ollama_manager
+
+        return LEAN_BUDGET if ollama_manager.low_memory() else PromptBudget()
+    except Exception:
+        return PromptBudget()
 _URL_IN_TEXT = re.compile(r"\b((?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,})(?:/[^\s]*)?", re.IGNORECASE)
 
 SYSTEM_PROMPT = (
@@ -74,6 +93,19 @@ class StepChoice:
     args: dict = field(default_factory=dict)
     final: Optional[str] = None
     success: bool = True
+    from_text: bool = False
+
+
+_INTENTION = re.compile(
+    r"^\s*(i will|i'll|i am going to|i'm going to|let's|let me|next,? i|now,? i|i need to|first,? i)\b"
+    r"|\b(i will now|i'll now|please proceed|step \d+ of at most)\b",
+    re.IGNORECASE,
+)
+
+
+def only_an_intention(text: str) -> bool:
+    body = str(text or "").strip()
+    return not body or body[0] in "[{" or bool(_INTENTION.search(body))
 
 
 StepModel = Callable[[list, list], Optional[StepChoice]]
@@ -106,7 +138,7 @@ def parse_message(message: Optional[Mapping[str, Any]], allowed: set[str]) -> Op
             return StepChoice(final=str(args.get("summary") or "").strip() or "Done.", success=args.get("success") is not False)
         return StepChoice(tool=name, args=args if isinstance(args, dict) else {})
     if content:
-        return StepChoice(final=content, success=True)
+        return StepChoice(final=content, success=True, from_text=True)
     return None
 
 
@@ -190,7 +222,11 @@ def _sanitize(tool: str, text: str, cap: int) -> str:
 
     body = str(text or "")
     if len(body) > cap:
-        body = body[:cap].rstrip() + "\n[more not shown]"
+        cut = body[:cap]
+        line_end = cut.rfind("\n")
+        if line_end > cap // 2:
+            cut = cut[:line_end]
+        body = cut.rstrip() + "\n[more not shown]"
     return OutputSanitizer.sanitize(tool, body)
 
 
@@ -210,8 +246,11 @@ class TaskRunner:
         text_model: Optional[TextModel] = None,
         research_pages: int = 3,
         idle_close_s: Optional[float] = None,
+        budget: Optional[PromptBudget] = None,
     ) -> None:
         self.step_model = step_model
+        self.prompt_budget = budget
+        self._budget = budget or PromptBudget()
         self.idle_close_s = idle_close_s
         self._idle_timer: Optional[threading.Timer] = None
         self.text_model = text_model or llm_text_model()
@@ -498,7 +537,7 @@ class TaskRunner:
         snap = adapter.snapshot() if hasattr(adapter, "snapshot") else None
         if snap is None or not snap.ok:
             return "", {}
-        return _sanitize("browser_snapshot", snap.for_model, SNAPSHOT_CHARS), snap.data
+        return _sanitize("browser_snapshot", snap.for_model, self._budget.snapshot_chars), snap.data
 
     def _run_research(self, trusted: set[str], policy: AgentPolicy, started: float) -> None:
         from nikki.agent.skills import research
@@ -539,7 +578,8 @@ class TaskRunner:
         browser = self.adapters.get("browser")
         page, page_data = "", {}
         page_url = ""
-        summaries: deque = deque(maxlen=3)
+        self._budget = self.prompt_budget or prompt_budget()
+        summaries: deque = deque(maxlen=self._budget.summaries)
         last_result = ""
         repeats: deque = deque(maxlen=_SAME_ACTION_LIMIT)
         model_misses = 0
@@ -573,6 +613,17 @@ class TaskRunner:
                     self._finish(TaskStatus.FAILED, "The model stopped answering.")
                     return
                 last_result = "Your last reply had no tool call. Call one tool, or finish."
+                continue
+
+            if choice.final is not None and choice.from_text and only_an_intention(choice.final):
+                model_misses += 1
+                if model_misses >= 2:
+                    self._finish(TaskStatus.FAILED, "The model kept describing what it would do instead of doing it.")
+                    return
+                last_result = (
+                    "You wrote what you would do instead of calling a tool. Call the tool now; "
+                    "call finish only when the goal is done."
+                )
                 continue
             model_misses = 0
 
@@ -612,7 +663,7 @@ class TaskRunner:
                 element, inspected = adapter.inspect(str(args.get("ref") or ""))
                 if element is None:
                     page, page_data = self._refresh_page(adapter)
-                    last_result = _sanitize(tool, inspected.for_model or "That element is gone.", RESULT_CHARS)
+                    last_result = _sanitize(tool, inspected.for_model or "That element is gone.", self._budget.result_chars)
                     summaries.append(f"{_model_brief(tool, args)}: {_first_line(inspected.for_model)}")
                     continue
                 page_url = str(element.get("url") or page_url)
@@ -656,7 +707,7 @@ class TaskRunner:
                     self.store.finish_event(event_id, "rejected")
                     self._set(TaskStatus.RUNNING, "You said no.")
                     self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
-                    if decision.action_class == ActionClass.CONSEQUENTIAL:
+                    if decision.action_class in COMMITTING:
                         self._finish(TaskStatus.CANCELLED, "You said no, so I stopped there.")
                         return
                     summaries.append(f"{_model_brief(tool, args)}: the user said no")
@@ -718,10 +769,10 @@ class TaskRunner:
                     trusted.add(approved_origin)
 
             if tool == "browser_snapshot" and outcome.ok:
-                page, page_data = _sanitize(tool, outcome.for_model, SNAPSHOT_CHARS), outcome.data
+                page, page_data = _sanitize(tool, outcome.for_model, self._budget.snapshot_chars), outcome.data
                 last_result = ""
             else:
-                last_result = _sanitize(tool, outcome.for_model or (outcome.error or ""), RESULT_CHARS)
+                last_result = _sanitize(tool, outcome.for_model or (outcome.error or ""), self._budget.result_chars)
 
             wall = "captcha" if outcome.error == HUMAN_CHECK else (takeover_reason(page_data) if page_data else "")
             if wall:

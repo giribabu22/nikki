@@ -151,11 +151,20 @@ def ping(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, float]:
     return False, 0.0
 
 
+_started_by_nikki = False
+
+
+def started_externally(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
+    """True when Ollama is running but was started outside Nikki."""
+    return is_running(base_url) and not _started_by_nikki
+
+
 def start_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
     """Launch Ollama in the background if installed.
 
     Returns (success, message).
     """
+    global _started_by_nikki
     if is_running(base_url):
         return True, "Ollama is already running and ready."
 
@@ -181,11 +190,31 @@ def start_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
         for _ in range(12):
             time.sleep(0.5)
             if is_running(base_url):
+                _started_by_nikki = True
                 return True, "✓ Ollama service started successfully!"
 
         return False, "Ollama process launched, but the server has not responded yet. Please wait a moment and retry."
     except Exception as exc:
         return False, f"Failed to start Ollama: {exc}"
+
+
+def restart_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
+    """Stop any running Ollama process and start it with Nikki's low-memory env."""
+    global _started_by_nikki
+    _started_by_nikki = False
+    if sys.platform == "win32":
+        for img in ("ollama app.exe", "ollama.exe"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", img],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except Exception:
+                pass
+        time.sleep(0.5)
+    return start_ollama(base_url)
 
 
 def list_models(base_url: str = DEFAULT_OLLAMA_URL) -> list[str]:

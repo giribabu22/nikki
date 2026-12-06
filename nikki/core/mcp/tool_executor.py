@@ -41,6 +41,16 @@ _OPERATION_TIMEOUTS: Dict[str, float] = {
 _DEFAULT_TIMEOUT_S = 10.0
 
 
+_INPROCESS_BROWSER_TOOLS = frozenset({"get_open_browser_tabs", "fetch_webpage_summary", "open_url_in_browser"})
+
+
+def _call_inprocess_browser_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
+    from nikki.core.mcp.servers import browser_mcp_server
+
+    fn = getattr(browser_mcp_server, tool_name)
+    return str(fn(**dict(arguments or {})))
+
+
 class ToolExecutor:
     """Executes MCP tools under deterministic security controls and timeouts."""
 
@@ -85,8 +95,13 @@ class ToolExecutor:
 
         debug_log.log("mcp", action="executing", tool=tool_name, timeout=timeout_s)
         try:
+            coro = (
+                asyncio.to_thread(_call_inprocess_browser_tool, tool_name, arguments)
+                if tool_name in _INPROCESS_BROWSER_TOOLS
+                else self.connection.call_tool(tool_name, arguments)
+            )
             raw_result = await asyncio.wait_for(
-                self.connection.call_tool(tool_name, arguments),
+                coro,
                 timeout=timeout_s,
             )
         except asyncio.TimeoutError:

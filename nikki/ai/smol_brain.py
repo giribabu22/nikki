@@ -95,8 +95,10 @@ def runtime_summary() -> dict:
         "choices": [(m["name"], round(m.get("size_bytes", 0) / 1024**3, 1)) for m in able],
         "low_memory": ollama_manager.low_memory(),
         "low_memory_setting": os.getenv("NIKKI_LOW_MEMORY", "").strip().lower(),
+        "external_ollama": ollama_manager.started_externally(),
         "ram_gb": round(ollama_manager.total_ram_bytes() / 1024**3),
         "ceiling_gb": round(ollama_manager.tools_model_ceiling() / 1024**3, 1),
+        "cloud_escalate": os.getenv("NIKKI_AGENT_CLOUD_ESCALATE", "").strip().lower() in ("1", "true", "yes", "on"),
     }
 
 

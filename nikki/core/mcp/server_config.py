@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -108,7 +109,7 @@ def get_default_server_configs() -> Dict[str, MCPServerConfig]:
             name="browser_automation",
             command=py_exe,
             args=_module_args("nikki.core.mcp.servers.browser_mcp_server"),
-            enabled=True,
+            enabled=os.getenv("NIKKI_BROWSER_MCP_EXTERNAL", "").strip().lower() in ("1", "true", "yes"),
             startup_timeout_s=15.0,
             restart_limit=3,
         ),

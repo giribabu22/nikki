@@ -87,7 +87,7 @@ def test_browser_mcp_server_ssrf_and_tools(monkeypatch):
 def test_mcp_browser_registration_risk_and_timeouts():
     cfgs = get_default_server_configs()
     assert "browser_automation" in cfgs
-    assert cfgs["browser_automation"].enabled is True
+    assert cfgs["browser_automation"].enabled is False
 
     reg = ToolRegistry()
     schemas = reg.get_dynamic_schemas("read the webpage link in my browser")

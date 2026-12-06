@@ -103,7 +103,7 @@ class Verifier:
         if not outcome.ok:
             return Verification(Verdict.FAILED, outcome.error or "the action failed")
         if action.adapter == "windows":
-            return self._windows(action, outcome, before or {})
+            return self._windows(action, outcome, decision_class, before or {})
         if action.adapter in ("files", "apps"):
             return self._local_adapter(action, outcome, decision_class)
         tool, args, data = action.tool, action.args or {}, outcome.data
@@ -167,7 +167,13 @@ class Verifier:
             return Verification(Verdict.FAILED, "the file name wasn't cleaned")
         return Verification(Verdict.VERIFIED, f"saved {path.name} ({size} bytes)")
 
-    def _windows(self, action: AgentAction, outcome: ToolOutcome, before: Mapping[str, Any]) -> Verification:
+    def _windows(
+        self,
+        action: AgentAction,
+        outcome: ToolOutcome,
+        decision_class: ActionClass,
+        before: Mapping[str, Any],
+    ) -> Verification:
         if action.tool == "move_file":
             args = action.args or {}
             src = Path(str(outcome.data.get("source") or args.get("source") or ""))
@@ -181,6 +187,11 @@ class Verifier:
             if before.get("size") is not None and dest.stat().st_size != before["size"]:
                 return Verification(Verdict.FAILED, "the moved file's size changed")
             return Verification(Verdict.VERIFIED, f"moved to {dest}")
+        if (outcome.data or {}).get("verified") is not None or action.tool in (
+            "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
+            "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+        ):
+            return self._local_adapter(action, outcome, decision_class)
         from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
         if RiskEngine.evaluate(action.tool, dict(action.args or {})) == RiskMode.READ_ONLY:

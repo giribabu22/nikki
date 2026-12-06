@@ -187,6 +187,14 @@ class AgentTasksPage(QWidget):
         self.history_detail.setWordWrap(True)
         self.history_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         hist_layout.addWidget(self.history_detail)
+        undo_row = QHBoxLayout()
+        self.undo_file_btn = QPushButton("↩ Undo last file change")
+        self.undo_file_btn.clicked.connect(self._undo_last_file)
+        self.undo_label = QLabel("")
+        self.undo_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        undo_row.addWidget(self.undo_file_btn)
+        undo_row.addWidget(self.undo_label, 1)
+        hist_layout.addLayout(undo_row)
         root.addWidget(hist)
 
         log_box = QGroupBox("📜 Activity log")
@@ -233,6 +241,12 @@ class AgentTasksPage(QWidget):
         self.domains_edit.setPlaceholderText("example.com, another-site.com")
         domains_row.addWidget(self.domains_edit, 1)
         pol_layout.addLayout(domains_row)
+        folders_row = QHBoxLayout()
+        folders_row.addWidget(QLabel("Allowed folders:"))
+        self.folders_edit = QLineEdit()
+        self.folders_edit.setPlaceholderText("Downloads, Documents, Desktop")
+        folders_row.addWidget(self.folders_edit, 1)
+        pol_layout.addLayout(folders_row)
         save_row = QHBoxLayout()
         self.save_policy_btn = QPushButton("Save")
         self.save_policy_btn.clicked.connect(self.save_policy)
@@ -394,6 +408,7 @@ class AgentTasksPage(QWidget):
         self.click_chk.setChecked(pol.click_needs_approval)
         self.download_chk.setChecked(pol.download == "auto")
         self.domains_edit.setText(", ".join(sorted(pol.blocked_domains)))
+        self.folders_edit.setText(", ".join(pol.allowed_folders))
 
     def save_policy(self) -> None:
         raw = {
@@ -401,11 +416,19 @@ class AgentTasksPage(QWidget):
             "click_needs_approval": self.click_chk.isChecked(),
             "download": "auto" if self.download_chk.isChecked() else "approval",
             "blocked_domains": [d for d in self.domains_edit.text().replace(";", ",").split(",") if d.strip()],
+            "allowed_folders": [f.strip() for f in self.folders_edit.text().replace(";", ",").split(",") if f.strip()],
         }
         pol = policy_file.parse(raw)
         policy_file.save(pol, self._policy_path)
         self.load_policy()
         self.policy_note.setText(f"Saved at {time.strftime('%H:%M')}.")
+
+    def _undo_last_file(self) -> None:
+        from nikki.agent import files
+
+        _ok, msg = files.undo_last()
+        self.undo_label.setText(msg)
+        self.refresh()
 
     def _open_downloads(self) -> None:
         from nikki.agent.browser_session import downloads_dir

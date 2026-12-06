@@ -134,6 +134,32 @@ def test_history_shows_verdicts_and_details(env):
     assert "Beta is cheapest at $29." in env.page.history_detail.text()
 
 
+def test_undo_button_and_allowed_folders_ui(env, tmp_path, monkeypatch):
+    from nikki.agent import files, policy_file
+
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    (home / "Pictures").mkdir(parents=True)
+    monkeypatch.setattr(files, "home", lambda: home)
+    monkeypatch.setattr(files, "_undo_log_path", lambda: tmp_path / "file_undo.json")
+
+    p = env.page
+    assert "Downloads" in p.folders_edit.text()
+    p.folders_edit.setText("Downloads, Pictures")
+    p.save_policy()
+    saved = policy_file.load(env.policy_path)
+    assert saved.allowed_folders == ("Downloads", "Pictures")
+
+    src = home / "Downloads" / "a.txt"
+    src.write_text("hi", encoding="utf-8")
+    files.rename_file("Downloads/a.txt", "b.txt", folders=("Downloads", "Pictures"))
+    assert (home / "Downloads" / "b.txt").exists()
+
+    p.undo_file_btn.click()
+    assert "Moved 'b.txt' back" in p.undo_label.text()
+    assert src.exists()
+
+
 def test_policy_toggles_save_tighten_only_file(env):
     p = env.page
     assert not p.fill_chk.isChecked() and not p.download_chk.isChecked()
@@ -143,7 +169,8 @@ def test_policy_toggles_save_tighten_only_file(env):
     p.save_policy()
     saved = json.loads(env.policy_path.read_text(encoding="utf-8"))
     assert saved == {"fill_needs_approval": True, "click_needs_approval": False, "download": "auto",
-                     "blocked_domains": ["facebook.com", "tiktok.com"]}
+                     "blocked_domains": ["facebook.com", "tiktok.com"],
+                     "allowed_folders": ["Downloads", "Documents", "Desktop"]}
     assert p.domains_edit.text() == "facebook.com, tiktok.com"
     assert p.policy_note.text().startswith("Saved")
 

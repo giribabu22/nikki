@@ -296,6 +296,20 @@ class AgentTasksPage(QWidget):
         self._render_now(view)
         self._render_history()
         self._render_audit()
+        self._refresh_undo()
+
+    def _refresh_undo(self) -> None:
+        btn = getattr(self, "undo_file_btn", None)
+        if btn is None:
+            return
+        try:
+            from nikki.agent import files
+
+            has_undo = bool(files.undo_history())
+        except Exception:
+            has_undo = False
+        btn.setEnabled(has_undo)
+        btn.setToolTip("Undo the last file move, copy, or rename" if has_undo else "No file changes to undo yet")
 
     def _render_audit(self) -> None:
         try:

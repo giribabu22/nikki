@@ -1,6 +1,7 @@
 """Contextual open-window / open-tab search and suggested actions (daily tools)."""
 from __future__ import annotations
 
+import os
 import re
 import time
 from typing import Any, Optional
@@ -40,10 +41,13 @@ def _foreground_window() -> tuple[int, str, str]:
     try:
         from nikki.perception import win32_windows
 
+        my_pid = os.getpid()
         for win in win32_windows.list_windows(include_minimized=False):
+            if getattr(win, "pid", None) == my_pid:
+                continue
             proc = (win.process or "").lower()
             title = (win.title or "").strip()
-            if not title or "nikki" in title.lower():
+            if not title or title in ("Nikki", "Nikki Hub"):
                 continue
             return int(win.hwnd), proc, title
     except Exception:
@@ -89,7 +93,7 @@ def suggest_actions(kind: str, label: str, title: str = "") -> list[tuple[str, s
             items.append(("▶ Pause / Play video", "stop music"))
             items.append(("🔍 Search YouTube…", "prefill:search youtube for "))
         elif "amazon" in low or "flipkart" in low:
-            items.append((f"💰 Find cheapest on {label}…", f"prefill:find the cheapest  on {low}"))
+            items.append((f"💰 Find cheapest on {label}…", f"prefill:on {low} find the cheapest "))
         elif "github" in low:
             items.append(("🔍 Search GitHub…", "prefill:search github for "))
         return items
@@ -112,7 +116,7 @@ def suggest_actions(kind: str, label: str, title: str = "") -> list[tuple[str, s
         return [
             (f"📖 Read {label}", f"read {label}"),
             ("🔍 Find in this window…", "prefill:search this window for "),
-            (f"⌨️ Type into {label}…", f"prefill:type  in {label}"),
+            (f"⌨️ Type into {label}…", f"prefill:in {label} type "),
         ]
 
     return [

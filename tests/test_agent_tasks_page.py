@@ -155,9 +155,12 @@ def test_undo_button_and_allowed_folders_ui(env, tmp_path, monkeypatch):
     files.rename_file("Downloads/a.txt", "b.txt", folders=("Downloads", "Pictures"))
     assert (home / "Downloads" / "b.txt").exists()
 
+    p.refresh()
+    assert p.undo_file_btn.isEnabled()
     p.undo_file_btn.click()
     assert "Moved 'b.txt' back" in p.undo_label.text()
     assert src.exists()
+    assert not p.undo_file_btn.isEnabled()
 
 
 def test_policy_toggles_save_tighten_only_file(env):

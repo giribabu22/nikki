@@ -46,6 +46,7 @@ _FORCED_POSE_LINES = {
     "dance": "Dance time!",
     "sleep": "Time for a nap.",
     "bow": "As you wish!",
+    "wait": "Okay, I'll wait right here.",
 }
 _FAREWELL_LINES = ["Bye for now!", "*waves*", "See you next time!", "Take care!"]
 _FAREWELL_DELAY_S = 1.6
@@ -490,6 +491,8 @@ class MenuMixin:
                 box = getattr(self._chat_bar, "_input", None) or getattr(self._chat_bar, "input", None)
                 if box is not None and hasattr(box, "setText"):
                     box.setText(prefill)
+                    if hasattr(box, "setCursorPosition"):
+                        box.setCursorPosition(len(prefill))
                     box.setFocus()
         else:
             text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:", text=prefill)
@@ -1077,9 +1080,10 @@ class MenuMixin:
         else:
             self._bounce_start = time.monotonic()
 
-    def _start_forced_pose(self, name: str) -> None:
-        """Menu and UI commands (sit/dance/sleep/bow/phone/ball): hold that pose
-        for 5-10 minutes regardless of the normal wander/mood cycle.
+    def _start_forced_pose(self, name: str, duration_s: float | None = None, speak: bool = True) -> None:
+        """Menu and UI commands (sit/dance/sleep/bow/phone/ball/wait): hold that pose
+        for `duration_s` (or 5-10 minutes by default) regardless of the normal
+        wander/mood cycle.
         Picking the pet up cancels it early and returns to normal behavior.
         Works mid-conversation too: the pose is applied without touching
         `status`, which belongs to the worker's listen/think/speak cycle."""
@@ -1096,15 +1100,17 @@ class MenuMixin:
         self._on_action_done = None
         self._forced_action = name
         self._forced_clip = None
-        self._forced_until = time.monotonic() + random.uniform(*_FORCED_POSE_DURATION_S)
+        hold_s = float(duration_s) if duration_s is not None and duration_s > 0 else random.uniform(*_FORCED_POSE_DURATION_S)
+        self._forced_until = time.monotonic() + hold_s
         self._apply_forced_pose()
         if hasattr(self, "_sync_avatar_3d"):
             self._sync_avatar_3d()
         self._muted_by_pose = (name == "sleep") and not self.worker.state.muted
         if self._muted_by_pose:
             self.worker.state.muted = True
-        line = _FORCED_POSE_LINES.get(name, "Okay!")
-        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        if speak:
+            line = _FORCED_POSE_LINES.get(name, "Okay!")
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _apply_forced_pose(self) -> None:
         if self._forced_clip:
@@ -1123,6 +1129,8 @@ class MenuMixin:
             self._set_action("sleepy", sprites.SLEEPY)
         elif self._forced_action == "bow" and sprites.BOW:
             self._set_action("bow", sprites.BOW[-1:])
+        elif self._forced_action == "wait":
+            self._set_action("idle", sprites.IDLE)
         else:
             self._set_action("idle", sprites.IDLE)
 

@@ -26,7 +26,7 @@ from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
 from nikki.core.intents import REGISTRY, audit_intent, outcome_of, respond, Risk
-from nikki.automation import command_intents, learning_intents, planning_intents, web_goal
+from nikki.automation import active_context, command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
 
@@ -1483,3 +1483,4 @@ planning_intents.register(sys.modules[__name__])
 learning_intents.register(sys.modules[__name__])
 agent_intents.register(sys.modules[__name__])
 web_goal.register(sys.modules[__name__])
+active_context.register(sys.modules[__name__])

@@ -291,6 +291,10 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
         if policy is not None and policy.fill_needs_approval:
             return _ask(ActionClass.INPUT, f"Type into '{ctrl}'?", "app_type")
         return _allow(ActionClass.INPUT, f"Typing into '{ctrl}'.", "app_type")
+    if action.tool in ("clipboard_read", "clipboard_write"):
+        if action.tool == "clipboard_read":
+            return _allow(ActionClass.READ, "Reading the clipboard.", "clipboard_read")
+        return _allow(ActionClass.INPUT, "Copying text to the clipboard.", "clipboard_write")
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
     from nikki.agent import tool_registry

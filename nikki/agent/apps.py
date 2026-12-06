@@ -65,3 +65,27 @@ def app_type(window: str, control: str, text: str) -> dict:
     if not res.ok:
         raise AgentError("type_failed", res.message or f"Couldn't type into '{ctrl}' in '{target}'.")
     return {"window": target, "control": ctrl, "verified": bool(res.verified), "length": len(str(text))}
+
+
+def clipboard_read() -> dict:
+    import pyperclip
+
+    try:
+        text = str(pyperclip.paste() or "")
+    except Exception as exc:
+        raise AgentError("clipboard_failed", f"Couldn't read the clipboard ({type(exc).__name__}).") from exc
+    return {"text": text, "length": len(text), "verified": True}
+
+
+def clipboard_write(text: str) -> dict:
+    import pyperclip
+
+    body = str(text or "")
+    if not body:
+        raise AgentError("no_text", "What should I copy to the clipboard?")
+    try:
+        pyperclip.copy(body)
+        back = str(pyperclip.paste() or "")
+    except Exception as exc:
+        raise AgentError("clipboard_failed", f"Couldn't copy to the clipboard ({type(exc).__name__}).") from exc
+    return {"length": len(body), "verified": back == body}

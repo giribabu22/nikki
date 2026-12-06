@@ -97,6 +97,12 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         {"window": {"type": "string"}, "control": {"type": "string"}, "text": {"type": "string"}},
         ["window", "control", "text"],
     ),
+    "clipboard_read": _fn("clipboard_read", "Read the current text on the clipboard."),
+    "clipboard_write": _fn(
+        "clipboard_write", "Copy text to the clipboard.",
+        {"text": {"type": "string"}},
+        ["text"],
+    ),
 }
 
 FINISH_SCHEMA = _fn(
@@ -175,6 +181,7 @@ class WindowsAdapter:
         local: Iterable[str] = (
             "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+            "clipboard_read", "clipboard_write",
         ),
     ) -> None:
         self._client = client
@@ -256,6 +263,17 @@ class WindowsAdapter:
                 if action.tool == "app_type":
                     data = apps.app_type(str(args.get("window") or ""), str(args.get("control") or ""), str(args.get("text") or ""))
                     return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
+            if action.tool == "clipboard_read":
+                from nikki.agent import apps
+
+                data = apps.clipboard_read()
+                preview = data["text"][:160] if data["text"] else "(empty)"
+                return ToolOutcome(True, f"Clipboard: {preview}", data)
+            if action.tool == "clipboard_write":
+                from nikki.agent import apps
+
+                data = apps.clipboard_write(str(args.get("text") or ""))
+                return ToolOutcome(True, f"Copied {data['length']} character(s) to the clipboard.", data)
         except AgentError as exc:
             return ToolOutcome(False, exc.message, {}, exc.code)
         return ToolOutcome(False, f"{action.tool} isn't available.", {}, "unknown_tool")

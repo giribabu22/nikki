@@ -125,6 +125,8 @@ _LOCAL = _specs("windows", [
     ("app_controls", R, "win_control", LOW),
     ("app_click", C, "win_control", MED),
     ("app_type", I, "win_control", LOW),
+    ("clipboard_read", R, "personal_info", LOW),
+    ("clipboard_write", I, "personal_info", LOW),
 ])
 
 _MCP = _specs("mcp", [

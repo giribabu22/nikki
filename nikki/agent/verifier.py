@@ -190,6 +190,7 @@ class Verifier:
         if (outcome.data or {}).get("verified") is not None or action.tool in (
             "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+            "clipboard_read", "clipboard_write",
         ):
             return self._local_adapter(action, outcome, decision_class)
         from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode

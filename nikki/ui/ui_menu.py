@@ -81,6 +81,8 @@ class MenuMixin:
         menu.setAccessibleName("Nikki menu")
         self._build_menu_header(menu)
         menu.addSeparator()
+        self._here_menu = menu.addMenu(_icon("screen"), "In this window…")
+        self._refresh_here_menu()
         menu.addAction(_icon("home"), "Open Nikki Hub", self.open_app_window)
         menu.addAction(_icon("keyboard"), "Type to Nikki…", self._type_to_nikki)
         menu.addAction(_icon("screen"), "Look at my screen", self._look_at_screen)
@@ -146,6 +148,23 @@ class MenuMixin:
             self._menu_status.setText(self._menu_status_text())
         if getattr(self, "_avatar_visible_action", None) is not None:
             self._avatar_visible_action.setText("Hide from the desktop" if self.isVisible() else "Show on the desktop")
+        self._refresh_here_menu()
+
+    def _refresh_here_menu(self) -> None:
+        here = getattr(self, "_here_menu", None)
+        if here is None:
+            return
+        from nikki.automation import active_context
+
+        here.clear()
+        label, actions = active_context.suggest_for_current()
+        here.setTitle(f"In {label}…")
+        for item_label, cmd in actions:
+            if cmd.startswith("prefill:"):
+                prefix = cmd[len("prefill:"):]
+                here.addAction(item_label, lambda p=prefix: self._type_to_nikki(prefill=p))
+            else:
+                here.addAction(item_label, lambda c=cmd: self.worker.submit_command(c))
 
     def _build_settings_menu(self, settings_menu: QMenu) -> None:
         settings_menu.addAction("All settings in Nikki Hub…", self._open_hub_settings)
@@ -461,14 +480,19 @@ class MenuMixin:
         """The Hub's History page."""
         self.open_hub_page("history")
 
-    def _type_to_nikki(self) -> None:
+    def _type_to_nikki(self, prefill: str = "") -> None:
         """A text fallback for when voice just isn't cooperating (noisy
         room, no mic, mishears) -- opens the floating chat input bar."""
         if hasattr(self, "_chat_bar") and self._chat_bar is not None:
             top_left = self.mapToGlobal(QPoint(0, 0))
             self._chat_bar.show_at(top_left.x() + self.width() // 2, top_left.y())
+            if prefill:
+                box = getattr(self._chat_bar, "_input", None) or getattr(self._chat_bar, "input", None)
+                if box is not None and hasattr(box, "setText"):
+                    box.setText(prefill)
+                    box.setFocus()
         else:
-            text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:")
+            text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:", text=prefill)
             if ok and text.strip():
                 self.worker.submit_command(text.strip())
 

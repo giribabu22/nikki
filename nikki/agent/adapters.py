@@ -83,6 +83,20 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         {"path": {"type": "string"}},
         ["path"],
     ),
+    "app_open": _fn("app_open", "Open an application by name.", {"app": {"type": "string"}}, ["app"]),
+    "app_focus": _fn("app_focus", "Bring an open application window to the front.", {"app": {"type": "string"}}, ["app"]),
+    "app_close": _fn("app_close", "Close an application window (asks first).", {"app": {"type": "string"}}, ["app"]),
+    "app_controls": _fn("app_controls", "List controls in an application window.", {"window": {"type": "string"}}, ["window"]),
+    "app_click": _fn(
+        "app_click", "Click a button or control in an application window.",
+        {"window": {"type": "string"}, "control": {"type": "string"}},
+        ["window", "control"],
+    ),
+    "app_type": _fn(
+        "app_type", "Type text into a control in an application window.",
+        {"window": {"type": "string"}, "control": {"type": "string"}, "text": {"type": "string"}},
+        ["window", "control", "text"],
+    ),
 }
 
 FINISH_SCHEMA = _fn(
@@ -158,7 +172,10 @@ class WindowsAdapter:
         self,
         client: Any = None,
         tools: Iterable[str] = (),
-        local: Iterable[str] = ("move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file"),
+        local: Iterable[str] = (
+            "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
+            "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+        ),
     ) -> None:
         self._client = client
         self.tools = tuple(tools)
@@ -218,6 +235,27 @@ class WindowsAdapter:
             if action.tool == "recycle_file":
                 data = files.recycle_file(str(args.get("path") or ""))
                 return ToolOutcome(True, f"Sent {data['file']} to the Recycle Bin.", data)
+            if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type"):
+                from nikki.agent import apps
+
+                if action.tool == "app_open":
+                    data = apps.open_app(str(args.get("app") or ""))
+                    return ToolOutcome(True, f"Opened {data['app']}.", data)
+                if action.tool == "app_focus":
+                    data = apps.focus_app(str(args.get("app") or ""))
+                    return ToolOutcome(True, f"Focused {data['app']}.", data)
+                if action.tool == "app_close":
+                    data = apps.close_app(str(args.get("app") or ""))
+                    return ToolOutcome(True, f"Closed {data['app']}.", data)
+                if action.tool == "app_controls":
+                    data = apps.app_controls(str(args.get("window") or ""))
+                    return ToolOutcome(True, f"Found {data['count']} control(s) in {data['window']}.", data)
+                if action.tool == "app_click":
+                    data = apps.app_click(str(args.get("window") or ""), str(args.get("control") or ""))
+                    return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
+                if action.tool == "app_type":
+                    data = apps.app_type(str(args.get("window") or ""), str(args.get("control") or ""), str(args.get("text") or ""))
+                    return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
         except AgentError as exc:
             return ToolOutcome(False, exc.message, {}, exc.code)
         return ToolOutcome(False, f"{action.tool} isn't available.", {}, "unknown_tool")

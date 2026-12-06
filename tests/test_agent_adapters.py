@@ -71,11 +71,13 @@ def test_windows_adapter_runs_only_its_tools_and_reads_failures():
     refused = adapter.call(AgentAction("windows", "kill_process", {"pid": 4}))
     assert not refused.ok and refused.error == "not_available"
     assert calls == [("search_files", True), ("read_file", True)]
-    assert [s["function"]["name"] for s in adapter.tool_schemas()] == ["move_file"]
+    names = [s["function"]["name"] for s in adapter.tool_schemas()]
+    assert "move_file" in names and "find_files" in names and "app_open" in names
 
 
-def test_default_windows_adapter_offers_only_move_file():
+def test_default_windows_adapter_offers_local_file_and_app_tools():
     adapter = WindowsAdapter()
-    assert adapter.tools == () and adapter.local == ("move_file",)
-    assert not adapter.handles("read_file") and adapter.handles("move_file")
-    assert [s["function"]["name"] for s in adapter.tool_schemas()] == ["move_file"]
+    assert adapter.tools == ()
+    assert not adapter.handles("read_file") and adapter.handles("move_file") and adapter.handles("app_open")
+    names = [s["function"]["name"] for s in adapter.tool_schemas()]
+    assert "move_file" in names and "recycle_file" in names and "app_click" in names

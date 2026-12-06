@@ -269,6 +269,28 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
             return _ask(ActionClass.DESTRUCTIVE, f"Send '{src.name}' to the Recycle Bin?", "recycle_file")
         except AgentError as exc:
             return _never(exc.message, exc.code)
+    if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type"):
+        from nikki.automation import ui_policy
+
+        args = action.args or {}
+        if action.tool in ("app_open", "app_focus"):
+            return _allow(ActionClass.NAVIGATE, f"Running {action.tool}.", action.tool)
+        if action.tool == "app_controls":
+            return _allow(ActionClass.READ, "Listing window controls.", "app_controls")
+        if action.tool == "app_close":
+            app = str(args.get("app") or "that app")
+            return _ask(ActionClass.CONSEQUENTIAL, f"Close {app}?", "app_close")
+        if action.tool == "app_click":
+            ctrl = str(args.get("control") or "that control")
+            if ui_policy.is_destructive(ctrl):
+                return _ask(ActionClass.CONSEQUENTIAL, f"Click '{ctrl}'?", "app_click_risky")
+            if policy is not None and policy.click_needs_approval:
+                return _ask(ActionClass.INPUT, f"Click '{ctrl}'?", "app_click")
+            return _allow(ActionClass.INPUT, f"Clicking '{ctrl}'.", "app_click")
+        ctrl = str(args.get("control") or "that field")
+        if policy is not None and policy.fill_needs_approval:
+            return _ask(ActionClass.INPUT, f"Type into '{ctrl}'?", "app_type")
+        return _allow(ActionClass.INPUT, f"Typing into '{ctrl}'.", "app_type")
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
     from nikki.agent import tool_registry

@@ -119,6 +119,12 @@ _LOCAL = _specs("windows", [
     ("move_any", I, "personal_info", LOW),
     ("rename_file", I, "personal_info", LOW),
     ("recycle_file", D, "personal_info", MED),
+    ("app_open", N, "win_control", LOW),
+    ("app_focus", N, "win_control", LOW),
+    ("app_close", C, "win_control", MED),
+    ("app_controls", R, "win_control", LOW),
+    ("app_click", C, "win_control", MED),
+    ("app_type", I, "win_control", LOW),
 ])
 
 _MCP = _specs("mcp", [

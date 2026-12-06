@@ -16,7 +16,7 @@ def test_web_goal_parses_through_goals():
 def test_file_goal_parses_through_goals():
     g = goals.parse("rename the PDFs in Downloads by date")
     assert g.domain == "files"
-    assert g.kind == "task"
+    assert g.kind == "rename_by_date"
     assert g.source == "file_goal"
     assert g.wants_action
 

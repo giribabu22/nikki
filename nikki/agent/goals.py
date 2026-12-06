@@ -1,11 +1,3 @@
-"""Unified goal parser (A4): turns a user request into a structured Goal.
-
-Order of checks:
-1. Web goal rules (`web_goal.parse`)
-2. File goal rules (`file_goal.parse` when present, plus basic file-task cues)
-3. Fast action / meta-chat rules
-4. Optional SmolLM classifier ("chat | do | ask") when `allow_llm=True`
-"""
 from __future__ import annotations
 
 import re
@@ -20,6 +12,7 @@ _FILE_TASK_RE = re.compile(
     r"|\b(?:files?|pdfs?|screenshots?|folders?)\b.*\b(?:in|from|to|into|by date|by type)\b",
     re.IGNORECASE,
 )
+_WEB_MIXED_RE = re.compile(r"https?://|\b(?:download|website|web ?page|online|browser)\b|\.(?:com|in|org|test)\b", re.IGNORECASE)
 
 _ACTION_RE = re.compile(
     r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
@@ -75,7 +68,8 @@ def _try_file_goal(text: str) -> Optional[Goal]:
                 source="file_goal",
             )
     if _FILE_TASK_RE.search(text):
-        return Goal(domain="files", kind="task", raw=text, text=web_goal.clean(text), source="file_goal")
+        domain = "general" if _WEB_MIXED_RE.search(text) else "files"
+        return Goal(domain=domain, kind="task", raw=text, text=web_goal.clean(text), source="file_goal")
     return None
 
 

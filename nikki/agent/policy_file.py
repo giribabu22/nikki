@@ -16,7 +16,9 @@ from typing import Any, Optional
 log = logging.getLogger(__name__)
 
 DOWNLOAD_MODES = ("approval", "auto")
+DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")
 _MAX_DOMAINS = 500
+_MAX_FOLDERS = 20
 
 
 def default_path() -> Path:
@@ -45,6 +47,7 @@ class AgentPolicy:
     click_needs_approval: bool = False
     download: str = "approval"
     blocked_domains: frozenset[str] = frozenset()
+    allowed_folders: tuple[str, ...] = DEFAULT_ALLOWED_FOLDERS
     ignored: tuple[str, ...] = field(default=(), compare=False)
 
     def blocks(self, url: str) -> bool:
@@ -62,6 +65,7 @@ class AgentPolicy:
             "click_needs_approval": self.click_needs_approval,
             "download": self.download,
             "blocked_domains": sorted(self.blocked_domains),
+            "allowed_folders": list(self.allowed_folders),
         }
 
 
@@ -76,6 +80,7 @@ def parse(data: Any) -> AgentPolicy:
     click = DEFAULT.click_needs_approval
     download = DEFAULT.download
     domains: set[str] = set()
+    folders = list(DEFAULT_ALLOWED_FOLDERS)
     for key, value in data.items():
         if key == "fill_needs_approval":
             if value is True:
@@ -100,9 +105,16 @@ def parse(data: Any) -> AgentPolicy:
                         domains.add(d)
             else:
                 ignored.append(key)
+        elif key == "allowed_folders":
+            if isinstance(value, list):
+                cleaned = [str(x).strip() for x in value[:_MAX_FOLDERS] if str(x).strip()]
+                if cleaned:
+                    folders = cleaned
+            else:
+                ignored.append(key)
         else:
             ignored.append(key)
-    return AgentPolicy(fill, click, download, frozenset(domains), tuple(sorted(ignored)))
+    return AgentPolicy(fill, click, download, frozenset(domains), tuple(folders), tuple(sorted(ignored)))
 
 
 def load(path: Optional[Path] = None) -> AgentPolicy:

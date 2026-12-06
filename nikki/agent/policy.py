@@ -236,7 +236,8 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
     return _activation(element, page_url, policy, "Clicking")
 
 
-def _windows(action: AgentAction) -> PolicyDecision:
+def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:
+    folders = policy.allowed_folders if policy is not None else None
     if action.tool == "move_file":
         from nikki.agent import files
         from nikki.agent.browser_session import AgentError
@@ -247,6 +248,27 @@ def _windows(action: AgentAction) -> PolicyDecision:
         except AgentError as exc:
             return _never(exc.message, exc.code)
         return _allow(ActionClass.INPUT, f"Moving {src.name} to {target.parent.name}; it can be moved back.", "move_file")
+    if action.tool in ("find_files", "copy_file", "move_any", "rename_file", "recycle_file"):
+        from nikki.agent import files
+        from nikki.agent.browser_session import AgentError
+
+        args = action.args or {}
+        try:
+            if action.tool == "find_files":
+                files._resolve_in_allowed(str(args.get("folder") or "Downloads"), must_exist=True, allow_dir=True, folders=folders)
+                return _allow(ActionClass.READ, "Listing files in allowed folder.", "find_files")
+            if action.tool in ("copy_file", "move_any"):
+                src = files._resolve_in_allowed(str(args.get("source") or ""), must_exist=True, allow_dir=False, folders=folders)
+                files._resolve_in_allowed(str(args.get("destination") or ""), must_exist=False, allow_dir=True, folders=folders)
+                verb = "Copying" if action.tool == "copy_file" else "Moving"
+                return _allow(ActionClass.INPUT, f"{verb} {src.name}; it can be undone.", action.tool)
+            if action.tool == "rename_file":
+                src = files._resolve_in_allowed(str(args.get("source") or ""), must_exist=True, allow_dir=False, folders=folders)
+                return _allow(ActionClass.INPUT, f"Renaming {src.name}; it can be undone.", "rename_file")
+            src = files._resolve_in_allowed(str(args.get("path") or ""), must_exist=True, allow_dir=False, folders=folders)
+            return _ask(ActionClass.DESTRUCTIVE, f"Send '{src.name}' to the Recycle Bin?", "recycle_file")
+        except AgentError as exc:
+            return _never(exc.message, exc.code)
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
     from nikki.agent import tool_registry
@@ -276,7 +298,7 @@ def classify(
     if action.adapter == "browser":
         return _browser(action, element, ctx, pol)
     if action.adapter == "windows":
-        return _windows(action)
+        return _windows(action, pol)
     return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")
 
 

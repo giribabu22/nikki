@@ -114,6 +114,11 @@ _BROWSER = _specs("browser", [
 
 _LOCAL = _specs("windows", [
     ("move_file", I, "personal_info", LOW),
+    ("find_files", R, "personal_info", LOW),
+    ("copy_file", I, "personal_info", LOW),
+    ("move_any", I, "personal_info", LOW),
+    ("rename_file", I, "personal_info", LOW),
+    ("recycle_file", D, "personal_info", MED),
 ])
 
 _MCP = _specs("mcp", [

@@ -56,6 +56,33 @@ LOCAL_SCHEMAS: dict[str, dict] = {
          "destination": {"type": "string", "description": "Folder under the user's home, like Documents/Invoices"}},
         ["source", "destination"],
     ),
+    "find_files": _fn(
+        "find_files", "List files inside an allowed folder (e.g. Downloads, Documents, Desktop).",
+        {"folder": {"type": "string", "description": "Folder name or path, like Downloads"},
+         "pattern": {"type": "string", "description": "Glob pattern like *.pdf (default *)"},
+         "recursive": {"type": "boolean"}},
+        ["folder"],
+    ),
+    "copy_file": _fn(
+        "copy_file", "Copy a file inside allowed folders without overwriting.",
+        {"source": {"type": "string"}, "destination": {"type": "string"}},
+        ["source", "destination"],
+    ),
+    "move_any": _fn(
+        "move_any", "Move a file inside allowed folders without overwriting.",
+        {"source": {"type": "string"}, "destination": {"type": "string"}},
+        ["source", "destination"],
+    ),
+    "rename_file": _fn(
+        "rename_file", "Rename a file inside its allowed folder.",
+        {"source": {"type": "string"}, "new_name": {"type": "string"}},
+        ["source", "new_name"],
+    ),
+    "recycle_file": _fn(
+        "recycle_file", "Send a file inside an allowed folder to the Recycle Bin (always asks first).",
+        {"path": {"type": "string"}},
+        ["path"],
+    ),
 }
 
 FINISH_SCHEMA = _fn(
@@ -127,7 +154,12 @@ class BrowserAdapter:
 class WindowsAdapter:
     name = "windows"
 
-    def __init__(self, client: Any = None, tools: Iterable[str] = (), local: Iterable[str] = ("move_file",)) -> None:
+    def __init__(
+        self,
+        client: Any = None,
+        tools: Iterable[str] = (),
+        local: Iterable[str] = ("move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file"),
+    ) -> None:
         self._client = client
         self.tools = tuple(tools)
         self.local = tuple(n for n in local if n in LOCAL_SCHEMAS)
@@ -163,10 +195,32 @@ class WindowsAdapter:
 
         args = action.args or {}
         try:
-            data = files.move_file(str(args.get("source") or ""), str(args.get("destination") or ""))
+            if action.tool == "move_file":
+                data = files.move_file(str(args.get("source") or ""), str(args.get("destination") or ""))
+                return ToolOutcome(True, f"Moved {data['file']} to {data['folder']}.", data)
+            if action.tool == "find_files":
+                data = files.find_files(
+                    str(args.get("folder") or "Downloads"),
+                    str(args.get("pattern") or "*"),
+                    recursive=bool(args.get("recursive")),
+                )
+                names = ", ".join(item["name"] for item in data["items"][:10]) or "none"
+                return ToolOutcome(True, f"Found {data['count']} file(s): {names}", data)
+            if action.tool == "copy_file":
+                data = files.copy_file(str(args.get("source") or ""), str(args.get("destination") or ""))
+                return ToolOutcome(True, f"Copied {data['file']}.", data)
+            if action.tool == "move_any":
+                data = files.move_any(str(args.get("source") or ""), str(args.get("destination") or ""))
+                return ToolOutcome(True, f"Moved {data['file']}.", data)
+            if action.tool == "rename_file":
+                data = files.rename_file(str(args.get("source") or ""), str(args.get("new_name") or ""))
+                return ToolOutcome(True, f"Renamed to {data['file']}.", data)
+            if action.tool == "recycle_file":
+                data = files.recycle_file(str(args.get("path") or ""))
+                return ToolOutcome(True, f"Sent {data['file']} to the Recycle Bin.", data)
         except AgentError as exc:
             return ToolOutcome(False, exc.message, {}, exc.code)
-        return ToolOutcome(True, f"Moved {data['file']} to {data['folder']}.", data)
+        return ToolOutcome(False, f"{action.tool} isn't available.", {}, "unknown_tool")
 
     def call(self, action: AgentAction) -> ToolOutcome:
         if action.tool in self.local:

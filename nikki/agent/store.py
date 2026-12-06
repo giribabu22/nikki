@@ -243,6 +243,13 @@ class AgentStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def pending_approvals(self) -> list[dict]:
+        rows = self._db.execute(
+            "SELECT * FROM action_approvals WHERE decision = 'pending' AND expires_at > ? ORDER BY created_at",
+            (self._now(),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def create_approval(self, task_id: str, action_id: str, action_hash: str, summary: str, ttl_s: float) -> str:
         approval_id = uuid.uuid4().hex
         now = self._now()

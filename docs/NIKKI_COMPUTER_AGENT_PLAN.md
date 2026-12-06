@@ -25,7 +25,7 @@ orchestrator, and fits everything into the 8 GB, CPU-only budget.
 | A5 Files and apps as agent tools | Safe file operations with undo; app and window control through UIA | M–L | A4 | done |
 | A6 Prove it | 60-goal scenario suite, success rate per model, live smoke | M | A4, A5 | done (60/60 scripted; live CPU model TBD) |
 | **MVP** | A0–A6 | | | |
-| B1 Local API | FastAPI on loopback: tasks, approvals, events, memory | M | A4 | post-MVP |
+| B1 Local API | FastAPI on loopback: tasks, approvals, events, memory | M | A4 | done |
 | B2 Memory into SQLite | Facts, episodes, journal, notes, reminders moved behind their store APIs | M–L | A2 | post-MVP |
 | B3 Office and documents | Word, Excel and PDF read/fill/convert as agent tools | M | A4 | post-MVP |
 | B4 Desktop shell option | Tauri + React UI over the B1 API (only if D1 says so) | L | B1 | post-MVP |

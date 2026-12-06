@@ -246,6 +246,15 @@ def _memory(win, col: QVBoxLayout) -> None:
     col.addLayout(group([recall, model]))
 
 
+_STT_MODES = (
+    ("whisper", "base.en", "cpu", "Local: base.en (CPU, fast)"),
+    ("whisper", "small.en", "cpu", "Local: small.en (CPU, clearer)"),
+    ("whisper", "small.en", "cuda", "Local: small.en (GPU, fast & clear)"),
+    ("whisper", "medium.en", "cuda", "Local: medium.en (GPU, most accurate)"),
+    ("google", "", "", "Cloud: Google Web Speech"),
+)
+
+
 def _voice(win, col: QVBoxLayout) -> None:
     col.addWidget(section("Speaking and listening"))
     voice = _status_row("speaker", "pink", "Nikki's voice", "Checking…")
@@ -254,11 +263,45 @@ def _voice(win, col: QVBoxLayout) -> None:
     win._tts_download_btn.clicked.connect(win._on_download_tts)
     win._tts_test_btn = voice.trail(_button("Test", "text", "speaker"))
     win._tts_test_btn.clicked.connect(win._on_test_voice)
-    stt = _status_row("mic", "green", "Understanding your speech", "Checking…")
-    win._stt_status_lbl = stt.sub
-    win._stt_download_btn = stt.trail(_button("Download"))
+    stt_row = _status_row("mic", "green", "Understanding your speech", "Checking…")
+    win._stt_status_lbl = stt_row.sub
+    win._stt_mode_combo = QComboBox()
+    for _b, _m, _d, label in _STT_MODES:
+        win._stt_mode_combo.addItem(label)
+    cur_b = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
+    cur_m = os.getenv("NIKKI_STT_MODEL", "base.en").strip()
+    cur_d = os.getenv("NIKKI_STT_DEVICE", "cpu").strip().lower()
+    idx = 0
+    if cur_b == "google":
+        idx = len(_STT_MODES) - 1
+    else:
+        for i, (b, m, d, _l) in enumerate(_STT_MODES):
+            if b == "whisper" and m == cur_m and d == cur_d:
+                idx = i
+                break
+    win._stt_mode_combo.setCurrentIndex(idx)
+
+    def _on_stt_mode(i: int) -> None:
+        if i < 0 or i >= len(_STT_MODES):
+            return
+        b, m, d, label = _STT_MODES[i]
+        persist = getattr(win, "_persist_env_value", None)
+        if persist is not None:
+            persist("NIKKI_STT_BACKEND", b)
+            if m:
+                persist("NIKKI_STT_MODEL", m)
+            if d:
+                persist("NIKKI_STT_DEVICE", d)
+        from nikki.interaction import stt
+
+        stt.reload_config()
+        win._stt_status_lbl.setText(f"Switched to {label}")
+
+    win._stt_mode_combo.currentIndexChanged.connect(_on_stt_mode)
+    stt_row.trail(win._stt_mode_combo)
+    win._stt_download_btn = stt_row.trail(_button("Download"))
     win._stt_download_btn.clicked.connect(win._on_download_stt)
-    col.addLayout(group([voice, stt]))
+    col.addLayout(group([voice, stt_row]))
     win._tts_progress = _progress()
     win._stt_progress = _progress()
     col.addWidget(win._tts_progress)

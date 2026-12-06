@@ -419,3 +419,32 @@ def test_without_an_nvidia_driver_neither_the_gpu_nor_torch_is_touched(monkeypat
     assert stt._load_whisper() is not None
     assert tried == [("tiny.en", "cpu", "int8")]
     assert imported == []
+
+
+def test_transcribe_passes_initial_prompt_and_reload_config_updates(monkeypatch):
+    import speech_recognition as sr
+
+    seen = {}
+
+    class Model:
+        def transcribe(self, samples, **kwargs):
+            seen.update(kwargs)
+            seg = SimpleNamespace(text="search flipkart for earbuds", no_speech_prob=0.05, avg_logprob=-0.2, compression_ratio=1.1)
+            return [seg], None
+
+    audio = sr.AudioData(b"\x00\x00" * 1600, 16_000, 2)
+    out = stt._transcribe_whisper(audio, Model())
+    assert out == "search flipkart for earbuds"
+    assert "Flipkart" in seen.get("initial_prompt", "")
+
+    monkeypatch.setenv("NIKKI_STT_BACKEND", "google")
+    monkeypatch.setenv("NIKKI_STT_MODEL", "small.en")
+    monkeypatch.setenv("NIKKI_STT_DEVICE", "cuda")
+    stt.reload_config()
+    assert stt.STT_BACKEND == "google"
+    assert stt.STT_MODEL == "small.en"
+    assert stt.STT_DEVICE == "cuda"
+    monkeypatch.delenv("NIKKI_STT_BACKEND", raising=False)
+    monkeypatch.delenv("NIKKI_STT_MODEL", raising=False)
+    monkeypatch.delenv("NIKKI_STT_DEVICE", raising=False)
+    stt.reload_config()

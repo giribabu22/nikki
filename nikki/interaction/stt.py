@@ -62,6 +62,11 @@ _device_resolved = False
 
 
 _NO_SPEECH_PROB = 0.6
+DEFAULT_STT_PROMPT = (
+    "Nikki, Flipkart, Amazon, YouTube, GitHub, Notepad, Calculator, "
+    "Downloads, Documents, Desktop, WhatsApp, Chrome, Edge."
+)
+STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
 
 _whisper_model = None
 _whisper_failed: str | None = None
@@ -137,6 +142,22 @@ def warmup(blocking: bool = True, force_retry: bool = False) -> bool:
     return ready()
 
 
+def reload_config() -> None:
+    """Refresh STT_BACKEND / STT_MODEL / STT_DEVICE / STT_PROMPT from env and
+    clear the cached Whisper model so the next listen loads the new choice."""
+    global STT_BACKEND, STT_MODEL, STT_DEVICE, STT_PROMPT, _whisper_model, _whisper_failed, _preload_started
+    from nikki.core import config as cfg
+
+    with _whisper_lock:
+        STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
+        STT_MODEL = os.getenv("NIKKI_STT_MODEL", cfg.STT_MODEL).strip() or "base.en"
+        STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", cfg.STT_DEVICE).strip().lower() or "cpu"
+        STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
+        _whisper_model = None
+        _whisper_failed = None
+        _preload_started = False
+
+
 def preload() -> None:
     """Start loading the local model in the background now, so the first
     listen doesn't pay for it (on the very first run that is a download)."""
@@ -160,7 +181,10 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
     global last_confidence
     raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    segments, _info = model.transcribe(samples, language="en", vad_filter=True, condition_on_previous_text=False)
+    kwargs: dict = {"language": "en", "vad_filter": True, "condition_on_previous_text": False}
+    if STT_PROMPT:
+        kwargs["initial_prompt"] = STT_PROMPT
+    segments, _info = model.transcribe(samples, **kwargs)
     kept_parts: list[str] = []
     probs: list[float] = []
     for s in segments:

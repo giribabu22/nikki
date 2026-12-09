@@ -214,9 +214,9 @@ def open_book_search(browser: Browser, book: str) -> None:
     tts.say(f"Looking for the book {book}")
     page = browser.new_page(f"https://www.google.com/search?tbm=bks&q={quote_plus(book)}")
     try:
-        page.locator("div.VvrH3b").first.click(timeout=8_000)
+        page.locator("#search a:has(h3)").first.click(timeout=8_000)
     except _pw_timeout():
-        pass
+        tts.say("I opened the book results but couldn't open the first one.")
 
 
 _KNOWN_SITES = {

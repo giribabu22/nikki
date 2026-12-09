@@ -72,7 +72,9 @@ def test_weekly_and_daily_coverage(tmp_path):
     store = LearningStore(tmp_path / "l.json")
     store.start("numpy")
     store.start("python")
-    now = time.time()
+    from datetime import datetime
+
+    now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
     store.cover("numpy", "array creation", now - 8 * 86400)
     store.cover("numpy", "indexing and slicing", now - 3600)
     store.cover("python", "comprehensions", now - 2 * 86400)

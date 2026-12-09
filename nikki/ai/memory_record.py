@@ -24,7 +24,11 @@ class MemoryRecord:
     confidence: float = 1.0
     importance: float = 0.5
     created_at: float = field(default_factory=time.time)
-    last_used_at: float = field(default_factory=time.time)
+    last_used_at: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.last_used_at is None:
+            self.last_used_at = self.created_at
 
     def touch(self, now: float | None = None) -> None:
         """Marks this record as just-referenced -- recently-used memories

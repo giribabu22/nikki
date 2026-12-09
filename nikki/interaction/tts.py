@@ -44,6 +44,9 @@ from typing import Any
 import numpy as np
 
 
+_MISSING = object()
+
+
 class _LazySoundDevice:
     """Proxy that defers importing sounddevice until first used.
     Avoids ~300 ms PortAudio device probe on the main thread during startup."""
@@ -62,8 +65,20 @@ class _LazySoundDevice:
     def __getattr__(self, name: str):
         return getattr(self._load(), name)
 
-    def __setattr__(self, name: str, value):
-        setattr(self._load(), name, value)
+    def __setattr__(self, name: str, value: Any):
+        real = self._load()
+        originals = self.__dict__.setdefault("_originals", {})
+        if name not in originals:
+            originals[name] = getattr(real, name, _MISSING)
+        setattr(real, name, value)
+
+    def __delattr__(self, name: str):
+        real = self._load()
+        original = self.__dict__.setdefault("_originals", {}).pop(name, _MISSING)
+        if original is _MISSING:
+            delattr(real, name)
+        else:
+            setattr(real, name, original)
 
 
 sd: Any = _LazySoundDevice()

@@ -359,7 +359,7 @@ def install_ollama(
     try:
         if progress_cb:
             progress_cb(100, "Installing Ollama…")
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         result = subprocess.run([str(target), *_SILENT_INSTALL_ARGS], timeout=_INSTALL_TIMEOUT_S, creationflags=flags)
         if result.returncode != 0:
             return False, f"the Ollama installer exited with code {result.returncode}"

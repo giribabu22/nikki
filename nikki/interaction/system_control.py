@@ -18,6 +18,10 @@ from typing import Any
 import psutil
 
 
+_FALLBACK_SIZE = (1920, 1080)
+_MISSING = object()
+
+
 class _LazyPyAutoGUI:
     """Proxy that defers importing pyautogui + pyscreeze until first used.
     Avoids ~385 ms dependency import on the main thread during startup."""
@@ -45,7 +49,10 @@ class _LazyPyAutoGUI:
                 return (w, h)
         except Exception:
             pass
-        return getattr(self._load(), "size")()
+        try:
+            return getattr(self._load(), "size")()
+        except Exception:
+            return _FALLBACK_SIZE
 
     def __getattr__(self, name: str):
         return getattr(self._load(), name)
@@ -53,8 +60,23 @@ class _LazyPyAutoGUI:
     def __setattr__(self, name: str, value: Any):
         if self.__dict__["_real"] is None:
             self.__dict__["_pending"][name] = value
+            return
+        real = self.__dict__["_real"]
+        originals = self.__dict__.setdefault("_originals", {})
+        if name not in originals:
+            originals[name] = getattr(real, name, _MISSING)
+        setattr(real, name, value)
+
+    def __delattr__(self, name: str):
+        if self.__dict__["_real"] is None and name in self.__dict__["_pending"]:
+            del self.__dict__["_pending"][name]
+            return
+        real = self._load()
+        original = self.__dict__.setdefault("_originals", {}).pop(name, _MISSING)
+        if original is _MISSING:
+            delattr(real, name)
         else:
-            setattr(self.__dict__["_real"], name, value)
+            setattr(real, name, original)
 
 
 pyautogui: Any = _LazyPyAutoGUI()

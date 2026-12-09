@@ -18,6 +18,9 @@ from nikki.core import debug_log, permissions
 from nikki.core.config import CAMERA_BACKEND, CAMERA_FPS, CAMERA_HEIGHT, CAMERA_INDEX, CAMERA_WIDTH
 
 
+_MISSING = object()
+
+
 class _LazyCV2:
     """Proxy that defers importing cv2 until first used.
     Avoids ~340 ms dependency import on the main thread during startup."""
@@ -37,7 +40,19 @@ class _LazyCV2:
         return getattr(self._load(), name)
 
     def __setattr__(self, name: str, value: Any):
-        setattr(self._load(), name, value)
+        real = self._load()
+        originals = self.__dict__.setdefault("_originals", {})
+        if name not in originals:
+            originals[name] = getattr(real, name, _MISSING)
+        setattr(real, name, value)
+
+    def __delattr__(self, name: str):
+        real = self._load()
+        original = self.__dict__.setdefault("_originals", {}).pop(name, _MISSING)
+        if original is _MISSING:
+            delattr(real, name)
+        else:
+            setattr(real, name, original)
 
 
 cv2: Any = _LazyCV2()

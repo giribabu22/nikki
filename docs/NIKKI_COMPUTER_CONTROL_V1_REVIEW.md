@@ -71,7 +71,7 @@ All seven are built, each in its own commit, with the recommended answers to E1â
 | C5 | 2a2dd91 | Live check: a page loaded inside the container, and private addresses were refused, including a page's own navigation. The address check runs on each request the remote page makes, with a DNS lookup cached per host. It can't stop a host that changes its DNS answer to a private address after the first lookup |
 | C6 | 12537eb | Tools are `mybrowser_*`, offered only when the goal names the user's own browser. The bridge is `@playwright/mcp@0.0.86`, pinned. Its tool names and arguments were checked against the live bridge. Pairing with the extension has not been run, because it needs the user. Setup is in `docs/USER_BROWSER_SETUP.md` |
 
-E6, the Playwright upgrade, is still open.
+E6 (2026-12-09): Playwright 1.49.0 â†’ 1.65.2 for the Python package, the `run-server` command and the Docker image (`v1.65.2-noble`). By then Edge 158 already ran under 1.49, so the reason is the browsers Nikki ships. Playwright's fallback Chromium and the container's Chromium were a year behind (131), and the agent opens arbitrary web pages with them. Under 1.65.2 these checks passed: Edge 158 on this PC, Chromium 159 in the container, and the address guard in both. A client and container on different versions now get a message naming both versions, instead of "the container isn't running".
 
 ## Decisions to confirm
 

@@ -41,7 +41,7 @@ and tells you how to start it. Nikki never quietly falls back to the browser on 
 ## Version
 
 The image tag and the `playwright@` version in the command must match the Python `playwright` package
-(1.49.0 in `requirements.txt`). Upgrade all three together.
+(1.65.2 in `requirements.txt`). Upgrade all three together.
 
 ## Security notes
 

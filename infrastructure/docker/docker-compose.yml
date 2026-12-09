@@ -2,13 +2,13 @@ name: nikki
 
 services:
   nikki-browser:
-    image: mcr.microsoft.com/playwright:v1.49.0-noble
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
     container_name: nikki-browser
     init: true
     restart: unless-stopped
     user: pwuser
     working_dir: /home/pwuser
-    command: ["/bin/sh", "-c", "npx -y playwright@1.49.0 run-server --port 3100 --host 0.0.0.0"]
+    command: ["/bin/sh", "-c", "npx -y playwright@1.65.2 run-server --port 3100 --host 0.0.0.0"]
     ports:
       - "127.0.0.1:3100:3100"
     shm_size: 1gb

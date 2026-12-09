@@ -34,7 +34,7 @@ This turns the "Optimized Browser Agent" proposal into changes against the code 
    - (c) Keyboard tab control of the user's own Chrome or Edge through `window_controller`.
 
    The agent becomes a fourth path. It **must not share profile (a)**, because Chromium locks a profile to one process.
-3. **Playwright is already a pinned, bundled dependency**: `playwright==1.49.0`, listed in [nikki.spec](../packaging/nikki.spec) and [nikki_slim.spec](../packaging/nikki_slim.spec). Node is **not** shipped by either installer.
+3. **Playwright is already a pinned, bundled dependency**: `playwright==1.49.0` (1.65.2 since 2026-12-09), listed in [nikki.spec](../packaging/nikki.spec) and [nikki_slim.spec](../packaging/nikki_slim.spec). Node is **not** shipped by either installer.
 4. **`@playwright/mcp` is pre-1.0** (0.0.86 on npm, 2026-11-18) and depends on `playwright@1.66.0-alpha`. It needs Node ≥ 20. Its tool set includes arbitrary-JavaScript tools such as `browser_evaluate`.
 5. **The planner loop is short by design.** It has `_MAX_PLANNER_STEPS = 5`, a 15 s timeout per round in `chat_with_tools`, and a 10 s default MCP tool timeout ([tool_executor.py:41](../nikki/core/mcp/tool_executor.py#L41)).
 

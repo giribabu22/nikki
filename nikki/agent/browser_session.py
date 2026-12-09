@@ -28,6 +28,21 @@ ISOLATED_DOWN = (
     "'docker compose -f infrastructure/docker/docker-compose.yml up -d', "
     "or switch back to the browser on this PC in Hub, Tasks."
 )
+_VERSIONS = re.compile(r"server version:\s*v?([\d.]+).*?client version:\s*v?([\d.]+)", re.IGNORECASE | re.DOTALL)
+
+
+def isolated_connect_error(exc: BaseException) -> AgentError:
+    text = str(exc)
+    if "version mismatch" not in text.lower() and "428" not in text:
+        return AgentError("isolated_browser_down", ISOLATED_DOWN)
+    found = _VERSIONS.search(text)
+    server, client = found.groups() if found else ("another version", "this version")
+    return AgentError(
+        "isolated_browser_version",
+        f"My isolated browser runs Playwright {server}, but I have {client}. Update me with "
+        "'pip install -r requirements.txt' and restart, or use the image tag that matches in "
+        "infrastructure/docker/docker-compose.yml.",
+    )
 SNAPSHOT_CHAR_CAP = 4800
 _MAX_RESULTS = 8
 _ACTION_TIMEOUT_MS = 8_000
@@ -226,7 +241,7 @@ class AgentBrowser:
                 self._remote = await self._pw.chromium.connect(self.ws_endpoint, timeout=8000)
             except Exception as exc:
                 await self._stop_playwright()
-                raise AgentError("isolated_browser_down", ISOLATED_DOWN) from exc
+                raise isolated_connect_error(exc) from exc
             self._remote.on("disconnected", lambda *_: self._mark_gone())
             self.downloads.mkdir(parents=True, exist_ok=True)
             self.context = await self._remote.new_context(

@@ -51,6 +51,15 @@ def test_container_down_stops_with_how_to_start_it(tmp_path):
     assert browser._pw is None and browser._remote is None
 
 
+def test_version_mismatch_is_named_instead_of_saying_the_container_is_down():
+    banner = ("WebSocket error: ws://127.0.0.1:3100/ 428 Precondition Required\n"
+              "Playwright version mismatch:\n  - server version: v1.65\n  - client version: v1.49\n")
+    err = bs.isolated_connect_error(Exception(banner))
+    assert err.code == "isolated_browser_version"
+    assert "1.65" in err.message and "1.49" in err.message and "requirements.txt" in err.message
+    assert bs.isolated_connect_error(Exception("connect ECONNREFUSED 127.0.0.1:3100")).code == "isolated_browser_down"
+
+
 class FakeRoute:
     def __init__(self):
         self.result = None

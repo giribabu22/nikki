@@ -133,13 +133,13 @@ def test_open_app_returns_false_when_not_found(monkeypatch, tmp_path):
 def test_open_app_launches_the_resolved_shortcut(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
-    (start_menu / "Notepad.lnk").write_text("")
+    (start_menu / "Slack.lnk").write_text("")
     monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     started = []
     monkeypatch.setattr(app_launcher.os, "startfile", lambda path: started.append(path))
-    assert app_launcher.open_app("notepad") is True
-    assert started and "Notepad.lnk" in started[0]
+    assert app_launcher.open_app("slack") is True
+    assert started and "Slack.lnk" in started[0]
 
 
 def test_open_common_folder_returns_false_off_windows(monkeypatch):
@@ -166,3 +166,43 @@ def test_open_common_folder_missing_folder_returns_false(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     monkeypatch.setattr(app_launcher.Path, "home", staticmethod(lambda: tmp_path))
     assert app_launcher.open_common_folder("downloads") is False
+
+
+
+def test_built_in_apps_launch_by_program_not_fuzzy_shortcut(monkeypatch, tmp_path):
+    start_menu = tmp_path / "StartMenu"
+    start_menu.mkdir()
+    for name in ("OneNote", "Narrator", "pgAdmin 4", "Steps Recorder", "WSL Settings"):
+        (start_menu / f"{name}.lnk").write_text("")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
+    assert app_launcher.resolve("Notepad") == "notepad.exe"
+    assert app_launcher.resolve("calculator") == "calc.exe"
+    assert app_launcher.resolve("calc.exe") == "calc.exe"
+    assert app_launcher.resolve("Paint") == "mspaint.exe"
+    assert app_launcher.resolve("settings") == "ms-settings:"
+    assert app_launcher.resolve("explorer") == "explorer.exe"
+
+
+def test_loose_fuzzy_matches_are_refused(monkeypatch, tmp_path):
+    start_menu = tmp_path / "StartMenu"
+    start_menu.mkdir()
+    (start_menu / "Steps Recorder.lnk").write_text("")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
+    assert app_launcher.resolve("VS Code") is None
+
+
+def test_vs_code_aliases_find_the_visual_studio_code_shortcut(monkeypatch, tmp_path):
+    start_menu = tmp_path / "StartMenu"
+    start_menu.mkdir()
+    (start_menu / "Visual Studio Code.lnk").write_text("")
+    (start_menu / "Free Claude Code.lnk").write_text("")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
+    for name in ("VS Code", "code", "vscode", "Visual Studio Code"):
+        assert app_launcher.resolve(name).endswith("Visual Studio Code.lnk"), name
+
+
+def test_canonical_name_folds_aliases_and_exe():
+    assert app_launcher.canonical_name("Calc.exe") == "calculator"
+    assert app_launcher.canonical_name("  File   Explorer ") == "file explorer"
+    assert app_launcher.canonical_name("VSCode") == "vs code"
+    assert app_launcher.canonical_name("Spotify") == "spotify"

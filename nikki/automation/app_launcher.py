@@ -5,6 +5,10 @@ Indexes the same Start Menu shortcut folders the Windows key search does
 against shortcut names, and launches the .lnk directly via os.startfile --
 Windows resolves the shortcut, so there's no need for pywin32 to read .lnk
 targets or a slower whole-filesystem .exe crawl.
+
+Built-in Windows apps (Notepad, Calculator, Paint, ...) are mostly Store
+apps with no shortcut there, so they launch by their own program name
+instead; fuzzy matching used to turn "notepad" into OneNote.
 """
 from __future__ import annotations
 
@@ -19,7 +23,43 @@ _START_MENU_DIRS = [
     Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
 ]
 
-_MATCH_CUTOFF = 0.55
+_MATCH_CUTOFF = 0.75
+
+SYSTEM_APPS = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "paint": "mspaint.exe",
+    "file explorer": "explorer.exe",
+    "command prompt": "cmd.exe",
+    "powershell": "powershell.exe",
+    "windows terminal": "wt.exe",
+    "task manager": "taskmgr.exe",
+    "control panel": "control.exe",
+    "settings": "ms-settings:",
+    "snipping tool": "snippingtool.exe",
+}
+
+ALIASES = {
+    "calc": "calculator",
+    "mspaint": "paint",
+    "explorer": "file explorer",
+    "cmd": "command prompt",
+    "terminal": "windows terminal",
+    "wt": "windows terminal",
+    "taskmgr": "task manager",
+    "code": "vs code",
+    "vscode": "vs code",
+    "visual studio code": "vs code",
+    "windows settings": "settings",
+}
+
+_START_MENU_NAMES = {"vs code": "visual studio code"}
+
+
+def canonical_name(app_name: str) -> str:
+    name = re.sub(r"\.exe$", "", str(app_name or "").strip().lower())
+    name = " ".join(re.split(r"[^a-z0-9+]+", name)).strip()
+    return ALIASES.get(name, ALIASES.get(name.replace(" ", ""), name))
 _INDEX_MAX_AGE_S = 600
 _FORCE_REBUILD_MIN_GAP_S = 30
 
@@ -87,13 +127,23 @@ def find(app_name: str) -> Path | None:
     return result
 
 
+def resolve(app_name: str) -> str | None:
+    name = canonical_name(app_name)
+    if not name:
+        return None
+    if name in SYSTEM_APPS:
+        return SYSTEM_APPS[name]
+    path = find(_START_MENU_NAMES.get(name, name)) or find(app_name)
+    return str(path) if path is not None else None
+
+
 def open_app(app_name: str) -> bool:
     if os.name != "nt":
         return False
-    path = find(app_name)
-    if path is None:
+    target = resolve(app_name)
+    if target is None:
         return False
-    os.startfile(str(path))
+    os.startfile(target)
     return True
 
 

@@ -152,7 +152,7 @@ def test_named_topic_starts_it_and_weak_areas_steer_the_choice(run):
 def test_several_topics_rotate_to_the_one_practised_least_recently(run):
     run("i'm learning numpy")
     run("i'm learning python")
-    run.state.learning.cover("numpy", "array creation", now=time.time())
+    run.state.learning.cover("numpy", "array creation", now=time.time() + 60)
     assert run("give me an exercise").startswith("Next in python is functions and scope")
 
 

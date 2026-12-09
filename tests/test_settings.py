@@ -9,6 +9,12 @@ ROOT = Path(__file__).resolve().parent.parent
 _QUOTED = re.compile(r"[\"'](NIKKI_[A-Z0-9_]+)[\"']")
 
 
+def _keystore_only() -> set[str]:
+    from nikki.api.auth import TOKEN_KEY
+
+    return {TOKEN_KEY}
+
+
 def _names_used_in_code() -> set[str]:
     found = set()
     for path in (ROOT / "nikki").rglob("*.py"):
@@ -17,7 +23,7 @@ def _names_used_in_code() -> set[str]:
 
 
 def test_every_setting_the_code_reads_is_registered():
-    missing = sorted(_names_used_in_code() - set(settings.SETTINGS))
+    missing = sorted(_names_used_in_code() - set(settings.SETTINGS) - _keystore_only())
     assert not missing, f"add to nikki/core/settings.py: {missing}"
 
 

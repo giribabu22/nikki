@@ -176,6 +176,7 @@ def test_check_for_updates_intent_speaks_status(tmp_path, monkeypatch):
 
 
 def test_crash_reporter_scrubs_secrets_and_respects_opt_in(tmp_path, monkeypatch):
+    monkeypatch.delenv("NIKKI_CRASH_REPORTS", raising=False)
     posted = []
     monkeypatch.setattr(
         crash_reporter.requests,

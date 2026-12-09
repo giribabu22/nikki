@@ -11,6 +11,8 @@ TRY_SAYING = (
     ("flash", "green", "Check my CPU load, RAM usage, and battery", "A quick report on how your PC is doing."),
     ("tasks", "teal", "Check my WiFi status and ping google.com", "Tests your internet and finds Windows problems."),
     ("folder", "orange", "Organize my Downloads folder", "Sorts files into folders, after asking you first."),
+    ("tasks", "blue", "Research the best budget earbuds, then open the second link",
+     "She reads real pages, cites them, and takes follow-ups. Hub › Tasks shows every link."),
     ("calendar", "blue", "What's the weather today?", "The forecast for your home city."),
     ("music", "pink", "Play chill lo-fi study beats on YouTube", "Music, hands-free."),
     ("timer", "teal", "Set a timer for 15 minutes", "She speaks up when time is up."),
@@ -27,7 +29,7 @@ _SECTION_ICONS = {
     "reminders": ("timer", "teal"), "daily": ("calendar", "blue"), "mood": ("shield", "purple"),
     "memory": ("brain", "pink"), "just talking": ("chat", "teal"), "talking to": ("chat", "blue"),
     "camera": ("camera", "orange"), "gold": ("star", "orange"), "appearance": ("palette", "pink"),
-    "behavior": ("emoji", "purple"), "moves": ("moves", "teal"),
+    "behavior": ("emoji", "purple"), "moves": ("moves", "teal"), "web tasks": ("tasks", "teal"),
 }
 
 _TALK_ICONS = {

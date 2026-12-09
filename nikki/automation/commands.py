@@ -104,6 +104,19 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "ask nikki <anything>",
     ]),
 
+    ("Web Tasks (my own browser)", [
+        "research <topic> / compare <this> and <that>",
+        "go to <site> and <do something> / start a task: <goal>",
+        "open the second link / read the other results",
+        "what links did you find",
+        "go back  (during or just after a web task)",
+        "click <thing> / scroll down / search for <words> instead  (while a task runs)",
+        "after that research <topic> / instead, research <topic>",
+        "pause the task / resume the task / take control",
+        "stop the task / what are you doing",
+        "stop everything  (or Ctrl+Alt+Shift+X)",
+    ]),
+
     ("PC Checks & Tools", [
         "wifi status / what's my wifi signal",
         "ping <host> (e.g. ping google.com)",

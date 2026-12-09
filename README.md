@@ -225,11 +225,22 @@ example.com and find the pricing"* or *"use your browser to ..."*.
   *"take control"* work by voice. The Hub's **Tasks** page shows each step,
   past tasks and the limits; `data/automation_policy.json` can only make her
   ask more often, never less.
+- Follow-ups work by voice, typed chat or buttons in **Tasks**:
+  - While a task runs, tell it what to do next: *"click the reviews tab"*,
+    *"scroll down"*, *"go back"*, *"search for red shoes instead"*.
+  - After research, every link she found is listed with ✓ for the ones she
+    read: say *"open the second link"*, *"read the other results"* or *"what
+    links did you find"*. These follow-ups work for 15 minutes after a task.
+  - *"After that research ..."* lines up the next task, and *"instead,
+    research ..."* switches now. *"Stop everything"* also drops what's lined
+    up.
+- You can type a task straight into the Tasks page, choose research or "do it
+  in the browser", and change the step, time and page limits there.
 - She says "done" only when every step was checked against the page or the
   file system. Local and private addresses are never opened, and downloads
   stay in `Downloads/NikkiDownloads` until she moves one into Documents,
   Desktop, Pictures, Music, Videos or Downloads.
-- Limits live in `.env` (`NIKKI_AGENT_*`). Cost and speed are in
+- Limits live in `.env` (`NIKKI_AGENT_*`) and in Hub › Tasks › Limits. Cost and speed are in
   [docs/AGENT_MEASUREMENTS.md](docs/AGENT_MEASUREMENTS.md); the design is in
   [docs/NIKKI_BROWSER_AGENT_PLAN.md](docs/NIKKI_BROWSER_AGENT_PLAN.md).
 

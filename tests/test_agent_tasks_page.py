@@ -58,6 +58,38 @@ class FakeControl:
         self.calls.append("restart_browser_helper")
         return True
 
+    _wired_state = "STATE"
+    queue: list = []
+
+    def start(self, state, goal, kind=None):
+        self.calls.append(("start", state, goal, kind))
+        return True, "On it."
+
+    def research_next(self, state, goal, mode="after"):
+        self.calls.append(("next", goal, mode))
+        self.queue = [*self.queue, goal]
+        return True, f"Got it. I'll do '{goal}' next."
+
+    def steer(self, text):
+        self.calls.append(("steer", text))
+        return True, "Okay, doing that next."
+
+    def go_back(self, state):
+        self.calls.append(("back", state))
+        return True, "Going back."
+
+    def open_link(self, state, which):
+        self.calls.append(("open_link", which))
+        return True, "Opening it."
+
+    def queued_goals(self):
+        return list(self.queue)
+
+    def clear_queue(self):
+        self.calls.append("clear_queue")
+        self.queue = []
+        return True, "Cleared."
+
 
 class FakeDocker:
     SERVICES = {"nikki-browser": "Isolated browser", "nikki-search": "Search (SearXNG)"}
@@ -369,3 +401,99 @@ def test_use_local_searxng_sets_the_search_provider(env):
     cfg = web_search.load_config(env.search_path)
     assert cfg.provider == "searxng" and cfg.searxng_url == "http://localhost:8080"
     assert "Start Search (SearXNG)" in p.search_note.text()
+
+
+def make_runner(env, script):
+    return TaskRunner(step_model=script, text_model=lambda m, n: None, adapters={"browser": FakeBrowser()},
+                      store=env.store, broker=ApprovalBroker(env.store), policy_loader=lambda: AgentPolicy(), max_steps=10)
+
+
+def _wait_ui(pred, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if pred():
+            return True
+        _pump(0.05)
+    return False
+
+
+def test_typing_a_task_starts_it_or_lines_it_up(env):
+    page = env.page
+    page.start_typed_task()
+    assert "Type what" in page.action_label.text() and env.control.calls == []
+    page.task_edit.setText("compare the pixel 10 and iphone 17")
+    page.kind_combo.setCurrentIndex(page.kind_combo.findData("research"))
+    page.start_task_btn.click()
+    assert env.control.calls[-1] == ("start", "STATE", "compare the pixel 10 and iphone 17", "research")
+    assert page.task_edit.text() == ""
+    page.task_edit.setText("research cheap flights to goa")
+    page.queue_task_btn.click()
+    assert env.control.calls[-1] == ("next", "research cheap flights to goa", "after")
+    assert "research cheap flights to goa" in page.queue_label.text()
+    page.clear_queue_btn.click()
+    assert "clear_queue" in env.control.calls and page.queue_label.text() == "Up next: nothing"
+
+
+def test_steering_and_going_back_need_a_running_browser_task(env):
+    page = env.page
+    assert not page.steer_btn.isEnabled() and not page.back_btn.isEnabled()
+    release = threading.Event()
+    runner = make_runner(env, Script(call("browser_open", url=SHOP), finish(), gate=lambda n: release.wait(5)))
+    env.holder["runner"] = runner
+    runner.start("browse the shop", task_type="interactive")
+    try:
+        assert _wait_ui(lambda: page.refresh() or page.steer_btn.isEnabled())
+        page.steer_edit.setText("click the reviews tab")
+        page.steer_btn.click()
+        assert ("steer", "click the reviews tab") in env.control.calls and page.steer_edit.text() == ""
+        page.back_btn.click()
+        assert ("back", "STATE") in env.control.calls
+    finally:
+        release.set()
+        runner.join(5)
+
+
+def test_links_from_the_last_search_can_be_read_or_opened(env, monkeypatch):
+    page = env.page
+    view = {"links": [{"url": "https://www.alpha.example.test/a", "title": "Alpha", "tried": True},
+                      {"url": "https://beta.example.test/b", "title": "", "tried": False}]}
+    view.update(task_id="t1", goal="compare", status="completed", reason="", steps=[], step_count=0, budget=10,
+                verdict="verified", summary="", pending_approval=None, task_type="research", sources=[])
+    env.holder["runner"] = SimpleNamespace(task_id="t1", active=False, view=lambda: dict(view), add_listener=lambda fn: None)
+    page.refresh()
+    assert [page.links_list.item(i).text() for i in range(2)] == [
+        "✓ 1. Alpha  —  alpha.example.test", "○ 2. beta.example.test"]
+    assert page.open_other_btn.isEnabled()
+    page.open_link_btn.click()
+    assert "Pick a link" in page.action_label.text()
+    page.links_list.setCurrentRow(1)
+    page.open_link_btn.click()
+    assert ("open_link", 1) in env.control.calls
+    page.open_other_btn.click()
+    assert ("open_link", "other") in env.control.calls
+    opened = []
+    import webbrowser
+
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url))
+    page.show_link_btn.click()
+    assert opened == ["https://beta.example.test/b"]
+    view["links"] = []
+    page.refresh()
+    assert page.links_list.count() == 0 and not page.open_link_btn.isEnabled()
+
+
+def test_limits_are_editable_and_reach_the_runner(env, monkeypatch):
+    for key in ("NIKKI_AGENT_MAX_STEPS", "NIKKI_AGENT_TIME_CAP_S", "NIKKI_AGENT_RESEARCH_PAGES"):
+        monkeypatch.delenv(key, raising=False)
+    runner = make_runner(env, Script(finish()))
+    env.holder["runner"] = runner
+    page = env.page
+    page.limit_spins["NIKKI_AGENT_MAX_STEPS"].setValue(12)
+    page.limit_spins["NIKKI_AGENT_TIME_CAP_S"].setValue(4)
+    page.limit_spins["NIKKI_AGENT_RESEARCH_PAGES"].setValue(5)
+    page.save_limits_btn.click()
+    assert ("NIKKI_AGENT_TIME_CAP_S", "240") in env.env_writes
+    assert runner.max_steps == 12 and runner.time_cap_s == 240.0 and runner.research_pages == 5
+    assert "Saved" in page.limits_note.text()
+    assert any("5 pages" in lbl.text() for lbl in page.limit_labels)
+

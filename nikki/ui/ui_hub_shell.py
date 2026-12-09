@@ -333,7 +333,7 @@ def _tasks_available() -> bool:
 def _build_tasks(win) -> QWidget:
     from nikki.ui.ui_agent_tasks import AgentTasksPage
 
-    tasks = AgentTasksPage()
+    tasks = AgentTasksPage(state_getter=lambda: getattr(getattr(win, "_worker", None), "state", None))
     scrolled = getattr(win, "_scrolled", None)
     return scrolled(tasks) if scrolled is not None else tasks
 

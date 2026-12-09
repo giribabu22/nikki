@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -124,6 +125,29 @@ def limits_text() -> list[str]:
     ]
 
 
+TIPS = (
+    "While a task runs: 'click the reviews tab', 'scroll down', 'go back', 'search for … instead'.",
+    "After research: 'open the second link', 'read the other results', 'what links did you find'.",
+    "Line up more: 'after that research …', or 'instead, research …' to switch now.",
+    "'Stop everything' or Ctrl+Alt+Shift+X stops it all at once.",
+)
+
+LIMIT_KEYS = (
+    ("NIKKI_AGENT_MAX_STEPS", "Steps per task", 5, 200, "max_steps"),
+    ("NIKKI_AGENT_TIME_CAP_S", "Minutes per task", 1, 60, "time_cap_s"),
+    ("NIKKI_AGENT_RESEARCH_PAGES", "Pages research reads", 1, 6, "research_pages"),
+)
+
+
+def link_line(index: int, link: dict) -> str:
+    import urllib.parse
+
+    host = (urllib.parse.urlsplit(str(link.get("url") or "")).hostname or "").removeprefix("www.")
+    mark = "✓" if link.get("tried") else "○"
+    title = str(link.get("title") or "").strip() or host
+    return f"{mark} {index}. {title}  —  {host}" if title != host else f"{mark} {index}. {host}"
+
+
 def _spawn(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="nikki-docker", daemon=True).start()
 
@@ -145,6 +169,7 @@ class AgentTasksPage(QWidget):
         node_check: Optional[Callable[[], tuple[bool, str]]] = None,
         docker: Any = None,
         spawn: Optional[Callable[[Callable[[], None]], None]] = None,
+        state_getter: Optional[Callable[[], Any]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -161,6 +186,8 @@ class AgentTasksPage(QWidget):
         self._docker = docker or docker_services
         self._spawn = spawn or _spawn
         self._docker_busy = False
+        self._state_getter = state_getter or (lambda: None)
+        self._links: list[dict] = []
         if control is None:
             from nikki.agent import control as control_mod
 
@@ -183,6 +210,25 @@ class AgentTasksPage(QWidget):
 
         now = QGroupBox("🧭 Now")
         now_layout = QVBoxLayout(now)
+        ask_row = QHBoxLayout()
+        self.task_edit = QLineEdit()
+        self.task_edit.setPlaceholderText("Ask me to research or do something on the web, e.g. 'compare the Pixel 10 and iPhone 17'")
+        self.task_edit.returnPressed.connect(self.start_typed_task)
+        self.kind_combo = QComboBox()
+        self.kind_combo.addItem("I'll decide", "")
+        self.kind_combo.addItem("Research and report", "research")
+        self.kind_combo.addItem("Do it in the browser", "interactive")
+        self.kind_combo.setToolTip("Research only reads pages. 'Do it' can click and type, and asks before anything important.")
+        self.start_task_btn = QPushButton("▶ Start")
+        self.start_task_btn.clicked.connect(self.start_typed_task)
+        self.queue_task_btn = QPushButton("➕ Do next")
+        self.queue_task_btn.setToolTip("Starts this after the current task finishes.")
+        self.queue_task_btn.clicked.connect(self.queue_typed_task)
+        ask_row.addWidget(self.task_edit, 1)
+        ask_row.addWidget(self.kind_combo)
+        ask_row.addWidget(self.start_task_btn)
+        ask_row.addWidget(self.queue_task_btn)
+        now_layout.addLayout(ask_row)
         head = QHBoxLayout()
         self.goal_label = QLabel("No task is running.")
         self.goal_label.setWordWrap(True)
@@ -199,6 +245,19 @@ class AgentTasksPage(QWidget):
         self.steps_list = QListWidget()
         self.steps_list.setMinimumHeight(120)
         now_layout.addWidget(self.steps_list)
+        steer_row = QHBoxLayout()
+        self.steer_edit = QLineEdit()
+        self.steer_edit.setPlaceholderText("Tell the task what to do next, e.g. 'click the reviews tab'")
+        self.steer_edit.returnPressed.connect(self.send_steer)
+        self.steer_btn = QPushButton("Send")
+        self.steer_btn.clicked.connect(self.send_steer)
+        self.back_btn = QPushButton("⬅ Go back")
+        self.back_btn.setToolTip("Goes back a page in a running task, or reads the other links after research.")
+        self.back_btn.clicked.connect(lambda: self._do(lambda: self._control.go_back(self._state())))
+        steer_row.addWidget(self.steer_edit, 1)
+        steer_row.addWidget(self.steer_btn)
+        steer_row.addWidget(self.back_btn)
+        now_layout.addLayout(steer_row)
         buttons = QHBoxLayout()
         self.pause_btn = QPushButton("⏸ Pause")
         self.resume_btn = QPushButton("▶ Resume")
@@ -216,9 +275,48 @@ class AgentTasksPage(QWidget):
         buttons.addStretch()
         now_layout.addLayout(buttons)
         self.action_label = QLabel("")
+        self.action_label.setWordWrap(True)
         self.action_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
         now_layout.addWidget(self.action_label)
+        next_row = QHBoxLayout()
+        self.queue_label = QLabel("Up next: nothing")
+        self.queue_label.setWordWrap(True)
+        self.queue_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        self.clear_queue_btn = QPushButton("Clear")
+        self.clear_queue_btn.clicked.connect(lambda: self._do(self._control.clear_queue))
+        next_row.addWidget(self.queue_label, 1)
+        next_row.addWidget(self.clear_queue_btn)
+        now_layout.addLayout(next_row)
+        self.tips_label = QLabel("💡 " + "<br>💡 ".join(TIPS))
+        self.tips_label.setWordWrap(True)
+        self.tips_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        now_layout.addWidget(self.tips_label)
         root.addWidget(now)
+
+        links_box = QGroupBox("🔗 Links from the last search")
+        links_layout = QVBoxLayout(links_box)
+        self.links_note = QLabel("After a research task, every link I found shows here. ✓ means I read it.")
+        self.links_note.setWordWrap(True)
+        self.links_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        links_layout.addWidget(self.links_note)
+        self.links_list = QListWidget()
+        self.links_list.setMinimumHeight(90)
+        self.links_list.setMaximumHeight(150)
+        self.links_list.itemDoubleClicked.connect(lambda _item: self.open_selected_link())
+        links_layout.addWidget(self.links_list)
+        links_row = QHBoxLayout()
+        self.open_link_btn = QPushButton("📖 Read this one")
+        self.open_link_btn.clicked.connect(self.open_selected_link)
+        self.open_other_btn = QPushButton("📚 Read the ones I haven't read")
+        self.open_other_btn.clicked.connect(lambda: self._do(lambda: self._control.open_link(self._state(), "other")))
+        self.show_link_btn = QPushButton("🌐 Open in my browser")
+        self.show_link_btn.setToolTip("Opens the page in your normal browser so you can look yourself.")
+        self.show_link_btn.clicked.connect(self.show_selected_link)
+        for b in (self.open_link_btn, self.open_other_btn, self.show_link_btn):
+            links_row.addWidget(b)
+        links_row.addStretch()
+        links_layout.addLayout(links_row)
+        root.addWidget(links_box)
 
         hist = QGroupBox("🗂 History")
         hist_layout = QVBoxLayout(hist)
@@ -407,9 +505,24 @@ class AgentTasksPage(QWidget):
             lbl = QLabel(f"• {line}")
             lim_layout.addWidget(lbl)
             self.limit_labels.append(lbl)
-        lim_note = QLabel("Change these with the NIKKI_AGENT_* keys in .env.")
-        lim_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
-        lim_layout.addWidget(lim_note)
+        self.limit_spins: dict[str, QSpinBox] = {}
+        spins_row = QHBoxLayout()
+        for key, label, low, high, _attr in LIMIT_KEYS:
+            spin = QSpinBox()
+            spin.setRange(low, high)
+            spins_row.addWidget(QLabel(label))
+            spins_row.addWidget(spin)
+            self.limit_spins[key] = spin
+        spins_row.addStretch()
+        lim_layout.addLayout(spins_row)
+        lim_save = QHBoxLayout()
+        self.save_limits_btn = QPushButton("Save limits")
+        self.save_limits_btn.clicked.connect(self.save_limits)
+        self.limits_note = QLabel("Used from the next task.")
+        self.limits_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        lim_save.addWidget(self.save_limits_btn)
+        lim_save.addWidget(self.limits_note, 1)
+        lim_layout.addLayout(lim_save)
         folder_btn = QPushButton("📂 Open NikkiDownloads")
         folder_btn.clicked.connect(self._open_downloads)
         lim_layout.addWidget(folder_btn, 0, Qt.AlignLeft)
@@ -417,6 +530,7 @@ class AgentTasksPage(QWidget):
         root.addStretch()
         self.load_policy()
         self.load_search()
+        self.load_limits()
 
     def _docker_job(self, fn: Callable[[], tuple[Optional[dict], str]]) -> None:
         if self._docker_busy:
@@ -475,10 +589,102 @@ class AgentTasksPage(QWidget):
         if self.service_labels.get("nikki-search") and self.service_labels["nikki-search"].text() != "running":
             self.search_note.setText(f"{self.search_note.text()} Start Search (SearXNG) under Docker services.".strip())
 
-    def _do(self, fn: Callable[[], tuple[bool, str]]) -> None:
-        _ok, text = fn()
+    def _state(self) -> Any:
+        return getattr(self._control, "_wired_state", None) or self._state_getter()
+
+    def start_typed_task(self) -> None:
+        goal = self.task_edit.text().strip()
+        if not goal:
+            self.action_label.setText("Type what you'd like me to do first.")
+            return
+        kind = self.kind_combo.currentData() or None
+        if self._do(lambda: self._control.start(self._state(), goal, kind)):
+            self.task_edit.clear()
+
+    def queue_typed_task(self) -> None:
+        goal = self.task_edit.text().strip()
+        if not goal:
+            self.action_label.setText("Type what you'd like me to do next first.")
+            return
+        if self._do(lambda: self._control.research_next(self._state(), goal, "after")):
+            self.task_edit.clear()
+
+    def send_steer(self) -> None:
+        text = self.steer_edit.text().strip()
+        if not text:
+            return
+        if self._do(lambda: self._control.steer(text)):
+            self.steer_edit.clear()
+
+    def open_selected_link(self) -> None:
+        row = self.links_list.currentRow()
+        if row < 0:
+            self.action_label.setText("Pick a link first.")
+            return
+        self._do(lambda: self._control.open_link(self._state(), row))
+
+    def show_selected_link(self) -> None:
+        row = self.links_list.currentRow()
+        if not 0 <= row < len(self._links):
+            self.action_label.setText("Pick a link first.")
+            return
+        import webbrowser
+
+        webbrowser.open(self._links[row]["url"])
+
+    def load_limits(self) -> None:
+        from nikki.agent import task_runner
+        from nikki.core import settings
+
+        defaults = {"NIKKI_AGENT_MAX_STEPS": task_runner.default_max_steps(),
+                    "NIKKI_AGENT_TIME_CAP_S": int(task_runner.TIME_CAP_S), "NIKKI_AGENT_RESEARCH_PAGES": 3}
+        for key, spin in self.limit_spins.items():
+            value = settings.get_int(key) or defaults[key]
+            spin.setValue(max(1, value // 60) if key == "NIKKI_AGENT_TIME_CAP_S" else value)
+
+    def save_limits(self) -> None:
+        runner = self._runner_getter()
+        for key, _label, _low, _high, attr in LIMIT_KEYS:
+            value = self.limit_spins[key].value()
+            stored = value * 60 if key == "NIKKI_AGENT_TIME_CAP_S" else value
+            os.environ[key] = str(stored)
+            try:
+                self._env_writer(key, str(stored))
+            except Exception:
+                self.limits_note.setText("Couldn't write .env; the new limits last until Nikki restarts.")
+                return
+            if runner is not None and hasattr(runner, attr):
+                setattr(runner, attr, float(stored) if attr == "time_cap_s" else int(stored))
+        for lbl, line in zip(self.limit_labels, limits_text()):
+            lbl.setText(f"• {line}")
+        self.limits_note.setText("Saved. Used from the next task.")
+
+    def _render_links(self, view: Optional[dict]) -> None:
+        links = list((view or {}).get("links") or [])
+        if links == self._links:
+            return
+        current = self.links_list.currentRow()
+        self._links = links
+        self.links_list.clear()
+        for i, link in enumerate(links, start=1):
+            QListWidgetItem(link_line(i, link), self.links_list)
+        if 0 <= current < len(links):
+            self.links_list.setCurrentRow(current)
+        has = bool(links)
+        self.open_link_btn.setEnabled(has)
+        self.show_link_btn.setEnabled(has)
+        self.open_other_btn.setEnabled(any(not link.get("tried") for link in links))
+
+    def _render_queue(self) -> None:
+        goals = list(getattr(self._control, "queued_goals", lambda: [])())
+        self.queue_label.setText("Up next: " + (" → ".join(goals) if goals else "nothing"))
+        self.clear_queue_btn.setEnabled(bool(goals))
+
+    def _do(self, fn: Callable[[], tuple[bool, str]]) -> bool:
+        ok, text = fn()
         self.action_label.setText(text)
         self.refresh()
+        return bool(ok)
 
     def _listen(self, runner: Any) -> None:
         if runner is None or runner is self._listening_to:
@@ -495,6 +701,8 @@ class AgentTasksPage(QWidget):
         self._listen(runner)
         view = runner.view() if runner is not None and getattr(runner, "task_id", None) else None
         self._render_now(view)
+        self._render_links(view)
+        self._render_queue()
         self._render_history()
         self._render_audit()
         self._refresh_undo()
@@ -565,6 +773,10 @@ class AgentTasksPage(QWidget):
         self.take_btn.setEnabled(active)
         self.resume_btn.setEnabled(status == "paused")
         self.stop_btn.setEnabled(active)
+        can_steer = active and (view or {}).get("task_type") != "research"
+        self.steer_edit.setEnabled(can_steer)
+        self.steer_btn.setEnabled(can_steer)
+        self.back_btn.setEnabled(can_steer or bool((view or {}).get("links")))
 
     def _render_history(self) -> None:
         try:

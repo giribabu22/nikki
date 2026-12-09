@@ -352,6 +352,10 @@ def build(win) -> QWidget:
 
     ui_hub_runtime.add_section(win, col)
     col.addSpacing(8)
+    from nikki.ui import ui_hub_routing
+
+    ui_hub_routing.add_section(win, col)
+    col.addSpacing(8)
     _memory(win, col)
     col.addSpacing(8)
     _voice(win, col)

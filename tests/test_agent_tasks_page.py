@@ -71,6 +71,7 @@ def env(tmp_path):
     key_store = (lambda: keys.get("brave", ""), lambda v: keys.__setitem__("brave", v) or True)
     env_writes = []
     saved_where = os.environ.pop("NIKKI_AGENT_BROWSER", None)
+    saved_own = os.environ.pop("NIKKI_USER_BROWSER", None)
 
     def write_env(key, value):
         env_writes.append((key, value))
@@ -78,12 +79,15 @@ def env(tmp_path):
 
     page = AgentTasksPage(runner_getter=lambda: holder["runner"], store_getter=lambda: store,
                           policy_path=policy_path, control=control, search_path=search_path, brave_key_store=key_store,
-                          env_writer=write_env)
+                          env_writer=write_env, node_check=lambda: (False, "Node.js 20 or newer isn't installed."))
     yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path,
                           search_path=search_path, keys=keys, env_writes=env_writes)
     os.environ.pop("NIKKI_AGENT_BROWSER", None)
     if saved_where is not None:
         os.environ["NIKKI_AGENT_BROWSER"] = saved_where
+    os.environ.pop("NIKKI_USER_BROWSER", None)
+    if saved_own is not None:
+        os.environ["NIKKI_USER_BROWSER"] = saved_own
     page._timer.stop()
     page.deleteLater()
     runner = holder["runner"]
@@ -297,3 +301,15 @@ def test_switching_where_the_browser_runs_writes_the_setting_and_restarts_the_he
     assert "restart_browser_helper" in env.control.calls
     assert "infrastructure/docker" in p.search_note.text()
     assert p.where_combo.currentData() == "docker"
+
+
+def test_letting_tasks_use_my_own_browser_writes_the_setting_and_warns_without_node(env):
+    p = env.page
+    assert not p.own_browser_chk.isChecked()
+    p.own_browser_chk.setChecked(True)
+    p.save_search()
+    assert ("NIKKI_USER_BROWSER", "extension") in env.env_writes
+    assert "Node.js 20" in p.search_note.text()
+    p.own_browser_chk.setChecked(False)
+    p.save_search()
+    assert env.env_writes[-1] == ("NIKKI_USER_BROWSER", "off")

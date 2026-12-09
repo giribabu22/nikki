@@ -328,6 +328,49 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
     return _ask(ActionClass.DESTRUCTIVE, f"{action.tool} can't be undone.", "destructive")
 
 
+def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], policy: AgentPolicy) -> PolicyDecision:
+    from nikki.agent.approvals import _SECRET_WORDS
+    from nikki.agent.browser_session import ALLOWED_KEYS
+
+    args = action.args or {}
+    tool = action.tool
+    if tool == "mybrowser_snapshot" or (tool == "mybrowser_tabs" and args.get("action") != "select"):
+        return _allow(ActionClass.READ, "Looking at your browser.", tool)
+    if tool in ("mybrowser_back", "mybrowser_tabs"):
+        return _allow(ActionClass.NAVIGATE, "Moving around your browser.", tool)
+    if tool == "mybrowser_navigate":
+        url = str(args.get("url") or "")
+        blocked = _url_decision(url, policy)
+        if blocked is not None:
+            return blocked
+        if policy.desktop_needs_approval:
+            return _ask(ActionClass.NAVIGATE, f"Open {url} in your browser?", "mybrowser_navigate")
+        return _allow(ActionClass.NAVIGATE, f"Opening {url} in your browser.", "mybrowser_navigate")
+    if tool == "mybrowser_press":
+        key = str(args.get("key") or "")
+        if key not in ALLOWED_KEYS:
+            return _never(f"I only press simple keys in your browser, not '{key}'.", "key_not_allowed")
+        if key == "Enter":
+            return _ask(ActionClass.CONSEQUENTIAL, "Press Enter in your browser? It may submit a form.", "mybrowser_enter")
+        if policy.desktop_needs_approval:
+            return _ask(ActionClass.INPUT, f"Press {key} in your browser?", "mybrowser_press")
+        return _allow(ActionClass.INPUT, f"Pressing {key}.", "mybrowser_press")
+    if tool in ("mybrowser_click", "mybrowser_type"):
+        if not element:
+            return _never("I couldn't see that element in your browser.", "no_element")
+        label = _label(element)
+        if tool == "mybrowser_type":
+            if _SECRET_WORDS.search(str(element.get("name") or "")):
+                return _never("I never type into password, card or code fields in your browser.", "secret_field")
+            text = mask_value(args.get("text"), label)
+            return _ask(ActionClass.INPUT, f"Type '{text}' into {label} in your browser?", "mybrowser_type")
+        if danger_reasons(dict(element)):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Click {label} in your browser? It may submit, send, buy or delete something.",
+                        "mybrowser_click_risky")
+        return _ask(ActionClass.INPUT, f"Click {label} in your browser?", "mybrowser_click")
+    return _never(f"'{tool}' isn't a tool for your browser.", "unknown_tool")
+
+
 def classify(
     action: AgentAction,
     element: Optional[Mapping[str, Any]] = None,
@@ -340,6 +383,8 @@ def classify(
         return _browser(action, element, ctx, pol)
     if action.adapter == "windows":
         return _windows(action, pol)
+    if action.adapter == "user_browser":
+        return _user_browser(action, element, pol)
     return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")
 
 

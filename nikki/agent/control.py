@@ -207,6 +207,22 @@ def _brain_can_act() -> bool:
         return True
 
 
+def sync_user_browser(runner: Any) -> None:
+    from nikki.agent import user_browser
+
+    adapters = getattr(runner, "adapters", None)
+    if adapters is None:
+        return
+    if user_browser.enabled() and "user_browser" not in adapters:
+        adapters["user_browser"] = user_browser.UserBrowserAdapter()
+    elif not user_browser.enabled() and "user_browser" in adapters:
+        old = adapters.pop("user_browser")
+        try:
+            old.close()
+        except Exception:
+            log.warning("couldn't close the user browser bridge")
+
+
 def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
@@ -220,6 +236,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
     kind = kind if kind in ("research", "interactive") else task_kind(goal)
+    sync_user_browser(runner)
     _wire(state, runner)
     try:
         runner.start(goal, task_type=kind)
@@ -228,6 +245,10 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
         return False, f"I couldn't start that task ({type(exc).__name__})."
     if kind == "research":
         return True, "On it. I'll look that up in my browser and tell you what I find."
+    from nikki.agent import user_browser
+
+    if "user_browser" in getattr(runner, "adapters", {}) and user_browser.mentions_own_browser(goal):
+        return True, "On it. I'll work in the tab you shared and ask before every click or anything I type."
     return True, "On it. I'll work in my own browser window and ask before anything important." + small_brain_note(kind)
 
 

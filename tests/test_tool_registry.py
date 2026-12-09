@@ -28,9 +28,11 @@ def _mcp_server_tool_names():
 
 def _every_offered_tool():
     from nikki.agent.adapters import BROWSER_SCHEMAS, LOCAL_SCHEMAS
+    from nikki.agent.user_browser import SCHEMAS as USER_BROWSER_SCHEMAS
     from nikki.core.mcp.security.risk_engine import _TOOL_RISK_MAP
 
-    return _planner_tool_names() | set(BROWSER_SCHEMAS) | set(LOCAL_SCHEMAS) | _mcp_server_tool_names() | set(_TOOL_RISK_MAP)
+    return (_planner_tool_names() | set(BROWSER_SCHEMAS) | set(LOCAL_SCHEMAS) | set(USER_BROWSER_SCHEMAS)
+            | _mcp_server_tool_names() | set(_TOOL_RISK_MAP))
 
 
 def test_the_server_scan_finds_tools():

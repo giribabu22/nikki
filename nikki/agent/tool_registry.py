@@ -129,6 +129,16 @@ _LOCAL = _specs("windows", [
     ("clipboard_write", I, "personal_info", LOW),
 ])
 
+_USER_BROWSER = _specs("user_browser", [
+    ("mybrowser_snapshot", R, "browser_tabs", LOW),
+    ("mybrowser_tabs", N, "browser_tabs", LOW),
+    ("mybrowser_back", N, "browser_tabs", LOW),
+    ("mybrowser_navigate", N, "browser_tabs", MED),
+    ("mybrowser_press", I, "browser_tabs", MED),
+    ("mybrowser_type", I, "browser_tabs", MED),
+    ("mybrowser_click", C, "browser_tabs", MED),
+])
+
 _MCP = _specs("mcp", [
     ("get_wifi_details", R, "none", LOW),
     ("ping_host", R, "none", LOW),
@@ -152,7 +162,7 @@ _MCP = _specs("mcp", [
     ("open_url_in_browser", N, "browser_tabs", MED),
 ])
 
-SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_MCP}
+SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP}
 
 
 def get(name: str) -> Optional[ToolSpec]:

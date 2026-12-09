@@ -62,6 +62,12 @@ def _write_env(key: str, value: str) -> None:
         pass
 
 
+def _node_check() -> tuple[bool, str]:
+    from nikki.agent import user_browser
+
+    return user_browser.node_ok()
+
+
 def _default_runner() -> Any:
     from nikki.agent import task_runner
 
@@ -131,6 +137,7 @@ class AgentTasksPage(QWidget):
         search_path: Any = None,
         brave_key_store: Any = None,
         env_writer: Optional[Callable[[str, str], None]] = None,
+        node_check: Optional[Callable[[], tuple[bool, str]]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -143,6 +150,7 @@ class AgentTasksPage(QWidget):
         self._search_path = search_path
         self._brave = brave_key_store or (web_search.brave_key, web_search.set_brave_key)
         self._env_writer = env_writer or _write_env
+        self._node_check = node_check or _node_check
         if control is None:
             from nikki.agent import control as control_mod
 
@@ -314,6 +322,12 @@ class AgentTasksPage(QWidget):
         self.where_combo.setToolTip("Docker needs the container from infrastructure/docker running.")
         where_row.addWidget(self.where_combo, 1)
         srch_layout.addLayout(where_row)
+        self.own_browser_chk = QCheckBox("Let tasks that say 'my browser' use the tab I share in Chrome or Edge")
+        self.own_browser_chk.setToolTip(
+            "Needs Node.js 20+ and the Playwright extension (github.com/microsoft/playwright, packages/extension). "
+            "Every click, typed text and Enter asks you first."
+        )
+        srch_layout.addWidget(self.own_browser_chk)
         key_row = QHBoxLayout()
         key_row.addWidget(QLabel("Brave API key:"))
         self.brave_key_edit = QLineEdit()
@@ -526,6 +540,9 @@ class AgentTasksPage(QWidget):
         from nikki.agent.browser_session import browser_where
 
         self.where_combo.setCurrentIndex(max(0, self.where_combo.findData(browser_where())))
+        from nikki.agent import user_browser
+
+        self.own_browser_chk.setChecked(user_browser.enabled())
         cfg = web_search.load_config(self._search_path)
         self.search_combo.setCurrentIndex(max(0, self.search_combo.findData(cfg.provider)))
         self.searxng_edit.setText(cfg.searxng_url)
@@ -559,6 +576,16 @@ class AgentTasksPage(QWidget):
                 notes.append("The new browser place is used from the next task.")
             if where == "docker":
                 notes.append("Start the container first: see infrastructure/docker/README.md.")
+        from nikki.agent import user_browser
+
+        own = self.own_browser_chk.isChecked()
+        if own != user_browser.enabled():
+            self._env_writer("NIKKI_USER_BROWSER", "extension" if own else "off")
+            notes.append("Your own browser is used from the next task." if own else "Tasks no longer use your own browser.")
+            if own:
+                ok, why = self._node_check()
+                if not ok:
+                    notes.append(why)
         self.load_search()
         self.search_note.setText(" ".join([f"Saved at {time.strftime('%H:%M')}.", *notes]))
 

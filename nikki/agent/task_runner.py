@@ -430,14 +430,18 @@ class TaskRunner:
         return None
 
     def _tools(self, domain: str = "general") -> list[dict]:
-        if domain == "files":
-            chosen = [a for name, a in self.adapters.items() if name != "browser"]
+        from nikki.agent.user_browser import mentions_own_browser
+
+        if "user_browser" in self.adapters and mentions_own_browser(self.goal):
+            chosen = [self.adapters["user_browser"]]
+        elif domain == "files":
+            chosen = [a for name, a in self.adapters.items() if name not in ("browser", "user_browser")]
         elif domain == "web" and "browser" in self.adapters:
             chosen = [self.adapters["browser"]]
         else:
-            chosen = list(self.adapters.values())
+            chosen = [a for name, a in self.adapters.items() if name != "user_browser"]
         if not chosen:
-            chosen = list(self.adapters.values())
+            chosen = [a for name, a in self.adapters.items() if name != "user_browser"] or list(self.adapters.values())
         schemas: list[dict] = []
         for adapter in chosen:
             schemas.extend(adapter.tool_schemas())
@@ -702,7 +706,8 @@ class TaskRunner:
             action = AgentAction(adapter.name, tool, args)
 
             element = None
-            needs_element = tool in ELEMENT_TOOLS or (tool == "browser_press" and args.get("ref"))
+            needs_element = (tool in ELEMENT_TOOLS or (tool == "browser_press" and args.get("ref"))
+                             or tool in getattr(adapter, "element_tools", ()))
             if needs_element and hasattr(adapter, "inspect"):
                 element, inspected = adapter.inspect(str(args.get("ref") or ""))
                 if element is None:
@@ -895,6 +900,15 @@ def _idle_minutes(settings: Any) -> float:
     return float(IDLE_CLOSE_MIN if value is None else value)
 
 
+def _shared_adapters(browser_cls: Any, windows_cls: Any) -> dict[str, Any]:
+    from nikki.agent import user_browser
+
+    adapters: dict[str, Any] = {"browser": browser_cls(), "windows": windows_cls()}
+    if user_browser.enabled():
+        adapters["user_browser"] = user_browser.UserBrowserAdapter()
+    return adapters
+
+
 _shared: Optional[TaskRunner] = None
 _shared_lock = threading.Lock()
 
@@ -909,7 +923,7 @@ def shared() -> TaskRunner:
 
             _shared = TaskRunner(
                 step_model=llm_step_model(),
-                adapters={"browser": BrowserAdapter(), "windows": WindowsAdapter()},
+                adapters=_shared_adapters(BrowserAdapter, WindowsAdapter),
                 store=store.shared(),
                 broker=approvals.shared(),
                 max_steps=settings.get_int("NIKKI_AGENT_MAX_STEPS") or None,

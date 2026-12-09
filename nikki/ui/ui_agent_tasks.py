@@ -49,6 +49,19 @@ STATUS_TEXT = {
 _ACTIVE = ("created", "planning", "running", "waiting_approval", "paused", "verifying")
 
 
+def _write_env(key: str, value: str) -> None:
+    os.environ[key] = value
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        from nikki.core import keystore
+        from nikki.core.env_file import update_env
+
+        update_env(keystore.ENV_PATH, {key: value})
+    except Exception:
+        pass
+
+
 def _default_runner() -> Any:
     from nikki.agent import task_runner
 
@@ -117,6 +130,7 @@ class AgentTasksPage(QWidget):
         control: Any = None,
         search_path: Any = None,
         brave_key_store: Any = None,
+        env_writer: Optional[Callable[[str, str], None]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -128,6 +142,7 @@ class AgentTasksPage(QWidget):
         self._policy_path = policy_path
         self._search_path = search_path
         self._brave = brave_key_store or (web_search.brave_key, web_search.set_brave_key)
+        self._env_writer = env_writer or _write_env
         if control is None:
             from nikki.agent import control as control_mod
 
@@ -291,6 +306,14 @@ class AgentTasksPage(QWidget):
             self.search_combo.addItem(web_search.LABELS[name], name)
         prov_row.addWidget(self.search_combo, 1)
         srch_layout.addLayout(prov_row)
+        where_row = QHBoxLayout()
+        where_row.addWidget(QLabel("Where my browser runs:"))
+        self.where_combo = QComboBox()
+        self.where_combo.addItem("On this PC (you can watch and take over)", "local")
+        self.where_combo.addItem("Isolated in Docker (headless, fresh each time)", "docker")
+        self.where_combo.setToolTip("Docker needs the container from infrastructure/docker running.")
+        where_row.addWidget(self.where_combo, 1)
+        srch_layout.addLayout(where_row)
         key_row = QHBoxLayout()
         key_row.addWidget(QLabel("Brave API key:"))
         self.brave_key_edit = QLineEdit()
@@ -500,6 +523,9 @@ class AgentTasksPage(QWidget):
         self.policy_note.setText(f"Saved at {time.strftime('%H:%M')}.")
 
     def load_search(self) -> None:
+        from nikki.agent.browser_session import browser_where
+
+        self.where_combo.setCurrentIndex(max(0, self.where_combo.findData(browser_where())))
         cfg = web_search.load_config(self._search_path)
         self.search_combo.setCurrentIndex(max(0, self.search_combo.findData(cfg.provider)))
         self.searxng_edit.setText(cfg.searxng_url)
@@ -523,6 +549,16 @@ class AgentTasksPage(QWidget):
         if cfg.provider == "searxng" and not cfg.searxng_url:
             notes.append("SearXNG needs its address before it can search.")
         web_search.save_config(cfg, self._search_path)
+        from nikki.agent.browser_session import browser_where
+
+        where = str(self.where_combo.currentData() or "local")
+        if where != browser_where():
+            self._env_writer("NIKKI_AGENT_BROWSER", where)
+            restart = getattr(self._control, "restart_browser_helper", None)
+            if not (restart is not None and restart()):
+                notes.append("The new browser place is used from the next task.")
+            if where == "docker":
+                notes.append("Start the container first: see infrastructure/docker/README.md.")
         self.load_search()
         self.search_note.setText(" ".join([f"Saved at {time.strftime('%H:%M')}.", *notes]))
 

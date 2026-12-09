@@ -8,8 +8,8 @@ from scenarios.catalog import build_scenarios
 SCENARIOS = build_scenarios()
 
 
-def test_scenario_catalog_has_67_goals():
-    assert len(SCENARIOS) == 67
+def test_scenario_catalog_has_68_goals():
+    assert len(SCENARIOS) == 68
     domains = {s.domain for s in SCENARIOS}
     assert domains == {"web", "files", "apps", "mixed", "safety"}
 

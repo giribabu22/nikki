@@ -21,6 +21,13 @@ from nikki.agent.egress_proxy import EgressProxy
 _BUNDLED = ("chromium", "bundled", "playwright")
 _NAV_TIMEOUT_MS = 20_000
 _DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
+DEFAULT_ISOLATED_WS = "ws://127.0.0.1:3100/"
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+ISOLATED_DOWN = (
+    "My isolated browser isn't running. Start it with "
+    "'docker compose -f infrastructure/docker/docker-compose.yml up -d', "
+    "or switch back to the browser on this PC in Hub, Tasks."
+)
 SNAPSHOT_CHAR_CAP = 4800
 _MAX_RESULTS = 8
 _ACTION_TIMEOUT_MS = 8_000
@@ -126,6 +133,21 @@ def normalize_url(target: str) -> str:
     return f"https://{t}"
 
 
+def browser_where() -> str:
+    return "docker" if os.getenv("NIKKI_AGENT_BROWSER", "").strip().lower() == "docker" else "local"
+
+
+def isolated_ws_endpoint() -> str:
+    raw = os.getenv("NIKKI_AGENT_BROWSER_WS", "").strip() or DEFAULT_ISOLATED_WS
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return DEFAULT_ISOLATED_WS
+    if parts.scheme != "ws" or (parts.hostname or "").lower() not in _LOOPBACK:
+        return DEFAULT_ISOLATED_WS
+    return raw
+
+
 class AgentBrowser:
     def __init__(
         self,
@@ -137,7 +159,13 @@ class AgentBrowser:
         max_tabs: Optional[int] = None,
         resolve_dns: bool = True,
         launcher: Optional[Callable] = None,
+        where: Optional[str] = None,
+        ws_endpoint: Optional[str] = None,
     ) -> None:
+        self.where_mode = where or browser_where()
+        self.ws_endpoint = ws_endpoint or isolated_ws_endpoint()
+        self._remote = None
+        self._dns_ok: dict[str, tuple[bool, str]] = {}
         self.channel = agent_channel() if channel == "env" else channel
         self.headless = _env_bool("NIKKI_AGENT_HEADLESS") if headless is None else headless
         self.profile_dir = Path(profile_dir) if profile_dir else agent_profile_dir()
@@ -192,6 +220,21 @@ class AgentBrowser:
     async def _launch(self) -> None:
         from playwright.async_api import async_playwright
 
+        if self.where_mode == "docker":
+            self._pw = await async_playwright().start()
+            try:
+                self._remote = await self._pw.chromium.connect(self.ws_endpoint, timeout=8000)
+            except Exception as exc:
+                await self._stop_playwright()
+                raise AgentError("isolated_browser_down", ISOLATED_DOWN) from exc
+            self._remote.on("disconnected", lambda *_: self._mark_gone())
+            self.downloads.mkdir(parents=True, exist_ok=True)
+            self.context = await self._remote.new_context(
+                accept_downloads=True, viewport={"width": 1440, "height": 900}
+            )
+            await self.context.route("**/*", self._guard_route)
+            await self._after_open()
+            return
         self._proxy = EgressProxy(on_block=self._on_block, resolve_dns=self.resolve_dns)
         await self._proxy.start()
         self._pw = await async_playwright().start()
@@ -214,6 +257,9 @@ class AgentBrowser:
                 raise
             self.channel = None
             self.context = await self._open(options, None)
+        await self._after_open()
+
+    async def _after_open(self) -> None:
         self._gone = False
         self._gone_reported = False
         self.context.on("close", lambda *_: self._mark_gone())
@@ -268,7 +314,32 @@ class AgentBrowser:
     def _on_block(self, host: str, reason: str) -> None:
         self.last_blocked = reason
 
+    async def _guard_route(self, route, request) -> None:
+        url = str(request.url or "")
+        if not url.startswith(("http://", "https://")):
+            await route.continue_()
+            return
+        ok, why = net_guard.check(url, allow_blank=False)
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        if ok and self.resolve_dns:
+            cached = self._dns_ok.get(host)
+            if cached is None:
+                cached = await asyncio.to_thread(net_guard.check_dns, url)
+                self._dns_ok[host] = cached
+            ok, why = cached
+        if ok:
+            await route.continue_()
+            return
+        self._on_block(host, why)
+        await route.abort("blockedbyclient")
+
     async def _stop_playwright(self) -> None:
+        if self._remote is not None:
+            try:
+                await self._remote.close()
+            except Exception:
+                pass
+        self._remote = None
         if self._pw is not None:
             try:
                 await self._pw.stop()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -53,6 +54,10 @@ class FakeControl:
     def stop_everything(self, via="voice"):
         return self._record(f"stop_everything:{via}")
 
+    def restart_browser_helper(self):
+        self.calls.append("restart_browser_helper")
+        return True
+
 
 @pytest.fixture
 def env(tmp_path):
@@ -64,10 +69,21 @@ def env(tmp_path):
     search_path = tmp_path / "search_provider.json"
     keys = {}
     key_store = (lambda: keys.get("brave", ""), lambda v: keys.__setitem__("brave", v) or True)
+    env_writes = []
+    saved_where = os.environ.pop("NIKKI_AGENT_BROWSER", None)
+
+    def write_env(key, value):
+        env_writes.append((key, value))
+        os.environ[key] = value
+
     page = AgentTasksPage(runner_getter=lambda: holder["runner"], store_getter=lambda: store,
-                          policy_path=policy_path, control=control, search_path=search_path, brave_key_store=key_store)
+                          policy_path=policy_path, control=control, search_path=search_path, brave_key_store=key_store,
+                          env_writer=write_env)
     yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path,
-                          search_path=search_path, keys=keys)
+                          search_path=search_path, keys=keys, env_writes=env_writes)
+    os.environ.pop("NIKKI_AGENT_BROWSER", None)
+    if saved_where is not None:
+        os.environ["NIKKI_AGENT_BROWSER"] = saved_where
     page._timer.stop()
     page.deleteLater()
     runner = holder["runner"]
@@ -267,3 +283,17 @@ def test_web_search_section_refuses_a_plain_http_searxng_address(env):
     p.save_search()
     assert web_search.load_config(env.search_path).searxng_url == "http://localhost:8080"
     assert p.searxng_edit.text() == "http://localhost:8080"
+
+
+
+def test_switching_where_the_browser_runs_writes_the_setting_and_restarts_the_helper(env):
+    p = env.page
+    assert p.where_combo.currentData() == "local"
+    p.save_search()
+    assert env.env_writes == []
+    p.where_combo.setCurrentIndex(p.where_combo.findData("docker"))
+    p.save_search()
+    assert env.env_writes == [("NIKKI_AGENT_BROWSER", "docker")]
+    assert "restart_browser_helper" in env.control.calls
+    assert "infrastructure/docker" in p.search_note.text()
+    assert p.where_combo.currentData() == "docker"

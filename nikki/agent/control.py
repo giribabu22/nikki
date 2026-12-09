@@ -305,6 +305,13 @@ def _close_browser_later(runner: Any) -> bool:
     return True
 
 
+def restart_browser_helper() -> bool:
+    runner = _runner(create=False)
+    if runner is None or runner.active:
+        return False
+    return _close_browser_later(runner)
+
+
 def stop_everything(via: str = "voice") -> tuple[bool, str]:
     runner = _runner(create=False)
     cancelled = bool(runner is not None and runner.active and runner.cancel())

@@ -2,8 +2,9 @@
 
 The file can only make the agent more careful. It may require approval for
 ordinary fills and clicks, block domains, and choose whether downloads into
-NikkiDownloads need approval (the one row the user may loosen). Keys that
-try to loosen anything else are ignored and listed in `ignored`."""
+NikkiDownloads and desktop app actions need approval (the two rows the user
+may loosen), and list the apps the agent may open. Keys that try to loosen anything else are ignored and listed in
+`ignored`."""
 from __future__ import annotations
 
 import json
@@ -17,6 +18,11 @@ log = logging.getLogger(__name__)
 
 DOWNLOAD_MODES = ("approval", "auto")
 DEFAULT_ALLOWED_FOLDERS = ("Downloads", "Documents", "Desktop")
+DEFAULT_LAUNCH_APPS = (
+    "Notepad", "Calculator", "Paint", "File Explorer", "VS Code", "Windows Terminal", "Settings",
+    "Snipping Tool", "Word", "Excel", "PowerPoint", "Outlook", "Teams", "Spotify",
+)
+_MAX_APPS = 50
 _MAX_DOMAINS = 500
 _MAX_FOLDERS = 20
 
@@ -48,6 +54,8 @@ class AgentPolicy:
     download: str = "approval"
     blocked_domains: frozenset[str] = frozenset()
     allowed_folders: tuple[str, ...] = DEFAULT_ALLOWED_FOLDERS
+    desktop_needs_approval: bool = True
+    launch_apps: tuple[str, ...] = DEFAULT_LAUNCH_APPS
     ignored: tuple[str, ...] = field(default=(), compare=False)
 
     def blocks(self, url: str) -> bool:
@@ -59,6 +67,12 @@ class AgentPolicy:
             return False
         return any(host == d or host.endswith("." + d) for d in self.blocked_domains)
 
+    def may_launch(self, app_name: str) -> bool:
+        from nikki.automation.app_launcher import canonical_name
+
+        wanted = canonical_name(app_name)
+        return bool(wanted) and any(canonical_name(a) == wanted for a in self.launch_apps)
+
     def to_json(self) -> dict:
         return {
             "fill_needs_approval": self.fill_needs_approval,
@@ -66,6 +80,8 @@ class AgentPolicy:
             "download": self.download,
             "blocked_domains": sorted(self.blocked_domains),
             "allowed_folders": list(self.allowed_folders),
+            "desktop_needs_approval": self.desktop_needs_approval,
+            "launch_apps": list(self.launch_apps),
         }
 
 
@@ -81,6 +97,8 @@ def parse(data: Any) -> AgentPolicy:
     download = DEFAULT.download
     domains: set[str] = set()
     folders = list(DEFAULT_ALLOWED_FOLDERS)
+    desktop = DEFAULT.desktop_needs_approval
+    launch = list(DEFAULT_LAUNCH_APPS)
     for key, value in data.items():
         if key == "fill_needs_approval":
             if value is True:
@@ -112,9 +130,19 @@ def parse(data: Any) -> AgentPolicy:
                     folders = cleaned
             else:
                 ignored.append(key)
+        elif key == "desktop_needs_approval":
+            if isinstance(value, bool):
+                desktop = value
+            else:
+                ignored.append(key)
+        elif key == "launch_apps":
+            if isinstance(value, list):
+                launch = [str(x).strip() for x in value[:_MAX_APPS] if str(x).strip()]
+            else:
+                ignored.append(key)
         else:
             ignored.append(key)
-    return AgentPolicy(fill, click, download, frozenset(domains), tuple(folders), tuple(sorted(ignored)))
+    return AgentPolicy(fill, click, download, frozenset(domains), tuple(folders), desktop, tuple(launch), tuple(sorted(ignored)))
 
 
 def load(path: Optional[Path] = None) -> AgentPolicy:

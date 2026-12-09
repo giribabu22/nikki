@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
 from nikki.agent import net_guard
+from nikki.agent.approvals import mask_value
 from nikki.agent.danger import danger_reasons, is_clickable
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
@@ -273,21 +274,35 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
         from nikki.automation import ui_policy
 
         args = action.args or {}
+        strict = policy.desktop_needs_approval if policy is not None else True
+        app = str(args.get("app") or args.get("window") or "that app")
+        if action.tool == "app_open" and policy is not None and not policy.may_launch(app):
+            return _never(
+                f"{app} isn't on the list of apps I may open. You can add it in Hub, Tasks, Safety.",
+                "app_not_allowed",
+            )
         if action.tool in ("app_open", "app_focus"):
+            if strict:
+                verb = "Open" if action.tool == "app_open" else "Switch to"
+                return _ask(ActionClass.NAVIGATE, f"{verb} {app}?", f"{action.tool}_strict")
             return _allow(ActionClass.NAVIGATE, f"Running {action.tool}.", action.tool)
         if action.tool == "app_controls":
             return _allow(ActionClass.READ, "Listing window controls.", "app_controls")
         if action.tool == "app_close":
-            app = str(args.get("app") or "that app")
             return _ask(ActionClass.CONSEQUENTIAL, f"Close {app}?", "app_close")
         if action.tool == "app_click":
             ctrl = str(args.get("control") or "that control")
             if ui_policy.is_destructive(ctrl):
-                return _ask(ActionClass.CONSEQUENTIAL, f"Click '{ctrl}'?", "app_click_risky")
+                return _ask(ActionClass.CONSEQUENTIAL, f"Click '{ctrl}' in {app}?", "app_click_risky")
+            if strict:
+                return _ask(ActionClass.INPUT, f"Click '{ctrl}' in {app}?", "app_click_strict")
             if policy is not None and policy.click_needs_approval:
                 return _ask(ActionClass.INPUT, f"Click '{ctrl}'?", "app_click")
             return _allow(ActionClass.INPUT, f"Clicking '{ctrl}'.", "app_click")
         ctrl = str(args.get("control") or "that field")
+        if strict:
+            text = mask_value(args.get("text"), ctrl)
+            return _ask(ActionClass.INPUT, f"Type '{text}' into '{ctrl}' in {app}?", "app_type_strict")
         if policy is not None and policy.fill_needs_approval:
             return _ask(ActionClass.INPUT, f"Type into '{ctrl}'?", "app_type")
         return _allow(ActionClass.INPUT, f"Typing into '{ctrl}'.", "app_type")

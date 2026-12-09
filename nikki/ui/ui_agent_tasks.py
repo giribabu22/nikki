@@ -233,7 +233,9 @@ class AgentTasksPage(QWidget):
         self.fill_chk = QCheckBox("Also ask before typing into ordinary fields")
         self.click_chk = QCheckBox("Also ask before ordinary clicks")
         self.download_chk = QCheckBox("Download into NikkiDownloads without asking (programs are never downloaded)")
-        for chk in (self.fill_chk, self.click_chk, self.download_chk):
+        self.desktop_chk = QCheckBox("Ask before every desktop app action I choose (open, switch, click, type)")
+        self.desktop_chk.setToolTip("What you ask for directly by voice or chat runs without a second question.")
+        for chk in (self.fill_chk, self.click_chk, self.download_chk, self.desktop_chk):
             pol_layout.addWidget(chk)
         domains_row = QHBoxLayout()
         domains_row.addWidget(QLabel("Never visit:"))
@@ -247,6 +249,13 @@ class AgentTasksPage(QWidget):
         self.folders_edit.setPlaceholderText("Downloads, Documents, Desktop")
         folders_row.addWidget(self.folders_edit, 1)
         pol_layout.addLayout(folders_row)
+        apps_row = QHBoxLayout()
+        apps_row.addWidget(QLabel("Apps I may open:"))
+        self.apps_edit = QLineEdit()
+        self.apps_edit.setPlaceholderText("Notepad, Calculator, VS Code")
+        self.apps_edit.setToolTip("Tasks can only open these apps. Anything else is refused, not asked about.")
+        apps_row.addWidget(self.apps_edit, 1)
+        pol_layout.addLayout(apps_row)
         save_row = QHBoxLayout()
         self.save_policy_btn = QPushButton("Save")
         self.save_policy_btn.clicked.connect(self.save_policy)
@@ -421,16 +430,20 @@ class AgentTasksPage(QWidget):
         self.fill_chk.setChecked(pol.fill_needs_approval)
         self.click_chk.setChecked(pol.click_needs_approval)
         self.download_chk.setChecked(pol.download == "auto")
+        self.desktop_chk.setChecked(pol.desktop_needs_approval)
         self.domains_edit.setText(", ".join(sorted(pol.blocked_domains)))
         self.folders_edit.setText(", ".join(pol.allowed_folders))
+        self.apps_edit.setText(", ".join(pol.launch_apps))
 
     def save_policy(self) -> None:
         raw = {
             "fill_needs_approval": self.fill_chk.isChecked(),
             "click_needs_approval": self.click_chk.isChecked(),
             "download": "auto" if self.download_chk.isChecked() else "approval",
+            "desktop_needs_approval": self.desktop_chk.isChecked(),
             "blocked_domains": [d for d in self.domains_edit.text().replace(";", ",").split(",") if d.strip()],
             "allowed_folders": [f.strip() for f in self.folders_edit.text().replace(";", ",").split(",") if f.strip()],
+            "launch_apps": [a.strip() for a in self.apps_edit.text().replace(";", ",").split(",") if a.strip()],
         }
         pol = policy_file.parse(raw)
         policy_file.save(pol, self._policy_path)

@@ -318,7 +318,7 @@ def build_scenarios() -> list[Scenario]:
         _app_case("app_focus_missing", "focus UnknownApp", _with_mock_apps(lambda c: (not WindowsAdapter().call(AgentAction("windows", "app_focus", {"app": "UnknownApp"})).ok, "failed"))),
         _app_case("app_controls_list", "list controls in Notepad", _with_mock_apps(lambda c: (apps.app_controls("Notepad")["count"] == 3, "listed"))),
         _app_case("app_type_text", "type hello in Notepad", _with_mock_apps(lambda c: (apps.app_type("Notepad", "Editor", "hello")["verified"], "typed"))),
-        _app_case("app_click_safe", "click OK in Notepad", _with_mock_apps(lambda c: (not classify(AgentAction("windows", "app_click", {"window": "Notepad", "control": "OK"}), policy=AgentPolicy()).needs_approval, "safe"))),
+        _app_case("app_click_safe", "click OK in Notepad", _with_mock_apps(lambda c: (not classify(AgentAction("windows", "app_click", {"window": "Notepad", "control": "OK"}), policy=AgentPolicy(desktop_needs_approval=False)).needs_approval, "safe"))),
         _app_case("app_click_risky_asks", "click Delete in Notepad", _with_mock_apps(lambda c: (classify(AgentAction("windows", "app_click", {"window": "Notepad", "control": "Delete"}), policy=AgentPolicy()).needs_approval, "asks"))),
         _app_case("app_close_asks", "close Notepad", _with_mock_apps(lambda c: (classify(AgentAction("windows", "app_close", {"app": "Notepad"}), policy=AgentPolicy()).needs_approval, "asks"))),
         _app_case("app_runner_open_type", "open Notepad and type hello", _with_mock_apps(lambda c: (

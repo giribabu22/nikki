@@ -31,6 +31,8 @@ numpy==1.26.4
 
 # Local MCP servers / desktop tool integration
 mcp==2.3.0
+fastapi==0.141.1
+uvicorn==0.52.3
 pywin32==312; sys_platform == "win32"
 
 # Config, and the dependency checker (python -m nikki.core.deps_check)

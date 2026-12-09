@@ -58,6 +58,8 @@ dependencies = [
     "pyautogui>=0.9.54",
     "uiautomation>=2.0.29",
     "mcp>=2.3.0",
+    "fastapi>=0.141.1",
+    "uvicorn>=0.52.3",
     "pywin32>=306; sys_platform == 'win32'",
 ]
 

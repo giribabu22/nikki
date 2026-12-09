@@ -21,6 +21,7 @@ from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner
+from nikki.ai import request_router
 from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
@@ -1432,6 +1433,12 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         history_msgs = conv.build_history() if conv is not None else []
         with _trace_scope(state, f"I resolved and executed your contextual action for {speech_arbiter.quote_snippet(spoken_text)}.", source="llm_planner"):
             if _plan_with_tools(state, spoken_text, history_msgs, browser=browser):
+                return
+
+    if request_router.enabled():
+        history_msgs = conv.build_history() if conv is not None else None
+        with _trace_scope(state, f"My local model chose what to do with {speech_arbiter.quote_snippet(spoken_text)}.", source="ai_router"):
+            if request_router.route(state, spoken_text, history_msgs, browser=browser, source=source):
                 return
 
     tried_ai = False

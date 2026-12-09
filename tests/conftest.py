@@ -105,6 +105,11 @@ def _no_ai_tool_planner(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_ai_first_router(monkeypatch):
+    monkeypatch.setenv("NIKKI_AI_FIRST", "false")
+
+
+@pytest.fixture(autouse=True)
 def _clean_session_watch(monkeypatch):
     from nikki.companion import session_watch
 

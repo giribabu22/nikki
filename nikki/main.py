@@ -236,6 +236,10 @@ def _prepare_brain() -> None:
     from nikki.core import app_log
     status = ollama_manager.prepare_brain()
     print(f"Nikki: {status}", flush=True)
+    from nikki.ai import request_router
+
+    if request_router.enabled():
+        request_router.warm()
     if not status.startswith(("brain: Ollama ready", "brain: not using")):
         app_log.get("brain").warning(status)
         from nikki.ui import ui_toast

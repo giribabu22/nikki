@@ -8,7 +8,9 @@ handle() that depend only on the text and on whether an AI brain is up:
          -> did-you-mean -> AI planner / small talk
 
 Stages that need live state (open threads, a cut-off line to resume, being
-muted) are out of scope. If handle() is reordered, change this to match;
+muted) are out of scope. With NIKKI_AI_FIRST a local model decides before
+these stages; automation/ai_routing_eval.py scores that order on top of this
+preview. If handle() is reordered, change this to match;
 tests/test_routing_eval.py exercises it against real phrases so a drift in
 the helpers shows up there.
 """

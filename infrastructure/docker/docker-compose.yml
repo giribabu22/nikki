@@ -21,3 +21,55 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=512m
+
+  nikki-search:
+    image: searxng/searxng:2026.12.6-410179429
+    container_name: nikki-search
+    init: true
+    restart: unless-stopped
+    user: "977:977"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"; exec /usr/local/searxng/entrypoint.sh
+    environment:
+      SEARXNG_SETTINGS_PATH: /etc/nikki-searxng/settings.yml
+      SEARXNG_BASE_URL: http://localhost:8080/
+    configs:
+      - source: searxng_settings
+        target: /etc/nikki-searxng/settings.yml
+        mode: 0444
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m
+
+configs:
+  searxng_settings:
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "Nikki search"
+      search:
+        formats:
+          - html
+          - json
+      server:
+        limiter: false
+        public_instance: false
+        image_proxy: false
+      outgoing:
+        request_timeout: 6.0
+        max_request_timeout: 12.0
+      engines:
+        - name: startpage
+          disabled: false
+        - name: mojeek
+          disabled: false

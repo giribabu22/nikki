@@ -147,6 +147,7 @@ _TABLE = [
     _s("NIKKI_USER_BROWSER", "str", "off", "Agent",
        "extension: let tasks that name 'my browser' work in the tab you share through the Playwright extension (needs Node 20)"),
     _s("NIKKI_USER_BROWSER_MCP", "str", "", "Agent", "npm package for the extension bridge; empty is the pinned @playwright/mcp version"),
+    _s("NIKKI_DOCKER_COMPOSE", "str", "", "Agent", "Path to Nikki's docker-compose.yml; empty uses infrastructure/docker next to her"),
     _s("NIKKI_AGENT_BROWSER_WS", "str", "", "Agent", "Isolated browser address, ws:// on this PC only; empty is ws://127.0.0.1:3100/"),
     _s("NIKKI_AGENT_MAX_TABS", "int", 5, "Agent", "Most tabs the agent's browser keeps open"),
     _s("NIKKI_AGENT_PROFILE_DIR", "str", "", "Agent", "Agent browser profile; empty is .browser_profile-agent"),

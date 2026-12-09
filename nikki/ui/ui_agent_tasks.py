@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nikki.agent import policy_file
+from nikki.agent import docker_services, policy_file
 from nikki.agent import search as web_search
 
 VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
@@ -124,8 +124,13 @@ def limits_text() -> list[str]:
     ]
 
 
+def _spawn(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, name="nikki-docker", daemon=True).start()
+
+
 class AgentTasksPage(QWidget):
     _event = Signal(object)
+    _docker_done = Signal(object)
 
     def __init__(
         self,
@@ -138,6 +143,8 @@ class AgentTasksPage(QWidget):
         brave_key_store: Any = None,
         env_writer: Optional[Callable[[str, str], None]] = None,
         node_check: Optional[Callable[[], tuple[bool, str]]] = None,
+        docker: Any = None,
+        spawn: Optional[Callable[[Callable[[], None]], None]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -151,6 +158,9 @@ class AgentTasksPage(QWidget):
         self._brave = brave_key_store or (web_search.brave_key, web_search.set_brave_key)
         self._env_writer = env_writer or _write_env
         self._node_check = node_check or _node_check
+        self._docker = docker or docker_services
+        self._spawn = spawn or _spawn
+        self._docker_busy = False
         if control is None:
             from nikki.agent import control as control_mod
 
@@ -160,6 +170,7 @@ class AgentTasksPage(QWidget):
         self._history_rows: list[dict] = []
         self._build()
         self._event.connect(self._on_event)
+        self._docker_done.connect(self._show_docker)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(2000)
@@ -351,6 +362,44 @@ class AgentTasksPage(QWidget):
         srch_layout.addLayout(srch_save)
         root.addWidget(srch)
 
+        dock = QGroupBox("🐳 Docker services")
+        dock_layout = QVBoxLayout(dock)
+        dock_note = QLabel(
+            "Optional helpers that run in Docker on this PC only: an isolated browser for tasks, and SearXNG "
+            "search that needs no key. I stay on Windows. Nothing starts unless you press Start."
+        )
+        dock_note.setWordWrap(True)
+        dock_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        dock_layout.addWidget(dock_note)
+        self.docker_state_label = QLabel("Press Check to see what's running.")
+        self.docker_state_label.setWordWrap(True)
+        self.docker_check_btn = QPushButton("Check")
+        self.docker_check_btn.clicked.connect(self.check_docker)
+        state_row = QHBoxLayout()
+        state_row.addWidget(self.docker_state_label, 1)
+        state_row.addWidget(self.docker_check_btn)
+        dock_layout.addLayout(state_row)
+        self.service_labels: dict[str, QLabel] = {}
+        self.service_buttons: dict[str, QPushButton] = {}
+        for name, label in self._docker.SERVICES.items():
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            state = QLabel("–")
+            state.setStyleSheet("color: #94a3b8;")
+            row.addWidget(state, 1)
+            btn = QPushButton("Start")
+            btn.setEnabled(False)
+            btn.clicked.connect(lambda _=False, n=name: self.toggle_service(n))
+            row.addWidget(btn)
+            dock_layout.addLayout(row)
+            self.service_labels[name] = state
+            self.service_buttons[name] = btn
+        self.use_local_search_btn = QPushButton("Search with my local SearXNG")
+        self.use_local_search_btn.setToolTip(f"Sets Web search to SearXNG at {self._docker.SEARXNG_URL}.")
+        self.use_local_search_btn.clicked.connect(self.use_local_searxng)
+        dock_layout.addWidget(self.use_local_search_btn, 0, Qt.AlignLeft)
+        root.addWidget(dock)
+
         lim = QGroupBox("⏱ Limits")
         lim_layout = QVBoxLayout(lim)
         self.limit_labels = []
@@ -368,6 +417,63 @@ class AgentTasksPage(QWidget):
         root.addStretch()
         self.load_policy()
         self.load_search()
+
+    def _docker_job(self, fn: Callable[[], tuple[Optional[dict], str]]) -> None:
+        if self._docker_busy:
+            return
+        self._docker_busy = True
+        self.docker_check_btn.setEnabled(False)
+        for btn in self.service_buttons.values():
+            btn.setEnabled(False)
+
+        def work() -> None:
+            try:
+                result = fn()
+            except Exception as exc:
+                result = (None, f"Docker didn't answer ({type(exc).__name__}).")
+            self._docker_done.emit(result)
+
+        self._spawn(work)
+
+    def check_docker(self) -> None:
+        def job() -> tuple[Optional[dict], str]:
+            ok, text = self._docker.docker_state()
+            return (self._docker.status() if ok else None), text
+
+        self.docker_state_label.setText("Checking…")
+        self._docker_job(job)
+
+    def toggle_service(self, name: str) -> None:
+        running = self.service_labels[name].text() == "running"
+        action = self._docker.stop if running else self._docker.start
+
+        def job() -> tuple[Optional[dict], str]:
+            _ok, text = action(name)
+            return self._docker.status(), text
+
+        self.docker_state_label.setText(("Stopping " if running else "Starting ") + self._docker.SERVICES[name] + "…")
+        self._docker_job(job)
+
+    @Slot(object)
+    def _show_docker(self, result: Any) -> None:
+        states, text = result
+        self._docker_busy = False
+        self.docker_check_btn.setEnabled(True)
+        self.docker_state_label.setText(text)
+        for name, label in self.service_labels.items():
+            state = (states or {}).get(name)
+            label.setText(state or "–")
+            label.setStyleSheet("color: #4ade80;" if state == "running" else "color: #94a3b8;")
+            btn = self.service_buttons[name]
+            btn.setText("Stop" if state == "running" else "Start")
+            btn.setEnabled(states is not None)
+
+    def use_local_searxng(self) -> None:
+        self.search_combo.setCurrentIndex(max(0, self.search_combo.findData("searxng")))
+        self.searxng_edit.setText(self._docker.SEARXNG_URL)
+        self.save_search()
+        if self.service_labels.get("nikki-search") and self.service_labels["nikki-search"].text() != "running":
+            self.search_note.setText(f"{self.search_note.text()} Start Search (SearXNG) under Docker services.".strip())
 
     def _do(self, fn: Callable[[], tuple[bool, str]]) -> None:
         _ok, text = fn()

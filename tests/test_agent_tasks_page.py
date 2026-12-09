@@ -59,6 +59,32 @@ class FakeControl:
         return True
 
 
+class FakeDocker:
+    SERVICES = {"nikki-browser": "Isolated browser", "nikki-search": "Search (SearXNG)"}
+    SEARXNG_URL = "http://localhost:8080"
+
+    def __init__(self):
+        self.up = False
+        self.running = set()
+        self.calls = []
+
+    def docker_state(self):
+        return (True, "Docker 27.5.1 is running.") if self.up else (False, "Docker is installed but not running.")
+
+    def status(self):
+        return {n: ("running" if n in self.running else "stopped") for n in self.SERVICES}
+
+    def start(self, name):
+        self.calls.append(("start", name))
+        self.running.add(name)
+        return True, f"{self.SERVICES[name]} is running."
+
+    def stop(self, name):
+        self.calls.append(("stop", name))
+        self.running.discard(name)
+        return True, f"{self.SERVICES[name]} stopped."
+
+
 @pytest.fixture
 def env(tmp_path):
     _app()
@@ -70,6 +96,7 @@ def env(tmp_path):
     keys = {}
     key_store = (lambda: keys.get("brave", ""), lambda v: keys.__setitem__("brave", v) or True)
     env_writes = []
+    docker = FakeDocker()
     saved_where = os.environ.pop("NIKKI_AGENT_BROWSER", None)
     saved_own = os.environ.pop("NIKKI_USER_BROWSER", None)
 
@@ -79,9 +106,10 @@ def env(tmp_path):
 
     page = AgentTasksPage(runner_getter=lambda: holder["runner"], store_getter=lambda: store,
                           policy_path=policy_path, control=control, search_path=search_path, brave_key_store=key_store,
-                          env_writer=write_env, node_check=lambda: (False, "Node.js 20 or newer isn't installed."))
+                          env_writer=write_env, node_check=lambda: (False, "Node.js 20 or newer isn't installed."),
+                          docker=docker, spawn=lambda work: work())
     yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path,
-                          search_path=search_path, keys=keys, env_writes=env_writes)
+                          search_path=search_path, keys=keys, env_writes=env_writes, docker=docker)
     os.environ.pop("NIKKI_AGENT_BROWSER", None)
     if saved_where is not None:
         os.environ["NIKKI_AGENT_BROWSER"] = saved_where
@@ -313,3 +341,31 @@ def test_letting_tasks_use_my_own_browser_writes_the_setting_and_warns_without_n
     p.own_browser_chk.setChecked(False)
     p.save_search()
     assert env.env_writes[-1] == ("NIKKI_USER_BROWSER", "off")
+
+
+def test_docker_panel_checks_starts_and_stops_services_only_when_asked(env):
+    p = env.page
+    assert env.docker.calls == [] and not p.service_buttons["nikki-search"].isEnabled()
+    p.check_docker()
+    assert "not running" in p.docker_state_label.text()
+    assert not p.service_buttons["nikki-search"].isEnabled()
+    env.docker.up = True
+    p.check_docker()
+    assert p.service_labels["nikki-search"].text() == "stopped"
+    assert p.service_buttons["nikki-search"].text() == "Start" and p.service_buttons["nikki-search"].isEnabled()
+    p.toggle_service("nikki-search")
+    assert env.docker.calls == [("start", "nikki-search")]
+    assert p.service_labels["nikki-search"].text() == "running" and p.service_buttons["nikki-search"].text() == "Stop"
+    assert p.docker_state_label.text() == "Search (SearXNG) is running."
+    p.toggle_service("nikki-search")
+    assert env.docker.calls[-1] == ("stop", "nikki-search")
+
+
+def test_use_local_searxng_sets_the_search_provider(env):
+    from nikki.agent import search as web_search
+
+    p = env.page
+    p.use_local_searxng()
+    cfg = web_search.load_config(env.search_path)
+    assert cfg.provider == "searxng" and cfg.searxng_url == "http://localhost:8080"
+    assert "Start Search (SearXNG)" in p.search_note.text()

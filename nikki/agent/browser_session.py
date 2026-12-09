@@ -24,8 +24,8 @@ _DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
 DEFAULT_ISOLATED_WS = "ws://127.0.0.1:3100/"
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 ISOLATED_DOWN = (
-    "My isolated browser isn't running. Start it with "
-    "'docker compose -f infrastructure/docker/docker-compose.yml up -d', "
+    "My isolated browser isn't running. Start it in Hub, Tasks, Docker services "
+    "(or 'docker compose -f infrastructure/docker/docker-compose.yml up -d nikki-browser'), "
     "or switch back to the browser on this PC in Hub, Tasks."
 )
 _VERSIONS = re.compile(r"server version:\s*v?([\d.]+).*?client version:\s*v?([\d.]+)", re.IGNORECASE | re.DOTALL)

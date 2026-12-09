@@ -46,6 +46,98 @@ _STATUS = re.compile(
 )
 
 
+_ORDINAL = {
+    "first": 0, "1st": 0, "one": 0, "1": 0, "second": 1, "2nd": 1, "two": 1, "2": 1,
+    "third": 2, "3rd": 2, "three": 2, "3": 2, "fourth": 3, "4th": 3, "four": 3, "4": 3,
+    "fifth": 4, "5th": 4, "five": 4, "5": 4, "sixth": 5, "6th": 5, "six": 5, "6": 5, "last": -1,
+}
+_LINK_WORD = r"(?:link|result|source|site|page|website|article|one)s?"
+_OPEN_VERB = r"(?:open|read|check|try|visit|look at|go to|show me|summari[sz]e)"
+_OPEN_NTH = re.compile(
+    _LEAD + _OPEN_VERB + r"\s+(?:the\s+)?(?:(?P<ord>first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|sixth|6th|last)\s+"
+    + _LINK_WORD + r"|" + _LINK_WORD + r"\s+(?:number\s+)?(?P<num>[1-6]|one|two|three|four|five|six))\b"
+)
+_OPEN_OTHER = re.compile(
+    _LEAD + _OPEN_VERB + r"\s+(?:the\s+)?(?:other|another|next|remaining|rest of the|more)\s+" + _LINK_WORD + r"\b"
+)
+_LIST_LINKS = re.compile(
+    r"\b(?:what|which|list|show me|tell me)\b.*\b(?:links|results|sources|sites)\b.*\b(?:found|find|got|have|read|there)\b|"
+    r"^(?:list|show me) (?:the )?(?:links|results|sources)\b"
+)
+_GO_BACK = re.compile(r"^(?:(?:ok |okay |now )?(?:nikki,?\s+)?(?:please\s+)?)(?:go back|go to the previous page|back one page|previous page)\b")
+_NEXT_TASK = re.compile(
+    _LEAD + r"(?:(?P<pre>after that|then|next|also|and then|once (?:that'?s|you'?re) done)[, ]+|"
+    r"(?P<inst>instead|actually|forget (?:that|it)|scratch that)[, ]+)"
+    r"(?P<goal>(?:research|compare|look (?:into|up)|find out|do (?:some )?research on)\b.+?)"
+    r"(?:\s+(?:next|after that|afterwards|later|instead))?[.!?]*$"
+)
+_TASK_THEN = re.compile(
+    _LEAD + r"(?P<goal>(?:research|compare|look (?:into|up)|find out)\b.+?)\s+(?P<when>next|after that|afterwards|instead)[.!?]*$"
+)
+_NAMED = re.compile(
+    r"\b(?:from|in|of|for) (?:the|your|my|that) (?:last )?(?:web task|agent task|browser task|research|web research|search|web search)\b|"
+    r"\b(?:the agent|your agent|your research|your web research|your search)\b"
+)
+_TELL_TASK = re.compile(r"\btell (?:the|your) (?:web task|agent|agent task|browser task) to\s+(?P<what>.+)$")
+_STEER = re.compile(
+    r"^(?:(?:ok |okay |now |no,? )?(?:nikki,?\s+)?(?:please\s+)?)"
+    r"(?:click|tap|press|scroll|type|search (?:for|instead)|select|choose|pick|look for|sort|filter|"
+    r"open (?:the|that|this) (?:\w+ )?(?:link|tab|page|result|menu|section|article|review)s?|"
+    r"go to (?:the )?(?:\w+ )?(?:tab|page|section|reviews?|top|bottom)|"
+    r"close (?:the|that) (?:popup|pop-up|dialog|banner)|accept (?:the )?cookies|reject (?:the )?cookies|instead)\b"
+)
+
+
+def match_open_link(text: str) -> Any:
+    text = text.strip().lower()
+    m = _OPEN_NTH.search(text)
+    if m:
+        key = m.group("ord") or m.group("num")
+        return {"which": _ORDINAL[key]} if _in_context(text) else None
+    if _OPEN_OTHER.search(text) and _in_context(text):
+        return {"which": "other"}
+    return None
+
+
+def _in_context(text: str) -> bool:
+    return bool(_NAMED.search(text)) or control.recent_runner() is not None
+
+
+def match_list_links(text: str) -> bool:
+    text = text.strip().lower()
+    return _in_context(text) and bool(_LIST_LINKS.search(text))
+
+
+def match_go_back(text: str) -> bool:
+    text = text.strip().lower()
+    if not _GO_BACK.search(text):
+        return False
+    return bool(_NAMED.search(text)) or (control.recent_runner() is not None and _short(text))
+
+
+def match_next_task(text: str) -> Any:
+    text = text.strip().lower()
+    m = _NEXT_TASK.match(text)
+    if m:
+        return {"goal": m.group("goal").strip(), "mode": "instead" if m.group("inst") else "after"}
+    m = _TASK_THEN.match(text)
+    if m and control.active_runner() is not None:
+        return {"goal": m.group("goal").strip(), "mode": "instead" if m.group("when") == "instead" else "after"}
+    return None
+
+
+def match_steer(text: str) -> bool:
+    if _TELL_TASK.search(text.strip().lower()):
+        return True
+    runner = control.active_runner()
+    if runner is None or getattr(runner, "task_type", "") == "research":
+        return False
+    text = text.strip().lower()
+    if _OTHER_TARGET.search(text) or re.search(r"\b(?:volume|brightness|notepad|calculator|window|screenshot)\b", text):
+        return False
+    return len(text.split()) <= 14 and bool(_STEER.search(text))
+
+
 def _has_task() -> bool:
     runner = control._runner(create=False)
     return runner is not None and runner.task_id is not None
@@ -158,6 +250,34 @@ def register(cmd_mod: Any) -> None:
     def _handle_status(state, text, **_kw):
         return _reply("AGENT_STATUS", True, control.status_line())
 
+    def _handle_open_link(state, text, match_info=None, **_kw):
+        info = match_info or match_open_link(text) or {}
+        runner = control.active_runner()
+        if runner is not None and getattr(runner, "task_type", "") != "research":
+            ok, speech = control.steer(text)
+        else:
+            ok, speech = control.open_link(state, info.get("which", "other"))
+        return _reply("AGENT_OPEN_LINK", ok, speech, action=ok)
+
+    def _handle_list_links(state, text, **_kw):
+        runner = control.recent_runner()
+        links = list(getattr(runner, "links", None) or []) if runner is not None else []
+        return _reply("AGENT_LIST_LINKS", bool(links), control.links_line(links))
+
+    def _handle_go_back(state, text, **_kw):
+        ok, speech = control.go_back(state)
+        return _reply("AGENT_GO_BACK", ok, speech, action=ok)
+
+    def _handle_next_task(state, text, match_info=None, **_kw):
+        info = match_info or match_next_task(text) or {}
+        ok, speech = control.research_next(state, info.get("goal") or text, info.get("mode") or "after")
+        return _reply("AGENT_NEXT_TASK", ok, speech, action=ok)
+
+    def _handle_steer(state, text, **_kw):
+        told = _TELL_TASK.search(text.strip().lower())
+        ok, speech = control.steer(told.group("what") if told else text)
+        return _reply("AGENT_STEER", ok, speech, action=ok)
+
     cat = "Web Agent"
     REGISTRY.register(Intent(name="STOP_EVERYTHING", description="Stop every task now and cancel questions waiting for your OK",
                              risk=Risk.LOW, priority=99, category=cat, matcher=match_stop_all, handler=_handle_stop_all))
@@ -171,5 +291,15 @@ def register(cmd_mod: Any) -> None:
                              category=cat, matcher=match_resume, handler=_handle_resume))
     REGISTRY.register(Intent(name="AGENT_STATUS", description="Say what the web task is doing", risk=Risk.LOW, priority=90,
                              category=cat, matcher=match_status, handler=_handle_status))
+    REGISTRY.register(Intent(name="AGENT_NEXT_TASK", description="Research something else next, or instead of the current task",
+                             risk=Risk.LOW, priority=95, category=cat, matcher=match_next_task, handler=_handle_next_task))
+    REGISTRY.register(Intent(name="AGENT_OPEN_LINK", description="Open another link from the last web search, like 'open the second link'",
+                             risk=Risk.LOW, priority=95, category=cat, matcher=match_open_link, handler=_handle_open_link))
+    REGISTRY.register(Intent(name="AGENT_LIST_LINKS", description="List the links the last web search found",
+                             risk=Risk.LOW, priority=94, category=cat, matcher=match_list_links, handler=_handle_list_links))
+    REGISTRY.register(Intent(name="AGENT_GO_BACK", description="Go back a page in the web task",
+                             risk=Risk.LOW, priority=94, category=cat, matcher=match_go_back, handler=_handle_go_back))
+    REGISTRY.register(Intent(name="AGENT_STEER", description="Tell the running web task what to do next, like 'click the reviews tab'",
+                             risk=Risk.LOW, priority=93, category=cat, matcher=match_steer, handler=_handle_steer))
     REGISTRY.register(Intent(name="AGENT_TASK", description="Research, compare or do a task on the web in Nikki's own browser",
                              risk=Risk.LOW, priority=85, category=cat, matcher=match_task, handler=_handle_task))

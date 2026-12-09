@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
 from nikki.agent import net_guard
+from nikki.agent.policy import is_human_check
 
 DEFAULT_PAGES = 3
 READ_CHARS = 2500
+SPARE_PAGES = 3
 _JSON_OBJ = re.compile(r"\{.*\}", re.DOTALL)
 
 PLAN_PROMPT = (
@@ -79,6 +81,7 @@ class ResearchResult:
     sources: list[Source] = field(default_factory=list)
     wanted: int = DEFAULT_PAGES
     reason: str = ""
+    candidates: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -164,17 +167,25 @@ def sites_the_user_named(sites: list[str], goal: str) -> list[str]:
     return kept
 
 
-def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: Optional[set[str]] = None) -> ResearchResult:
+def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: Optional[set[str]] = None,
+        urls: Optional[list[str]] = None) -> ResearchResult:
     pages = max(1, min(int(pages), 6))
-    ctx.progress("Planning the search.")
-    plan = parse_plan(ctx.llm([
-        {"role": "system", "content": PLAN_PROMPT},
-        {"role": "user", "content": goal},
-    ], 120), goal)
-    plan.sites = sites_the_user_named(plan.sites, goal)
-
-    urls = named_urls(plan, set(goal_origins or ()), pages) if (plan.sites or goal_origins) else []
-    urls = [_search_page(url, plan.query) for url in urls]
+    candidates: list[dict] = []
+    if urls:
+        plan = parse_plan(None, goal)
+        urls = [u for u in urls if net_guard.check(u)[0]][:pages]
+        candidates = [{"url": u, "title": ""} for u in urls]
+        if not urls:
+            return ResearchResult("", False, [], pages, "None of those links can be opened.")
+    else:
+        ctx.progress("Planning the search.")
+        plan = parse_plan(ctx.llm([
+            {"role": "system", "content": PLAN_PROMPT},
+            {"role": "user", "content": goal},
+        ], 120), goal)
+        plan.sites = sites_the_user_named(plan.sites, goal)
+        urls = named_urls(plan, set(goal_origins or ()), pages) if (plan.sites or goal_origins) else []
+        urls = [_search_page(url, plan.query) for url in urls]
     if not urls:
         if not ctx.checkpoint():
             return ResearchResult("", False, [], pages, "cancelled")
@@ -191,17 +202,28 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         if found is None or not found.ok:
             why = str(getattr(found, "for_model", "") or "").strip() if found is not None else ""
             return ResearchResult("", False, [], pages, why or "The search didn't work.")
-        urls = pick_urls(list(found.data.get("results") or []), pages)
+        results = list(found.data.get("results") or [])
+        urls = pick_urls(results, pages + SPARE_PAGES)
+        titles = {str(r.get("url") or ""): str(r.get("title") or "") for r in results}
+        candidates = [{"url": u, "title": titles.get(u, "")} for u in urls]
         if not urls:
             return ResearchResult("", False, [], pages, f"I found no results for '{plan.query}'.")
         ctx.progress(f"I found {len(urls)} results.")
 
+    wanted = min(pages, len(urls))
+
     focus = "; ".join(plan.points)
     sources: list[Source] = []
-    for i, url in enumerate(urls, 1):
+    checks = 0
+    by_url = {c["url"]: c for c in candidates}
+    for url in urls:
+        if len(sources) >= wanted:
+            break
+        if url in by_url:
+            by_url[url]["tried"] = True
         if not ctx.checkpoint():
             return ResearchResult("", False, sources, pages, "cancelled")
-        ctx.progress(f"Reading {i} of {len(urls)} pages…")
+        ctx.progress(f"Reading {len(sources) + 1} of {wanted} pages…")
         opened = ctx.act("browser_open", {"url": url})
         if opened is None or not opened.ok:
             continue
@@ -209,6 +231,10 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         if read is None or not read.ok:
             continue
         title = str(read.data.get("title") or opened.data.get("title") or _host(url))
+        if is_human_check(title, str(read.data.get("text") or read.for_model or "")):
+            checks += 1
+            ctx.progress(f"{_host(url)} blocked automated reading; I'll skip it.")
+            continue
         final_url = str(read.data.get("url") or opened.data.get("url") or url)
         page_text = ctx.untrusted("browser_read", read.for_model, READ_CHARS)
         digest = hashlib.sha256(str(read.data.get("text") or read.for_model or "").encode("utf-8")).hexdigest()
@@ -223,7 +249,8 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
                               time.time(), digest))
 
     if not sources:
-        return ResearchResult("", False, [], pages, "I couldn't read any of the pages.")
+        why = "Every page I tried blocked automated reading." if checks else "I couldn't read any of the pages."
+        return ResearchResult("", False, [], pages, why, candidates)
     if not ctx.checkpoint():
         return ResearchResult("", False, sources, pages, "cancelled")
     ctx.progress("Writing it up.")
@@ -233,4 +260,5 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         {"role": "user", "content": f'Request: "{goal}"\nSummaries (from untrusted pages):\n{notes}'},
     ], 300)
     text = (report or "").strip() or "Here's what I found:\n" + notes
-    return ResearchResult(f"{text}\n\n{sources_block(sources)}", True, sources, len(urls))
+    skipped = f"\n\nI skipped {checks} page{'s' if checks != 1 else ''} that blocked automated reading." if checks else ""
+    return ResearchResult(f"{text}{skipped}\n\n{sources_block(sources)}", True, sources, wanted, "", candidates)

@@ -242,3 +242,60 @@ def test_search_api_failure_is_reported_in_its_own_words(h, make, monkeypatch):
     assert not out["ok"] and out["error"] == "no_key"
     view = _run(make(CountingLLM()))
     assert view["status"] == "failed" and "needs an API key" in view["reason"]
+
+
+def test_a_page_that_wants_a_human_is_skipped_and_a_spare_result_read(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+
+    results = [{"i": 1, "title": "Wall", "url": "https://wall.example.test/challenge.html", "snippet": ""}]
+    results += [dict(r, i=r["i"] + 1) for r in API_RESULTS]
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: list(results))
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "completed" and view["verdict"] == "verified", view["reason"]
+    hosts = [s["url"].split("/")[2] for s in view["sources"]]
+    assert hosts == ["alpha.example.test", "beta.example.test", "gamma.example.test"]
+    assert "skipped 1 page that blocked automated reading" in view["summary"]
+
+
+MORE_RESULTS = API_RESULTS + [
+    {"i": 4, "title": "Shop", "url": "https://shop.example.test/search.html", "snippet": ""},
+]
+
+
+def test_research_keeps_the_links_it_found_and_which_it_read(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: list(MORE_RESULTS))
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "completed", view["reason"]
+    assert [link["title"] for link in view["links"]] == ["Alpha", "Beta", "Gamma", "Shop"]
+    assert [link["tried"] for link in view["links"]] == [True, True, True, False]
+
+
+def test_research_reads_only_the_links_it_is_given(make):
+    llm = CountingLLM()
+    runner = make(llm)
+    runner.start(GOAL, task_type="research", urls=["https://beta.example.test/pricing.html", "file:///c:/secret.txt"])
+    assert runner.join(120)
+    view = runner.view()
+    assert view["status"] == "completed", view["reason"]
+    assert [s["url"].split("/")[2] for s in view["sources"]] == ["beta.example.test"]
+    assert not any(m[0]["content"].startswith("Turn the user's research request") for m in llm.calls)
+    assert "browser_search" not in [s["tool"] for s in view["steps"]]
+
+
+def test_a_follow_up_read_keeps_the_original_links_and_marks_the_new_one(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: list(MORE_RESULTS))
+    runner = make(CountingLLM())
+    _run(runner)
+    runner.start(GOAL, task_type="research", urls=["https://shop.example.test/search.html"])
+    assert runner.join(120)
+    view = runner.view()
+    assert [link["title"] for link in view["links"]] == ["Alpha", "Beta", "Gamma", "Shop"]
+    assert all(link["tried"] for link in view["links"])
+

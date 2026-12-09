@@ -250,3 +250,19 @@ def test_policy_file_round_trips(tmp_path):
     pol = AgentPolicy(click_needs_approval=True, download="auto", blocked_domains=frozenset({"example.com"}))
     path = policy_file.save(pol, tmp_path / "p.json")
     assert policy_file.load(path) == pol
+
+
+@pytest.mark.parametrize("title, wall", [
+    ("Attention Required! | Cloudflare", True),
+    ("Just a moment...", True),
+    ("Client Challenge", True),
+    ("Access Denied", True),
+    ("How to fix access denied errors in Windows", False),
+    ("Verify you are human", True),
+    ("Just a moment of calm: a guide to breathing", False),
+    ("Browsers | Playwright Python", False),
+])
+def test_human_check_titles(title, wall):
+    from nikki.agent.policy import is_human_check
+
+    assert is_human_check(title) is wall

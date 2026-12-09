@@ -7,6 +7,9 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
+import urllib.parse
+from collections import deque
 from typing import Any, Optional
 
 log = logging.getLogger(__name__)
@@ -163,6 +166,8 @@ def _wire(state: Any, runner: Any) -> None:
         def on_event(event: dict) -> None:
             _publish(state, "agent_task", **event)
             speaker(event)
+            if event.get("type") == "finished":
+                _task_finished(state, runner)
 
         runner.add_listener(on_event)
         _speech_listener = on_event
@@ -223,7 +228,7 @@ def sync_user_browser(runner: Any) -> None:
             log.warning("couldn't close the user browser bridge")
 
 
-def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]:
+def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list[str]] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
         return False, "What should I do on the web?"
@@ -239,7 +244,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None) -> tuple[bool, str]
     sync_user_browser(runner)
     _wire(state, runner)
     try:
-        runner.start(goal, task_type=kind)
+        runner.start(goal, task_type=kind, urls=urls) if urls else runner.start(goal, task_type=kind)
     except Exception as exc:
         log.exception("could not start agent task")
         return False, f"I couldn't start that task ({type(exc).__name__})."
@@ -335,6 +340,8 @@ def restart_browser_helper() -> bool:
 
 def stop_everything(via: str = "voice") -> tuple[bool, str]:
     runner = _runner(create=False)
+    with _queue_lock:
+        _queue.clear()
     cancelled = bool(runner is not None and runner.active and runner.cancel())
     expired = _expire_pending(runner) if runner is not None else 0
     if runner is not None:
@@ -368,3 +375,136 @@ def status_line() -> str:
         return f"My last task, '{goal}', is {status}. {for_speech(view.get('summary') or '') or view['reason']}".strip()
     last = view["steps"][-1]["summary"] if view["steps"] else "getting started"
     return f"I'm working on '{goal}', step {view['step_count']} of {view['budget']}: {last}"
+
+
+FOLLOW_UP_WINDOW_S = 15 * 60
+_finished_at: dict[str, float] = {}
+_queue: deque = deque(maxlen=3)
+_queue_lock = threading.Lock()
+
+
+def _task_finished(state: Any, runner: Any) -> None:
+    if runner.task_id:
+        _finished_at[runner.task_id] = time.monotonic()
+    with _queue_lock:
+        if not _queue:
+            return
+        goal, kind = _queue.popleft()
+    threading.Thread(target=_start_queued, args=(state, runner, goal, kind), daemon=True,
+                     name="agent-next-task").start()
+
+
+def _start_queued(state: Any, runner: Any, goal: str, kind: Optional[str]) -> None:
+    thread = getattr(runner, "_thread", None)
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=60)
+    ok, speech = start(state, goal, kind)
+    _say(f"Next, {goal}. {speech}" if ok else speech)
+
+
+def clear_queue() -> tuple[bool, str]:
+    with _queue_lock:
+        dropped = len(_queue)
+        _queue.clear()
+    if not dropped:
+        return False, "Nothing was lined up."
+    return True, f"Cleared {dropped} task{'s' if dropped != 1 else ''} that were lined up."
+
+
+def queued_goals() -> list[str]:
+    with _queue_lock:
+        return [goal for goal, _kind in _queue]
+
+
+def recent_runner() -> Any:
+    runner = _runner(create=False)
+    if runner is None or runner.task_id is None:
+        return None
+    if runner.active:
+        return runner
+    done = _finished_at.get(runner.task_id)
+    if done is None or time.monotonic() - done > FOLLOW_UP_WINDOW_S:
+        return None
+    return runner
+
+
+def _host(url: str) -> str:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def links_line(links: list[dict]) -> str:
+    if not links:
+        return "I don't have any links from the last search."
+    parts = [f"{i}. {link.get('title') or _host(link['url'])}" for i, link in enumerate(links[:6], start=1)]
+    return "From the last search: " + "; ".join(parts) + "."
+
+
+def open_link(state: Any, which: Any) -> tuple[bool, str]:
+    runner = recent_runner()
+    if runner is None:
+        return False, "I don't have a recent search to pick a link from. Ask me to research something first."
+    if runner.active:
+        return False, f"I'm still working on '{runner.goal}'. Ask me again when it's done, or say 'stop the task'."
+    links = list(getattr(runner, "links", None) or [])
+    if not links:
+        return False, "My last task didn't leave any links to open."
+    if which == "other":
+        picked = [link for link in links if not link.get("tried")]
+        if not picked:
+            return False, "I've already read every link I found. Ask me to research it again for new ones."
+        urls = [link["url"] for link in picked[:3]]
+    else:
+        index = int(which)
+        if not -len(links) <= index < len(links):
+            return False, f"I only found {len(links)} links. {links_line(links)}"
+        urls = [links[index]["url"]]
+    goal = runner.goal
+    ok, speech = start(state, goal, "research", urls=urls)
+    if not ok:
+        return False, speech
+    where = _host(urls[0]) if len(urls) == 1 else f"{len(urls)} more pages"
+    return True, f"Opening {where} for '{goal}'. I'll tell you what it says."
+
+
+def steer(text: str) -> tuple[bool, str]:
+    runner = active_runner()
+    if runner is None:
+        return False, "I'm not working on a task right now."
+    if getattr(runner, "task_type", "") == "research":
+        return False, "I'm reading pages for research and can't change course mid-way. Say 'stop the task', then tell me what you want."
+    if not runner.steer(text):
+        return False, "I couldn't pass that on to the task."
+    return True, "Okay, doing that next."
+
+
+def go_back(state: Any) -> tuple[bool, str]:
+    runner = recent_runner()
+    if runner is None:
+        return False, "I don't have a recent web task to go back in."
+    if runner.active:
+        return steer("Go back to the previous page.")
+    if getattr(runner, "task_type", "") == "research":
+        return open_link(state, "other")
+    return start(state, "Go back to the previous page in your browser and tell me what it shows", "interactive")
+
+
+def research_next(state: Any, goal: str, mode: str = "after") -> tuple[bool, str]:
+    goal = str(goal or "").strip(" .?!")
+    if not goal:
+        return False, "What should I look into next?"
+    runner = active_runner()
+    if runner is None:
+        return start(state, goal)
+    if mode == "instead":
+        with _queue_lock:
+            _queue.clear()
+            _queue.append((goal, None))
+        runner.cancel()
+        return True, f"Okay, I'll drop '{runner.goal}' and look into {goal} instead."
+    with _queue_lock:
+        _queue.append((goal, None))
+        place = len(_queue)
+    ahead = "next" if place == 1 else f"after {place - 1} other task{'s' if place > 2 else ''}"
+    return True, f"Got it. I'll do '{goal}' {ahead}, once '{runner.goal}' is finished."
+

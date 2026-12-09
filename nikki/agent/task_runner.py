@@ -294,6 +294,10 @@ class TaskRunner:
         self.goal = ""
         self.task_type = "generic"
         self.sources: list[dict] = []
+        self.links: list[dict] = []
+        self._prior_links: list[dict] = []
+        self.research_urls: Optional[list[str]] = None
+        self._steer: deque = deque(maxlen=3)
         self.status: Optional[TaskStatus] = None
         self.reason = ""
         self.steps: list[dict] = []
@@ -343,20 +347,25 @@ class TaskRunner:
                 "pending_approval": self.pending_approval,
                 "task_type": self.task_type,
                 "sources": [dict(s) for s in self.sources],
+                "links": [dict(link) for link in self.links],
             }
 
-    def start(self, goal: str, task_type: str = "generic", trusted_origins: Any = ()) -> str:
+    def start(self, goal: str, task_type: str = "generic", trusted_origins: Any = (),
+              urls: Optional[list[str]] = None) -> str:
         with self._lock:
             if self.active:
                 raise Busy("A task is already running.")
             self._disarm_idle_close()
+            keep = [dict(link) for link in getattr(self, "links", [])] if urls else []
             self._reset_view()
+            self._prior_links = keep
             self._cancel.clear()
             self._pause.clear()
             self._interrupt.clear()
             self._wake.clear()
             self.goal = str(goal or "").strip()
             self.task_type = str(task_type or "generic")
+            self.research_urls = [str(u) for u in urls] if urls else None
             self.budget = int(self.max_steps or default_max_steps())
             self.task_id = self.store.create_task(self.goal, task_type)
             self.status = TaskStatus.CREATED
@@ -366,6 +375,15 @@ class TaskRunner:
             )
             self._thread.start()
             return self.task_id
+
+    def steer(self, text: str) -> bool:
+        text = str(text or "").strip()
+        if not self.active or self.task_type == "research" or not text:
+            return False
+        self._steer.append(text[:200])
+        if self._pause.is_set() and not self.pending_approval:
+            self.resume()
+        return True
 
     def pause(self, reason: str = "You paused the task.") -> bool:
         if not self.active:
@@ -573,11 +591,16 @@ class TaskRunner:
 
         ctx = _SkillContext(self, policy, trusted, started)
         try:
-            result = research.run(ctx, self.goal, self.research_pages, origins_named_in(self.goal))
+            result = research.run(ctx, self.goal, self.research_pages, origins_named_in(self.goal), urls=self.research_urls)
         except _TimeUp:
             self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
             return
         self.sources = [s.to_dict() for s in result.sources]
+        self.links = [{"url": c["url"], "title": c.get("title") or "", "tried": bool(c.get("tried"))}
+                      for c in result.candidates]
+        if self.research_urls and self._prior_links:
+            read = {link["url"] for link in self.links if link["tried"]}
+            self.links = [dict(link, tried=bool(link.get("tried")) or link["url"] in read) for link in self._prior_links]
         if self._cancel.is_set() or result.reason == "cancelled":
             self._finish(TaskStatus.CANCELLED, "You stopped the task.")
             return
@@ -638,6 +661,10 @@ class TaskRunner:
                 self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
                 return
 
+            if self._steer:
+                said = self._steer.popleft()
+                summaries.append(f"The user said: {said}")
+                last_result = f'The user just said: "{said}". Do that next, then carry on with the goal.'
             choice = self.step_model(self._messages(summaries, last_result, page, has_browser=has_browser), tools)
             self.step_count += 1
             if self._cancel.is_set():

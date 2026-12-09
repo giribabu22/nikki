@@ -30,7 +30,7 @@ _CAPTCHA = re.compile(
     r"(captcha|i'?m not a robot|are you a robot|verify (?:that )?you(?:'re| are) (?:a )?human|"
     r"unusual traffic|checking your browser|press and hold|security check to continue|"
     r"bots use \w+ too|confirm (?:that )?(?:this search was made by|you are) a human|"
-    r"prove (?:that )?you(?:'re| are) (?:a )?human)",
+    r"prove (?:that )?you(?:'re| are) (?:a )?human|attention required!? \| cloudflare|^just a moment\.\.\.)",
     re.IGNORECASE,
 )
 
@@ -390,6 +390,18 @@ def classify(
 
 def looks_like_human_check(text: str) -> bool:
     return bool(_CAPTCHA.search(str(text or "")))
+
+
+_WALL_TITLE = re.compile(
+    r"^\s*(?:client challenge|access denied|one more step|security check|verifying you are human|"
+    r"just a moment|attention required)[\s.!\u2026]*(?:[|\-\u2013\u2014].*)?$",
+    re.IGNORECASE,
+)
+
+
+def is_human_check(title: str, text: str = "") -> bool:
+    title = str(title or "")
+    return bool(_WALL_TITLE.search(title) or _CAPTCHA.search(title) or _CAPTCHA.search(str(text or "")[:600]))
 
 
 def takeover_reason(snapshot: Mapping[str, Any]) -> str:

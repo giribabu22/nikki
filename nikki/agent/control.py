@@ -265,6 +265,64 @@ def stop() -> tuple[bool, str]:
     return True, "Stopping the task."
 
 
+def _expire_pending(runner: Any) -> int:
+    broker = getattr(runner, "broker", None)
+    if broker is None:
+        return 0
+    try:
+        rows = broker.store.pending_approvals()
+    except Exception:
+        return 0
+    from nikki.agent.approvals import Outcome
+
+    for row in rows:
+        try:
+            broker.cancel(row["id"], Outcome.CANCELLED)
+        except Exception:
+            log.warning("couldn't cancel approval %s", row.get("id"))
+    return len(rows)
+
+
+def _close_browser_later(runner: Any) -> bool:
+    browser = (getattr(runner, "adapters", None) or {}).get("browser")
+    if browser is None or not hasattr(browser, "close"):
+        return False
+    link = getattr(browser, "_link", None)
+    if link is not None and getattr(link, "status", "connected") != "connected":
+        return False
+
+    def run() -> None:
+        try:
+            runner.join(5.0)
+        except Exception:
+            pass
+        try:
+            browser.close()
+        except Exception:
+            log.warning("couldn't close the agent browser on stop")
+
+    threading.Thread(target=run, name="nikki-stop-browser", daemon=True).start()
+    return True
+
+
+def stop_everything(via: str = "voice") -> tuple[bool, str]:
+    runner = _runner(create=False)
+    cancelled = bool(runner is not None and runner.active and runner.cancel())
+    expired = _expire_pending(runner) if runner is not None else 0
+    if runner is not None:
+        _close_browser_later(runner)
+    from nikki.core import audit
+
+    audit.record("control", "stop_everything", actor=via, risk="low", outcome="stopped",
+                 detail=f"task={'cancelled' if cancelled else 'none'} approvals={expired}")
+    if not cancelled and not expired:
+        return True, "Nothing was running."
+    parts = ["Stopped everything"]
+    if expired:
+        parts.append(f"and cancelled {expired} question{'s' if expired != 1 else ''} waiting for your OK")
+    return True, " ".join(parts) + "."
+
+
 def status_line() -> str:
     runner = _runner(create=False)
     if runner is None or runner.task_id is None:

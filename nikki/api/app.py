@@ -141,6 +141,11 @@ def create_app(
 
     # --- Approvals ---
 
+    @app.post("/v1/stop", dependencies=[auth_dep])
+    def stop_everything() -> dict:
+        ok, msg = control.stop_everything(via="api")
+        return {"ok": ok, "message": msg}
+
     @app.get("/v1/approvals", dependencies=[auth_dep])
     def list_approvals(state: str = Query("pending")) -> dict:
         store = store_getter()

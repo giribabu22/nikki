@@ -50,6 +50,9 @@ class FakeControl:
     def take_control(self):
         return self._record("take_control")
 
+    def stop_everything(self, via="voice"):
+        return self._record(f"stop_everything:{via}")
+
 
 @pytest.fixture
 def env(tmp_path):
@@ -68,6 +71,13 @@ def env(tmp_path):
         runner.cancel()
         runner.join(5)
     store.close()
+
+
+def test_stop_everything_button_is_always_available(env):
+    assert env.page.stop_all_btn.isEnabled()
+    env.page.stop_all_btn.click()
+    assert env.control.calls == ["stop_everything:hub"]
+    assert env.page.action_label.text() == "stop_everything:hub ok"
 
 
 def test_empty_page_has_nothing_to_control(env):

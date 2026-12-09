@@ -65,6 +65,7 @@ _TABLE = [
     _s("NIKKI_DUCK_WHILE_LISTENING", "bool", True, "Voice", "Lower other apps' volume while she listens"),
     _s("NIKKI_CONVERSATION_MODE", "bool", True, "Voice", "Keep listening for a follow-up after she answers", "senses"),
     _s("NIKKI_TALK_HOTKEY", "str", "ctrl+alt+n", "Voice", "Global talk hotkey, or off"),
+    _s("NIKKI_STOP_HOTKEY", "str", "ctrl+alt+shift+x", "Voice", "Global hotkey that stops every task and cancels waiting approvals, or off"),
     _s("NIKKI_TRANSLATE_TARGET", "str", "en", "Voice", "Default translation language code"),
     _s("NIKKI_PROACTIVE_VISION", "bool", False, "Sensing", "Look at your screen unprompted and comment", "cloud"),
     _s("NIKKI_APP_AWARENESS", "bool", False, "Sensing", "Notice which app is in front", "senses"),

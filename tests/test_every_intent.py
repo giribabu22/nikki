@@ -40,6 +40,7 @@ PHRASES: dict[str, list[str]] = {
     "AGENT_RESUME": ["resume the web task"],
     "AGENT_STATUS": ["what's the web task status"],
     "AGENT_STOP": ["stop the web task"],
+    "STOP_EVERYTHING": ["nikki, stop everything", "emergency stop"],
     "AGENT_TAKE_CONTROL": ["take control of the web task"],
     "AGENT_TASK": ["research the best budget headphones"],
     "APOLOGY": ["sorry nikki"],

@@ -87,6 +87,16 @@ def _control_match(pattern: re.Pattern, text: str) -> bool:
     return control.active_runner() is not None and _short(text) and bool(pattern.search(text))
 
 
+_STOP_ALL = re.compile(
+    r"^(?:(?:hey |ok )?nikki[,!. ]+)?(?:please )?"
+    r"(?:stop everything|stop all (?:tasks|automation|actions)|cancel everything|emergency stop)\b(?:\s+now)?[.! ]*$"
+)
+
+
+def match_stop_all(text: str) -> bool:
+    return bool(_STOP_ALL.match(text.strip()))
+
+
 def match_stop(text: str) -> bool:
     return _control_match(_STOP, text)
 
@@ -129,6 +139,10 @@ def register(cmd_mod: Any) -> None:
         ok, speech = control.stop()
         return _reply("AGENT_STOP", ok, speech, action=ok)
 
+    def _handle_stop_all(state, text, **_kw):
+        ok, speech = control.stop_everything(via="voice")
+        return _reply("STOP_EVERYTHING", ok, speech, action=True)
+
     def _handle_pause(state, text, **_kw):
         ok, speech = control.pause()
         return _reply("AGENT_PAUSE", ok, speech, action=ok)
@@ -145,6 +159,8 @@ def register(cmd_mod: Any) -> None:
         return _reply("AGENT_STATUS", True, control.status_line())
 
     cat = "Web Agent"
+    REGISTRY.register(Intent(name="STOP_EVERYTHING", description="Stop every task now and cancel questions waiting for your OK",
+                             risk=Risk.LOW, priority=99, category=cat, matcher=match_stop_all, handler=_handle_stop_all))
     REGISTRY.register(Intent(name="AGENT_STOP", description="Stop the running web task", risk=Risk.LOW, priority=97,
                              category=cat, matcher=match_stop, handler=_handle_stop))
     REGISTRY.register(Intent(name="AGENT_TAKE_CONTROL", description="Pause the web task so you can use its browser",

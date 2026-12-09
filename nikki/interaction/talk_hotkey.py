@@ -25,11 +25,14 @@ _NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "home": 0x24, "end": 0
 _WM_HOTKEY = 0x0312
 _WM_QUIT = 0x0012
 _HOTKEY_ID = 0x4E4B
+STOP_ENV = "NIKKI_STOP_HOTKEY"
+STOP_DEFAULT = "ctrl+alt+shift+x"
+STOP_HOTKEY_ID = 0x4E4C
 
 
-def spec_from_env() -> str | None:
+def spec_from_env(env: str = ENV, default: str = DEFAULT) -> str | None:
     """The configured combination, or None when it's turned off."""
-    spec = os.getenv(ENV, DEFAULT).strip().lower()
+    spec = os.getenv(env, default).strip().lower()
     return None if spec in ("", "off", "none", "false") else spec
 
 
@@ -65,9 +68,12 @@ class TalkHotkey:
     combination (False when another app already owns it); status says
     which, for Feature Status."""
 
-    def __init__(self, on_press: Callable[[], None], spec: str | None = None) -> None:
+    def __init__(self, on_press: Callable[[], None], spec: str | None = None, hotkey_id: int = _HOTKEY_ID,
+                 name: str = "talk") -> None:
         self._on_press = on_press
         self.spec = spec
+        self._id = hotkey_id
+        self._name = name
         self.status = "off"
         self._thread: threading.Thread | None = None
         self._thread_id = 0
@@ -82,7 +88,7 @@ class TalkHotkey:
         if parsed is None:
             self.status = f"invalid: {self.spec!r}"
             return False
-        self._thread = threading.Thread(target=self._loop, args=parsed, name="nikki-talk-hotkey", daemon=True)
+        self._thread = threading.Thread(target=self._loop, args=parsed, name=f"nikki-{self._name}-hotkey", daemon=True)
         self._thread.start()
         self._ready.wait(timeout=3.0)
         self.status = f"on: {display(self.spec)}" if self._registered else f"taken by another app: {display(self.spec)}"
@@ -93,21 +99,21 @@ class TalkHotkey:
 
         user32 = ctypes.windll.user32
         self._thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
-        user32.UnregisterHotKey(None, _HOTKEY_ID)
-        self._registered = bool(user32.RegisterHotKey(None, _HOTKEY_ID, mods | _MOD_NOREPEAT, vk))
+        user32.UnregisterHotKey(None, self._id)
+        self._registered = bool(user32.RegisterHotKey(None, self._id, mods | _MOD_NOREPEAT, vk))
         self._ready.set()
         if not self._registered:
             return
         msg = wintypes.MSG()
         try:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == _WM_HOTKEY and msg.wParam == _HOTKEY_ID:
+                if msg.message == _WM_HOTKEY and msg.wParam == self._id:
                     try:
                         self._on_press()
                     except Exception as exc:
-                        print(f"Nikki: talk hotkey handler failed ({type(exc).__name__}: {exc})", flush=True)
+                        print(f"Nikki: {self._name} hotkey handler failed ({type(exc).__name__}: {exc})", flush=True)
         finally:
-            user32.UnregisterHotKey(None, _HOTKEY_ID)
+            user32.UnregisterHotKey(None, self._id)
 
     def stop(self) -> None:
         if self._thread is not None and self._thread_id:

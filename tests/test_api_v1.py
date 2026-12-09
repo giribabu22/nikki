@@ -43,6 +43,10 @@ def _client(tmp_path):
             calls.append(("stop",))
             return True, "Stopped."
 
+        def stop_everything(self, via="voice"):
+            calls.append(("stop_everything", via))
+            return True, "Stopped everything."
+
     ctrl = FakeControl()
 
     class FakeMem:
@@ -93,6 +97,9 @@ def test_tasks_approvals_chat_memory_audit_and_events(tmp_path):
     assert client.post(f"/v1/tasks/{tid}/resume", headers=hdr).json()["ok"] is True
     assert client.post(f"/v1/tasks/{tid}/cancel", headers=hdr).json()["ok"] is True
     assert ("pause",) in calls and ("resume",) in calls and ("stop",) in calls
+    assert client.post("/v1/stop").status_code == 401
+    assert client.post("/v1/stop", headers=hdr).json() == {"ok": True, "message": "Stopped everything."}
+    assert ("stop_everything", "api") in calls
 
     # Approvals
     aid = store.create_approval(tid, "a1", "hash1", "Submit order", 120.0)

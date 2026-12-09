@@ -89,6 +89,7 @@ class MenuMixin:
         menu.addAction(_icon("screen"), "Look at my screen", self._look_at_screen)
         self._mute_action = menu.addAction(_icon("mute"), "Unmute" if self.worker.state.muted else "Mute",
                                            self._toggle_mute)
+        menu.addAction(_icon("warning"), "Stop all tasks", self._stop_all_tasks)
         menu.addSeparator()
 
         today_menu = menu.addMenu(_icon("calendar"), "Today")
@@ -498,6 +499,12 @@ class MenuMixin:
             text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:", text=prefill)
             if ok and text.strip():
                 self.worker.submit_command(text.strip())
+
+    def _stop_all_tasks(self) -> None:
+        from nikki.agent import control as agent_control
+
+        _ok, msg = agent_control.stop_everything(via="menu")
+        threading.Thread(target=tts.say, args=(msg,), daemon=True).start()
 
     def _look_at_screen(self) -> None:
         """Menu action: trigger Nikki's screen inspection."""

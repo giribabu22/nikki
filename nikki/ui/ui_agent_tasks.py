@@ -168,7 +168,10 @@ class AgentTasksPage(QWidget):
         self.resume_btn.clicked.connect(lambda: self._do(self._control.resume))
         self.stop_btn.clicked.connect(lambda: self._do(self._control.stop))
         self.take_btn.clicked.connect(lambda: self._do(self._control.take_control))
-        for b in (self.pause_btn, self.resume_btn, self.stop_btn, self.take_btn):
+        self.stop_all_btn = QPushButton("🛑 Stop everything")
+        self.stop_all_btn.setToolTip("Stops the task, cancels questions waiting for your OK and closes my browser.")
+        self.stop_all_btn.clicked.connect(lambda: self._do(lambda: self._control.stop_everything(via="hub")))
+        for b in (self.pause_btn, self.resume_btn, self.stop_btn, self.take_btn, self.stop_all_btn):
             buttons.addWidget(b)
         buttons.addStretch()
         now_layout.addLayout(buttons)

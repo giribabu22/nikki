@@ -1297,6 +1297,18 @@ def run() -> None:
         print(f"Nikki: press {talk_hotkey.display(bubble._talk_hotkey.spec)} anywhere to talk", flush=True)
     elif bubble._talk_hotkey.spec:
         print(f"Nikki: talk hotkey not available ({bubble._talk_hotkey.status})", flush=True)
+
+    def _stop_all_from_hotkey() -> None:
+        from nikki.agent import control as agent_control
+
+        _ok, msg = agent_control.stop_everything(via="hotkey")
+        tts.say(msg)
+
+    bubble._stop_hotkey = talk_hotkey.TalkHotkey(
+        _stop_all_from_hotkey, talk_hotkey.spec_from_env(talk_hotkey.STOP_ENV, talk_hotkey.STOP_DEFAULT),
+        talk_hotkey.STOP_HOTKEY_ID, "stop")
+    if bubble._stop_hotkey.start():
+        print(f"Nikki: press {talk_hotkey.display(bubble._stop_hotkey.spec)} anywhere to stop every task", flush=True)
     key = talk_hotkey.display(bubble._talk_hotkey.spec) if bubble._talk_hotkey.status.startswith("on") else ""
     ui_toast.show("Nikki is ready", f"Press {key} or click her to talk." if key else "Click her to talk, or right-click for more.",
                   "check", "green")

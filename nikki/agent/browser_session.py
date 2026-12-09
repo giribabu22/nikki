@@ -705,6 +705,17 @@ class AgentBrowser:
         q = str(query or "").strip()
         if not q:
             raise AgentError("empty_query", "Search for what?")
+        from nikki.agent import search as web_search
+
+        cfg = web_search.load_config()
+        if cfg.uses_api():
+            try:
+                results = await asyncio.to_thread(web_search.api_search, q, cfg)
+            except web_search.SearchError as exc:
+                raise AgentError(exc.code, exc.message) from exc
+            self.last_results = results
+            label = web_search.LABELS[cfg.provider]
+            return {"url": "", "title": f"{label} results", "query": q, "results": results, "provider": cfg.provider}
         engine = self.search_url.replace("{q}", quote_plus(q))
         where = await self.open(engine)
         links = await self.page().evaluate(page_scripts.LINKS_JS)

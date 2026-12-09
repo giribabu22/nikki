@@ -176,3 +176,11 @@ def test_chip_follows_the_task_and_its_buttons_control_it(runner):
     finally:
         chip.close()
         chip.deleteLater()
+
+
+
+def test_finish_line_does_not_read_citations_or_the_source_list_aloud():
+    summary = "Alpha costs 49 dollars [1] and Beta 29 [2, 3].\n\nSources:\n[1] Alpha — https://alpha.example.test/"
+    line = finish_line({"status": "completed", "verdict": "verified", "summary": summary})
+    assert "Alpha costs 49 dollars and Beta 29." in line
+    assert "[" not in line and "https://" not in line and "Sources" not in line

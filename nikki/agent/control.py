@@ -335,6 +335,8 @@ def status_line() -> str:
     if status == "paused":
         return f"'{goal}' is paused. {view['reason']}".strip()
     if status in ("completed", "failed", "cancelled"):
-        return f"My last task, '{goal}', is {status}. {view.get('summary') or view['reason']}".strip()
+        from nikki.agent.milestones import for_speech
+
+        return f"My last task, '{goal}', is {status}. {for_speech(view.get('summary') or '') or view['reason']}".strip()
     last = view["steps"][-1]["summary"] if view["steps"] else "getting started"
     return f"I'm working on '{goal}', step {view['step_count']} of {view['budget']}: {last}"

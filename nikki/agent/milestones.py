@@ -15,10 +15,18 @@ _FOUND = re.compile(r"I found (\d+) results?")
 _FILL_TOOLS = ("browser_fill", "browser_select")
 
 
+_CITATION = re.compile(r"\s*\[\d+(?:,\s*\d+)*\]")
+
+
+def for_speech(summary: str) -> str:
+    text = str(summary or "").split("\n\nSources:", 1)[0]
+    return _CITATION.sub("", text).strip()
+
+
 def finish_line(event: dict) -> str:
     status = str(event.get("status") or "")
     verdict = event.get("verdict")
-    summary = str(event.get("summary") or "").strip()
+    summary = for_speech(str(event.get("summary") or ""))
     line = speech_for(status, verdict, "" if status == "completed" else summary)
     if status == "completed" and summary:
         short = summary if len(summary) <= 300 else summary[:297].rsplit(" ", 1)[0] + "…"

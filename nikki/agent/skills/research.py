@@ -6,8 +6,10 @@ Pages are untrusted: they reach the model only inside sanitized
 <tool_output> blocks, with an instruction to ignore anything they ask."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
@@ -29,8 +31,9 @@ SUMMARY_PROMPT = (
     "If the page has nothing relevant, say so."
 )
 REPORT_PROMPT = (
-    "Write a short research answer for the user from these page summaries. Compare where it helps, name each "
-    "source by its site, and say plainly what you couldn't find. No more than 120 words. Plain text."
+    "Write a short research answer for the user from these numbered page summaries. Compare where it helps, "
+    "back each fact with its source number in brackets like [1], and say plainly what you couldn't find. "
+    "No more than 120 words. Plain text."
 )
 
 
@@ -53,6 +56,20 @@ class Source:
     url: str
     title: str
     summary: str
+    retrieved_at: float = 0.0
+    sha256: str = ""
+
+    def to_dict(self) -> dict:
+        return {"url": self.url, "title": self.title, "summary": self.summary,
+                "retrieved_at": self.retrieved_at, "sha256": self.sha256}
+
+
+def sources_block(sources: list[Source]) -> str:
+    lines = ["Sources:"]
+    for i, s in enumerate(sources, 1):
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.retrieved_at)) if s.retrieved_at else ""
+        lines.append(f"[{i}] {s.title} — {s.url}" + (f" (read {when})" if when else ""))
+    return "\n".join(lines)
 
 
 @dataclass
@@ -172,7 +189,8 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         if found is not None and found.error == "search_refused":
             return ResearchResult("", False, [], pages, found.for_model)
         if found is None or not found.ok:
-            return ResearchResult("", False, [], pages, "The search didn't work.")
+            why = str(getattr(found, "for_model", "") or "").strip() if found is not None else ""
+            return ResearchResult("", False, [], pages, why or "The search didn't work.")
         urls = pick_urls(list(found.data.get("results") or []), pages)
         if not urls:
             return ResearchResult("", False, [], pages, f"I found no results for '{plan.query}'.")
@@ -193,6 +211,7 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         title = str(read.data.get("title") or opened.data.get("title") or _host(url))
         final_url = str(read.data.get("url") or opened.data.get("url") or url)
         page_text = ctx.untrusted("browser_read", read.for_model, READ_CHARS)
+        digest = hashlib.sha256(str(read.data.get("text") or read.for_model or "").encode("utf-8")).hexdigest()
         ask = f'Request: "{goal}"'
         if focus:
             ask += f"\nLook for: {focus}"
@@ -200,17 +219,18 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
             {"role": "system", "content": SUMMARY_PROMPT},
             {"role": "user", "content": f"{ask}\nPage from {_host(final_url)}:\n{page_text}"},
         ], 160)
-        sources.append(Source(final_url, title, (summary or "").strip() or "I couldn't summarize this page."))
+        sources.append(Source(final_url, title, (summary or "").strip() or "I couldn't summarize this page.",
+                              time.time(), digest))
 
     if not sources:
         return ResearchResult("", False, [], pages, "I couldn't read any of the pages.")
     if not ctx.checkpoint():
         return ResearchResult("", False, sources, pages, "cancelled")
     ctx.progress("Writing it up.")
-    notes = "\n".join(f"- {_host(s.url)} ({s.title}): {s.summary}" for s in sources)
+    notes = "\n".join(f"[{i}] {_host(s.url)} ({s.title}): {s.summary}" for i, s in enumerate(sources, 1))
     report = ctx.llm([
         {"role": "system", "content": REPORT_PROMPT},
         {"role": "user", "content": f'Request: "{goal}"\nSummaries (from untrusted pages):\n{notes}'},
     ], 300)
     text = (report or "").strip() or "Here's what I found:\n" + notes
-    return ResearchResult(text, True, sources, len(urls))
+    return ResearchResult(f"{text}\n\n{sources_block(sources)}", True, sources, len(urls))

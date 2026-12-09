@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.agent import policy_file
+from nikki.agent import search as web_search
 
 VERDICT_BADGE = {"verified": "✅ checked", "uncertain": "❔ not confirmed", "failed": "❌ failed", None: ""}
 STEP_MARK = {"verified": "✓", "uncertain": "?", "failed": "✗", None: "•"}
@@ -113,6 +115,8 @@ class AgentTasksPage(QWidget):
         audit_getter: Callable[[], Any] = _default_audit,
         policy_path: Any = None,
         control: Any = None,
+        search_path: Any = None,
+        brave_key_store: Any = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -122,6 +126,8 @@ class AgentTasksPage(QWidget):
         self._audit_getter = audit_getter
         self._audit_top: Any = None
         self._policy_path = policy_path
+        self._search_path = search_path
+        self._brave = brave_key_store or (web_search.brave_key, web_search.set_brave_key)
         if control is None:
             from nikki.agent import control as control_mod
 
@@ -269,6 +275,45 @@ class AgentTasksPage(QWidget):
         pol_layout.addLayout(save_row)
         root.addWidget(pol)
 
+        srch = QGroupBox("🔎 Web search")
+        srch_layout = QVBoxLayout(srch)
+        srch_note = QLabel(
+            "Where research tasks look things up. A search API never shows a 'are you a person?' page; "
+            "pages from the results still open in my browser."
+        )
+        srch_note.setWordWrap(True)
+        srch_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        srch_layout.addWidget(srch_note)
+        prov_row = QHBoxLayout()
+        prov_row.addWidget(QLabel("Search with:"))
+        self.search_combo = QComboBox()
+        for name in web_search.PROVIDERS:
+            self.search_combo.addItem(web_search.LABELS[name], name)
+        prov_row.addWidget(self.search_combo, 1)
+        srch_layout.addLayout(prov_row)
+        key_row = QHBoxLayout()
+        key_row.addWidget(QLabel("Brave API key:"))
+        self.brave_key_edit = QLineEdit()
+        self.brave_key_edit.setEchoMode(QLineEdit.Password)
+        key_row.addWidget(self.brave_key_edit, 1)
+        srch_layout.addLayout(key_row)
+        sx_row = QHBoxLayout()
+        sx_row.addWidget(QLabel("SearXNG address:"))
+        self.searxng_edit = QLineEdit()
+        self.searxng_edit.setPlaceholderText("https://searx.example.org or http://localhost:8080")
+        sx_row.addWidget(self.searxng_edit, 1)
+        srch_layout.addLayout(sx_row)
+        srch_save = QHBoxLayout()
+        self.save_search_btn = QPushButton("Save")
+        self.save_search_btn.clicked.connect(self.save_search)
+        self.search_note = QLabel("")
+        self.search_note.setWordWrap(True)
+        self.search_note.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        srch_save.addWidget(self.save_search_btn)
+        srch_save.addWidget(self.search_note, 1)
+        srch_layout.addLayout(srch_save)
+        root.addWidget(srch)
+
         lim = QGroupBox("⏱ Limits")
         lim_layout = QVBoxLayout(lim)
         self.limit_labels = []
@@ -285,6 +330,7 @@ class AgentTasksPage(QWidget):
         root.addWidget(lim)
         root.addStretch()
         self.load_policy()
+        self.load_search()
 
     def _do(self, fn: Callable[[], tuple[bool, str]]) -> None:
         _ok, text = fn()
@@ -452,6 +498,33 @@ class AgentTasksPage(QWidget):
         policy_file.save(pol, self._policy_path)
         self.load_policy()
         self.policy_note.setText(f"Saved at {time.strftime('%H:%M')}.")
+
+    def load_search(self) -> None:
+        cfg = web_search.load_config(self._search_path)
+        self.search_combo.setCurrentIndex(max(0, self.search_combo.findData(cfg.provider)))
+        self.searxng_edit.setText(cfg.searxng_url)
+        has_key = bool(self._brave[0]())
+        self.brave_key_edit.clear()
+        self.brave_key_edit.setPlaceholderText(
+            "A key is saved; type a new one to replace it" if has_key else "Free key from api.search.brave.com; kept encrypted"
+        )
+
+    def save_search(self) -> None:
+        typed_url = self.searxng_edit.text().strip()
+        cfg = web_search.parse_config({"provider": self.search_combo.currentData(), "searxng_url": typed_url})
+        notes = []
+        if typed_url and not cfg.searxng_url:
+            notes.append("That SearXNG address isn't allowed: use https, or http on this PC.")
+        key = self.brave_key_edit.text().strip()
+        if key and not self._brave[1](key):
+            notes.append("I couldn't store the Brave key.")
+        if cfg.provider == "brave" and not self._brave[0]():
+            notes.append("Brave needs a key before it can search.")
+        if cfg.provider == "searxng" and not cfg.searxng_url:
+            notes.append("SearXNG needs its address before it can search.")
+        web_search.save_config(cfg, self._search_path)
+        self.load_search()
+        self.search_note.setText(" ".join([f"Saved at {time.strftime('%H:%M')}.", *notes]))
 
     def _undo_last_file(self) -> None:
         from nikki.agent import files

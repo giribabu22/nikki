@@ -45,7 +45,7 @@ class CountingLLM:
         if system.startswith("You summarize one web page"):
             m = re.search(r"([A-Z][a-z]+ [A-Z]?[a-z]*\s*costs \d+ dollars a month)", user)
             return m.group(1) + "." if m else "Nothing relevant."
-        return "Report: " + " | ".join(line.strip("- ") for line in user.splitlines() if line.startswith("- "))
+        return "Report: " + " | ".join(re.sub(r"^\[\d+\]\s*", "", line) for line in user.splitlines() if line.startswith("["))
 
 
 @pytest.fixture
@@ -186,3 +186,59 @@ def test_search_reports_a_human_check_instead_of_no_results(h):
     h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
     out = json.loads(h.run(srv.browser_search(query="headphones")))
     assert not out["ok"] and out["error"] == "human_check"
+
+
+
+def test_report_cites_numbered_sources_with_date_and_hash(make):
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "completed", view["reason"]
+    body, _, block = view["summary"].partition("\n\nSources:")
+    assert "49 dollars" in body
+    lines = [ln for ln in block.splitlines() if ln.strip()]
+    assert [ln.split(" ", 1)[0] for ln in lines] == ["[1]", "[2]", "[3]"]
+    assert "https://alpha.example.test/" in lines[0] and "(read " in lines[0]
+    for src in view["sources"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", src["sha256"]) and src["retrieved_at"] > 0
+
+
+def test_report_prompt_numbers_the_summaries(make):
+    llm = CountingLLM()
+    _run(make(llm))
+    report = [m for m in llm.calls if m[0]["content"].startswith("Write a short research answer")][0]
+    assert "[1] alpha.example.test" in report[-1]["content"]
+    assert "[1]" in report[0]["content"]
+
+
+API_RESULTS = [
+    {"i": 1, "title": "Alpha", "url": "https://alpha.example.test/pricing.html", "snippet": ""},
+    {"i": 2, "title": "Beta", "url": "https://beta.example.test/pricing.html", "snippet": ""},
+    {"i": 3, "title": "Gamma", "url": "https://gamma.example.test/pricing.html", "snippet": ""},
+]
+
+
+def test_search_api_results_skip_the_search_page(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+
+    asked = []
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: asked.append(q) or list(API_RESULTS))
+    h.browser.search_url = f"{BASE}/challenge.html?q={{q}}"
+    out = json.loads(h.run(srv.browser_search(query="headphones")))
+    assert out["ok"] and [r["url"] for r in out["results"]] == [r["url"] for r in API_RESULTS]
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "completed" and view["verdict"] == "verified", view["reason"]
+    assert asked == ["headphones", "event platform pricing"]
+
+
+def test_search_api_failure_is_reported_in_its_own_words(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+
+    def broken(q, cfg=None, **kw):
+        raise web_search.SearchError("no_key", "Brave search needs an API key. Add it in Hub, Tasks, Web search.")
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", broken)
+    out = json.loads(h.run(srv.browser_search(query="headphones")))
+    assert not out["ok"] and out["error"] == "no_key"
+    view = _run(make(CountingLLM()))
+    assert view["status"] == "failed" and "needs an API key" in view["reason"]

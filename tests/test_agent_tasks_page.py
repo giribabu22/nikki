@@ -61,9 +61,13 @@ def env(tmp_path):
     holder = {"runner": None}
     control = FakeControl()
     policy_path = tmp_path / "automation_policy.json"
+    search_path = tmp_path / "search_provider.json"
+    keys = {}
+    key_store = (lambda: keys.get("brave", ""), lambda v: keys.__setitem__("brave", v) or True)
     page = AgentTasksPage(runner_getter=lambda: holder["runner"], store_getter=lambda: store,
-                          policy_path=policy_path, control=control)
-    yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path)
+                          policy_path=policy_path, control=control, search_path=search_path, brave_key_store=key_store)
+    yield SimpleNamespace(store=store, holder=holder, control=control, page=page, policy_path=policy_path,
+                          search_path=search_path, keys=keys)
     page._timer.stop()
     page.deleteLater()
     runner = holder["runner"]
@@ -229,3 +233,37 @@ def test_hub_sidebar_has_a_tasks_page():
         win.close()
         win.deleteLater()
         NikkiAppWindow._instance = None
+
+
+
+def test_web_search_section_saves_provider_and_keeps_the_key_out_of_the_file(env):
+    from nikki.agent import search as web_search
+
+    p = env.page
+    assert p.search_combo.currentData() == "browser"
+    p.search_combo.setCurrentIndex(p.search_combo.findData("brave"))
+    p.save_search()
+    assert "needs a key" in p.search_note.text()
+    p.brave_key_edit.setText("  secret-123 ")
+    p.save_search()
+    assert env.keys["brave"] == "secret-123"
+    assert "needs a key" not in p.search_note.text() and p.search_note.text().startswith("Saved")
+    assert p.brave_key_edit.text() == "" and "saved" in p.brave_key_edit.placeholderText()
+    raw = env.search_path.read_text(encoding="utf-8")
+    assert "secret-123" not in raw
+    assert web_search.load_config(env.search_path).provider == "brave"
+
+
+def test_web_search_section_refuses_a_plain_http_searxng_address(env):
+    from nikki.agent import search as web_search
+
+    p = env.page
+    p.search_combo.setCurrentIndex(p.search_combo.findData("searxng"))
+    p.searxng_edit.setText("http://searx.example.org")
+    p.save_search()
+    assert "isn't allowed" in p.search_note.text()
+    assert web_search.load_config(env.search_path) == web_search.SearchConfig("searxng", "")
+    p.searxng_edit.setText("http://localhost:8080/")
+    p.save_search()
+    assert web_search.load_config(env.search_path).searxng_url == "http://localhost:8080"
+    assert p.searxng_edit.text() == "http://localhost:8080"

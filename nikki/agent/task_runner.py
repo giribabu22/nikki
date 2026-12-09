@@ -573,7 +573,7 @@ class TaskRunner:
         except _TimeUp:
             self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
             return
-        self.sources = [{"url": s.url, "title": s.title, "summary": s.summary} for s in result.sources]
+        self.sources = [s.to_dict() for s in result.sources]
         if self._cancel.is_set() or result.reason == "cancelled":
             self._finish(TaskStatus.CANCELLED, "You stopped the task.")
             return

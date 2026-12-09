@@ -260,7 +260,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             return False
         if cleaned.startswith("nothing") and len(cleaned.split()) > 1:
             return False
-        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "follow", "window", "disturb")):
+        if any(w in cleaned for w in ("reminder", "guard", "hand play", "interview", "gesture", "music", "song", "track", "follow", "window", "disturb")):
             return False
         return threads.is_cancel(cleaned) or threads.parse_yes_no(cleaned) is False or cleaned in ("cancel", "stop", "abort", "no", "nope")
 
@@ -495,7 +495,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_UP", description="Turn volume up", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("up", "increase", "louder")), handler=_handle_volume_up))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_DOWN", description="Turn volume down", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("down", "decrease", "lower", "quieter")), handler=_handle_volume_down))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_MUTE", description="Toggle volume mute", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and "mute" in t, handler=_handle_volume_mute))
-    REGISTRY.register(Intent(name="MEDIA_NEXT", description="Skip to next track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=["next track", "next song", "skip song", "skip this song", "skip track"], handler=_handle_media_next))
+    REGISTRY.register(Intent(name="MEDIA_NEXT", description="Skip to next track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=["next track", "next song", "skip song", "skip this song", "skip track", "skip this track"], handler=_handle_media_next))
     REGISTRY.register(Intent(name="MEDIA_PREVIOUS", description="Play previous track", risk=Risk.LOW, priority=60, category="Music & Media", matcher=lambda t: "previous track" in t or "previous song" in t or "last track" in t or "last song" in t or ("go back" in t and "track" in t), handler=_handle_media_previous))
     REGISTRY.register(Intent(name="CLIPBOARD_READ", description="Read clipboard contents", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: "clipboard" in t and any(w in t for w in ("read", "what's on", "what is on")), handler=_handle_clipboard_read))
     REGISTRY.register(Intent(name="CLIPBOARD_COPY", description="Copy text to clipboard", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: t.startswith("copy "), handler=_handle_clipboard_copy))
@@ -1139,7 +1139,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WHERE_DO_I_LIVE", description="Remind you where you live", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["where do i live", "what's my city", "what is my city", "where am i from"], handler=_handle_where_do_i_live))
     REGISTRY.register(Intent(name="USER_PROJECTS", description="Remind you what projects you're working on", risk=Risk.LOW, priority=70, category="Info & Web", matcher=["my projects", "what are my projects", "what am i working on"], handler=_handle_user_projects))
     REGISTRY.register(Intent(name="NEWS_TODAY", description="Top news headlines", risk=Risk.LOW, priority=60, category="Info & Web", matcher=["news today", "today's news"], handler=_handle_news_today))
-    REGISTRY.register(Intent(name="TRANSLATE", description="Translate words into English", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "translate" in t, handler=_handle_translate))
+    REGISTRY.register(Intent(name="TRANSLATE", description="Translate words into English", risk=Risk.LOW, priority=62, category="Info & Web", matcher=lambda t: "translate" in t, handler=_handle_translate))
     REGISTRY.register(Intent(name="DEFINE", description="Dictionary definition of a word", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "define" in t or ("what does" in t and "mean" in t), handler=_handle_define))
     REGISTRY.register(Intent(name="CALCULATE", description="Math calculation", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "calculate" in t or ("what is" in t and any(op in t for op in ("+", "-", "times", "divided", "percent"))), handler=_handle_calculate))
     REGISTRY.register(Intent(name="CURRENCY", description="Currency conversion rate", risk=Risk.LOW, priority=60, category="Info & Web", matcher=lambda t: "currency" in t or "exchange rate" in t or ("convert" in t and bool(_CURRENCY_WORDS_RE.search(t))), handler=_handle_currency))

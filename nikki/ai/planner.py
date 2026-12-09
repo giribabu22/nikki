@@ -1250,7 +1250,7 @@ class AIPlanner:
             return f"open {args.get('app_name', '')}"
         elif tool_name == "get_weather":
             city = args.get("city", "")
-            return f"weather in {city}" if city else "weather"
+            return f"weather in {city}" if city else "what's the weather"
         elif tool_name == "web_search":
             return f"search {args.get('query', '')}"
         elif tool_name == "play_music":
@@ -1336,7 +1336,7 @@ class AIPlanner:
         elif tool_name == "snap_window":
             app = str(args.get("app_name", "")).strip()
             side = str(args.get("side", "left")).strip()
-            return f"snap {app} to {side}"
+            return f"snap {app or 'this window'} to the {side}"
         elif tool_name == "save_file":
             app = str(args.get("app_name", "")).strip()
             return f"save in {app}" if app else "save the file"

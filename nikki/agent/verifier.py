@@ -25,6 +25,7 @@ _ERROR_TEXT = re.compile(
 )
 _NAV_TOOLS = frozenset({"browser_back", "browser_tabs", "browser_close"})
 _LOOK_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
+_BLOCKED = ("Not allowed:", "You said no:")
 _CHANGE_CLASSES = (
     ActionClass.INPUT.value, ActionClass.CONSEQUENTIAL.value, ActionClass.DESTRUCTIVE.value, ActionClass.SYSTEM.value,
 )
@@ -221,6 +222,13 @@ class Verifier:
     def task(self, steps: list[dict], success: bool) -> Verification:
         if not success:
             return Verification(Verdict.FAILED, "the agent said it couldn't finish")
+        for i, s in enumerate(steps):
+            if not str(s.get("summary") or "").startswith(_BLOCKED):
+                continue
+            later = steps[i + 1:]
+            if not any(t.get("tool") == s.get("tool") and t.get("verdict") == Verdict.VERIFIED.value for t in later):
+                what = str(s.get("summary") or "").rstrip(".")
+                return Verification(Verdict.UNCERTAIN, f"step {s.get('index', i + 1)} didn't run: {what}")
         last: dict[str, dict] = {}
         for s in steps:
             if s.get("class") in _CHANGE_CLASSES and s.get("verdict") is not None:

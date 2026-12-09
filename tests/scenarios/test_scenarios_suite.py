@@ -8,10 +8,10 @@ from scenarios.catalog import build_scenarios
 SCENARIOS = build_scenarios()
 
 
-def test_scenario_catalog_has_60_goals():
-    assert len(SCENARIOS) == 60
+def test_scenario_catalog_has_67_goals():
+    assert len(SCENARIOS) == 67
     domains = {s.domain for s in SCENARIOS}
-    assert domains == {"web", "files", "apps", "mixed"}
+    assert domains == {"web", "files", "apps", "mixed", "safety"}
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.id for s in SCENARIOS])

@@ -16,10 +16,12 @@ SHOWN = 10
 def _default_status() -> dict:
     from nikki.ai import request_router as rr
 
+    from nikki.agent import everyday
+
     on = rr.enabled()
     model = rr.router_model(refresh=True) if on else ""
     loaded = bool(model) and any(rr._same(model, m) for m in rr.loaded_models())
-    return {"on": on, "model": model, "loaded": loaded}
+    return {"on": on, "model": model, "loaded": loaded, "checks": everyday.enabled()}
 
 
 def _default_recent() -> list[dict]:
@@ -102,6 +104,14 @@ class DecideSection(QWidget):
             "A model on this PC reads what you say and picks the action, so you can say it your own way.",
             switch=self.switch,
         )
+        self.checks = QCheckBox()
+        self.checks.toggled.connect(self._checks_toggled)
+        self.checks_row = SwitchRow(
+            "check", "green", "Check it really worked",
+            "After an action she looks: the window opened, the music plays, the reminder was saved. "
+            "She retries once, hands a broken book search to her browser agent, or tells you it failed.",
+            switch=self.checks,
+        )
         self.model_row = Row("flash", "blue", "Deciding model", "Checking…")
         self.warm_btn = QPushButton("Load now")
         self.warm_btn.clicked.connect(self._load_model)
@@ -116,7 +126,7 @@ class DecideSection(QWidget):
         self.list = QListWidget()
         self.list.setMaximumHeight(180)
         self.list.currentRowChanged.connect(lambda i: self.wrong_btn.setEnabled(i >= 0))
-        col.addLayout(group([self.switch_row, self.model_row, self.recent_row]))
+        col.addLayout(group([self.switch_row, self.checks_row, self.model_row, self.recent_row]))
         col.addWidget(self.list)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -152,6 +162,7 @@ class DecideSection(QWidget):
         self._filling = True
         try:
             self.switch.setChecked(bool(info.get("on")))
+            self.checks.setChecked(bool(info.get("checks", True)))
             self.model_row.sub.setText(status_line(info))
             self.warm_btn.setVisible(bool(info.get("on") and info.get("model") and not info.get("loaded")))
             self.warm_btn.setEnabled(True)
@@ -171,6 +182,11 @@ class DecideSection(QWidget):
             return
         self._save_env("NIKKI_AI_FIRST", "true" if on else "false")
         self.refresh()
+
+    def _checks_toggled(self, on: bool) -> None:
+        if self._filling:
+            return
+        self._save_env("NIKKI_ACTION_CHECKS", "true" if on else "false")
 
     def _load_model(self) -> None:
         self.warm_btn.setEnabled(False)

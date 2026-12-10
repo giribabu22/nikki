@@ -183,3 +183,31 @@ Open:
 - `test_every_intent` fails at HEAD on ACTIVE_FIND and WHAT_CAN_WE_DO_HERE, from cab2b4d. Not this work.
 - "can you stop talking about music" still mutes Nikki: the mute rule runs before routing.
 - Restart Nikki, then run `pip install -r requirements.txt` for Playwright 1.65, to use this in the app.
+
+## 8. Agent behaviour in everyday commands (2026-12-10)
+
+You asked for four things. Where each one stands:
+
+| # | What | State | Where |
+|---|---|---|---|
+| H1 | Several steps per request ("open vs code and snap it left", "play lofi and remind me in 25 minutes") | done: the model may call up to 3 tools, and they run in order. A later step that would create or interrupt something runs only if the request names it (for example "remind me" in its own clause). Otherwise Nikki runs the earlier steps, then asks about it. A high-risk step sends the whole request back to the keyword path. If a step fails, the remaining steps are skipped, and Nikki names them. | `request_router.parse_all` / `plan_all` / `route`, `nikki/agent/everyday.run_steps` |
+| H2 | Check it really worked | done, for both the router and the keyword path. Checks: a window appears for opened apps; YouTube Music's video is actually playing; reminders, notes and to-dos were saved; the volume moved; a book page opened. A question back ("which one?") isn't counted as a failure. Music and window steps get one retry. If the handler didn't already say it failed, Nikki says "That didn't work: …". Every check goes in the audit log. You can turn it off with `NIKKI_ACTION_CHECKS`. | `nikki/agent/everyday.dispatch_checked` |
+| H3 | Agent rescue when a flow breaks | done for book search: a failed Google Books open goes to the browser agent, under the usual approval rules. Music now falls back to the first track link itself. Meet isn't handed over: the agent's browser is a separate profile that isn't signed in, so it can't join a call for you. | `everyday._rescue`, `web_actions.play_song` |
+| H4 | Agent controls everywhere | partly done. Stop-everything from the hotkey, tray menu, Hub or API also stops a multi-step plan between steps. "what are you doing" includes the plan's step. The tray menu shows the current task or step, with Pause/Resume for web tasks. Multi-step plans show "Step 1 of 2" and a finish toast. **Not done:** a spoken "stop" can't cut into a plan, because voice commands queue behind the running command. Use the stop hotkey or the tray menu. | `control.stop_everything` / `status_line`, `ui_menu._refresh_task_button`, `everyday._toast` |
+
+Hub: Brain › How Nikki decides has a "Check it really worked" switch. Recent decisions show each step's result ("ok + retried").
+
+Verified on this PC:
+
+- In a muted scratch browser, `play_song("lofi beats")` played and `music_playing()` confirmed it in 8.4 s.
+- The window lookup finds File Explorer and doesn't find a made-up app.
+- The volume reads correctly.
+
+Re-measured on 2026-12-10 with qwen2.5:7b-instruct on the GPU, after two fixes: clear reminder wording ("nudge me in half an hour", "wake me up in 15 minutes") and a plain list command ("add renew passport to my tasks", "note that …") now run without asking. A sentence about someone else ("my boss keeps adding tasks to my list") always asks first. Eight new unseen cases were added (four single, four several-step):
+
+| Set | Correct | False actions on chat | Asked first | Median / p90 decision |
+|---|---|---|---|---|
+| single requests | 186/193 (96%) | 0 | 4 | 0.83 s / 1.16 s |
+| several steps | 23/24 | - | - | - |
+
+Still wrong: "note that the meeting moved to friday and add prepare slides to my tasks". The model drops the note, calls add_todo, and adds a step nobody asked for (show the day), so the note is lost.

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QMessageBox,
+    QPushButton,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -66,6 +67,13 @@ def _icon(name: str):
     from nikki.ui.ui_material import glyph_icon
 
     return glyph_icon(name, size=18)
+
+
+def task_menu_text(line: str | None, limit: int = 70) -> str:
+    if not line:
+        return ""
+    line = " ".join(line.split())
+    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
 
 
 class MenuMixin:
@@ -133,6 +141,11 @@ class MenuMixin:
         col.addWidget(title)
         col.addWidget(self._menu_status)
         row.addLayout(col, 1)
+        self._task_pause_btn = QPushButton("Pause")
+        self._task_pause_btn.setToolTip("Pause or resume the web task")
+        self._task_pause_btn.clicked.connect(self._toggle_task_pause)
+        self._task_pause_btn.hide()
+        row.addWidget(self._task_pause_btn)
         header = QWidgetAction(menu)
         header.setDefaultWidget(box)
         menu.addAction(header)
@@ -140,6 +153,9 @@ class MenuMixin:
     def _menu_status_text(self) -> str:
         if self.worker.state.muted:
             return "Muted · call her name to wake her"
+        task = self._task_line()
+        if task:
+            return task_menu_text(task, 48)
         if not self.isVisible() and not getattr(getattr(self, "_avatar_3d_view", None), "isVisible", lambda: False)():
             return "Hidden from the desktop"
         return _MENU_STATUS.get(getattr(self, "status", "idle"), "Ready")
@@ -151,6 +167,38 @@ class MenuMixin:
         if getattr(self, "_avatar_visible_action", None) is not None:
             self._avatar_visible_action.setText("Hide from the desktop" if self.isVisible() else "Show on the desktop")
         self._refresh_here_menu()
+        self._refresh_task_button()
+
+    def _task_line(self) -> str | None:
+        try:
+            from nikki.agent import control as agent_control
+            from nikki.agent import everyday
+
+            return everyday.status_line() or (
+                agent_control.status_line() if agent_control.active_runner() is not None else None)
+        except Exception:
+            return None
+
+    def _refresh_task_button(self) -> None:
+        button = getattr(self, "_task_pause_btn", None)
+        if button is None:
+            return
+        from nikki.agent import control as agent_control
+
+        runner = agent_control.active_runner()
+        paused = runner is not None and runner.view()["status"] == "paused"
+        button.setText("Resume" if paused else "Pause")
+        button.setVisible(runner is not None)
+
+    def _toggle_task_pause(self) -> None:
+        from nikki.agent import control as agent_control
+
+        runner = agent_control.active_runner()
+        if runner is None:
+            return
+        paused = runner.view()["status"] == "paused"
+        _ok, msg = agent_control.resume() if paused else agent_control.pause("You paused the task from the menu.")
+        threading.Thread(target=tts.say, args=(msg,), daemon=True).start()
 
     def _refresh_here_menu(self) -> None:
         here = getattr(self, "_here_menu", None)

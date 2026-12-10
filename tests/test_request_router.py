@@ -202,3 +202,81 @@ def test_every_labelled_case_scores_with_a_perfect_fake_model():
     assert len(cases) >= 180
     results = ai_routing_eval.evaluate(cases[:5], lambda text: rr.Decision("chat"))
     assert all(r.new == r.old for r in results)
+
+
+def _calls(*pairs):
+    return lambda model, messages, tools, timeout: {
+        "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in pairs]}
+
+
+def test_several_tool_calls_become_several_steps_in_order():
+    d = _decide("open notepad and snap it right",
+                _calls(("open_app", {"app_name": "notepad"}), ("snap_window", {"app_name": "notepad", "side": "right"})))
+    assert [t for t, _a in d.steps()] == ["open_app", "snap_window"]
+    assert [p.intent for p in rr.plan_all("open notepad and snap it right", d)] == ["OPEN_APP", "WINDOW_SNAP"]
+
+
+def test_invented_tools_are_dropped_and_steps_are_capped_at_three():
+    d = _decide("x", _calls(("format_disk", {}), *[("get_weather", {"city": c}) for c in "abcd"]))
+    assert d.tool == "get_weather" and len(d.steps()) == 3
+
+
+def test_a_time_word_alone_is_not_a_request_to_act():
+    d = rr.Decision("tool", "set_reminder", {"text": "prepare for the demo in 30 minutes"})
+    assert rr.plan("i'm so stressed about tomorrow's demo", d).action == "ask"
+    assert rr.plan("remind me in 30 minutes to prepare for the demo", d).action == "run"
+    assert rr.plan("nudge me in half an hour to prepare for the demo", d).action == "run"
+    assert rr.plan("my mom keeps reminding me to prepare for the demo", d).action == "ask"
+
+
+def test_route_runs_every_step_with_the_users_source(monkeypatch, state, on):
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "get_weather", {"city": "pune"},
+        calls=[("get_weather", {"city": "pune"}), ("play_music", {"query": "jazz"})]))
+    seen = []
+    monkeypatch.setattr(REGISTRY, "dispatch",
+                        lambda st, text, browser=None, source="voice": seen.append((text, source)) or object())
+    assert rr.route(state, "weather in pune and then play jazz", source="text") is True
+    assert [s for _t, s in seen] == ["text", "text"] and seen[0][0] == "weather in pune"
+
+
+def test_route_runs_the_clear_steps_then_asks_about_the_rest(monkeypatch, state, on):
+    said = []
+    monkeypatch.setattr("nikki.interaction.tts.say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "play_music", {"query": "jazz"},
+        calls=[("play_music", {"query": "jazz"}), ("lock_workstation", {})]))
+    seen = []
+    monkeypatch.setattr(REGISTRY, "dispatch", lambda st, text, **k: seen.append(text) or object())
+    assert rr.route(state, "play jazz, i'm off in a bit") is True
+    assert len(seen) == 1
+    assert state.threads.opened and state.threads.opened[0][2]["pending_intent"] == "SYSTEM_LOCK"
+
+
+def test_a_high_risk_step_hands_the_whole_request_back(monkeypatch, state, on):
+    from nikki.core.intents import Risk
+
+    monkeypatch.setattr(REGISTRY.get("SYSTEM_LOCK"), "risk", Risk.HIGH)
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "play_music", {"query": "jazz"}, calls=[("play_music", {"query": "jazz"}), ("lock_workstation", {})]))
+    monkeypatch.setattr(REGISTRY, "dispatch", lambda *a, **k: pytest.fail("nothing runs"))
+    assert rr.route(state, "play jazz and lock up") is False
+
+
+def test_multi_step_cases_score_with_a_perfect_fake_model():
+    cases = routing_eval.load_cases(routing_eval.Path(__file__).parent / "fixtures" / "ai_routing_cases.jsonl")
+    multi = [c for c in cases if "steps" in c]
+    assert len(multi) >= 20
+    out = ai_routing_eval.evaluate_multi(multi[:1], lambda text: rr.Decision(
+        "tool", "open_app", {"app_name": "vs code"},
+        calls=[("open_app", {"app_name": "vs code"}), ("snap_window", {"app_name": "vs code", "side": "left"})]))
+    assert out[0].ok
+
+
+def test_a_plain_list_command_runs_but_a_story_about_someone_else_asks():
+    todo = rr.Decision("tool", "add_todo", {"text": "renew passport"})
+    assert rr.plan("add renew passport to my tasks", todo).action == "run"
+    assert rr.plan("put call the bank on my to-do list", todo).action == "run"
+    assert rr.plan("my boss keeps adding tasks to my list", todo).action == "ask"
+    note = rr.Decision("tool", "add_note", {"text": "the meeting moved to friday"})
+    assert rr.plan("note that the meeting moved to friday", note).action == "run"

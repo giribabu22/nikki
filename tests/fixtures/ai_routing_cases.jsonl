@@ -187,3 +187,31 @@
 {"text": "don't set any alarms tonight", "expect": ["chat"], "split": "fresh"}
 {"text": "tell me about yourself", "expect": ["chat", "ABOUT_NIKKI", "WHAT_CAN_YOU_DO"], "split": "fresh"}
 {"text": "good job", "expect": ["chat", "PRAISE"], "split": "fresh"}
+{"text": "open vs code and snap it to the left", "steps": [["OPEN_APP"], ["WINDOW_SNAP"]], "split": "multi"}
+{"text": "play some lofi and remind me in 25 minutes to take a break", "steps": [["PLAY_MUSIC"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "open chrome and maximize it", "steps": [["OPEN_APP"], ["WINDOW_MAXIMIZE"]], "split": "multi"}
+{"text": "turn the volume down and play some jazz", "steps": [["SYSTEM_VOLUME_DOWN"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "check the weather in mumbai and remind me at 5 to leave", "steps": [["WEATHER_CURRENT", "WEATHER_LOCATION"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "take a screenshot and then lock my pc", "steps": [["SYSTEM_SCREENSHOT"], ["SYSTEM_LOCK"]], "split": "multi"}
+{"text": "add milk to my todo list and remind me to buy it at 7 pm", "steps": [["TODO_ADD"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "open notepad, then snap it to the right", "steps": [["OPEN_APP"], ["WINDOW_SNAP"]], "split": "multi"}
+{"text": "search for the latest iphone news and play some music", "steps": [["WEB_SEARCH", "AGENT_TASK", "WEB_GOAL", "NEWS_TODAY"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "note that the meeting moved to friday and add prepare slides to my tasks", "steps": [["NOTE_ADD", "REMEMBER_FACT"], ["TODO_ADD"]], "split": "multi"}
+{"text": "mute the sound and turn on focus mode", "steps": [["SYSTEM_VOLUME_MUTE"], ["FOCUS_MODE"]], "split": "multi"}
+{"text": "open spotify and then open slack", "steps": [["OPEN_APP"], ["OPEN_APP"]], "split": "multi"}
+{"text": "close this window and open file explorer", "steps": [["WINDOW_CLOSE"], ["OPEN_APP"]], "split": "multi"}
+{"text": "play arijit singh and turn it up", "steps": [["PLAY_MUSIC"], ["SYSTEM_VOLUME_UP"]], "split": "multi"}
+{"text": "what's the weather and what's on my plate today", "steps": [["WEATHER_CURRENT", "WEATHER_LOCATION"], ["PLAN_TODAY_NOW", "DAY_VIEW_SHOW", "LIST_REMINDERS"]], "split": "multi"}
+{"text": "open the calculator and remind me in 10 minutes to check the oven", "steps": [["OPEN_APP"], ["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"]], "split": "multi"}
+{"text": "start a mock interview on system design after you open vs code", "steps": [["OPEN_APP"], ["START_INTERVIEW", "PRACTICE_WEAK_TOPIC"]], "split": "multi"}
+{"text": "open github in a new tab and zoom in", "steps": [["DESKTOP_BROWSER_NEW_TAB", "OPEN_WEBSITE", "BROWSE_OPEN"], ["DESKTOP_BROWSER_ZOOM"]], "split": "multi"}
+{"text": "minimize chrome and bring up vs code", "steps": [["WINDOW_MINIMIZE"], ["WINDOW_FOCUS", "OPEN_APP"]], "split": "multi"}
+{"text": "set a timer for 20 minutes and play some focus music", "steps": [["REMIND_ONESHOT", "TIMER_SET", "REMIND_RECURRING"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "put call the bank on my to-do list", "expect": ["TODO_ADD"], "split": "fresh"}
+{"text": "jot down that my locker code is 4417", "expect": ["NOTE_ADD", "REMEMBER_FACT"], "split": "fresh"}
+{"text": "my boss keeps adding tasks to my list", "expect": ["chat"], "split": "fresh"}
+{"text": "i wrote a note for my sister yesterday", "expect": ["chat"], "split": "fresh"}
+{"text": "write down that the wifi password is on the fridge and add call the landlord to my to-do list", "steps": [["NOTE_ADD", "REMEMBER_FACT"], ["TODO_ADD"]], "split": "multi"}
+{"text": "hide spotify and bring up notepad", "steps": [["WINDOW_MINIMIZE"], ["WINDOW_FOCUS", "OPEN_APP"]], "split": "multi"}
+{"text": "put pay the electricity bill on my tasks and play some lofi", "steps": [["TODO_ADD"], ["PLAY_MUSIC"]], "split": "multi"}
+{"text": "switch to chrome and turn the volume up", "steps": [["WINDOW_FOCUS", "OPEN_APP"], ["SYSTEM_VOLUME_UP"]], "split": "multi"}

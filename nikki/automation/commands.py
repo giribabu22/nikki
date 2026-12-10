@@ -21,6 +21,7 @@ from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner
+from nikki.agent import everyday
 from nikki.ai import request_router
 from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
@@ -1462,7 +1463,10 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
                 return
 
     if not _keyword_overreach(text):
-        res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
+        if everyday.enabled():
+            res = everyday.dispatch_checked(state, spoken_text, browser=browser, source=source)
+        else:
+            res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
         if res is not None:
             return
 

@@ -19,6 +19,7 @@ class Outcome:
     new: str
     path: str
     latency_s: float
+    extra: int = 0
 
     @property
     def old_ok(self) -> bool:
@@ -60,30 +61,69 @@ def old_outcome(text: str) -> str:
     return "chat"
 
 
-def new_outcome(text: str, decide: Callable[[str], Optional[request_router.Decision]]) -> tuple[str, str, float]:
+def new_outcome(text: str, decide: Callable[[str], Optional[request_router.Decision]]) -> tuple[str, str, float, int]:
     old = old_outcome(text)
     pre = request_router.pre_route(text.lower().strip())
     if pre is not None:
-        return old, pre, 0.0
+        return old, pre, 0.0, 0
     decision = decide(text)
     if decision is None:
-        return old, "fallback", 0.0
+        return old, "fallback", 0.0, 0
     if decision.kind != "tool":
-        return old, "chat", decision.latency_s
-    step = request_router.plan(text, decision)
+        return old, "chat", decision.latency_s, 0
+    plans = [p for p in request_router.plan_all(text, decision) if p.action in ("run", "ask")]
+    extra = max(0, len(plans) - 1)
+    step = plans[0] if plans else request_router.plan(text, decision)
     if step.action == "run":
-        return step.intent, f"tool:{decision.tool}", decision.latency_s
+        return step.intent, f"tool:{decision.tool}", decision.latency_s, extra
     if step.action == "ask":
-        return f"ask:{step.intent}", f"tool:{decision.tool}", decision.latency_s
-    return old, step.action, decision.latency_s
+        return f"ask:{step.intent}", f"tool:{decision.tool}", decision.latency_s, extra
+    return old, step.action, decision.latency_s, extra
 
 
 def evaluate(cases: list[dict], decide: Callable[[str], Optional[request_router.Decision]]) -> list[Outcome]:
     results = []
     for case in cases:
+        if "expect" not in case:
+            continue
         expect = tuple(case["expect"])
-        new, path, latency = new_outcome(case["text"], decide)
-        results.append(Outcome(case["text"], expect, case.get("split", ""), old_outcome(case["text"]), new, path, latency))
+        new, path, latency, extra = new_outcome(case["text"], decide)
+        results.append(Outcome(case["text"], expect, case.get("split", ""), old_outcome(case["text"]), new, path,
+                               latency, extra))
+    return results
+
+
+@dataclass(frozen=True)
+class MultiOutcome:
+    text: str
+    want: tuple[tuple[str, ...], ...]
+    got: tuple[str, ...]
+    latency_s: float
+
+    @property
+    def ok(self) -> bool:
+        return len(self.got) == len(self.want) and all(
+            (g[4:] if g.startswith("ask:") else g) in w for g, w in zip(self.got, self.want))
+
+
+def evaluate_multi(cases: list[dict], decide: Callable[[str], Optional[request_router.Decision]]) -> list[MultiOutcome]:
+    results = []
+    for case in cases:
+        if "steps" not in case:
+            continue
+        decision = decide(case["text"])
+        got: list[str] = []
+        latency = 0.0
+        if decision is not None:
+            latency = decision.latency_s
+            for p in request_router.plan_all(case["text"], decision):
+                if p.action == "run":
+                    got.append(p.intent)
+                elif p.action == "ask":
+                    got.append(f"ask:{p.intent}")
+                elif p.action != "chat":
+                    got.append(p.action)
+        results.append(MultiOutcome(case["text"], tuple(tuple(w) for w in case["steps"]), tuple(got), latency))
     return results
 
 
@@ -101,6 +141,7 @@ def score(results: list[Outcome]) -> dict:
         "old_false": sum(r.old_false_action for r in results),
         "new_false": sum(r.new_false_action for r in results),
         "asks": sum(r.new.startswith("ask:") for r in results),
+        "extra": sum(1 for r in results if r.extra),
         "model_calls": len(lat),
         "median_s": pct(0.5),
         "p90_s": pct(0.9),

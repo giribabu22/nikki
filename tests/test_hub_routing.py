@@ -61,3 +61,10 @@ def test_recent_decisions_can_be_marked_wrong(app, recorded):
     s.wrong_btn.click()
     assert recorded["feedback"] == [entries[1]]
     assert s.list.item(1).text().endswith("marked wrong")
+
+
+def test_the_checks_switch_saves_its_setting(app, recorded):
+    s = _section(app, recorded, {"on": True, "model": "m", "loaded": True, "checks": True})
+    assert s.checks.isChecked()
+    s.checks.setChecked(False)
+    assert recorded["env"] == [("NIKKI_ACTION_CHECKS", "false")]

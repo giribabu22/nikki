@@ -44,6 +44,7 @@ _TABLE = [
     _s("NIKKI_AI_FIRST", "bool", True, "Brain", "A local model decides every request before the keyword commands; off: keywords first, as before"),
     _s("NIKKI_ROUTER_MODEL", "str", None, "Brain", "Ollama model that decides requests; default: qwen2.5:7b-instruct when the GPU has room; off disables"),
     _s("NIKKI_AI_FIRST_SMALL", "bool", False, "Brain", "Without GPU room, let qwen2.5:3b decide requests (less accurate)"),
+    _s("NIKKI_ACTION_CHECKS", "bool", True, "Brain", "After an action, check it really happened (window opened, music playing, reminder saved), retry once, then say so"),
     _s("NIKKI_RESPONSE_LENGTH", "str", "short", "Brain", "short keeps spoken answers to 1-2 brief sentences by default; detailed allows longer replies"),
     _s("NIKKI_LOCAL_LLM_MODEL", "str", None, "Brain", "On-device model file (default in ai/local_llm_server.py)"),
     _s("NIKKI_LOCAL_LLM_DEVICE", "str", None, "Brain", "On-device model device (default in ai/local_llm_server.py)"),

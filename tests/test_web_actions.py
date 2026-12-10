@@ -63,6 +63,11 @@ class _RecordingPage:
 
         raise PWTimeoutError("no match")
 
+    def get_attribute(self, name, timeout=None):
+        from playwright.sync_api import TimeoutError as PWTimeoutError
+
+        raise PWTimeoutError("no match")
+
     def is_closed(self):
         return False
 
@@ -159,3 +164,32 @@ def test_reset_music_session_clears_baseline_and_counter():
     page._title = "Song C - YouTube Music"
     assert web_actions.poll_song_change(browser=None) is False
     assert web_actions._songs_played == 0
+
+
+class _TrackListPage(_RecordingPage):
+    def get_attribute(self, name, timeout=None):
+        return "watch?v=abc123"
+
+
+def test_play_song_reports_failure_when_nothing_can_be_played(monkeypatch):
+    said = []
+    monkeypatch.setattr(web_actions.tts, "say", lambda text, *a, **k: said.append(text))
+    assert web_actions.play_song(_RecordingBrowser(_RecordingPage()), "play lofi") is False
+    assert said[-1] == 'I couldn\'t find "lofi" on YouTube Music.'
+
+
+def test_play_song_falls_back_to_the_first_track_link(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    page = _TrackListPage()
+    assert web_actions.play_song(_RecordingBrowser(page), "play lofi") is True
+    assert page.urls[-1] == "https://music.youtube.com/watch?v=abc123"
+
+
+def test_music_playing_is_unknown_without_a_tab():
+    assert web_actions.music_playing(timeout_s=0) is None
+
+
+def test_book_search_reports_whether_a_book_opened(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    assert web_actions.open_book_search(_RecordingBrowser(_RecordingPage()), "Dune") is False
+    assert web_actions.last_book_opened() is False

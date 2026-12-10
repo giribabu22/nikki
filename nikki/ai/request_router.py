@@ -28,7 +28,9 @@ _REFERS_RE = re.compile(r"\b(?:that|this|these|those|him|his|her|hers|them|their
 
 SYSTEM_PROMPT = (
     "You decide what Nikki, a Windows desktop assistant, should do with the user's message. "
-    "If the message asks Nikki to do something one of the tools can do, call exactly one tool with arguments. "
+    "If the message asks Nikki to do something one of the tools can do, call that tool with arguments. "
+    "If it asks for several things, call one tool for each thing, in the order asked, at most three. "
+    "Never add an action the user did not ask for. "
     "Phrasing does not matter: indirect requests, hints and complaints count ('it's too dark in here' style). "
     "If the message is conversation, a feeling, a story about the user's life, an opinion, or a question you can "
     "answer from general knowledge, call no tool and reply with the single word CHAT. "
@@ -49,6 +51,11 @@ SYSTEM_PROMPT = (
     "'find me a hotel in manali under 3000 a night' -> run_task(goal='find a hotel in manali under 3000 a night')\n"
     "'move my old pdfs into an archive folder' -> run_task(goal='move my old pdfs into an archive folder')\n"
     "'who is the prime minister of japan' -> web_search(query='prime minister of japan')\n"
+    "'open notepad and put it on the right' -> open_app(app_name='notepad'), snap_window(app_name='notepad', side='right')\n"
+    "'start some jazz and remind me in an hour to eat' -> play_music(query='jazz'), set_reminder(text='eat in an hour')\n"
+    "'jot down that the gym shuts at 9 and put buy shoes on my list' -> add_note(text='the gym shuts at 9'), "
+    "add_todo(text='buy shoes')\n"
+    "'pull up slack' -> open_app(app_name='slack')\n"
     "'why do cats purr' -> CHAT\n"
     "'i had a long day' -> CHAT\n"
     "'make me laugh' -> CHAT\n"
@@ -66,6 +73,10 @@ class Decision:
     model: str = ""
     latency_s: float = 0.0
     text: str = ""
+    calls: list = field(default_factory=list)
+
+    def steps(self) -> list[tuple[str, dict]]:
+        return list(self.calls) or ([(self.tool, self.args)] if self.kind == "tool" else [])
 
 
 _lock = threading.Lock()
@@ -212,16 +223,22 @@ def _ollama_chat(model: str, messages: list[dict], tools: list[dict], timeout: f
     return resp.json().get("message") or {}
 
 
-def parse(message: dict, names: set[str]) -> Optional[tuple[str, dict]]:
+def parse_all(message: dict, names: set[str]) -> list[tuple[str, dict]]:
     from nikki.ai import planner
 
     calls = message.get("tool_calls") or []
     if not calls and message.get("content"):
         calls, _ = planner._extract_embedded_tool_calls(str(message["content"]), names)
-    if not calls:
-        return None
-    fn = calls[0].get("function") or {}
-    return str(fn.get("name", "")), planner._parse_tool_args(fn.get("arguments"))
+    picked = []
+    for call in calls:
+        fn = call.get("function") or {}
+        picked.append((str(fn.get("name", "")), planner._parse_tool_args(fn.get("arguments"))))
+    return picked
+
+
+def parse(message: dict, names: set[str]) -> Optional[tuple[str, dict]]:
+    picked = parse_all(message, names)
+    return picked[0] if picked else None
 
 
 def decide(
@@ -250,15 +267,17 @@ def decide(
         _note(text, "error", "", time.monotonic() - started, name)
         return None
     latency = time.monotonic() - started
-    picked = parse(message, names)
-    if picked is None:
+    picked = parse_all(message, names)
+    known = [(tool, args) for tool, args in picked if tool in names]
+    if not picked:
         decision = Decision("chat", model=name, latency_s=latency, text=text)
-    elif picked[0] not in names:
-        _note(text, "unknown_tool", picked[0], latency, name)
+    elif not known:
+        _note(text, "unknown_tool", picked[0][0], latency, name)
         return None
     else:
-        decision = Decision("tool", picked[0], picked[1], name, latency, text)
-    _note(text, decision.kind, decision.tool, latency, name, decision.args)
+        decision = Decision("tool", known[0][0], known[0][1], name, latency, text, calls=known[:3])
+    tools_label = " + ".join(tool for tool, _args in decision.calls) or decision.tool
+    _note(text, decision.kind, tools_label, latency, name, decision.args)
     return decision
 
 
@@ -345,8 +364,47 @@ def _keywords_agree(spoken_text: str, intent_name: str) -> bool:
     return matched is not None and matched[0].name == intent_name and not commands._keyword_overreach(lowered)
 
 
-def plan(spoken_text: str, decision: Decision) -> Plan:
+_TIME_ONLY_RE = re.compile(
+    r"\b(?:today|tomorrow(?:'s)?|tonight|later|time|date|minutes?|hours?|o'?clock|\d{1,2}(?::\d\d)? ?(?:am|pm))\b")
+
+
+_REMINDER_CUE_RE = re.compile(
+    r"\b(?:don'?t let me forget|nudge me|ping me|wake me|heads.?up|count ?down|give me a shout|"
+    r"(?:tell|let) me (?:know )?(?:at|in|when|on)|alert me|buzz me)\b")
+_REMINDER_INTENTS = frozenset({"REMIND_ONESHOT", "REMIND_RECURRING", "TIMER_SET"})
+_LIST_CUE_RE = re.compile(
+    r"^(?:please |can you |could you )?(?:add|put|jot|note|write down|save|stick|remember that)\b")
+_LIST_INTENTS = frozenset({"NOTE_ADD", "TODO_ADD", "REMEMBER_FACT"})
+_ABOUT_SOMEONE_ELSE_RE = re.compile(
+    r"^(?:my|his|her|their|our) (?:\w+ ){1,2}(?:keeps?|kept|always|never|is|was|were|has|had|used to)\b")
+
+
+def asked_to_act(lowered: str, intent_name: str = "") -> bool:
     from nikki.agent import goals
+
+    if _ABOUT_SOMEONE_ELSE_RE.search(lowered.strip()):
+        return False
+    if intent_name in _REMINDER_INTENTS and _REMINDER_CUE_RE.search(lowered):
+        return True
+    if intent_name in _LIST_INTENTS and _LIST_CUE_RE.search(lowered.strip()):
+        return True
+    return goals.wants_action(_TIME_ONLY_RE.sub(" ", lowered))
+
+
+def needs_asking(intent: Any) -> bool:
+    from nikki.core.intents import Risk
+
+    return intent.name in ASK_FIRST or (intent.risk != Risk.LOW and intent.name not in RUN_WITHOUT_ASK)
+
+
+_CLAUSE_RE = re.compile(r",|;|\band then\b|\bthen\b|\band\b|\bafter\b")
+
+
+def _named_in_a_clause(spoken_text: str, intent_name: str) -> bool:
+    return any(_keywords_agree(part.strip(), intent_name) for part in _CLAUSE_RE.split(spoken_text.lower()) if part.strip())
+
+
+def plan(spoken_text: str, decision: Decision) -> Plan:
     from nikki.core.intents import REGISTRY, Risk
 
     if decision.kind != "tool":
@@ -358,8 +416,7 @@ def plan(spoken_text: str, decision: Decision) -> Plan:
     intent = matched[0]
     if intent.risk == Risk.HIGH:
         return Plan("high_risk", intent.name, command)
-    needs_ask = intent.name in ASK_FIRST or (intent.risk != Risk.LOW and intent.name not in RUN_WITHOUT_ASK)
-    if needs_ask and not goals.wants_action(spoken_text.lower()) and not _keywords_agree(spoken_text, intent.name):
+    if needs_asking(intent) and not asked_to_act(spoken_text.lower(), intent.name) and not _keywords_agree(spoken_text, intent.name):
         return Plan("ask", intent.name, command)
     return Plan("run", intent.name, command)
 
@@ -389,6 +446,24 @@ def _ask_first(state: Any, plan_: Plan, browser: Any, source: str) -> None:
     tts.say(question)
 
 
+def plan_all(spoken_text: str, decision: Decision) -> list[Plan]:
+    if decision.kind != "tool":
+        return [Plan("chat")]
+    from nikki.core.intents import REGISTRY
+
+    plans, seen = [], set()
+    for i, (tool, args) in enumerate(decision.steps()):
+        step = plan(spoken_text, Decision("tool", tool, args))
+        if i and step.action == "run" and needs_asking(REGISTRY.get(step.intent)) \
+                and not _named_in_a_clause(spoken_text, step.intent):
+            step = Plan("ask", step.intent, step.command)
+        key = (step.action, step.command)
+        if key not in seen:
+            seen.add(key)
+            plans.append(step)
+    return plans
+
+
 def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, browser: Any = None,
           source: str = "voice") -> bool:
     if not enabled():
@@ -399,23 +474,37 @@ def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, br
     decision = decide(spoken_text, history)
     if decision is None:
         return False
-    step = plan(spoken_text, decision)
-    _mark_outcome(spoken_text, step.action)
-    if step.action == "ask":
-        _ask_first(state, step, browser, source)
-        return True
-    if step.action != "run":
+    plans = plan_all(spoken_text, decision)
+    if any(p.action == "high_risk" for p in plans):
+        _mark_outcome(spoken_text, "high_risk")
         return False
-    from nikki.core.intents import REGISTRY
+    plans = [p for p in plans if p.action in ("run", "ask")]
+    if not plans:
+        _mark_outcome(spoken_text, "chat" if decision.kind == "chat" else "unmapped")
+        return False
+    if plans[0].action == "ask":
+        _mark_outcome(spoken_text, "ask")
+        _ask_first(state, plans[0], browser, source)
+        return True
+    runnable = []
+    for p in plans:
+        if p.action != "run":
+            break
+        runnable.append(p)
+    later_ask = plans[len(runnable)] if len(runnable) < len(plans) else None
+    from nikki.agent import everyday
 
-    res = REGISTRY.dispatch(state, step.command, browser=browser, source=source)
-    if res is None:
+    results = everyday.run_steps(state, [(p.intent, p.command) for p in runnable], browser=browser, source=source)
+    if not results or (len(runnable) == 1 and results[0].detail == "no command matched"):
         _mark_outcome(spoken_text, "no_match")
         return False
+    _mark_outcome(spoken_text, " + ".join(r.status for r in results))
+    if later_ask is not None and all(r.status in ("ok", "unknown", "unchecked", "retried") for r in results):
+        _ask_first(state, later_ask, browser, source)
     journal = getattr(state, "journal", None)
     if journal is not None:
-        journal.record("action", f"ai router {decision.tool}", {"intent": "ai_router", "tool": decision.tool,
-                                                               "command": step.command,
-                                                               "ms": int(decision.latency_s * 1000)})
+        journal.record("action", f"ai router {decision.tool}", {
+            "intent": "ai_router", "tools": [t for t, _a in decision.steps()],
+            "commands": [p.command for p in runnable], "results": [r.status for r in results],
+            "ms": int(decision.latency_s * 1000)})
     return True
-

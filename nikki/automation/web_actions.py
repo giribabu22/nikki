@@ -9,7 +9,8 @@ Heroku shut down free dynos in Nov 2022, so that demo target is long dead.
 from __future__ import annotations
 
 import re
-from urllib.parse import quote_plus
+import time
+from urllib.parse import quote_plus, urljoin
 
 
 
@@ -37,6 +38,8 @@ _current_song: str | None = None
 _last_seen_title: str | None = None
 _songs_played = 0
 _browse_page = None
+_book_opened: bool | None = None
+_play_result: bool | None = None
 
 
 def open_youtube_search(browser: Browser, query: str) -> None:
@@ -52,8 +55,8 @@ def open_youtube_search(browser: Browser, query: str) -> None:
         page.goto("https://www.youtube.com/")
 
 
-def play_song(browser: Browser, spoken_text: str) -> None:
-    global _music_page, _current_song, _last_seen_title, _songs_played
+def play_song(browser: Browser, spoken_text: str) -> bool:
+    global _music_page, _current_song, _last_seen_title, _songs_played, _play_result
 
     match = _SONG_PATTERN.search(spoken_text)
     song = match.group(1) if match else spoken_text
@@ -69,16 +72,10 @@ def play_song(browser: Browser, spoken_text: str) -> None:
         _music_page = page
 
     tts.say(f"Opening YouTube Music and playing {song}")
-    try:
-        page.locator("ytmusic-play-button-renderer yt-icon").first.wait_for(state="visible", timeout=8_000)
-    except _pw_timeout():
+    if not (_click_play_button(page) or _open_first_track(page)):
         tts.say(f'I couldn\'t find "{song}" on YouTube Music.')
-        return
-    try:
-        page.locator("ytmusic-play-button-renderer yt-icon").first.click(timeout=2_000)
-    except _pw_timeout():
-        tts.say(f'I couldn\'t find "{song}" on YouTube Music.')
-        return
+        _play_result = False
+        return False
     try:
         page.locator("tp-yt-paper-icon-button.player-minimize-button").click(timeout=5_000)
     except _pw_timeout():
@@ -87,6 +84,51 @@ def play_song(browser: Browser, spoken_text: str) -> None:
     _current_song = song
     _last_seen_title = None
     _songs_played = 0
+    _play_result = True
+    return True
+
+
+def last_play_result() -> bool | None:
+    return _play_result
+
+
+def _click_play_button(page) -> bool:
+    button = page.locator("ytmusic-play-button-renderer yt-icon").first
+    try:
+        button.wait_for(state="visible", timeout=8_000)
+        button.click(timeout=2_000)
+        return True
+    except _pw_timeout():
+        return False
+
+
+def _open_first_track(page) -> bool:
+    try:
+        href = page.locator("a[href*='watch?v=']").first.get_attribute("href", timeout=3_000)
+    except _pw_timeout():
+        return False
+    if not href:
+        return False
+    page.goto(urljoin("https://music.youtube.com/", href))
+    return True
+
+
+def music_playing(timeout_s: float = 6.0) -> bool | None:
+    page = _music_page
+    if page is None or page.is_closed():
+        return None
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            state = page.evaluate("() => { const v = document.querySelector('video'); "
+                                  "return v ? {paused: v.paused, t: v.currentTime} : null }")
+        except Exception:
+            return None
+        if state and not state["paused"] and state["t"] > 0:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        page.wait_for_timeout(500)
 
 
 def poll_song_change(browser: Browser) -> bool:
@@ -210,13 +252,23 @@ def join_meet(browser: Browser, link: str | None = None, *, report_failure: bool
     return False
 
 
-def open_book_search(browser: Browser, book: str) -> None:
+def open_book_search(browser: Browser, book: str) -> bool:
+    global _book_opened
     tts.say(f"Looking for the book {book}")
     page = browser.new_page(f"https://www.google.com/search?tbm=bks&q={quote_plus(book)}")
     try:
         page.locator("#search a:has(h3)").first.click(timeout=8_000)
+        page.wait_for_load_state("domcontentloaded", timeout=10_000)
     except _pw_timeout():
         tts.say("I opened the book results but couldn't open the first one.")
+        _book_opened = False
+        return False
+    _book_opened = "books" in page.url or "/books/" in page.url
+    return _book_opened
+
+
+def last_book_opened() -> bool | None:
+    return _book_opened
 
 
 _KNOWN_SITES = {

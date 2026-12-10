@@ -342,7 +342,10 @@ def stop_everything(via: str = "voice") -> tuple[bool, str]:
     runner = _runner(create=False)
     with _queue_lock:
         _queue.clear()
-    cancelled = bool(runner is not None and runner.active and runner.cancel())
+    from nikki.agent import everyday
+
+    steps_stopped = everyday.cancel()
+    cancelled = bool(runner is not None and runner.active and runner.cancel()) or steps_stopped
     expired = _expire_pending(runner) if runner is not None else 0
     if runner is not None:
         _close_browser_later(runner)
@@ -359,6 +362,11 @@ def stop_everything(via: str = "voice") -> tuple[bool, str]:
 
 
 def status_line() -> str:
+    from nikki.agent import everyday
+
+    steps = everyday.status_line()
+    if steps:
+        return steps
     runner = _runner(create=False)
     if runner is None or runner.task_id is None:
         return "I'm not working on any web task."

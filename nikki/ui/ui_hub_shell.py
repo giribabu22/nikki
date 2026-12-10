@@ -232,6 +232,8 @@ def _build_home(win) -> QWidget:
     for icon, tone, title, sub_text, slot in (
         ("restart", "purple", "Run the setup again", "Mic, speaker, camera and access, step by step",
          win.run_onboarding),
+        ("star", "orange", "New in Nikki", "Several steps at once, windows and tabs, plans, learning: try each in one click",
+         lambda: win.tabs.setCurrentIndex(4)),
         ("help", "teal", "What can Nikki do?", "Things to say and how to talk to her",
          lambda: win.tabs.setCurrentIndex(4)),
         ("shield", "blue", "What Nikki can access", "Turn each permission on or off",

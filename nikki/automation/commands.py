@@ -48,6 +48,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "practice my weak topic",
         "revise my last interview",
         "interview stats / my interview progress",
+        "stop the interview",
     ]),
     ("Games", [
         "play trivia",
@@ -79,6 +80,10 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "start gesture control / stop gesture control",
         "recenter (when the head-steered cursor drifts)",
         "precision mode / precision mode off",
+        "make the cursor faster / make the cursor slower",
+        "calibrate my eyes",
+        "what am I looking at / switch to this window  (with eye tracking on)",
+        "move the cursor here / click here  (with eye tracking on)",
     ]),
     ("Hand Play", [
         "start hand play / stop hand play",
@@ -89,6 +94,7 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "stop music / pause",
         "next track / previous track",
         "open youtube <search>",
+        "open the book <title>",
     ]),
     ("Info & Web", [
         "who is <name>",
@@ -103,6 +109,15 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "what's my IP",
         "search <query>",
         "ask nikki <anything>",
+        "what time is it at home",
+        "where do I live / what am I working on",
+    ]),
+
+    ("Several Steps at Once (with “AI decides every request” on)", [
+        "open notepad, then snap it to the right",
+        "set a timer for 20 minutes and play some focus music",
+        "add milk to my to-do list and remind me to buy it at 7 pm",
+        "turn the volume down and play some jazz",
     ]),
 
     ("Web Tasks (my own browser)", [
@@ -116,6 +131,19 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "pause the task / resume the task / take control",
         "stop the task / what are you doing",
         "stop everything  (or Ctrl+Alt+Shift+X)",
+    ]),
+
+    ("Windows & Browser Tabs", [
+        "what can we do here",
+        "switch to <app> / close <app>",
+        "minimize <app> / maximize <app> / restore <app>",
+        "snap <app> to the left / right",
+        "save the file in <app>",
+        "list browser tabs / switch to the <name> tab",
+        "open a new tab / close this tab / reopen tab",
+        "next tab / previous tab",
+        "refresh the page / browser zoom in / zoom out",
+        "search this page for <words>",
     ]),
 
     ("PC Checks & Tools", [
@@ -139,7 +167,9 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "full system report",
         "lock the screen",
         "screenshot",
-        "volume up / down / mute",
+        "volume up / volume down / mute the volume",
+        "check for updates / download models",
+        "learn my face",
         "read my clipboard",
         "copy <text>",
         "open my email",
@@ -148,8 +178,18 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "open <app or website>",
         "open downloads / documents / desktop",
         "start my routine",
+        "create a new project called <name>",
+    ]),
+    ("Developer", [
+        "git status",
+        "run tests",
+        "diagnose error",
+        "in terminal run <command>",
+        "stop terminal",
+        "kill <process name> / kill process <PID>",
     ]),
     ("Reminders & Routine", [
+        "set a timer for <time>",
         "remind me in <time> to <thing>",
         "remind me every <interval> to <thing>",
         "remind me when I open <app> to <thing>",
@@ -166,6 +206,28 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "show my notes / show my to-do list / open day view",
         "recap my day (evening recap)",
         "took a break",
+        "join my meeting / collect the meeting notes",
+    ]),
+    ("Plans & Goals", [
+        "help me plan today",
+        "what should I do next",
+        "move <task> to tomorrow",
+        "my goal is to <goal> / what are my goals / drop my goal of <goal>",
+        "I work from 9 to 6 / I take a break every 50 minutes",
+        "daily report / weekly review / monthly review",
+        "show my dashboard",
+        "show suggested tasks / clear the suggested tasks",
+        "track project <name> / how is the <name> project going",
+        "am I spending too much time on this",
+        "stop suggesting that / stop all suggestions / resume suggestions",
+    ]),
+    ("Learning", [
+        "I want to learn <topic>",
+        "give me an exercise / I finished the exercise",
+        "I covered <subtopic> in <topic>",
+        "how is my learning going",
+        "what are my learning gaps",
+        "pause learning <topic>",
     ]),
     ("Mood & Privacy", [
         "mute / go to sleep",
@@ -177,6 +239,11 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ("Memory", [
         "remember that I like <thing>",
         "what do you remember about me",
+        "what do you remember about <topic>",
+        "that's wrong, it's <fact>",
+        "continue from yesterday",
+        "what did I do today / what am I doing right now",
+        "forget everything about <topic>",
         "forget what you know about me",
         "what have we done recently",
         "forget this",
@@ -185,8 +252,19 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "clear habit history",
         "clear all Nikki memory",
     ]),
+    ("Moving Nikki", [
+        "follow me / stop following me",
+        "sit on the window / get down",
+        "sit on the chair / stand up",
+        "play ball / use your phone",
+        "morning routine / evening routine / simulate daily routine",
+    ]),
     ("Just Talking", [
+        "what can you do",
         "how are you",
+        "how is your day",
+        "tell me a joke / tell me a fun fact",
+        "how is our relationship",
         "what is your name",
         "why did you say that",
         "good morning / afternoon / evening",
@@ -202,7 +280,9 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "Open Nikki Hub -- status, chat, devices, AI brain, settings and this help, in one window",
         "Type to Nikki… -- double-click Nikki or click here to type messages",
         "Look at my screen -- inspect active window (code, errors, questions)",
+        "In this window… -- quick actions for the app in front of you, like Notepad, a browser or VS Code",
         "Mute -- stop Nikki listening/speaking",
+        "Stop all tasks -- stops every running task and waiting approval (Ctrl+Alt+Shift+X does the same)",
         "Ctrl+Alt+N, from any app -- talk without tapping her, or cut her off mid-sentence "
         "(change it with NIKKI_TALK_HOTKEY)",
         "Keep listening after I answer -- after she replies, the mic stays open a few seconds for your "
@@ -210,6 +290,9 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "When she asks you something herself (a reminder, a break), she listens for your answer too",
         "Help -- this page: everything Nikki can do, searchable",
         "Today > Day view and notes… -- today's calendar meetings, to-dos, notes, and what Nikki noticed",
+        "Today > How the week went… / Conversation history… -- your week at a glance, and what you both said",
+        "Settings switches -- keep listening, follow cursor, sit on windows and the Hub's switches stay "
+        "as you set them after a restart",
         "Settings > Setup and API keys… -- your name, home city, calendar (.ics), AI key, vision model, "
         "and privacy switches",
         "Settings > Feature status… -- see which optional features are configured on",
@@ -265,6 +348,8 @@ MENU_HELP_SECTIONS: list[tuple[str, list[str]]] = [
     ]),
     ("Moves", [
         "Sit in my chair / Check my phone / Dance / Sleep / Bow -- she holds the pose for 5 to 10 minutes",
+        "Daily routine -- watch her morning, lunch, afternoon, evening or night, or the whole-day tour",
+        "Physics moves -- jump, samba, stumble and recover, soft or hard landing, balance, turn",
         "Stand up -- back to normal early",
     ]),
 ]

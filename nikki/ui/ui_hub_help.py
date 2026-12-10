@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from nikki.ui.ui_rows import ExpandRow, LinkRow, Row, phrase_label, regroup, search_field, section
 
@@ -21,6 +23,19 @@ TRY_SAYING = (
     ("person", "purple", "Let's do a practice interview for a software job", "Questions, answers and feedback."),
 )
 
+NEW_IN_NIKKI = (
+    ("tasks", "purple", "Open Notepad, then snap it to the right",
+     "Several steps in one sentence, with “AI decides every request” on (AI Brain). "
+     "She checks each step really worked and tries once more if not."),
+    ("list", "teal", "List browser tabs", "Switch, open, close and reopen tabs in your own browser by voice."),
+    ("note", "orange", "Open the book Atomic Habits", "Finds the book on Google Books and opens it."),
+    ("calendar", "teal", "Help me plan today", "A plan for the rest of today. Add goals with “my goal is to…”."),
+    ("bulb", "orange", "How is my learning going?", "Start with “I want to learn Python” for exercises, progress and gaps."),
+    ("moves", "pink", "Sit on the window", "Move her by voice: follow me, sit on the chair, get down."),
+    ("warning", "orange", "Stop everything",
+     "Stops every task and waiting approval at once. Ctrl+Alt+Shift+X does the same from any app."),
+)
+
 _SECTION_ICONS = {
     "screen": ("screen", "blue"), "interview": ("person", "purple"), "games": ("games", "orange"),
     "inside apps": ("window", "teal"), "accessibility": ("access", "green"), "gesture": ("hand", "pink"),
@@ -30,6 +45,8 @@ _SECTION_ICONS = {
     "memory": ("brain", "pink"), "just talking": ("chat", "teal"), "talking to": ("chat", "blue"),
     "camera": ("camera", "orange"), "gold": ("star", "orange"), "appearance": ("palette", "pink"),
     "behavior": ("emoji", "purple"), "moves": ("moves", "teal"), "web tasks": ("tasks", "teal"),
+    "several": ("tasks", "purple"), "windows": ("window", "blue"), "developer": ("bug", "grey"),
+    "plans": ("calendar", "teal"), "learning": ("bulb", "orange"), "moving": ("moves", "purple"),
 }
 
 _TALK_ICONS = {
@@ -51,6 +68,35 @@ def section_icon(title: str) -> tuple[str, str]:
         if low.startswith(key) or key in low:
             return icon
     return "list", "grey"
+
+
+def try_text(phrase: str) -> str:
+    first = phrase.split(" / ")[0]
+    first = re.sub(r"\(.*?\)", "", first).replace("*", "")
+    return re.sub(r"\s+", " ", first).strip()
+
+
+def prefill(win, phrase: str) -> None:
+    text = try_text(phrase)
+    win.tabs.setCurrentIndex(0)
+    box = win._chat_input
+    box.setText(text)
+    box.setFocus()
+    hole = re.search(r"<[^>]+>", text)
+    if hole:
+        box.setSelection(hole.start(), hole.end() - hole.start())
+    else:
+        box.end(False)
+
+
+def _try_button(label: str, prompt: str, tip: str = "") -> QPushButton:
+    go = QPushButton(label)
+    go.setProperty("variant", "text")
+    go.setCursor(Qt.PointingHandCursor)
+    go.setAccessibleName(f"{label}: {prompt}")
+    if tip:
+        go.setToolTip(tip)
+    return go
 
 
 def split_phrase(text: str) -> tuple[str, str]:
@@ -104,15 +150,31 @@ class _Block:
         return shown
 
 
-def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str) -> tuple[ExpandRow, list]:
+def _phrase_line(phrase: str, note: str, on_try) -> QWidget:
+    label = phrase_label(phrase, note)
+    if on_try is None:
+        return label
+    box = QWidget()
+    line = QHBoxLayout(box)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(8)
+    line.addWidget(label, 1)
+    go = _try_button("Try", phrase, "Puts it in the chat box. Fill in any <part>, then press Enter.")
+    go.clicked.connect(lambda _=False, p=phrase: on_try(p))
+    line.addWidget(go, 0, Qt.AlignTop)
+    return box
+
+
+def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str,
+            on_try=None) -> tuple[ExpandRow, list]:
     sub = f"{len(lines)} {count_word}" if count_word else ""
     row = ExpandRow(icon, tone, title, sub)
     phrases = []
     for line in lines:
         phrase, note = split_phrase(line)
-        label = phrase_label(phrase, note)
-        row.body_layout.addWidget(label)
-        phrases.append((label, f"{phrase} {note}".lower()))
+        widget = _phrase_line(phrase, note, on_try)
+        row.body_layout.addWidget(widget)
+        phrases.append((widget, f"{phrase} {note}".lower()))
     return row, phrases
 
 
@@ -140,22 +202,21 @@ def build(win) -> QWidget:
         start.add(Row(icon, tone, title, desc.format(hotkey=win._talk_hotkey_label())), "")
     blocks.append(start)
 
-    tries = _Block("Try saying", layout)
-    for icon, tone, prompt, note in TRY_SAYING:
-        row = Row(icon, tone, f"“{prompt}”", note)
-        go = QPushButton("Try")
-        go.setProperty("variant", "text")
-        go.setCursor(Qt.PointingHandCursor)
-        go.setAccessibleName(f"Try: {prompt}")
-        go.clicked.connect(lambda _=False, p=prompt: win._execute_guide_prompt(p))
-        row.trail(go)
-        tries.add(row, f"{prompt} {note}")
-    blocks.append(tries)
+    for heading, items in (("New in Nikki", NEW_IN_NIKKI), ("Try saying", TRY_SAYING)):
+        tries = _Block(heading, layout)
+        for icon, tone, prompt, note in items:
+            row = Row(icon, tone, f"“{prompt}”", note)
+            go = _try_button("Try", prompt, "Sends it to Nikki now")
+            go.clicked.connect(lambda _=False, p=prompt: win._execute_guide_prompt(p))
+            row.trail(go)
+            tries.add(row, f"{prompt} {note}")
+        blocks.append(tries)
 
     voice = _Block("Things you can say", layout)
     for title, lines in HELP_SECTIONS:
         icon, tone = section_icon(title)
-        row, phrases = _expand(icon, tone, title, lines, "things to say" if len(lines) != 1 else "thing to say")
+        row, phrases = _expand(icon, tone, title, lines, "things to say" if len(lines) != 1 else "thing to say",
+                               on_try=lambda p: prefill(win, p))
         voice.add(row, title, phrases)
     blocks.append(voice)
 

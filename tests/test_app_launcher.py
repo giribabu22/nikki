@@ -2,11 +2,14 @@
 shortcut matcher (_match_in is pure and the real target of these tests) and
 the index-refresh/open_app wiring, driven against fake indices/os.startfile
 so nothing touches a real Start Menu or launches a real app."""
+import sys
 from pathlib import Path
 
 import pytest
 
 from nikki.automation import app_launcher
+
+ON_WINDOWS = pytest.mark.skipif(sys.platform != "win32", reason="pretends os.name is nt, which breaks pathlib elsewhere")
 
 
 @pytest.fixture(autouse=True)
@@ -124,12 +127,14 @@ def test_open_app_returns_false_off_windows(monkeypatch):
     assert app_launcher.open_app("notepad") is False
 
 
+@ON_WINDOWS
 def test_open_app_returns_false_when_not_found(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [tmp_path])
     assert app_launcher.open_app("totally unknown app") is False
 
 
+@ON_WINDOWS
 def test_open_app_launches_the_resolved_shortcut(monkeypatch, tmp_path):
     start_menu = tmp_path / "StartMenu"
     start_menu.mkdir()
@@ -147,11 +152,13 @@ def test_open_common_folder_returns_false_off_windows(monkeypatch):
     assert app_launcher.open_common_folder("downloads") is False
 
 
+@ON_WINDOWS
 def test_open_common_folder_unknown_name_returns_false(monkeypatch):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     assert app_launcher.open_common_folder("not a real folder") is False
 
 
+@ON_WINDOWS
 def test_open_common_folder_launches_a_known_existing_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     monkeypatch.setattr(app_launcher.Path, "home", staticmethod(lambda: tmp_path))
@@ -162,6 +169,7 @@ def test_open_common_folder_launches_a_known_existing_folder(monkeypatch, tmp_pa
     assert started
 
 
+@ON_WINDOWS
 def test_open_common_folder_missing_folder_returns_false(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
     monkeypatch.setattr(app_launcher.Path, "home", staticmethod(lambda: tmp_path))

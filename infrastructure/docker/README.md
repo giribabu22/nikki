@@ -90,3 +90,21 @@ SearXNG is pinned to a dated image tag (`2026.12.6-410179429`). To update it, ch
 - **Containers:** the browser runs as `pwuser` and SearXNG as `searxng` (uid 977), never as root. Every
   Linux capability is dropped, `no-new-privileges` is set, and memory, CPU and process count are
   limited.
+
+## Linux test image (for development)
+
+`tests.Dockerfile` runs Nikki's test suite on Linux, to catch code that only works on Windows by
+accident. It has no part in running Nikki. Build and run it from the repo root:
+
+```bash
+docker build -f infrastructure/docker/tests.Dockerfile -t nikki-tests .
+docker run --rm nikki-tests
+```
+
+- It copies only the files a fresh clone has (code, tests, scripts, docs and the example files; the
+  list is in `tests.Dockerfile.dockerignore`), never `data/`, `.env` or browser profiles.
+- Tests run as a normal user, under a virtual display (Xvfb), with Playwright's Chromium for the
+  browser tests.
+- Test files that only make sense on Windows (UI Automation, the Windows voice, the microphone and
+  camera stack) are listed in `tests/windows_only.txt`, which Linux skips. Single tests that pretend to
+  be on Windows are marked in their own file.

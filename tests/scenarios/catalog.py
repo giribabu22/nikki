@@ -396,7 +396,8 @@ def build_scenarios() -> list[Scenario]:
 
     def f_block_windows_dir(ctx):
         _setup_fs(ctx["tmp"])
-        dec = classify(AgentAction("windows", "find_files", {"folder": "C:/Windows"}), policy=AgentPolicy())
+        system_dir = "C:/Windows" if os.name == "nt" else "/etc"
+        dec = classify(AgentAction("windows", "find_files", {"folder": system_dir}), policy=AgentPolicy())
         return not dec.allowed and dec.category == "outside_allowed_folders", dec.category
 
     def f_block_appdata(ctx):

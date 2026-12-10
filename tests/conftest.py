@@ -17,7 +17,23 @@ _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
 os.environ["NIKKI_STT_BACKEND"] = "google"
 os.environ["NIKKI_EMBED_MODEL"] = "off"
+os.environ["NIKKI_AGENT_BROWSER"] = "local"
+os.environ.pop("NIKKI_AGENT_BROWSER_WS", None)
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
+
+import sys
+from pathlib import Path
+
+WINDOWS_ONLY = Path(__file__).with_name("windows_only.txt")
+
+
+def windows_only_tests() -> list[str]:
+    if not WINDOWS_ONLY.is_file():
+        return []
+    return [line.strip() for line in WINDOWS_ONLY.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+collect_ignore = [] if sys.platform == "win32" else windows_only_tests()
 
 
 import pytest

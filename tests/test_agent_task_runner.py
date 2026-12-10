@@ -10,7 +10,7 @@ from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.schemas import ToolOutcome
 from nikki.agent.store import AgentStore
-from nikki.agent.task_runner import Busy, StepChoice, TaskRunner, origins_named_in, parse_message
+from nikki.agent.task_runner import Busy, PromptBudget, StepChoice, TaskRunner, origins_named_in, parse_message
 
 SHOP = "https://shop.example.test"
 
@@ -123,6 +123,7 @@ def env(tmp_path):
     events = []
 
     def make(script, **kw):
+        kw.setdefault("budget", PromptBudget())
         runner = TaskRunner(
             step_model=script, adapters={"browser": browser}, store=store, broker=broker,
             policy_loader=kw.pop("policy_loader", lambda: AgentPolicy()), max_steps=kw.pop("max_steps", 10), **kw,

@@ -46,7 +46,7 @@ from typing import Any, Callable, Iterable, Optional
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-BROWSER_EXES = frozenset({"msedge.exe", "chrome.exe", "chromium.exe", "headless_shell.exe", "chrome-headless-shell.exe"})
+BROWSER_EXES = frozenset({"msedge", "chrome", "chromium", "headless_shell", "chrome-headless-shell"})
 AGENT_BROWSER = "agent browser"
 NIKKI_BROWSER = "nikki browser (music, meet)"
 DRIVER = "playwright driver"
@@ -55,11 +55,16 @@ SELF = "this script"
 _MCP_RE = re.compile(r"nikki[./\\]core[./\\]mcp[./\\]servers[./\\](\w+)")
 
 
-def own_group(name: str, cmdline: Iterable[str], pid: int, self_pid: int) -> Optional[str]:
+def _exe(name: Optional[str]) -> str:
+    exe = (name or "").lower()
+    return exe[:-4] if exe.endswith(".exe") else exe
+
+
+def own_group(name: str,cmdline: Iterable[str], pid: int, self_pid: int) -> Optional[str]:
     if pid == self_pid:
         return SELF
-    exe = (name or "").lower()
-    text = " ".join(str(c) for c in (cmdline or [])).replace("\\", "/")
+    exe = _exe(name)
+    text =" ".join(str(c) for c in (cmdline or [])).replace("\\", "/")
     low = text.lower()
     if "local_llm_server" in low:
         return "local_llm_server"
@@ -71,7 +76,7 @@ def own_group(name: str, cmdline: Iterable[str], pid: int, self_pid: int) -> Opt
         return f"mcp: {tail[0].rsplit('.', 1)[-1]}" if tail else "mcp: ?"
     if low.endswith("unified_server.py") or "unified_server.py " in low:
         return "mcp: windows_automation (external)"
-    if exe in ("ollama.exe", "ollama"):
+    if exe == "ollama":
         return OLLAMA
     if exe in BROWSER_EXES and ".browser_profile-agent" in low:
         return AGENT_BROWSER
@@ -100,11 +105,11 @@ def classify(rows: list[dict], self_pid: int) -> dict[int, str]:
             parent = by_pid[parent].get("ppid")
         if ancestor is None:
             continue
-        exe = (r.get("name") or "").lower()
+        exe = _exe(r.get("name"))
         if exe in BROWSER_EXES:
             out[pid] = AGENT_BROWSER if ancestor in (AGENT_BROWSER, SELF, "mcp: agent_browser_server") else (
                 NIKKI_BROWSER if ancestor == "nikki" else f"{ancestor} browser")
-        elif exe == "node.exe":
+        elif exe == "node":
             out[pid] = DRIVER
         else:
             out[pid] = ancestor

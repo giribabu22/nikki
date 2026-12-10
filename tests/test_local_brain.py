@@ -37,6 +37,14 @@ def _local_up(monkeypatch, up=True):
         local_brain._ready.set()
 
 
+def _litert_installed(monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *a, **k: object() if name == "litert_lm" else real(name, *a, **k))
+
+
 def test_local_mode_is_off_by_default():
     assert not local_brain.enabled()
     assert not local_brain.ready()
@@ -71,6 +79,7 @@ def test_start_reuses_a_server_already_running(monkeypatch):
 
 def test_start_explains_a_missing_model_instead_of_spawning(monkeypatch, capsys, tmp_path):
     _local_up(monkeypatch, up=False)
+    _litert_installed(monkeypatch)
     monkeypatch.setenv("NIKKI_LOCAL_LLM_MODEL", str(tmp_path / "absent.litertlm"))
     monkeypatch.setattr(local_brain, "_healthy", lambda: False)
     spawned = []
@@ -84,6 +93,7 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
     model = tmp_path / "m.litertlm"
     model.write_bytes(b"")
     _local_up(monkeypatch, up=False)
+    _litert_installed(monkeypatch)
     monkeypatch.setenv("NIKKI_LOCAL_LLM_MODEL", str(model))
     monkeypatch.setenv("NIKKI_LOCAL_LLM_PORT", "9555")
     monkeypatch.setattr(local_brain, "_healthy", lambda: False)

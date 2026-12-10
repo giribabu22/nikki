@@ -6,6 +6,8 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+import pytest
+
 
 from nikki.core.mcp.client import MCPClient
 from nikki.core.mcp.schema_mapper import SchemaMapper
@@ -93,6 +95,7 @@ def test_dynamic_tool_subsetting():
     assert "get_wifi_details" not in file_names
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="starts the built-in tool servers, which call Windows system tools")
 def test_mcp_client_integration():
     async def _run():
         client = MCPClient()

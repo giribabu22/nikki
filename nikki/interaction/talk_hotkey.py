@@ -81,12 +81,15 @@ class TalkHotkey:
         self._registered = False
 
     def start(self) -> bool:
-        if os.name != "nt" or not self.spec:
+        if not self.spec:
             self.status = "off"
             return False
         parsed = parse(self.spec)
         if parsed is None:
             self.status = f"invalid: {self.spec!r}"
+            return False
+        if os.name != "nt":
+            self.status = "off"
             return False
         self._thread = threading.Thread(target=self._loop, args=parsed, name=f"nikki-{self._name}-hotkey", daemon=True)
         self._thread.start()

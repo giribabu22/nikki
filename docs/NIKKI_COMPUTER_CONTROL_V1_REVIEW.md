@@ -73,6 +73,21 @@ All seven are built, each in its own commit, with the recommended answers to E1�
 
 E6 (2026-12-09): Playwright 1.49.0 → 1.65.2 for the Python package, the `run-server` command and the Docker image (`v1.65.2-noble`). By then Edge 158 already ran under 1.49, so the reason is the browsers Nikki ships. Playwright's fallback Chromium and the container's Chromium were a year behind (131), and the agent opens arbitrary web pages with them. Under 1.65.2 these checks passed: Edge 158 on this PC, Chromium 159 in the container, and the address guard in both. A client and container on different versions now get a message naming both versions, instead of "the container isn't running".
 
+## Status (2026-12-10)
+
+| # | Commit | What it does |
+|---|---|---|
+| K1, K2 | f462309 | SearXNG search as a second Docker service, bound to `127.0.0.1:8080`, run as a non-root user with a fresh secret on each start. Hub › Tasks › Docker services checks, starts and stops both containers. Nothing starts unless the user presses Start |
+| fix | 75023dd | The learning-coverage test pins its clock to noon, so it no longer fails near midnight |
+| deps | b4c4105 | `fastapi` and `uvicorn` are declared. The loopback API needed them, but only the dev venv had them installed |
+| follow-ups | e0f4b96 | While a task runs: "click …", "scroll down", "go back", "search for … instead". After research: "open the second link", "read the other results", "what links did you find", for 15 minutes. "After that research …" lines up a task (up to three) and "instead, research …" switches now. Research skips "are you a person?" pages, reads a spare result instead and says how many it skipped |
+| Hub | a95c69b | Tasks page: type a task, "Do next", tell the running task what to do, Go back, the lined-up tasks, links from the last search (read one, read the rest, or open one in your own browser), and editable limits. Help has a "Web Tasks" section |
+| K3 | 26ecfc4 | `infrastructure/docker/tests.Dockerfile` runs the suite on Linux, as a normal user under Xvfb, with tini as the first process. Files that only make sense on Windows are listed in `tests/windows_only.txt`. It found two real Linux bugs (measure_agent missed browser processes without `.exe`; the talk hotkey said "off" before checking a bad key) and two tests that leaned on this PC's state (the agent-browser mode in `.env`, and free memory) |
+
+Retest on 2026-12-10: the full Windows suite on Playwright 1.65.2 had no failures, about 4,680 tests. `test_every_intent` failed only on two intents from the routing work, which have no phrases yet. In the live research run, three real sources were read through SearXNG, and blocked pages were skipped.
+
+Linux, same day: the first finished run had 164 failures. With the fixes in c591b55 and 26ecfc4, the full working tree passed on Linux (40 tests skipped). On 26ecfc4 alone, two failures remain, and both are already at HEAD: a 3D scene file that isn't in git, and three settings registered only in uncommitted work. The two intents now have phrases in `test_every_intent`.
+
 ## Decisions to confirm
 
 | # | Decision | Recommendation |

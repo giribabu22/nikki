@@ -26,17 +26,9 @@ def _default_servers() -> dict:
 
 
 def _save_env(key: str, value: str) -> None:
-    if value:
-        os.environ[key] = value
-    else:
-        os.environ.pop(key, None)
-    try:
-        from nikki.core import keystore
-        from nikki.core.env_file import update_env
+    from nikki.core import settings
 
-        update_env(keystore.ENV_PATH, {key: value})
-    except Exception:
-        pass
+    settings.save(key, value)
 
 
 def _repick() -> None:

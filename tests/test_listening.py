@@ -147,11 +147,18 @@ def test_talking_over_her_mid_conversation_adds_no_stray_listen(worker):
     assert queued == ["tap"]
 
 
-def test_menu_toggle_switches_it_for_the_session():
+def test_menu_toggle_switches_it_and_remembers_it(monkeypatch):
+    from nikki.core import keystore, settings
+    from nikki.core.env_file import read_env
+
+    monkeypatch.delenv("NIKKI_CONVERSATION_MODE", raising=False)
     owner = SimpleNamespace(worker=SimpleNamespace(conversation_mode=True),
                             _conversation_action=SimpleNamespace(isChecked=lambda: False))
+    owner.set_conversation_mode = lambda on: MenuMixin.set_conversation_mode(owner, on)
     MenuMixin._toggle_conversation_mode(owner)
     assert owner.worker.conversation_mode is False
+    assert settings.get_bool("NIKKI_CONVERSATION_MODE") is False
+    assert read_env(keystore.ENV_PATH)["NIKKI_CONVERSATION_MODE"] == "false"
 
 
 def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():

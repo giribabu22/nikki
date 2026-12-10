@@ -118,7 +118,9 @@ end it. When she asks *you* something on her own -- a reminder check-in,
 "want to take a break?" -- she listens for your answer as soon as she's
 finished asking, so that needs no tap either (staying quiet just leaves the
 question for later). Turn this off with right-click -> **Keep listening after I answer**
-(or `NIKKI_CONVERSATION_MODE=false`); change or disable the hotkey with
+or the Hub's **Hands-free** switch (or `NIKKI_CONVERSATION_MODE=false`); like every
+switch in the Hub and the menu, your choice is saved to `.env` and kept after a restart.
+Change or disable the hotkey with
 `NIKKI_TALK_HOTKEY` (e.g. `ctrl+shift+space`, or `off`). **Feature Status**
 shows both.
 

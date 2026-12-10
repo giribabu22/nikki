@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from nikki.core import settings
 from nikki.ui.ui_material import M, glyph_icon
 from nikki.ui.ui_rows import Row, SwitchRow, group, repolish, scroll_page, section
 
@@ -126,6 +127,10 @@ def _camera(win, col: QVBoxLayout) -> None:
     win._cam_combo.currentIndexChanged.connect(win._on_camera_device_changed)
     win._cam_backend_combo = QComboBox()
     win._cam_backend_combo.addItems(["dshow (DirectShow - Standard)", "msmf (Media Foundation)", "any (Auto)"])
+    saved = settings.get_str("NIKKI_CAMERA_BACKEND").lower()
+    for i in range(win._cam_backend_combo.count()):
+        if win._cam_backend_combo.itemText(i).split()[0].lower() == saved:
+            win._cam_backend_combo.setCurrentIndex(i)
     win._cam_backend_combo.currentTextChanged.connect(win._on_camera_backend_changed)
     col.addLayout(group([
         _combo_row("camera", "orange", "Camera", "Optional. Nikki only looks when you ask.", win._cam_combo),

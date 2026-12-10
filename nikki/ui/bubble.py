@@ -945,8 +945,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._quiet_sit_reason: str | None = None
         self._focus_mode = "normal"
         self._focus_mode_since = time.monotonic()
-        self._cursor_follow_enabled = True
-        self._window_sit_enabled = True
+        from nikki.core import settings as _settings
+
+        self._cursor_follow_enabled = _settings.get_bool("NIKKI_CURSOR_FOLLOW")
+        self._window_sit_enabled = _settings.get_bool("NIKKI_WINDOW_SIT")
         self._os_idle_napping = False
         self._pending_goal_bias: str | None = None
         self._weather_condition: str | None = None
@@ -1137,6 +1139,17 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._init_agenda()
 
         if presence.enabled():
+            self.set_presence_scan(True)
+
+        self._top_timer = QTimer(self)
+        self._top_timer.timeout.connect(self._keep_on_top)
+        self._top_timer.start(_TOP_CHECK_MS)
+
+        QTimer.singleShot(25_000, self._run_initial_routine_phase)
+
+    def set_presence_scan(self, on: bool) -> None:
+        monitor = getattr(self, "_presence", None)
+        if on and monitor is None:
             self._presence = presence.PresenceMonitor(
                 detector=lambda: presence._detect_face_once(
                     gestures=self.worker.state.hand_play if self.worker.state.hand_play.running else self.worker.state.gestures
@@ -1145,12 +1158,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             )
             self._presence.start()
             self.worker.context.attach_presence(self._presence)
-
-        self._top_timer = QTimer(self)
-        self._top_timer.timeout.connect(self._keep_on_top)
-        self._top_timer.start(_TOP_CHECK_MS)
-
-        QTimer.singleShot(25_000, self._run_initial_routine_phase)
+        elif not on and monitor is not None:
+            self._presence = None
+            self.worker.context.attach_presence(None)
+            threading.Thread(target=monitor.stop, name="presence-stop", daemon=True).start()
 
     def _run_initial_routine_phase(self) -> None:
         routine_sched = getattr(self.worker.state, "routine", None)

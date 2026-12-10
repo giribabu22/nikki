@@ -51,16 +51,9 @@ _ACTIVE = ("created", "planning", "running", "waiting_approval", "paused", "veri
 
 
 def _write_env(key: str, value: str) -> None:
-    os.environ[key] = value
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return
-    try:
-        from nikki.core import keystore
-        from nikki.core.env_file import update_env
+    from nikki.core import settings
 
-        update_env(keystore.ENV_PATH, {key: value})
-    except Exception:
-        pass
+    settings.save(key, value)
 
 
 def _node_check() -> tuple[bool, str]:

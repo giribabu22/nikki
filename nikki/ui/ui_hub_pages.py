@@ -632,15 +632,7 @@ class GoldPage(_LazyPage):
         self.refresh()
 
     def _set_alerts(self, on: bool) -> None:
-        value = "true" if on else "false"
-        os.environ["NIKKI_GOLD_FEATURES"] = value
-        if os.environ.get("PYTEST_CURRENT_TEST"):
-            return
-        try:
-            from nikki.core import keystore
-            from nikki.core.env_file import update_env
+        from nikki.core import settings
 
-            update_env(keystore.ENV_PATH, {"NIKKI_GOLD_FEATURES": value})
-        except Exception:
-            pass
+        settings.save("NIKKI_GOLD_FEATURES", on)
 

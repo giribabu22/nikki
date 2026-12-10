@@ -60,6 +60,14 @@ cv2: Any = _LazyCV2()
 _BACKENDS = {"dshow": 700, "msmf": 1400, "any": 0}
 
 
+def use(index: int | None = None, backend: str | None = None) -> None:
+    global CAMERA_INDEX, CAMERA_BACKEND
+    if index is not None:
+        CAMERA_INDEX = int(index)
+    if backend is not None:
+        CAMERA_BACKEND = backend.strip().lower()
+
+
 def open_camera(target_index: int | None = None, backend: str | None = None) -> Any | None:
     """Open camera on target_index or configured index, with robust backend fallback."""
     if not permissions.is_granted("camera_access"):

@@ -138,6 +138,9 @@ _TABLE = [
     _s("NIKKI_HYBRID_LOCAL_FIRST", "bool", False, "Brain", "Prefer local brain before cloud in hybrid mode"),
     _s("NIKKI_WRITABLE_ROOT", "str", "", "System", "Override writable directory for downloaded models and packages"),
     _s("NIKKI_OPEN_APP", "bool", True, "System", "Open Nikki Hub when Nikki starts"),
+    _s("NIKKI_CLOSE_TO_TRAY", "bool", True, "System", "Closing the Hub keeps Nikki running in the background"),
+    _s("NIKKI_CURSOR_FOLLOW", "bool", True, "Companion", "She sometimes walks toward the mouse"),
+    _s("NIKKI_WINDOW_SIT", "bool", True, "Companion", "She may sit on the title bar of the window in front"),
     _s("NIKKI_DEV_TOOLS", "bool", False, "System", "Enable developer tools MCP server (git, pytest, terminal diagnostics)"),
     _s("NIKKI_MCP_IDLE_S", "int", 300, "System", "Stop a tool server after this many seconds unused; it starts again on its next call (0 keeps them running)"),
     _s("NIKKI_GOLD_FEATURES", "bool", False, "Companion", "Enable experimental regional gold-rate alerts and calculator"),
@@ -206,6 +209,22 @@ def get_float(name: str) -> float | None:
         return float(get_str(name))
     except ValueError:
         return None if spec.default is None else float(spec.default)
+
+
+def save(name: str, value: object) -> bool:
+    text = ("true" if value else "false") if isinstance(value, bool) else str(value).strip()
+    if text:
+        os.environ[name] = text
+    else:
+        os.environ.pop(name, None)
+    from nikki.core import keystore
+    from nikki.core.env_file import update_env
+
+    try:
+        update_env(keystore.ENV_PATH, {name: text})
+    except OSError:
+        return False
+    return True
 
 
 def privacy_report() -> list[str]:

@@ -181,6 +181,8 @@ def _thinking(win, col: QVBoxLayout) -> None:
     win._response_length_combo.addItem("Short (1-2 sentences)", "short")
     win._response_length_combo.addItem("Medium", "balanced")
     win._response_length_combo.addItem("Detailed", "detailed")
+    win._response_length_combo.activated.connect(
+        lambda _i: win._persist_env_value("NIKKI_RESPONSE_LENGTH", win._response_length_combo.currentData() or "short"))
     length = _field_row("note", "teal", "Reply length", win._response_length_combo)
 
     win._llm_url_input = QLineEdit()
@@ -255,6 +257,18 @@ _STT_MODES = (
 )
 
 
+def stt_mode_index() -> int:
+    backend = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
+    model = os.getenv("NIKKI_STT_MODEL", "base.en").strip()
+    device = os.getenv("NIKKI_STT_DEVICE", "cpu").strip().lower()
+    if backend == "google":
+        return len(_STT_MODES) - 1
+    for i, (b, m, d, _l) in enumerate(_STT_MODES):
+        if b == "whisper" and m == model and d == device:
+            return i
+    return 0
+
+
 def _voice(win, col: QVBoxLayout) -> None:
     col.addWidget(section("Speaking and listening"))
     voice = _status_row("speaker", "pink", "Nikki's voice", "Checking…")
@@ -268,18 +282,7 @@ def _voice(win, col: QVBoxLayout) -> None:
     win._stt_mode_combo = QComboBox()
     for _b, _m, _d, label in _STT_MODES:
         win._stt_mode_combo.addItem(label)
-    cur_b = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
-    cur_m = os.getenv("NIKKI_STT_MODEL", "base.en").strip()
-    cur_d = os.getenv("NIKKI_STT_DEVICE", "cpu").strip().lower()
-    idx = 0
-    if cur_b == "google":
-        idx = len(_STT_MODES) - 1
-    else:
-        for i, (b, m, d, _l) in enumerate(_STT_MODES):
-            if b == "whisper" and m == cur_m and d == cur_d:
-                idx = i
-                break
-    win._stt_mode_combo.setCurrentIndex(idx)
+    win._stt_mode_combo.setCurrentIndex(stt_mode_index())
 
     def _on_stt_mode(i: int) -> None:
         if i < 0 or i >= len(_STT_MODES):
@@ -295,6 +298,9 @@ def _voice(win, col: QVBoxLayout) -> None:
         from nikki.interaction import stt
 
         stt.reload_config()
+        sync = getattr(win, "_sync_stt_widgets", None)
+        if callable(sync):
+            sync()
         win._stt_status_lbl.setText(f"Switched to {label}")
 
     win._stt_mode_combo.currentIndexChanged.connect(_on_stt_mode)

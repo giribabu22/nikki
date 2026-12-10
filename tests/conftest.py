@@ -40,6 +40,13 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _no_real_env_file(monkeypatch, tmp_path):
+    from nikki.core import keystore
+
+    monkeypatch.setattr(keystore, "ENV_PATH", tmp_path / ".env")
+
+
+@pytest.fixture(autouse=True)
 def _mediapipe_counts_as_installed(monkeypatch):
     """mediapipe is an optional extra; the camera tests drive fake trackers,
     so whether the real package is installed on this machine mustn't decide

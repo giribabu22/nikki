@@ -1084,16 +1084,24 @@ class MenuMixin:
 
     def _toggle_cursor_follow(self) -> None:
         self._cursor_follow_enabled = self._follow_action.isChecked()
+        settings.save("NIKKI_CURSOR_FOLLOW", self._cursor_follow_enabled)
         if not self._cursor_follow_enabled and self._following:
             self._cursor_mode = None
             self._finish_follow()
 
     def _toggle_conversation_mode(self) -> None:
-        """For this session; NIKKI_CONVERSATION_MODE sets the default."""
-        self.worker.conversation_mode = self._conversation_action.isChecked()
+        self.set_conversation_mode(self._conversation_action.isChecked())
+
+    def set_conversation_mode(self, on: bool) -> None:
+        self.worker.conversation_mode = on
+        settings.save("NIKKI_CONVERSATION_MODE", on)
+        action = getattr(self, "_conversation_action", None)
+        if action is not None and action.isChecked() != on:
+            action.setChecked(on)
 
     def _toggle_window_sit(self) -> None:
         self._window_sit_enabled = self._window_sit_action.isChecked()
+        settings.save("NIKKI_WINDOW_SIT", self._window_sit_enabled)
         if not self._window_sit_enabled and self._sitting_on_window:
             self._leave_window_seat()
 

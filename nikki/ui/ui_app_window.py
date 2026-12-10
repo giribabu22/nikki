@@ -347,6 +347,9 @@ class NikkiAppWindow(QMainWindow):
         self._connect_signals()
         self._refresh_device_lists()
         self._sync_states_from_companion()
+        action = getattr(self._bubble, "_conversation_action", None) if self._bubble is not None else None
+        if action is not None:
+            action.triggered.connect(lambda _on=False: self._sync_switches())
 
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             QTimer.singleShot(1000, self._check_ollama_status_bg)
@@ -463,14 +466,7 @@ class NikkiAppWindow(QMainWindow):
         ui_polish.polish(self)
 
     def _persist_env_value(self, key: str, value: str) -> None:
-        os.environ[key] = value
-        if os.environ.get("PYTEST_CURRENT_TEST"):
-            return
-        try:
-            from nikki.core.env_file import update_env
-            update_env(keystore.ENV_PATH, {key: value})
-        except Exception:
-            pass
+        settings.save(key, value)
 
     def _apply_advanced(self) -> None:
         """Expert-only fields stay out of sight unless asked for, except the
@@ -617,12 +613,13 @@ class NikkiAppWindow(QMainWindow):
         })
 
         self._tray_close_chk = QCheckBox("Closing this window keeps Nikki running in the background")
-        self._tray_close_chk.setChecked(True)
+        self._tray_close_chk.setChecked(settings.get_bool("NIKKI_CLOSE_TO_TRAY"))
+        self._tray_close_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_CLOSE_TO_TRAY", val))
         app_layout.addWidget(self._tray_close_chk)
 
         self._proactive_vision_chk = QCheckBox("Let Nikki comment on my screen without being asked")
-        self._proactive_vision_chk.setChecked(os.getenv("NIKKI_PROACTIVE_VISION", "false").strip().lower() == "true")
-        self._proactive_vision_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_PROACTIVE_VISION", val))
+        self._proactive_vision_chk.setChecked(settings.get_bool("NIKKI_PROACTIVE_VISION"))
+        self._proactive_vision_chk.toggled.connect(self._on_toggle_proactive_vision)
         app_layout.addWidget(self._proactive_vision_chk)
 
         self._voice_interrupt_chk = QCheckBox("Let me interrupt Nikki by talking (works best with a headset)")
@@ -685,13 +682,7 @@ class NikkiAppWindow(QMainWindow):
             self._worker.bus.subscribe("nikki_said", lambda text, **_: self.message_received.emit("nikki", text))
 
     def _sync_states_from_companion(self) -> None:
-        if self._worker is not None:
-            st = self._worker.state
-            self._mute_chk.setChecked(getattr(st, "muted", False))
-            self._conv_mode_chk.setChecked(getattr(self._worker, "conversation_mode", True))
-
-            if hasattr(st, "gestures"):
-                self._gesture_chk.setChecked(st.gestures.running)
+        self._sync_switches()
 
         current_url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
         current_model = os.getenv("NIKKI_LLM_MODEL", "").strip()
@@ -742,9 +733,6 @@ class NikkiAppWindow(QMainWindow):
         self._embed_recall_chk.blockSignals(True)
         self._embed_recall_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
         self._embed_recall_chk.blockSignals(False)
-        self._proactive_vision_chk.blockSignals(True)
-        self._proactive_vision_chk.setChecked(os.getenv("NIKKI_PROACTIVE_VISION", "false").strip().lower() == "true")
-        self._proactive_vision_chk.blockSignals(False)
         self._voice_interrupt_chk.blockSignals(True)
         self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
         self._voice_interrupt_chk.blockSignals(False)
@@ -822,8 +810,52 @@ class NikkiAppWindow(QMainWindow):
             self._worker.state.muted = checked
 
     def _on_toggle_conv_mode(self, checked: bool) -> None:
+        setter = getattr(self._bubble, "set_conversation_mode", None) if self._bubble is not None else None
+        if callable(setter):
+            setter(checked)
+            return
         if self._worker:
             self._worker.conversation_mode = checked
+        settings.save("NIKKI_CONVERSATION_MODE", checked)
+
+    def _sync_switches(self) -> None:
+        pairs = [
+            (getattr(self, "_presence_chk", None), settings.get_bool("NIKKI_PRESENCE_SCAN")),
+            (getattr(self, "_proactive_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
+            (getattr(self, "_proactive_vision_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
+            (getattr(self, "_tray_close_chk", None), settings.get_bool("NIKKI_CLOSE_TO_TRAY")),
+        ]
+        if self._worker is not None:
+            st = self._worker.state
+            pairs.append((getattr(self, "_mute_chk", None), bool(getattr(st, "muted", False))))
+            pairs.append((getattr(self, "_conv_mode_chk", None), bool(getattr(self._worker, "conversation_mode", True))))
+            if hasattr(st, "gestures"):
+                pairs.append((getattr(self, "_gesture_chk", None), bool(getattr(st.gestures, "running", False))))
+        for box, on in pairs:
+            if box is not None and box.isChecked() != on:
+                box.blockSignals(True)
+                box.setChecked(on)
+                box.blockSignals(False)
+        self._sync_stt_widgets()
+
+    def _sync_stt_widgets(self) -> None:
+        backend = settings.get_str("NIKKI_STT_BACKEND").lower()
+        combo = getattr(self, "_stt_backend_combo", None)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(1 if backend == "google" else 0)
+            combo.blockSignals(False)
+        mode = getattr(self, "_stt_mode_combo", None)
+        if mode is not None:
+            from nikki.ui import ui_hub_brain
+
+            mode.blockSignals(True)
+            mode.setCurrentIndex(ui_hub_brain.stt_mode_index())
+            mode.blockSignals(False)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_switches()
 
     def _refresh_mic_devices(self) -> None:
         current = os.getenv("NIKKI_MIC", "").strip()
@@ -872,8 +904,9 @@ class NikkiAppWindow(QMainWindow):
                 self._check_ollama_status_bg()
 
     def _on_stt_backend_changed(self, index: int) -> None:
-        backend = "whisper" if index == 0 else "google"
-        os.environ["NIKKI_STT_BACKEND"] = backend
+        settings.save("NIKKI_STT_BACKEND", "whisper" if index == 0 else "google")
+        stt.reload_config()
+        self._sync_stt_widgets()
 
     def _poll_mic_level(self) -> None:
         level = 0.0
@@ -949,16 +982,20 @@ class NikkiAppWindow(QMainWindow):
         else:
             for c in cams:
                 self._cam_combo.addItem(f"{c['name']} [{c['backend']}]", c["index"])
+        saved = self._cam_combo.findData(settings.get_int("NIKKI_CAMERA_INDEX") or 0)
+        self._cam_combo.setCurrentIndex(max(saved, 0))
         self._cam_combo.blockSignals(False)
 
     def _on_camera_device_changed(self, index: int) -> None:
         idx = self._cam_combo.currentData()
         if idx is not None:
-            os.environ["NIKKI_CAMERA_INDEX"] = str(idx)
+            settings.save("NIKKI_CAMERA_INDEX", str(idx))
+            camera.use(index=int(idx))
 
     def _on_camera_backend_changed(self, text: str) -> None:
         backend = text.split()[0].lower()
-        os.environ["NIKKI_CAMERA_BACKEND"] = backend
+        settings.save("NIKKI_CAMERA_BACKEND", backend)
+        camera.use(backend=backend)
 
     def _toggle_camera_preview(self) -> None:
         if self._cam_preview_running:
@@ -1023,10 +1060,14 @@ class NikkiAppWindow(QMainWindow):
                 tts.say("Gesture control off.")
 
     def _on_toggle_presence(self, checked: bool) -> None:
-        os.environ["NIKKI_PRESENCE_SCAN"] = "true" if checked else "false"
+        settings.save("NIKKI_PRESENCE_SCAN", checked)
+        setter = getattr(self._bubble, "set_presence_scan", None) if self._bubble is not None else None
+        if callable(setter):
+            setter(checked)
 
     def _on_toggle_proactive_vision(self, checked: bool) -> None:
-        os.environ["NIKKI_PROACTIVE_VISION"] = "true" if checked else "false"
+        settings.save("NIKKI_PROACTIVE_VISION", checked)
+        self._sync_switches()
 
     def _check_ollama_status_bg(self) -> None:
         def _check():
@@ -1482,13 +1523,7 @@ class NikkiAppWindow(QMainWindow):
             QMessageBox.warning(self, "Connection Failed", f"Could not connect to AI Brain:\n\n{details}\n{msg}\n\nTip: If using Ollama, ensure it is started and has a model downloaded.")
 
     def _persist_env_toggle(self, key: str, enabled: bool) -> None:
-        val = "true" if enabled else "false"
-        os.environ[key] = val
-        try:
-            from nikki.core.env_file import update_env
-            update_env(keystore.ENV_PATH, {key: val})
-        except Exception:
-            pass
+        settings.save(key, bool(enabled))
 
     def _on_download_embed_model(self) -> None:
         self._embed_download_btn.setEnabled(False)

@@ -23,8 +23,9 @@ _ERROR_TEXT = re.compile(
     r"there was a problem|unable to|could not|couldn't)\b",
     re.IGNORECASE,
 )
-_NAV_TOOLS = frozenset({"browser_back", "browser_tabs", "browser_close"})
-_LOOK_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
+_NAV_TOOLS = frozenset({"browser_back", "browser_tabs", "browser_close", "mybrowser_back", "mybrowser_tabs"})
+_LOOK_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect", "mybrowser_snapshot"})
+_NON_SUBMIT_KEYS = frozenset({"Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"})
 _BLOCKED = ("Not allowed:", "You said no:")
 _CHANGE_CLASSES = (
     ActionClass.INPUT.value, ActionClass.CONSEQUENTIAL.value, ActionClass.DESTRUCTIVE.value, ActionClass.SYSTEM.value,
@@ -107,10 +108,16 @@ class Verifier:
             return self._windows(action, outcome, decision_class, before or {})
         if action.adapter in ("files", "apps"):
             return self._local_adapter(action, outcome, decision_class)
+        if action.adapter == "user_browser" or action.tool.startswith("mybrowser_"):
+            return self._user_browser(action, outcome, decision_class, page)
         tool, args, data = action.tool, action.args or {}, outcome.data
 
         if tool in _LOOK_TOOLS:
             return Verification(Verdict.VERIFIED, "read the page")
+        if tool == "browser_screenshot":
+            if "image_b64" in data and not data.get("image_b64"):
+                return Verification(Verdict.FAILED, "empty screenshot")
+            return Verification(Verdict.VERIFIED, "captured screenshot")
         if tool == "browser_open":
             final = str(data.get("url") or "")
             target = str(args.get("url") or "")
@@ -135,6 +142,19 @@ class Verifier:
             if data.get("file"):
                 return Verification(Verdict.VERIFIED, f"attached {data['file']}")
             return Verification(Verdict.UNCERTAIN, "no file name came back")
+        if tool == "browser_scroll":
+            if data.get("changed") is False:
+                return Verification(Verdict.UNCERTAIN, "the page didn't scroll")
+            direction = data.get("direction") or args.get("direction") or "page"
+            return Verification(Verdict.VERIFIED, f"scrolled {direction}")
+        if tool == "browser_hover":
+            if data.get("changed") is False:
+                return Verification(Verdict.UNCERTAIN, "nothing visible changed")
+            return Verification(Verdict.VERIFIED, "hovered over element")
+        if tool == "browser_wait":
+            if data.get("matched") is False:
+                return Verification(Verdict.FAILED, "wait condition not met")
+            return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
         if decision_class == ActionClass.CONSEQUENTIAL and tool in ("browser_click", "browser_press"):
             good, bad = page_signals(page)
             if good and not bad:
@@ -145,6 +165,48 @@ class Verifier:
         if tool in ("browser_click", "browser_press"):
             if data.get("changed"):
                 return Verification(Verdict.VERIFIED, "the page changed")
+            return Verification(Verdict.UNCERTAIN, "nothing visible changed")
+        return Verification(Verdict.UNCERTAIN, "no check for this step")
+
+    def _user_browser(
+        self,
+        action: AgentAction,
+        outcome: ToolOutcome,
+        decision_class: ActionClass,
+        page: Optional[Mapping[str, Any]] = None,
+    ) -> Verification:
+        tool, args, data = action.tool, action.args or {}, outcome.data or {}
+        if tool in _LOOK_TOOLS:
+            return Verification(Verdict.VERIFIED, "read your browser tab")
+        if tool == "mybrowser_navigate":
+            final = str(data.get("url") or "")
+            target = str(args.get("url") or "")
+            target = target if "://" in target else f"https://{target}"
+            if same_site(target, final):
+                return Verification(Verdict.VERIFIED, f"on {_host(final)}")
+            return Verification(Verdict.FAILED, f"ended on {_host(final) or 'no page'} instead of {_host(target)}")
+        if tool == "mybrowser_tabs":
+            if str(args.get("action") or "list") == "list":
+                return Verification(Verdict.VERIFIED, "listed your browser tabs")
+            return Verification(Verdict.VERIFIED, f"on {_host(str(data.get('url') or '')) or 'your browser tab'}")
+        if tool == "mybrowser_back":
+            return Verification(Verdict.VERIFIED, f"on {_host(str(data.get('url') or '')) or 'your browser tab'}")
+        if tool == "mybrowser_type":
+            if data.get("verified") is False:
+                return Verification(Verdict.FAILED, "the field doesn't show what I entered")
+            return Verification(Verdict.VERIFIED, "typed into your browser")
+        if decision_class == ActionClass.CONSEQUENTIAL and tool in ("mybrowser_click", "mybrowser_press"):
+            good, bad = page_signals(page or data)
+            if good and not bad:
+                return Verification(Verdict.VERIFIED, "the page confirms it: " + good[0])
+            if bad:
+                return Verification(Verdict.UNCERTAIN, "the page shows a problem: " + bad[0])
+            return Verification(Verdict.UNCERTAIN, "the page doesn't confirm it")
+        if tool in ("mybrowser_click", "mybrowser_press"):
+            if data.get("changed") or data.get("url_changed"):
+                return Verification(Verdict.VERIFIED, "the page changed")
+            if tool == "mybrowser_press" and args.get("key") in _NON_SUBMIT_KEYS:
+                return Verification(Verdict.VERIFIED, f"pressed {args.get('key')}")
             return Verification(Verdict.UNCERTAIN, "nothing visible changed")
         return Verification(Verdict.UNCERTAIN, "no check for this step")
 
@@ -191,6 +253,7 @@ class Verifier:
         if (outcome.data or {}).get("verified") is not None or action.tool in (
             "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+            "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "clipboard_read", "clipboard_write",
         ):
             return self._local_adapter(action, outcome, decision_class)
@@ -204,8 +267,24 @@ class Verifier:
         data = outcome.data or {}
         if data.get("verified") is True:
             return Verification(Verdict.VERIFIED, str(data.get("evidence") or "verified"))
+        if data.get("verified") is False:
+            return Verification(Verdict.FAILED, str(data.get("evidence") or "action was not confirmed"))
+        if action.tool in ("app_hotkey", "app_send_keys"):
+            if data.get("sent") is False:
+                return Verification(Verdict.FAILED, "keys were not delivered")
+            if data.get("sent") or data.get("window") or data.get("keys") or data.get("length") is not None:
+                return Verification(Verdict.VERIFIED, f"sent input to {data.get('window') or 'window'}")
+            return Verification(Verdict.UNCERTAIN, "input delivery not confirmed")
+        if action.tool == "window_manage":
+            target = data.get("window") or data.get("app") or data.get("focused")
+            if target or data.get("action"):
+                return Verification(Verdict.VERIFIED, f"{data.get('action') or 'managed'} {target or 'window'}")
+            return Verification(Verdict.UNCERTAIN, "window action not confirmed")
         if decision_class == ActionClass.READ:
-            if any(data.get(k) is not None for k in ("items", "files", "text", "content", "output", "windows")):
+            if any(
+                data.get(k) is not None
+                for k in ("items", "files", "text", "content", "output", "windows", "controls", "summary", "ocr_text")
+            ):
                 return Verification(Verdict.VERIFIED, "read target")
             return Verification(Verdict.UNCERTAIN, "empty read result")
         if decision_class == ActionClass.NAVIGATE:

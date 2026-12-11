@@ -1,11 +1,6 @@
-"""Model routing for Nikki (A4): picks which endpoint and model handles each
-role (chat, tool calls, research, cloud escalation), respecting the 8 GB
-single-loaded-model rule and opt-in cloud escalation.
-"""
 from __future__ import annotations
 
-import os
-from typing import Callable, Iterable, NamedTuple, Optional
+from typing import Iterable, NamedTuple, Optional
 
 from nikki.ai import ollama_manager, smol_brain
 
@@ -32,8 +27,7 @@ def is_smol(endpoint: Endpoint) -> bool:
 
 
 def one_model_limit() -> bool:
-    """True on 8 GB / low-memory setups where Ollama keeps only one model loaded."""
-    return ollama_manager.low_memory_mode()
+    return ollama_manager.low_memory()
 
 
 def keep_alive_for(role: str) -> str:
@@ -41,11 +35,9 @@ def keep_alive_for(role: str) -> str:
 
 
 def cloud_escalation_allowed() -> bool:
-    """Opt-in D5 consent for escalating long/failing tasks to the cloud model."""
     from nikki.core import settings
 
-    raw = settings.get("NIKKI_AGENT_CLOUD_ESCALATE", os.getenv("NIKKI_AGENT_CLOUD_ESCALATE", "")).strip().lower()
-    return raw in ("1", "true", "yes", "on")
+    return settings.get_bool("NIKKI_AGENT_CLOUD_ESCALATE")
 
 
 def _smol_endpoint() -> list[Endpoint]:
@@ -68,8 +60,6 @@ def endpoints_for(
     no_tools_models: Optional[set[str]] = None,
     allow_cloud: Optional[bool] = None,
 ) -> list[Endpoint]:
-    """Return ordered candidate endpoints for `role` ('chat', 'tools', 'work',
-    'research', 'cloud')."""
     rest_all = list(other_endpoints or ())
     if allow_cloud is False:
         rest_all = [e for e in rest_all if e.local]
@@ -91,7 +81,6 @@ def endpoints_for(
         ordered = lead + ([] if lead else smol) + rest
         return [e for e in ordered if e.model not in blocked]
 
-    # "work" and "research": prefer tools model, then other brains, then SmolLM last.
     return (lead + rest + smol) if lead else (smol + rest)
 
 
@@ -100,7 +89,6 @@ def tools_available(
     other_endpoints: Optional[Iterable[Endpoint]] = None,
     no_tools_models: Optional[set[str]] = None,
 ) -> bool:
-    """Some brain other than SmolLM is available to take tool calls."""
     return any(
         not is_smol(e)
         for e in endpoints_for("tools", other_endpoints=other_endpoints, no_tools_models=no_tools_models)
@@ -114,7 +102,6 @@ def pick(
     no_tools_models: Optional[set[str]] = None,
     allow_cloud: Optional[bool] = None,
 ) -> Optional[Endpoint]:
-    """Return the top candidate endpoint for `role`, or None if none is ready."""
     candidates = endpoints_for(
         role,
         other_endpoints=other_endpoints,

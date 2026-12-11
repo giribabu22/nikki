@@ -20,7 +20,8 @@ import random
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from nikki.ai import llm
@@ -87,36 +88,53 @@ class InterviewConfig:
     itype: str = "mixed"
     duration_min: int = 15
     score_offline: bool = False
+    # Filled in by run_interview: the distinct areas this session's questions
+    # are drawn from (the profile's focus topics for a "general" request, or
+    # just [topic]). Shown in the opener and on the dashboard header.
+    areas: list[str] = field(default_factory=list)
+
+
+def _match_alias(text: str, aliases: dict[str, str]):
+    """Longest phrase first, on word boundaries -- a bare substring test let
+    "leadership" set the level to "lead", "javascript" pick java, "three"
+    pick hr, and "reaction" pick react."""
+    for phrase in sorted(aliases, key=len, reverse=True):
+        match = re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text)
+        if match:
+            return aliases[phrase], match
+    return None, None
 
 
 def _find_alias(text: str, aliases: dict[str, str]) -> str | None:
-    for phrase in sorted(aliases, key=len, reverse=True):
-        if phrase in text:
-            return aliases[phrase]
-    return None
+    return _match_alias(text, aliases)[0]
 
 
 def parse_config(text: str | None) -> InterviewConfig:
     """Pulls topic/level/type/duration out of a spoken request ("start a 30
     minute senior system design interview"). Anything not mentioned falls
     back to a sensible default rather than requiring every field to be
-    spoken -- "start interview" alone is a valid, fully-configured request."""
+    spoken -- "start interview" alone is a valid, fully-configured request.
+    A topic left unsaid stays "general"; run_interview then plans the
+    questions from the profile's focus topics (see _plan_areas)."""
     text = (text or "").lower()
     config = InterviewConfig()
+    profile = user_profile.reload()  # pick up profile.json edits without a restart
 
-    topic = _find_alias(text, _TOPIC_ALIASES)
+    topic, match = _match_alias(text, _TOPIC_ALIASES)
+    rest = text
     if topic:
         config.topic = topic
+        # The words that named the topic can't also name the level/type
+        # ("system design technical" is a technical round on system design).
+        rest = f"{text[:match.start()]} {text[match.end():]}"
 
-    level = _find_alias(text, _LEVEL_ALIASES)
+    level = _find_alias(rest, _LEVEL_ALIASES)
     if level:
         config.level = level
-    else:
-        profile_level = user_profile.load().default_level
-        if profile_level in LEVELS:
-            config.level = profile_level
+    elif profile.default_level in LEVELS:
+        config.level = profile.default_level
 
-    itype = _find_alias(text, _TYPE_ALIASES)
+    itype = _find_alias(rest, _TYPE_ALIASES)
     if itype:
         config.itype = itype
     elif config.topic in _TOPIC_IMPLIES_TYPE:
@@ -279,6 +297,53 @@ _SENIOR_BANK: dict[str, list[str]] = {
     ],
 }
 
+# Spoken coding prompts: a voice interview has no editor, so each one asks the
+# candidate to talk through the code -- signature, approach, edge cases, cost.
+_CODING_GENERAL = [
+    "Talk me through a function that returns the first non-repeating character in a string. What's the time and space cost?",
+    "How would you write a function that merges overlapping time intervals? Walk me through the steps and the edge cases.",
+    "Describe how you'd implement an LRU cache with O(1) get and put. Which data structures, and why?",
+    "Walk me through code that checks whether a string of brackets is balanced. What breaks a naive version?",
+    "How would you find the two numbers in an array that add up to a target? Start simple, then make it faster.",
+]
+
+_CODING_BANK: dict[str, list[str]] = {
+    "node.js": [
+        "Talk me through a small Node.js function that runs an array of async tasks with at most three in flight at once.",
+        "How would you write a retry helper with exponential backoff for a flaky HTTP call in Node.js? What arguments does it take?",
+    ],
+    "typescript": [
+        "How would you type a generic `groupBy` function so the result keys and values are inferred correctly?",
+        "Walk me through a type-safe event emitter in TypeScript where each event name maps to its own payload type.",
+    ],
+    "nestjs": [
+        "Talk me through writing a custom NestJS guard that only lets a user approve a request they didn't create.",
+    ],
+    "react": [
+        "Walk me through a `useDebounce` hook: its signature, the effect inside it, and how cleanup works.",
+        "How would you build an infinite-scrolling list component without re-rendering every row on each fetch?",
+    ],
+    "postgresql": [
+        "Write out, in words, a SQL query that returns each user's most recent order. Which approaches are there, and which is fastest?",
+        "How would you write a query for the top three earners per department? Talk me through the window function.",
+    ],
+    "python": [
+        "Talk me through a decorator that caches a function's results with a time-to-live.",
+        "How would you write a generator that reads a huge log file and yields only the error lines, in batches of 100?",
+    ],
+    "java": [
+        "Walk me through a thread-safe singleton in Java and why the naive version isn't safe.",
+    ],
+    "redis": [
+        "Talk me through the Redis commands for a sliding-window rate limiter, and how you'd make it atomic.",
+    ],
+}
+
+# A pseudo-area: questions about the candidate's own projects and roles, drawn
+# from the profile (and the general behavioral bank when there isn't one).
+EXPERIENCE = "experience"
+_SOFT_TOPICS = ("leadership", "communication", "hr")
+
 _PROJECT_QUESTION_TEMPLATES = (
     "Walk me through {project}: what it does, what you owned, and the hardest technical call you made on it.",
     "If you were starting {project} again today, what would you build differently and why?",
@@ -350,6 +415,109 @@ _RELATED_TOPICS: dict[str, tuple[str, ...]] = {
 }
 
 
+def area_label(area: str) -> str:
+    return "your own projects" if area == EXPERIENCE else area
+
+
+def _join_words(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + f" and {items[-1]}"
+
+
+def _session_areas(session: dict) -> list[str]:
+    return session.get("areas") or ([session["topic"]] if session.get("topic") else [])
+
+
+def _least_recent_first(candidates: list[str], store=None) -> list[str]:
+    """Areas never practiced first (in profile order), then the ones practiced
+    longest ago -- so back-to-back "start interview"s rotate through every
+    focus topic instead of landing on the same few."""
+    if store is None:
+        return list(candidates)
+    last_used: dict[str, int] = {}
+    for idx, session in enumerate(store.sessions()):
+        for area in _session_areas(session):
+            last_used[area] = idx
+    return sorted(candidates, key=lambda a: last_used.get(a, -1))
+
+
+def _plan_areas(config: InterviewConfig, n: int, store=None, profile=None) -> list[str]:
+    """The area each of the session's n questions comes from. A named topic
+    owns the whole session. A "general" request (the Hub's start button,
+    "start interview") follows what the user set up in their profile: the
+    focus topics that suit the interview type, plus questions on their own
+    projects for mixed/behavioral rounds. Before this, a general request
+    ignored the profile entirely and drew from the same five generic
+    questions every time."""
+    if config.topic != "general":
+        return [config.topic] * n
+    profile = profile or user_profile.load()
+    focus = [t for t in profile.focus_topics if t in TOPICS and t != "general"]
+    if config.itype in ("hr", "behavioral"):
+        candidates = [t for t in focus if t in _SOFT_TOPICS] + [t for t in _SOFT_TOPICS if t not in focus]
+    elif config.itype in ("technical", "coding"):
+        candidates = [t for t in focus if t not in _SOFT_TOPICS]
+    elif config.itype == "system design":
+        candidates = ["system design"]
+    else:
+        candidates = list(focus)
+    # Mixed/behavioral rounds always open on the candidate's own work, like a
+    # real interviewer reading their CV; the rest rotate through the focus.
+    lead = [EXPERIENCE] if profile.is_set() and config.itype in ("hr", "behavioral", "mixed") else []
+    chosen = lead + _least_recent_first(candidates, store)[:max(0, n - len(lead))]
+    if not chosen:
+        return ["general"] * n
+    return [chosen[i % len(chosen)] for i in range(n)]
+
+
+def _area_pools(area: str, config: InterviewConfig, profile=None) -> tuple[list[str], list[str], set[str]]:
+    """(primary, padding, harder) question pools for one area. Primary is
+    the area's own questions; padding is only reached once those run out;
+    harder marks senior/coding questions that go first among equally fresh
+    ones."""
+    harder: set[str] = set()
+    if area == EXPERIENCE:
+        primary = _profile_questions(profile) + list(_GENERAL_QUESTIONS)
+        return list(dict.fromkeys(primary)), [], harder
+    primary: list[str] = []
+    if config.itype == "coding":
+        coding = _CODING_BANK.get(area, []) + _CODING_GENERAL
+        primary += coding
+        harder.update(coding)
+    if config.level in ("senior", "lead"):
+        primary += _SENIOR_BANK.get(area, [])
+        harder.update(_SENIOR_BANK.get(area, []))
+    primary += _QUESTION_BANK.get(area, _GENERAL_QUESTIONS)
+    if area in _PROFILE_QUESTION_TOPICS:
+        primary += _profile_questions(profile)
+    padding = list(_GENERAL_QUESTIONS) + list(_SENIOR_BANK.get(area, []))
+    for neighbour in _RELATED_TOPICS.get(area, ()):
+        padding += _QUESTION_BANK.get(neighbour, [])
+    primary = list(dict.fromkeys(primary))
+    padding = [q for q in dict.fromkeys(padding) if q not in primary]
+    return primary, padding, harder
+
+
+def _pick_question(area: str, config: InterviewConfig, asked: set[str], seen: dict[str, int],
+                   rng=None, profile=None) -> str:
+    """One offline question for `area`: never one already asked this session,
+    and the one asked longest ago (or never) in earlier sessions -- `seen`
+    maps question -> index of the last session that asked it. Before, every
+    session reshuffled the same small pool, so the same few questions came
+    back session after session."""
+    rng = rng or random
+    primary, padding, harder = _area_pools(area, config, profile)
+    for pool in (primary, padding):
+        fresh = [q for q in pool if q not in asked]
+        if fresh:
+            rng.shuffle(fresh)
+            fresh.sort(key=lambda q: (seen.get(q, -1), 0 if q in harder else 1))
+            return fresh[0]
+    leftovers = [q for q in _GENERAL_QUESTIONS if q not in asked] or list(_GENERAL_QUESTIONS)
+    return rng.choice(leftovers)
+
+
 _ACK_PHRASES = (
     "Got it, thanks.",
     "Okay, noted.",
@@ -357,6 +525,12 @@ _ACK_PHRASES = (
     "I hear you.",
     "Thanks for walking me through that.",
     "Okay, appreciate the answer.",
+)
+
+_SKIP_ACKS = (
+    "No problem, let's move on.",
+    "Sure, we'll skip that one.",
+    "That's fine, next one.",
 )
 
 _TOPIC_CONCEPTS: dict[str, list[str]] = {
@@ -415,7 +589,9 @@ def _concept_summary(config: InterviewConfig, transcript: list[dict]) -> dict:
     for t in transcript:
         q = t.get("question", "")
         a = t.get("answer", "")
-        q_score, matched, missed = _evaluate_answer_offline(q, a, config.topic)
+        area = t.get("area") or config.topic
+        q_score, matched, missed = _evaluate_answer_offline(q, a, area if area in _TOPIC_CONCEPTS else "general")
+        q_score = max(0, q_score - 10 * int(t.get("hints") or 0))  # a nudged answer counts for a bit less
         scores.append(q_score)
         all_matched.extend(matched)
         all_missed.extend(missed)
@@ -426,8 +602,9 @@ def _concept_summary(config: InterviewConfig, transcript: list[dict]) -> dict:
 
     suggestions = []
     if weak_areas:
-        suggestions.append(f"Review core concepts in {config.topic}, especially {', '.join(weak_areas)}.")
-    suggestions.append("Set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for dynamic conversational follow-ups.")
+        covered = [area_label(a) for a in dict.fromkeys(t.get("area") or config.topic for t in transcript)]
+        suggestions.append(f"Review core concepts in {_join_words(covered)}, especially {', '.join(weak_areas)}.")
+    suggestions.append("Switch on the AI brain (Hub, Brain page) for follow-up questions and scoring based on what you actually said.")
 
     return {
         "overall_score": overall_score,
@@ -471,16 +648,31 @@ def _heuristic_summary(config: InterviewConfig, answers: list[str]) -> dict:
     }
 
 
+_LEVEL_GUIDE = {
+    "beginner": "fundamentals with a simple practical example",
+    "intermediate": "practical use, debugging and the reasons behind common choices",
+    "senior": "trade-offs, scale, failure modes, production incidents and design decisions they owned",
+    "lead": "architecture across teams, technical strategy, mentoring and hard trade-offs with stakeholders",
+}
+
+_TYPE_GUIDE = {
+    "technical": "Ask applied technical questions grounded in a realistic scenario, not textbook definitions.",
+    "coding": ("This is spoken, with no editor: ask them to talk through writing a specific function or query "
+               "(inputs, outputs, approach, edge cases, complexity)."),
+    "system design": "Pose a design problem, then probe components, data model, scaling and failure handling.",
+    "behavioral": "Ask about real past situations (STAR style): what happened, what they did, what changed.",
+    "hr": "Ask about motivation, career direction, working style and fit for the role.",
+    "mixed": "Blend technical depth with questions about how they work and the systems they built.",
+}
+
 _INTERVIEWER_PROMPT = (
-    "You are Nikki, a warm, professional, human interviewer conducting a mock {level} {topic} {itype} "
-    "interview. You'll be shown the full conversation so far. Before asking your next question, react to "
-    "what they just said like a real human interviewer would: a very brief, genuine, varied transition "
-    "(ONE short sentence, under 12 words, e.g. 'Got it, that makes sense.' / 'Interesting approach.' / 'Fair enough, thanks for explaining.'). "
-    "Then naturally segue into the next question. "
-    "DO NOT give long explanations, lecture the candidate, or critique their answer in detail here — "
-    "in real interviews detailed evaluation is shared at the end. "
-    "Keep the entire response (reaction + question) concise (2-3 sentences max). "
-    "No markdown, no bullet points, no 'Sure, here's a question' preamble. Never repeat a question already asked."
+    "You are Nikki, a warm, professional human interviewer running a mock {level}-level {itype} interview{role}. "
+    "This interview covers: {topics}. Pitch every question at the {level} bar: {level_guide}. {type_guide} "
+    "Each turn you ask exactly ONE question. The candidate's last answer has already been acknowledged out "
+    "loud, so do not thank them or say 'got it' again; at most open with a short bridge that builds on "
+    "something specific they said. Never critique their answer here -- evaluation comes at the end. "
+    "Keep it to 1-3 spoken sentences. No markdown, no lists, no 'Sure, here's a question' preamble. "
+    "Never repeat or rephrase a question that was already asked."
 )
 
 _CANDIDATE_BRIEF = (
@@ -494,8 +686,10 @@ _CANDIDATE_BRIEF = (
 _EVALUATOR_PROMPT = (
     "You are Nikki, a real interviewer reacting out loud to what a candidate just said. "
     "Act like a real human interviewer: give ONE very brief, encouraging, or neutral acknowledgment "
-    "(1 short sentence, 5-15 words). E.g. 'Understood, thanks for breaking that down.' or 'Got it, makes sense.' "
-    "Do NOT give a long evaluation or lecture here — save deep feedback for the final summary. No markdown, "
+    "(1 short sentence, 5-15 words) that, where you can, names one specific thing they said "
+    "(e.g. 'Using a read replica there makes sense.'). Vary the wording; don't open with 'Got it' every time. "
+    "If they gave no real answer, say something kind like 'No problem, let's keep going.' "
+    "Do NOT give a long evaluation or lecture here -- save deep feedback for the final summary. No markdown, "
     "no 'Score:' or grading language here."
 )
 
@@ -534,29 +728,58 @@ def _is_repeat(question: str, transcript: list[dict]) -> bool:
     return False
 
 
-def _llm_question(config: InterviewConfig, transcript: list[dict]) -> str | None:
+def _interviewer_system(config: InterviewConfig) -> str:
+    areas = [area_label(a) for a in (config.areas or [config.topic]) if a != "general"]
+    roles = user_profile.load().target_roles
+    return _with_brief(_INTERVIEWER_PROMPT.format(
+        level=config.level,
+        itype=config.itype,
+        role=f" for a {roles[0]} role" if roles else "",
+        topics=_join_words(areas) if areas else "general software engineering",
+        level_guide=_LEVEL_GUIDE.get(config.level, _LEVEL_GUIDE["intermediate"]),
+        type_guide=_TYPE_GUIDE.get(config.itype, _TYPE_GUIDE["mixed"]),
+    ))
+
+
+def _area_instruction(area: str | None) -> str:
+    if not area or area == "general":
+        return ""
+    if area == EXPERIENCE:
+        return " Ask about one of their own projects or roles from the CV -- a real decision, incident or trade-off."
+    return f" This question must be about {area}."
+
+
+def _llm_question(config: InterviewConfig, transcript: list[dict], area: str | None = None,
+                  avoid: list[str] | None = None) -> str | None:
     """`transcript` is the full question/answer history so far (not just
     the questions) -- so the interviewer can actually react to and build on
     what the candidate said, the way a human interviewer does, instead of
-    marching through an unrelated list of prewritten questions."""
-    system = _with_brief(_INTERVIEWER_PROMPT.format(level=config.level, topic=config.topic, itype=config.itype))
+    marching through an unrelated list of prewritten questions. `area` is
+    the planned area for this question (_plan_areas), and `avoid` lists
+    questions from earlier sessions so each session asks something new."""
+    system = _interviewer_system(config)
+    steer = _area_instruction(area)
+    if avoid:
+        steer += ("\nQuestions from earlier practice sessions -- ask something different:\n"
+                  + "\n".join(f"- {q[:160]}" for q in avoid))
     if transcript:
         history = "\n\n".join(
             f"Q: {t['question']}\nA: {t['answer'] or '(no answer given)'}" for t in transcript
         )
-        user_prompt = f"Conversation so far:\n{history}\n\nReact to their last answer, then ask the next question."
+        user_prompt = f"Conversation so far:\n{history}\n\nNow ask the next question.{steer}"
     else:
-        user_prompt = "This is the very first question of the interview -- start it off naturally."
+        user_prompt = f"This is the very first question of the interview -- open naturally and ask it.{steer}"
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": user_prompt},
     ]
+    used = transcript + [{"question": q} for q in (avoid or [])]
     reply = llm.chat(messages, max_tokens=300, temperature=0.9, timeout=25.0)
-    if reply and transcript and _is_repeat(reply, transcript):
+    if reply and used and _is_repeat(reply, used):
         messages.append({"role": "assistant", "content": reply})
         messages.append({"role": "user", "content": "You already asked that. Ask a different question."})
         reply = llm.chat(messages, max_tokens=300, temperature=0.9, timeout=25.0)
-        if reply and _is_repeat(reply, transcript):
+        if reply and _is_repeat(reply, used):
             return None
     return reply
 
@@ -601,8 +824,15 @@ def _extract_json_dict(text: str | None) -> dict | None:
     return None
 
 
+def _qa_note(t: dict) -> str:
+    if t.get("skipped"):
+        return " [candidate skipped this question]"
+    hints = int(t.get("hints") or 0)
+    return f" [answered after {hints} hint{'s' if hints != 1 else ''}]" if hints else ""
+
+
 def _llm_summary(config: InterviewConfig, transcript: list[dict]) -> dict | None:
-    lines = [f"Q: {t['question']}\nA: {t['answer'] or '(no answer given)'}" for t in transcript]
+    lines = [f"Q: {t['question']}\nA: {t['answer'] or '(no answer given)'}{_qa_note(t)}" for t in transcript]
     system = _with_brief(_SUMMARY_PROMPT.format(level=config.level, topic=config.topic, itype=config.itype))
     reply = llm.chat(
         [
@@ -648,6 +878,33 @@ class InterviewStore:
 
     def sessions(self) -> list[dict]:
         return list(self._sessions)
+
+    def question_recency(self) -> dict[str, int]:
+        """question -> index of the most recent session that asked it, so
+        the offline picker can prefer questions not heard lately."""
+        seen: dict[str, int] = {}
+        for idx, session in enumerate(self._sessions):
+            for question in session.get("questions") or []:
+                seen[question] = idx
+        return seen
+
+    def recent_questions(self, areas: list[str] | None = None, sessions: int = 6, limit: int = 12) -> list[str]:
+        """Questions from the last few sessions that touched any of `areas`
+        (all sessions when None), newest first -- the LLM is told to steer
+        clear of these, the cross-session half of "never repeat"."""
+        wanted = set(areas or [])
+        picked: list[str] = []
+        matched = 0
+        for session in reversed(self._sessions):
+            if wanted and not wanted & set(_session_areas(session)) and session.get("topic") not in wanted:
+                continue
+            matched += 1
+            for question in reversed(session.get("questions") or []):
+                if question not in picked:
+                    picked.append(question)
+            if matched >= sessions:
+                break
+        return picked[:limit]
 
     def sessions_for_topic(self, topic: str) -> list[dict]:
         return [s for s in self._sessions if s.get("topic") == topic]
@@ -811,11 +1068,27 @@ def _await_extension(
 
 
 _OPENER_TEMPLATES = (
-    "Alright {name}, let's get started. This is a {level} {topic} {itype} interview -- {n} questions, take your time with each one.",
-    "Okay {name}, I'm ready when you are. We'll go through {n} {topic} questions today, pitched at a {level} level -- no rush at all.",
-    "Let's dive in, {name}. {n} questions on {topic} today, {level} level. Just talk me through your thinking as you go.",
-    "Ready when you are, {name}. {n} {topic} questions coming your way -- take a breath, and take your time.",
+    "Alright {name}, let's get started. This is {what} -- {n} questions, take your time with each one.",
+    "Okay {name}, I'm ready when you are. Today is {what}, {n} questions -- no rush at all.",
+    "Let's dive in, {name}. {n} questions today: {what}. Just talk me through your thinking as you go.",
+    "Ready when you are, {name}. This is {what}, {n} questions -- take a breath, and take your time.",
 )
+
+
+def describe_session(config: InterviewConfig) -> str:
+    """"a senior technical interview on node.js" / "an intermediate interview
+    covering react, aws and your own projects" -- what the session is, as
+    the user configured it, for the spoken opener."""
+    kind = "" if config.itype == "mixed" else f" {config.itype}"
+    areas = [area_label(a) for a in dict.fromkeys(config.areas) if a not in ("general", config.itype)]
+    if config.topic not in ("general", config.itype):
+        subject = f" on {config.topic}"
+    elif len(areas) > 1 or (areas and config.topic == "general"):
+        subject = " covering " + _join_words(areas)
+    else:
+        subject = ""
+    phrase = f"{config.level}{kind} interview{subject}"
+    return ("an " if phrase[:1] in "aeiou" else "a ") + phrase
 
 _CLOSING_SCORED_TEMPLATES = (
     "That's a wrap. Overall score: {score} out of 100.",
@@ -824,42 +1097,150 @@ _CLOSING_SCORED_TEMPLATES = (
     "Alright, that's everything. Overall, I'd put you at {score} out of 100.",
 )
 
+# Spoken aloud, so no environment-variable names: the Hub's Brain page is
+# where the AI brain is switched on. (The written scorecard still names them.)
 _CLOSING_UNSCORED_TEMPLATES = (
-    "That's a wrap, {name} -- I can't give you an honest score without my AI brain switched on, but you got through all {n} questions. Set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real evaluation next time.",
-    "Okay, that's the interview done. No real score to give you without my AI brain switched on, {name}, but you made it through all {n} questions -- set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY next time for honest feedback.",
-    "That's everything, {n} questions down. I won't fake a score without my AI brain, {name}, so set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY if you want real evaluation next time.",
+    "That's a wrap, {name} -- I can't give you an honest score without my AI brain switched on, but you got through all {n} questions. Turn it on from the Brain page in the Hub for real evaluation next time.",
+    "Okay, that's the interview done. No real score to give you without my AI brain switched on, {name}, but you made it through all {n} questions -- switch it on from the Brain page in the Hub for honest feedback.",
+    "That's everything, {n} questions down. I won't fake a score without my AI brain, {name}, so switch it on from the Brain page in the Hub if you want real evaluation next time.",
+)
+
+_VOICE_TIP = "You can say 'repeat', 'hint', 'skip' or 'pause' any time."
+
+
+# Mid-interview voice commands. Each has up to three tiers, so an answer that
+# merely *mentions* a command word stays an answer -- before, "process.exit",
+# "we repeat the request" or "I'd pass it by reference" ended the interview,
+# re-asked the question or skipped it:
+#   explicit  -- unmistakable, counts anywhere in an utterance of <= 12 words
+#   soft      -- a command-shaped phrase, counts in an utterance of <= 6 words
+#   bare      -- a lone word, counts only as the whole utterance (filler aside)
+_FILLER = frozenset({
+    "ok", "okay", "please", "nikki", "um", "uh", "umm", "uhm", "hmm", "just", "now", "actually",
+    "yeah", "yes", "so", "sorry", "oh", "well", "then", "right", "alright", "hey",
+})
+
+
+@dataclass(frozen=True)
+class _Command:
+    explicit: tuple[str, ...] = ()
+    soft: tuple[str, ...] = ()
+    bare: tuple[str, ...] = ()
+
+    def heard_in(self, answer: str) -> bool:
+        words = _words(answer)
+        if not words:
+            return False
+        text = " ".join(words)
+        if len(words) <= 12 and _has_phrase(text, self.explicit):
+            return True
+        if len(words) <= 6 and _has_phrase(text, self.soft):
+            return True
+        return " ".join(w for w in words if w not in _FILLER) in self.bare
+
+
+_STOP = _Command(
+    explicit=("stop the interview", "stop interview", "cancel the interview", "cancel interview",
+              "end the interview", "end interview", "quit the interview", "exit the interview"),
+    soft=("i want to stop", "let's stop", "lets stop", "i want to cancel", "can we stop", "stop here"),
+    bare=("stop", "cancel", "quit", "exit", "end it", "stop it", "enough", "that's enough"),
+)
+_REPEAT = _Command(
+    explicit=("repeat the question", "repeat question", "can you repeat the question",
+              "what was the question", "say the question again"),
+    soft=("can you repeat that", "could you repeat that", "repeat that please", "say that again",
+          "can you say that again", "come again", "what was that", "one more time"),
+    bare=("repeat", "repeat please", "repeat it", "repeat that", "pardon", "pardon me", "say again",
+          "once more", "what", "huh"),
+)
+_SKIP = _Command(
+    soft=("skip this one", "skip this", "skip the question", "skip this question", "next question",
+          "i'll pass", "let's move on", "lets move on", "can we move on", "skip it"),
+    bare=("skip", "pass", "next", "move on", "next one", "i pass"),
+)
+_HINT = _Command(
+    soft=("give me a hint", "can i get a hint", "can i have a hint", "any hints", "give me a clue",
+          "help me out", "give me a nudge", "a hint please", "i need a hint"),
+    bare=("hint", "clue", "nudge", "a hint"),
+)
+_PAUSE = _Command(
+    soft=("pause the interview", "can we pause", "let's pause", "lets pause", "give me a minute",
+          "i need a minute", "i need a break", "take a break", "let's take a break"),
+    bare=("pause",),
 )
 
 
-_STOP_PHRASES = (
-    "stop the interview", "stop interview", "cancel the interview", "cancel interview",
-    "end the interview", "end interview", "i want to stop", "let's stop", "lets stop",
-    "cancel", "stop", "quit", "exit", "cancel please", "stop please", "please stop",
-    "i want to cancel", "end it",
-)
+def _words(answer: str) -> list[str]:
+    return re.sub(r"[^a-z' ]+", " ", (answer or "").lower()).split()
 
 
-_REPEAT_PHRASES = (
-    "repeat the question", "repeat question", "can you repeat the question",
-    "can you repeat that", "could you repeat that", "repeat that please",
-    "repeat please", "say that again", "what was the question",
-    "can you say that again", "pardon", "pardon me", "say again",
-    "repeat it", "repeat", "once more",
-)
+def _has_phrase(text: str, phrases) -> bool:
+    return any(re.search(rf"(?<![a-z']){re.escape(p)}(?![a-z'])", text) for p in phrases)
 
 
 def _wants_repeat(answer: str) -> bool:
-    """True if candidate asks to repeat the current question rather than answering it."""
-    text = (answer or "").strip().lower()
-    return any(phrase in text for phrase in _REPEAT_PHRASES)
+    """The candidate is asking to hear the question again, not answering it."""
+    return _REPEAT.heard_in(answer)
 
 
 def _wants_to_stop(answer: str) -> bool:
     """M3: a spoken way out mid-interview. ("cancel interview" as a command
     only ever ran between sessions -- the interview owns the mic while it
     runs -- so it has to be heard here.)"""
-    text = (answer or "").lower()
-    return any(phrase in text for phrase in _STOP_PHRASES)
+    return _STOP.heard_in(answer)
+
+
+def _wants_skip(answer: str) -> bool:
+    return _SKIP.heard_in(answer)
+
+
+def _wants_hint(answer: str) -> bool:
+    return _HINT.heard_in(answer)
+
+
+def _wants_pause(answer: str) -> bool:
+    return _PAUSE.heard_in(answer)
+
+
+_STAR_HINT = ("Here's a nudge: try the STAR shape -- the situation, what you were asked to do, "
+              "what you actually did, and how it turned out.")
+
+
+def _offline_hint(question: str, area: str) -> str:
+    """A nudge toward the concepts an answer would usually touch, never the
+    answer itself. Concepts the question already names go last -- hinting
+    "event loop" for an event-loop question tells them nothing."""
+    if area in (EXPERIENCE, "hr", "leadership", "communication", "general"):
+        return _STAR_HINT
+    concepts = _TOPIC_CONCEPTS.get(area) or []
+    q = question.lower()
+    fresh = [c for c in concepts if c not in q and len(c) > 2]
+    picks = (fresh or concepts)[:3]
+    if not picks:
+        return _STAR_HINT
+    return f"Here's a nudge: think about {_join_words(picks)}. Start with what you'd check first, then go deeper."
+
+
+_HINT_PROMPT = (
+    "You are Nikki, a supportive interviewer. The candidate asked for a hint on the question below. "
+    "Give ONE short spoken sentence that nudges their thinking -- a direction, a concept to consider, or a "
+    "first step -- WITHOUT giving the answer away. Start with 'Here's a nudge:'. No markdown."
+)
+
+
+def _llm_hint(config: InterviewConfig, question: str, area: str) -> str | None:
+    return llm.chat(
+        [
+            {"role": "system", "content": _HINT_PROMPT},
+            {"role": "user", "content": f"Interview: {config.level} {config.itype}, area {area_label(area)}.\nQuestion: {question}"},
+        ],
+        max_tokens=80,
+        temperature=0.5,
+        timeout=15.0,
+    )
+
+
+_PAUSE_LISTENS = 12  # ~5 minutes of 25-second listens before carrying on anyway
 
 
 def run_interview(
@@ -878,24 +1259,47 @@ def run_interview(
     repeat_check_fn=None,
     done_check_fn=None,
     score_offline: bool | None = None,
+    skip_check_fn=None,
+    hint_check_fn=None,
+    pause_check_fn=None,
 ) -> dict:
     """Runs one full mock interview turn by turn -- one question at a time,
     brief feedback after each answer, a final summary -- then persists the
     session. Uses the LLM path (dynamic follow-ups, real evaluation) when
     llm.available(), otherwise falls back to the built-in question bank and
-    a heuristic evaluator so the feature works fully offline."""
+    a heuristic evaluator so the feature works fully offline.
+
+    While answering, the candidate can say (or press on the Hub page)
+    repeat, hint, skip, pause or stop; each *_check_fn is the button half
+    of that, a check-and-clear callable like extend_check_fn."""
     from nikki.interaction import tts
 
     previous_voice = tts.current_voice() if hasattr(tts, "current_voice") else "nikki"
     if previous_voice == "nikki" and hasattr(tts, "VOICES") and "michelle" in getattr(tts, "VOICES", {}):
         tts.set_voice("michelle")
 
+    executor = None
     try:
         n = question_count(config.duration_min)
         use_llm = llm.available()
         ask = ask_fn or say_fn
         react = react_fn or say_fn
         pick = rng or random
+        profile = user_profile.reload()  # the profile as it is now, not as it was at launch
+
+        # What each question is about, from what the user asked for and set
+        # up in their profile -- and what earlier sessions already asked, so
+        # this one doesn't replay them.
+        plan = _plan_areas(config, n, store, profile)
+        config.areas = list(dict.fromkeys(plan))
+        seen = store.question_recency()
+        avoid: list[str] = []
+        if use_llm:
+            avoid = store.recent_questions(config.areas + (["general"] if config.topic == "general" else []))
+            # The next LLM question is generated while the reaction to the
+            # last answer is being spoken, instead of after it (dead air).
+            executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="interview-question")
+        pending = None
 
         def _publish(event: str, **payload) -> None:
             if bus is not None:
@@ -903,14 +1307,13 @@ def run_interview(
 
         _publish("interview_started", config=config, recall_hint=recall_hint, total=n)
 
-        opener = pick.choice(_OPENER_TEMPLATES).format(
-            name=OWNER_NAME, level=config.level, topic=config.topic, itype=config.itype, n=n
-        )
+        opener = pick.choice(_OPENER_TEMPLATES).format(name=OWNER_NAME, what=describe_session(config), n=n)
         if recall_hint:
             opener = f"{recall_hint} {opener}"
+        if len(store.sessions()) < 3:  # teach the voice commands until they're familiar
+            opener = f"{opener} {_VOICE_TIP}"
         say_fn(opener)
 
-        bank_questions = None if use_llm else _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
         transcript: list[dict] = []
         record_id = str(uuid.uuid4())
         started = datetime.now().isoformat(timespec="seconds")
@@ -923,54 +1326,124 @@ def run_interview(
                 "level": config.level,
                 "type": config.itype,
                 "duration_min": config.duration_min,
+                "areas": [t["area"] for t in transcript],
                 "questions": [t["question"] for t in transcript],
                 "answers": [t["answer"] for t in transcript],
                 "feedback": [t["feedback"] for t in transcript],
+                "skipped": [bool(t.get("skipped")) for t in transcript],
+                "hints": [t.get("hints", 0) for t in transcript],
                 **extra,
             }
 
+        def _pending_button() -> str | None:
+            """A Hub button pressed since the last check (each check clears it)."""
+            for kind, check in (("stop", stop_check_fn), ("repeat", repeat_check_fn),
+                                ("skip", skip_check_fn), ("hint", hint_check_fn), ("pause", pause_check_fn)):
+                if check is not None and check():
+                    return kind
+            return None
+
+        def _hear(index: int) -> tuple[str, str]:
+            """One listen, classified: "stop" | "repeat" | "skip" | "hint" |
+            "pause" | "answer". A button pressed before the mic opened wins
+            without listening at all."""
+            early = _pending_button()
+            if early:
+                return early, ""
+            _publish("interview_listening", index=index)
+            heard = listen_fn() or ""
+            for kind, wants in (("stop", _wants_to_stop), ("repeat", _wants_repeat), ("skip", _wants_skip),
+                                ("hint", _wants_hint), ("pause", _wants_pause)):
+                if wants(heard):
+                    return kind, heard
+            late = _pending_button()
+            if late:
+                return late, heard
+            return "answer", heard
+
+        def _pause(index: int) -> str:
+            """Hold the interview until the candidate speaks again (or presses
+            Resume) -- "resume" or "stop"."""
+            say_fn("Sure, take your time. Just say 'ready' when you want to carry on.")
+            _publish("interview_paused", index=index)
+            try:
+                for _ in range(_PAUSE_LISTENS):
+                    if stop_check_fn is not None and stop_check_fn():
+                        return "stop"
+                    if done_check_fn is not None and done_check_fn():
+                        return "resume"
+                    heard = listen_fn() or ""
+                    if _wants_to_stop(heard) or (stop_check_fn is not None and stop_check_fn()):
+                        return "stop"
+                    if heard.strip() or (done_check_fn is not None and done_check_fn()):
+                        return "resume"
+                return "resume"
+            finally:
+                _publish("interview_resumed", index=index)
+
         stopped = False
         for i in range(n):
+            area = plan[i]
+            question = None
             if use_llm:
-                question = _llm_question(config, transcript)
-            else:
-                question = None
+                if pending is not None:
+                    try:
+                        question = pending.result()
+                    except Exception:
+                        question = None
+                    pending = None
+                else:
+                    question = _llm_question(config, transcript, area=area, avoid=avoid)
             if not question:
-                if bank_questions is None:
-                    bank_questions = _bank_questions(config.topic, n, rng=rng, level=config.level, itype=config.itype)
                 asked = {t["question"] for t in transcript}
-                unasked = [q for q in bank_questions if q not in asked]
-                question = unasked[0] if unasked else pick.choice([q for q in _GENERAL_QUESTIONS if q not in asked] or _GENERAL_QUESTIONS)
+                question = _pick_question(area, config, asked, seen, rng=pick, profile=profile)
 
+            hints_used = 0
+            skipped = False
+            answer = ""
             while True:
                 if hasattr(tts, "clear_interrupt"):
                     tts.clear_interrupt()
-                _publish("interview_question", index=i, total=n, question=question)
+                _publish("interview_question", index=i, total=n, question=question, area=area)
                 ask(question)
 
-                if repeat_check_fn is not None and repeat_check_fn():
+                waited_on_silence = False
+                while True:
+                    kind, answer = _hear(i)
+                    if (kind == "answer" and not answer.strip() and not waited_on_silence
+                            and not (done_check_fn is not None and done_check_fn())):
+                        # Silence: a real interviewer waits rather than moving on.
+                        waited_on_silence = True
+                        say_fn("Take your time -- I'm still listening. Say 'hint' if you'd like a nudge.")
+                        continue
+                    if kind == "hint":
+                        hints_used += 1
+                        if hints_used > 2:
+                            hint = "That's all the hints I've got for this one -- give it your best shot."
+                        else:
+                            _publish("interview_thinking", index=i)
+                            hint = (_llm_hint(config, question, area) if use_llm else None) or _offline_hint(question, area)
+                        _publish("interview_hint", index=i, hint=hint)
+                        react(hint)
+                        continue
+                    if kind == "pause":
+                        kind = _pause(i)
+                    break
+
+                if kind in ("repeat", "resume"):
                     if hasattr(tts, "clear_interrupt"):
                         tts.clear_interrupt()
-                    say_fn("Sure, let me repeat the question.")
+                    say_fn("Sure, let me repeat the question." if kind == "repeat" else "Okay, here's the question again.")
                     continue
 
-                if stop_check_fn is not None and stop_check_fn():
+                if kind == "stop":
                     stopped = True
                     say_fn("Okay, let's stop here.")
                     break
 
-                _publish("interview_listening", index=i)
-                answer = listen_fn() or ""
-
-                if _wants_repeat(answer) or (repeat_check_fn is not None and repeat_check_fn()):
-                    if hasattr(tts, "clear_interrupt"):
-                        tts.clear_interrupt()
-                    say_fn("Sure, let me repeat the question.")
-                    continue
-
-                if _wants_to_stop(answer) or (stop_check_fn is not None and stop_check_fn()):
-                    stopped = True
-                    say_fn("Okay, let's stop here.")
+                if kind == "skip":
+                    skipped = True
+                    answer = ""
                     break
 
                 for _ in range(_MAX_EXTENSIONS_PER_ANSWER):
@@ -1001,17 +1474,24 @@ def run_interview(
 
             if stopped:
                 break
-            _publish("interview_answer", index=i, question=question, answer=answer)
+            _publish("interview_answer", index=i, question=question, answer=answer, skipped=skipped)
 
-            _publish("interview_thinking", index=i)
-            feedback = _llm_feedback(config, question, answer) if use_llm else None
-            if not feedback:
-                feedback = _heuristic_feedback(answer, rng=rng)
+            if skipped:
+                feedback = pick.choice(_SKIP_ACKS)
+            else:
+                _publish("interview_thinking", index=i)
+                feedback = _llm_feedback(config, question, answer) if use_llm else None
+                if not feedback:
+                    feedback = _heuristic_feedback(answer, rng=rng)
+
+            transcript.append({"question": question, "answer": answer, "feedback": feedback, "area": area,
+                               "skipped": skipped, "hints": hints_used})
+            store.save_progress(_record(score=None, scored_by=None))
+            if executor is not None and i + 1 < n:
+                pending = executor.submit(_llm_question, config, list(transcript), plan[i + 1], avoid)
+
             react(feedback)
             _publish("interview_feedback", index=i, feedback=feedback)
-
-            transcript.append({"question": question, "answer": answer, "feedback": feedback})
-            store.save_progress(_record(score=None, scored_by=None))
 
         if stopped and not transcript:
             store.discard(record_id)
@@ -1032,14 +1512,19 @@ def run_interview(
         scored_by = summary.get("scored_by")
         strengths = summary.get("strengths") or []
         weak_areas = summary.get("weak_areas") or []
+        suggestions = summary.get("suggestions") or []
         if score is None:
-            closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=OWNER_NAME, n=n)
+            closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=OWNER_NAME, n=len(transcript))
         else:
             closing = pick.choice(_CLOSING_SCORED_TEMPLATES).format(score=score)
             if strengths:
                 closing += f" You did well on {strengths[0]}."
             if weak_areas:
                 closing += f" Focus on {weak_areas[0]} before your next practice."
+            if scored_by == "llm" and suggestions:
+                closing += f" One thing to try this week: {suggestions[0].rstrip('.')}."
+        if bus is not None:
+            closing += " Your full scorecard is on the Interview page."
         say_fn(closing)
 
         record = _record(
@@ -1048,13 +1533,15 @@ def run_interview(
             strengths=strengths,
             weak_areas=weak_areas,
             missed_concepts=summary.get("missed_concepts") or [],
-            suggestions=summary.get("suggestions") or [],
+            suggestions=suggestions,
             **({"stopped_early": True} if stopped else {}),
         )
         store.add_session(record)
         _publish("interview_ended", record=record)
         return record
     finally:
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)
         if hasattr(tts, "set_voice"):
             tts.set_voice(previous_voice)
 
@@ -1070,7 +1557,7 @@ def describe_stats(store: InterviewStore) -> str:
     if stats["scored_total"] == 0:
         return (
             f"You've done {stats['total']} interview{'s' if stats['total'] != 1 else ''} with me, "
-            f"but none were scored -- set NIKKI_LLM_BACKEND=local or NIKKI_LLM_API_KEY for real evaluation. "
+            f"but none were scored -- switch on my AI brain from the Brain page in the Hub for real evaluation. "
             f"Topics practiced: {topics}."
         )
     scored_note = (

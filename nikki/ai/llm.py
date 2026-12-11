@@ -911,7 +911,8 @@ def chat(
 
 
 def chat_with_tools(
-    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0
+    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0,
+    role: str = "tools",
 ) -> dict | None:
     """One tool-calling round (ai/planner.py): the model's message --
     {"content": ..., "tool_calls": [...]} -- or None on any failure, with
@@ -920,8 +921,12 @@ def chat_with_tools(
         {"messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": max_tokens,
          "temperature": temperature},
         timeout,
-        action="tools",
+        action="cloud" if role == "cloud" else "tools",
     )
+
+
+def cloud_available_for_tasks() -> bool:
+    return bool(router.endpoints_for("cloud", other_endpoints=_other_endpoints()))
 
 
 def _vision_models() -> list[str]:
@@ -948,6 +953,8 @@ def query_vision(
     history: list[dict] | None = None,
     mime_type: str = "image/jpeg",
     timeout: float = 20.0,
+    system_prompt: str | None = None,
+    max_tokens: int = 200,
 ) -> str | None:
     """Ask the cloud model about a picture (`prompt` plus the image, after
     the last few turns of `history`). Cloud only: the on-device brain can't
@@ -958,7 +965,8 @@ def query_vision(
     import base64
 
     data_url = f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
-    messages = [{"role": "system", "content": _VISION_SYSTEM}]
+    sys_msg = _VISION_SYSTEM if system_prompt is None else system_prompt
+    messages = [{"role": "system", "content": sys_msg}]
     messages.extend((history or [])[-6:])
     messages.append({
         "role": "user",
@@ -968,7 +976,7 @@ def query_vision(
         ],
     })
     base_url, _model, api_key = _config()
-    payload = {"messages": messages, "max_tokens": 200, "temperature": 0.5}
+    payload = {"messages": messages, "max_tokens": int(max_tokens), "temperature": 0.5}
     for model in _vision_models():
         message = _complete_message_at(_Endpoint(base_url, model, api_key, False), payload, timeout, "vision")
         content = message.get("content") if message else None
@@ -983,7 +991,7 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
     local brain, then the cloud): one retry on a transport failure, none on
     an HTTP error status or a malformed body, then on to the next."""
-    endpoints = _work_endpoints(action) if action in ("tools", "work") else _endpoints()
+    endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _endpoints()
     for endpoint in endpoints:
         sent = payload
         if _is_smol(endpoint) and "messages" in payload:

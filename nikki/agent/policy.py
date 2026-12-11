@@ -16,7 +16,7 @@ from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
 from nikki.agent.schemas import COMMITTING, ActionClass, AgentAction, PolicyDecision
 
-READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect"})
+READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect", "browser_screenshot"})
 ELEMENT_TOOLS = frozenset({"browser_click", "browser_fill", "browser_select", "browser_download", "browser_upload"})
 SUBMIT_TOOLS = frozenset({"browser_click", "browser_press"})
 _FORBIDDEN_HREF_SCHEMES = frozenset({"file", "data", "chrome", "edge", "view-source", "blob", "filesystem", "ms-settings"})
@@ -165,8 +165,14 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
         return _allow(ActionClass.NAVIGATE, "Searching the web.")
     if tool == "browser_open":
         return _url_decision(str(args.get("url") or ""), policy) or _allow(ActionClass.NAVIGATE, "Opening the page.")
-    if tool in ("browser_back", "browser_close"):
+    if tool in ("browser_back", "browser_close", "browser_save_state"):
         return _allow(ActionClass.NAVIGATE, "Moving around the browser.")
+    if tool == "browser_scroll":
+        return _allow(ActionClass.NAVIGATE, "Scrolling the page.")
+    if tool == "browser_hover":
+        return _allow(ActionClass.NAVIGATE, "Hovering over the element.")
+    if tool == "browser_wait":
+        return _allow(ActionClass.READ, "Waiting for page content.")
     if tool == "browser_tabs":
         act = str(args.get("action") or "list").lower()
         if act == "list":
@@ -270,6 +276,29 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
             return _ask(ActionClass.DESTRUCTIVE, f"Send '{src.name}' to the Recycle Bin?", "recycle_file")
         except AgentError as exc:
             return _never(exc.message, exc.code)
+    if action.tool in ("list_windows", "app_inspect"):
+        return _allow(ActionClass.READ, "Inspecting open windows." if action.tool == "list_windows" else "Inspecting window contents.", action.tool)
+    if action.tool == "window_manage":
+        args = action.args or {}
+        app = str(args.get("app") or "that app")
+        act = str(args.get("action") or "").lower()
+        if act not in ("focus", "minimize", "maximize", "restore", "snap"):
+            return _never(f"'{act}' isn't a window action I know.", "unknown_tool")
+        return _allow(ActionClass.NAVIGATE, f"Managing {app} ({act}).", "window_manage")
+    if action.tool == "app_hotkey":
+        args = action.args or {}
+        app = str(args.get("window") or "that app")
+        raw_keys = args.get("keys")
+        keys_str = "+".join(str(k) for k in raw_keys) if isinstance(raw_keys, list) else str(raw_keys or "")
+        return _ask(ActionClass.CONSEQUENTIAL, f"Press shortcut '{keys_str}' in {app}?", "app_hotkey")
+    if action.tool == "app_send_keys":
+        args = action.args or {}
+        app = str(args.get("window") or "that app")
+        raw_text = str(args.get("text") or "")
+        if looks_like_card_number(raw_text):
+            return _never("That text looks like a card number; you type those yourself.", "secret_value")
+        text = mask_value(raw_text, app)
+        return _ask(ActionClass.INPUT, f"Send keys '{text}' to {app}?", "app_send_keys")
     if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type"):
         from nikki.automation import ui_policy
 

@@ -464,3 +464,170 @@ def test_low_memory_picks_the_lean_budget(monkeypatch):
     assert task_runner.prompt_budget() == task_runner.LEAN_BUDGET
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
     assert task_runner.prompt_budget() == task_runner.PromptBudget()
+
+
+def test_user_browser_gets_browser_prompt_hints_and_snapshot_refresh(tmp_path):
+    from nikki.agent import user_browser as ub
+    from nikki.agent.task_runner import USER_BROWSER_SYSTEM_PROMPT
+
+    snap_text = (
+        "### Page state\n"
+        "- Page URL: https://example.com/form\n"
+        "- Page Title: Example\n"
+        "- Page Snapshot:\n"
+        "```yaml\n"
+        "- generic [ref=e1]:\n"
+        "  - button \"Next\" [ref=e2]\n"
+        "```"
+    )
+
+    class StubLink:
+        status = "connected"
+
+        def __init__(self):
+            self.calls = []
+
+        def call(self, tool, arguments, timeout_s=60.0):
+            self.calls.append((tool, dict(arguments)))
+            return {"ok": True, "for_model": snap_text}
+
+        def close(self):
+            pass
+
+    store = AgentStore(tmp_path / "ub.db", key=b"k" * 32)
+    broker = ApprovalBroker(store)
+    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
+    link = StubLink()
+    script = Script(call("mybrowser_click", ref="e2"), finish("Clicked."))
+    runner = TaskRunner(
+        step_model=script,
+        adapters={"browser": FakeBrowser(), "user_browser": ub.UserBrowserAdapter(link)},
+        store=store,
+        broker=broker,
+        policy_loader=lambda: AgentPolicy(),
+        max_steps=5,
+    )
+    try:
+        view = run(runner, goal="click Next in my browser")
+    finally:
+        store.close()
+    assert view["status"] == "completed"
+    assert script.messages[0][0]["content"] == USER_BROWSER_SYSTEM_PROMPT
+    assert "No page is open yet." in script.messages[0][1]["content"]
+    assert "Current page:\n" in script.messages[1][1]["content"]
+    assert [t for t, _ in link.calls].count("browser_snapshot") >= 2
+
+
+def test_vision_fallback_triggers_on_sparse_dom_and_query_vision_kwargs(env, monkeypatch):
+    import base64
+    from nikki.ai import llm
+
+    img_bytes = b"fake-jpeg-bytes"
+    b64 = base64.b64encode(img_bytes).decode("ascii")
+
+    class SparseVisionBrowser(FakeBrowser):
+        def snapshot(self):
+            return ToolOutcome(True, "Canvas App", {"url": f"{SHOP}/canvas", "title": "Canvas", "refs": []})
+
+        def screenshot(self, full_page=False):
+            return ToolOutcome(
+                True,
+                f"Screenshot captured ({self.url}).",
+                {"image_b64": b64, "mime_type": "image/jpeg", "url": self.url},
+            )
+
+    seen_vision = []
+
+    def fake_complete(endpoint, payload, timeout, action):
+        seen_vision.append((endpoint.model, payload, action))
+        return {"content": "There is a blue Continue button in the center."}
+
+    monkeypatch.setattr(llm, "_cloud_available", lambda: True)
+    monkeypatch.setattr(llm, "_config", lambda: ("https://api.example/v1", "gpt-4o", "sk-test"))
+    monkeypatch.setattr(llm, "_vision_models", lambda: ["gpt-4o"])
+    monkeypatch.setattr(llm, "_complete_message_at", fake_complete)
+
+    env.browser.__class__ = SparseVisionBrowser
+    script = Script(call("browser_open", url=f"{SHOP}/canvas"), finish("Saw continue button."))
+    view = run(env.make(script))
+    assert view["status"] == "completed"
+    assert len(seen_vision) == 1
+    assert seen_vision[0][1]["max_tokens"] == 180
+    assert "Nikki's autonomous web agent" in seen_vision[0][1]["messages"][0]["content"]
+    assert "Vision hint (from screenshot):" in script.messages[1][1]["content"]
+    assert "blue Continue button" in script.messages[1][1]["content"]
+    dump = "\n".join(str(r) for r in env.store._db.iterdump())
+    assert b64 not in dump and "Canvas App" not in dump
+
+
+def test_structured_plan_persists_and_mid_task_resume_continues(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nikki.agent import approvals, control, task_runner
+    from nikki.core import permissions
+    from nikki.core.bus import EventBus
+
+    store = AgentStore(tmp_path / "resume.db", key=b"k" * 32)
+    broker = ApprovalBroker(store)
+    approvals.reset_shared_for_tests(broker)
+    browser = FakeBrowser()
+
+    script1 = Script(call("browser_open", url=f"{SHOP}/step1"), finish("Wait", success=False))
+    tid = store.create_task("fill form on shop.example.test", "interactive", plan={
+        "domain": "web",
+        "steps": ["open(url=https://shop.example.test/step1)"],
+        "current_step": "browser_open",
+        "completed_steps": ["1. open(url=https://shop.example.test/step1) -> verified"],
+        "notes": ["saved checkpoint"],
+        "last_url": f"{SHOP}/step1",
+        "step_count": 1,
+    }, status="paused")
+
+    script2 = Script(call("browser_fill", ref="e1", text="Prem"), finish("Finished after resume."))
+    runner = TaskRunner(
+        step_model=script2,
+        adapters={"browser": browser},
+        store=store,
+        broker=broker,
+        policy_loader=lambda: AgentPolicy(),
+        max_steps=6,
+    )
+    task_runner.reset_shared_for_tests(runner)
+    monkeypatch.setattr(permissions, "is_granted", lambda k: True)
+    monkeypatch.setattr(control, "_brain_can_act", lambda: True)
+    monkeypatch.setattr(control, "_wired_state", None)
+    monkeypatch.setattr(control, "_speech_listener", None)
+    monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
+    monkeypatch.setattr(control, "_install_chip", lambda r, s: None)
+    state = SimpleNamespace(bus=EventBus(), threads=None, muted=False)
+    try:
+        ok, msg = control.resume_task(tid, state=state)
+        assert ok and "Resuming" in msg
+        assert runner.join(5)
+        view = runner.view()
+        assert view["status"] == "completed" and view["verdict"] == "verified"
+        assert browser.calls[0] == ("browser_open", {"url": f"{SHOP}/step1"})
+        assert "Working memory:" in script2.messages[0][1]["content"]
+        assert "Resumed task from step 1." in script2.messages[0][1]["content"]
+        saved_plan = store.load_plan(tid)
+        assert saved_plan["domain"] == "general" and saved_plan["last_url"] == f"{SHOP}/step1"
+        assert saved_plan["step_count"] >= 3
+        assert "Prem" not in str(saved_plan)
+    finally:
+        task_runner.reset_shared_for_tests(None)
+        approvals.reset_shared_for_tests(None)
+        store.close()
+
+
+def test_takeover_resume_refreshes_page_snapshot(env):
+    env.browser.extra_refs = [{"ref": "e9", "name": "Password", "type": "password", "secret": True}]
+    script = Script(call("browser_open", url=SHOP), finish("Logged in and done."))
+    runner = env.make(script)
+    runner.start("open shop.example.test")
+    assert wait_for(lambda: runner.view()["status"] == "paused")
+    env.browser.extra_refs = []
+    env.browser.page_text = "Welcome back!\ne4 button \"More details\""
+    assert runner.resume()
+    assert runner.join(5)
+    assert runner.view()["status"] == "completed"
+    assert "Welcome back!" in script.messages[1][1]["content"]
+    assert "User resumed after takeover; refreshed the current page." in script.messages[1][1]["content"]

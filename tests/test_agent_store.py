@@ -205,3 +205,25 @@ def test_the_audit_log_sees_steps_and_approvals_without_typed_values(store, tmp_
     finally:
         audit.reset_shared_for_tests(None)
         db.close()
+
+
+def test_load_plan_and_get_resumable_task(store):
+    done_id = store.create_task("finished job", "interactive", plan={"domain": "web", "last_url": "https://a.test"})
+    store.update_task(done_id, status="completed")
+    assert store.get_resumable_task(done_id) is None
+    assert store.get_resumable_task() is None
+
+    paused_id = store.create_task("paused job", "interactive", plan={"domain": "web", "last_url": "https://b.test", "step_count": 2})
+    store.update_task(paused_id, status="paused")
+
+    loaded = store.load_plan(paused_id)
+    assert loaded == {"domain": "web", "last_url": "https://b.test", "step_count": 2}
+    resumable = store.get_resumable_task()
+    assert resumable is not None and resumable["id"] == paused_id
+    assert resumable["plan"]["last_url"] == "https://b.test"
+
+    failed_id = store.create_task("failed job", "interactive", plan={"domain": "apps", "step_count": 1})
+    store.update_task(failed_id, status="failed")
+    # Default latest resumable stays on paused/running interrupted tasks, while explicit id finds failed too
+    assert store.get_resumable_task()["id"] == paused_id
+    assert store.get_resumable_task(failed_id)["plan"]["domain"] == "apps"

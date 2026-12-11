@@ -60,7 +60,7 @@ def is_never(d):
     return not d.allowed and d.action_class == ActionClass.FORBIDDEN
 
 
-@pytest.mark.parametrize("tool", ["browser_snapshot", "browser_read", "browser_status", "browser_inspect"])
+@pytest.mark.parametrize("tool", ["browser_snapshot", "browser_read", "browser_status", "browser_inspect", "browser_screenshot"])
 def test_row_read_tools_are_auto_and_not_tightenable(tool):
     d = decide(browser(tool), policy=STRICT)
     assert is_auto(d) and d.action_class == ActionClass.READ
@@ -266,3 +266,23 @@ def test_human_check_titles(title, wall):
     from nikki.agent.policy import is_human_check
 
     assert is_human_check(title) is wall
+
+
+def test_new_browser_and_windows_tools_policy():
+    assert is_auto(decide(browser("browser_scroll", direction="down", amount=300)))
+    assert is_auto(decide(browser("browser_hover", ref="e1")))
+    assert is_auto(decide(browser("browser_wait", text="Loaded")))
+
+    assert is_auto(decide(AgentAction("windows", "list_windows", {})))
+    assert is_auto(decide(AgentAction("windows", "app_inspect", {"window": "Notepad"})))
+    assert is_auto(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "focus"})))
+    assert is_never(decide(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "nuke"})))
+
+    hotkey = decide(AgentAction("windows", "app_hotkey", {"window": "Notepad", "keys": "ctrl+s"}))
+    assert is_ask(hotkey) and hotkey.action_class == ActionClass.CONSEQUENTIAL
+
+    keys = decide(AgentAction("windows", "app_send_keys", {"window": "Notepad", "text": "hello"}))
+    assert is_ask(keys) and keys.action_class == ActionClass.INPUT
+
+    card = decide(AgentAction("windows", "app_send_keys", {"window": "Notepad", "text": "4111 1111 1111 1111"}))
+    assert is_never(card) and card.category == "secret_value"

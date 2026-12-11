@@ -7,12 +7,15 @@ SNAPSHOT_JS = r"""
     '[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],' +
     '[role=option],[role=combobox],[role=textbox],[role=switch],[contenteditable=""],[contenteditable=true]';
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const winOf = (el) => (el && el.ownerDocument && el.ownerDocument.defaultView) || window;
+  const parentEl = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
   const visible = (el) => {
+    const w = winOf(el);
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false;
-    const s = getComputedStyle(el);
+    const s = w.getComputedStyle(el);
     if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) < 0.05) return false;
-    if (r.bottom < -2000 || r.right < -50 || r.left > (window.innerWidth + 2000)) return false;
+    if (r.bottom < -2000 || r.right < -50 || r.left > (w.innerWidth + 2000)) return false;
     return true;
   };
   const rgb = (c) => {
@@ -23,11 +26,13 @@ SNAPSHOT_JS = r"""
   };
   const legible = (el) => {
     if (!visible(el) || el.closest('[aria-hidden=true]')) return false;
-    const s = getComputedStyle(el);
+    const w = winOf(el);
+    const s = w.getComputedStyle(el);
     const fg = rgb(s.color);
     if (parseFloat(s.fontSize) < 4 || (fg && fg.a < 0.1)) return false;
-    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
-      const es = getComputedStyle(e);
+    for (let e = el; e; e = parentEl(e)) {
+      if (e.nodeType !== 1) continue;
+      const es = winOf(e).getComputedStyle(e);
       if (es.backgroundImage && es.backgroundImage !== 'none') return true;
       const bg = rgb(es.backgroundColor);
       if (bg && bg.a > 0.5) return !fg || Math.abs(fg.r - bg.r) + Math.abs(fg.g - bg.g) + Math.abs(fg.b - bg.b) >= 24;
@@ -65,7 +70,10 @@ SNAPSHOT_JS = r"""
     if (clean(aria)) return aria;
     const lb = el.getAttribute('aria-labelledby');
     if (lb) {
-      const t = lb.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map((e) => e.innerText).join(' ');
+      const root = (el.getRootNode && el.getRootNode()) || document;
+      const doc = el.ownerDocument || document;
+      const byId = (id) => (root.getElementById ? root.getElementById(id) : null) || doc.getElementById(id);
+      const t = lb.split(/\s+/).map(byId).filter(Boolean).map((e) => e.innerText).join(' ');
       if (clean(t)) return t;
     }
     if (el.labels && el.labels.length) {
@@ -86,38 +94,74 @@ SNAPSHOT_JS = r"""
   const formHasSecret = (f) => !!f && Array.from(f.elements || []).some(isSecret);
   const items = [];
   const els = [];
+  const headings = [];
+  const alertsSet = new Set();
+  let invalid = 0;
   let total = 0;
-  for (const el of document.querySelectorAll(SEL)) {
-    if (!visible(el)) continue;
-    total += 1;
-    if (items.length >= maxItems) continue;
-    const form = el.form || null;
-    let selected = '';
-    if (el.tagName === 'SELECT' && el.selectedIndex >= 0) selected = clean(el.options[el.selectedIndex].text);
-    items.push({
-      role: roleOf(el),
-      name: clean(labelOf(el)).slice(0, 80),
-      tag: el.tagName.toLowerCase(),
-      type: (el.type || '').toLowerCase(),
-      secret: isSecret(el),
-      submit: isSubmit(el),
-      secret_form: formHasSecret(form),
-      form_action: form ? (form.action || '') : '',
-      href: el.tagName === 'A' ? (el.href || '') : '',
-      filled: (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !!el.value,
-      checked: !!el.checked,
-      disabled: !!el.disabled,
-      selected: selected,
-    });
-    els.push(el);
-  }
-  const headings = Array.from(document.querySelectorAll('h1,h2,h3'))
-    .filter(legible).map((h) => clean(h.innerText).slice(0, 100)).filter(Boolean).slice(0, 8);
+  let visited = 0;
+  const MAX_NODES = 30000;
+  const MAX_DEPTH = 5;
+  const seenRoots = new Set();
   const ALERT_SEL = '[role=alert],[role=status],[aria-live],.alert,.error,.errors,.success,.notice,.invalid-feedback,.form-error,.toast';
-  const alerts = Array.from(document.querySelectorAll(ALERT_SEL))
-    .filter(legible).map((a) => clean(a.innerText).slice(0, 160)).filter(Boolean);
-  const invalid = Array.from(document.querySelectorAll('[aria-invalid=true]')).filter(visible).length;
-  return {items, els, headings, total, alerts: Array.from(new Set(alerts)).slice(0, 5), invalid};
+
+  const scanRoot = (root, depth) => {
+    if (!root || depth > MAX_DEPTH || visited >= MAX_NODES || seenRoots.has(root)) return;
+    seenRoots.add(root);
+    const doc = root.nodeType === 9 ? root : (root.ownerDocument || document);
+    const start = root.nodeType === 9 ? (root.body || root.documentElement) : root;
+    if (!start) return;
+    const walker = doc.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
+    for (let el = walker.currentNode; el && visited < MAX_NODES; el = walker.nextNode()) {
+      visited += 1;
+      if (el.nodeType !== 1) continue;
+      if (el.matches && el.matches(SEL) && visible(el)) {
+        total += 1;
+        if (items.length < maxItems) {
+          const form = el.form || null;
+          let selected = '';
+          if (el.tagName === 'SELECT' && el.selectedIndex >= 0) selected = clean(el.options[el.selectedIndex].text);
+          items.push({
+            role: roleOf(el),
+            name: clean(labelOf(el)).slice(0, 80),
+            tag: el.tagName.toLowerCase(),
+            type: (el.type || '').toLowerCase(),
+            secret: isSecret(el),
+            submit: isSubmit(el),
+            secret_form: formHasSecret(form),
+            form_action: form ? (form.action || '') : '',
+            href: el.tagName === 'A' ? (el.href || '') : '',
+            filled: (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !!el.value,
+            checked: !!el.checked,
+            disabled: !!el.disabled,
+            selected: selected,
+          });
+          els.push(el);
+        }
+      }
+      if (headings.length < 8 && (el.tagName === 'H1' || el.tagName === 'H2' || el.tagName === 'H3') && legible(el)) {
+        const ht = clean(el.innerText).slice(0, 100);
+        if (ht) headings.push(ht);
+      }
+      if (alertsSet.size < 5 && el.matches && el.matches(ALERT_SEL) && legible(el)) {
+        const at = clean(el.innerText).slice(0, 160);
+        if (at) alertsSet.add(at);
+      }
+      if (el.getAttribute && el.getAttribute('aria-invalid') === 'true' && visible(el)) {
+        invalid += 1;
+      }
+      if (el.shadowRoot && visible(el)) {
+        scanRoot(el.shadowRoot, depth + 1);
+      }
+      if (el.tagName === 'IFRAME' && visible(el)) {
+        try {
+          const fdoc = el.contentDocument;
+          if (fdoc && fdoc.documentElement) scanRoot(fdoc, depth + 1);
+        } catch (_e) {}
+      }
+    }
+  };
+  scanRoot(document, 0);
+  return {items, els, headings, total, alerts: Array.from(alertsSet).slice(0, 5), invalid};
 }
 """
 
@@ -125,8 +169,9 @@ FINGERPRINT_JS = r"""
 (el) => {
   if (!el || !el.isConnected) return null;
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const win = (el.ownerDocument && el.ownerDocument.defaultView) || window;
   const r = el.getBoundingClientRect();
-  const s = getComputedStyle(el);
+  const s = win.getComputedStyle(el);
   const visible = r.width >= 2 && r.height >= 2 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.05;
   const form = el.form || null;
   const SECRET_AC = /^(cc-|one-time-code|current-password|new-password)/;
@@ -170,93 +215,147 @@ READ_JS = r"""
   const pick = document.querySelector('main, article, [role=main]') || document.body;
   if (!pick) return {text: '', truncated: false, hidden: 0};
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
-  const W = Math.max(document.documentElement.scrollWidth, window.innerWidth);
-  const H = Math.max(document.documentElement.scrollHeight, window.innerHeight);
   const rgb = (c) => {
     const m = String(c || '').match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
     const p = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
     return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1};
   };
-  const backdrop = (el) => {
-    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
-      const s = getComputedStyle(e);
-      if (s.backgroundImage && s.backgroundImage !== 'none') return null;
-      const c = rgb(s.backgroundColor);
-      if (c && c.a > 0.5) return c;
-    }
-    return {r: 255, g: 255, b: 255, a: 1};
-  };
-  const shut = new Map();
-  const structural = (el) => {
-    if (!el || el.nodeType !== 1) return false;
-    if (shut.has(el)) return shut.get(el);
-    let out = false;
-    const s = getComputedStyle(el);
-    if (el.getAttribute('aria-hidden') === 'true' || el.hidden) out = true;
-    else if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.05) out = true;
-    else if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) out = true;
-    else if (s.display !== 'contents') {
-      const r = el.getBoundingClientRect();
-      const x = r.left + window.scrollX;
-      const y = r.top + window.scrollY;
-      if (r.width < 2 || r.height < 2) out = true;
-      else if (x + r.width <= 0 || y + r.height <= 0 || x >= W || y >= H) out = true;
-    }
-    if (!out && el !== pick && el.parentElement) out = structural(el.parentElement);
-    shut.set(el, out);
-    return out;
-  };
-  const faint = new Map();
-  const unreadable = (el) => {
-    if (faint.has(el)) return faint.get(el);
-    let out = structural(el);
-    if (!out) {
-      const s = getComputedStyle(el);
-      const fg = rgb(s.color);
-      if (parseFloat(s.fontSize) < 4) out = true;
-      else if (fg && fg.a < 0.1) out = true;
-      else {
-        const bg = backdrop(el);
-        if (fg && bg && Math.abs(fg.r - bg.r) + Math.abs(fg.g - bg.g) + Math.abs(fg.b - bg.b) < 24) out = true;
-      }
-    }
-    faint.set(el, out);
-    return out;
-  };
-  const blocks = new Map();
-  const blockOf = (el) => {
-    if (blocks.has(el)) return blocks.get(el);
-    let found = pick;
-    for (let e = el; e && e !== pick; e = e.parentElement) {
-      const d = getComputedStyle(e).display;
-      if (!d.startsWith('inline') && d !== 'contents') { found = e; break; }
-    }
-    blocks.set(el, found);
-    return found;
-  };
   const lines = [];
   let current = null;
   let line = '';
   let dropped = 0;
   let seen = 0;
-  const walker = document.createTreeWalker(pick, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n && seen < 20000; n = walker.nextNode()) {
-    seen += 1;
-    const t = n.nodeValue.replace(/\s+/g, ' ');
-    if (!t.trim()) continue;
-    const el = n.parentElement;
-    if (!el || SKIP.has(el.tagName)) continue;
-    if (unreadable(el)) { dropped += t.trim().length; continue; }
-    const b = blockOf(el);
-    if (b !== current) {
-      if (line.trim()) lines.push(line.trim());
-      line = '';
-      current = b;
-    }
-    line += t;
-  }
-  if (line.trim()) lines.push(line.trim());
+  const seenRoots = new Set();
+  const MAX_DEPTH = 5;
+
+  const flush = () => {
+    if (line.trim()) lines.push(line.trim());
+    line = '';
+    current = null;
+  };
+
+  const readRoot = (root, doc, win, scopeEl, depth) => {
+    if (!root || depth > MAX_DEPTH || seen >= 20000 || seenRoots.has(root)) return;
+    seenRoots.add(root);
+    const docEl = doc.documentElement;
+    const W = Math.max((docEl && docEl.scrollWidth) || 0, win.innerWidth || 0);
+    const H = Math.max((docEl && docEl.scrollHeight) || 0, win.innerHeight || 0);
+    const parentEl = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+    const backdrop = (el) => {
+      for (let e = el; e; e = parentEl(e)) {
+        if (e.nodeType !== 1 || e.ownerDocument !== doc) continue;
+        const s = win.getComputedStyle(e);
+        if (s.backgroundImage && s.backgroundImage !== 'none') return null;
+        const c = rgb(s.backgroundColor);
+        if (c && c.a > 0.5) return c;
+      }
+      return {r: 255, g: 255, b: 255, a: 1};
+    };
+    const shut = new Map();
+    const structural = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (shut.has(el)) return shut.get(el);
+      let out = false;
+      const s = win.getComputedStyle(el);
+      if (el.getAttribute('aria-hidden') === 'true' || el.hidden) out = true;
+      else if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.05) out = true;
+      else if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) out = true;
+      else if (s.display !== 'contents') {
+        const r = el.getBoundingClientRect();
+        const x = r.left + (win.scrollX || 0);
+        const y = r.top + (win.scrollY || 0);
+        if (r.width < 2 || r.height < 2) out = true;
+        else if (x + r.width <= 0 || y + r.height <= 0 || x >= W || y >= H) out = true;
+      }
+      if (!out && el !== scopeEl) {
+        const p = parentEl(el);
+        if (p && p.ownerDocument === doc) out = structural(p);
+      }
+      shut.set(el, out);
+      return out;
+    };
+    const faint = new Map();
+    const unreadable = (el) => {
+      if (faint.has(el)) return faint.get(el);
+      let out = structural(el);
+      if (!out) {
+        const s = win.getComputedStyle(el);
+        const fg = rgb(s.color);
+        if (parseFloat(s.fontSize) < 4) out = true;
+        else if (fg && fg.a < 0.1) out = true;
+        else {
+          const bg = backdrop(el);
+          if (fg && bg && Math.abs(fg.r - bg.r) + Math.abs(fg.g - bg.g) + Math.abs(fg.b - bg.b) < 24) out = true;
+        }
+      }
+      faint.set(el, out);
+      return out;
+    };
+    const blocks = new Map();
+    const blockOf = (el) => {
+      if (blocks.has(el)) return blocks.get(el);
+      let found = scopeEl;
+      for (let e = el; e && e !== scopeEl; e = parentEl(e)) {
+        if (e.nodeType !== 1 || e.ownerDocument !== doc) break;
+        const d = win.getComputedStyle(e).display;
+        if (!d.startsWith('inline') && d !== 'contents') { found = e; break; }
+      }
+      blocks.set(el, found);
+      return found;
+    };
+
+    const walkNode = (node) => {
+      if (!node || seen >= 20000) return;
+      if (node.nodeType === 3) {
+        seen += 1;
+        const t = (node.nodeValue || '').replace(/\s+/g, ' ');
+        if (!t.trim()) return;
+        const el = node.parentElement || (node.parentNode && node.parentNode.host) || null;
+        if (!el || SKIP.has(el.tagName)) return;
+        if (unreadable(el)) { dropped += t.trim().length; return; }
+        const b = blockOf(el);
+        if (b !== current) {
+          if (line.trim()) lines.push(line.trim());
+          line = '';
+          current = b;
+        }
+        line += t;
+        return;
+      }
+      if (node.nodeType === 1) {
+        if (SKIP.has(node.tagName)) return;
+        if (node.tagName === 'SLOT' && node.assignedNodes && node.assignedNodes({flatten: true}).length) {
+          return;
+        }
+        if (node.shadowRoot && !structural(node)) {
+          readRoot(node.shadowRoot, doc, win, node, depth + 1);
+        }
+        if (node.tagName === 'IFRAME') {
+          if (!structural(node)) {
+            try {
+              const fdoc = node.contentDocument;
+              if (fdoc && (fdoc.body || fdoc.documentElement)) {
+                const fpick = fdoc.querySelector('main, article, [role=main]') || fdoc.body || fdoc.documentElement;
+                flush();
+                readRoot(fpick, fdoc, fdoc.defaultView || win, fpick, depth + 1);
+                flush();
+              }
+            } catch (_e) {}
+          }
+          return;
+        }
+      }
+      for (let child = node.firstChild; child && seen < 20000; child = child.nextSibling) {
+        walkNode(child);
+      }
+    };
+
+    walkNode(root);
+  };
+
+  readRoot(pick, document, window, pick, 0);
+  flush();
   const text = lines.join('\n');
   return {text: text.slice(0, maxChars), truncated: text.length > maxChars, hidden: dropped};
 }

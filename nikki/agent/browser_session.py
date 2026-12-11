@@ -7,6 +7,8 @@ nikki/automation/browser.py: Chromium locks a profile to one process."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import os
 import re
 import sys
@@ -50,6 +52,8 @@ _SUBMIT_WINDOW_MS = 8_000
 _DOWNLOAD_TIMEOUT_MS = 60_000
 _MAX_FILL_CHARS = 4000
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+_MAX_SCREENSHOT_BYTES = 1_500_000
+_UNSET = object()
 ALLOWED_KEYS = frozenset({"Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Space", "Home", "End"})
 EXECUTABLE_EXTS = frozenset({
     ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".psm1", ".vbs", ".vbe",
@@ -163,6 +167,17 @@ def isolated_ws_endpoint() -> str:
     return raw
 
 
+def default_storage_state_path() -> Optional[Path]:
+    raw = os.getenv("NIKKI_AGENT_STORAGE_STATE", "").strip()
+    if raw:
+        return Path(raw)
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return None
+    from nikki.core.config import DATA_DIR
+
+    return DATA_DIR / "agent_browser_state.json"
+
+
 class AgentBrowser:
     def __init__(
         self,
@@ -176,9 +191,16 @@ class AgentBrowser:
         launcher: Optional[Callable] = None,
         where: Optional[str] = None,
         ws_endpoint: Optional[str] = None,
+        storage_state_path: Any = _UNSET,
     ) -> None:
         self.where_mode = where or browser_where()
         self.ws_endpoint = ws_endpoint or isolated_ws_endpoint()
+        self._explicit_storage_state = storage_state_path is not _UNSET
+        self.storage_state_path: Optional[Path] = (
+            default_storage_state_path()
+            if storage_state_path is _UNSET
+            else (Path(storage_state_path) if storage_state_path else None)
+        )
         self._remote = None
         self._dns_ok: dict[str, tuple[bool, str]] = {}
         self.channel = agent_channel() if channel == "env" else channel
@@ -244,9 +266,13 @@ class AgentBrowser:
                 raise isolated_connect_error(exc) from exc
             self._remote.on("disconnected", lambda *_: self._mark_gone())
             self.downloads.mkdir(parents=True, exist_ok=True)
-            self.context = await self._remote.new_context(
-                accept_downloads=True, viewport={"width": 1440, "height": 900}
-            )
+            ctx_opts: dict[str, Any] = {
+                "accept_downloads": True,
+                "viewport": {"width": 1440, "height": 900},
+            }
+            if self._has_valid_storage_state():
+                ctx_opts["storage_state"] = str(self.storage_state_path)
+            self.context = await self._remote.new_context(**ctx_opts)
             await self.context.route("**/*", self._guard_route)
             await self._after_open()
             return
@@ -365,7 +391,36 @@ class AgentBrowser:
             await self._proxy.stop()
         self._proxy = None
 
+    def _has_valid_storage_state(self) -> bool:
+        path = self.storage_state_path
+        if path is None or not path.is_file():
+            return False
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(data, dict)
+
+    async def save_storage_state(self) -> bool:
+        if self.context is None or self._gone or self.storage_state_path is None:
+            return False
+        if self.where_mode != "docker" and not self._explicit_storage_state:
+            return False
+        try:
+            self.storage_state_path.parent.mkdir(parents=True, exist_ok=True)
+            state = await self.context.storage_state()
+            if not isinstance(state, dict):
+                return False
+            tmp = self.storage_state_path.with_suffix(self.storage_state_path.suffix + ".tmp")
+            tmp.write_text(json.dumps(state), encoding="utf-8")
+            tmp.replace(self.storage_state_path)
+            return True
+        except Exception:
+            return False
+
     async def _reset(self) -> None:
+        if self.context is not None and not self._gone:
+            await self.save_storage_state()
         self.refs = {}
         self.ref_epoch = -1
         ctx, self.context, self._active = self.context, None, None
@@ -482,6 +537,8 @@ class AgentBrowser:
     async def status(self) -> dict:
         if not self.started:
             return {"alive": False, "tabs": 0}
+        if self.where_mode == "docker":
+            await self.save_storage_state()
         page = self._active
         return {
             "alive": True,
@@ -722,6 +779,113 @@ class AgentBrowser:
         data["key"] = k
         return await self._end_action(data)
 
+    async def scroll(self, direction: str = "down", amount: int = 500, ref: str = "") -> dict:
+        d = str(direction or "down").strip().lower()
+        if d not in ("down", "up", "top", "bottom"):
+            raise AgentError("bad_direction", f"Scroll direction must be down, up, top or bottom, not '{direction}'.")
+        try:
+            px = max(50, min(int(amount if amount is not None else 500), 5000))
+        except (TypeError, ValueError):
+            px = 500
+        page = await self.ensure()
+        self.last_blocked = ""
+        before_sig = await self._signature(page)
+        target_el = None
+        if ref:
+            target_el, _item = self._ref(ref)
+            try:
+                await target_el.scroll_into_view_if_needed(timeout=_ACTION_TIMEOUT_MS)
+            except Exception as exc:
+                raise AgentError("stale_ref", "That element is gone; take a new snapshot.") from exc
+
+        scroll_js = """([dir, px, el]) => {
+          const isEl = el && el.scrollHeight > el.clientHeight + 4;
+          const box = isEl ? el : (document.scrollingElement || document.documentElement || document.body);
+          const before = isEl ? el.scrollTop : (window.scrollY || box.scrollTop || 0);
+          const maxY = Math.max(0, (box.scrollHeight || 0) - (isEl ? el.clientHeight : window.innerHeight));
+          let targetY = before;
+          if (dir === 'top') targetY = 0;
+          else if (dir === 'bottom') targetY = maxY;
+          else if (dir === 'up') targetY = Math.max(0, before - px);
+          else targetY = Math.min(maxY, before + px);
+          if (isEl) el.scrollTop = targetY;
+          else window.scrollTo(window.scrollX || 0, targetY);
+          const after = isEl ? el.scrollTop : (window.scrollY || box.scrollTop || 0);
+          return {before, after, at_bottom: after >= maxY - 2};
+        }"""
+        try:
+            pos = await page.evaluate(scroll_js, [d, px, target_el])
+        except Exception as exc:
+            if self._gone or page.is_closed():
+                raise BrowserGone() from exc
+            raise AgentError("scroll_failed", f"Couldn't scroll ({type(exc).__name__}).") from exc
+        await asyncio.sleep(0.15)
+        after_sig = await self._signature(page)
+        changed = bool(pos and pos.get("after") != pos.get("before")) or (after_sig != before_sig)
+        return await self._end_action({
+            **await self.where(),
+            "direction": d,
+            "scroll_y": int((pos or {}).get("after") or 0),
+            "at_bottom": bool((pos or {}).get("at_bottom")),
+            "changed": changed,
+        })
+
+    async def hover(self, ref: str) -> dict:
+        element, _item = self._ref(ref)
+        fp = await self.inspect(ref)
+        if not fp.get("visible"):
+            raise AgentError("not_visible", f"'{fp.get('name') or ref}' isn't visible right now.")
+        page = self.page()
+        before_url, before_sig = page.url, await self._signature(page)
+        self.last_blocked = ""
+        await self._guard(page, True, 0)
+        try:
+            await element.hover(timeout=_ACTION_TIMEOUT_MS)
+        except Exception as exc:
+            await self._guard(page, False)
+            if self._gone:
+                raise BrowserGone() from exc
+            raise AgentError("hover_failed", f"Couldn't hover over '{fp.get('name') or ref}' ({type(exc).__name__}).") from exc
+        data = await self._after(page, before_url, before_sig)
+        data["element"] = fp.get("name", "")
+        return await self._end_action(data)
+
+    async def wait_for(self, selector: str = "", text: str = "", timeout_ms: int = 5000) -> dict:
+        page = await self.ensure()
+        try:
+            timeout = max(200, min(int(timeout_ms if timeout_ms is not None else 5000), 15_000))
+        except (TypeError, ValueError):
+            timeout = 5000
+        sel = str(selector or "").strip()
+        txt = str(text or "").strip()
+        if len(sel) > 200 or len(txt) > 200:
+            raise AgentError("bad_wait", "Wait target is too long.")
+        self.last_blocked = ""
+        if sel:
+            try:
+                await page.locator(sel).first.wait_for(state="visible", timeout=timeout)
+            except Exception as exc:
+                if self._gone or page.is_closed():
+                    raise BrowserGone() from exc
+                raise AgentError("wait_timeout", f"Timed out waiting for '{sel}'.") from exc
+            waited_for = sel
+        elif txt:
+            try:
+                await page.get_by_text(txt, exact=False).first.wait_for(state="visible", timeout=timeout)
+            except Exception as exc:
+                if self._gone or page.is_closed():
+                    raise BrowserGone() from exc
+                raise AgentError("wait_timeout", f"Timed out waiting for '{txt}'.") from exc
+            waited_for = txt
+        else:
+            try:
+                await page.wait_for_load_state("domcontentloaded", timeout=min(timeout, 5000))
+            except Exception:
+                pass
+            await asyncio.sleep(min(timeout, 1000) / 1000.0)
+            waited_for = "page"
+        return await self._end_action({**await self.where(), "matched": True, "waited_for": waited_for})
+
     async def download(self, ref: str) -> dict:
         element, _item = self._ref(ref)
         fp = await self.inspect(ref)
@@ -784,6 +948,36 @@ class AgentBrowser:
         where = await self.where()
         return {**where, "text": data.get("text", ""), "truncated": bool(data.get("truncated")),
                 "hidden": int(data.get("hidden") or 0)}
+
+    async def screenshot(self, full_page: bool = False) -> dict:
+        page = await self.ensure()
+        self.last_blocked = ""
+        try:
+            raw = await page.screenshot(
+                type="jpeg", quality=75, full_page=bool(full_page), timeout=_ACTION_TIMEOUT_MS
+            )
+            if len(raw) > _MAX_SCREENSHOT_BYTES and full_page:
+                raw = await page.screenshot(
+                    type="jpeg", quality=60, full_page=False, timeout=_ACTION_TIMEOUT_MS
+                )
+        except Exception as exc:
+            if self._gone or page.is_closed():
+                raise BrowserGone() from exc
+            raise AgentError("screenshot_failed", f"Couldn't capture the page ({type(exc).__name__}).") from exc
+        if len(raw) > _MAX_SCREENSHOT_BYTES:
+            raise AgentError("screenshot_too_large", "The page screenshot was too large to inspect.")
+        where = await self.where()
+        title = where.get("title") or "(no title)"
+        for_model = f"Captured screenshot of {title} — {where.get('url', '')}."
+        payload = await self._end_action({
+            **where,
+            "ok": True,
+            "for_model": for_model,
+            "image_b64": base64.b64encode(raw).decode("ascii"),
+            "mime_type": "image/jpeg",
+            "bytes": len(raw),
+        })
+        return payload
 
     async def search(self, query: str) -> dict:
         from urllib.parse import quote_plus

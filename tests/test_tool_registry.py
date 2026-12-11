@@ -132,3 +132,13 @@ def test_the_planner_does_not_offer_tools_whose_switch_is_off(monkeypatch):
     offered = {t["function"]["name"] for t in planner.tool_definitions("")}
     assert "set_reminder" not in offered and "focus_window" not in offered
     assert "get_weather" in offered
+
+
+def test_phase1_browser_and_windows_specs_registered():
+    for name in ("browser_scroll", "browser_hover", "browser_wait", "browser_screenshot"):
+        assert reg.get(name).permission == "browser_agent"
+    assert reg.get("browser_screenshot").action_class == ActionClass.READ and reg.get("browser_screenshot").risk == reg.LOW
+    for name in ("list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys"):
+        assert reg.get(name).permission == "win_control"
+    assert reg.get("app_hotkey").risk == reg.MED and reg.get("app_send_keys").risk == reg.MED
+    assert reg.get("window_manage").risk == reg.LOW

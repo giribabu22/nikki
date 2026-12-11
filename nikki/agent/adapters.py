@@ -4,6 +4,7 @@ tool schemas to the model, runs an action that policy already allowed,
 and reports where it is."""
 from __future__ import annotations
 
+import inspect
 from typing import Any, Iterable, Optional, Protocol
 
 from nikki.agent.schemas import AgentAction, ToolOutcome
@@ -47,6 +48,20 @@ BROWSER_SCHEMAS: dict[str, dict] = {
     ),
     "browser_download": _fn("browser_download", "Download the file behind a link or button.", {"ref": _REF}, ["ref"]),
     "browser_upload": _fn("browser_upload", "Attach a local file to a file field.", {"ref": _REF, "path": {"type": "string"}}, ["ref", "path"]),
+    "browser_scroll": _fn(
+        "browser_scroll", "Scroll the page or a scrollable element.",
+        {"direction": {"type": "string", "enum": ["down", "up", "top", "bottom"]},
+         "amount": {"type": "integer"}, "ref": _REF},
+    ),
+    "browser_hover": _fn("browser_hover", "Hover the pointer over an element.", {"ref": _REF}, ["ref"]),
+    "browser_wait": _fn(
+        "browser_wait", "Wait for a selector or text to appear on the page.",
+        {"selector": {"type": "string"}, "text": {"type": "string"}, "timeout_ms": {"type": "integer"}},
+    ),
+    "browser_screenshot": _fn(
+        "browser_screenshot", "Capture a screenshot of the current browser page.",
+        {"full_page": {"type": "boolean"}},
+    ),
 }
 
 LOCAL_SCHEMAS: dict[str, dict] = {
@@ -94,8 +109,32 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     ),
     "app_type": _fn(
         "app_type", "Type text into a control in an application window.",
-        {"window": {"type": "string"}, "control": {"type": "string"}, "text": {"type": "string"}},
+        {"window": {"type": "string"}, "control": {"type": "string"}, "text": {"type": "string"},
+         "replace": {"type": "boolean", "description": "Replace existing text instead of appending"}},
         ["window", "control", "text"],
+    ),
+    "list_windows": _fn("list_windows", "List currently open desktop application windows."),
+    "app_inspect": _fn(
+        "app_inspect", "Read visible text, tabs, and controls of an application window (with OCR fallback).",
+        {"window": {"type": "string"}, "include_ocr": {"type": "boolean"}},
+        ["window"],
+    ),
+    "window_manage": _fn(
+        "window_manage", "Focus, minimize, maximize, restore, or snap an application window.",
+        {"app": {"type": "string"},
+         "action": {"type": "string", "enum": ["focus", "minimize", "maximize", "restore", "snap"]},
+         "side": {"type": "string", "enum": ["left", "right", ""]}},
+        ["app", "action"],
+    ),
+    "app_hotkey": _fn(
+        "app_hotkey", "Press a keyboard shortcut in an application window (asks first).",
+        {"window": {"type": "string"}, "keys": {"type": "string", "description": "Shortcut like 'ctrl+s' or 'ctrl+c'"}},
+        ["window", "keys"],
+    ),
+    "app_send_keys": _fn(
+        "app_send_keys", "Send keystrokes directly to an application window (asks first).",
+        {"window": {"type": "string"}, "text": {"type": "string"}},
+        ["window", "text"],
     ),
     "clipboard_read": _fn("clipboard_read", "Read the current text on the clipboard."),
     "clipboard_write": _fn(
@@ -148,7 +187,13 @@ class BrowserAdapter:
         return [BROWSER_SCHEMAS[n] for n in wanted if n in BROWSER_SCHEMAS]
 
     def call(self, action: AgentAction) -> ToolOutcome:
-        return to_outcome(self._link.call(action.tool, dict(action.args or {})))
+        outcome = to_outcome(self._link.call(action.tool, dict(action.args or {})))
+        if action.tool == "browser_screenshot" and outcome.ok:
+            b64 = str(outcome.data.get("image_b64") or "")
+            if (b64 and b64 in outcome.for_model) or "data:image" in outcome.for_model or len(outcome.for_model) > 500:
+                url = str(outcome.data.get("url") or "the page")
+                outcome = ToolOutcome(True, f"Screenshot captured ({url}).", outcome.data, outcome.error)
+        return outcome
 
     def inspect(self, ref: str) -> tuple[Optional[dict], ToolOutcome]:
         outcome = self.call(AgentAction("browser", "browser_inspect", {"ref": ref}))
@@ -156,6 +201,10 @@ class BrowserAdapter:
 
     def snapshot(self) -> ToolOutcome:
         return self.call(AgentAction("browser", "browser_snapshot", {}))
+
+    def screenshot(self, full_page: bool = False) -> ToolOutcome:
+        args = {"full_page": True} if full_page else {}
+        return self.call(AgentAction("browser", "browser_screenshot", args))
 
     def context(self) -> dict:
         outcome = self.call(AgentAction("browser", "browser_status", {}))
@@ -173,6 +222,9 @@ class BrowserAdapter:
 
 class WindowsAdapter:
     name = "windows"
+    element_tools = frozenset({
+        "app_focus", "app_close", "app_click", "app_type", "window_manage", "app_hotkey", "app_send_keys",
+    })
 
     def __init__(
         self,
@@ -181,6 +233,7 @@ class WindowsAdapter:
         local: Iterable[str] = (
             "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+            "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "clipboard_read", "clipboard_write",
         ),
     ) -> None:
@@ -213,6 +266,28 @@ class WindowsAdapter:
                 out.append(schema)
         return out
 
+    def inspect(self, window: str) -> tuple[Optional[dict], ToolOutcome]:
+        from nikki.agent import apps
+
+        target = str(window or "").strip()
+        if not target:
+            return None, ToolOutcome(False, "Which window should I target?", {}, "no_window")
+        fn = getattr(apps, "inspect_target", None)
+        info = fn(target) if fn is not None else None
+        if info is None:
+            return None, ToolOutcome(False, f"I couldn't find an open window for '{target}'.", {}, "window_not_found")
+        proc = str(info.get("process") or "")
+        title = str(info.get("title") or "")
+        hwnd = info.get("hwnd")
+        fp = {
+            **info,
+            "tag": "window",
+            "type": proc,
+            "role": "window",
+            "name": f"{title}#{hwnd}",
+        }
+        return fp, ToolOutcome(True, f"{title or target} ({proc})", fp)
+
     def _local(self, action: AgentAction) -> ToolOutcome:
         from nikki.agent import files
         from nikki.agent.browser_session import AgentError
@@ -242,7 +317,10 @@ class WindowsAdapter:
             if action.tool == "recycle_file":
                 data = files.recycle_file(str(args.get("path") or ""))
                 return ToolOutcome(True, f"Sent {data['file']} to the Recycle Bin.", data)
-            if action.tool in ("app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type"):
+            if action.tool in (
+                "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
+                "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
+            ):
                 from nikki.agent import apps
 
                 if action.tool == "app_open":
@@ -256,13 +334,53 @@ class WindowsAdapter:
                     return ToolOutcome(True, f"Closed {data['app']}.", data)
                 if action.tool == "app_controls":
                     data = apps.app_controls(str(args.get("window") or ""))
-                    return ToolOutcome(True, f"Found {data['count']} control(s) in {data['window']}.", data)
+                    summary = str(data.get("summary") or "").strip()
+                    msg = summary if summary else f"Found {data['count']} control(s) in {data['window']}."
+                    return ToolOutcome(True, msg, data)
                 if action.tool == "app_click":
                     data = apps.app_click(str(args.get("window") or ""), str(args.get("control") or ""))
                     return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
                 if action.tool == "app_type":
-                    data = apps.app_type(str(args.get("window") or ""), str(args.get("control") or ""), str(args.get("text") or ""))
+                    win = str(args.get("window") or "")
+                    ctrl = str(args.get("control") or "")
+                    txt = str(args.get("text") or "")
+                    if "replace" in inspect.signature(apps.app_type).parameters:
+                        data = apps.app_type(win, ctrl, txt, replace=bool(args.get("replace", False)))
+                    else:
+                        data = apps.app_type(win, ctrl, txt)
                     return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
+                if action.tool == "list_windows":
+                    data = apps.list_windows()
+                    summary = str(data.get("summary") or "").strip()
+                    if not summary:
+                        wins = data.get("windows") or []
+                        summary = ", ".join(str(w.get("title") or w.get("process") or w) for w in wins[:15]) or "none"
+                        summary = f"Open windows ({len(wins)}): {summary}"
+                    return ToolOutcome(True, summary, data)
+                if action.tool == "app_inspect":
+                    data = apps.app_inspect(str(args.get("window") or ""), include_ocr=bool(args.get("include_ocr", True)))
+                    summary = str(data.get("summary") or data.get("text") or "").strip()
+                    msg = summary or f"Inspected {data.get('window', args.get('window'))}."
+                    return ToolOutcome(True, msg, data)
+                if action.tool == "window_manage":
+                    data = apps.window_manage(
+                        str(args.get("app") or ""), str(args.get("action") or ""), str(args.get("side") or "")
+                    )
+                    summary = str(data.get("summary") or "").strip()
+                    msg = summary or f"{data.get('action', args.get('action'))} on {data.get('app', args.get('app'))}."
+                    return ToolOutcome(True, msg, data)
+                if action.tool == "app_hotkey":
+                    raw_keys = args.get("keys")
+                    keys = raw_keys if isinstance(raw_keys, list) else str(raw_keys or "")
+                    data = apps.app_hotkey(str(args.get("window") or ""), keys)
+                    summary = str(data.get("summary") or "").strip()
+                    msg = summary or f"Pressed hotkey in {data.get('window', args.get('window'))}."
+                    return ToolOutcome(True, msg, data)
+                if action.tool == "app_send_keys":
+                    data = apps.app_send_keys(str(args.get("window") or ""), str(args.get("text") or ""))
+                    summary = str(data.get("summary") or "").strip()
+                    msg = summary or f"Sent keys to {data.get('window', args.get('window'))}."
+                    return ToolOutcome(True, msg, data)
             if action.tool == "clipboard_read":
                 from nikki.agent import apps
 

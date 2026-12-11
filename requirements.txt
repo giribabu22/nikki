@@ -53,7 +53,7 @@ pyperclip==1.11.0
 
 # Music/dance reaction: detect when audio is actually playing (Windows only,
 # via pycaw's audio-session enumeration).
-pycaw==20240210
+pycaw==20240210; sys_platform == "win32"
 
 # Dev/test only (not needed to run the pet):
 # pytest
@@ -81,7 +81,7 @@ pyautogui==0.9.54
 # VS Code) through Windows UI Automation -- off unless NIKKI_UI_AUTOMATION=true;
 # see docs/NIKKI_UI_AUTOMATION_PLAN.md. Builds on comtypes (already pulled in by
 # pycaw); nikki/automation/ui_automation.py imports it lazily.
-uiautomation==2.0.29
+uiautomation==2.0.29; sys_platform == "win32"
 
 # ---------------------------------------------------------------------------
 # Optional extras -- each is heavy and only needed for the feature named.

@@ -22,6 +22,7 @@ PACKAGE = "@playwright/mcp@0.0.86"
 _ITEM = re.compile(r"^\s*-\s+(?P<body>.+)$")
 _KEY = re.compile(r'^(?P<role>[\w-]+)(?:\s+(?P<name>"(?:[^"\\]|\\.)*"|/.*?/(?=\s\[|$)))?.*?\[ref=(?P<ref>[^\]\s]+)\]')
 _PAGE_URL = re.compile(r"Page URL:\s*(\S+)")
+_PAGE_TITLE = re.compile(r"Page Title:\s*(.+?)\s*$", re.MULTILINE)
 _ERROR = re.compile(r"^(?:###\s*)?Error\b", re.IGNORECASE | re.MULTILINE)
 _OWN_BROWSER = re.compile(
     r"\b(?:my|the user'?s|in my|on my)\s+(?:own\s+)?(?:browser|chrome|edge|tab|tabs|open tab)\b|\bthis tab\b|\bmy current tab\b",
@@ -134,6 +135,22 @@ def page_url(snapshot: str) -> str:
     return m.group(1) if m else ""
 
 
+def page_title(snapshot: str) -> str:
+    m = _PAGE_TITLE.search(str(snapshot or ""))
+    return m.group(1).strip() if m else ""
+
+
+def page_meta(snapshot: str) -> dict:
+    text = str(snapshot or "")
+    url = page_url(text)
+    title = page_title(text)
+    return {
+        "url": url,
+        "title": title,
+        "has_page": bool(url or title or "[ref=" in text),
+    }
+
+
 def default_config(env: Optional[dict] = None) -> Any:
     from nikki.core.mcp.server_config import MCPServerConfig
 
@@ -180,6 +197,9 @@ class UserBrowserAdapter:
     def __init__(self, link: Any = None) -> None:
         self._link = link if link is not None else _TextLink()
         self.last_snapshot = ""
+        self.last_url = ""
+        self.last_title = ""
+        self.has_page = False
 
     def handles(self, tool: str) -> bool:
         return tool in TOOLS
@@ -192,18 +212,31 @@ class UserBrowserAdapter:
         return [SCHEMAS[n] for n in wanted if n in SCHEMAS]
 
     def _raw(self, tool: str, args: dict) -> ToolOutcome:
+        prev_snap = self.last_snapshot
+        prev_url = self.last_url
         res = self._link.call(TOOLS[tool], args)
         text = str(res.get("for_model") or "")
         data: dict = {}
-        if res.get("ok") and ("[ref=" in text or "Page URL:" in text):
+        if res.get("ok") and ("[ref=" in text or "Page URL:" in text or "Page Title:" in text):
             self.last_snapshot = text
-            data["url"] = page_url(text)
+            meta = page_meta(text)
+            self.last_url = meta["url"]
+            self.last_title = meta["title"]
+            self.has_page = meta["has_page"]
+            data.update(meta)
+            if tool in ("mybrowser_click", "mybrowser_type", "mybrowser_press", "mybrowser_navigate", "mybrowser_back"):
+                url_changed = bool(meta["url"] and prev_url and meta["url"] != prev_url)
+                data["url_changed"] = url_changed
+                data["changed"] = bool(url_changed or (prev_snap and text != prev_snap))
         if len(text) > _SNAPSHOT_CAP:
             text = text[:_SNAPSHOT_CAP] + "\n[more not shown]"
         return ToolOutcome(ok=bool(res.get("ok")), for_model=text, data=data, error=res.get("error"))
 
     def snapshot(self) -> ToolOutcome:
-        return self._raw("mybrowser_snapshot", {})
+        out = self._raw("mybrowser_snapshot", {})
+        if out.ok and self.last_snapshot:
+            out.data.setdefault("refs", list(parse_refs(self.last_snapshot).values()))
+        return out
 
     def inspect(self, ref: str) -> tuple[Optional[dict], ToolOutcome]:
         snap = self.snapshot()
@@ -242,7 +275,12 @@ class UserBrowserAdapter:
         return self._raw(tool, {})
 
     def context(self) -> dict:
-        return {"alive": getattr(self._link, "status", "") == "connected"}
+        return {
+            "alive": getattr(self._link, "status", "") == "connected",
+            "url": self.last_url,
+            "title": self.last_title,
+            "has_page": self.has_page,
+        }
 
     def close(self) -> None:
         close = getattr(self._link, "close", None)

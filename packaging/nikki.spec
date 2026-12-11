@@ -1,11 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for building standalone Windows Nikki bundle (Phase 3)."""
+"""PyInstaller spec for building standalone Nikki bundle (Windows, Linux/Ubuntu, macOS)."""
 
 import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 ROOT = Path(SPECPATH).parent
+
+
+def _safe_collect_data(pkg: str):
+    try:
+        return collect_data_files(pkg)
+    except Exception:
+        return []
+
+
+def _safe_collect_libs(pkg: str):
+    try:
+        return collect_dynamic_libs(pkg)
+    except Exception:
+        return []
+
 
 datas = [
     (str(ROOT / "nikki" / "assets"), "nikki/assets"),
@@ -23,11 +38,11 @@ for _pkg in (
     "sounddevice",
     "mcp",
 ):
-    datas += collect_data_files(_pkg)
+    datas += _safe_collect_data(_pkg)
 
 binaries = []
 for _bin_pkg in ("ctranslate2", "litert_lm", "onnxruntime"):
-    binaries += collect_dynamic_libs(_bin_pkg)
+    binaries += _safe_collect_libs(_bin_pkg)
 
 hiddenimports = [
     "pyaudio",
@@ -45,10 +60,6 @@ hiddenimports = [
     "onnxruntime",
     "playwright",
     "psutil",
-    "pycaw",
-    "comtypes",
-    "comtypes.client",
-    "uiautomation",
     "pyperclip",
     "requests",
     "bs4",
@@ -69,17 +80,25 @@ hiddenimports = [
     "mcp.server.mcpserver",
     "anyio",
     "anyio._backends._asyncio",
-    "win32gui",
-    "win32process",
-    "win32con",
-    "win32com",
-    "pythoncom",
-    "pywintypes",
     "nikki.ai.local_llm_server",
-    "nikki.core.mcp.servers.windows_automation_server",
     "nikki.core.mcp.servers.dev_tools_server",
     "nikki.core.mcp.servers.browser_mcp_server",
 ]
+
+if sys.platform == "win32":
+    hiddenimports += [
+        "pycaw",
+        "comtypes",
+        "comtypes.client",
+        "uiautomation",
+        "win32gui",
+        "win32process",
+        "win32con",
+        "win32com",
+        "pythoncom",
+        "pywintypes",
+        "nikki.core.mcp.servers.windows_automation_server",
+    ]
 
 excludes = [
     "phonemizer",
@@ -175,22 +194,30 @@ def _allowed_entry(item) -> bool:
 
 a.binaries = [item for item in a.binaries if _allowed_entry(item)]
 
-_PY_DLLS = Path(sys.base_prefix) / "DLLs"
-_OPENSSL = ("libssl-3-x64.dll", "libcrypto-3-x64.dll", "libssl-3.dll", "libcrypto-3.dll")
+if sys.platform == "win32":
+    _PY_DLLS = Path(sys.base_prefix) / "DLLs"
+    _OPENSSL = ("libssl-3-x64.dll", "libcrypto-3-x64.dll", "libssl-3.dll", "libcrypto-3.dll")
 
+    def _python_openssl(item):
+        dest, src, kind = item
+        own = _PY_DLLS / Path(dest).name
+        if Path(dest).name.lower() in _OPENSSL and own.is_file():
+            return (dest, str(own), kind)
+        return item
 
-def _python_openssl(item):
-    dest, src, kind = item
-    own = _PY_DLLS / Path(dest).name
-    if Path(dest).name.lower() in _OPENSSL and own.is_file():
-        return (dest, str(own), kind)
-    return item
-
-
-a.binaries = [_python_openssl(item) for item in a.binaries]
+    a.binaries = [_python_openssl(item) for item in a.binaries]
 
 a.datas = [item for item in a.datas if _allowed_entry(item)]
 pyz = PYZ(a.pure)
+
+if sys.platform == "win32":
+    _icon_path = ROOT / "nikki" / "assets" / "nikki.ico"
+elif sys.platform == "darwin":
+    _icon_path = ROOT / "nikki" / "assets" / "nikki.icns"
+else:
+    _icon_path = ROOT / "nikki" / "assets" / "nikki.png"
+
+_exe_icon = str(_icon_path) if _icon_path.is_file() else None
 
 exe = EXE(
     pyz,
@@ -201,9 +228,9 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=(sys.platform == "win32"),
     console=False,
-    icon=str(ROOT / "nikki" / "assets" / "nikki.ico"),
+    icon=_exe_icon,
 )
 
 coll = COLLECT(
@@ -211,7 +238,22 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=(sys.platform == "win32"),
     upx_exclude=[],
     name="Nikki_App",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="Nikki.app",
+        icon=_exe_icon,
+        bundle_identifier="com.nikki.companion",
+        info_plist={
+            "CFBundleDisplayName": "Nikki",
+            "CFBundleShortVersionString": "4.0.0",
+            "NSHighResolutionCapable": True,
+            "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",
+            "NSCameraUsageDescription": "Nikki uses your camera for optional face-gate and hand-gesture controls.",
+        },
+    )

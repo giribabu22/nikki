@@ -3,6 +3,7 @@ a tool plan, or a conversational reply."""
 from __future__ import annotations
 
 import contextlib
+import queue
 import sys
 import difflib
 import random
@@ -541,27 +542,123 @@ def _interview_done_check(state: NikkiState):
     return _check
 
 
+def _event_check(state: NikkiState, name: str):
+    """Check-and-clear callable over state.<name> (a threading.Event), cleared
+    once up front so a press left over from an earlier session can't fire."""
+    event = getattr(state, name, None)
+    if event is not None:
+        event.clear()
+
+    def _check() -> bool:
+        if event is not None and event.is_set():
+            event.clear()
+            return True
+        return False
+
+    return _check
+
+
+def _take_typed_answer(state: NikkiState) -> str | None:
+    """An answer typed on the Interview page instead of spoken, if one is
+    waiting (the page also cancels the open listen, so it arrives at once)."""
+    typed = getattr(state, "interview_typed_answers", None)
+    if typed is None:
+        return None
+    try:
+        return typed.get_nowait().strip() or None
+    except queue.Empty:
+        return None
+
+
+_CUE_WAV: bytes | None = None
+
+
+def _your_turn_cue() -> None:
+    """A soft two-note chime as the mic opens, so it's clear when to start
+    talking without watching the screen. Quiet, 0.16 s, and synchronous so
+    it finishes before recording starts. Windows only; silent when there is
+    no voice output (tests, headless)."""
+    global _CUE_WAV
+    try:
+        import winsound
+    except ImportError:
+        return
+    if not tts.voice_available():
+        return
+    if _CUE_WAV is None:
+        import io
+        import math
+        import struct
+        import wave
+
+        rate = 22050
+        frames = bytearray()
+        for hz, dur in ((660, 0.07), (880, 0.09)):
+            count = int(rate * dur)
+            for k in range(count):
+                fade = min(1.0, k / 300, (count - k) / 300)
+                frames += struct.pack("<h", int(2600 * fade * math.sin(2 * math.pi * hz * k / rate)))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(rate)
+            wav.writeframes(bytes(frames))
+        _CUE_WAV = buf.getvalue()
+    try:
+        winsound.PlaySound(_CUE_WAV, winsound.SND_MEMORY)
+    except Exception:
+        pass
+
+
 def _interview_listen(state: NikkiState):
     """A listen_fn for interview answers -- gives a generous phrase limit (120s)
     and an extended pause_threshold (3.2s) so a candidate can naturally pause,
-    breathe, or formulate their thoughts without being cut off mid-answer."""
+    breathe, or formulate their thoughts without being cut off mid-answer.
+    An answer typed on the Interview page takes the place of speech."""
     bus = state.bus
     level_meter = getattr(state, "level_meter", None)
 
     def _listen():
+        typed = _take_typed_answer(state)
+        if typed:
+            return typed
         if bus is not None:
             bus.publish("state_changed", status="listening")
+        _your_turn_cue()
         if level_meter is not None:
             level_meter.start()
         try:
-            return stt.listen(phrase_time_limit=120, timeout=25, pause_threshold=3.2)
+            heard = stt.listen(phrase_time_limit=120, timeout=25, pause_threshold=3.2)
         finally:
             if level_meter is not None:
                 level_meter.stop()
             if bus is not None:
                 bus.publish("state_changed", status="thinking")
+        return _take_typed_answer(state) or heard
 
     return _listen
+
+
+def interview_hooks(state: NikkiState) -> dict:
+    """Everything run_interview needs to talk, listen and take button presses
+    on the real mic and Hub -- one place, so every way of starting an
+    interview (voice, menu, weak topic, revise, practice offer) behaves the
+    same."""
+    while _take_typed_answer(state):  # nothing typed for an earlier session carries over
+        pass
+    return dict(
+        bus=state.bus,
+        extend_check_fn=_interview_extend_check(state),
+        stop_check_fn=_interview_stop_check(state),
+        repeat_check_fn=_interview_repeat_check(state),
+        done_check_fn=_interview_done_check(state),
+        skip_check_fn=_event_check(state, "interview_skip_event"),
+        hint_check_fn=_event_check(state, "interview_hint_event"),
+        pause_check_fn=_event_check(state, "interview_pause_event"),
+        ask_fn=_interview_ask,
+        react_fn=_interview_react,
+    )
 
 
 def _play_gated_game(state: NikkiState, play, game: str | None = None) -> None:
@@ -843,13 +940,7 @@ def _answer_practice_offer(spoken_text: str, text: str, thread, state: NikkiStat
         _interview_say,
         state.interviews,
         recall_hint=recall_hint,
-        bus=state.bus,
-        extend_check_fn=_interview_extend_check(state),
-        stop_check_fn=_interview_stop_check(state),
-        repeat_check_fn=_interview_repeat_check(state),
-        done_check_fn=_interview_done_check(state),
-        ask_fn=_interview_ask,
-        react_fn=_interview_react,
+        **interview_hooks(state),
     )
     return "yes"
 

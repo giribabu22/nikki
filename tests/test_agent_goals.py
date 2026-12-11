@@ -38,3 +38,84 @@ def test_classifier_fallback_handles_do_ask_chat():
 
     g_chat = goals.parse("hello there", allow_llm=True, classifier=lambda _: "nonsense")
     assert g_chat.kind == "chat" and not g_chat.wants_action
+
+
+def test_apps_and_hybrid_goals_parse():
+    g_app = goals.parse("open Notepad and type hello")
+    assert g_app.domain == "apps" and g_app.kind == "task" and g_app.source == "app_goal" and g_app.wants_action
+
+    g_win = goals.parse("list open windows")
+    assert g_win.domain == "apps" and g_win.wants_action
+
+    g_hybrid_web = goals.parse("download the invoice from amazon and move it to Documents/Invoices")
+    assert g_hybrid_web.domain == "hybrid" and g_hybrid_web.wants_action
+
+    g_hybrid_app = goals.parse("open flipkart and paste the price into Notepad")
+    assert g_hybrid_app.domain == "hybrid" and g_hybrid_app.wants_action
+
+
+def test_control_decouples_files_and_apps_from_browser_agent(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nikki.agent import approvals, control, store as store_mod, task_runner
+    from nikki.agent.approvals import ApprovalBroker
+    from nikki.agent.policy_file import AgentPolicy
+    from nikki.agent.store import AgentStore
+    from nikki.agent.task_runner import TaskRunner
+    from nikki.core import permissions
+    from nikki.core.bus import EventBus
+    from nikki.core.intents import REGISTRY
+    from test_agent_task_runner import FakeBrowser, Script, finish
+
+    perms = {"browser_agent": False, "personal_info": True, "win_control": True}
+    monkeypatch.setattr(permissions, "get_all_permissions", lambda: dict(perms))
+    monkeypatch.setattr(permissions, "is_granted", lambda k: bool(perms.get(k, False)))
+    monkeypatch.setattr(control, "_brain_can_act", lambda: True)
+    monkeypatch.setattr(control, "_wired_state", None)
+    monkeypatch.setattr(control, "_speech_listener", None)
+    monkeypatch.setattr(control, "_dialog_presenter", lambda b: (lambda req: None))
+    monkeypatch.setattr(control, "_install_chip", lambda r, s: None)
+
+    assert "run_task" in [t["function"]["name"] for t in control.planner_tools("rename the PDFs in Downloads by date")]
+    assert "run_task" in [t["function"]["name"] for t in control.planner_tools("open Notepad and type hello")]
+    assert "run_task" not in [t["function"]["name"] for t in control.planner_tools("set a timer")]
+
+    cmd = control.command_text({"goal": "open Notepad and type hello", "kind": "interactive"})
+    assert cmd == "agent task: open Notepad and type hello"
+    matched = REGISTRY.match(cmd)
+    assert matched is not None and matched[0].name == "AGENT_TASK"
+    assert REGISTRY.match("start a desktop task: open Notepad and type hello")[0].name == "AGENT_TASK"
+
+    st = AgentStore(tmp_path / "a.db", key=b"k" * 32)
+    broker = ApprovalBroker(st)
+    approvals.reset_shared_for_tests(broker)
+    runner = TaskRunner(
+        step_model=Script(finish("Done.")),
+        adapters={"browser": FakeBrowser()},
+        store=st,
+        broker=broker,
+        policy_loader=lambda: AgentPolicy(),
+    )
+    task_runner.reset_shared_for_tests(runner)
+    hub = []
+    bus = EventBus()
+    bus.subscribe("open_hub", lambda **kw: hub.append(kw))
+    state = SimpleNamespace(bus=bus, threads=None, muted=False)
+    try:
+        ok, msg, tid = control.start_for_api("rename PDFs in Downloads by date", state=state)
+        assert ok and tid and "files" in msg.lower()
+        assert runner.join(5)
+
+        ok2, msg2 = control.start(state, "open Notepad and type hello")
+        assert ok2 and "desktop apps" in msg2.lower()
+        assert runner.join(5)
+
+        perms["win_control"] = False
+        ok3, _ = control.start(state, "open Notepad and type hello")
+        assert not ok3 and hub[-1] == {"page": "permissions", "focus": "win_control"}
+
+        ok4, _ = control.start(state, "download invoice from amazon and move it to Documents")
+        assert not ok4 and hub[-1] == {"page": "permissions", "focus": "browser_agent"}
+    finally:
+        task_runner.reset_shared_for_tests(None)
+        approvals.reset_shared_for_tests(None)
+        st.close()

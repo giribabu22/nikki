@@ -110,6 +110,11 @@ _BROWSER = _specs("browser", [
     ("browser_press", C, "browser_agent", LOW),
     ("browser_download", C, "browser_agent", LOW),
     ("browser_close", N, "browser_agent", LOW),
+    ("browser_scroll", N, "browser_agent", LOW),
+    ("browser_hover", N, "browser_agent", LOW),
+    ("browser_wait", R, "browser_agent", LOW),
+    ("browser_screenshot", R, "browser_agent", LOW),
+    ("browser_save_state", R, "browser_agent", LOW),
 ])
 
 _LOCAL = _specs("windows", [
@@ -125,6 +130,11 @@ _LOCAL = _specs("windows", [
     ("app_controls", R, "win_control", LOW),
     ("app_click", C, "win_control", MED),
     ("app_type", I, "win_control", LOW),
+    ("list_windows", R, "win_control", LOW),
+    ("app_inspect", R, "win_control", LOW),
+    ("window_manage", N, "win_control", LOW),
+    ("app_hotkey", C, "win_control", MED),
+    ("app_send_keys", I, "win_control", MED),
     ("clipboard_read", R, "personal_info", LOW),
     ("clipboard_write", I, "personal_info", LOW),
 ])

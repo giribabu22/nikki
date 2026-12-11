@@ -220,7 +220,7 @@ def test_describe_stats_all_unscored_says_so():
     store._sessions = [{"topic": "python", "score": None, "scored_by": None}]
     text = interview.describe_stats(store)
     assert "none were scored" in text
-    assert "NIKKI_LLM_API_KEY" in text
+    assert "Brain page" in text and "NIKKI_" not in text  # spoken aloud: no env-var names
 
 
 def test_run_interview_offline_uses_bank_and_persists(tmp_path, monkeypatch):
@@ -248,7 +248,7 @@ def test_run_interview_offline_uses_bank_and_persists(tmp_path, monkeypatch):
     assert record["level"] == "beginner"
     assert store.sessions() == [record]
     assert sum(1 for line in said if line in record["questions"]) == 2
-    assert "NIKKI_LLM_API_KEY" in said[-1]
+    assert "Brain page" in said[-1] and "NIKKI_" not in said[-1]
 
 
 def test_run_interview_offline_never_repeats_a_question_in_session(tmp_path, monkeypatch):
@@ -621,3 +621,271 @@ def test_topics_line_lists_every_topic():
         if topic != "general":
             assert topic in line
     assert "senior" in line
+
+
+# --- following the user's configuration, and not repeating across sessions ---
+
+from nikki.core.profile import Profile, Project  # noqa: E402
+
+
+def _profile(**overrides):
+    base = dict(
+        name="Sam", title="Backend engineer", default_level="senior",
+        projects=[Project(name="ALMS"), Project(name="Access Hub")],
+        target_roles=["Senior Backend Engineer"],
+        focus_topics=["node.js", "system design", "postgresql", "leadership"],
+    )
+    base.update(overrides)
+    return Profile(**base)
+
+
+def _use_profile(monkeypatch, profile):
+    monkeypatch.setattr(interview.user_profile, "load", lambda path=None: profile)
+    monkeypatch.setattr(interview.user_profile, "reload", lambda: profile)
+
+
+def test_aliases_match_whole_words_only():
+    config = interview.parse_config("start a leadership interview")
+    assert config.topic == "leadership" and config.level == "intermediate"
+    assert interview.parse_config("start a javascript interview").topic == "general"
+    assert interview.parse_config("start a three question interview").topic == "general"
+
+
+def test_topic_words_dont_double_as_the_type():
+    config = interview.parse_config("start a 15 minute senior system design technical interview")
+    assert config.topic == "system design" and config.itype == "technical"
+
+
+def test_parse_config_reads_the_profile_fresh(monkeypatch):
+    _use_profile(monkeypatch, _profile(default_level="lead"))
+    assert interview.parse_config("start interview").level == "lead"
+
+
+def test_general_request_is_planned_from_profile_focus_topics(monkeypatch):
+    profile = _profile()
+    plan = interview._plan_areas(interview.InterviewConfig(itype="mixed"), 4, profile=profile)
+    assert plan[0] == interview.EXPERIENCE
+    assert set(plan[1:]) <= set(profile.focus_topics)
+    assert len(set(plan)) == 4
+
+    technical = interview._plan_areas(interview.InterviewConfig(itype="technical"), 4, profile=profile)
+    assert "leadership" not in technical and interview.EXPERIENCE not in technical
+
+    behavioral = interview._plan_areas(interview.InterviewConfig(itype="behavioral"), 2, profile=profile)
+    assert behavioral[0] == interview.EXPERIENCE and behavioral[1] == "leadership"
+
+    named = interview._plan_areas(interview.InterviewConfig(topic="redis"), 3, profile=profile)
+    assert named == ["redis"] * 3
+
+
+def test_plan_rotates_to_the_least_recently_practiced_areas(tmp_path):
+    store = interview.InterviewStore(tmp_path / "i.json")
+    store._sessions = [{"topic": "general", "areas": ["node.js", "system design"]}]
+    profile = _profile(projects=[], name="", title="")  # no profile questions
+    plan = interview._plan_areas(interview.InterviewConfig(itype="technical"), 2, store=store, profile=profile)
+    assert plan == ["postgresql", "node.js"]
+
+
+def test_no_profile_falls_back_to_general():
+    plan = interview._plan_areas(interview.InterviewConfig(), 3, profile=Profile())
+    assert plan == ["general"] * 3
+
+
+def test_pick_question_prefers_questions_not_asked_in_earlier_sessions():
+    config = interview.InterviewConfig(topic="react", level="beginner")
+    bank = interview._QUESTION_BANK["react"]
+    seen = {q: 0 for q in bank[:3]}
+    picked = interview._pick_question("react", config, set(), seen, rng=random.Random(0))
+    assert picked == bank[3]
+
+
+def test_coding_type_asks_spoken_coding_prompts():
+    config = interview.InterviewConfig(topic="python", itype="coding")
+    picked = interview._pick_question("python", config, set(), {}, rng=random.Random(0))
+    assert picked in interview._CODING_BANK["python"] + interview._CODING_GENERAL
+
+
+def test_run_interview_follows_the_profile_and_records_areas(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    _use_profile(monkeypatch, _profile())
+    store = interview.InterviewStore(tmp_path / "i.json")
+    config = interview.parse_config("start a 15 minute interview")
+    said = []
+    record = interview.run_interview(config, Scripted([]), said.append, store, rng=random.Random(4))
+
+    assert record["level"] == "senior"
+    assert len(record["areas"]) == 4
+    assert record["areas"][0] == interview.EXPERIENCE
+    assert "covering" in said[0] and "node.js" in said[0]
+    project_qs = [q for q in record["questions"] if "ALMS" in q or "Access Hub" in q]
+    assert project_qs, record["questions"]
+
+
+def test_back_to_back_sessions_ask_different_questions(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    _use_profile(monkeypatch, _profile())
+    store = interview.InterviewStore(tmp_path / "i.json")
+    first = interview.run_interview(interview.parse_config("start interview"), Scripted([]),
+                                    lambda _t: None, store, rng=random.Random(1))
+    second = interview.run_interview(interview.parse_config("start interview"), Scripted([]),
+                                     lambda _t: None, store, rng=random.Random(1))
+    assert not set(first["questions"]) & set(second["questions"])
+
+
+def test_answers_that_mention_repeat_or_stop_are_still_answers():
+    assert not interview._wants_repeat("we repeat the request with exponential backoff until it succeeds")
+    assert not interview._wants_repeat("sorry I don't know")
+    assert not interview._wants_to_stop("I'd stop the consumer and call process exit once the queue drains")
+    assert not interview._wants_to_stop("you cancel the request with an AbortController")
+    assert interview._wants_repeat("repeat please")
+    assert interview._wants_repeat("sorry, what was the question?")
+    assert interview._wants_to_stop("stop")
+    assert interview._wants_to_stop("okay can we end the interview now")
+
+
+def test_run_interview_waits_once_on_silence(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    config = interview.InterviewConfig(topic="python", duration_min=5)
+    listen = Scripted(["", "my answer after a pause", "second answer"])
+    said = []
+    record = interview.run_interview(config, listen, said.append, store, rng=random.Random(0))
+    assert record["answers"][0] == "my answer after a pause"
+    assert any("still listening" in s for s in said)
+
+
+def test_llm_question_is_steered_to_the_area_and_away_from_old_questions(monkeypatch):
+    captured = []
+
+    def fake_chat(messages, **_kw):
+        captured.append(messages)
+        return "How would you index a table queried by status and date?"
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    config = interview.InterviewConfig(level="senior", areas=["postgresql", "leadership"])
+    got = interview._llm_question(config, [], area="postgresql", avoid=["What's a deadlock?"])
+    assert got.startswith("How would you index")
+    system, user = captured[0][0]["content"], captured[0][1]["content"]
+    assert "postgresql and leadership" in system and "senior" in system
+    assert "must be about postgresql" in user
+    assert "What's a deadlock?" in user
+
+
+def test_llm_question_retries_when_it_repeats_an_earlier_session(monkeypatch):
+    replies = iter(["What's a deadlock?", "How do you tune autovacuum?"])
+    monkeypatch.setattr(llm, "chat", lambda messages, **_kw: next(replies))
+    got = interview._llm_question(interview.InterviewConfig(), [], avoid=["What's a deadlock?"])
+    assert got == "How do you tune autovacuum?"
+
+
+def test_recent_questions_filters_by_area(tmp_path):
+    store = interview.InterviewStore(tmp_path / "i.json")
+    store._sessions = [
+        {"topic": "redis", "questions": ["R1"]},
+        {"topic": "general", "areas": ["aws", "experience"], "questions": ["A1", "E1"]},
+    ]
+    assert store.recent_questions(["aws"]) == ["E1", "A1"]
+    assert store.recent_questions(["redis"]) == ["R1"]
+
+
+def test_describe_session_reads_naturally():
+    named = interview.InterviewConfig(topic="node.js", level="senior", itype="technical", areas=["node.js"])
+    assert interview.describe_session(named) == "a senior technical interview on node.js"
+    general = interview.InterviewConfig(level="intermediate", areas=["experience", "aws"])
+    assert interview.describe_session(general) == "an intermediate interview covering your own projects and aws"
+
+
+# --- voice commands: skip, hint, pause, and answers that only mention them ---
+
+
+def test_command_words_inside_answers_stay_answers():
+    for answer in ("my answer after a pause", "I'd pass it by reference", "exit the loop early",
+                   "we repeat it", "the next step is caching", "a hint of latency"):
+        assert not interview._wants_pause(answer)
+        assert not interview._wants_skip(answer)
+        assert not interview._wants_to_stop(answer)
+        assert not interview._wants_repeat(answer)
+        assert not interview._wants_hint(answer)
+    assert interview._wants_skip("okay skip") and interview._wants_skip("next question please")
+    assert interview._wants_hint("can I get a hint") and interview._wants_hint("hint please")
+    assert interview._wants_pause("can we pause") and interview._wants_pause("pause")
+    assert interview._wants_repeat("sorry, what?")
+
+
+def test_skip_moves_on_and_is_recorded(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    config = interview.InterviewConfig(topic="python", duration_min=5)
+    record = interview.run_interview(config, Scripted(["skip this one", "a real second answer"]),
+                                     lambda _t: None, store, rng=random.Random(0))
+    assert record["skipped"] == [True, False]
+    assert record["answers"][0] == ""
+    assert record["feedback"][0] in interview._SKIP_ACKS
+
+
+def test_hint_is_spoken_then_the_mic_reopens_for_the_answer(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    config = interview.InterviewConfig(topic="node.js", duration_min=5)
+    said, bus = [], RecordingBus()
+    record = interview.run_interview(config, Scripted(["give me a hint", "streams and backpressure", "two"]),
+                                     said.append, store, rng=random.Random(0), bus=bus)
+    assert any(line.startswith("Here's a nudge") for line in said)
+    assert record["answers"][0] == "streams and backpressure"
+    assert record["hints"] == [1, 0]
+    assert "interview_hint" in [name for name, _ in bus.events]
+
+
+def test_hint_button_counts_like_saying_hint(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    presses = iter([True])
+    record = interview.run_interview(
+        interview.InterviewConfig(topic="redis", duration_min=5), Scripted(["answer one", "answer two"]),
+        lambda _t: None, store, rng=random.Random(0), hint_check_fn=lambda: next(presses, False),
+    )
+    assert record["hints"][0] == 1 and record["answers"][0] == "answer one"
+
+
+def test_pause_waits_then_repeats_the_question(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    said = []
+    record = interview.run_interview(
+        interview.InterviewConfig(topic="python", duration_min=5),
+        Scripted(["can we pause", "okay I'm ready", "first answer", "second answer"]),
+        said.append, store, rng=random.Random(0),
+    )
+    assert any("say 'ready'" in s for s in said)
+    assert any("question again" in s for s in said)
+    assert record["answers"] == ["first answer", "second answer"]
+    assert record["questions"][0] in said  # asked, then asked again after the pause
+    assert said.count(record["questions"][0]) == 2
+
+
+def test_offline_hint_nudges_without_echoing_the_question():
+    hint = interview._offline_hint("How does the event loop handle I/O?", "node.js")
+    assert hint.startswith("Here's a nudge") and "event loop" not in hint
+    assert "STAR" in interview._offline_hint("Tell me about ALMS", interview.EXPERIENCE)
+
+
+def test_new_users_hear_the_voice_commands_once_they_know_them_they_dont(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    store = interview.InterviewStore(tmp_path / "i.json")
+    said = []
+    interview.run_interview(interview.InterviewConfig(topic="python", duration_min=5), Scripted([]),
+                            said.append, store, rng=random.Random(0))
+    assert interview._VOICE_TIP in said[0]
+    store._sessions += [{"topic": "x"}, {"topic": "y"}]
+    said.clear()
+    interview.run_interview(interview.InterviewConfig(topic="python", duration_min=5), Scripted([]),
+                            said.append, store, rng=random.Random(0))
+    assert interview._VOICE_TIP not in said[0]
+
+
+def test_hints_lower_the_offline_score():
+    t = {"question": "How do streams work?", "answer": "streams buffer chunks and apply backpressure in node", "area": "node.js"}
+    config = interview.InterviewConfig(topic="node.js")
+    plain = interview._concept_summary(config, [t])["overall_score"]
+    nudged = interview._concept_summary(config, [{**t, "hints": 2}])["overall_score"]
+    assert nudged == max(0, plain - 20)

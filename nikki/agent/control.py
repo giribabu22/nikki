@@ -15,8 +15,16 @@ from typing import Any, Optional
 log = logging.getLogger(__name__)
 
 PERMISSION = "browser_agent"
+FILES_PERMISSION = "personal_info"
+APPS_PERMISSION = "win_control"
 REFUSAL = (
     "Web tasks are switched off. Turn on 'Do web tasks for me' in the Hub's Permissions, then ask me again."
+)
+FILES_REFUSAL = (
+    "File tasks are switched off. Turn on 'Personal info, calendar and memory' in the Hub's Permissions, then ask me again."
+)
+APPS_REFUSAL = (
+    "Desktop app tasks are switched off. Turn on 'Control app windows' in the Hub's Permissions, then ask me again."
 )
 _RESEARCH_WORDS = re.compile(
     r"\b(research|compare|comparison|find out|look up|look into|what(?:'s| is| are) the (?:price|cost|best)|"
@@ -68,6 +76,43 @@ def enabled() -> bool:
         return False
 
 
+def _perm_granted(name: str) -> bool:
+    try:
+        from nikki.core import permissions
+
+        return bool(permissions.is_granted(name))
+    except Exception:
+        return False
+
+
+def _goal_domain(goal: str) -> str:
+    try:
+        from nikki.agent import goals
+
+        return goals.parse(goal).domain
+    except Exception:
+        return "general"
+
+
+def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str, str]:
+    domain = "web" if kind == "research" else _goal_domain(goal)
+    if domain == "files":
+        return (True, "", "") if _perm_granted(FILES_PERMISSION) else (False, FILES_PERMISSION, FILES_REFUSAL)
+    if domain == "apps":
+        return (True, "", "") if _perm_granted(APPS_PERMISSION) else (False, APPS_PERMISSION, APPS_REFUSAL)
+    if domain == "hybrid":
+        if not enabled():
+            return False, PERMISSION, REFUSAL
+        from nikki.agent import goals
+
+        if goals._APP_TASK_RE.search(goal or "") and not _perm_granted(APPS_PERMISSION):
+            return False, APPS_PERMISSION, APPS_REFUSAL
+        if goals._FILE_TASK_RE.search(goal or "") and not _perm_granted(FILES_PERMISSION):
+            return False, FILES_PERMISSION, FILES_REFUSAL
+        return True, "", ""
+    return (True, "", "") if enabled() else (False, PERMISSION, REFUSAL)
+
+
 def task_kind(goal: str) -> str:
     text = goal or ""
     if _RESEARCH_WORDS.search(text) and not _ACTION_WORDS.search(text):
@@ -78,6 +123,13 @@ def task_kind(goal: str) -> str:
 def planner_tools(user_query: str = "") -> list[dict]:
     if enabled() or _WEB_WORDS.search(user_query or ""):
         return [RUN_TASK_TOOL]
+    domain = _goal_domain(user_query or "")
+    if domain == "files" and _perm_granted(FILES_PERMISSION):
+        return [RUN_TASK_TOOL]
+    if domain == "apps" and _perm_granted(APPS_PERMISSION):
+        return [RUN_TASK_TOOL]
+    if domain == "hybrid":
+        return [RUN_TASK_TOOL]
     return []
 
 
@@ -86,6 +138,8 @@ def command_text(args: dict) -> str:
     kind = str((args or {}).get("kind") or "").strip().lower()
     if kind == "research":
         return f"web research: {goal}"
+    if _goal_domain(goal) in ("files", "apps"):
+        return f"agent task: {goal}"
     return f"web task: {goal}"
 
 
@@ -231,16 +285,23 @@ def sync_user_browser(runner: Any) -> None:
 def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list[str]] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
-        return False, "What should I do on the web?"
-    if not enabled():
-        _open_hub(state, "permissions", PERMISSION)
-        return False, REFUSAL
+        return False, "What should I do?"
+    ok_perm, focus_perm, refusal = _check_permission(goal, kind)
+    if not ok_perm:
+        _open_hub(state, "permissions", focus_perm)
+        return False, refusal
     if not _brain_can_act():
         return False, NO_TOOLS_BRAIN
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
-    kind = kind if kind in ("research", "interactive") else task_kind(goal)
+    domain = _goal_domain(goal)
+    if kind in ("research", "interactive"):
+        pass
+    elif domain in ("files", "apps"):
+        kind = "interactive"
+    else:
+        kind = task_kind(goal)
     sync_user_browser(runner)
     _wire(state, runner)
     try:
@@ -250,11 +311,24 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
         return False, f"I couldn't start that task ({type(exc).__name__})."
     if kind == "research":
         return True, "On it. I'll look that up in my browser and tell you what I find."
+    if domain == "files":
+        return True, "On it. I'll handle those files and ask before anything destructive." + small_brain_note(kind)
+    if domain == "apps":
+        return True, "On it. I'll work with your desktop apps and ask before acting." + small_brain_note(kind)
+    if domain == "hybrid":
+        return True, "On it. I'll work across the web and your desktop and ask before anything important." + small_brain_note(kind)
     from nikki.agent import user_browser
 
     if "user_browser" in getattr(runner, "adapters", {}) and user_browser.mentions_own_browser(goal):
         return True, "On it. I'll work in the tab you shared and ask before every click or anything I type."
     return True, "On it. I'll work in my own browser window and ask before anything important." + small_brain_note(kind)
+
+
+def start_for_api(goal: str, kind: Optional[str] = None, state: Any = None) -> tuple[bool, str, str]:
+    ok, msg = start(state, goal, kind)
+    runner = _runner(create=False)
+    task_id = str(getattr(runner, "task_id", "") or "") if ok and runner is not None else ""
+    return ok, msg, task_id
 
 
 def pause(reason: str = "You paused the task.") -> tuple[bool, str]:
@@ -281,6 +355,32 @@ def resume() -> tuple[bool, str]:
     if not runner.resume():
         return False, "The task isn't paused."
     return True, "Resuming."
+
+
+def resume_task(task_id: str = "", state: Any = None) -> tuple[bool, str]:
+    runner = _runner()
+    if runner.active:
+        return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
+    store = getattr(runner, "store", None)
+    row = store.get_resumable_task(task_id or None) if store is not None and hasattr(store, "get_resumable_task") else None
+    if row is None:
+        return False, "There's no interrupted task to resume."
+    goal = str(row.get("user_request") or "").strip()
+    kind = str(row.get("task_type") or "") or None
+    ok_perm, focus_perm, refusal = _check_permission(goal, kind)
+    if not ok_perm:
+        _open_hub(state, "permissions", focus_perm)
+        return False, refusal
+    if not _brain_can_act():
+        return False, NO_TOOLS_BRAIN
+    sync_user_browser(runner)
+    _wire(state, runner)
+    try:
+        runner.resume_task(row["id"])
+    except Exception as exc:
+        log.exception("could not resume agent task")
+        return False, f"I couldn't resume that task ({type(exc).__name__})."
+    return True, f"Resuming '{goal}'."
 
 
 def stop() -> tuple[bool, str]:

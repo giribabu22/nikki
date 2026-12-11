@@ -48,7 +48,8 @@ async def _call(fn: Callable[[], Awaitable[dict]], describe: Callable[[dict], st
     text = describe(data)
     if notes:
         text = f"{text}\n" + "\n".join(notes)
-    return _out(True, text, **data)
+    extra = {k: v for k, v in data.items() if k not in ("ok", "for_model", "error")}
+    return _out(True, text, **extra)
 
 
 @server.tool()
@@ -103,6 +104,15 @@ async def browser_read(max_chars: int = 3000) -> str:
 
 
 @server.tool()
+async def browser_screenshot(full_page: bool = False) -> str:
+    """Capture an in-memory JPEG screenshot of the current page for vision fallback."""
+    return await _call(
+        lambda: _browser.screenshot(full_page=full_page),
+        lambda d: d.get("for_model") or f"Captured screenshot of {_describe(d)}.",
+    )
+
+
+@server.tool()
 async def browser_search(query: str) -> str:
     """Search the web in the agent browser and list the top results."""
     def describe(d: dict) -> str:
@@ -153,6 +163,31 @@ async def browser_press(key: str, ref: str = "", allow_submit: bool = False) -> 
 
 
 @server.tool()
+async def browser_scroll(direction: str = "down", amount: int = 500, ref: str = "") -> str:
+    """Scroll the page (or scrollable element `ref`) down, up, top or bottom."""
+    def describe(d: dict) -> str:
+        tail = " (at bottom)" if d.get("at_bottom") else ""
+        return f"{_describe(d)}\nScrolled {d.get('direction', 'down')}{tail}."
+
+    return await _call(lambda: _browser.scroll(direction, amount, ref), describe)
+
+
+@server.tool()
+async def browser_hover(ref: str) -> str:
+    """Move the pointer over element `ref` from the last snapshot."""
+    return await _call(lambda: _browser.hover(ref), _changed)
+
+
+@server.tool()
+async def browser_wait(selector: str = "", text: str = "", timeout_ms: int = 5000) -> str:
+    """Wait until a selector or text becomes visible on the page, or the page finishes settling."""
+    return await _call(
+        lambda: _browser.wait_for(selector, text, timeout_ms),
+        lambda d: f"{_describe(d)}\nReady ({d.get('waited_for', 'page')}).",
+    )
+
+
+@server.tool()
 async def browser_download(ref: str) -> str:
     """Click `ref` to download a file into the NikkiDownloads folder. Programs and scripts are refused."""
     return await _call(lambda: _browser.download(ref), lambda d: f"Downloaded {d['file']} ({d['size']} bytes).")
@@ -174,6 +209,16 @@ async def browser_status() -> str:
         return _describe(data) if data.get("alive") else "The browser isn't open."
 
     return await _call(status, describe)
+
+
+@server.tool()
+async def browser_save_state() -> str:
+    """Persist browser login cookies/storage state when isolated storage state is enabled."""
+    async def save() -> dict:
+        saved = await _browser.save_storage_state()
+        return {"saved": saved}
+
+    return await _call(save, lambda d: "Saved browser session state." if d.get("saved") else "Session state unchanged.")
 
 
 @server.tool()

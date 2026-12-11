@@ -61,8 +61,17 @@ def _asks_about_nikki(text: str) -> bool:
 
 _RPS_RE = re.compile(r"\b(?:rock|stone)[\s,-]*paper[\s,-]*scissors?\b|\brps\b", re.IGNORECASE)
 
-_LEAD = r"^(?:(?:hey|ok|okay|please|nikki|can you|could you|will you|would you|you can|just)[, ]+)*"
-_TAIL = r"(?: please| now| for a (?:bit|while|second)| around| everywhere| here| there)*[ .!?]*$"
+_LEAD = r"^(?:(?:hey|ok|okay|please|nikki|and you|and|can you|could you|will you|would you|you can|just)[, ]+)*"
+_DURATION_WORD_MAP = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "five": 5, "ten": 10,
+    "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+}
+_DURATION_TAIL_RE = r"for (?:\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty|forty|fifty|sixty)\s*(?:sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?)"
+_TAIL = (
+    r"(?:,? nikki| please| now| for a (?:bit|while|second)| "
+    + _DURATION_TAIL_RE
+    + r"| around| everywhere| here| there)*[ .!?]*$"
+)
 _FOLLOW_ME_RE = re.compile(
     _LEAD + r"(?:follow me|follow my (?:cursor|mouse|pointer)|follow the (?:cursor|mouse|pointer)|"
     r"come (?:here|with me|to me|over here|along|over)|stay with me|walk with me)" + _TAIL,
@@ -96,6 +105,58 @@ _BALL_RE = re.compile(
     _LEAD + r"(?:play(?: with)? (?:the |a |your )?ball|bounce (?:the |a )?ball|ball(?: time)?)" + _TAIL,
     re.IGNORECASE,
 )
+_DANCE_RE = re.compile(
+    _LEAD + r"(?:(?:do|show me|start)(?: a)? dance|dance(?: for me| with me)?|dancing)" + _TAIL,
+    re.IGNORECASE,
+)
+_MOVE_RIGHT_RE = re.compile(
+    _LEAD + r"(?:move|go|walk|step|slide|shift)(?: over)?(?: to)?(?: the)? right(?: side)?" + _TAIL,
+    re.IGNORECASE,
+)
+_MOVE_LEFT_RE = re.compile(
+    _LEAD + r"(?:move|go|walk|step|slide|shift)(?: over)?(?: to)?(?: the)? left(?: side)?" + _TAIL,
+    re.IGNORECASE,
+)
+_MOVE_CORNER_RE = re.compile(
+    _LEAD
+    + r"(?:(?:go|move|walk|sit)(?: there| over)?(?: in| to| at)?(?: the)?(?:[, ]+(?:top|bottom|left|right|side))*[, ]*corner)"
+    + r"(?:[, ]+(?:the|top|bottom|left|right|side|corner))*"
+    + _TAIL,
+    re.IGNORECASE,
+)
+_WAIT_RE = re.compile(
+    _LEAD + r"(?:wait(?: right)?(?: here| there)?(?: for me)?)" + _TAIL,
+    re.IGNORECASE,
+)
+_SLEEP_RE = re.compile(
+    _LEAD + r"(?:go to sleep|take a nap|sleep|nap)" + _TAIL,
+    re.IGNORECASE,
+)
+_DURATION_EXTRACT_RE = re.compile(
+    r"\bfor\s+(?P<n>\d+|a|an|one|two|three|five|ten|fifteen|twenty|thirty|forty|fifty|sixty)\s*(?P<unit>sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?)\b",
+    re.IGNORECASE,
+)
+
+
+def _parse_duration_seconds(text: str) -> float | None:
+    m = _DURATION_EXTRACT_RE.search(text or "")
+    if not m:
+        return None
+    raw = m.group("n").lower()
+    n = int(raw) if raw.isdigit() else _DURATION_WORD_MAP.get(raw, 1)
+    unit = m.group("unit").lower()
+    if unit.startswith("h"):
+        return float(n * 3600)
+    if unit.startswith("m"):
+        return float(n * 60)
+    return float(n)
+
+
+def _extract_corner(text: str) -> str:
+    lowered = (text or "").lower()
+    horiz = "right" if "right" in lowered else "left"
+    vert = "top" if "top" in lowered else "bottom"
+    return f"{vert}_{horiz}"
 
 _FOLLOW_LINES = ("Okay, I'm right behind you.", "Lead the way!", "On my way. I'll stick with you.")
 _STAY_LINES = ("Okay, I'll stay right here.", "Got it, staying put.")
@@ -1806,11 +1867,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         recall_hint = state.interviews.recall_line(topic)
         interview.run_interview(
             config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
-            bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
-            stop_check_fn=cmd_mod._interview_stop_check(state),
-            repeat_check_fn=cmd_mod._interview_repeat_check(state),
-            done_check_fn=cmd_mod._interview_done_check(state),
-            ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
+            **cmd_mod.interview_hooks(state),
         )
         return ActionResult(intent="PRACTICE_WEAK_TOPIC")
 
@@ -1823,11 +1880,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             recall_hint = state.interviews.recall_line(config.topic)
             interview.run_interview(
                 config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
-                bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
-                stop_check_fn=cmd_mod._interview_stop_check(state),
-                repeat_check_fn=cmd_mod._interview_repeat_check(state),
-                done_check_fn=cmd_mod._interview_done_check(state),
-                ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
+                **cmd_mod.interview_hooks(state),
             )
         return ActionResult(intent="REVISE_LAST_INTERVIEW")
 
@@ -1837,15 +1890,11 @@ def register_all_intents(cmd_mod: Any) -> None:
         recall_hint = state.interviews.recall_line(config.topic)
         interview.run_interview(
             config, cmd_mod._interview_listen(state), cmd_mod._interview_say, state.interviews, recall_hint,
-            bus=state.bus, extend_check_fn=cmd_mod._interview_extend_check(state),
-            stop_check_fn=cmd_mod._interview_stop_check(state),
-            repeat_check_fn=cmd_mod._interview_repeat_check(state),
-            done_check_fn=cmd_mod._interview_done_check(state),
-            ask_fn=cmd_mod._interview_ask, react_fn=cmd_mod._interview_react,
+            **cmd_mod.interview_hooks(state),
         )
         return ActionResult(intent="START_INTERVIEW")
 
-    REGISTRY.register(Intent(name="STOP_INTERVIEW", description="Stop or cancel active interview", risk=Risk.LOW, priority=80, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("cancel", "stop", "end", "exit")), handler=_handle_stop_interview))
+    REGISTRY.register(Intent(name="STOP_INTERVIEW", description="Stop or cancel active interview", risk=Risk.LOW, priority=80, category="Interview Buddy", matcher=lambda t: "interview" in t and bool(re.search(r"\b(?:cancel|stop|end|exit|quit)\b", t)), handler=_handle_stop_interview))
     REGISTRY.register(Intent(name="INTERVIEW_STATS", description="Interview preparation progress and scores", risk=Risk.LOW, priority=75, category="Interview Buddy", matcher=lambda t: "interview" in t and any(w in t for w in ("stats", "progress", "how am i doing")), handler=_handle_interview_stats))
     REGISTRY.register(Intent(name="INTERVIEW_TOPICS", description="List the interview topics, levels and types Nikki can run", risk=Risk.LOW, priority=78, category="Interview Buddy", matcher=lambda t: "interview" in t and "topic" in t and any(w in t for w in ("what", "which", "list", "can i")) and "weak" not in t, handler=_handle_interview_topics))
     REGISTRY.register(Intent(name="PRACTICE_WEAK_TOPIC", description="Practice questions on your weakest topic", risk=Risk.MEDIUM, priority=75, category="Interview Buddy", matcher=["weak topic", "weakest topic"], handler=_handle_practice_weak))
@@ -2661,6 +2710,44 @@ def register_all_intents(cmd_mod: Any) -> None:
         state.bus.publish("companion_request", mode="ball")
         return ActionResult(intent="PET_BALL", is_action=True, detail="ball")
 
+    def _handle_dance(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        tts.say("Dance time!")
+        state.bus.publish("companion_request", mode="dance", duration_s=dur)
+        return ActionResult(intent="PET_DANCE", is_action=True, detail="dance")
+
+    def _handle_move_right(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        tts.say("Moving to the right side.")
+        state.bus.publish("companion_request", mode="move_right", duration_s=dur)
+        return ActionResult(intent="PET_MOVE_RIGHT", is_action=True, detail="right")
+
+    def _handle_move_left(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        tts.say("Moving to the left side.")
+        state.bus.publish("companion_request", mode="move_left", duration_s=dur)
+        return ActionResult(intent="PET_MOVE_LEFT", is_action=True, detail="left")
+
+    def _handle_move_corner(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        corner = _extract_corner(text)
+        sit = "sit" in (text or "").lower()
+        tts.say("Okay, heading to the corner.")
+        state.bus.publish("companion_request", mode="move_corner", corner=corner, sit=sit, duration_s=dur)
+        return ActionResult(intent="PET_MOVE_CORNER", is_action=True, detail=corner)
+
+    def _handle_wait(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        tts.say("Okay, I'll wait right here for you.")
+        state.bus.publish("companion_request", mode="wait", duration_s=dur)
+        return ActionResult(intent="PET_WAIT", is_action=True, detail="wait")
+
+    def _handle_sleep(state, text, **_kw):
+        dur = _parse_duration_seconds(text)
+        tts.say("Time for a nap.")
+        state.bus.publish("companion_request", mode="sleep", duration_s=dur)
+        return ActionResult(intent="PET_SLEEP", is_action=True, detail="sleep")
+
     def _handle_user_name(state, text, **_kw):
         tts.say(f"You're {cmd_mod._user_name(state)}.")
         return ActionResult(intent="USER_NAME_TELL")
@@ -2743,6 +2830,12 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="PET_STAND_UP", description="Ask Nikki to stand up", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _STAND_UP_RE.search(t) is not None, handler=_handle_stand_up))
     REGISTRY.register(Intent(name="PET_PHONE", description="Ask Nikki to check her phone", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _PHONE_RE.search(t) is not None, handler=_handle_phone))
     REGISTRY.register(Intent(name="PET_BALL", description="Ask Nikki to play with her ball", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _BALL_RE.search(t) is not None, handler=_handle_ball))
+    REGISTRY.register(Intent(name="PET_DANCE", description="Ask Nikki to dance", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _DANCE_RE.search(t) is not None, handler=_handle_dance))
+    REGISTRY.register(Intent(name="PET_MOVE_RIGHT", description="Ask Nikki to move to the right side of the screen", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _MOVE_RIGHT_RE.search(t) is not None, handler=_handle_move_right))
+    REGISTRY.register(Intent(name="PET_MOVE_LEFT", description="Ask Nikki to move to the left side of the screen", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _MOVE_LEFT_RE.search(t) is not None, handler=_handle_move_left))
+    REGISTRY.register(Intent(name="PET_MOVE_CORNER", description="Ask Nikki to move to or sit in a corner of the screen", risk=Risk.LOW, priority=77, category="Pet", matcher=lambda t: _MOVE_CORNER_RE.search(t) is not None, handler=_handle_move_corner))
+    REGISTRY.register(Intent(name="PET_WAIT", description="Ask Nikki to wait here for you", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _WAIT_RE.search(t) is not None, handler=_handle_wait))
+    REGISTRY.register(Intent(name="PET_SLEEP", description="Ask Nikki to sleep or take a nap", risk=Risk.LOW, priority=76, category="Pet", matcher=lambda t: _SLEEP_RE.search(t) is not None, handler=_handle_sleep))
     REGISTRY.register(Intent(name="ROUTINE_MORNING", description="Run Nikki's morning routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["morning routine", "simulate morning routine", "start morning routine", "run morning routine"], handler=_handle_routine_morning))
     REGISTRY.register(Intent(name="ROUTINE_LUNCH", description="Run Nikki's lunch routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["lunch routine", "lunchtime routine", "simulate lunch routine", "start lunch routine", "run lunch routine"], handler=_handle_routine_lunch))
     REGISTRY.register(Intent(name="ROUTINE_EVENING", description="Run Nikki's evening routine simulation", risk=Risk.LOW, priority=77, category="Pet", matcher=["evening routine", "simulate evening routine", "start evening routine", "run evening routine"], handler=_handle_routine_evening))

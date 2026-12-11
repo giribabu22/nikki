@@ -12,7 +12,9 @@ from nikki.agent import control
 from nikki.core.intents import REGISTRY, ActionResult, Intent, Risk
 
 _LEAD = r"^(?:(?:hey |ok |okay )?nikki,?\s+)?(?:please\s+|can you\s+|could you\s+|would you\s+|i need you to\s+)?"
-_FROM_PLANNER = re.compile(r"^web (?P<kind>research|task)\s*:\s*(?P<goal>.+)$")
+_FROM_PLANNER = re.compile(r"^(?:web|agent|desktop|file) (?P<kind>research|task)\s*:\s*(?P<goal>.+)$")
+_LOCAL_TASK = re.compile(_LEAD + r"(?:start|run|do) (?:a |this )?(?:desktop|app|file|local) task(?: to)?:?\s+(?P<goal>.+)$")
+_GENERIC_TASK = re.compile(_LEAD + r"(?:start|run|do) (?:a |this )?task(?: to)?:?\s+(?P<goal>.+)$")
 _ALWAYS = re.compile(_LEAD + r"(?P<goal>(?:research|compare|do (?:some )?research on)\b.+)$")
 _WHEN_ON = (
     re.compile(_LEAD + r"(?P<goal>(?:look into|find out|look up)\b.+)$"),
@@ -148,12 +150,22 @@ def _short(text: str) -> bool:
 
 
 def match_task(text: str) -> dict | None:
+    from nikki.agent import goals
+
     m = _FROM_PLANNER.match(text)
     if m:
         return {"goal": m.group("goal").strip(), "kind": "research" if m.group("kind") == "research" else ""}
     m = _ALWAYS.match(text)
     if m:
         return {"goal": m.group("goal").strip(), "kind": ""}
+    m = _LOCAL_TASK.match(text)
+    if m:
+        return {"goal": m.group("goal").strip(), "kind": ""}
+    m = _GENERIC_TASK.match(text)
+    if m:
+        goal = m.group("goal").strip()
+        if control.enabled() or goals.parse(goal).domain in ("files", "apps"):
+            return {"goal": goal, "kind": ""}
     if control.enabled():
         m = _FORM_TASK.match(text)
         if m:

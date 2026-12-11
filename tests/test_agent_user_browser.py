@@ -176,3 +176,30 @@ def test_node_check_reports_missing_node(monkeypatch):
     monkeypatch.setattr(ub.shutil, "which", lambda name: None)
     ok, why = ub.node_ok()
     assert not ok and "Node.js 20" in why
+
+
+def test_context_and_snapshot_populate_page_metadata():
+    snap_two = SNAPSHOT.replace("https://mail.example.com/inbox", "https://mail.example.com/sent").replace("Inbox", "Sent Mail")
+    link = FakeLink(SNAPSHOT)
+    adapter = ub.UserBrowserAdapter(link)
+    assert adapter.context() == {"alive": True, "url": "", "title": "", "has_page": False}
+
+    snap = adapter.snapshot()
+    assert snap.ok
+    assert snap.data["url"] == "https://mail.example.com/inbox"
+    assert snap.data["title"] == "Inbox"
+    assert snap.data["has_page"] is True
+    assert any(r["ref"] == "e6" for r in snap.data["refs"])
+    assert adapter.context() == {
+        "alive": True,
+        "url": "https://mail.example.com/inbox",
+        "title": "Inbox",
+        "has_page": True,
+    }
+
+    link.snapshot = snap_two
+    clicked = adapter.call(AgentAction("user_browser", "mybrowser_click", {"ref": "e6"}))
+    assert clicked.ok
+    assert clicked.data["url_changed"] is True
+    assert clicked.data["changed"] is True
+    assert adapter.context()["title"] == "Sent Mail"

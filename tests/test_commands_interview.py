@@ -121,3 +121,35 @@ def test_interview_extend_check_clears_a_stale_event_on_construction(tmp_path):
     check = commands._interview_extend_check(state)
 
     assert check() is False
+
+
+def test_typed_answer_replaces_listening(monkeypatch):
+    import queue
+
+    heard = []
+    monkeypatch.setattr(commands.stt, "listen", lambda *a, **k: heard.append(1) or "spoken")
+    state = SimpleNamespace(bus=None, level_meter=None, interview_typed_answers=queue.SimpleQueue())
+    listen = commands._interview_listen(state)
+
+    state.interview_typed_answers.put("my typed answer")
+    assert listen() == "my typed answer"
+    assert heard == []  # typed before the mic opened: no listen at all
+    assert listen() == "spoken"
+
+
+def test_interview_hooks_clear_stale_presses_and_typing():
+    import queue
+
+    state = SimpleNamespace(
+        bus=None, interview_extend_event=threading.Event(), interview_stop_event=threading.Event(),
+        interview_repeat_event=threading.Event(), interview_done_event=threading.Event(),
+        interview_skip_event=threading.Event(), interview_hint_event=threading.Event(),
+        interview_pause_event=threading.Event(), interview_typed_answers=queue.SimpleQueue(),
+    )
+    state.interview_skip_event.set()
+    state.interview_typed_answers.put("left over")
+    hooks = commands.interview_hooks(state)
+    assert hooks["skip_check_fn"]() is False
+    assert commands._take_typed_answer(state) is None
+    state.interview_hint_event.set()
+    assert hooks["hint_check_fn"]() is True and hooks["hint_check_fn"]() is False

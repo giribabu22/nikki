@@ -294,6 +294,8 @@ def test_central_config_values_actually_reach_their_consumers():
         ("revise my last interview", "REVISE_LAST_INTERVIEW"),
         ("interview stats", "INTERVIEW_STATS"),
         ("cancel interview", "STOP_INTERVIEW"),
+        ("start a backend interview", "START_INTERVIEW"),
+        ("start a frontend interview", "START_INTERVIEW"),
         ("play trivia", "GAME_TRIVIA"),
         ("word guess", "GAME_WORD_GUESS"),
         ("guess the number", "GAME_GUESS_NUMBER"),

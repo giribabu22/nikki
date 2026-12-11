@@ -15,8 +15,11 @@ intent, the planner, or a future caller can't skip it. The rules:
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import threading
+from typing import Any, Iterator
 
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
@@ -26,6 +29,25 @@ DEFAULT_APPS = ("notepad", "explorer", "code", "windowsterminal", "powershell", 
 
 BROWSERS = frozenset({"chrome", "msedge", "firefox", "brave", "opera", "vivaldi"})
 BLOCKED_PROCESSES = frozenset({"consent", "logonui", "credentialuibroker", "lockapp"})
+
+LAUNCH_APP_STEMS: dict[str, tuple[str, ...]] = {
+    "notepad": ("notepad",),
+    "calculator": ("calc", "calculatorapp", "win32calc"),
+    "paint": ("mspaint",),
+    "file explorer": ("explorer",),
+    "vs code": ("code",),
+    "windows terminal": ("windowsterminal", "wt"),
+    "settings": ("systemsettings",),
+    "snipping tool": ("snippingtool",),
+    "word": ("winword",),
+    "excel": ("excel",),
+    "powerpoint": ("powerpnt",),
+    "outlook": ("outlook", "olk"),
+    "teams": ("ms-teams", "teams"),
+    "spotify": ("spotify",),
+}
+
+_agent_scope = threading.local()
 
 _DESTRUCTIVE = ("close", "delete", "discard", "don t save", "dont save", "remove", "clear",
                 "erase", "uninstall", "format", "reset", "sign out", "shut down", "restart",
@@ -39,6 +61,19 @@ FRIENDLY_NAMES = {
     "powershell": "PowerShell",
     "cmd": "Command Prompt",
     "pwsh": "PowerShell",
+    "calc": "Calculator",
+    "calculatorapp": "Calculator",
+    "win32calc": "Calculator",
+    "winword": "Word",
+    "excel": "Excel",
+    "powerpnt": "PowerPoint",
+    "outlook": "Outlook",
+    "olk": "Outlook",
+    "ms-teams": "Teams",
+    "teams": "Teams",
+    "spotify": "Spotify",
+    "systemsettings": "Settings",
+    "snippingtool": "Snipping Tool",
     "chrome": "Google Chrome",
     "msedge": "Microsoft Edge",
     "firefox": "Firefox",
@@ -57,6 +92,45 @@ def allowed_apps() -> frozenset[str]:
     if raw is None:
         return frozenset(DEFAULT_APPS)
     return frozenset(_stem(p.strip()) for p in raw.split(",") if p.strip())
+
+
+def policy_allowed_apps(policy: Any = None) -> frozenset[str]:
+    """Process stems implied by AgentPolicy.launch_apps (excluding blocked/browser processes)."""
+    if policy is None:
+        try:
+            from nikki.agent import policy_file
+
+            policy = policy_file.load()
+        except Exception:
+            return frozenset()
+    from nikki.automation.app_launcher import canonical_name
+
+    stems: set[str] = set()
+    for entry in getattr(policy, "launch_apps", ()) or ():
+        raw = str(entry or "").strip()
+        if not raw:
+            continue
+        canon = canonical_name(raw)
+        if canon in LAUNCH_APP_STEMS:
+            stems.update(LAUNCH_APP_STEMS[canon])
+        for candidate in (_stem(raw).replace(" ", ""), canon.replace(" ", "")):
+            if candidate:
+                stems.add(candidate)
+    return frozenset(stems - BLOCKED_PROCESSES - BROWSERS)
+
+
+@contextlib.contextmanager
+def agent_policy_scope(policy: Any = None) -> Iterator[None]:
+    """Temporarily align ui_policy.check() with AgentPolicy.launch_apps for agent-runner calls."""
+    prev_depth = int(getattr(_agent_scope, "depth", 0))
+    prev_policy = getattr(_agent_scope, "policy", None)
+    _agent_scope.depth = prev_depth + 1
+    _agent_scope.policy = policy if policy is not None else prev_policy
+    try:
+        yield
+    finally:
+        _agent_scope.depth = prev_depth
+        _agent_scope.policy = prev_policy
 
 
 def app_label(win: WindowInfo) -> str:
@@ -81,7 +155,12 @@ def names_app(phrase: str) -> bool:
     return bool(win32_windows.find_windows(words))
 
 
-def check(win: WindowInfo, read_only: bool = False) -> tuple[str, str] | None:
+def check(
+    win: WindowInfo,
+    read_only: bool = False,
+    *,
+    include_launch_policy: bool = False,
+) -> tuple[str, str] | None:
     """(error code, spoken refusal) if this window is off limits, else None."""
     from nikki.core import permissions
     required_perm = "screen_inspection" if read_only else "win_control"
@@ -95,7 +174,10 @@ def check(win: WindowInfo, read_only: bool = False) -> tuple[str, str] | None:
         if stem in BROWSERS:
             return ("browser", "That's a web browser. I don't click around inside browsers, "
                                "but ask me to search or play something and I'll use my own.")
-        if stem not in allowed_apps():
+        allowed = allowed_apps()
+        if include_launch_policy or int(getattr(_agent_scope, "depth", 0)) > 0:
+            allowed = allowed | policy_allowed_apps(getattr(_agent_scope, "policy", None))
+        if stem not in allowed:
             return ("not_allowed", f"I'm not set up to work inside {app_label(win)} yet. "
                                    f"Add {stem or 'it'} to NIKKI_UI_APPS if you want me to.")
     return None
@@ -124,6 +206,15 @@ def _user_name() -> str:
     return name if len(name) >= 3 else ""
 
 
+def scrub_text(text: str, title: str = "") -> str:
+    """Redact the active window title core and OS username from text."""
+    out = str(text or "")
+    for secret, placeholder in ((_title_core(title), "(this window)"), (_user_name(), "(user)")):
+        if secret:
+            out = re.sub(re.escape(secret), placeholder, out, flags=re.IGNORECASE)
+    return out
+
+
 def visible_name(control: dict, title: str, process: str) -> str | None:
     """A control's name as the model may see it (and Nikki may say it in a
     summary that ends up in conversation history), or None to leave the
@@ -136,10 +227,7 @@ def visible_name(control: dict, title: str, process: str) -> str | None:
     name = control.get("name", "")
     if _stem(process) == "notepad" and control.get("control_type") == "TabItem":
         return "(a tab)"
-    for secret, placeholder in ((_title_core(title), "(this window)"), (_user_name(), "(user)")):
-        if secret:
-            name = re.sub(re.escape(secret), placeholder, name, flags=re.IGNORECASE)
-    return name[:_MODEL_NAME_CHARS]
+    return scrub_text(name, title)[:_MODEL_NAME_CHARS]
 
 
 def visible_controls(controls: list[dict], title: str, process: str) -> list[dict]:

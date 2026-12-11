@@ -6,10 +6,10 @@ from __future__ import annotations
 import ctypes
 import json
 import shutil
+import sys
 import threading
 import time
 import uuid
-from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -261,6 +261,10 @@ def rename_file(source: str, new_name: str, *, folders: Optional[Iterable[str]] 
 
 
 def _send_to_recycle_bin(path: Path) -> None:
+    if sys.platform != "win32":
+        raise AgentError("recycle_failed", "Moving files to Recycle Bin is only supported on Windows.")
+    from ctypes import wintypes
+
     class SHFILEOPSTRUCTW(ctypes.Structure):
         _fields_ = [
             ("hwnd", wintypes.HWND),

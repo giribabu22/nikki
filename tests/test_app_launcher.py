@@ -214,3 +214,115 @@ def test_canonical_name_folds_aliases_and_exe():
     assert app_launcher.canonical_name("  File   Explorer ") == "file explorer"
     assert app_launcher.canonical_name("VSCode") == "vs code"
     assert app_launcher.canonical_name("Spotify") == "spotify"
+
+
+def test_build_index_discovers_url_shortcuts_and_prefers_lnk(monkeypatch, tmp_path):
+    start_menu = tmp_path / "StartMenu"
+    start_menu.mkdir()
+    (start_menu / "Game.url").write_text("[InternetShortcut]\nURL=steam://rungameid/123\n")
+    (start_menu / "Slack.url").write_text("")
+    (start_menu / "Slack.lnk").write_text("")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
+    index = app_launcher.refresh_index()
+    assert index["game"] == start_menu / "Game.url"
+    assert index["slack"] == start_menu / "Slack.lnk"
+
+
+def test_discover_start_apps_parses_json_and_handles_timeout(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(app_launcher.os, "name", "nt")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    monkeypatch.setattr(
+        app_launcher.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(
+            returncode=0,
+            stdout='{"Name": "Spotify", "AppID": "SpotifyAB.SpotifyMusic!Spotify"}',
+        ),
+    )
+    found = app_launcher._discover_start_apps()
+    assert found == {"spotify": r"shell:AppsFolder\SpotifyAB.SpotifyMusic!Spotify"}
+
+    def _timeout(*a, **kw):
+        raise subprocess.TimeoutExpired(cmd="powershell", timeout=3.0)
+
+    monkeypatch.setattr(app_launcher.subprocess, "run", _timeout)
+    assert app_launcher._discover_start_apps() == {}
+
+
+@ON_WINDOWS
+def test_open_app_launches_store_aumid_via_explorer(monkeypatch, tmp_path):
+    monkeypatch.setattr(app_launcher.os, "name", "nt")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [tmp_path])
+    monkeypatch.setattr(
+        app_launcher,
+        "_discover_start_apps",
+        lambda: {"spotify": r"shell:AppsFolder\SpotifyAB.SpotifyMusic!Spotify"},
+    )
+    launched = []
+    monkeypatch.setattr(app_launcher.subprocess, "Popen", lambda args: launched.append(args))
+    assert app_launcher.open_app("Spotify") is True
+    assert launched == [["explorer.exe", r"shell:AppsFolder\SpotifyAB.SpotifyMusic!Spotify"]]
+
+
+def test_discover_app_paths_reads_registry_and_prefers_start_menu(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(app_launcher.os, "name", "nt")
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    exe_a = tmp_path / "Notion.exe"
+    exe_a.write_text("")
+    exe_b = tmp_path / "Slack.exe"
+    exe_b.write_text("")
+
+    entries = {
+        "notion.exe": f'"{exe_a}" --arg',
+        "slack.exe": str(exe_b),
+        "missing.exe": str(tmp_path / "missing.exe"),
+    }
+
+    class _Key:
+        def __init__(self, name=None):
+            self.name = name
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def _open_key(parent, subkey):
+        if parent == 1 and subkey == app_launcher._APP_PATHS_KEY:
+            return _Key(subkey)
+        if isinstance(parent, _Key) and parent.name == app_launcher._APP_PATHS_KEY and subkey in entries:
+            return _Key(subkey)
+        raise OSError("missing")
+
+    fake_winreg = SimpleNamespace(
+        HKEY_CURRENT_USER=1,
+        HKEY_LOCAL_MACHINE=2,
+        OpenKey=_open_key,
+        QueryInfoKey=lambda key: (len(entries) if key.name == app_launcher._APP_PATHS_KEY else 0, 0, 0),
+        EnumKey=lambda key, idx: list(entries.keys())[idx],
+        QueryValueEx=lambda key, val_name: (entries[key.name], 1),
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+
+    discovered = app_launcher._discover_app_paths()
+    assert discovered["notion"] == exe_a
+    assert discovered["slack"] == exe_b
+    assert "missing" not in discovered
+
+    start_menu = tmp_path / "StartMenu"
+    start_menu.mkdir()
+    (start_menu / "Slack.lnk").write_text("")
+    monkeypatch.setattr(app_launcher, "_START_MENU_DIRS", [start_menu])
+    monkeypatch.setattr(app_launcher, "_discover_app_paths", lambda: {"slack": exe_b, "notion": exe_a})
+    idx = app_launcher.refresh_index()
+    assert idx["slack"] == start_menu / "Slack.lnk"
+    assert idx["notion"] == exe_a

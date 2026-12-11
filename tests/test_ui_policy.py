@@ -128,3 +128,20 @@ def test_short_titles_are_not_redacted_inside_other_names():
     out = ui_policy.for_model({"window": "C: - File Explorer",
                                "controls": [{"name": "Copy", "control_type": "Button"}]}, "explorer.exe")
     assert out["controls"][0]["name"] == "Copy"
+
+
+def test_policy_allowed_apps_and_agent_scope(monkeypatch):
+    from nikki.agent.policy_file import AgentPolicy
+
+    monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
+    pol = AgentPolicy(launch_apps=("Spotify", "Calculator", "Google Chrome", "consent"))
+    stems = ui_policy.policy_allowed_apps(pol)
+    assert "spotify" in stems and "calculatorapp" in stems
+    assert "chrome" not in stems and "consent" not in stems
+
+    assert ui_policy.check(_win("spotify.exe"))[0] == "not_allowed"
+    with ui_policy.agent_policy_scope(pol):
+        assert ui_policy.check(_win("spotify.exe")) is None
+        assert ui_policy.check(_win("chrome.exe"))[0] == "browser"
+        assert ui_policy.check(_win("consent.exe"))[0] == "blocked"
+    assert ui_policy.check(_win("spotify.exe"))[0] == "not_allowed"

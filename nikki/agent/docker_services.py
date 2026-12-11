@@ -114,3 +114,25 @@ def stop(service: str, run: Runner = run_command) -> tuple[bool, str]:
         last = (err.strip().splitlines() or ["no details"])[-1]
         return False, f"{SERVICES[service]} didn't stop: {last[:200]}"
     return True, f"{SERVICES[service]} stopped."
+
+
+def browser_state_path() -> Path:
+    override = os.getenv("NIKKI_AGENT_STORAGE_STATE", "").strip()
+    if override:
+        return Path(override)
+    from nikki.core.config import DATA_DIR
+
+    return DATA_DIR / "agent_browser_state.json"
+
+
+def has_browser_state(path: Optional[Path] = None) -> bool:
+    p = Path(path) if path else browser_state_path()
+    return p.is_file() and p.stat().st_size > 2
+
+
+def clear_browser_state(path: Optional[Path] = None) -> bool:
+    p = Path(path) if path else browser_state_path()
+    if not p.is_file():
+        return False
+    p.unlink()
+    return True

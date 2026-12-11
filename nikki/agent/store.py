@@ -172,6 +172,32 @@ class AgentStore:
         row = self._db.execute("SELECT * FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
         return dict(row) if row else None
 
+    def load_plan(self, task_id: str) -> Optional[dict]:
+        row = self._db.execute("SELECT plan_json FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row or not row["plan_json"]:
+            return None
+        try:
+            data = json.loads(row["plan_json"])
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def get_resumable_task(self, task_id: Optional[str] = None) -> Optional[dict]:
+        if task_id:
+            row = self.get_task(task_id)
+            if row is None or row.get("status") == "completed":
+                return None
+        else:
+            r = self._db.execute(
+                "SELECT * FROM agent_tasks WHERE status IN ('paused', 'waiting_approval', 'running', 'planning', 'created')"
+                " ORDER BY updated_at DESC, rowid DESC LIMIT 1"
+            ).fetchone()
+            row = dict(r) if r else None
+        if row is None:
+            return None
+        row["plan"] = self.load_plan(row["id"])
+        return row
+
     def list_tasks(self, limit: int = 50) -> list[dict]:
         rows = self._db.execute(
             "SELECT * FROM agent_tasks ORDER BY created_at DESC, rowid DESC LIMIT ?", (int(limit),)

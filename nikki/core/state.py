@@ -12,6 +12,7 @@ without commands.py importing the UI.
 """
 from __future__ import annotations
 
+import queue
 import threading
 from collections.abc import Callable
 from datetime import datetime
@@ -101,6 +102,10 @@ class NikkiState:
         self.interview_stop_event = threading.Event()
         self.interview_repeat_event = threading.Event()
         self.interview_done_event = threading.Event()
+        self.interview_skip_event = threading.Event()
+        self.interview_hint_event = threading.Event()
+        self.interview_pause_event = threading.Event()
+        self.interview_typed_answers: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.routine = RoutineScheduler()
         self.session = SessionTracker(interval_min=BREAK_INTERVAL_MIN * self.personality.helpful_break_interval_factor())
         self.daily_announcer = DailyAnnouncer()

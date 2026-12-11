@@ -101,3 +101,117 @@ def test_guard_route_checks_dns_once_per_host(tmp_path, monkeypatch):
     assert _route(browser, "https://rebind.example/b") == "abort:blockedbyclient"
     assert len(seen) == 1
     assert "private" in browser.last_blocked
+
+
+def test_default_storage_state_is_disabled_under_pytest_unless_overridden(monkeypatch, tmp_path):
+    monkeypatch.delenv("NIKKI_AGENT_STORAGE_STATE", raising=False)
+    assert bs.default_storage_state_path() is None
+    custom = tmp_path / "state.json"
+    monkeypatch.setenv("NIKKI_AGENT_STORAGE_STATE", str(custom))
+    assert bs.default_storage_state_path() == custom
+
+
+def test_docker_mode_persists_and_reloads_storage_state(monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    state_path = tmp_path / "agent_browser_state.json"
+    seen_opts = []
+
+    class FakePage:
+        main_frame = object()
+        url = "https://example.test/"
+
+        def is_closed(self):
+            return False
+
+        def on(self, *_a):
+            pass
+
+        async def title(self):
+            return "Example"
+
+        async def evaluate(self, *_a):
+            return None
+
+    class FakeContext:
+        def __init__(self, opts):
+            self.opts = opts
+            self.pages = [FakePage()]
+            self.closed = False
+
+        def on(self, *_a):
+            pass
+
+        async def add_init_script(self, *_a):
+            pass
+
+        async def route(self, *_a):
+            pass
+
+        async def storage_state(self):
+            return {"cookies": [{"name": "sid", "value": "xyz"}], "origins": []}
+
+        async def close(self):
+            self.closed = True
+
+    class FakeRemote:
+        def on(self, *_a):
+            pass
+
+        async def new_context(self, **opts):
+            seen_opts.append(opts)
+            return FakeContext(opts)
+
+        async def close(self):
+            pass
+
+    class FakeChromium:
+        async def connect(self, *_a, **_kw):
+            return FakeRemote()
+
+    class FakePW:
+        chromium = FakeChromium()
+
+        async def stop(self):
+            pass
+
+    class FakeCM:
+        async def start(self):
+            return FakePW()
+
+    monkeypatch.setitem(sys.modules, "playwright.async_api", SimpleNamespace(async_playwright=lambda: FakeCM()))
+
+    async def scenario():
+        b1 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b1.ensure()
+        assert "storage_state" not in seen_opts[-1]
+        await b1.close()
+        assert state_path.is_file()
+        assert json.loads(state_path.read_text(encoding="utf-8"))["cookies"][0]["name"] == "sid"
+
+        b2 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b2.ensure()
+        assert seen_opts[-1]["storage_state"] == str(state_path)
+        await b2.close()
+
+        # Corrupt JSON is ignored safely on launch
+        state_path.write_text("{not-json", encoding="utf-8")
+        b3 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b3.ensure()
+        assert "storage_state" not in seen_opts[-1]
+        await b3.close()
+
+    asyncio.run(scenario())
+
+    from nikki.agent import docker_services as ds
+
+    monkeypatch.setenv("NIKKI_AGENT_STORAGE_STATE", str(state_path))
+    assert ds.browser_state_path() == state_path
+    assert ds.has_browser_state() is True
+    assert ds.clear_browser_state() is True
+    assert ds.has_browser_state() is False

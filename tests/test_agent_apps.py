@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from nikki.agent import apps
 from nikki.agent.adapters import WindowsAdapter
 from nikki.agent.policy import classify
@@ -105,3 +107,175 @@ def test_launch_apps_parse_and_default():
     bad = policy_file.parse({"launch_apps": "Spotify"})
     assert bad.launch_apps == policy_file.DEFAULT.launch_apps and "launch_apps" in bad.ignored
     assert not policy_file.parse({"launch_apps": []}).may_launch("Notepad")
+
+
+def test_open_app_waits_for_window_readiness(monkeypatch):
+    from nikki.automation import app_launcher
+    from nikki.perception import win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(app_launcher, "open_app", lambda name: True)
+    calls = {"n": 0}
+
+    def _find(query):
+        calls["n"] += 1
+        if calls["n"] < 2:
+            return []
+        return [WindowInfo(101, "Untitled - Notepad", "notepad.exe", 999, "Notepad", False)]
+
+    monkeypatch.setattr(win32_windows, "find_windows", _find)
+    res = apps.open_app("Notepad", wait_s=0.2)
+    assert res["opened"] and res["verified"] and res["window_ready"]
+    assert res["hwnd"] == 101 and res["title"] == "Untitled - Notepad"
+
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [])
+    not_ready = apps.open_app("Notepad", wait_s=0.0)
+    assert not_ready["opened"] and not_ready["verified"] and not_ready["window_ready"] is False
+
+
+def test_app_controls_sanitizes_and_builds_summary(monkeypatch):
+    from nikki.automation import ui_automation
+
+    monkeypatch.setenv("USERNAME", "durgauser")
+    crumb = "FileExplorerExtensions.BreadcrumbBarItemControl"
+    monkeypatch.setattr(
+        ui_automation,
+        "list_controls",
+        lambda target: SimpleNamespace(
+            ok=True,
+            message="ok",
+            data={
+                "window": "Taxes 2026 - File Explorer",
+                "process": "explorer.exe",
+                "controls": [
+                    {"name": "durgauser", "control_type": "SplitButton", "automation_id": "crumb1", "class_name": crumb},
+                    {"name": "Copy", "control_type": "Button", "automation_id": "CopyBtn"},
+                    {"name": "Search Taxes 2026", "control_type": "Edit", "automation_id": "SearchBox"},
+                ],
+            },
+        ),
+    )
+    res = apps.app_controls("File Explorer")
+    assert res["count"] == 2
+    assert "durgauser" not in res["summary"] and "Taxes" not in res["summary"]
+    assert "Button: Copy [id=CopyBtn]" in res["summary"]
+    assert "Edit: Search (this window) [id=SearchBox]" in res["summary"]
+
+
+def test_app_type_passes_replace_flag(monkeypatch):
+    from nikki.automation import ui_automation
+
+    seen = []
+    monkeypatch.setattr(
+        ui_automation,
+        "type_into_control",
+        lambda w, c, t, replace=False: seen.append((w, c, t, replace))
+        or SimpleNamespace(ok=True, verified=True, message="Typed", data={}),
+    )
+    res = apps.app_type("Notepad", "Editor", "new text", replace=True)
+    assert res["verified"] and res["replace"] is True
+    assert seen == [("Notepad", "Editor", "new text", True)]
+
+
+def test_list_windows_and_inspect_target(monkeypatch):
+    import os
+    from nikki.perception import win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(
+        win32_windows,
+        "list_windows",
+        lambda: [
+            WindowInfo(1, "Nikki", "python.exe", os.getpid(), "Qt", False),
+            WindowInfo(2, "Consent", "consent.exe", 555, "Cred", False),
+            WindowInfo(3, "Notes - Notepad", "notepad.exe", 777, "Notepad", False),
+        ],
+    )
+    listed = apps.list_windows()
+    assert listed["count"] == 1
+    assert listed["windows"][0]["process"] == "notepad"
+    assert "Notepad" in listed["summary"]
+
+    monkeypatch.setattr(
+        win32_windows,
+        "find_windows",
+        lambda q: [WindowInfo(3, "Notes - Notepad", "notepad.exe", 777, "Notepad", False)] if q == "Notepad" else [],
+    )
+    assert apps.inspect_target("Notepad") == {"hwnd": 3, "title": "Notes - Notepad", "process": "notepad.exe"}
+    assert apps.inspect_target("Missing") is None
+
+
+def test_app_inspect_uses_ocr_fallback_when_text_sparse(monkeypatch):
+    from nikki.automation import ui_automation
+    from nikki.perception import ocr, screen_inspector, win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(
+        ui_automation,
+        "inspect_window",
+        lambda w: SimpleNamespace(
+            ok=True,
+            message="ok",
+            data={
+                "window": "*secret - Notepad",
+                "process": "notepad.exe",
+                "tabs": ["secret note"],
+                "text": "",
+                "controls": ["Button: Save", "Button: Cancel"],
+            },
+        ),
+    )
+    win = WindowInfo(11, "*secret - Notepad", "notepad.exe", 888, "Notepad", False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [win])
+    monkeypatch.setattr(ocr, "available", lambda: False)
+    monkeypatch.setattr(
+        screen_inspector,
+        "inspect_screen",
+        lambda: SimpleNamespace(active_window=win, ocr_text="OCR detected text", active_text="", terminal_info=None),
+    )
+
+    res = apps.app_inspect("Notepad", include_ocr=True)
+    assert res["verified"] and res["used_ocr"]
+    assert res["tabs"] == ["(a tab)"]
+    assert res["ocr_text"] == "OCR detected text"
+    assert "secret" not in res["summary"]
+
+    res_no_ocr = apps.app_inspect("Notepad", include_ocr=False)
+    assert not res_no_ocr["used_ocr"] and res_no_ocr["ocr_text"] == ""
+
+
+def test_window_manage_hotkey_and_send_keys(monkeypatch):
+    from nikki.agent.browser_session import AgentError
+    from nikki.automation import window_controller
+    from nikki.core import permissions
+    from nikki.interaction import system_control
+    from nikki.perception import win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(permissions, "is_granted", lambda p: True)
+    win = WindowInfo(22, "Calculator", "calculatorapp.exe", 999, "ApplicationFrameWindow", False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [win] if "calc" in q.lower() else [])
+    monkeypatch.setattr(window_controller, "snap_target", lambda target, side="left": (True, f"Snapped {target} {side}"))
+
+    managed = apps.window_manage("Calculator", "snap", side="right")
+    assert managed["verified"] and managed["side"] == "right"
+
+    hotkeys = []
+    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k: hotkeys.append((t, k)) or True)
+    hk = apps.app_hotkey("Calculator", "ctrl+c")
+    assert hk["verified"] and hotkeys == [("Calculator", ["ctrl", "c"])]
+
+    typed = []
+    monkeypatch.setattr(
+        system_control,
+        "send_keys_to_target",
+        lambda t, txt, press_enter=False: typed.append((t, txt, press_enter)) or True,
+    )
+    sk = apps.app_send_keys("Calculator", "42+8", press_enter=True)
+    assert sk["verified"] and typed == [("Calculator", "42+8", True)]
+
+    browser_win = WindowInfo(33, "Chrome", "chrome.exe", 111, "Chrome_WidgetWin_1", False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [browser_win])
+    with pytest.raises(AgentError) as exc:
+        apps.app_hotkey("Chrome", ["ctrl", "l"])
+    assert exc.value.code == "browser"

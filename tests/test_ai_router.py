@@ -46,3 +46,17 @@ def test_llm_delegates_to_router(monkeypatch):
     assert [e.model for e in llm._endpoints()] == ["nikki-smollm2-360m"]
     assert [e.model for e in llm._work_endpoints("tools")] == ["qwen2.5:1.5b"]
     assert llm.tools_available()
+
+
+def test_the_one_model_limit_follows_low_memory_mode(monkeypatch):
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
+    assert router.one_model_limit() is True
+    monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
+    assert router.one_model_limit() is False
+
+
+def test_cloud_escalation_is_off_until_the_user_turns_it_on(monkeypatch):
+    monkeypatch.delenv("NIKKI_AGENT_CLOUD_ESCALATE", raising=False)
+    assert router.cloud_escalation_allowed() is False
+    monkeypatch.setenv("NIKKI_AGENT_CLOUD_ESCALATE", "true")
+    assert router.cloud_escalation_allowed() is True

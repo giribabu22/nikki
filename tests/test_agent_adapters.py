@@ -81,3 +81,89 @@ def test_default_windows_adapter_offers_local_file_and_app_tools():
     assert not adapter.handles("read_file") and adapter.handles("move_file") and adapter.handles("app_open")
     names = [s["function"]["name"] for s in adapter.tool_schemas()]
     assert "move_file" in names and "recycle_file" in names and "app_click" in names
+    assert {"list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys"} <= set(names)
+    assert {"browser_scroll", "browser_hover", "browser_wait", "browser_screenshot"} <= set(BROWSER_SCHEMAS)
+    assert BROWSER_SCHEMAS["browser_scroll"]["function"]["parameters"]["properties"]["direction"]["enum"] == [
+        "down", "up", "top", "bottom"
+    ]
+
+
+def test_browser_adapter_screenshot_keeps_base64_out_of_for_model():
+    b64 = "aGVsbG8=" * 20
+    link = FakeLink({
+        "browser_screenshot": {
+            "ok": True,
+            "for_model": f"data:image/jpeg;base64,{b64}",
+            "image_b64": b64,
+            "mime_type": "image/jpeg",
+            "url": "https://example.test",
+            "title": "Example",
+        },
+    })
+    out = BrowserAdapter(link).screenshot(full_page=True)
+    assert out.ok
+    assert out.data["image_b64"] == b64
+    assert out.data["mime_type"] == "image/jpeg"
+    assert b64 not in out.for_model and "data:image" not in out.for_model
+    assert link.calls == [("browser_screenshot", {"full_page": True})]
+
+
+def test_windows_adapter_formats_controls_inspects_target_and_calls_new_app_tools(monkeypatch):
+    from nikki.agent import apps
+
+    calls = []
+    monkeypatch.setattr(
+        apps, "app_controls",
+        lambda w: {"window": w, "controls": [{"name": "Save"}], "count": 1, "summary": "Controls in Notepad: Save [Button]"},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "app_type",
+        lambda w, c, t, replace=False: (calls.append(("type", w, c, t, replace)), {"window": w, "control": c, "verified": True})[1],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "list_windows",
+        lambda: {"windows": [{"title": "Notepad", "process": "notepad"}], "summary": "1 window: Notepad"},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "app_inspect",
+        lambda w, include_ocr=True: {"window": w, "summary": f"Text in {w}: hello", "verified": True},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "window_manage",
+        lambda app, action, side="": {"app": app, "action": action, "summary": f"{action} {app}", "verified": True},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "app_hotkey",
+        lambda w, keys: (calls.append(("hotkey", w, keys)), {"window": w, "summary": f"Pressed {keys}"})[1],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "app_send_keys",
+        lambda w, text: (calls.append(("send_keys", w, text)), {"window": w, "summary": f"Sent to {w}"})[1],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        apps, "inspect_target",
+        lambda w: {"hwnd": 42, "title": "Untitled - Notepad", "process": "notepad"} if "note" in w.lower() else None,
+        raising=False,
+    )
+
+    adapter = WindowsAdapter()
+    assert adapter.call(AgentAction("windows", "app_controls", {"window": "Notepad"})).for_model == "Controls in Notepad: Save [Button]"
+    assert adapter.call(AgentAction("windows", "app_type", {"window": "Notepad", "control": "Edit", "text": "hi", "replace": True})).ok
+    assert ("type", "Notepad", "Edit", "hi", True) in calls
+    assert adapter.call(AgentAction("windows", "list_windows", {})).for_model == "1 window: Notepad"
+    assert adapter.call(AgentAction("windows", "app_inspect", {"window": "Notepad"})).for_model == "Text in Notepad: hello"
+    assert adapter.call(AgentAction("windows", "window_manage", {"app": "Notepad", "action": "snap", "side": "left"})).for_model == "snap Notepad"
+    assert adapter.call(AgentAction("windows", "app_hotkey", {"window": "Notepad", "keys": "ctrl+s"})).ok
+    assert adapter.call(AgentAction("windows", "app_send_keys", {"window": "Notepad", "text": "hello"})).ok
+
+    fp, out = adapter.inspect("Notepad")
+    assert out.ok and fp["hwnd"] == 42 and fp["type"] == "notepad" and "Untitled - Notepad" in fp["name"]
+    missing, err = adapter.inspect("MissingApp")
+    assert missing is None and not err.ok and err.error == "window_not_found"

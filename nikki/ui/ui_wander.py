@@ -451,9 +451,10 @@ class WanderMixin:
         self._gait = "walk"
         self._finish_wander()
 
-    def _on_companion_request(self, mode: str = "", **_ignored) -> None:
+    def _on_companion_request(self, mode: str = "", **kwargs) -> None:
         """A voice command about where she goes (published by the intents in
         command_intents.py; runs on the Qt thread via the bus)."""
+        duration_s = kwargs.get("duration_s")
         if mode == "follow":
             self.start_companion()
         elif mode == "stop":
@@ -464,8 +465,9 @@ class WanderMixin:
             self.get_down_from_window()
         elif mode in ("sit", "sit_chair", "sitting"):
             if hasattr(self, "_start_forced_pose"):
-                self._start_forced_pose("sit")
+                self._start_forced_pose("sit", duration_s=duration_s, speak=False)
         elif mode in ("stand", "stand_up"):
+            self._pending_spot_arrival = None
             if hasattr(self, "_cancel_forced_pose"):
                 try:
                     self._cancel_forced_pose(say_standing=True)
@@ -473,20 +475,35 @@ class WanderMixin:
                     self._cancel_forced_pose()
         elif mode in ("phone", "check_phone"):
             if hasattr(self, "_start_forced_pose"):
-                self._start_forced_pose("phone")
+                self._start_forced_pose("phone", duration_s=duration_s, speak=False)
         elif mode in ("ball", "play_ball"):
             if hasattr(self, "_start_forced_pose"):
-                self._start_forced_pose("ball")
+                self._start_forced_pose("ball", duration_s=duration_s, speak=False)
+        elif mode == "dance":
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("dance", duration_s=duration_s, speak=False)
+        elif mode == "wait":
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("wait", duration_s=duration_s, speak=False)
+        elif mode == "move_left":
+            self.move_to_spot("left", sit=bool(kwargs.get("sit", False)), duration_s=duration_s)
+        elif mode == "move_right":
+            self.move_to_spot("right", sit=bool(kwargs.get("sit", False)), duration_s=duration_s)
+        elif mode == "move_corner":
+            corner = str(kwargs.get("corner") or "bottom_left")
+            self.move_to_spot(corner, sit=bool(kwargs.get("sit", False)), duration_s=duration_s)
         elif mode in ("wake", "wake_up"):
             if hasattr(self, "_cancel_sim_sequence"):
                 self._cancel_sim_sequence()
             if hasattr(self, "_wake_up"):
                 self._wake_up()
         elif mode == "sleep":
-            if hasattr(self, "_run_routine_simulation"):
+            if duration_s is not None and hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose("sleep", duration_s=duration_s, speak=False)
+            elif hasattr(self, "_run_routine_simulation"):
                 self._run_routine_simulation("night", announce=False)
             elif hasattr(self, "_start_forced_pose"):
-                self._start_forced_pose("sleep")
+                self._start_forced_pose("sleep", speak=False)
         elif mode.startswith("routine_"):
             phase = mode[len("routine_"):]
             if hasattr(self, "_run_routine_simulation"):
@@ -522,6 +539,55 @@ class WanderMixin:
             self._finish_follow()
         elif was_on:
             self._wander_timer.start(_COMPANION_RECHECK_MS)
+
+    def move_to_spot(self, spot: str, *, sit: bool = False, duration_s: float | None = None) -> None:
+        """Walk to a named screen side or corner and optionally sit/wait there."""
+        zones = self._screen_zones()
+        ox, max_x = zones["origin_x"], zones["max_x"]
+        oy, max_y = zones["origin_y"], zones["max_y"]
+        band_top, _band_bottom = zones["bottom_band"]
+        edge_pad = min(24, max(0, (max_x - ox) // 16))
+        corner_pad = min(8, max(0, (max_x - ox) // 32))
+        cur_y = min(max(self.y(), band_top), max_y)
+
+        targets = {
+            "left": (ox + edge_pad, cur_y),
+            "right": (max(ox, max_x - edge_pad), cur_y),
+            "bottom_left": (ox + corner_pad, max_y),
+            "bottom_right": (max(ox, max_x - corner_pad), max_y),
+            "top_left": (ox + corner_pad, oy),
+            "top_right": (max(ox, max_x - corner_pad), oy),
+            "corner": (ox + corner_pad, max_y),
+        }
+        tx, ty = targets.get(spot, targets["bottom_left"])
+
+        self._companion_until = 0.0
+        self._companion_waiting = False
+        self._following = False
+        self._cursor_mode = None
+        if getattr(self, "_sitting_on_window", False) and hasattr(self, "_leave_window_seat"):
+            self._leave_window_seat()
+        self._pending_window_sit = self._pending_window_peek = self._pending_quiet_sit = False
+        self._sitting_quiet = False
+        if hasattr(self, "_cancel_forced_pose"):
+            self._cancel_forced_pose()
+
+        self._pending_spot_arrival = ("sit" if sit else "wait", duration_s)
+        self._patrol_facing = None
+
+        def _go() -> None:
+            self._wander_target = QPoint(tx, ty)
+            self._begin_walk(1 if tx >= self.x() else -1, allow_reverse=False)
+
+        if self._sitting and sprites.SIT:
+            def _stood() -> None:
+                self._sitting = False
+                self._stood_up_at = time.monotonic()
+                _go()
+
+            self._set_action("stand_up", list(reversed(sprites.SIT)), on_done=_stood)
+        else:
+            _go()
 
     def _companion_step(self) -> None:
         """One "follow me" decision (the wander timer): walk to the cursor if
@@ -574,6 +640,13 @@ class WanderMixin:
         if self._pending_window_peek:
             self._pending_window_peek = False
             self._bounce_start = time.monotonic()
+        arrival = getattr(self, "_pending_spot_arrival", None)
+        if arrival is not None:
+            self._pending_spot_arrival = None
+            pose_name, hold_s = arrival
+            if hasattr(self, "_start_forced_pose"):
+                self._start_forced_pose(pose_name, duration_s=hold_s or 120.0, speak=False)
+                return
         style = self._activity_style()
         pause_factor = self._personality.wander_pause_factor() * style.pause
         low, high = _WANDER_PAUSE_MS.get(self.mood, _WANDER_PAUSE_MS["happy"])

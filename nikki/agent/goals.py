@@ -13,6 +13,27 @@ _FILE_TASK_RE = re.compile(
     re.IGNORECASE,
 )
 _WEB_MIXED_RE = re.compile(r"https?://|\b(?:download|website|web ?page|online|browser)\b|\.(?:com|in|org|test)\b", re.IGNORECASE)
+_APP_NAMES = (
+    r"(?:notepad|calculator|calc|paint|file explorer|explorer|vs ?code|visual studio code|"
+    r"windows terminal|terminal|powershell|cmd|settings|snipping tool|word|excel|powerpoint|"
+    r"outlook|teams|spotify|task manager|window|(?:open|active|all|running)\s+windows|"
+    r"desktop app|installed app|application|clipboard)"
+)
+_APP_VERBS = (
+    r"(?:open|launch|start|focus|switch to|close|minimize|maximize|restore|snap|"
+    r"click|type|press|hotkey|shortcut|send keys|paste|copy|inspect|controls|read|list)"
+)
+_APP_TASK_RE = re.compile(
+    rf"\b{_APP_VERBS}\b.*\b{_APP_NAMES}\b"
+    rf"|\b{_APP_NAMES}\b.*\b(?:click|type|press|close|focus|snap|minimize|maximize|restore|controls|paste|hotkey|shortcut)\b"
+    rf"|\b(?:list|show)\s+(?:open\s+)?windows\b|\bclipboard\b",
+    re.IGNORECASE,
+)
+_HYBRID_WEB_HINT_RE = re.compile(
+    r"\b(?:download\b.*\b(?:move|copy|rename|organize|save to|open in)|"
+    r"save\b.*\b(?:notepad|word|excel|file|desktop|documents|downloads))\b",
+    re.IGNORECASE,
+)
 
 _ACTION_RE = re.compile(
     r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
@@ -59,8 +80,9 @@ def _try_file_goal(text: str) -> Optional[Goal]:
     if file_goal is not None and hasattr(file_goal, "parse"):
         fg = file_goal.parse(text)
         if fg is not None:
+            domain = "hybrid" if _WEB_MIXED_RE.search(text) else "files"
             return Goal(
-                domain="files",
+                domain=domain,
                 kind=getattr(fg, "kind", "task"),
                 raw=text,
                 text=getattr(fg, "goal", "") or web_goal.clean(text),
@@ -68,7 +90,7 @@ def _try_file_goal(text: str) -> Optional[Goal]:
                 source="file_goal",
             )
     if _FILE_TASK_RE.search(text):
-        domain = "general" if _WEB_MIXED_RE.search(text) else "files"
+        domain = "hybrid" if _WEB_MIXED_RE.search(text) else "files"
         return Goal(domain=domain, kind="task", raw=text, text=web_goal.clean(text), source="file_goal")
     return None
 
@@ -116,8 +138,11 @@ def parse(
 
     wg = web_goal.parse(raw)
     if wg is not None:
+        is_hybrid = bool(
+            _FILE_TASK_RE.search(raw) or _APP_TASK_RE.search(raw) or _HYBRID_WEB_HINT_RE.search(raw)
+        )
         return Goal(
-            domain="web",
+            domain="hybrid" if is_hybrid else "web",
             kind=wg.kind,
             raw=raw,
             text=wg.goal or cleaned,
@@ -133,8 +158,13 @@ def parse(
     if _META_CHAT_RE.search(raw):
         return Goal(domain="chat", kind="chat", raw=raw, text=cleaned, source="rule")
 
+    if _APP_TASK_RE.search(raw):
+        domain = "hybrid" if _WEB_MIXED_RE.search(raw) else "apps"
+        return Goal(domain=domain, kind="task", raw=raw, text=cleaned, source="app_goal")
+
     if _ACTION_RE.search(raw):
-        return Goal(domain="general", kind="do", raw=raw, text=cleaned, source="rule")
+        domain = "hybrid" if (_WEB_MIXED_RE.search(raw) and (_FILE_TASK_RE.search(raw) or _HYBRID_WEB_HINT_RE.search(raw))) else "general"
+        return Goal(domain=domain, kind="do", raw=raw, text=cleaned, source="rule")
 
     if allow_llm:
         verdict = _classify_with_smol(raw, classifier=classifier)

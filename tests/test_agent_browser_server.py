@@ -163,3 +163,152 @@ def test_server_over_stdio_refuses_unsafe_url_without_launching_a_browser(monkey
         json.dumps(blocked)
     finally:
         link.close()
+
+
+def test_snapshot_and_read_traverse_shadow_dom_and_same_origin_iframe(h):
+    async def run():
+        page = await h.browser.ensure()
+        await page.route("https://shadow.example.test/**", lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                "<!doctype html><html><head><title>Shadow Host</title></head><body>"
+                "<main><h1>Main Heading</h1><p>Light paragraph text.</p>"
+                "<div id='host'></div>"
+                "<iframe id='frame' src='https://shadow.example.test/frame.html' "
+                "style='width:400px;height:200px;border:0;'></iframe>"
+                "</main>"
+                "<script>"
+                "const r = document.getElementById('host').attachShadow({mode:'open'});"
+                "r.innerHTML = '<h2>Shadow Section</h2><p>Shadow body copy.</p><button>Shadow Action</button>';"
+                "</script></body></html>"
+                if route.request.url.endswith("/index.html") else
+                "<!doctype html><html><body><h3>Frame Heading</h3><p>Iframe body text.</p>"
+                "<a href='https://shadow.example.test/next'>Frame Link</a></body></html>"
+            ),
+        ))
+        await h.browser.open("https://shadow.example.test/index.html")
+        snap = await h.browser.snapshot()
+        read = await h.browser.read(2000)
+        return snap, read
+
+    snap, read = h.run(run())
+    names = {r["name"]: r for r in snap["refs"]}
+    assert "Shadow Action" in names
+    assert "Frame Link" in names
+    assert "Shadow Section" in snap["headings"]
+    assert "Frame Heading" in snap["headings"]
+    assert "Light paragraph text." in read["text"]
+    assert "Shadow body copy." in read["text"]
+    assert "Iframe body text." in read["text"]
+
+    # Clicking a ref discovered inside shadow DOM works end-to-end
+    clicked = h.run(h.browser.click(names["Shadow Action"]["ref"]))
+    assert clicked["element"] == "Shadow Action"
+
+
+def test_scroll_hover_and_wait_tools(h):
+    async def run():
+        page = await h.browser.ensure()
+        await page.route("https://interact.example.test/**", lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                "<!doctype html><html><head><title>Interact</title></head>"
+                "<body style='height:3000px;'>"
+                "<button id='menu' onmouseenter=\"document.getElementById('tip').style.display='block'\">Menu</button>"
+                "<div id='tip' style='display:none'>Menu opened</div>"
+                "<div id='late' style='display:none'>Loaded now</div>"
+                "<script>setTimeout(() => { document.getElementById('late').style.display='block'; }, 120);</script>"
+                "</body></html>"
+            ),
+        ))
+        await h.browser.open("https://interact.example.test/page.html")
+        snap = await h.browser.snapshot()
+        menu_ref = next(r["ref"] for r in snap["refs"] if r["name"] == "Menu")
+        hovered = await h.browser.hover(menu_ref)
+        waited = await h.browser.wait_for(selector="#late", timeout_ms=3000)
+        scrolled = await h.browser.scroll("down", 600)
+        top_scrolled = await h.browser.scroll("top")
+        return hovered, waited, scrolled, top_scrolled
+
+    hovered, waited, scrolled, top_scrolled = h.run(run())
+    assert hovered["changed"] is True and hovered["element"] == "Menu"
+    assert waited["matched"] is True and waited["waited_for"] == "#late"
+    assert scrolled["changed"] is True and scrolled["scroll_y"] > 0
+    assert top_scrolled["changed"] is True and top_scrolled["scroll_y"] == 0
+
+    with pytest.raises(AgentError) as bad_dir:
+        h.run(h.browser.scroll("sideways"))
+    assert bad_dir.value.code == "bad_direction"
+
+    with pytest.raises(AgentError) as wait_err:
+        h.run(h.browser.wait_for(text="Never appears", timeout_ms=250))
+    assert wait_err.value.code == "wait_timeout"
+
+
+def test_agent_browser_server_exposes_scroll_hover_wait(monkeypatch):
+    import asyncio
+    from nikki.core.mcp.servers import agent_browser_server as srv
+
+    async def fake_scroll(direction="down", amount=500, ref=""):
+        return {"url": "https://example.test", "title": "Ex", "direction": direction, "at_bottom": False, "changed": True}
+
+    async def fake_hover(ref):
+        return {"url": "https://example.test", "title": "Ex", "changed": True, "element": "Menu"}
+
+    async def fake_wait(selector="", text="", timeout_ms=5000):
+        return {"url": "https://example.test", "title": "Ex", "matched": True, "waited_for": selector or text or "page"}
+
+    monkeypatch.setattr(srv._browser, "scroll", fake_scroll)
+    monkeypatch.setattr(srv._browser, "hover", fake_hover)
+    monkeypatch.setattr(srv._browser, "wait_for", fake_wait)
+
+    s_out = json.loads(asyncio.run(srv.browser_scroll("down", 400)))
+    h_out = json.loads(asyncio.run(srv.browser_hover("e1")))
+    w_out = json.loads(asyncio.run(srv.browser_wait(text="Ready")))
+    assert s_out["ok"] and "Scrolled down" in s_out["for_model"]
+    assert h_out["ok"] and "The page changed" in h_out["for_model"]
+    assert w_out["ok"] and "Ready (Ready)" in w_out["for_model"]
+
+
+def test_screenshot_captures_in_memory_jpeg(h):
+    import base64
+
+    h.run(h.browser.open(f"{BASE}/index.html"))
+    shot = h.run(h.browser.screenshot())
+    assert shot["ok"] is True
+    assert shot["mime_type"] == "image/jpeg"
+    assert shot["url"].startswith(BASE)
+    assert shot["title"] == "Example Shop"
+    assert "image_b64" not in shot["for_model"]
+    raw = base64.b64decode(shot["image_b64"])
+    assert raw.startswith(b"\xff\xd8")
+    assert shot["bytes"] == len(raw)
+
+
+def test_agent_browser_server_exposes_screenshot_and_save_state(monkeypatch):
+    import asyncio
+    from nikki.core.mcp.servers import agent_browser_server as srv
+
+    async def fake_shot(full_page=False):
+        return {
+            "ok": True,
+            "for_model": "Captured screenshot of Example — https://example.test/.",
+            "image_b64": "AAAA",
+            "mime_type": "image/jpeg",
+            "url": "https://example.test/",
+            "title": "Example",
+        }
+
+    async def fake_save():
+        return True
+
+    monkeypatch.setattr(srv._browser, "screenshot", fake_shot)
+    monkeypatch.setattr(srv._browser, "save_storage_state", fake_save)
+
+    shot_out = json.loads(asyncio.run(srv.browser_screenshot(full_page=True)))
+    save_out = json.loads(asyncio.run(srv.browser_save_state()))
+    assert shot_out["ok"] and shot_out["image_b64"] == "AAAA" and shot_out["mime_type"] == "image/jpeg"
+    assert "AAAA" not in shot_out["for_model"]
+    assert save_out["ok"] and save_out["saved"] is True

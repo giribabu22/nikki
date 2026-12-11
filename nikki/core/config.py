@@ -53,6 +53,18 @@ def writable_root() -> Path:
                 return candidate
             except (OSError, PermissionError):
                 pass
+        if sys.platform == "darwin":
+            platform_dir = Path.home() / "Library" / "Application Support" / "Nikki"
+        elif sys.platform.startswith("linux"):
+            xdg_data = os.getenv("XDG_DATA_HOME")
+            platform_dir = (Path(xdg_data) if xdg_data else Path.home() / ".local" / "share") / "Nikki"
+        else:
+            platform_dir = Path.home() / ".nikki"
+        try:
+            platform_dir.mkdir(parents=True, exist_ok=True)
+            return platform_dir
+        except (OSError, PermissionError):
+            pass
         home_candidate = Path.home() / ".nikki"
         try:
             home_candidate.mkdir(parents=True, exist_ok=True)

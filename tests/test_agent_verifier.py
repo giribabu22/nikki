@@ -164,3 +164,50 @@ def test_real_form_error_is_not_verified(h, v):
     assert page["invalid"] == 1 and "Alerts: Email is required." in page["text"]
     out = v.step(act("browser_click", ref="e2"), ok(changed=True), ActionClass.CONSEQUENTIAL, page)
     assert out.verdict == Verdict.UNCERTAIN and "problem" in out.evidence
+
+
+def test_user_browser_tools_are_verified(v):
+    def uact(tool, **args):
+        return AgentAction("user_browser", tool, args)
+
+    assert v.step(uact("mybrowser_snapshot"), ok(url="https://mail.example.com", has_page=True), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_navigate", url="mail.example.com"), ok(url="https://mail.example.com/inbox"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_navigate", url="mail.example.com"), ok(url="https://other.test"), ActionClass.NAVIGATE).verdict == Verdict.FAILED
+    assert v.step(uact("mybrowser_back"), ok(url="https://mail.example.com"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_tabs", action="list"), ok(), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_tabs", action="select", index=1), ok(url="https://mail.example.com"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_type", ref="e5", text="hi"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_click", ref="e6"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_click", ref="e6"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(
+        uact("mybrowser_click", ref="e7"),
+        ok(changed=True, url="https://mail.example.com/sent", title="Sent"),
+        ActionClass.CONSEQUENTIAL,
+    ).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_press", key="Tab"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_press", key="Enter"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+
+
+def test_scroll_hover_wait_and_windows_tools_are_verified(v):
+    assert v.step(act("browser_scroll", direction="down"), ok(direction="down", changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(act("browser_scroll", direction="down"), ok(direction="down", changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(act("browser_hover", ref="e1"), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(act("browser_hover", ref="e1"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(act("browser_wait", text="Loaded"), ok(matched=True, waited_for="Loaded"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(act("browser_wait", text="Loaded"), ok(matched=False), ActionClass.READ).verdict == Verdict.FAILED
+
+    def wact(tool, **args):
+        return AgentAction("windows", tool, args)
+
+    assert v.step(wact("list_windows"), ok(windows=["notepad"]), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(wact("app_inspect", window="notepad"), ok(summary="Editor"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(wact("window_manage", app="notepad", action="snap", side="left"), ok(app="notepad", action="snap"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(wact("app_hotkey", window="notepad", keys=["ctrl", "s"]), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=False), ActionClass.INPUT).verdict == Verdict.FAILED
+
+
+def test_browser_screenshot_verification(v):
+    assert v.step(act("browser_screenshot"), ok(image_b64="AAAA", mime_type="image/jpeg"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(act("browser_screenshot"), ok(image_b64=""), ActionClass.READ).verdict == Verdict.FAILED
+    assert v.step(act("browser_screenshot"), ToolOutcome(False, "nope", {}, "screenshot_failed"), ActionClass.READ).verdict == Verdict.FAILED

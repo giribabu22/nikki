@@ -1022,10 +1022,36 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             _tts.clear_interrupt()
             _stt.cancel_listen()
 
+        def _on_skip():
+            worker.state.interview_skip_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_hint():
+            # The question keeps playing; the hint comes once the mic would open.
+            worker.state.interview_hint_event.set()
+            _stt.cancel_listen()
+
+        def _on_pause():
+            worker.state.interview_pause_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_typed(text):
+            worker.state.interview_typed_answers.put(text)
+            _stt.cancel_listen()
+
         self._interview_dashboard.set_extend_requested_callback(_on_extend)
         self._interview_dashboard.set_done_requested_callback(_on_done)
         self._interview_dashboard.set_repeat_requested_callback(_on_repeat)
         self._interview_dashboard.set_stop_requested_callback(_on_stop)
+        self._interview_dashboard.set_skip_requested_callback(_on_skip)
+        self._interview_dashboard.set_hint_requested_callback(_on_hint)
+        self._interview_dashboard.set_pause_requested_callback(_on_pause)
+        self._interview_dashboard.set_typed_answer_callback(_on_typed)
+        self._interview_dashboard.set_level_source(lambda: getattr(self.level_meter, "level", 0.0))
 
         def _on_interview_started(config, recall_hint, total):
             self._interview_dashboard.on_interview_started(config, recall_hint, total)
@@ -1057,6 +1083,9 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         worker.bus.subscribe("interview_answer", self._interview_dashboard.on_interview_answer)
         worker.bus.subscribe("interview_thinking", _on_interview_thinking)
         worker.bus.subscribe("interview_feedback", self._interview_dashboard.on_interview_feedback)
+        worker.bus.subscribe("interview_hint", self._interview_dashboard.on_interview_hint)
+        worker.bus.subscribe("interview_paused", self._interview_dashboard.on_interview_paused)
+        worker.bus.subscribe("interview_resumed", self._interview_dashboard.on_interview_resumed)
         worker.bus.subscribe("interview_ended", _on_interview_ended)
         worker.bus.subscribe("interview_cancelled", _on_interview_cancelled)
         self._active_performance = None

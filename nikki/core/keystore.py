@@ -16,7 +16,6 @@ import json
 import os
 import sys
 import tempfile
-from ctypes import wintypes
 from pathlib import Path
 
 from nikki.core.config import DATA_DIR, WRITABLE_ROOT
@@ -27,13 +26,14 @@ API_KEY = "NIKKI_LLM_API_KEY"
 PASSPHRASE_KEY = "NIKKI_FALLBACK_PASSPHRASE"
 
 
-class _Blob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-
 def _crypt(data: bytes, protect: bool) -> bytes:
     if sys.platform != "win32":
         raise OSError("DPAPI is only available on Windows")
+    from ctypes import wintypes
+
+    class _Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
     buf = ctypes.create_string_buffer(data, len(data))
     src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
     out = _Blob()

@@ -240,3 +240,193 @@ def test_confirm_required_speaks_through_the_orchestrator_when_state_has_one():
     AIPlanner(state).execute_tool("open_app", {"app_name": "notepad"})
 
     assert len(calls) == 1 and ("notepad" in calls[0][0].lower() or "open" in calls[0][0].lower())
+
+
+def test_plan_and_run_pauses_on_confirm_preserves_remaining_steps_and_resumes_on_yes(monkeypatch, tmp_path):
+    from nikki.companion.notes import NotesStore
+
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
+    monkeypatch.setattr(commands.tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.tts, "perform", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
+
+    opened_apps = []
+    monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
+    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened_apps.append(target) or True)
+
+    state = NikkiState()
+    state.notes = NotesStore(path=tmp_path / "notes.json")
+    state.threads = threads.ThreadStore()
+    state.journal = MockJournal()
+
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c1", "function": {"name": "open_app", "arguments": '{"app_name": "notepad"}'}},
+                    {"id": "c2", "function": {"name": "add_note", "arguments": '{"text": "check sprint notes"}'}},
+                    {"id": "c3", "function": {"name": "add_todo", "arguments": '{"text": "send summary"}'}},
+                ],
+            }
+        }]
+    }
+
+    with patch("requests.post", return_value=resp) as post:
+        result = AIPlanner(state).plan_and_run("open notepad, save a note, and add a todo")
+
+    assert post.call_count == 1
+    assert result.ok is True
+    assert [s.tool_name for s in result.steps] == ["open_app"]
+    assert [s.tool_name for s in result.remaining_steps] == ["add_note", "add_todo"]
+    assert opened_apps == []
+    assert state.notes.notes() == []
+    assert state.notes.pending_todos() == []
+
+    active = state.threads.active()
+    assert active is not None and active.kind == threads.CONFIRM
+    assert [s["tool_name"] for s in active.context["remaining_steps"]] == ["add_note", "add_todo"]
+
+    commands.handle("yes", None, state)
+
+    assert state.threads.active() is None
+    assert opened_apps == ["notepad"]
+    assert [n["text"] for n in state.notes.notes()] == ["check sprint notes"]
+    assert [t["text"] for t in state.notes.pending_todos()] == ["send summary"]
+
+
+def test_plan_and_run_cascades_multiple_confirmations_and_clears_on_decline(monkeypatch, tmp_path):
+    from nikki.companion.notes import NotesStore
+
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
+    monkeypatch.setattr(commands.tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.tts, "perform", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
+
+    opened_apps = []
+    monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
+    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened_apps.append(target) or True)
+
+    state = NikkiState()
+    state.notes = NotesStore(path=tmp_path / "notes.json")
+    state.threads = threads.ThreadStore()
+
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c1", "function": {"name": "open_app", "arguments": '{"app_name": "notepad"}'}},
+                    {"id": "c2", "function": {"name": "open_app", "arguments": '{"app_name": "calculator"}'}},
+                    {"id": "c3", "function": {"name": "add_note", "arguments": '{"text": "both opened"}'}},
+                ],
+            }
+        }]
+    }
+
+    with patch("requests.post", return_value=resp):
+        AIPlanner(state).plan_and_run("open notepad, open calculator, and take a note")
+
+    commands.handle("yes", None, state)
+    assert opened_apps == ["notepad"]
+    second_thread = state.threads.active()
+    assert second_thread is not None and second_thread.kind == threads.CONFIRM
+    assert [s["tool_name"] for s in second_thread.context["remaining_steps"]] == ["add_note"]
+    assert state.notes.notes() == []
+
+    # Declining the second confirmation clears the remaining plan cleanly
+    commands.handle("no", None, state)
+    assert state.threads.active() is None
+    assert opened_apps == ["notepad"]
+    assert state.notes.notes() == []
+    assert "remaining_steps" not in second_thread.context
+
+
+def test_plan_and_run_ask_user_mid_plan_resumes_remaining_steps_on_answer(monkeypatch, tmp_path):
+    from nikki.companion.notes import NotesStore
+    from nikki.companion.reminders import ReminderStore
+
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("NIKKI_AI_TOOLS", "true")
+    monkeypatch.setattr(commands, "AI_TOOLS", True)
+    monkeypatch.setattr(commands.tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.tts, "perform", lambda *_a, **_k: None)
+    monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
+
+    state = NikkiState()
+    state.notes = NotesStore(path=tmp_path / "notes.json")
+    state.reminders = ReminderStore(path=tmp_path / "reminders.json")
+    state.threads = threads.ThreadStore()
+
+    first_turn = MagicMock(status_code=200)
+    first_turn.json.return_value = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c1", "function": {"name": "ask_user", "arguments": '{"question": "What time should the reminder be?"}'}},
+                    {"id": "c2", "function": {"name": "add_note", "arguments": '{"text": "follow-up saved"}'}},
+                ],
+            }
+        }]
+    }
+    answer_turn = MagicMock(status_code=200)
+    answer_turn.json.return_value = {
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c3", "function": {"name": "set_reminder", "arguments": '{"text": "call Alex in 15 minutes"}'}},
+                ],
+            }
+        }]
+    }
+    final_turn = MagicMock(status_code=200)
+    final_turn.json.return_value = {
+        "choices": [{"message": {"role": "assistant", "content": "Reminder set for 15 minutes."}}]
+    }
+
+    with patch("requests.post", side_effect=[first_turn, answer_turn, final_turn]):
+        result = AIPlanner(state).plan_and_run("remind me to call Alex and save a note")
+
+        assert [s.tool_name for s in result.steps] == ["ask_user"]
+        assert [s.tool_name for s in result.remaining_steps] == ["add_note"]
+        assert state.notes.notes() == []
+
+        commands.handle("in 15 minutes", None, state)
+
+    # set_reminder opened a CONFIRM thread and kept add_note queued in remaining_steps
+    confirm_thread = state.threads.active()
+    assert confirm_thread is not None and confirm_thread.kind == threads.CONFIRM
+    assert [s["tool_name"] for s in confirm_thread.context["remaining_steps"]] == ["add_note"]
+    assert state.notes.notes() == []
+
+    commands.handle("yes", None, state)
+
+    assert state.threads.active() is None
+    assert [n["text"] for n in state.notes.notes()] == ["follow-up saved"]
+    assert any("call alex" in (r.get("what") or "").lower() for r in state.reminders.pending())
+
+
+def test_execute_handoff_run_task_avoids_text_roundtrip(monkeypatch):
+    from nikki.agent import control as agent_control
+
+    monkeypatch.setattr(commands.tts, "say", lambda *_a, **_k: None)
+    started = []
+    monkeypatch.setattr(
+        agent_control,
+        "start",
+        lambda st, goal, kind=None: started.append((goal, kind)) or (True, f"Started: {goal}"),
+    )
+
+    state = NikkiState()
+    state.journal = MockJournal()
+    goal = "compare prices: laptop A vs laptop B\ninclude warranty"
+    res = AIPlanner(state).execute_tool("run_task", {"goal": goal, "kind": "research"})
+
+    assert res.ok is True
+    assert res.intent == "AGENT_TASK"
+    assert started == [(goal, "research")]
+    assert any(intent == "planner_run_task" for intent, _ in state.journal.actions)

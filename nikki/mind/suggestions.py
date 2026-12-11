@@ -40,6 +40,7 @@ _H = 3600.0
 MIN_GAP_S = {
     "break_offer": 1 * _H, "long_session": 6 * _H, "focus_offer": 4 * _H, "debug_offer": 12 * _H,
     "reschedule_offer": 24 * _H, "milestone_nudge": 24 * _H, "learning_next": 20 * _H, "meeting_prep": 0.0,
+    "research_offer": 12 * _H, "tidy_offer": 24 * _H, "focus_workflow": 4 * _H, "proactive_task": 6 * _H,
 }
 
 _OUTCOME_OF_ANSWER = {
@@ -67,6 +68,12 @@ class Suggestion:
     key: str | None = None
     ttl_s: float = 20 * 60.0
     extra: tuple[tuple[str, str], ...] = ()
+    action_kind: str = "intent"
+    steps: tuple[tuple[str, str], ...] = ()
+    task_goal: str | None = None
+    task_type: str | None = None
+    autonomous: bool = False
+    requires_confirmation: bool = False
 
     @property
     def why(self) -> str:

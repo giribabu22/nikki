@@ -139,3 +139,40 @@ def test_planner_exposes_the_planning_tools_and_routes_them_through_intents(tmp_
     for tool, args in (("add_task", {"text": "x"}), ("plan_today", {}), ("set_goal", {"horizon": "week", "goal": "x"}), ("recommend", {})):
         matched = planning_intents.REGISTRY.match(planner._map_tool_to_command(tool, args))
         assert matched is not None and matched[0].risk.name == "LOW", tool
+
+
+def test_decide_action_classifies_task_runner_everyday_steps_and_speech(monkeypatch):
+    from nikki.agent import control
+
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+    research_task = _t("r1", "research best mechanical keyboards")
+    plan_confirm = decide.decide_action(research_task, allow_autonomous=False)
+    assert plan_confirm.mode == "task" and plan_confirm.task_kind == "research"
+    assert plan_confirm.requires_confirmation is True and plan_confirm.permission_ok is True
+
+    plan_auto = decide.decide_action(research_task, allow_autonomous=True)
+    assert plan_auto.mode == "task" and plan_auto.requires_confirmation is False
+
+    # Interactive/file tasks always require confirmation even when allow_autonomous=True.
+    tidy_task = _t("f1", "organize files in downloads")
+    plan_tidy = decide.decide_action(tidy_task, allow_autonomous=True)
+    assert plan_tidy.mode == "task" and plan_tidy.task_kind == "interactive" and plan_tidy.requires_confirmation is True
+
+    # Denied permissions surface cleanly on ProactivePlan.
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (False, "browser_agent", "Web tasks off"))
+    plan_denied = decide.decide_action(research_task, allow_autonomous=True)
+    assert plan_denied.mode == "task" and plan_denied.permission_ok is False and plan_denied.requires_confirmation is True
+
+    # Compound everyday commands map to multi-step everyday.run_steps.
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+    rec, step_plan = decide.recommend_action(
+        [_t("s1", "help me plan today then what should i work on next", priority=tasks.HIGH)],
+        TODAY,
+        allow_autonomous=True,
+    )
+    assert rec is not None and step_plan is not None and step_plan.mode == "steps"
+    assert len(step_plan.steps) == 2 and step_plan.requires_confirmation is False
+
+    # Plain unmapped task stays speech-only.
+    plain_plan = decide.decide_action("call mom about weekend dinner")
+    assert plain_plan.mode == "speech" and plain_plan.requires_confirmation is False

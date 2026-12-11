@@ -118,3 +118,143 @@ def test_free_minutes_run_to_the_next_meeting_and_are_capped():
     assert triggers._free_minutes(now, [], 18.0) == 90
     assert triggers._free_minutes(now, [{"name": "past", "start": "09:00", "end": "10:00"}], 14.5) == 30
     assert triggers._free_minutes(datetime(2026, 11, 12, 19, 0), [], 18.0) == 0
+
+
+def test_research_and_tidy_triggers_and_mappings():
+    ctx = _ctx(now=datetime(2026, 11, 12, 15, 0), research_goal="compare pytest plugins", free_minutes_now=30)
+    r = triggers.research_offer(ctx)
+    assert r is not None and r.kind == "research_offer" and r.action_kind == "task"
+    assert r.task_goal == "compare pytest plugins" and r.task_type == "research" and r.requires_confirmation is True
+    assert triggers.task_for("research_offer", dict(r.extra)) == ("compare pytest plugins", "research")
+    assert triggers.command_for("research_offer", dict(r.extra)) == "web research: compare pytest plugins"
+    assert triggers.research_offer(_ctx(now=ctx.now, research_goal="compare pytest plugins", free_minutes_now=10)) is None
+
+    t = triggers.tidy_offer(_ctx(tidy_folder="Downloads", tidy_file_count=12))
+    assert t is not None and t.kind == "tidy_offer" and t.action_kind == "task"
+    assert triggers.task_for("tidy_offer", dict(t.extra)) == ("organize and tidy files in Downloads", "interactive")
+    assert triggers.command_for("tidy_offer", dict(t.extra)) == "agent task: organize and tidy files in Downloads"
+    assert triggers.tidy_offer(_ctx(tidy_folder="Downloads", tidy_file_count=3)) is None
+
+    assert triggers.steps_for("focus_workflow", {"minutes": 30}) == [
+        ("FOCUS_MODE", "focus mode"), ("TIMER_SET", "set a timer for 30 minutes"),
+    ]
+    assert triggers.steps_for("plan_workflow", {}) == [
+        ("PLAN_TODAY_NOW", "help me plan today"), ("RECOMMEND_NEXT", "what should i work on next"),
+    ]
+
+
+def test_execute_suggestion_launches_everyday_steps_and_task_runner(tmp_path, monkeypatch):
+    from nikki.agent import control, everyday
+    from nikki.ai.threads import ThreadStore
+    from nikki.core.bus import EventBus
+    from nikki.core.orchestrator import CompanionOrchestrator
+    from nikki.interaction import tts
+
+    monkeypatch.setattr(tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(tts, "perform", lambda *_a, **_k: None)
+    bus = EventBus()
+    state = SimpleNamespace(muted=False, bus=bus, threads=ThreadStore())
+    orch = CompanionOrchestrator(state=state, bus=bus)
+    state.orchestrator = orch
+    try:
+        ran_steps = []
+        monkeypatch.setattr(
+            everyday, "run_steps",
+            lambda st, steps, **kw: ran_steps.append((steps, kw.get("source"))) or [everyday.StepResult("A", c, "ok") for _, c in steps],
+        )
+        res = triggers.execute_suggestion(state, "plan_workflow", {}, confirmed=True)
+        assert res["mode"] == "steps" and res["ok"] is True
+        assert ran_steps[0][0] == [("PLAN_TODAY_NOW", "help me plan today"), ("RECOMMEND_NEXT", "what should i work on next")]
+
+        started = []
+        monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+        monkeypatch.setattr(control, "active_runner", lambda: None)
+        monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append((goal, kind)) or (True, "On it."))
+        pending = triggers.execute_suggestion(state, "research_offer", {"goal": "compare uv and pip", "requires_confirm": True}, confirmed=False)
+        assert pending["mode"] == "task" and pending["ok"] is False and started == []
+        assert state.threads.active() is not None and state.threads.active().context["pending_goal"] == "compare uv and pip"
+        state.threads.clear()
+
+        ok_res = triggers.execute_suggestion(state, "research_offer", {"goal": "compare uv and pip"}, confirmed=True)
+        assert ok_res["mode"] == "task" and ok_res["ok"] is True
+        assert started == [("compare uv and pip", "research")]
+
+        monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (False, "browser_agent", "Web tasks off"))
+        denied = triggers.execute_suggestion(state, "research_offer", {"goal": "compare uv and pip"}, confirmed=True)
+        assert denied["ok"] is False and len(started) == 1
+    finally:
+        orch.close()
+
+
+def test_run_tick_respects_permissions_and_launches_autonomous_workflow(tmp_path, monkeypatch):
+    from nikki.agent import control, everyday
+    from nikki.ai.agenda import Agenda
+    from nikki.core.bus import EventBus
+    from nikki.mind import work_prefs
+    from nikki.interaction import tts
+
+    monkeypatch.setattr(tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(work_prefs, "load", lambda path=None: work_prefs.WorkPrefs(9.0, 18.0))
+    monkeypatch.setattr("nikki.companion.meetings.all_today_agenda", lambda now=None: [])
+    log = SuggestionLog(tmp_path / "s.jsonl", tmp_path / "st.json")
+    state = SimpleNamespace(
+        muted=False, bus=EventBus(), agenda=Agenda(), suggestions=log,
+        notes=None, plan_store=None, goals=None, projects=None, digests=None, situation=None,
+        user_controls=SimpleNamespace(quip_interval_factor=lambda: 1.0),
+    )
+
+    auto_steps = Suggestion(
+        "plan_workflow", "Want me to plan and pick next?", 0.7, ("midday check",),
+        action_kind="steps",
+        steps=(("PLAN_TODAY_NOW", "help me plan today"), ("RECOMMEND_NEXT", "what should i work on next")),
+        autonomous=True, requires_confirmation=False,
+    )
+    monkeypatch.setattr(triggers, "consider", lambda ctx: [auto_steps])
+    ran = []
+    monkeypatch.setattr(
+        everyday, "run_steps",
+        lambda st, steps, **kw: ran.append(steps) or [everyday.StepResult(i, c, "ok") for i, c in steps],
+    )
+    # Quiet hours (3 AM) must hold autonomous launch and fall back to agenda rather than running silently.
+    quiet_dt = datetime(2026, 11, 12, 3, 0)
+    chosen_quiet = triggers.run_tick(state, quiet_dt)
+    assert chosen_quiet is auto_steps and ran == [] and len(state.agenda.pending(quiet_dt.timestamp())) == 1
+
+    # Daytime with clean guards launches autonomously and logs accepted.
+    log.forget_all()
+    day_dt = datetime(2026, 11, 12, 14, 0)
+    chosen_day = triggers.run_tick(state, day_dt)
+    assert chosen_day is auto_steps and len(ran) == 1
+    rows = [r for r in log._rows if r["kind"] == "plan_workflow"]
+    assert rows[-1]["outcome"] == "accepted"
+
+    # Permission-gated task suggestion is filtered out when permission is denied.
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (False, "browser_agent", "Off"))
+    denied_task = Suggestion("research_offer", "Research?", 0.8, ("open",), action_kind="task", task_goal="research rust")
+    fallback = Suggestion("focus_offer", "Focus?", 0.4, ("switching",))
+    monkeypatch.setattr(triggers, "consider", lambda ctx: [denied_task, fallback])
+    log.forget_all()
+    picked = triggers.run_tick(state, day_dt)
+    assert picked is fallback
+
+
+def test_propose_or_run_respects_restraint_guards_and_permissions(tmp_path, monkeypatch):
+    from nikki.agent import control
+    from nikki.ai.agenda import Agenda
+    from nikki.interaction import tts
+
+    monkeypatch.setattr(tts, "say", lambda *_a, **_k: None)
+    log = SuggestionLog(tmp_path / "s.jsonl", tmp_path / "st.json")
+    state = SimpleNamespace(muted=False, agenda=Agenda(), suggestions=log)
+    s = Suggestion(
+        "research_offer", "Research Python?", 0.5, ("free time",),
+        action_kind="task", task_goal="research python 3.13 features", task_type="research",
+    )
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (False, "browser_agent", "Off"))
+    assert triggers.propose_or_run(state, s, datetime(2026, 11, 12, 14, 0))["status"] == "denied"
+
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+    assert triggers.propose_or_run(state, s, datetime(2026, 11, 12, 2, 0))["status"] == "held"
+    res = triggers.propose_or_run(state, s, datetime(2026, 11, 12, 14, 0))
+    assert res["status"] == "proposed" and len(state.agenda.pending(datetime(2026, 11, 12, 14, 0).timestamp())) == 1
+    assert triggers.propose_or_run(state, s, datetime(2026, 11, 12, 14, 5))["status"] == "blocked"

@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 WEATHER_PLACE = "weather_place"
 BREAK_OFFER = "break_offer"
@@ -128,6 +129,25 @@ class ThreadStore:
     def clear(self) -> None:
         with self._lock:
             self._threads.clear()
+
+    def update_active_context(
+        self,
+        kind: str | None = None,
+        now: float | None = None,
+        **updates: Any,
+    ) -> OpenThread | None:
+        """Merge updates into the newest unexpired thread's context."""
+        now = time.time() if now is None else now
+        with self._lock:
+            expired = self._expire(now)
+            current = self._threads[-1] if self._threads else None
+            if current is not None and (kind is None or current.kind == kind):
+                current.context.update(updates)
+            else:
+                current = None
+        for thread in expired:
+            self._publish_closed(thread, "expired")
+        return current
 
 
 _UNSURE = ("not sure", "don't know", "dont know", "maybe")

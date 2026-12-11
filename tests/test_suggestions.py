@@ -146,3 +146,24 @@ def test_persists_and_forgets(tmp_path):
     c = SuggestionLog(tmp_path / "s2.jsonl", tmp_path / "st2.json")
     _offer(c, "focus_offer", datetime.now().timestamp())
     assert c.forget_today() == 1
+
+
+def test_proactive_workflow_fields_keep_log_privacy_safe(log):
+    s = Suggestion(
+        "research_offer",
+        "Want me to research secret project?",
+        0.5,
+        ("free window",),
+        action_kind="task",
+        task_goal="research secret private url",
+        task_type="research",
+        steps=(("TODO_ADD", "add x"),),
+        autonomous=True,
+        requires_confirmation=True,
+    )
+    sid = log.record_proposed(s, T)
+    row = log.get(sid)
+    assert row["kind"] == "research_offer" and row["evidence"] == "free window"
+    assert "task_goal" not in row and "steps" not in row and "secret private url" not in str(row)
+    assert suggestions.MIN_GAP_S["research_offer"] == 12 * H
+    assert suggestions.MIN_GAP_S["tidy_offer"] == 24 * H

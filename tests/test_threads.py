@@ -135,3 +135,20 @@ def test_parse_done_or_later(text, expected):
 )
 def test_is_cancel(text, expected):
     assert threads.is_cancel(text) is expected
+
+
+def test_update_active_context_merges_into_matching_thread_and_expires(store):
+    store.open(threads.CONFIRM, "Should I open notepad?", {"pending_intent": "OPEN_APP"}, now=100.0)
+    assert store.update_active_context(kind=threads.AI_QUESTION, now=101.0, remaining_steps=[{"tool_name": "add_note"}]) is None
+    updated = store.update_active_context(
+        kind=threads.CONFIRM,
+        now=101.0,
+        remaining_steps=[{"tool_name": "add_note", "arguments": {"text": "hi"}}],
+    )
+    assert updated is not None
+    assert updated.context["pending_intent"] == "OPEN_APP"
+    assert updated.context["remaining_steps"] == [{"tool_name": "add_note", "arguments": {"text": "hi"}}]
+
+    ttl = THREAD_KINDS[threads.CONFIRM][1]
+    assert store.update_active_context(kind=threads.CONFIRM, now=100.0 + ttl + 1, extra=1) is None
+    assert store.active(now=100.0 + ttl + 1) is None

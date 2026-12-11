@@ -147,3 +147,67 @@ def test_latency_comes_from_the_playing_stream(player, monkeypatch):
     assert tts._stream_latency() == pytest.approx(0.05)
     player.stop()
     player.wait()
+
+
+def test_play_resamples_to_device_default_samplerate_when_24khz_rejected(monkeypatch):
+    seen_rates = []
+    seen_lengths = []
+
+    class _RateStrictStream(FakeStream):
+        def __init__(self, samplerate, channels, dtype, callback, finished_callback):
+            seen_rates.append(samplerate)
+            if samplerate == 24_000:
+                raise OSError("Invalid sample rate")
+            super().__init__(samplerate, channels, dtype, callback, finished_callback)
+
+        def close(self, ignore_errors=False):
+            super().close(ignore_errors=ignore_errors)
+            seen_lengths.append(sum(len(w) for w in self.written))
+
+    FakeStream.call_back = True
+    monkeypatch.setattr(
+        tts,
+        "sd",
+        SimpleNamespace(
+            OutputStream=_RateStrictStream,
+            CallbackStop=_Stop,
+            CallbackAbort=_Abort,
+            query_devices=lambda kind=None: {"default_samplerate": 48_000.0},
+        ),
+    )
+    p = tts._Player()
+    p.play(np.ones(240, dtype=np.float32), 24_000)
+    p.wait()
+    assert seen_rates == [24_000, 48_000]
+    assert seen_lengths[0] >= 480
+
+
+def test_play_refreshes_portaudio_when_output_device_stale(monkeypatch):
+    events = []
+    FakeStream.instances = []
+    FakeStream.call_back = True
+
+    class _StaleThenOkStream(FakeStream):
+        def __init__(self, samplerate, channels, dtype, callback, finished_callback):
+            if "reinit" not in events:
+                events.append("fail_before_reinit")
+                raise OSError("Device unavailable")
+            events.append("open_after_reinit")
+            super().__init__(samplerate, channels, dtype, callback, finished_callback)
+
+    monkeypatch.setattr(
+        tts,
+        "sd",
+        SimpleNamespace(
+            OutputStream=_StaleThenOkStream,
+            CallbackStop=_Stop,
+            CallbackAbort=_Abort,
+            _terminate=lambda: events.append("terminate"),
+            _initialize=lambda: events.append("reinit"),
+        ),
+    )
+    monkeypatch.setattr(tts, "_apply_speaker_from_env", lambda: events.append("apply_speaker"))
+    p = tts._Player()
+    p.play(np.zeros(240, dtype=np.float32), 24_000)
+    p.wait()
+    assert events == ["fail_before_reinit", "terminate", "reinit", "apply_speaker", "open_after_reinit"]

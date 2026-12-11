@@ -161,6 +161,7 @@ _TABLE = [
     _s("NIKKI_AGENT_BROWSER_WS", "str", "", "Agent", "Isolated browser address, ws:// on this PC only; empty is ws://127.0.0.1:3100/"),
     _s("NIKKI_AGENT_MAX_TABS", "int", 5, "Agent", "Most tabs the agent's browser keeps open"),
     _s("NIKKI_AGENT_PROFILE_DIR", "str", "", "Agent", "Agent browser profile; empty is .browser_profile-agent"),
+    _s("NIKKI_AGENT_STORAGE_STATE", "str", "", "Agent", "Agent browser saved login/session state file; empty is data/agent_browser_state.json"),
     _s("NIKKI_AGENT_DOWNLOADS_DIR", "str", "", "Agent", "Where agent downloads land; empty is Downloads/NikkiDownloads"),
     _s("NIKKI_AGENT_UPLOAD_ROOTS", "str", "", "Agent",
        "Folders the agent may upload from, separated by ;  empty is NikkiDownloads, Documents and Desktop"),

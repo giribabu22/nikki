@@ -132,9 +132,51 @@ def _import_voice_stack() -> bool:
         return True
 
 from nikki.avatar import performance
-from nikki.core import debug_log, latency, resources
+from nikki.core import app_log, debug_log, latency, resources
 from nikki.interaction import audio_lock, kokoro_voice, light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
+
+
+def _resample_linear(data: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
+    """Linearly resample `(frames, channels)` audio when an output device rejects 24 kHz."""
+    if src_rate == dst_rate or len(data) < 2:
+        return data
+    new_len = max(1, int(round(len(data) * (dst_rate / float(src_rate)))))
+    positions = np.linspace(0.0, len(data) - 1, new_len)
+    src_x = np.arange(len(data))
+    cols = [np.interp(positions, src_x, data[:, ch]) for ch in range(data.shape[1])]
+    return np.ascontiguousarray(np.column_stack(cols).astype(np.float32))
+
+
+def _output_default_samplerate() -> int | None:
+    query = getattr(sd, "query_devices", None)
+    if query is None:
+        return None
+    try:
+        with audio_lock.LOCK:
+            info = query(kind="output")
+        sr = int(round(float(info.get("default_samplerate") or 0)))
+        return sr if sr > 0 else None
+    except Exception:
+        return None
+
+
+def _refresh_output_audio() -> bool:
+    """Reinitialize PortAudio when Windows audio devices change mid-session."""
+    global _speaker_spec_applied
+    terminate = getattr(sd, "_terminate", None)
+    initialize = getattr(sd, "_initialize", None)
+    if not callable(terminate) or not callable(initialize):
+        return False
+    try:
+        with audio_lock.LOCK:
+            terminate()
+            initialize()
+        _speaker_spec_applied = False
+        _apply_speaker_from_env()
+        return True
+    except Exception:
+        return False
 
 
 class _Player:
@@ -146,14 +188,7 @@ class _Player:
         self._halt = threading.Event()
         self._duration_s = 0.0
 
-    def play(self, samples, rate: int) -> None:
-        self._close()
-        data = np.asarray(samples)
-        if data.dtype.kind == "f" and data.dtype != np.float32:
-            data = data.astype(np.float32)
-        if data.ndim == 1:
-            data = data.reshape(-1, 1)
-        data = np.ascontiguousarray(data)
+    def _start_stream(self, data: np.ndarray, rate: int) -> None:
         self._done.clear()
         self._halt.clear()
         self._duration_s = len(data) / float(rate)
@@ -184,6 +219,39 @@ class _Player:
                 stream.close(ignore_errors=True)
                 raise
             self._stream = stream
+
+    def play(self, samples, rate: int) -> None:
+        self._close()
+        data = np.asarray(samples)
+        if data.dtype.kind == "f" and data.dtype != np.float32:
+            data = data.astype(np.float32)
+        if data.ndim == 1:
+            data = data.reshape(-1, 1)
+        data = np.ascontiguousarray(data)
+        try:
+            self._start_stream(data, rate)
+            return
+        except Exception as first_exc:
+            alt_rate = _output_default_samplerate()
+            if alt_rate and alt_rate != rate:
+                try:
+                    self._start_stream(_resample_linear(data, rate, alt_rate), alt_rate)
+                    return
+                except Exception:
+                    pass
+            if _refresh_output_audio():
+                try:
+                    self._start_stream(data, rate)
+                    return
+                except Exception:
+                    alt_rate = _output_default_samplerate()
+                    if alt_rate and alt_rate != rate:
+                        try:
+                            self._start_stream(_resample_linear(data, rate, alt_rate), alt_rate)
+                            return
+                        except Exception:
+                            pass
+            raise first_exc
 
     def wait(self) -> None:
         if self._stream is None:
@@ -849,8 +917,9 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 _announce_said(done)
                 _player.wait()
             except Exception as exc:
-                debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
-                print(f"Nikki: audio playback failed ({type(exc).__name__}) -- speaker unavailable?", flush=True)
+                debug_log.log("tts", action="playback", status="error", error=type(exc).__name__, detail=str(exc)[:120])
+                app_log.get("tts").warning("audio playback failed (%s: %s)", type(exc).__name__, exc)
+                print(f"Nikki: audio playback failed ({type(exc).__name__}: {exc}) -- speaker unavailable?", flush=True)
                 _announce_said(done)
             finally:
                 if interrupt_listener is not None:

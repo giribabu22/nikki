@@ -21,14 +21,14 @@ from nikki.companion import daily, games, info, interview, jokes, reminders
 from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import stt, system_control, tts
 from nikki.perception import hand_play
-from nikki.ai.planner import AIPlanner
+from nikki.ai.planner import AIPlanner, PlanStep
 from nikki.agent import everyday
 from nikki.ai import request_router
 from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import REGISTRY, audit_intent, outcome_of, respond, Risk
+from nikki.core.intents import ActionResult, REGISTRY, audit_intent, outcome_of, respond, Risk
 from nikki.automation import active_context, command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
@@ -973,41 +973,199 @@ def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState)
     return "captured"
 
 
+def _clear_remaining_plan(thread) -> list[Any]:
+    ctx = getattr(thread, "context", None)
+    if not isinstance(ctx, dict):
+        return []
+    steps = list(ctx.pop("remaining_steps", None) or ctx.pop("plan_steps", None) or [])
+    ctx.pop("pending_steps", None)
+    ctx.pop("plan_prompt", None)
+    return steps
+
+
+def _is_router_step(item: Any) -> bool:
+    if isinstance(item, (tuple, list)):
+        return True
+    if hasattr(item, "action") and hasattr(item, "command"):
+        return True
+    if isinstance(item, dict):
+        return "action" in item or ("intent" in item and "command" in item and "tool_name" not in item)
+    return False
+
+
+def _attach_remaining_to_active(state: NikkiState, remaining_steps: list[Any], plan_prompt: str | None = None) -> bool:
+    store = getattr(state, "threads", None)
+    active = store.active() if store is not None else None
+    if active is None or active.kind not in (threads.CONFIRM, threads.AI_QUESTION):
+        return False
+    existing = list(active.context.get("remaining_steps") or active.context.get("plan_steps") or [])
+    serialized: list[Any] = []
+    for item in remaining_steps:
+        if _is_router_step(item):
+            serialized.append(item)
+        else:
+            step = PlanStep.from_spec(item)
+            serialized.append(step.to_dict() if step is not None else item)
+    updates: dict[str, Any] = {"remaining_steps": existing + serialized}
+    if plan_prompt and "plan_prompt" not in active.context:
+        updates["plan_prompt"] = plan_prompt
+    store.update_active_context(kind=active.kind, **updates)
+    return True
+
+
+def _resume_remaining_steps(state: NikkiState, remaining_steps: list[Any], context: dict[str, Any] | None = None) -> None:
+    if not remaining_steps:
+        return
+    ctx = context or {}
+    browser = ctx.get("browser", None)
+    source = ctx.get("source", "voice")
+    plan_prompt = ctx.get("plan_prompt")
+
+    if any(_is_router_step(step) for step in remaining_steps):
+        if hasattr(request_router, "continue_plan"):
+            request_router.continue_plan(state, remaining_steps, browser=browser, source=source)
+            return
+        runnable: list[tuple[str, str]] = []
+        for idx, step in enumerate(remaining_steps):
+            if isinstance(step, (tuple, list)) and len(step) >= 2:
+                runnable.append((str(step[0]), str(step[1])))
+                continue
+            if not isinstance(step, dict):
+                continue
+            action = step.get("action", "run")
+            intent_name = str(step.get("intent") or "")
+            cmd = str(step.get("command") or "")
+            if action == "ask" and intent_name and cmd:
+                if runnable:
+                    results = everyday.run_steps(state, runnable, browser=browser, source=source)
+                    runnable.clear()
+                    if any(r.status in ("failed", "asked") for r in results):
+                        return
+                matched = REGISTRY.match(cmd)
+                intent = REGISTRY.get(intent_name)
+                if intent is not None:
+                    q = REGISTRY.confirm_question(intent, cmd, matched[1] if matched else {})
+                    if q is not None and getattr(state, "threads", None) is not None:
+                        ask_ctx: dict[str, Any] = {
+                            "pending_intent": intent_name,
+                            "text": cmd,
+                            "source": source,
+                            "match_info": matched[1] if matched else {},
+                            "browser": browser,
+                        }
+                        if step.get("tool"):
+                            ask_ctx["tool"] = step["tool"]
+                        if isinstance(step.get("args"), dict):
+                            ask_ctx["args"] = dict(step["args"])
+                        rest = remaining_steps[idx + 1:]
+                        if rest:
+                            ask_ctx["remaining_steps"] = rest
+                        state.threads.open(threads.CONFIRM, q, context=ask_ctx)
+                        tts.say(q)
+                        return
+            elif intent_name and cmd:
+                runnable.append((intent_name, cmd))
+        if runnable:
+            everyday.run_steps(state, runnable, browser=browser, source=source)
+        return
+
+    AIPlanner(state, browser=browser).resume_steps(remaining_steps, plan_prompt=plan_prompt)
+
+
 def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     yes = threads.parse_yes_no(text)
     if thread.context.get("approval_id"):
         from nikki.agent import approvals
         return approvals.answer_by_voice(thread.context["approval_id"], yes, state)
     if yes is True:
-        pending_mcp_tool = thread.context.get("pending_mcp_tool")
+        ctx = dict(thread.context or {})
+        remaining_steps = _clear_remaining_plan(thread)
+        browser = ctx.get("browser", None)
+        source = ctx.get("source", "voice")
+
+        pending_mcp_tool = ctx.get("pending_mcp_tool")
         if pending_mcp_tool:
             from nikki.core.mcp import MCPClient
-            args = thread.context.get("args", {})
+            args = ctx.get("args", {})
             client = MCPClient.get_instance()
             result_str = client.call_tool_sync(pending_mcp_tool, args, confirmed=True)
             clean = re.sub(r"<tool_output[^>]*>", "", result_str)
             clean = re.sub(r"</tool_output>", "", clean).strip()
             tts.perform(clean or "Done!", "happy")
+            if remaining_steps:
+                _resume_remaining_steps(state, remaining_steps, ctx)
             return "yes"
 
-        pending_intent_name = thread.context.get("pending_intent")
-        if pending_intent_name:
+        pending_intent_name = ctx.get("pending_intent")
+        tool_name = ctx.get("tool")
+        tool_args = ctx.get("args")
+        confirmed_ok = True
+
+        if tool_name in ("run_task", "run_web_task") and isinstance(tool_args, dict):
+            from nikki.agent import control as agent_control
+            goal = str(tool_args.get("goal") or ctx.get("text") or "").strip()
+            kind = str(tool_args.get("kind") or "").strip() or None
+            ok, speech = agent_control.start(state, goal, kind)
+            confirmed_ok = ok
+            intent = REGISTRY.get(pending_intent_name or "AGENT_TASK")
+            res = ActionResult(
+                intent=intent.name if intent else "AGENT_TASK",
+                ok=ok,
+                speech=speech,
+                detail=goal,
+                is_action=ok,
+                data={"for_model": speech},
+            )
+            if intent is not None:
+                audit_intent(intent, goal, source, outcome_of(res), confirmed=True)
+            respond(state, res, source=source)
+        elif pending_intent_name:
             intent = REGISTRY.get(pending_intent_name)
             if intent and intent.handler:
-                orig_text = thread.context.get("text", "")
-                match_info = thread.context.get("match_info", {})
-                source = thread.context.get("source", "voice")
-                browser = thread.context.get("browser", None)
+                orig_text = ctx.get("text", "")
+                match_info = ctx.get("match_info", {})
                 res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source)
                 audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
                 if res:
+                    confirmed_ok = bool(getattr(res, "ok", True))
                     respond(state, res, source=source)
         else:
             tts.perform("Confirmed!", "happy")
+
+        if confirmed_ok and remaining_steps:
+            _resume_remaining_steps(state, remaining_steps, ctx)
         return "yes"
     elif yes is False:
+        _clear_remaining_plan(thread)
         tts.say("Cancelled.")
         return "no"
+    return None
+
+
+def _answer_ai_question(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    ctx = dict(thread.context or {})
+    if ctx.get("source") != "ai_planner" and not ctx.get("remaining_steps") and not ctx.get("plan_steps"):
+        return None
+    matched = REGISTRY.match(text)
+    if (matched is not None and not _keyword_overreach(text)) or _closest_command(text, cutoff=0.8) is not None:
+        _clear_remaining_plan(thread)
+        return None
+    remaining_steps = _clear_remaining_plan(thread)
+    browser = ctx.get("browser", None)
+    conv = getattr(state, "conversation", None)
+    history_msgs = conv.build_history() if conv is not None else []
+    plan_prompt = ctx.get("plan_prompt")
+
+    if llm.available() and AI_TOOLS:
+        prompt = spoken_text if history_msgs else (f"{plan_prompt}: {spoken_text}" if plan_prompt else spoken_text)
+        if _plan_with_tools(state, prompt, history_msgs, browser=browser):
+            if remaining_steps and not _attach_remaining_to_active(state, remaining_steps, plan_prompt=plan_prompt):
+                _resume_remaining_steps(state, remaining_steps, ctx)
+            return "answered"
+
+    if remaining_steps:
+        _resume_remaining_steps(state, remaining_steps, ctx)
+        return "answered"
     return None
 
 
@@ -1048,6 +1206,8 @@ def _answer_suggestion(spoken_text: str, text: str, thread, state: NikkiState) -
         if kind == "meeting_prep":
             _say(state, triggers.prep_text(state, context.get("meeting", "your meeting"), context.get("project") or None),
                  reason="I said that because you wanted a prep for your meeting.")
+        elif context.get("action_kind") in ("task", "steps") or context.get("steps"):
+            triggers.execute_suggestion(state, kind, context, confirmed=True)
         else:
             command = triggers.command_for(kind, context)
             if command:
@@ -1107,7 +1267,7 @@ _THREAD_ANSWERS = {
     threads.NOTE_CAPTURE: _answer_note_capture,
     threads.TODO_CAPTURE: _answer_todo_capture,
     threads.CONFIRM: _answer_confirm,
-    threads.AI_QUESTION: lambda *_args: None,
+    threads.AI_QUESTION: _answer_ai_question,
 }
 
 
@@ -1125,6 +1285,7 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
         if thread.context.get("approval_id"):
             from nikki.agent import approvals
             approvals.answer_by_voice(thread.context["approval_id"], False, state, speak=False)
+        _clear_remaining_plan(thread)
         store.finish(thread, "cancelled")
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True

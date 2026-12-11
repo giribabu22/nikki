@@ -196,57 +196,138 @@ def _rescue_goal(intent: str, command: str) -> Optional[str]:
         at = command.lower().find("book")
         book = command[at + 5:].strip() if at >= 0 else ""
         return f"open the Google Books page for the book {book}" if book else None
+    if intent in ("WEB_GOAL", "WEB_SEARCH"):
+        cleaned = command.strip()
+        return cleaned or None
     return None
 
 
-def _rescue(state: Any, intent: str, command: str) -> bool:
-    goal = _rescue_goal(intent, command)
-    if goal is None:
+def _rescue_file(state: Any, intent: str, command: str, *, goal: str = "") -> tuple[bool, str]:
+    from nikki.agent.skills import files_tidy
+
+    target = (goal or "").strip() or ("organize downloads" if intent == "MCP_ORGANIZE_DOWNLOADS" else command.strip())
+    if not target or not files_tidy.can_handle(target):
+        return False, ""
+    ok, msg, _data = files_tidy.run_goal(target, check_permission=True)
+    if ok:
+        _say(msg)
+        return True, msg
+    return False, ""
+
+
+def _rescue(state: Any, intent: str, command: str, *, goal: str = "") -> bool:
+    rescued_file, _ = _rescue_file(state, intent, command, goal=goal)
+    if rescued_file:
+        return True
+    goal_text = _rescue_goal(intent, command)
+    if goal_text is None:
         return False
     from nikki.agent import control
 
-    if not control.enabled():
+    if not control.enabled() or control.active_runner() is not None:
         return False
-    ok, line = control.start(state, goal, kind="interactive")
+    ok, line = control.start(state, goal_text, kind="interactive")
     if ok:
         _say("That didn't open, so my browser agent will finish it. " + line)
     return ok
 
 
+def run_task_step(
+    state: Any,
+    goal: str,
+    kind: Optional[str] = None,
+    urls: Optional[list[str]] = None,
+    *,
+    source: str = "voice",
+    command: str = "",
+) -> StepResult:
+    from nikki.agent import control
+
+    goal_text = str(goal or "").strip()
+    label = command or goal_text
+    if not goal_text:
+        return StepResult("AGENT_TASK", label, "failed", "missing task goal")
+    ok, line = control.start(state, goal_text, kind=kind or None, urls=urls or None)
+    if ok:
+        _say(line)
+        audit.record("check", "AGENT_TASK", actor=source, risk="low", args={"goal": goal_text[:160]}, outcome="ok")
+        debug_log.log("everyday", action="task_started", goal=goal_text[:120], kind=kind or "auto")
+        return StepResult("AGENT_TASK", label, "ok", line)
+    rescued_file, msg = _rescue_file(state, "AGENT_TASK", label, goal=goal_text)
+    if rescued_file:
+        audit.record("check", "AGENT_TASK", actor=source, risk="low", args={"goal": goal_text[:160]}, outcome="rescued",
+                     detail=msg[:160])
+        debug_log.log("everyday", action="file_rescued", goal=goal_text[:120])
+        return StepResult("AGENT_TASK", label, "rescued", msg)
+    _say(line)
+    audit.record("check", "AGENT_TASK", actor=source, risk="low", args={"goal": goal_text[:160]}, outcome="failed",
+                 detail=line[:160])
+    debug_log.log("everyday", action="task_failed", goal=goal_text[:120], detail=line)
+    return StepResult("AGENT_TASK", label, "failed", line)
+
+
+def _run_file_tidy_step(state: Any, command: str, args: Optional[dict] = None, *, source: str = "voice") -> StepResult:
+    from nikki.agent.skills import files_tidy
+
+    target = str((args or {}).get("goal") or command or "").strip()
+    ok, msg, _data = files_tidy.run_goal(target, check_permission=True)
+    _say(msg)
+    status = "ok" if ok else "failed"
+    audit.record("check", "FILE_TIDY", actor=source, risk="low", args={"command": target[:160]}, outcome=status,
+                 detail=msg[:160])
+    debug_log.log("everyday", action="file_tidy", status=status, detail=msg)
+    return StepResult("FILE_TIDY", command or target, status, msg)
+
+
 def dispatch_checked(state: Any, command: str, browser: Any = None, source: str = "voice",
-                     dispatch: Optional[Callable[..., Any]] = None) -> Optional[StepResult]:
+                     dispatch: Optional[Callable[..., Any]] = None, *,
+                     intent: str = "", tool: str = "", args: Optional[dict] = None) -> Optional[StepResult]:
+    if dispatch is None:
+        if tool in ("run_task", "run_web_task") or (intent == "AGENT_TASK" and args and args.get("goal")):
+            payload = dict(args or {})
+            return run_task_step(
+                state,
+                str(payload.get("goal") or command),
+                kind=str(payload.get("kind") or "").strip().lower() or None,
+                urls=payload.get("urls") or None,
+                source=source,
+                command=command,
+            )
+        if intent == "FILE_TIDY":
+            return _run_file_tidy_step(state, command, args, source=source)
+
     from nikki.core.intents import REGISTRY
 
     matched = REGISTRY.match(command)
     if matched is None:
         return None
-    intent = matched[0].name
+    intent_name = matched[0].name
     run = dispatch or REGISTRY.dispatch
     if not enabled():
         res = run(state, command, browser=browser, source=source)
-        return None if res is None else StepResult(intent, command, "unchecked")
-    before = snapshot(intent, state)
+        return None if res is None else StepResult(intent_name, command, "unchecked")
+    before = snapshot(intent_name, state)
     res = run(state, command, browser=browser, source=source)
     if res is None:
         return None
-    status, detail = verify(intent, before, res, state)
+    status, detail = verify(intent_name, before, res, state)
     handler_thought_ok = getattr(res, "ok", True) is not False
-    if status == "failed" and intent in RETRY and detail:
+    if status == "failed" and intent_name in RETRY and detail:
         time.sleep(RETRY_PAUSE_S)
-        before = snapshot(intent, state)
+        before = snapshot(intent_name, state)
         res = run(state, command, browser=browser, source=source)
-        status, detail = verify(intent, before, res, state)
+        status, detail = verify(intent_name, before, res, state)
         handler_thought_ok = res is not None and getattr(res, "ok", True) is not False
         if status != "failed":
             status = "retried"
-    if status == "failed" and _rescue(state, intent, command):
+    if status == "failed" and _rescue(state, intent_name, command):
         status = "rescued"
     elif status == "failed" and handler_thought_ok and detail:
         _say(f"That didn't work: {detail}.")
-    audit.record("check", intent, actor=source, risk="low", args={"command": command[:160]}, outcome=status,
+    audit.record("check", intent_name, actor=source, risk="low", args={"command": command[:160]}, outcome=status,
                  detail=detail or None)
-    debug_log.log("everyday", action="checked", intent=intent, status=status, detail=detail)
-    return StepResult(intent, command, status, detail)
+    debug_log.log("everyday", action="checked", intent=intent_name, status=status, detail=detail)
+    return StepResult(intent_name, command, status, detail)
 
 
 def cancel() -> bool:
@@ -265,20 +346,117 @@ def status_line() -> Optional[str]:
     return f"I'm on step {index + 1} of {len(steps)}: {steps[index]}."
 
 
-def run_steps(state: Any, steps: list[tuple[str, str]], browser: Any = None, source: str = "voice",
+def _normalize_step(step: Any) -> tuple[str, str, str, dict]:
+    if isinstance(step, dict):
+        args = dict(step.get("args") or {})
+        intent = str(step.get("intent") or "")
+        command = str(step.get("command") or args.get("goal") or "")
+        tool = str(step.get("tool") or "")
+        if tool in ("run_task", "run_web_task") and not intent:
+            intent = "AGENT_TASK"
+        return intent, command, tool, args
+    if isinstance(step, (tuple, list)):
+        intent = str(step[0]) if len(step) > 0 else ""
+        command = str(step[1]) if len(step) > 1 else ""
+        payload = step[2] if len(step) > 2 and isinstance(step[2], dict) else {}
+        return intent, command, str(payload.get("tool") or ""), dict(payload.get("args") or {})
+    intent = str(getattr(step, "intent", "") or "")
+    command = str(getattr(step, "command", "") or "")
+    tool = str(getattr(step, "tool", "") or "")
+    args = dict(getattr(step, "args", None) or {})
+    return intent, command, tool, args
+
+
+def _step_payload(intent: str, command: str, tool: str, args: dict) -> dict[str, Any]:
+    return {
+        "action": "run",
+        "intent": intent,
+        "command": command,
+        "tool": tool,
+        "args": dict(args or {}),
+    }
+
+
+def _attach_remaining_to_confirm(state: Any, remaining: list[tuple[str, str, str, dict]]) -> bool:
+    store = getattr(state, "threads", None)
+    if store is None or not hasattr(store, "active"):
+        return False
+    try:
+        active = store.active()
+    except Exception:
+        return False
+    if active is None or getattr(active, "kind", "") != "confirm":
+        return False
+    ctx = getattr(active, "context", None)
+    if not isinstance(ctx, dict):
+        return False
+    ctx.setdefault("remaining_steps", [_step_payload(*s) for s in remaining])
+    return True
+
+
+_RESCUABLE_DOMAINS = frozenset({"web", "files", "apps", "hybrid"})
+_RESCUABLE_INTENTS = frozenset({"BOOK_SEARCH", "WEB_GOAL", "WEB_SEARCH", "AGENT_TASK", "MCP_ORGANIZE_DOWNLOADS", "FILE_TIDY"})
+
+
+def _step_goal_text(intent: str, command: str, tool: str, args: dict) -> str:
+    if tool in ("run_task", "run_web_task") and args.get("goal"):
+        return str(args["goal"]).strip()
+    return command.strip()
+
+
+def _escalate_workflow(
+    state: Any,
+    remaining: list[tuple[str, str, str, dict]],
+    failed_result: StepResult,
+    source: str,
+) -> bool:
+    if len(remaining) < 2 or failed_result.status != "failed":
+        return False
+    from nikki.agent import control, goals
+
+    failed_intent, failed_cmd, failed_tool, failed_args = remaining[0]
+    failed_text = _step_goal_text(failed_intent, failed_cmd, failed_tool, failed_args)
+    failed_domain = goals.parse(failed_text).domain
+    if failed_domain not in _RESCUABLE_DOMAINS and failed_intent not in (_RESCUABLE_INTENTS | WINDOW_STEPS | {"OPEN_APP"}):
+        return False
+
+    parts = [_step_goal_text(i, c, t, a) for i, c, t, a in remaining]
+    parts = [p for p in parts if p]
+    if not parts:
+        return False
+    combined_goal = "; then ".join(parts)
+
+    if control.active_runner() is not None:
+        return False
+    ok_perm, _perm, _refusal = control._check_permission(combined_goal)
+    if not ok_perm:
+        return False
+    ok, line = control.start(state, combined_goal)
+    if not ok:
+        return False
+    failed_result.status = "rescued"
+    failed_result.detail = line
+    _say(f"That step didn't finish, so my task runner will handle the rest. {line}")
+    audit.record("check", failed_intent or "WORKFLOW", actor=source, risk="low",
+                 args={"goal": combined_goal[:160]}, outcome="rescued")
+    debug_log.log("everyday", action="workflow_escalated", goal=combined_goal[:120])
+    return True
+
+
+def run_steps(state: Any, steps: list[Any], browser: Any = None, source: str = "voice",
               dispatch: Optional[Callable[..., Any]] = None) -> list[StepResult]:
     global _current
-    steps = steps[:MAX_STEPS]
-    commands_only = [command for _intent, command in steps]
+    normalized = [_normalize_step(s) for s in steps[:MAX_STEPS]]
+    commands_only = [command for _intent, command, _tool, _args in normalized]
     results: list[StepResult] = []
     _cancel.clear()
     with _lock:
         _current = {"steps": commands_only, "index": 0}
-    many = len(steps) > 1
+    many = len(normalized) > 1
     if many:
         _publish(state, type="started", steps=commands_only)
     try:
-        for i, (intent, command) in enumerate(steps):
+        for i, (intent, command, tool, args) in enumerate(normalized):
             with _lock:
                 _current["index"] = i
             rest = commands_only[i + 1:]
@@ -286,19 +464,25 @@ def run_steps(state: Any, steps: list[tuple[str, str]], browser: Any = None, sou
                 _say(f"Stopped before: {', '.join(commands_only[i:])}.")
                 break
             if many:
-                _publish(state, type="step", index=i, total=len(steps), command=command)
-                _toast(f"Step {i + 1} of {len(steps)}", command)
-            if i > 0 and intent in WINDOW_STEPS and steps[i - 1][0] == "OPEN_APP":
+                _publish(state, type="step", index=i, total=len(normalized), command=command)
+                _toast(f"Step {i + 1} of {len(normalized)}", command)
+            if i > 0 and intent in WINDOW_STEPS and normalized[i - 1][0] == "OPEN_APP":
                 _wait_for_window(_window_target(command), WINDOW_WAIT_S)
-            result = dispatch_checked(state, command, browser=browser, source=source, dispatch=dispatch)
+            result = dispatch_checked(
+                state, command, browser=browser, source=source, dispatch=dispatch,
+                intent=intent, tool=tool, args=args,
+            )
             if result is None:
                 result = StepResult(intent, command, "failed", "no command matched")
             results.append(result)
             if result.status == "failed" and rest:
+                if _escalate_workflow(state, normalized[i:], result, source):
+                    break
                 _say(f"So I stopped before: {', '.join(rest)}.")
                 break
             if result.status == "asked" and rest:
-                _say(f"After you answer, ask me again for: {', '.join(rest)}.")
+                if not _attach_remaining_to_confirm(state, normalized[i + 1:]):
+                    _say(f"After you answer, ask me again for: {', '.join(rest)}.")
                 break
     finally:
         with _lock:

@@ -185,3 +185,105 @@ def test_a_flow_that_already_said_it_failed_is_not_retried_or_repeated(monkeypat
 
     res = everyday.dispatch_checked(state, "play some jazz music", dispatch=run)
     assert res.status == "failed" and len(runs) == 1 and checks == []
+
+
+def test_run_steps_accepts_structured_run_task_without_regex_roundtrip(monkeypatch, state, checks):
+    from nikki.agent import control
+
+    started = []
+    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append((goal, kind, urls)) or (True, "On it."))
+    res = everyday.run_steps(
+        state,
+        [{"intent": "AGENT_TASK", "command": "web task: Compare Laptops", "tool": "run_task",
+          "args": {"goal": "Compare Laptops on Amazon", "kind": "interactive"}}],
+        source="proactive",
+    )
+    assert len(res) == 1 and res[0].status == "ok"
+    assert started == [("Compare Laptops on Amazon", "interactive", None)]
+    assert checks == ["On it."]
+
+
+def test_failed_web_goal_is_rescued_by_task_runner(monkeypatch, state, checks):
+    from nikki.agent import control
+
+    monkeypatch.setattr(control, "enabled", lambda: True)
+    monkeypatch.setattr(control, "active_runner", lambda: None)
+    started = []
+    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append((goal, kind)) or (True, "Opening browser."))
+    res = everyday.dispatch_checked(
+        state,
+        "search amazon for wireless earbuds",
+        dispatch=lambda *a, **k: _result(ok=False, intent="WEB_GOAL"),
+    )
+    assert res.status == "rescued"
+    assert started == [("search amazon for wireless earbuds", "interactive")]
+
+
+def test_failed_multistep_cross_domain_workflow_escalates_to_task_runner(monkeypatch, state, checks):
+    from nikki.agent import control
+
+    monkeypatch.setattr(control, "active_runner", lambda: None)
+    monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+    started = []
+    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append(goal) or (True, "On it."))
+    monkeypatch.setattr(everyday, "_wait_for_window", lambda target, timeout: False)
+
+    res = everyday.run_steps(
+        state,
+        [("OPEN_APP", "open chrome"), ("WEB_GOAL", "open amazon and search for earbuds")],
+        dispatch=lambda st, text, **k: _result(detail="chrome"),
+    )
+    assert len(res) == 1 and res[0].status == "rescued"
+    assert started == ["open chrome; then open amazon and search for earbuds"]
+    assert any("task runner will handle the rest" in line for line in checks)
+
+
+def test_run_steps_attaches_remaining_steps_to_confirm_thread_on_ask(state, checks):
+    from nikki.ai import threads
+
+    store = threads.ThreadStore()
+    state.threads = store
+
+    def run(st, text, **k):
+        store.open(threads.CONFIRM, "Should I lock the screen?", context={"pending_intent": "SYSTEM_LOCK", "text": text})
+        return _result(intent="CONFIRM_REQUIRED")
+
+    res = everyday.run_steps(
+        state,
+        [("SYSTEM_LOCK", "lock the screen"), ("PLAY_MUSIC", "play some jazz music")],
+        dispatch=run,
+    )
+    assert len(res) == 1 and res[0].status == "asked"
+    active = store.active()
+    assert active is not None
+    assert [s["command"] for s in active.context["remaining_steps"]] == ["play some jazz music"]
+    assert not any("ask me again for" in c for c in checks)
+
+
+def test_files_tidy_by_date_and_batch_resilience_and_everyday_rescue(tmp_path, monkeypatch, state, checks):
+    from nikki.agent import files
+    from nikki.agent.skills import files_tidy
+    from nikki.automation import file_goal
+
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    (home / "Downloads" / "notes.txt").write_text("hello", encoding="utf-8")
+    (home / "Downloads" / "installer.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(files, "home", lambda: home)
+    monkeypatch.setattr(files, "_undo_log_path", lambda: tmp_path / "file_undo.json")
+
+    # tidy by date skips blocked .exe and organizes the valid file into a YYYY-MM-DD subfolder
+    fg = file_goal.parse("tidy my downloads by date")
+    ok, msg, data = files_tidy.run(fg)
+    assert ok and data["count"] == 1 and data["partial"] is True
+    assert "skipped 1" in msg
+
+    # MCP_ORGANIZE_DOWNLOADS failure in everyday rescues via files_tidy
+    (home / "Downloads" / "pic.png").write_bytes(b"png")
+    res = everyday.dispatch_checked(
+        state,
+        "organize downloads",
+        dispatch=lambda *a, **k: _result(ok=False, intent="MCP_ORGANIZE_DOWNLOADS"),
+    )
+    assert res.status == "rescued"
+    assert (home / "Downloads" / "PNG" / "pic.png").exists()

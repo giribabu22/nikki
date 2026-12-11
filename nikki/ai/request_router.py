@@ -339,6 +339,8 @@ class Plan:
     action: str
     intent: str = ""
     command: str = ""
+    tool: str = ""
+    args: dict[str, Any] = field(default_factory=dict)
 
 
 def command_for(tool: str, args: dict) -> str:
@@ -404,21 +406,36 @@ def _named_in_a_clause(spoken_text: str, intent_name: str) -> bool:
     return any(_keywords_agree(part.strip(), intent_name) for part in _CLAUSE_RE.split(spoken_text.lower()) if part.strip())
 
 
+def _plan_for_intent(spoken_text: str, intent: Any, command: str, tool: str, args: dict[str, Any]) -> Plan:
+    from nikki.core.intents import Risk
+
+    if intent.risk == Risk.HIGH:
+        return Plan("high_risk", intent.name, command, tool=tool, args=args)
+    if needs_asking(intent) and not asked_to_act(spoken_text.lower(), intent.name) and not _keywords_agree(spoken_text, intent.name):
+        return Plan("ask", intent.name, command, tool=tool, args=args)
+    return Plan("run", intent.name, command, tool=tool, args=args)
+
+
 def plan(spoken_text: str, decision: Decision) -> Plan:
-    from nikki.core.intents import REGISTRY, Risk
+    from nikki.core.intents import REGISTRY
 
     if decision.kind != "tool":
         return Plan("chat")
-    command = command_for(decision.tool, decision.args)
+    args = dict(decision.args or {})
+    if decision.tool in ("run_task", "run_web_task"):
+        goal = str(args.get("goal") or "").strip()
+        if not goal:
+            return Plan("unmapped", tool=decision.tool, args=args)
+        command = command_for(decision.tool, args)
+        intent = REGISTRY.get("AGENT_TASK")
+        if intent is None:
+            return Plan("run", "AGENT_TASK", command, tool=decision.tool, args=args)
+        return _plan_for_intent(spoken_text, intent, command, decision.tool, args)
+    command = command_for(decision.tool, args)
     matched = REGISTRY.match(command) if command else None
     if matched is None:
-        return Plan("unmapped", command=command)
-    intent = matched[0]
-    if intent.risk == Risk.HIGH:
-        return Plan("high_risk", intent.name, command)
-    if needs_asking(intent) and not asked_to_act(spoken_text.lower(), intent.name) and not _keywords_agree(spoken_text, intent.name):
-        return Plan("ask", intent.name, command)
-    return Plan("run", intent.name, command)
+        return Plan("unmapped", command=command, tool=decision.tool, args=args)
+    return _plan_for_intent(spoken_text, matched[0], command, decision.tool, args)
 
 
 def ask_question(intent: Any) -> str:
@@ -429,20 +446,62 @@ def ask_question(intent: Any) -> str:
     return f"Do you want me to {wording}?"
 
 
-def _ask_first(state: Any, plan_: Plan, browser: Any, source: str) -> None:
+def _step_payload(p: Plan) -> dict[str, Any]:
+    return {
+        "action": p.action,
+        "intent": p.intent,
+        "command": p.command,
+        "tool": p.tool,
+        "args": dict(p.args or {}),
+    }
+
+
+def _plan_from_payload(item: Any) -> Optional[Plan]:
+    if isinstance(item, Plan):
+        return item
+    if not isinstance(item, dict):
+        return None
+    action = str(item.get("action") or "run")
+    intent = str(item.get("intent") or "")
+    command = str(item.get("command") or "")
+    tool = str(item.get("tool") or "")
+    args = dict(item.get("args") or {})
+    if not command and args.get("goal"):
+        command = str(args["goal"])
+    if not intent and not command and not tool:
+        return None
+    return Plan(action=action, intent=intent, command=command, tool=tool, args=args)
+
+
+def _ask_first(
+    state: Any,
+    plan_: Plan,
+    browser: Any,
+    source: str,
+    remaining: Optional[list[Plan]] = None,
+) -> None:
     from nikki.ai import threads
     from nikki.core.intents import REGISTRY
     from nikki.interaction import tts
 
     intent = REGISTRY.get(plan_.intent)
-    matched = REGISTRY.match(plan_.command)
-    question = ask_question(intent)
+    matched = REGISTRY.match(plan_.command) if plan_.command else None
+    question = ask_question(intent) if intent is not None else "Should I run that task?"
     store = getattr(state, "threads", None)
     if store is not None:
-        store.open(threads.CONFIRM, question, context={
-            "pending_intent": plan_.intent, "text": plan_.command, "source": source,
-            "match_info": matched[1] if matched else {}, "browser": browser,
-        })
+        ctx: dict[str, Any] = {
+            "pending_intent": plan_.intent,
+            "text": plan_.command,
+            "source": source,
+            "match_info": matched[1] if matched else {},
+            "browser": browser,
+        }
+        if plan_.tool in ("run_task", "run_web_task"):
+            ctx["tool"] = plan_.tool
+            ctx["args"] = dict(plan_.args or {})
+        if remaining:
+            ctx["remaining_steps"] = [_step_payload(p) for p in remaining]
+        store.open(threads.CONFIRM, question, context=ctx)
     tts.say(question)
 
 
@@ -456,12 +515,128 @@ def plan_all(spoken_text: str, decision: Decision) -> list[Plan]:
         step = plan(spoken_text, Decision("tool", tool, args))
         if i and step.action == "run" and needs_asking(REGISTRY.get(step.intent)) \
                 and not _named_in_a_clause(spoken_text, step.intent):
-            step = Plan("ask", step.intent, step.command)
+            step = Plan("ask", step.intent, step.command, tool=step.tool, args=step.args)
         key = (step.action, step.command)
         if key not in seen:
             seen.add(key)
             plans.append(step)
     return plans
+
+
+def _is_task_step(p: Plan) -> bool:
+    return p.tool in ("run_task", "run_web_task") or p.intent == "AGENT_TASK"
+
+
+def _step_goal(p: Plan) -> str:
+    if p.tool in ("run_task", "run_web_task") and p.args.get("goal"):
+        return str(p.args["goal"]).strip()
+    return p.command.strip()
+
+
+def _merge_task_plans(task_plans: list[Plan]) -> Plan:
+    goals_list = [_step_goal(p) for p in task_plans if _step_goal(p)]
+    combined_goal = "; then ".join(goals_list)
+    kinds = {str((p.args or {}).get("kind") or "").strip().lower() for p in task_plans}
+    kinds.discard("")
+    kind = next(iter(kinds)) if len(kinds) == 1 else "interactive"
+    merged_args: dict[str, Any] = {"goal": combined_goal}
+    if kind:
+        merged_args["kind"] = kind
+    return Plan(
+        action="run",
+        intent="AGENT_TASK",
+        command=command_for("run_task", merged_args) or combined_goal,
+        tool="run_task",
+        args=merged_args,
+    )
+
+
+def _consolidate_runnable(runnable: list[Plan], max_steps: int) -> list[Plan]:
+    task_indices = [i for i, p in enumerate(runnable) if _is_task_step(p)]
+    if len(task_indices) >= 2:
+        merged = _merge_task_plans([runnable[i] for i in task_indices])
+        first_idx = task_indices[0]
+        consolidated: list[Plan] = []
+        for i, p in enumerate(runnable):
+            if i == first_idx:
+                consolidated.append(merged)
+            elif i not in task_indices:
+                consolidated.append(p)
+        runnable = consolidated
+
+    if len(runnable) > max_steps:
+        from nikki.agent import goals
+
+        head = runnable[: max_steps - 1]
+        tail = runnable[max_steps - 1 :]
+        if any(goals.parse(_step_goal(p)).domain in ("web", "files", "apps", "hybrid") or _is_task_step(p) for p in tail):
+            head.append(_merge_task_plans(tail))
+            return head
+    return runnable
+
+
+def _everyday_step(p: Plan) -> Any:
+    if _is_task_step(p) and (p.args.get("goal") or p.tool in ("run_task", "run_web_task")):
+        return (p.intent or "AGENT_TASK", p.command, {"tool": p.tool or "run_task", "args": dict(p.args or {})})
+    return (p.intent, p.command)
+
+
+def _execute_plans(
+    state: Any,
+    plans: list[Plan],
+    browser: Any = None,
+    source: str = "voice",
+    spoken_text: str = "",
+) -> tuple[bool, list[Plan], list[Any]]:
+    if not plans:
+        return False, [], []
+    if plans[0].action == "ask":
+        if spoken_text:
+            _mark_outcome(spoken_text, "ask")
+        _ask_first(state, plans[0], browser, source, remaining=plans[1:])
+        return True, [], []
+
+    from nikki.agent import everyday
+
+    runnable = []
+    for p in plans:
+        if p.action != "run":
+            break
+        runnable.append(p)
+    later_ask = plans[len(runnable)] if len(runnable) < len(plans) else None
+    after_ask = plans[len(runnable) + 1 :] if later_ask is not None else []
+    exec_runnable = _consolidate_runnable(runnable, everyday.MAX_STEPS)
+    results = everyday.run_steps(
+        state,
+        [_everyday_step(p) for p in exec_runnable],
+        browser=browser,
+        source=source,
+    )
+    if not results or (len(exec_runnable) == 1 and results[0].detail == "no command matched"):
+        if spoken_text:
+            _mark_outcome(spoken_text, "no_match")
+        return False, exec_runnable, results
+    if spoken_text:
+        _mark_outcome(spoken_text, " + ".join(r.status for r in results))
+    if later_ask is not None and all(r.status in ("ok", "unknown", "unchecked", "retried", "rescued") for r in results):
+        _ask_first(state, later_ask, browser, source, remaining=after_ask)
+    return True, exec_runnable, results
+
+
+def continue_plan(
+    state: Any,
+    remaining_steps: list[Any],
+    browser: Any = None,
+    source: str = "voice",
+) -> bool:
+    parsed = [p for p in (_plan_from_payload(item) for item in (remaining_steps or [])) if p is not None]
+    if any(p.action == "high_risk" for p in parsed):
+        return False
+    plans = [p for p in parsed if p.action in ("run", "ask")]
+    if not plans:
+        return False
+    ok, _runnable, _results = _execute_plans(state, plans, browser=browser, source=source)
+    return ok
 
 
 def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, browser: Any = None,
@@ -482,27 +657,11 @@ def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, br
     if not plans:
         _mark_outcome(spoken_text, "chat" if decision.kind == "chat" else "unmapped")
         return False
-    if plans[0].action == "ask":
-        _mark_outcome(spoken_text, "ask")
-        _ask_first(state, plans[0], browser, source)
-        return True
-    runnable = []
-    for p in plans:
-        if p.action != "run":
-            break
-        runnable.append(p)
-    later_ask = plans[len(runnable)] if len(runnable) < len(plans) else None
-    from nikki.agent import everyday
-
-    results = everyday.run_steps(state, [(p.intent, p.command) for p in runnable], browser=browser, source=source)
-    if not results or (len(runnable) == 1 and results[0].detail == "no command matched"):
-        _mark_outcome(spoken_text, "no_match")
+    ok, runnable, results = _execute_plans(state, plans, browser=browser, source=source, spoken_text=spoken_text)
+    if not ok:
         return False
-    _mark_outcome(spoken_text, " + ".join(r.status for r in results))
-    if later_ask is not None and all(r.status in ("ok", "unknown", "unchecked", "retried") for r in results):
-        _ask_first(state, later_ask, browser, source)
     journal = getattr(state, "journal", None)
-    if journal is not None:
+    if journal is not None and runnable:
         journal.record("action", f"ai router {decision.tool}", {
             "intent": "ai_router", "tools": [t for t, _a in decision.steps()],
             "commands": [p.command for p in runnable], "results": [r.status for r in results],

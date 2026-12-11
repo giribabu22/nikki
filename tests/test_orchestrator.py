@@ -233,3 +233,103 @@ def test_bubbles_own_lines_go_through_the_gateway(monkeypatch):
     finally:
         orch.close()
     assert turn.said == ["I don't recognize you, so I can't help with that right now.", "Welcome back, Giri."]
+
+
+def test_proactive_guards_block_quiet_hours_focus_meeting_and_away():
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from nikki.core.orchestrator import proactive_guards_ok
+
+    day = datetime(2026, 11, 12, 14, 0).timestamp()
+    night = datetime(2026, 11, 12, 2, 30).timestamp()
+
+    assert proactive_guards_ok(SimpleNamespace(muted=False), day) == (True, "")
+    assert proactive_guards_ok(SimpleNamespace(muted=False), night) == (False, "quiet_hours")
+    assert proactive_guards_ok(SimpleNamespace(muted=True), day) == (False, "muted")
+    assert proactive_guards_ok(SimpleNamespace(focus_until=datetime(2026, 11, 12, 15, 0)), day) == (False, "focus_until")
+    assert proactive_guards_ok(SimpleNamespace(meeting="Standup"), day) == (False, "in_meeting")
+    assert proactive_guards_ok(SimpleNamespace(availability=SimpleNamespace(away=True)), day) == (False, "away")
+    assert proactive_guards_ok(SimpleNamespace(focus_mode="fullscreen"), day) == (False, "quiet_focus_mode")
+    deep_state = SimpleNamespace(situation=SimpleNamespace(focus_state="deep"))
+    assert proactive_guards_ok(deep_state, day) == (False, "deep_focus")
+    assert proactive_guards_ok(deep_state, day, allow_during_focus=True) == (True, "")
+
+
+def test_orchestrator_everyday_steps_and_task_runner_respect_gates(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+    from nikki.agent import control, everyday
+    from nikki.ai.threads import ThreadStore
+    from nikki.core.bus import EventBus
+    from nikki.core.intents import REGISTRY, Intent, Risk
+    from nikki.mind.decide import ProactivePlan
+    from nikki.mind.suggestions import Suggestion
+
+    monkeypatch.setattr(tts, "say", lambda *_a, **_k: None)
+    monkeypatch.setattr(tts, "perform", lambda *_a, **_k: None)
+    bus = EventBus()
+    events = []
+    bus.subscribe("proactive_everyday", lambda **kw: events.append(("everyday", kw)))
+    bus.subscribe("proactive_task", lambda **kw: events.append(("task", kw)))
+    state = SimpleNamespace(muted=False, bus=bus, threads=ThreadStore())
+    orch = CompanionOrchestrator(state=state, bus=bus)
+    state.orchestrator = orch
+    try:
+        # Register temporary test intents at LOW / MEDIUM / HIGH risk.
+        monkeypatch.setitem(REGISTRY._intents, "TEST_LOW", Intent("TEST_LOW", "low step", Risk.LOW, 90, matcher=["test low step"]))
+        monkeypatch.setitem(REGISTRY._intents, "TEST_MED", Intent("TEST_MED", "medium step", Risk.MEDIUM, 90, matcher=["test med step"]))
+        monkeypatch.setitem(REGISTRY._intents, "TEST_HIGH", Intent("TEST_HIGH", "high step", Risk.HIGH, 90, matcher=["test high step"]))
+        REGISTRY._sorted_intents = None
+
+        ran = []
+        monkeypatch.setattr(
+            everyday, "run_steps",
+            lambda st, steps, **kw: ran.append(steps) or [everyday.StepResult("TEST_LOW", "test low step", "ok")],
+        )
+        res_low = orch.run_everyday_steps([("TEST_LOW", "test low step")], source="mind")
+        assert res_low["status"] == "ran" and res_low["ok"] is True and len(ran) == 1
+        assert events[-1][0] == "everyday"
+
+        # Medium risk pauses for confirmation with remaining_steps preserved.
+        res_med = orch.run_everyday_steps(
+            [("TEST_MED", "test med step"), ("TEST_LOW", "test low step")],
+            source="mind",
+            confirmed=False,
+        )
+        assert res_med["status"] == "confirm_pending" and len(ran) == 1
+        active = state.threads.active()
+        assert active is not None and active.context["pending_intent"] == "TEST_MED"
+        assert len(active.context["remaining_steps"]) == 1
+        state.threads.clear()
+
+        # High risk is always refused even if confirmed=True.
+        res_high = orch.run_everyday_steps([("TEST_HIGH", "test high step")], confirmed=True)
+        assert res_high["status"] == "refused" and res_high["reason"] == "high_risk"
+
+        # TaskRunner permission gate blocks launch before touching control.start.
+        started = []
+        monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (False, "browser_agent", "Web off"))
+        monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: started.append((goal, kind)) or (True, "On it."))
+        ok, msg = orch.start_autonomous_task("research python", kind="research", confirmed=True)
+        assert ok is False and msg == "Web off" and started == []
+
+        # Permitted TaskRunner opens threads.CONFIRM if unconfirmed, launches when confirmed.
+        monkeypatch.setattr(control, "_check_permission", lambda goal, kind=None: (True, "", ""))
+        monkeypatch.setattr(control, "active_runner", lambda: None)
+        day_ts = datetime(2026, 11, 12, 14, 0).timestamp()
+        plan = ProactivePlan("task", goal="research python", task_kind="research", requires_confirmation=True)
+        d1 = orch.dispatch_proactive(plan, now=day_ts, confirmed=False)
+        assert d1["status"] == "confirm_pending" and started == []
+        assert state.threads.active().context["tool"] == "run_task"
+        state.threads.clear()
+
+        d2 = orch.dispatch_proactive(
+            Suggestion("research_offer", "Research?", 0.5, ("free",), action_kind="task", task_goal="research python", task_type="research", autonomous=True, requires_confirmation=False),
+            now=day_ts,
+            allow_autonomous=True,
+        )
+        assert d2["status"] == "started" and d2["ok"] is True and started == [("research python", "research")]
+        assert events[-1][0] == "task"
+    finally:
+        REGISTRY._sorted_intents = None
+        orch.close()

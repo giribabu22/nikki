@@ -8,6 +8,7 @@ MEDIUM: confirmed first, HIGH: prohibited).
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -18,7 +19,7 @@ from nikki.automation import ui_automation, ui_policy
 from nikki.core import audit, debug_log, settings
 from nikki.perception import win32_windows
 from nikki.interaction import tts
-from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent
+from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent, outcome_of, respond
 
 _MAX_PLANNER_STEPS = 5
 _HANDOFF_TOOLS = frozenset({"run_task", "run_web_task"})
@@ -924,12 +925,27 @@ class PlanStep:
     result: Optional[ActionResult] = None
     error: Optional[str] = None
 
+    def to_dict(self) -> dict[str, Any]:
+        return {"tool_name": self.tool_name, "arguments": dict(self.arguments)}
+
+    @classmethod
+    def from_spec(cls, spec: Any) -> "PlanStep | None":
+        if isinstance(spec, cls):
+            return cls(tool_name=spec.tool_name, arguments=dict(spec.arguments or {}))
+        if isinstance(spec, dict):
+            name = spec.get("tool_name") or spec.get("tool") or ""
+            args = spec.get("arguments") if "arguments" in spec else spec.get("args")
+            if isinstance(name, str) and name.strip():
+                return cls(tool_name=name.strip(), arguments=dict(args) if isinstance(args, dict) else {})
+        return None
+
 
 @dataclass
 class PlanResult:
     steps: list[PlanStep] = field(default_factory=list)
     final_speech: str = ""
     ok: bool = True
+    remaining_steps: list[PlanStep] = field(default_factory=list)
 
 
 _TEXT_TOOL_RE = re.compile(r"<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>", re.IGNORECASE)
@@ -1145,7 +1161,10 @@ class AIPlanner:
         if tool_name == "ask_user":
             q = args.get("question", "")
             if getattr(self.state, "threads", None):
-                self.state.threads.open(threads.AI_QUESTION, q, context={"source": "ai_planner"})
+                self.state.threads.open(threads.AI_QUESTION, q, context={
+                    "source": "ai_planner",
+                    "browser": self.browser,
+                })
             if journal:
                 journal.record("action", f"ask_user: {q}", {"intent": "ask_user", "detail": q})
             self._say(q)
@@ -1190,7 +1209,10 @@ class AIPlanner:
                     prompt = output.split("CONFIRMATION_REQUIRED:", 1)[1].strip()
                     if getattr(self.state, "threads", None):
                         self.state.threads.open(threads.CONFIRM, prompt, context={
-                            "pending_mcp_tool": tool_name, "args": args, "source": "ai_planner"
+                            "pending_mcp_tool": tool_name,
+                            "args": dict(args),
+                            "source": "ai_planner",
+                            "browser": self.browser,
                         })
                     self._say(prompt)
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=prompt)
@@ -1200,6 +1222,9 @@ class AIPlanner:
                 return ActionResult(intent=f"MCP_{tool_name.upper()}", ok=True, speech="", data={"for_model": output})
         except Exception as e:
             debug_log.log("planner", action="mcp_error", tool=tool_name, error=str(e))
+
+        if tool_name in _HANDOFF_TOOLS:
+            return self._execute_handoff_tool(tool_name, args, journal)
 
         command_text = self._map_tool_to_command(tool_name, args)
         if not command_text:
@@ -1220,14 +1245,24 @@ class AIPlanner:
                 if q is not None:
                     if getattr(self.state, "threads", None):
                         self.state.threads.open(threads.CONFIRM, q, context={
-                            "pending_intent": intent.name, "text": command_text, "source": "ai_planner",
-                            "match_info": match_info})
+                            "pending_intent": intent.name,
+                            "tool": tool_name,
+                            "args": dict(args),
+                            "text": command_text,
+                            "source": "ai_planner",
+                            "match_info": match_info,
+                            "browser": self.browser,
+                        })
                     audit_intent(intent, command_text, "ai_planner", "asked to confirm")
                     self._say(q)
                     return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
 
-        before_said = getattr(tts, "last_said", None)
-        res = REGISTRY.dispatch(self.state, command_text, browser=self.browser, source="ai_planner")
+            before_said = getattr(tts, "last_said", None)
+            res = self._dispatch_matched(intent, command_text, match_info)
+        else:
+            before_said = getattr(tts, "last_said", None)
+            res = REGISTRY.dispatch(self.state, command_text, browser=self.browser, source="ai_planner")
+
         if res is None:
             return ActionResult(intent=tool_name, ok=False, speech=f"I couldn't do '{command_text}'.")
         if not res.speech and "for_model" not in res.data:
@@ -1238,6 +1273,88 @@ class AIPlanner:
             journal.record("action", f"planner {tool_name}: {command_text}",
                            {"intent": f"planner_{tool_name}", "detail": command_text, "ok": res.ok})
         return res
+
+    def _execute_handoff_tool(self, tool_name: str, args: dict[str, Any], journal: Any) -> ActionResult:
+        """Execute run_task / run_web_task directly without text regex round-tripping."""
+        from nikki.agent import control as agent_control
+
+        goal = str((args or {}).get("goal") or "").strip()
+        kind = str((args or {}).get("kind") or "").strip().lower() or None
+        if not goal:
+            return ActionResult(intent="AGENT_TASK", ok=False, speech="What would you like me to do?")
+
+        intent = REGISTRY.get("AGENT_TASK")
+        if intent is not None:
+            if intent.risk == Risk.HIGH:
+                audit_intent(intent, goal, "ai_planner", "refused")
+                return ActionResult(intent=intent.name, ok=False, speech="This action is restricted.")
+            if intent.risk == Risk.MEDIUM:
+                match_info = {"goal": goal, "kind": kind or ""}
+                if intent.confirm_prompt is not None:
+                    q = REGISTRY.confirm_question(intent, goal, match_info)
+                else:
+                    q = f"Should I {intent.description or intent.name.lower().replace('_', ' ')}?"
+                if q is not None:
+                    if getattr(self.state, "threads", None):
+                        self.state.threads.open(threads.CONFIRM, q, context={
+                            "pending_intent": intent.name,
+                            "tool": tool_name,
+                            "args": dict(args),
+                            "text": agent_control.command_text(args),
+                            "source": "ai_planner",
+                            "match_info": match_info,
+                            "browser": self.browser,
+                        })
+                    audit_intent(intent, goal, "ai_planner", "asked to confirm")
+                    self._say(q)
+                    return ActionResult(intent="CONFIRM_REQUIRED", ok=False, speech=q)
+
+        ok, speech = agent_control.start(self.state, goal, kind)
+        res = ActionResult(
+            intent="AGENT_TASK",
+            ok=ok,
+            speech=speech,
+            detail=goal,
+            is_action=ok,
+            data={"for_model": speech},
+        )
+        if intent is not None:
+            audit_intent(intent, goal, "ai_planner", outcome_of(res), confirmed=False)
+        respond(self.state, res, source="ai_planner")
+        if journal:
+            journal.record("action", f"planner {tool_name}: {goal}",
+                           {"intent": f"planner_{tool_name}", "detail": goal, "ok": ok})
+        return res
+
+    def _dispatch_matched(self, intent: Any, command_text: str, match_info: dict[str, Any]) -> ActionResult | None:
+        if not intent.handler:
+            return None
+        from nikki.core import speech_arbiter
+
+        orchestrator = getattr(self.state, "orchestrator", None)
+        trace = getattr(orchestrator, "trace", None)
+        desc = (intent.description or intent.name.replace("_", " ")).strip().rstrip(".").lower()
+        reason = f"I said that because you asked {speech_arbiter.quote_snippet(command_text)} and I handled {desc}."
+        scope = trace.reason_scope(reason, source=intent.name) if trace is not None else contextlib.nullcontext()
+        with scope:
+            try:
+                res = intent.handler(
+                    self.state,
+                    command_text,
+                    browser=self.browser,
+                    match_info=match_info,
+                    source="ai_planner",
+                )
+                audit_intent(intent, command_text, "ai_planner", outcome_of(res), confirmed=False)
+                if res:
+                    respond(self.state, res, source="ai_planner")
+                return res
+            except Exception as exc:
+                debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                audit_intent(intent, command_text, "ai_planner", "error", detail=str(exc), confirmed=False)
+                failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
+                respond(self.state, failed, source="ai_planner")
+                return failed
 
     def _map_tool_to_command(self, tool_name: str, args: dict[str, Any]) -> str:
         """Transforms structured tool arguments into an intent command string."""
@@ -1391,6 +1508,65 @@ class AIPlanner:
         apps = [{"app": app, "windows": n} for app, n in sorted(counts.items())]
         return ActionResult(intent="LIST_WINDOWS", ok=True, data={"for_model": {"apps": apps}})
 
+    def _attach_remaining_steps(
+        self,
+        pause_intent: str,
+        remaining: list[PlanStep],
+        plan_prompt: str | None = None,
+    ) -> None:
+        store = getattr(self.state, "threads", None)
+        if store is None:
+            return
+        target_kind = threads.CONFIRM if pause_intent == "CONFIRM_REQUIRED" else threads.AI_QUESTION
+        active = store.active()
+        if active is None or active.kind != target_kind:
+            return
+        existing = list(active.context.get("remaining_steps") or active.context.get("plan_steps") or [])
+        serialized = existing + [s.to_dict() for s in remaining]
+        updates: dict[str, Any] = {}
+        if serialized:
+            updates["remaining_steps"] = serialized
+        if plan_prompt and "plan_prompt" not in active.context:
+            updates["plan_prompt"] = plan_prompt
+        if self.browser is not None and "browser" not in active.context:
+            updates["browser"] = self.browser
+        if updates:
+            store.update_active_context(kind=target_kind, **updates)
+
+    def resume_steps(
+        self,
+        remaining_steps: list[Any],
+        *,
+        plan_prompt: str | None = None,
+    ) -> PlanResult:
+        """Execute remaining structured PlanSteps after confirmation or user answer."""
+        result = PlanResult()
+        steps = [s for item in (remaining_steps or []) if (s := PlanStep.from_spec(item)) is not None]
+        for idx, step in enumerate(steps):
+            action_res = self.execute_tool(step.tool_name, step.arguments)
+            step.result = action_res
+            result.steps.append(step)
+
+            if action_res.intent in ("CONFIRM_REQUIRED", "ASK_USER"):
+                rest = steps[idx + 1:]
+                if rest:
+                    result.remaining_steps.extend(rest)
+                self._attach_remaining_steps(action_res.intent, rest, plan_prompt=plan_prompt)
+                return result
+
+            if not action_res.ok:
+                result.ok = False
+                return result
+
+            if action_res.intent == "PROPOSE_LATER" and action_res.speech:
+                self._say(action_res.speech)
+            elif action_res.intent.startswith("MCP_") and not action_res.speech:
+                text_out = str((action_res.data or {}).get("for_model") or "").strip()
+                if text_out:
+                    self._say(text_out)
+
+        return result
+
     def plan_and_run(self, user_prompt: str, history: list[dict] | None = None) -> PlanResult:
         """Executes a multi-step planning loop for a user request. `history`
         is ConversationContext.build_history() -- which already ends with
@@ -1426,11 +1602,13 @@ class AIPlanner:
         allowed_names = {t["function"]["name"] for t in offered_tools}
         step_tokens = 300 if llm.response_length_mode() == "detailed" else 180
         seen_calls: dict[tuple[str, str], ActionResult] = {}
+        paused_intent: str | None = None
 
         for step_idx in range(_MAX_PLANNER_STEPS):
             message = llm.chat_with_tools(messages, offered_tools, max_tokens=step_tokens, temperature=0.5)
             if message is None:
-                result.ok = False
+                if paused_intent is None:
+                    result.ok = False
                 break
             try:
                 tool_calls = message.get("tool_calls") or []
@@ -1438,8 +1616,20 @@ class AIPlanner:
                 if not tool_calls and message.get("content"):
                     tool_calls, cleaned_content = _extract_embedded_tool_calls(str(message["content"]), allowed_names)
                 if tool_calls:
+                    if paused_intent is not None:
+                        extra_steps = [
+                            PlanStep(
+                                tool_name=c["function"]["name"],
+                                arguments=_parse_tool_args(c["function"].get("arguments")),
+                            )
+                            for c in tool_calls
+                        ]
+                        result.remaining_steps.extend(extra_steps)
+                        self._attach_remaining_steps(paused_intent, extra_steps, plan_prompt=user_prompt)
+                        break
+
                     messages.append(message)
-                    for call in tool_calls:
+                    for call_idx, call in enumerate(tool_calls):
                         fn_name = call["function"]["name"]
                         fn_args = _parse_tool_args(call["function"].get("arguments"))
                         dedup_key = (fn_name, json.dumps(fn_args, sort_keys=True))
@@ -1469,8 +1659,27 @@ class AIPlanner:
                             "tool_call_id": call.get("id", f"call_{step_idx}"),
                             "content": json.dumps(tool_result_content(action_res)),
                         })
+
+                        if action_res.intent in ("CONFIRM_REQUIRED", "ASK_USER"):
+                            paused_intent = action_res.intent
+                            remaining_calls = tool_calls[call_idx + 1:]
+                            rem_steps = [
+                                PlanStep(
+                                    tool_name=rem["function"]["name"],
+                                    arguments=_parse_tool_args(rem["function"].get("arguments")),
+                                )
+                                for rem in remaining_calls
+                            ]
+                            if rem_steps:
+                                result.remaining_steps.extend(rem_steps)
+                            self._attach_remaining_steps(paused_intent, rem_steps, plan_prompt=user_prompt)
+                            break
+
                         if fn_name in _HANDOFF_TOOLS:
                             break
+
+                    if paused_intent is not None and result.remaining_steps:
+                        break
                     if any(s.tool_name in _HANDOFF_TOOLS for s in result.steps):
                         break
                 else:

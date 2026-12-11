@@ -280,3 +280,91 @@ def test_a_plain_list_command_runs_but_a_story_about_someone_else_asks():
     assert rr.plan("my boss keeps adding tasks to my list", todo).action == "ask"
     note = rr.Decision("tool", "add_note", {"text": "the meeting moved to friday"})
     assert rr.plan("note that the meeting moved to friday", note).action == "run"
+
+
+def test_run_task_preserves_structured_goal_and_kind_without_regex_roundtrip(monkeypatch, state, on):
+    from nikki.agent import control
+
+    seen = []
+    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: seen.append((goal, kind, urls)) or (True, "On it."))
+    monkeypatch.setattr("nikki.agent.everyday._say", lambda text: None)
+    monkeypatch.setattr("nikki.agent.everyday.audit.record", lambda *a, **k: None)
+    monkeypatch.setattr(REGISTRY, "dispatch", lambda *a, **k: pytest.fail("run_task should hand off directly without regex dispatch"))
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "run_task", {"goal": "Compare Sony WH-1000XM5 prices on Amazon", "kind": "interactive"}))
+
+    assert rr.route(state, "compare Sony WH-1000XM5 prices on Amazon") is True
+    assert seen == [("Compare Sony WH-1000XM5 prices on Amazon", "interactive", None)]
+
+
+def test_multiple_run_task_steps_are_consolidated_into_one_task_runner_call(monkeypatch, state, on):
+    from nikki.agent import control
+
+    seen = []
+    monkeypatch.setattr(control, "start", lambda st, goal, kind=None, urls=None: seen.append((goal, kind)) or (True, "On it."))
+    monkeypatch.setattr("nikki.agent.everyday._say", lambda text: None)
+    monkeypatch.setattr("nikki.agent.everyday.audit.record", lambda *a, **k: None)
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "run_task", {"goal": "research laptops"},
+        calls=[("run_task", {"goal": "research laptops"}), ("run_task", {"goal": "compare them on Amazon"})]))
+
+    assert rr.route(state, "research laptops and compare them on Amazon") is True
+    assert seen == [("research laptops; then compare them on Amazon", "interactive")]
+
+
+def test_route_pauses_mid_plan_with_remaining_steps_and_continue_plan_resumes(monkeypatch, state, on):
+    said = []
+    monkeypatch.setattr("nikki.interaction.tts.say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "set_reminder", {"text": "stretch"},
+        calls=[
+            ("set_reminder", {"text": "stretch"}),
+            ("play_music", {"query": "lofi"}),
+            ("lock_workstation", {}),
+        ]))
+    dispatched = []
+    monkeypatch.setattr(REGISTRY, "dispatch", lambda st, text, browser=None, source="voice": dispatched.append((text, source)) or object())
+
+    # "i don't feel like working" does not ask for a reminder -> pauses at step 0
+    assert rr.route(state, "i don't feel like working", source="text") is True
+    assert dispatched == []
+    _kind, _q, ctx = state.threads.opened[0]
+    assert ctx["pending_intent"] == "REMIND_ONESHOT"
+    assert [s["intent"] for s in ctx["remaining_steps"]] == ["PLAY_MUSIC", "SYSTEM_LOCK"]
+
+    # After user confirms step 0, continue_plan runs PLAY_MUSIC and pauses at SYSTEM_LOCK
+    state.threads.opened.clear()
+    assert rr.continue_plan(state, ctx["remaining_steps"], source="text") is True
+    assert len(dispatched) == 1 and dispatched[0][1] == "text"
+    assert state.threads.opened and state.threads.opened[0][2]["pending_intent"] == "SYSTEM_LOCK"
+
+
+def test_route_preserves_steps_after_later_ask(monkeypatch, state, on):
+    said = []
+    monkeypatch.setattr("nikki.interaction.tts.say", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "play_music", {"query": "jazz"},
+        calls=[
+            ("play_music", {"query": "jazz"}),
+            ("lock_workstation", {}),
+            ("get_weather", {"city": "pune"}),
+        ]))
+    monkeypatch.setattr(REGISTRY, "dispatch", lambda st, text, **k: object())
+
+    assert rr.route(state, "play jazz, i'm off in a bit") is True
+    assert state.threads.opened
+    ctx = state.threads.opened[0][2]
+    assert ctx["pending_intent"] == "SYSTEM_LOCK"
+    assert [s["intent"] for s in ctx["remaining_steps"]] == ["WEATHER_LOCATION"]
+
+
+def test_asked_run_task_saves_tool_and_args_on_confirm_thread(monkeypatch, state, on):
+    monkeypatch.setattr("nikki.interaction.tts.say", lambda *a, **k: None)
+    monkeypatch.setattr(rr, "decide", lambda text, history=None: rr.Decision(
+        "tool", "run_task", {"goal": "Compare hotel prices in Goa", "kind": "interactive"}))
+
+    assert rr.route(state, "my sister is visiting") is True
+    ctx = state.threads.opened[0][2]
+    assert ctx["pending_intent"] == "AGENT_TASK"
+    assert ctx["tool"] == "run_task"
+    assert ctx["args"] == {"goal": "Compare hotel prices in Goa", "kind": "interactive"}

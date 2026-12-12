@@ -8,7 +8,7 @@
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/giribabu22/nikki)
 [![CI](https://github.com/giribabu22/nikki/actions/workflows/ci.yml/badge.svg)](https://github.com/giribabu22/nikki/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases/tag/v4.0.0)
 
 ![Nikki 3D Showcase](docs/media/nikki_showcase.png)
 
@@ -40,8 +40,14 @@ MIT licensed (see [LICENSE](LICENSE)). Bundled 3D models keep their own terms ([
 
 ## Install / Try It
 
-### Option 1: 1-Click Windows Release (Recommended)
-Download the latest standalone Windows package from [**GitHub Releases**](https://github.com/giribabu22/nikki/releases) (when published) — no Python installation required. Launch `Nikki.exe` and use **Right-click → Download Voice Models...** for a zero-terminal setup.
+### Option 1: Prebuilt Release (`v4.0.0` — Windows, Ubuntu/Linux & macOS)
+Download the latest **`v4.0.0`** build from [**GitHub Releases (`v4.0.0`)**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) — no Python installation required (voice models download automatically or via **Right-click → Download Voice Models...**):
+
+| Platform | Formats (`v4.0.0`) | Download |
+| :--- | :--- | :--- |
+| **Windows 10/11** | Portable `.zip` (`Nikki_v4.0.0_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
+| **Ubuntu / Linux** | Debian `.deb` (`nikki-slim_4.0.0_*.deb`) & `.tar.gz` (`Nikki_v4.0.0_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
+| **macOS** | Disk Image `.dmg` (`Nikki_v4.0.0_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
 
 ### Option 2: 4-Line Python Quick Start
 Requires **Windows 10/11** and **Python 3.11** (no GPU needed):
@@ -57,29 +63,82 @@ python main.py
 
 ## A Real Conversation with Nikki
 
-Tap Nikki (or press **Ctrl+Alt+N**) once — she stays listening for ~6 seconds after each reply so you can keep talking naturally without re-tapping. *(This also doubles as a quick script if you're recording a live demo with the Michelle avatar.)*
+Tap Nikki (or press **Ctrl+Alt+N**) once — she stays listening for ~6 seconds after each reply so you can keep talking naturally without re-tapping.
 
-```text
-# 1. Natural greeting + follow-up window (no re-tapping)
-You:   [tap / Ctrl+Alt+N] "Hey Nikki, how's the weather in Hyderabad?"
-Nikki: "It's 29°C and partly cloudy in Hyderabad. Anything else?"
-You:   "Yeah, what time is it in Tokyo right now?"
-Nikki: "It's 3:30 PM in Tokyo."
+<!-- Custom user screenshot/demo: drop your own image or GIF into docs/media/ and embed it below! -->
 
-# 2. OS & inside-app action (with safe confirmation)
-You:   "Open Notepad and type: Finish the API migration by Friday."
-Nikki: "Opened Notepad and typed that in. Should I save it?"
-You:   "Yes, save it as todo.txt."
-Nikki: "Saved todo.txt."
+<table>
+  <tr>
+    <td width="190" align="center">
+      <img src="docs/media/michelle_poses/michelle_wave_f1.png" width="160" alt="Michelle waving" /><br/>
+      <sub><b>Tap-to-Talk &amp; OS Actions</b></sub>
+    </td>
+    <td>
+      <b>1. Natural greeting + follow-up window (no re-tapping)</b><br/>
+      <code>You:</code> [tap / Ctrl+Alt+N] <i>"Hey Nikki, how's the weather in Hyderabad?"</i><br/>
+      <code>Nikki:</code> <i>"It's 29°C and partly cloudy in Hyderabad. Anything else?"</i><br/>
+      <code>You:</code> <i>"Yeah, what time is it in Tokyo right now?"</i><br/>
+      <code>Nikki:</code> <i>"It's 3:30 PM in Tokyo."</i><br/><br/>
+      <b>2. OS &amp; inside-app action (with safe confirmation)</b><br/>
+      <code>You:</code> <i>"Open Notepad and type: Finish the API migration by Friday."</i><br/>
+      <code>Nikki:</code> <i>"Opened Notepad and typed that in. Should I save it?"</i><br/>
+      <code>You:</code> <i>"Yes, save it as todo.txt."</i> → <code>Nikki:</code> <i>"Saved todo.txt."</i>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center">
+      <img src="docs/media/michelle_poses/michelle_cheer_f1.png" width="160" alt="Michelle cheering" /><br/>
+      <sub><b>Photo, Recording &amp; Screen Vision</b></sub>
+    </td>
+    <td>
+      <b>3. Built-in webcam photo &amp; screen recording</b><br/>
+      <code>You:</code> <i>"Take a photo"</i> → saves a timestamped PNG to <code>Pictures\Nikki\</code>.<br/>
+      <code>You:</code> <i>"Record my screen"</i> ... <i>"Stop recording"</i> → saves video to <code>Videos\Nikki\</code>.<br/><br/>
+      <b>4. Screen Vision (on-demand, never continuous)</b><br/>
+      <code>You:</code> <i>"What's on my screen? Summarize this error."</i><br/>
+      <code>Nikki:</code> Captures the active window once and explains the traceback or page.
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center">
+      <img src="docs/media/nikki_demo.gif" width="160" alt="Nikki 3D live demo" /><br/>
+      <sub><b>Web Tasks &amp; Hand Gestures</b></sub>
+    </td>
+    <td>
+      <b>5. Browser / web tasks (Edge, no extra browser download)</b><br/>
+      <code>You:</code> <i>"Play some lo-fi focus music on YouTube."</i><br/>
+      <code>Nikki:</code> Opens YouTube in Edge and starts playback.<br/><br/>
+      <b>6. Hands-free Accessibility &amp; Hand Gestures</b><br/>
+      <code>You:</code> <i>"Start gesture control"</i> or <i>"Calibration wizard"</i><br/>
+      <code>Nikki:</code> Enables head-cursor steering, blink/dwell clicks, or webcam hand gestures.
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center">
+      <img src="docs/media/michelle_poses/michelle_dance_f1.png" width="160" alt="Michelle dancing" /><br/>
+      <sub><b>Reminders &amp; Interview Buddy</b></sub>
+    </td>
+    <td>
+      <b>7. Reminders + Profile-aware Interview Buddy</b><br/>
+      <code>You:</code> <i>"Remind me in 20 minutes to stretch, and start a 15 minute senior Python interview."</i><br/>
+      <code>Nikki:</code> <i>"Reminder set for 20 minutes. Starting a 15-minute senior Python mock interview — ready for your first question?"</i>
+    </td>
+  </tr>
+</table>
 
-# 3. Browser / web action (Edge, no extra browser download)
-You:   "Play some lo-fi focus music on YouTube."
-Nikki: "Opening YouTube in Edge and playing lo-fi focus music."
+### Creator Highlights (Great for Shorts, Reels & Demos)
 
-# 4. Reminder + Interview Buddy quick start
-You:   "Remind me in 20 minutes to stretch, and start a 15 minute senior Python interview."
-Nikki: "Reminder set for 20 minutes. Starting a 15-minute senior Python mock interview — ready for your first question?"
-```
+Filming a YouTube Short, Instagram Reel, or tech demo? These 15–30 second moments show Nikki best on camera:
+
+| 15–30s Demo Moment | What to Say / Show | Why It Pops on Video |
+| :--- | :--- | :--- |
+| **Local Voice + 3D Body Language** | Tap Nikki (`Ctrl+Alt+N`), ask a question, show her nodding & lip-syncing | Runs 100% on CPU with Kokoro TTS — no cloud lag or always-listening mic |
+| **Hand Play & Gestures** | Say *"start gesture control"* or *"rock paper scissors"* | Real-time webcam hand tracking interacting with a 3D taskbar companion |
+| **Screen Vision + Notepad** | Ask *"what's on my screen?"* or *"open Notepad and type..."* | Instant OS + browser automation with safe spoken confirmation |
+| **Photo & Screen Recording** | Say *"take a photo"* or *"record my screen"* / *"stop recording"* | One-sentence media capture saved straight to `Pictures\Nikki` / `Videos\Nikki` |
+| **Interview Buddy** | Say *"start a 15 minute senior Python interview"* | Live voice mock interview tailored to your CV with a scored breakdown |
+
+> Full creator scripts, Reels hooks, and launch assets: [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md).
 
 ## Quick start
 

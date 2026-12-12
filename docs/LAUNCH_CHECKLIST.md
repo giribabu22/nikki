@@ -157,3 +157,82 @@ Steps to cut a release:
 > #Python #OpenSource #LocalAI #Accessibility
 
 *(Attach `docs/media/social_preview.png` or `docs/media/nikki_demo.gif` from the repo when posting.)*
+
+---
+
+## 4. Creator & Social Media Growth (YouTube & Instagram)
+
+Use these ready-to-film scripts, hooks, and outreach templates to help YouTubers and Instagram creators feature Nikki.
+
+### YouTube & YouTube Shorts (45–60s Demo Script)
+
+**Title Ideas:**
+- *"This Open-Source 3D AI Lives on My Taskbar (100% Local CPU Voice)"*
+- *"I Replaced Cloud Voice Assistants with a Private 3D Desktop Companion (Python)"*
+- *"Free Open-Source Desktop AI That Runs With No GPU — Nikki v4"*
+
+**Thumbnail Ideas:**
+- Split-screen: 3D avatar standing on the Windows taskbar + bold 3-word text (`"NO GPU NEEDED"` or `"100% LOCAL AI"`), clean dark background.
+- Close-up of the avatar waving next to a voice waveform + `"TAP TO TALK"` badge.
+
+**45–60s Shorts / Reels Script:**
+1. **0:00–0:05 (Hook):** *"I put an open-source 3D AI companion on my Windows taskbar — and it runs voice + speech completely on my CPU."*
+2. **0:05–0:20 (Moment 1 — Tap-to-Talk & Real Actions):** Press `Ctrl+Alt+N` (or tap Nikki): *"Hey Nikki, play lo-fi beats on YouTube"* → *"Take a selfie"* / *"Record my screen"*. Show other apps' audio ducking automatically and her 3D body language reacting.
+3. **0:20–0:35 (Moment 2 — Hand Gestures / Accessibility):** Show Rock-Paper-Scissors with the webcam or hands-free Accessibility Mode (*"browse to wikipedia.org"*, *"scroll down"*).
+4. **0:35–0:48 (Moment 3 — Interview Buddy / Local Privacy):** Show a quick Interview Buddy prompt or open `data/` to show everything stays local on-device.
+5. **0:48–0:60 (Payoff & CTA):** *"Zero always-listening mic, zero GPU required, MIT licensed. Link to the GitHub repo is in the description / bio."*
+
+---
+
+### Instagram Reels & Carousel (Hooks, Captions & Hashtags)
+
+**3 Punchy Reels Hooks (15–30s):**
+- **Hook A (Privacy/Local AI):** *"Stop paying for cloud voice assistants — this free Python 3D companion runs locally on your CPU."* (Show tap-to-talk + Kokoro voice + `data/` folder).
+- **Hook B (Productivity/Fun):** *"My desktop companion can take a selfie, record my screen, and quiz me for system design interviews."* (Quick 3-cut demo).
+- **Hook C (Accessibility):** *"Control your browser completely hands-free with head-cursor steering + voice commands."* (Show Calibration Wizard + Large-Target Mode).
+
+**6-Slide Instagram Carousel Outline:**
+1. **Slide 1 (Cover):** *Meet Nikki — Open-Source 3D Desktop Companion for Windows* (`docs/media/social_preview.png`).
+2. **Slide 2:** *Tap-to-Talk, Never Always-Listening* (`Ctrl+Alt+N`, automatic audio ducking).
+3. **Slide 3:** *100% Local CPU Voice* (`faster-whisper` STT + `Kokoro` TTS via `onnxruntime`, no GPU).
+4. **Slide 4:** *Real OS & Browser Actions* (YouTube/Edge, webcam photo, screen recording, reminders, app control).
+5. **Slide 5:** *Accessibility Mode & Interview Buddy* (head-cursor steering, Large-Target Mode, voice mock interviews).
+6. **Slide 6 (CTA):** *MIT Licensed & Free on GitHub* (`github.com/giribabu22/nikki` — save & share).
+
+**Sample Caption:**
+> Meet **Nikki** — an open-source (MIT) 3D desktop companion for Windows built in Python.
+>
+> - Tap-to-talk (`Ctrl+Alt+N`), no always-listening mic
+> - Local CPU voice (`Kokoro` + `faster-whisper`) — no GPU needed
+> - Takes webcam photos, records your screen, plays music, and runs voice mock interviews
+> - Built-in hands-free Accessibility Mode
+>
+> Search `giribabu22/nikki` on GitHub or grab the link in bio.
+
+**Hashtags:**
+```text
+#OpenSource #Python #LocalAI #DesktopCompanion #AIAssistant #TechReels #CodingProjects #PrivacyFirst #Accessibility #Windows11 #DevTools #PySide6
+```
+
+---
+
+### Creator Outreach Pitch (DM / Email Template)
+
+Use this short pitch when reaching out to AI, Python, and tech-tool YouTubers or Instagram Reels creators:
+
+> **Subject:** Open-source 3D desktop AI companion in Python (runs voice on CPU, great for a quick demo)
+>
+> Hi [Name],
+>
+> Love your videos on [local AI / Python projects / dev tools]. I built an MIT-licensed 3D desktop companion for Windows called **Nikki** (`github.com/giribabu22/nikki`) that might be a fun fit for a Short/Reel or tool roundup.
+>
+> Why it films well in 30 seconds:
+> - **Visual 3D character on the taskbar** (blended animations, eye contact, mood posture — plus a 2D fallback)
+> - **100% local CPU voice** (`faster-whisper` + `Kokoro` on `onnxruntime`, zero GPU needed)
+> - **Tap-to-talk (`Ctrl+Alt+N`)** with automatic audio ducking, webcam selfie/screen recording commands, webcam Rock-Paper-Scissors, and a hands-free Accessibility Mode
+> - **Zero-setup Windows release** on GitHub Releases (or 4-line Python quick start)
+>
+> Happy to share a 30-second clip or help you get it running if you'd like to feature it!
+>
+> Best,
+> [Your Name]

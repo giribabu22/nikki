@@ -7,12 +7,12 @@ import QtQuick.Timeline.BlendTrees
 Node {
     id: node
     property string currentAction: "Idle"
-    property real facialHappy: 0.0
-    property real facialAngry: 0.0
+    property real expressionAngry: 0.0
+    property real expressionSurprised: 0.0
+    property real expressionSad: 0.0
     property color mainColor: "#ff8da1"
     property color accentColor: "#fff0f5"
 
-    // Resources
     PrincipledMaterial {
         id: grey_material
         objectName: "Grey"
@@ -40,14 +40,20 @@ Node {
     MorphTarget {
         id: morphTarget
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionAngry))
     }
     MorphTarget {
         id: morphTarget22
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised))
     }
     MorphTarget {
         id: morphTarget23
         attributes: MorphTarget.Position
+        property real clipWeight: 0.0
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSad))
     }
     Skin {
         id: skin
@@ -236,7 +242,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: rootNode
         objectName: "RootNode"
@@ -254,7 +259,7 @@ Node {
                 Node {
                     id: foot_L
                     objectName: "Foot.L"
-                    position: Qt.vector3d(0.00636722, 0.000305792, 0.000570147)
+                    position: bone.mapPositionFromScene(lowerLeg_L_end.scenePosition)
                     rotation: Qt.quaternion(1.15626e-07, -1.08931e-08, 0.69555, 0.718478)
                     scale: Qt.vector3d(1, 1, 1)
                     Model {
@@ -316,7 +321,7 @@ Node {
                                     position: Qt.vector3d(2.8394e-16, 0.00584088, 2.79397e-10)
                                     rotation: Qt.quaternion(0.998557, -0.0433809, -0.0141813, 0.0282903)
                                     scale: Qt.vector3d(1, 1, 1)
-                                    Node {  // look pivot at the head joint (scripts/blend_3d_models.py)
+                                    Node {
                                         position: Qt.vector3d(1.22527e-10, 0.00309866, 5.00586e-11)
                                         rotation: node._lookRotation
                                         Node {
@@ -745,7 +750,7 @@ Node {
                 Node {
                     id: foot_R
                     objectName: "Foot.R"
-                    position: Qt.vector3d(-0.00636881, 0.000305792, 0.00057014)
+                    position: bone.mapPositionFromScene(lowerLeg_R_end.scenePosition)
                     rotation: Qt.quaternion(6.13392e-07, 5.03264e-07, 0.69555, 0.718478)
                     scale: Qt.vector3d(1, 1, 1)
                     Model {
@@ -808,7 +813,6 @@ Node {
         }
     }
 
-    // Animations:
     Timeline {
         id: dance_timeline
         objectName: "Dance"
@@ -816,7 +820,7 @@ Node {
         startFrame: 0
         endFrame: 3334
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -877,17 +881,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_0.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_0.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_0.qad"
         }
     }
@@ -907,21 +911,11 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
-        KeyframeGroup {
-            target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_1.qad"
-        }
+        enabled: false
         KeyframeGroup {
             target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_1.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_1.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -995,17 +989,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_1.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_1.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_1.qad"
         }
     }
@@ -1025,7 +1019,7 @@ Node {
         startFrame: 0
         endFrame: 3334
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1058,17 +1052,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_2.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_2.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_2.qad"
         }
     }
@@ -1088,7 +1082,7 @@ Node {
         startFrame: 0
         endFrame: 709
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1096,18 +1090,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_3.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_3.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_3.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1176,17 +1160,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_3.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_3.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_3.qad"
         }
     }
@@ -1207,7 +1191,7 @@ Node {
         startFrame: 0
         endFrame: 1667
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1240,17 +1224,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_4.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_4.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_4.qad"
         }
     }
@@ -1271,7 +1255,7 @@ Node {
         startFrame: 0
         endFrame: 834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -1334,27 +1318,22 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_5.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_5.qad"
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_5.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_5.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_5.qad"
         }
     }
@@ -1375,7 +1354,7 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1383,18 +1362,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_6.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_6.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_6.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1463,17 +1432,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_6.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_6.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_6.qad"
         }
     }
@@ -1493,7 +1462,7 @@ Node {
         startFrame: 0
         endFrame: 417
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1544,17 +1513,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_7.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_7.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_7.qad"
         }
     }
@@ -1574,7 +1543,7 @@ Node {
         startFrame: 0
         endFrame: 417
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -1625,17 +1594,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_8.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_8.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_8.qad"
         }
     }
@@ -1656,7 +1625,7 @@ Node {
         startFrame: 0
         endFrame: 1584
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: thumb_R
             property: "rotation"
@@ -1729,17 +1698,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_9.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_9.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_9.qad"
         }
     }
@@ -1760,7 +1729,7 @@ Node {
         startFrame: 0
         endFrame: 959
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: poleTarget_R
             property: "position"
@@ -1776,18 +1745,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_10.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_10.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_10.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1864,17 +1823,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_10.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_10.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_10.qad"
         }
     }
@@ -1894,7 +1853,7 @@ Node {
         startFrame: 0
         endFrame: 834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperArm_L
             property: "rotation"
@@ -1902,18 +1861,8 @@ Node {
         }
         KeyframeGroup {
             target: foot_R
-            property: "position"
-            keyframeSource: "animations/foot_R_position_11.qad"
-        }
-        KeyframeGroup {
-            target: foot_R
             property: "rotation"
             keyframeSource: "animations/foot_R_rotation_11.qad"
-        }
-        KeyframeGroup {
-            target: foot_L
-            property: "position"
-            keyframeSource: "animations/foot_L_position_11.qad"
         }
         KeyframeGroup {
             target: foot_L
@@ -1982,17 +1931,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_11.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_11.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_11.qad"
         }
     }
@@ -2013,7 +1962,7 @@ Node {
         startFrame: 0
         endFrame: 1834
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: lowerArm_R
             property: "rotation"
@@ -2101,17 +2050,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_12.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_12.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_12.qad"
         }
     }
@@ -2132,7 +2081,7 @@ Node {
         startFrame: 0
         endFrame: 1667
         currentFrame: 0
-        enabled: false  // sampled by the blend tree below instead
+        enabled: false
         KeyframeGroup {
             target: upperLeg_R
             property: "rotation"
@@ -2165,17 +2114,17 @@ Node {
         }
         KeyframeGroup {
             target: morphTarget
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget_weight_13.qad"
         }
         KeyframeGroup {
             target: morphTarget22
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget22_weight_13.qad"
         }
         KeyframeGroup {
             target: morphTarget23
-            property: "weight"
+            property: "clipWeight"
             keyframeSource: "animations/morphTarget23_weight_13.qad"
         }
     }
@@ -2190,15 +2139,13 @@ Node {
     }
     TimelineAnimationNode { id: clip_yes_timeline; timeline: yes_timeline; animation: yes_timeline_anim }
 
-    // -- Head look and pace, on top of whatever clip plays (generated) --
-    property real lookYaw: 0    // degrees, + toward screen-right
-    property real lookPitch: 0  // degrees, + up
-    property real lookRoll: 0   // degrees, + tilts toward screen-right
-    property real tempo: 1.0    // clip speed: her mood's pace
+    property real lookYaw: 0
+    property real lookPitch: 0
+    property real lookRoll: 0
+    property real tempo: 1.0
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         Qt.vector3d(0.05457, 0.99825, -0.02299), lookYaw, Qt.vector3d(-0.99800, 0.05527, 0.03078), lookPitch, Qt.vector3d(0.03199, 0.02126, 0.99926), -lookRoll)
 
-    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
     readonly property var _clips: ({
         "Dance": clip_dance_timeline,
         "Death": clip_death_timeline,
@@ -2215,6 +2162,7 @@ Node {
         "Wave": clip_wave_timeline,
         "Yes": clip_yes_timeline
     })
+    readonly property var _seatedClips: [clip_sitting_timeline]
     property var _from: null
     property var _to: clip_idle_timeline
     property real _mix: 1.0
@@ -2246,11 +2194,12 @@ Node {
         if (next === _to)
             return;
         if (_from && _from !== next)
-            _from.animation.stop();  // a third action mid-fade: drop the oldest
+            _from.animation.stop();
         _from = _to;
         _to = next;
         if (!next.animation.running)
             next.animation.restart();
+        _fade.duration = (_seatedClips.indexOf(_from) >= 0 || _seatedClips.indexOf(next) >= 0) ? 900 : 300;
         _mix = 0;
         _fade.restart();
     }

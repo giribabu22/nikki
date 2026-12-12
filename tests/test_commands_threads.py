@@ -62,9 +62,6 @@ def _closed(env):
     return env.bus.named("thread_closed")
 
 
-# -- "Weather where?" ------------------------------------------------------------
-
-
 def test_weather_without_a_place_asks_and_the_next_tap_answers(env):
     commands.handle("what's the weather today", None, env.state)
     assert env.said == ["Weather where? Tell me a city."]
@@ -107,9 +104,6 @@ def test_never_mind_drops_the_question(env):
     assert _closed(env) == [{"thread": threads.WEATHER_PLACE, "outcome": "cancelled"}]
 
 
-# -- break offer -------------------------------------------------------------------
-
-
 def test_yes_to_a_break_offer_takes_the_break(env):
     env.state.threads.open(threads.BREAK_OFFER, "Want to take a quick stretch or water break?")
     commands.handle("yeah sure", None, env.state)
@@ -130,9 +124,6 @@ def test_ignoring_a_break_offer_runs_the_new_request(env, monkeypatch):
     commands.handle("tell me a joke", None, env.state)
     assert env.said == ["A joke."]
     assert env.events == []
-
-
-# -- morning plan ------------------------------------------------------------------
 
 
 def test_briefing_opens_the_plan_question(env, monkeypatch):
@@ -156,12 +147,9 @@ def test_a_command_as_the_plan_answer_just_runs(env, monkeypatch):
     assert opened == ["vs code"]
 
 
-# -- reminder acknowledgment -------------------------------------------------------
-
-
 def test_a_due_reminder_is_proposed_with_its_ack_question(env):
     reminders.propose(env.state, "stretch")
-    assert env.said == []  # M2: the agenda says it when you can hear it
+    assert env.said == []
     assert env.bus.named("reminder_fired") == [{"what": "stretch"}]
     (proposal,) = env.state.agenda.pending()
     assert proposal.text == "Reminder: stretch."
@@ -194,11 +182,153 @@ def test_plain_later_defaults_to_ten_minutes(env):
     assert env.snoozed == [("drink water", timedelta(minutes=10))]
 
 
-# -- session end -------------------------------------------------------------------
-
-
 def test_bye_drops_open_questions(env, monkeypatch):
     env.state.threads.open(threads.BREAK_OFFER, "Want a break?")
-    commands.handle("bye", None, env.state)  # not a yes/no -> moves on to the goodbye
+    commands.handle("bye", None, env.state)
     assert env.state.threads.active() is None
     assert env.state.muted is True
+
+
+def test_confirm_with_router_remaining_steps_resumes_on_yes_and_clears_on_no(env, monkeypatch):
+    from nikki.ai import request_router
+
+    continued = []
+    monkeypatch.setattr(
+        request_router,
+        "continue_plan",
+        lambda st, steps, browser=None, source="voice": continued.append((steps, browser, source)) or True,
+    )
+    opened = []
+    monkeypatch.setattr(commands.app_launcher, "open_common_folder", lambda _t: False)
+    monkeypatch.setattr(commands.app_launcher, "open_app", lambda target: opened.append(target) or True)
+
+    remaining = [
+        {"action": "run", "intent": "NOTE_ADD", "command": "note this down check logs", "tool": "add_note", "args": {"text": "check logs"}},
+    ]
+    env.state.threads.open(
+        threads.CONFIRM,
+        "Do you want me to open an app?",
+        context={
+            "pending_intent": "OPEN_APP",
+            "text": "open notepad",
+            "source": "voice",
+            "match_info": {},
+            "remaining_steps": list(remaining),
+        },
+    )
+
+    commands.handle("yes", None, env.state)
+    assert opened == ["notepad"]
+    assert continued == [(remaining, None, "voice")]
+    assert env.state.threads.active() is None
+
+    # Declining clears remaining_steps without calling continue_plan again
+    continued.clear()
+    opened.clear()
+    ctx_no = {
+        "pending_intent": "OPEN_APP",
+        "text": "open notepad",
+        "source": "voice",
+        "match_info": {},
+        "remaining_steps": list(remaining),
+    }
+    env.state.threads.open(threads.CONFIRM, "Do you want me to open an app?", context=ctx_no)
+    opened_thread = env.state.threads.active()
+    commands.handle("no", None, env.state)
+    assert opened == []
+    assert continued == []
+    assert "remaining_steps" not in opened_thread.context
+    assert env.state.threads.active() is None
+
+
+def test_confirm_cancel_clears_remaining_steps_without_running(env, monkeypatch):
+    from nikki.ai import request_router
+
+    called = []
+    monkeypatch.setattr(request_router, "continue_plan", lambda *a, **k: called.append(a) or True)
+    ctx = {
+        "pending_intent": "OPEN_APP",
+        "text": "open notepad",
+        "source": "voice",
+        "match_info": {},
+        "remaining_steps": [{"action": "run", "intent": "NOTE_ADD", "command": "note this down x"}],
+    }
+    env.state.threads.open(threads.CONFIRM, "Should I open notepad?", context=ctx)
+    opened_thread = env.state.threads.active()
+    commands.handle("never mind", None, env.state)
+    assert called == []
+    assert "remaining_steps" not in opened_thread.context
+    assert env.state.threads.active() is None
+
+
+def test_confirm_runs_paused_run_task_directly_and_continues_plan(env, monkeypatch):
+    from nikki.agent import control as agent_control
+    from nikki.ai import request_router
+
+    started = []
+    monkeypatch.setattr(
+        agent_control,
+        "start",
+        lambda st, goal, kind=None: started.append((goal, kind)) or (True, "On it."),
+    )
+    continued = []
+    monkeypatch.setattr(
+        request_router,
+        "continue_plan",
+        lambda st, steps, browser=None, source="voice": continued.append(steps) or True,
+    )
+
+    remaining = [{"action": "run", "intent": "TODO_ADD", "command": "add call sam to my to-do list"}]
+    env.state.threads.open(
+        threads.CONFIRM,
+        "Do you want me to start that as a task?",
+        context={
+            "pending_intent": "AGENT_TASK",
+            "tool": "run_task",
+            "args": {"goal": "find hotels in Goa", "kind": "research"},
+            "text": "web research: find hotels in Goa",
+            "source": "voice",
+            "match_info": {"goal": "find hotels in Goa", "kind": "research"},
+            "remaining_steps": list(remaining),
+        },
+    )
+
+    commands.handle("yes", None, env.state)
+    assert started == [("find hotels in Goa", "research")]
+    assert continued == [remaining]
+    assert env.state.threads.active() is None
+
+
+def test_suggestion_steps_or_task_accept_delegates_to_execute_suggestion(env, monkeypatch):
+    from nikki.mind import triggers
+
+    executed = []
+    monkeypatch.setattr(
+        triggers,
+        "execute_suggestion",
+        lambda st, kind, context=None, **kw: executed.append((kind, context, kw)) or {"ok": True},
+    )
+
+    ctx_steps = {
+        "kind": "focus_workflow",
+        "action_kind": "steps",
+        "steps": [["FOCUS_MODE", "focus mode"], ["DAY_VIEW_SHOW", "open day view"]],
+    }
+    env.state.threads.open(threads.SUGGESTION, "Want me to start focus mode and open your day view?", context=ctx_steps)
+    commands.handle("yes", None, env.state)
+    assert len(executed) == 1
+    assert executed[0][0] == "focus_workflow"
+    assert executed[0][2]["confirmed"] is True
+
+    executed.clear()
+    ctx_task = {
+        "kind": "research_offer",
+        "action_kind": "task",
+        "task_goal": "compare noise cancelling headphones",
+        "task_type": "research",
+    }
+    env.state.threads.open(threads.SUGGESTION, "Want me to research that?", context=ctx_task)
+    commands.handle("yes", None, env.state)
+    assert len(executed) == 1
+    assert executed[0][0] == "research_offer"
+    assert executed[0][2]["confirmed"] is True

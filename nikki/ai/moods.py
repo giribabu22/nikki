@@ -15,7 +15,6 @@ Walk/turn/sit/bow clips are shared by every mood.
 """
 from __future__ import annotations
 
-# The full vocabulary. Order roughly matters for default-weight fallbacks.
 MOODS = [
     "happy",
     "curious",
@@ -31,15 +30,6 @@ MOODS = [
     "shocked",
 ]
 
-# base_clip: which sprite clip plays as the "at rest" pose. Every mood now
-# has its own dedicated clip (make_avatar.py rows 17-24, sprites.HAPPY..
-# SHOCKED) except sleepy/content (share the lounging "sleepy" pose) and
-# excited (paces in place on the "walk" clip) -- those three already read
-# fine sharing art, unlike the old scheme where 8 of the 12 moods all fell
-# back to plain "idle". ui_animation.py's _sync_action falls back to idle
-# itself if a clip resolves empty (a skin that hasn't been regenerated with
-# rows 17-24 yet, e.g. a third-party skin folder), so this mapping is safe
-# to point at clips that may not exist on every skin.
 BASE_CLIP = {
     "happy": "happy",
     "curious": "curious",
@@ -70,7 +60,7 @@ SIT_CHANCE = {
     "shocked": 0.1,
 }
 
-REVERSAL_CHANCE = {  # per-walk chance of changing its mind and heading back
+REVERSAL_CHANCE = {
     "happy": 0.25,
     "curious": 0.3,
     "sleepy": 0.1,
@@ -85,19 +75,10 @@ REVERSAL_CHANCE = {  # per-walk chance of changing its mind and heading back
     "shocked": 0.3,
 }
 
-# (min, max) idle pause between walks, in ms. Flat 30-70 *seconds* across
-# every mood -- briefly tried 4-10 minutes, reverted after that read as "it
-# stopped moving" rather than "it's pacing itself"; the original 4-10
-# *seconds* swung too far the other way (combined with SIT_CHANCE, the pet
-# could stand back up and sit right back down every 15-20s, reading as
-# flickery/twitchy rather than settled). 30-70s holds each pose noticeably
-# longer while still clearly alive. Kept as a per-mood dict, all moods
-# pointing at the same range, so call sites that do
-# WANDER_PAUSE_MS.get(mood, ...) don't need to change.
 _FLAT_PAUSE = (30_000, 70_000)
 WANDER_PAUSE_MS = {mood: _FLAT_PAUSE for mood in MOODS}
 
-WALK_SPEED_PX = {  # per animation tick (~33ms) -- calm, natural movement
+WALK_SPEED_PX = {
     "happy": 2.2,
     "curious": 2.2,
     "sleepy": 1.2,
@@ -112,25 +93,21 @@ WALK_SPEED_PX = {  # per animation tick (~33ms) -- calm, natural movement
     "shocked": 1.6,
 }
 
-# Listening-glow tint (used by the breathing halo and sound waves). Thinking
-# keeps its warm amber regardless of mood.
 GLOW = {
-    "happy": (115, 195, 255),   # fresh blue
-    "curious": (120, 220, 200),  # teal
-    "sleepy": (180, 160, 230),   # lavender
-    "playful": (255, 150, 200),  # pink
-    "excited": (255, 190, 110),  # warm orange
-    "silly": (255, 130, 220),    # hot pink
-    "grumpy": (150, 160, 175),   # slate
-    "nervous": (200, 175, 120),  # mustard
-    "content": (130, 215, 185),  # mint
-    "proud": (255, 215, 120),    # gold
-    "grateful": (165, 185, 255), # soft periwinkle
-    "shocked": (225, 225, 245),  # pale
+    "happy": (115, 195, 255),
+    "curious": (120, 220, 200),
+    "sleepy": (180, 160, 230),
+    "playful": (255, 150, 200),
+    "excited": (255, 190, 110),
+    "silly": (255, 130, 220),
+    "grumpy": (150, 160, 175),
+    "nervous": (200, 175, 120),
+    "content": (130, 215, 185),
+    "proud": (255, 215, 120),
+    "grateful": (165, 185, 255),
+    "shocked": (225, 225, 245),
 }
 
-# Drawn-face fallback expression per mood (used only when sprite art is
-# missing): mouth style + whether the eyes rest as sleepy slits.
 FACE_MOUTH = {
     "happy": "smile",
     "curious": "neutral",
@@ -162,14 +139,77 @@ QUIPS = {
     "shocked": ["Whoa!", "Did you see that?!"],
 }
 
-# Mood shifts are weighted by time of day: sleepy at 2am, playful mid-
-# afternoon reads as having a rhythm, not dice-rolling. Each row sums to 1.
 MOOD_WEIGHTS_BY_HOUR = {
-    "night": {"sleepy": 0.30, "content": 0.15, "grateful": 0.10, "happy": 0.10, "curious": 0.08, "proud": 0.05, "silly": 0.05, "excited": 0.04, "playful": 0.04, "nervous": 0.03, "grumpy": 0.03, "shocked": 0.03},  # 23:00-05:59
-    "morning": {"happy": 0.25, "curious": 0.20, "excited": 0.15, "grateful": 0.10, "content": 0.10, "proud": 0.05, "silly": 0.05, "playful": 0.04, "nervous": 0.02, "shocked": 0.02, "grumpy": 0.01, "sleepy": 0.01},  # 06:00-10:59
-    "midday": {"curious": 0.22, "happy": 0.18, "excited": 0.12, "content": 0.12, "playful": 0.10, "silly": 0.08, "proud": 0.06, "grateful": 0.05, "nervous": 0.03, "shocked": 0.02, "grumpy": 0.01, "sleepy": 0.01},  # 11:00-16:59
-    "evening": {"playful": 0.22, "happy": 0.18, "excited": 0.14, "silly": 0.12, "content": 0.10, "grateful": 0.08, "curious": 0.06, "proud": 0.04, "nervous": 0.02, "shocked": 0.02, "grumpy": 0.01, "sleepy": 0.01},  # 17:00-20:59
-    "late_evening": {"sleepy": 0.20, "content": 0.18, "happy": 0.12, "grateful": 0.10, "playful": 0.10, "curious": 0.08, "excited": 0.06, "silly": 0.06, "proud": 0.04, "nervous": 0.02, "grumpy": 0.02, "shocked": 0.02},  # 21:00-22:59
+    "night": {
+        "sleepy": 0.55,
+        "content": 0.16,
+        "grateful": 0.08,
+        "happy": 0.06,
+        "curious": 0.04,
+        "proud": 0.03,
+        "silly": 0.02,
+        "excited": 0.02,
+        "playful": 0.02,
+        "nervous": 0.01,
+        "grumpy": 0.01,
+        "shocked": 0.00,
+    },
+    "morning": {
+        "happy": 0.25,
+        "curious": 0.20,
+        "excited": 0.15,
+        "grateful": 0.10,
+        "content": 0.10,
+        "proud": 0.05,
+        "silly": 0.05,
+        "playful": 0.04,
+        "nervous": 0.02,
+        "shocked": 0.02,
+        "grumpy": 0.01,
+        "sleepy": 0.01,
+    },
+    "midday": {
+        "curious": 0.22,
+        "happy": 0.18,
+        "excited": 0.12,
+        "content": 0.12,
+        "playful": 0.10,
+        "silly": 0.08,
+        "proud": 0.06,
+        "grateful": 0.05,
+        "nervous": 0.03,
+        "shocked": 0.02,
+        "grumpy": 0.01,
+        "sleepy": 0.01,
+    },
+    "evening": {
+        "playful": 0.22,
+        "happy": 0.18,
+        "excited": 0.14,
+        "silly": 0.12,
+        "content": 0.10,
+        "grateful": 0.08,
+        "curious": 0.06,
+        "proud": 0.04,
+        "nervous": 0.02,
+        "shocked": 0.02,
+        "grumpy": 0.01,
+        "sleepy": 0.01,
+    },
+    "late_evening": {
+        "sleepy": 0.20,
+        "content": 0.18,
+        "happy": 0.12,
+        "grateful": 0.10,
+        "playful": 0.10,
+        "curious": 0.08,
+        "excited": 0.06,
+        "silly": 0.06,
+        "proud": 0.04,
+        "nervous": 0.02,
+        "grumpy": 0.02,
+        "shocked": 0.02,
+    },
 }
 
 

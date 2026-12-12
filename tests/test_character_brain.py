@@ -1,4 +1,4 @@
-"""Tests for nikki/character_brain.py -- Phase 4 (Character 2.0 plan), the
+"""Tests for nikki/ai/character_brain.py -- Phase 4 (Character 2.0 plan), the
 decide_app_focus vertical slice (plan section 28). Pure/dataclass-driven,
 no Qt needed."""
 from nikki.ai import character_brain
@@ -17,7 +17,7 @@ def _signals(**overrides) -> BrainSignals:
         last_reaction_at=0.0,
         cooldown_s=60.0,
         now=1000.0,
-        roll=0.0,  # always passes the curiosity-chance gate unless overridden
+        roll=0.0,
     )
     defaults.update(overrides)
     return BrainSignals(**defaults)
@@ -37,7 +37,6 @@ def test_decide_app_focus_none_app_is_rejected():
 
 
 def test_decide_app_focus_rejected_when_lower_tier_than_current_status():
-    # REACTING is a higher tier than the AMBIENT-tier app comment requests
     assert character_brain.decide_app_focus(_signals(status="reacting")) is None
 
 
@@ -64,7 +63,6 @@ def test_decide_app_focus_allowed_once_cooldown_elapses():
 
 
 def test_decide_app_focus_rejected_by_high_roll_at_low_curiosity():
-    # threshold = 0.3 + 0.7*curiosity_factor; at curiosity=0 that's 0.3
     assert character_brain.decide_app_focus(_signals(curiosity=0.0, roll=0.9)) is None
 
 
@@ -83,14 +81,17 @@ def test_decide_app_focus_intensity_subtle_at_low_curiosity():
 
 
 def test_decide_app_focus_rejected_for_app_with_no_reaction_line():
-    # context.reaction_for() falls back to a generic line for *any* named
-    # app, so this only rejects on the earlier gates -- covered by the
-    # None-app case above. This test instead pins that a normal named app
-    # (not in the special-cased table) still gets a decision via the
-    # fallback line, proving step 6 doesn't require an exact table match.
     decision = character_brain.decide_app_focus(_signals(app="notepad"))
     assert decision is not None
     assert decision.target == "notepad"
+
+
+def test_decide_app_focus_rejected_for_app_seen_recently():
+    assert character_brain.decide_app_focus(_signals(app_seen_recently=True)) is None
+
+
+def test_decide_app_focus_rejected_for_unnamed_app():
+    assert character_brain.decide_app_focus(_signals(app="shellexperiencehost")) is None
 
 
 def test_decide_app_focus_priority_is_ambient():

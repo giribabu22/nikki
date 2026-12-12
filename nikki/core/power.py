@@ -32,7 +32,6 @@ _lock = threading.Lock()
 _holders = 0
 _failed = False
 
-# SetProcessInformation(ProcessPowerThrottling, PROCESS_POWER_THROTTLING_STATE)
 _PROCESS_POWER_THROTTLING = 4
 _STATE_VERSION = 1
 _EXECUTION_SPEED = 0x1
@@ -53,8 +52,6 @@ def _set_throttling(opt_out: bool) -> bool:
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     kernel32.SetProcessInformation.restype = wintypes.BOOL
-    # Controlling EXECUTION_SPEED with its state bit off means "never
-    # throttle"; controlling nothing means "system decides" (the default).
     state = _State(_STATE_VERSION, _EXECUTION_SPEED if opt_out else 0, 0)
     ok = kernel32.SetProcessInformation(
         kernel32.GetCurrentProcess(), _PROCESS_POWER_THROTTLING, ctypes.byref(state), ctypes.sizeof(state)

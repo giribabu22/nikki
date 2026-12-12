@@ -39,6 +39,17 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"got the job|got it working|got it to work)|i'?m (done|finished) with|"
         r"(we|i) did it|it (finally )?works|it'?s (finally )?working)\b"
     )),
+    ("user_friendly_bonding", re.compile(
+        r"\b("
+        r"are you (my|a) friend|are we friends|"
+        r"you('?re| are) my (best )?friend|"
+        r"thanks for being (my friend|here|there)|"
+        r"glad you('?re| are) here|"
+        r"do you care about me|do you care|"
+        r"thank you for caring|thanks for listening|"
+        r"always here for me"
+        r")\b"
+    )),
     ("user_thanked", re.compile(
         r"(?<!no )\b(thank you|thanks|thank u|thx|ty nikki|appreciate (it|you|that|the help))\b"
     )),
@@ -64,24 +75,60 @@ _CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(sorry|my bad|i apologize|i am sorry|i'm sorry|pardon me|excuse me|forgive me)\b"
     )),
     ("user_expressed_tired", re.compile(
-        r"\b(i'?m (so |really )?(tired|exhausted|sleepy|drained|beat|pooped)|had a long day|need to rest|need some sleep)\b"
+        r"\b("
+        r"i'?m (so |really )?(tired|exhausted|sleepy|drained|beat|pooped)|"
+        r"had a long day|need to rest|need some sleep|"
+        r"hardly slept|sleep deprived|barely slept|"
+        r"can'?t keep my eyes open|eyes (are )?(burning|heavy)"
+        r")\b"
     )),
     ("user_expressed_stressed", re.compile(
-        r"\b(i'?m (so |really )?(stressed|overwhelmed|anxious)|too much work|so much work|stressed out)\b"
+        r"\b(i'?m (so |really )?(stressed|overwhelmed|anxious)|too much work|so much work|stressed out|"
+        r"brain (is )?fried|burnt out|burnout|head hurts|headache|so much pressure)\b"
     )),
     ("user_expressed_sad", re.compile(
-        r"\b(i'?m (so |really )?(sad|down|unhappy|depressed|lonely)|feeling (sad|down|blue|low|lonely))\b"
+        r"\b(i'?m (so |really )?(sad|down|unhappy|depressed|lonely)|feeling (sad|down|blue|low|lonely)|"
+        r"feel (so )?alone|nobody to talk to|rough day|having a bad day|rough week)\b"
     )),
     ("user_expressed_happy", re.compile(
         r"\b(i'?m (so |really )?(happy|excited|glad|thrilled|pumped)|feeling (great|wonderful|fantastic|amazing))\b"
     )),
+    ("user_expressed_bored", re.compile(
+        r"\b(i'?m (so |really )?bored|boredom|nothing to do|so boring|entertain me)\b"
+    )),
+    ("user_asked_chat", re.compile(
+        r"\b(can we talk|let'?s talk|talk to me|let'?s chat|want to chat|tell me something|tell me a story)\b"
+    )),
+    ("user_curious_about_nikki", re.compile(
+        r"\b("
+        r"who are you|what can you do|"
+        r"what'?s your story|tell me about yourself|"
+        r"how are you feeling|what do you think"
+        r")\b"
+    )),
+    ("user_affectionate", re.compile(
+        r"\b(you'?re (so |really )?(cute|sweet|pretty|lovely)|i like you|love you nikki|best friend)\b"
+    )),
+    ("user_expressed_frustrated", re.compile(
+        r"\b(i'?m (so |really )?(frustrated|annoyed|irritated|mad)|this is frustrating|it'?s not working|ugh+)\b"
+    )),
 )
 
 _PUNCTUATION = re.compile(r"[^\w\s']")
+_CONTRACTIONS = (
+    (re.compile(r"\bi am\b"), "i'm"),
+    (re.compile(r"\byou are\b"), "you're"),
+    (re.compile(r"\bit is\b"), "it's"),
+    (re.compile(r"\blet us\b"), "let's"),
+    (re.compile(r"\bthat is\b"), "that's"),
+)
 
 
 def normalize(text: str) -> str:
-    return " ".join(_PUNCTUATION.sub(" ", text.lower()).split())
+    clean = " ".join(_PUNCTUATION.sub(" ", text.lower()).split())
+    for pattern, contracted in _CONTRACTIONS:
+        clean = pattern.sub(contracted, clean)
+    return clean
 
 
 def classify(text: str | None) -> str | None:

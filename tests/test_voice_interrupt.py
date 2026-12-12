@@ -1,15 +1,13 @@
-"""Tests for nikki/voice_interrupt.py -- the opt-in voice-triggered
+"""Tests for nikki/interaction/voice_interrupt.py -- the opt-in voice-triggered
 interrupt (NIKKI_VOICE_INTERRUPT). Drives VoiceInterruptListener._callback
 directly with synthetic numpy frames (constant-amplitude "silence"/"tone"
 arrays), never touching a real sounddevice.InputStream -- same
 "never touch real hardware" convention as test_presence.py. start()/stop()
 are tested for their own logic (guard against double-start, exception
 safety) with sounddevice.InputStream monkeypatched to a fake."""
-import threading
 import time
 
 import numpy as np
-import pytest
 
 from nikki.interaction import voice_interrupt
 
@@ -20,20 +18,16 @@ def _frames(rms: float, n: int = 160) -> np.ndarray:
     return np.full((n, 1), rms, dtype=np.float32)
 
 
-# -- enabled() ----------------------------------------------------------
-
-
-def test_enabled_false_by_default(monkeypatch):
+def test_enabled_by_default_since_it_became_echo_aware(monkeypatch):
     monkeypatch.delenv("NIKKI_VOICE_INTERRUPT", raising=False)
+    assert voice_interrupt.enabled() is True
+    monkeypatch.setenv("NIKKI_VOICE_INTERRUPT", "false")
     assert voice_interrupt.enabled() is False
 
 
 def test_enabled_true_when_flag_set(monkeypatch):
     monkeypatch.setenv("NIKKI_VOICE_INTERRUPT", "true")
     assert voice_interrupt.enabled() is True
-
-
-# -- VoiceInterruptListener._callback (pure trigger logic) ----------------
 
 
 def _listener(**kwargs):
@@ -66,12 +60,8 @@ def test_steady_low_level_never_triggers():
 
 def test_sudden_sustained_spike_triggers(monkeypatch):
     listener, triggered = _listener(min_spike_s=0.05)
-    # Establish a quiet baseline first (Nikki's own steady bleed level).
     for _ in range(10):
         listener._callback(_frames(0.02), 160, None, None)
-    # A loud, sustained spike well above that baseline -- simulate elapsed
-    # time by monkeypatching time.monotonic so the test doesn't need a real
-    # 50ms sleep between callback calls.
     clock = [1000.0]
     monkeypatch.setattr(voice_interrupt.time, "monotonic", lambda: clock[0])
     for _ in range(5):
@@ -82,13 +72,13 @@ def test_sudden_sustained_spike_triggers(monkeypatch):
 
 
 def test_brief_spike_below_min_duration_does_not_trigger(monkeypatch):
-    listener, triggered = _listener(min_spike_s=1.0)  # needs a full second sustained
+    listener, triggered = _listener(min_spike_s=1.0)
     for _ in range(10):
         listener._callback(_frames(0.02), 160, None, None)
     clock = [1000.0]
     monkeypatch.setattr(voice_interrupt.time, "monotonic", lambda: clock[0])
     listener._callback(_frames(0.2), 160, None, None)
-    clock[0] += 0.1  # well short of the 1.0s requirement
+    clock[0] += 0.1
     listener._callback(_frames(0.2), 160, None, None)
     _wait_for_trigger(triggered, timeout=0.2)
     assert triggered == []
@@ -103,11 +93,11 @@ def test_intermittent_spikes_reset_the_sustain_timer(monkeypatch):
         listener._callback(_frames(0.02), 160, None, None)
     clock = [1000.0]
     monkeypatch.setattr(voice_interrupt.time, "monotonic", lambda: clock[0])
-    listener._callback(_frames(0.2), 160, None, None)  # spike starts
-    clock[0] += 0.4  # short of 0.5s
-    listener._callback(_frames(0.02), 160, None, None)  # drops back down -- resets
+    listener._callback(_frames(0.2), 160, None, None)
     clock[0] += 0.4
-    listener._callback(_frames(0.2), 160, None, None)  # a fresh spike, only 0.4s in
+    listener._callback(_frames(0.02), 160, None, None)
+    clock[0] += 0.4
+    listener._callback(_frames(0.2), 160, None, None)
     _wait_for_trigger(triggered, timeout=0.2)
     assert triggered == []
 
@@ -120,8 +110,6 @@ def test_a_gradually_rising_steady_bleed_does_not_trigger(monkeypatch):
     listener, triggered = _listener(min_spike_s=0.05)
     clock = [1000.0]
     monkeypatch.setattr(voice_interrupt.time, "monotonic", lambda: clock[0])
-    # A steady bleed level, sustained for a while -- the baseline should
-    # converge to roughly this level and stop counting it as a spike.
     for _ in range(200):
         listener._callback(_frames(0.05), 160, None, None)
         clock[0] += 0.02
@@ -139,10 +127,7 @@ def test_triggers_at_most_once_per_window(monkeypatch):
         listener._callback(_frames(0.3), 160, None, None)
         clock[0] += 0.02
     _wait_for_trigger(triggered)
-    assert triggered == [True]  # not called again on every subsequent loud block
-
-
-# -- generation (stale-interrupt guard support) --------------------------
+    assert triggered == [True]
 
 
 def test_generation_is_none_before_any_start():
@@ -171,11 +156,6 @@ def test_generation_updates_on_a_later_start(monkeypatch):
 
 
 def test_on_trigger_stays_a_zero_arg_callable(monkeypatch):
-    # Regression: on_trigger must NOT be called with the generation as a
-    # positional argument -- that broke every existing zero-arg on_trigger
-    # callback (including this module's own tests) the first time this was
-    # tried. Callers that need the generation read it from
-    # listener.generation inside their own on_trigger, not from an argument.
     monkeypatch.setattr(
         voice_interrupt.sd, "InputStream", lambda **kw: _FakeStreamForGeneration()
     )
@@ -189,7 +169,7 @@ def test_on_trigger_stays_a_zero_arg_callable(monkeypatch):
         listener._callback(_frames(0.3), 160, None, None)
         clock[0] += 0.02
     _wait_for_trigger(triggered)
-    assert triggered == [True]  # the zero-arg lambda fired without a TypeError
+    assert triggered == [True]
 
 
 class _FakeStreamForGeneration:
@@ -201,9 +181,6 @@ class _FakeStreamForGeneration:
 
     def close(self):
         pass
-
-
-# -- start()/stop() lifecycle (sounddevice mocked, no real hardware) ------
 
 
 class _FakeStream:
@@ -237,7 +214,7 @@ def test_start_is_idempotent(monkeypatch):
     listener, _triggered = _listener()
     listener.start()
     listener.start()
-    assert len(created) == 1  # second call is a no-op, not a second stream
+    assert len(created) == 1
 
 
 def test_stop_closes_the_stream(monkeypatch):
@@ -252,7 +229,7 @@ def test_stop_closes_the_stream(monkeypatch):
 
 def test_stop_before_start_is_a_safe_noop():
     listener, _triggered = _listener()
-    listener.stop()  # must not raise
+    listener.stop()
 
 
 def test_start_survives_a_device_error(monkeypatch):
@@ -261,4 +238,4 @@ def test_start_survives_a_device_error(monkeypatch):
 
     monkeypatch.setattr(voice_interrupt.sd, "InputStream", _raise)
     listener, _triggered = _listener()
-    listener.start()  # must not raise
+    listener.start()

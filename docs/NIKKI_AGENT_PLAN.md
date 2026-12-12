@@ -8,7 +8,7 @@ lead from something that happened before and feed into what happens next.
 - Scope: every runtime subsystem (core, perception, ai, automation, companion,
   interaction, avatar, ui). The phase plan in §8 is ordered so each phase
   ships on its own and keeps the existing tests green.
-- Follows on from [NIKKI_AUDIT.md](NIKKI_AUDIT.md) §8 Phase 2 ("broaden the
+- Follows on from the 2026-08 architecture audit's Phase 2 ("broaden the
   decision layer"), which was deliberately deferred until a real need
   appeared. This plan is that need.
 

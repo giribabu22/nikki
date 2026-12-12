@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head><title>Create your account</title></head>
+<body>
+<main>
+<h1>Create your account</h1>
+<form id="f" action="/welcome.html">
+<label for="email">Email</label> <input id="email" name="email" type="email">
+<button type="submit">Create account</button>
+</form>
+<div id="msg"></div>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const email = document.getElementById('email');
+  email.setAttribute('aria-invalid', 'true');
+  const box = document.getElementById('msg');
+  box.setAttribute('role', 'alert');
+  box.textContent = 'Email is required.';
+});
+</script>
+</body>
+</html>

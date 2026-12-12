@@ -22,13 +22,16 @@ equivalent ad hoc logic they replace is identified.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from typing import Any
 
 from nikki.ai import context as context_module
-from nikki.ai import goals
-from nikki.ai.agenda import IMPORTANT, URGENT, compose
-from nikki.core import state_machine
+from nikki.ai.agenda import compose
+from nikki.core import speech_arbiter, state_machine
 from nikki.core.config import AMBIENT_SPEECH_GAP_S
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -38,13 +41,16 @@ class BehaviorDecision:
     from logs after the fact."""
 
     action: str
-    intensity: str = "subtle"  # "subtle" | "engaged"
+    intensity: str = "subtle"
     speech_required: bool = False
     animation_hint: str | None = None
     target: str | None = None
     duration: float | None = None
     priority: str = state_machine.AMBIENT
     reason: str = ""
+    speech_text: str | None = None
+    emotion: str | None = None
+    body_action: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,15 +64,19 @@ class BrainSignals:
     focus_mode: str
     app: str | None
     affection_level: str
-    curiosity: float  # needs.snapshot()["curiosity"], 0-100
+    curiosity: float
     last_reaction_at: float
     cooldown_s: float
     now: float
     roll: float = 0.5
-    # Character 2.0 Phase 3: NikkiState.daily_life.current_goal, or None
-    # before Phase 3 wiring existed / no goal system attached -- optional
-    # and defaulted so every pre-Phase-3 caller/test keeps working.
     current_goal: str | None = None
+    app_seen_recently: bool = False
+    in_meeting: bool = False
+    muted: bool = False
+    input_quiet_s: float | None = None
+    away: bool = False
+    idle: bool = False
+    since_unprompted_s: float = 1e9
 
 
 def _tier_ok(signals: BrainSignals) -> bool:
@@ -78,55 +88,203 @@ def _cooldown_ok(signals: BrainSignals) -> bool:
     return signals.now - signals.last_reaction_at >= signals.cooldown_s
 
 
-def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
-    """The Phase 4 vertical slice (plan section 28): a newly-focused app ->
-    an observe/comment decision. Each step below is named so a rejection is
-    traceable to exactly one gate, not a tangle of combined conditions:
+def check_user_availability(
+    signals: BrainSignals | AgentSignals,
+    request: speech_arbiter.SpeechRequest | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> tuple[bool, str]:
+    """Check user availability and focus using SpeechArbiter.
+    Returns (available, reason). If available is False, Nikki must remain quiet."""
+    if isinstance(signals, BrainSignals):
+        speech_sigs = speech_arbiter.SpeechSignals(
+            now=signals.now,
+            tier_ok=_tier_ok(signals),
+            away=signals.away,
+            idle=signals.idle,
+            in_meeting=signals.in_meeting,
+            focus_mode=signals.focus_mode,
+            since_unprompted_s=signals.since_unprompted_s,
+            goal=signals.current_goal,
+            muted=signals.muted,
+            input_quiet_s=signals.input_quiet_s,
+            ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+            min_beat_gap_s=_MIN_BEAT_GAP_S,
+            typing_pause_s=TYPING_PAUSE_S,
+        )
+    elif isinstance(signals, AgentSignals):
+        speech_sigs = to_speech_signals(signals)
+    else:
+        return True, "ok"
 
-      1. Collect signals   -- BrainSignals, assembled by the caller
-      2. Check state priority
-      3. Check user availability
-      4. Check cooldowns
-      5. Evaluate emotional state
-      6. Evaluate relationship
-      7. Evaluate current goal   -- no goal system yet (Phase 3); always
-         skipped, documented rather than silently absent
-      8. Select behavior
-      9. Decide whether speech is appropriate
-      10. Execute   -- NOT here. The caller looks up the actual line (still
-          context.reaction_for, the existing content system) and plays it
-          through _say_ambient -- the Brain only decided that it should.
+    if speech_sigs.in_meeting:
+        return False, "in_meeting"
+    if speech_sigs.focus_mode in _QUIET_FOCUS_MODES:
+        return False, f"focus_mode_{speech_sigs.focus_mode}"
+    if speech_sigs.muted:
+        return False, "muted"
+    if speech_sigs.input_quiet_s is not None and speech_sigs.input_quiet_s < speech_sigs.typing_pause_s:
+        return False, "mid_typing"
+
+    req = request or speech_arbiter.SpeechRequest(
+        kind="ambient",
+        text="(proactive check)",
+        source="proactive_brain",
+        urgency=0.3,
+    )
+    if arbiter is not None:
+        verdict = arbiter.check(req, speech_sigs)
+        return verdict.allow, verdict.code
+
+    held = speech_arbiter.hold_reason(req, speech_sigs)
+    if held is not None:
+        return False, held[0]
+    return True, "ok"
+
+
+def decide_proactive_opportunity(
+    event_type: str,
+    signals: BrainSignals | AgentSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """Evaluate whether Nikki should proactively speak or react using dynamic LLM intelligence.
+
+    1. Checks state priority and tier.
+    2. Respects user availability and focus (meetings, fullscreen gaming, rapid typing, focus mode)
+       using SpeechArbiter.
+    3. Delegates the proactive opportunity to intelligence.evaluate_proactive_opportunity(state, event_type, context).
+    4. The LLM decides whether to speak or remain silent (returns None if silence).
+    5. Returns a rich BehaviorDecision with dynamic speech, emotion, and body animation.
+    """
+    if isinstance(signals, BrainSignals):
+        if not _tier_ok(signals):
+            return None
+    elif isinstance(signals, AgentSignals):
+        if not signals.tier_ok:
+            return None
+
+    available, code = check_user_availability(signals, arbiter=arbiter)
+    if not available:
+        return None
+
+    ctx = dict(context or {})
+    if isinstance(signals, BrainSignals):
+        ctx.update({
+            "app": signals.app,
+            "focus_mode": signals.focus_mode,
+            "curiosity": signals.curiosity,
+            "affection_level": signals.affection_level,
+            "current_goal": signals.current_goal,
+        })
+    elif isinstance(signals, AgentSignals):
+        ctx.update({
+            "focus_mode": signals.focus_mode,
+            "goal": signals.goal,
+            "chatter_ok": signals.chatter_ok,
+        })
+
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            opp = intelligence.evaluate_proactive_opportunity(state, event_type, ctx)
+            if opp is None:
+                return None
+
+            should_speak = (
+                opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+            )
+            if not should_speak:
+                return None
+
+            speech = (
+                opp.get("speech", "") if isinstance(opp, dict) else getattr(opp, "speech", "")
+            )
+            if not speech or not str(speech).strip():
+                return None
+
+            emotion = opp.get("emotion") if isinstance(opp, dict) else getattr(opp, "emotion", None)
+            body_action = opp.get("body_action") if isinstance(opp, dict) else getattr(opp, "body_action", None)
+
+            return BehaviorDecision(
+                action=f"proactive_{event_type}",
+                intensity="engaged",
+                speech_required=True,
+                speech_text=str(speech).strip(),
+                emotion=emotion,
+                body_action=body_action,
+                animation_hint=body_action,
+                target=ctx.get("app") or event_type,
+                priority=state_machine.AMBIENT,
+                reason=f"LLM decided proactive speech for {event_type}: emotion={emotion} body={body_action}",
+            )
+    except Exception as exc:
+        logger.debug("Dynamic proactive evaluation failed: %s", exc)
+
+    return None
+
+
+def decide_app_focus(
+    signals: BrainSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """The central app-focus commentary decision pipeline.
+
+    1. Collect signals   -- BrainSignals, assembled by the caller
+    2. Check state priority (_tier_ok)
+    3. Check user availability and focus using SpeechArbiter (meetings, fullscreen gaming, rapid typing)
+    4. Check cooldowns & novelty (signals.app_seen_recently)
+    5. Evaluate emotional state (curiosity)
+    6. Evaluate current goal (REST/NAP skip)
+    7. Evaluate proactive opportunity dynamically via LLM reasoning
+       (intelligence.evaluate_proactive_opportunity)
+    8. Fall back gracefully to declarative reaction_for if LLM is offline/uninitialized.
     """
     if not signals.app:
         return None
-    # 2/3. state priority + user availability: a lower-tier reaction never
-    # preempts an in-progress higher-or-equal one, and fullscreen (a game or
-    # a fullscreen video) means "don't talk" outright.
     if not _tier_ok(signals):
         return None
-    if signals.focus_mode == "fullscreen":
+    available, code = check_user_availability(signals, arbiter=arbiter)
+    if not available:
         return None
-    # 4. cooldown
     if not _cooldown_ok(signals):
         return None
-    # 5. emotional state: higher curiosity raises both the chance of
-    # reacting at all and how "engaged" the reaction reads.
+    if signals.app_seen_recently:
+        return None
     curiosity_factor = max(0.0, min(1.0, signals.curiosity / 100.0))
     if signals.roll > 0.3 + 0.7 * curiosity_factor:
         return None
     intensity = "engaged" if curiosity_factor >= 0.6 else "subtle"
-    # 6. relationship: content itself stays context.reaction_for's job (no
-    # per-app text lives in the Brain); this just confirms there's
-    # something to say before committing to the decision.
-    if context_module.reaction_for(signals.app) is None:
-        return None
-    # 7. current goal (Phase 3): a pet currently pursuing REST/NAP is
-    # deliberately winding down -- an app-focus comment would contradict
-    # that, so it's skipped rather than talked over. Any other goal
-    # (including None, for callers that don't wire daily_life in) doesn't
-    # constrain this decision.
     if signals.current_goal in ("REST", "NAP"):
         return None
+
+    proactive = decide_proactive_opportunity(
+        "app_focused",
+        signals,
+        state=state,
+        context=context or {"app": signals.app},
+        arbiter=arbiter,
+    )
+    if proactive is not None:
+        return BehaviorDecision(
+            action="comment_on_app",
+            intensity=intensity,
+            speech_required=True,
+            target=signals.app,
+            priority=state_machine.AMBIENT,
+            reason=f"proactive LLM: {proactive.reason}",
+            speech_text=proactive.speech_text,
+            emotion=proactive.emotion,
+            body_action=proactive.body_action,
+            animation_hint=proactive.animation_hint,
+        )
+
+    fallback_line = context_module.reaction_for(signals.app, state=state)
+    if fallback_line is None:
+        return None
+
     reason = (
         f"curiosity={signals.curiosity:.0f} focus_mode={signals.focus_mode!r} "
         f"app={signals.app!r} relationship={signals.affection_level!r} intensity={intensity} "
@@ -139,10 +297,8 @@ def decide_app_focus(signals: BrainSignals) -> BehaviorDecision | None:
         target=signals.app,
         priority=state_machine.AMBIENT,
         reason=reason,
+        speech_text=fallback_line,
     )
-
-
-# -- M2 (docs/NIKKI_MASTER_PLAN.md): one decision for everything unprompted --
 
 
 @dataclass(frozen=True)
@@ -150,20 +306,20 @@ class AgentSignals:
     """What decide_next needs about right now, assembled by the caller
     (ui_agenda.py) -- plain data, Qt-free, like BrainSignals."""
 
-    now: float  # epoch seconds, the clock proposals use
-    tier_ok: bool  # an AMBIENT-tier line may start (not mid-conversation/drag/flourish)
-    away: bool  # locked screen, or the opt-in camera sees nobody
-    idle: bool  # OS input idle -- maybe reading at the desk, maybe not there
+    now: float
+    tier_ok: bool
+    away: bool
+    idle: bool
     in_meeting: bool
-    focus_mode: str  # DesktopContext.focus_mode
-    since_unprompted_s: float  # since Nikki last spoke up on her own
-    speech_factor: float = 1.0  # user_controls.quip_interval_factor(): >1 quieter, <1 chattier
+    focus_mode: str
+    since_unprompted_s: float
+    speech_factor: float = 1.0
     goal: str | None = None
-    last_return_at: float = 0.0  # Availability.last_return_at
-    chatter_ok: bool = True  # social_awareness.allows_chatter -- False while you work
-    muted: bool = False  # "mute" / focus mode / a menu sleep pose
-    question_pending: bool = False  # Nikki asked something moments ago that's still unanswered
-    input_quiet_s: float | None = None  # since your last keystroke/mouse input; None = unknown
+    last_return_at: float = 0.0
+    chatter_ok: bool = True
+    muted: bool = False
+    question_pending: bool = False
+    input_quiet_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -176,49 +332,53 @@ class Delivery:
     reason: str
 
 
-# Two unprompted lines never start closer together than this, whatever
-# their urgency -- one thing at a time, with a breath in between.
-_MIN_BEAT_GAP_S = 20.0
-# Fullscreen games/video: as quiet as a meeting.
+_MIN_BEAT_GAP_S = speech_arbiter.MIN_BEAT_GAP_S
 _QUIET_FOCUS_MODES = ("fullscreen", "video")
-# Mid-typing or mid-click: she waits for a lull this long before speaking up
-# on her own, the way a person waits for you to finish your sentence.
-TYPING_PAUSE_S = 2.5
+TYPING_PAUSE_S = speech_arbiter.TYPING_PAUSE_S
+
+
+def to_speech_signals(signals: AgentSignals) -> speech_arbiter.SpeechSignals:
+    return speech_arbiter.SpeechSignals(
+        now=signals.now,
+        tier_ok=signals.tier_ok,
+        away=signals.away,
+        idle=signals.idle,
+        in_meeting=signals.in_meeting,
+        focus_mode=signals.focus_mode,
+        since_unprompted_s=signals.since_unprompted_s,
+        speech_factor=signals.speech_factor,
+        goal=signals.goal,
+        last_return_at=signals.last_return_at,
+        chatter_ok=signals.chatter_ok,
+        muted=signals.muted,
+        question_pending=signals.question_pending,
+        input_quiet_s=signals.input_quiet_s,
+        ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+        min_beat_gap_s=_MIN_BEAT_GAP_S,
+        typing_pause_s=TYPING_PAUSE_S,
+    )
+
+
+def proposal_request(proposal, text: str = "", cause: str = "") -> speech_arbiter.SpeechRequest:
+    return speech_arbiter.SpeechRequest(
+        kind="agenda",
+        text=text or getattr(proposal, "text", ""),
+        source=getattr(proposal, "source", "agenda"),
+        cause=cause,
+        urgency=getattr(proposal, "urgency", 0.0),
+        requires_presence=getattr(proposal, "requires_presence", True),
+        not_before=getattr(proposal, "not_before", 0.0),
+        created_at=getattr(proposal, "created_at", 0.0),
+        after_away=getattr(proposal, "after_away", False),
+        has_thread=getattr(proposal, "thread", None) is not None,
+    )
 
 
 def hold_reason(proposal, signals: AgentSignals) -> str | None:
-    """Why `proposal` can't be said right now, or None if it can. One named
-    gate per reason, so every held line is explainable (the HUD shows
-    them)."""
-    if proposal.not_before > signals.now:
-        return "scheduled"
-    if proposal.after_away and signals.last_return_at <= proposal.created_at:
-        return "waiting_for_return"
-    if proposal.requires_presence and signals.away:
-        return "away"
-    if proposal.requires_presence and signals.idle and proposal.urgency < URGENT:
-        return "idle"
-    if signals.in_meeting:
-        return "meeting"
-    if signals.muted and proposal.urgency < URGENT:
-        return "muted"  # "focus mode ... I'll stay quiet" -- but your own reminders still come through
-    if signals.focus_mode in _QUIET_FOCUS_MODES:
-        return "fullscreen"
-    if signals.goal == goals.SUPPORT_FOCUS and proposal.urgency < URGENT:
-        return "user_focused"
-    if proposal.urgency < URGENT and signals.input_quiet_s is not None and signals.input_quiet_s < TYPING_PAUSE_S:
-        return "mid_typing"
-    if signals.since_unprompted_s < _MIN_BEAT_GAP_S:
-        return "spacing"
-    if proposal.thread is not None and signals.question_pending:
-        # Never a second question before the first is answered -- the next
-        # tap answers the newest one, so the earlier would be misheard.
-        return "question_pending"
-    if proposal.urgency < IMPORTANT and not signals.chatter_ok:
-        return "user_working"
-    if proposal.urgency < IMPORTANT and signals.since_unprompted_s < AMBIENT_SPEECH_GAP_S * signals.speech_factor:
-        return "chatter_gap"
-    return None
+    """Why `proposal` can't be said right now, or None if it can. Delegates
+    to the unified speak-or-not arbiter (speech_arbiter.hold_reason)."""
+    held = speech_arbiter.hold_reason(proposal_request(proposal), to_speech_signals(signals))
+    return held[0] if held is not None else None
 
 
 def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict[int, str]]:
@@ -259,23 +419,12 @@ def decide_next(signals: AgentSignals, proposals) -> tuple[Delivery | None, dict
     )
 
 
-# -- Emotion -> behaviour: what her body does about what she just felt -------
-#
-# The emotion engine (nikki/ai/emotion_engine.py) decides *what she feels*;
-# this decides *what she does about it*. The reaction table (avatar/
-# reactions.py) still owns the spoken line for bus events; these gestures
-# are wordless and never change Bubble.status, so one landing mid-reply
-# can't end the conversation tier early. Keyed by the reaction's cause,
-# optionally narrowed by the mood it produced -- teasing that read as banter
-# (playful) gets a wink, teasing that annoyed her (grumpy) gets a huff.
-
-
 @dataclass(frozen=True)
 class GestureRule:
-    variants: tuple[str, ...]  # the gestures to choose from, least recently used first
-    tier: str  # the state_machine tier the gesture needs
-    familiar: tuple[str, ...] = ()  # extra variants once you're friends (familiar greetings)
-    flourish: bool = True  # decorative: skipped rather than repeated back to back
+    variants: tuple[str, ...]
+    tier: str
+    familiar: tuple[str, ...] = ()
+    flourish: bool = True
 
 
 _CONVERSATION = state_machine.CONVERSATION
@@ -298,11 +447,12 @@ EMOTIONAL_BEHAVIOURS: dict[tuple[str, str | None], GestureRule] = {
     ("user_said_goodnight", "sleepy"): GestureRule(("yawn_sleep",), _CONVERSATION, flourish=False),
     ("user_said_goodnight", "content"): GestureRule(("wave",), _CONVERSATION),
     ("cursor_play", None): GestureRule(("chase",), _ATTENTION, flourish=False),
+    ("user_smiled", None): GestureRule(("look_at_user",), _ATTENTION, familiar=("hop",)),
+    ("user_sad", None): GestureRule(("look_at_user",), _ATTENTION, flourish=False),
+    ("user_tired", None): GestureRule(("look_at_user",), _ATTENTION, flourish=False),
     ("ignored", None): GestureRule(("look_at_user",), _AMBIENT, flourish=False),
 }
 
-# A decorative gesture isn't repeated within this long -- the second
-# compliment in a row gets a different flourish, or none.
 GESTURE_REPEAT_S = 45.0
 _FAMILIAR_LEVELS = ("friend", "close friend", "best friend")
 
@@ -312,13 +462,13 @@ class EmotionSignals:
     """What decide_emotional_response needs, assembled by the caller from
     the engine's new state and the live Bubble."""
 
-    cause: str | None  # the event behind the reaction (EmotionalState.cause)
+    cause: str | None
     mood: str | None
     intensity: float
-    current_tier: str  # state_machine.effective_tier right now
+    current_tier: str
     affection_level: str
     now: float
-    last_gesture_at: dict[str, float]  # gesture -> monotonic time last played
+    last_gesture_at: dict[str, float]
     settling: bool = False
 
 
@@ -357,10 +507,6 @@ def decide_emotional_response(signals: EmotionSignals) -> BehaviorDecision | Non
     )
 
 
-# Checking whether you're still around, while you're idle: she wakes from
-# her doze, looks for you, and settles back. Unanswered checks back off
-# (15 min, 30, 60) and stop after three until you come back -- curious,
-# never nagging.
 CHECK_ON_USER_BASE_S = 900.0
 CHECK_ON_USER_MAX_UNANSWERED = 3
 
@@ -368,12 +514,12 @@ CHECK_ON_USER_MAX_UNANSWERED = 3
 @dataclass(frozen=True)
 class CheckSignals:
     now: float
-    idle: bool  # OS input idle: maybe reading, maybe gone
-    away: bool  # locked screen / camera sees nobody -- certainly gone
-    tier_ok: bool  # nothing above IDLE in progress
-    idle_since: float  # monotonic time the idle stretch began
+    idle: bool
+    away: bool
+    tier_ok: bool
+    idle_since: float
     last_check_at: float
-    unanswered: int  # checks since the user was last active
+    unanswered: int
 
 
 def decide_check_on_user(signals: CheckSignals) -> BehaviorDecision | None:

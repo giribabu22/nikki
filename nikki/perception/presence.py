@@ -23,12 +23,11 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 
-from nikki.perception.camera import open_camera
+from nikki.perception.camera import camera_turn, open_camera
 
-_SCAN_INTERVAL_S = 60.0  # how often to peek at the camera (slow on purpose)
-_SCAN_FRAMES = 5  # frames read per peek (released right after)
+_SCAN_INTERVAL_S = 60.0
+_SCAN_FRAMES = 5
 
 
 def enabled() -> bool:
@@ -40,13 +39,13 @@ def _detect_face_once(gestures=None) -> bool:
     of them. Best-effort: any camera/OpenCV problem returns False rather
     than raising into the polling loop.
 
-    gestures: the app's GestureController (nikki/gestures.py), or None.
+    gestures: the app's GestureController (nikki/perception/gestures.py), or None.
     When it's actively running, this borrows its already-open camera's
     latest frame (GestureController.latest_frame()) and runs face detection
     on that, instead of opening a second cv2.VideoCapture on the same
     device -- most webcam drivers don't support two concurrent readers
     cleanly, which used to mean this scan skipped entirely for as long as
-    gesture control was on (see ui.py's PresenceMonitor construction). If
+    gesture control was on (see bubble.py's PresenceMonitor construction). If
     gesture control hasn't produced a cached frame yet, this cycle just
     reports no-face-seen rather than falling through to opening a second
     camera handle -- the next 60s scan will very likely have one."""
@@ -64,30 +63,33 @@ def _detect_face_once(gestures=None) -> bool:
         faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
         return len(faces) > 0
 
-    cam = open_camera()
-    if cam is None:
-        return False
-    try:
-        if not cam.isOpened():
+    with camera_turn(timeout=0.5) as free:
+        if not free:
             return False
-        seen = False
-        for _ in range(_SCAN_FRAMES):
-            ok, frame = cam.read()
-            if not ok:
-                break
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
-            if len(faces) > 0:
-                seen = True
-                break
-        return seen
-    except Exception:
-        return False
-    finally:
+        cam = open_camera()
+        if cam is None:
+            return False
         try:
-            cam.release()
+            if not cam.isOpened():
+                return False
+            seen = False
+            for _ in range(_SCAN_FRAMES):
+                ok, frame = cam.read()
+                if not ok:
+                    break
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(80, 80))
+                if len(faces) > 0:
+                    seen = True
+                    break
+            return seen
         except Exception:
-            pass
+            return False
+        finally:
+            try:
+                cam.release()
+            except Exception:
+                pass
 
 
 class PresenceMonitor:

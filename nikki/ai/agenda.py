@@ -30,13 +30,9 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-# Urgency tiers, shared with character_brain.decide_next.
-URGENT = 0.8  # your own reminders: said even while you code; never into a meeting
-IMPORTANT = 0.6  # briefing, recap, break offer: wait out focus, skip the chatter gap
+URGENT = 0.8
+IMPORTANT = 0.6
 
-# A reminder that has waited at least this long says so: "While you were
-# away, ..." if you came back since it fell due, else "Earlier, ..." (it
-# waited out a meeting, a conversation, a mute).
 _HELD_PREFIX_S = 90.0
 
 _ids = itertools.count(1)
@@ -44,18 +40,18 @@ _ids = itertools.count(1)
 
 @dataclass(frozen=True)
 class Proposal:
-    source: str  # "reminder", "briefing", "break_offer", "habit", ...
+    source: str
     text: str
-    urgency: float  # 0-1, see URGENT / IMPORTANT
-    created_at: float  # epoch seconds
+    urgency: float
+    created_at: float
     expires_at: float
     requires_presence: bool = True
-    not_before: float = 0.0  # hold until then (a scheduled follow-up)
-    after_away: bool = False  # only once you've been away and come back since it was proposed
-    merge_key: str | None = None  # same key + both ready -> one utterance
+    not_before: float = 0.0
+    after_away: bool = False
+    merge_key: str | None = None
     mood: str | None = None
-    thread: tuple[str, dict] | None = None  # (threads kind, context) opened when spoken
-    gesture: str | None = None  # "approach": walk over to the cursor while saying it
+    thread: tuple[str, dict] | None = None
+    gesture: str | None = None
     data: dict = field(default_factory=dict)
     pid: int = field(default_factory=lambda: next(_ids))
 
@@ -88,9 +84,9 @@ class Agenda:
         self._lock = threading.Lock()
         self._bus = None
         self._held_once: set[int] = set()
-        self._unprompted: deque[float] = deque(maxlen=500)  # epoch times of unprompted lines
+        self._unprompted: deque[float] = deque(maxlen=500)
         self.stats = {"proposed": 0, "delivered": 0, "merged": 0, "expired": 0, "held": 0}
-        self.last_holds: dict[str, int] = {}  # hold reason -> count, from the latest beat
+        self.last_holds: dict[str, int] = {}
 
     def attach_bus(self, bus) -> None:
         self._bus = bus
@@ -198,9 +194,9 @@ class Availability:
         self.locked = False
         self.idle = False
         self.camera_absent = False
-        self.last_return_at = 0.0  # epoch time of the latest away/idle -> present transition
-        self.left_at = 0.0  # epoch time the latest absence began
-        self.last_absence_s = 0.0  # how long that absence lasted (set on return)
+        self.last_return_at = 0.0
+        self.left_at = 0.0
+        self.last_absence_s = 0.0
 
     @property
     def away(self) -> bool:

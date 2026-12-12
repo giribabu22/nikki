@@ -20,7 +20,7 @@ def _bare_bubble():
     b.mood = "content"
     b.worker = SimpleNamespace(
         context=SimpleNamespace(focus_mode="normal"),
-        orchestrator=SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw))),
+        orchestrator=SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: ui.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: ui.tts.perform(text, emotion, **kw)),
         state=SimpleNamespace(
             needs=SimpleNamespace(
                 snapshot=lambda: {"energy": 67.0, "curiosity": 82.0, "stress": 18.0},
@@ -68,15 +68,13 @@ def test_debug_hud_lines_surfaces_the_live_performance():
         tts.current_performance = None
         tts.playback_started_at = None
     assert "Performance:" in lines
-    # HUD lines pack several fields per row, so match by substring across
-    # the block rather than exact element equality.
     start = lines.index("Performance:")
     block = lines[start : start + 5]
     assert any("Emotion: Excited" in l for l in block)
     assert any("Intensity: 0.90" in l for l in block)
     assert any("Body: cheer" in l for l in block)
     assert any("Tier: reacting" in l for l in block)
-    assert any("Nailed it" in l for l in block)  # the line text is shown
+    assert any("Nailed it" in l for l in block)
 
 
 def test_debug_hud_lines_performance_dashes_when_idle():
@@ -86,7 +84,6 @@ def test_debug_hud_lines_performance_dashes_when_idle():
     b = _bare_bubble()
     lines = b._debug_hud_lines()
     perf_idx = lines.index("Performance:")
-    # Dashes for every live-only field; the Sprite line still renders.
     assert "Emotion: -" in lines[perf_idx + 1]
     assert "Intensity: -" in lines[perf_idx + 1]
     assert "Sprite:" in lines[perf_idx + 3]
@@ -124,7 +121,7 @@ def test_debug_hud_lines_reason_falls_back_when_nothing_logged():
 def test_poll_debug_hud_is_a_noop_when_hud_disabled():
     b = _bare_bubble()
     b._debug_hud = None
-    b._poll_debug_hud()  # must not raise -- NIKKI_DEBUG off is the default/common case
+    b._poll_debug_hud()
 
 
 def test_poll_debug_hud_refreshes_an_enabled_hud():

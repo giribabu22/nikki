@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_speech.py's _poll_speech now progressively
+"""Regression tests: nikki/ui/ui_speech.py's _poll_speech now progressively
 reveals text driven by tts's real performance timeline (Nikki performance
 sync) instead of showing the full line the instant tts.last_said changes.
 Same "construct via __new__" approach as the other ui_speech.py regression
@@ -31,7 +31,7 @@ def _bare_bubble():
     b._speech = SimpleNamespace(
         _text="",
         isVisible=lambda: bool(shown),
-        show_text=lambda text, x, y, speaker="nikki": (
+        show_text=lambda text, x, y, speaker="nikki", is_thinking=False: (
             shown.append(text), setattr(b._speech, "_text", text), setattr(b._speech, "_speaker", speaker)
         ),
         reposition=lambda x, y: None,
@@ -51,18 +51,18 @@ def test_poll_speech_reveals_partial_text_mid_performance(monkeypatch):
     _reset_tts()
     perf = performance.build_performance("Hey Prem I was waiting for you", 3.0)
     tts.current_performance = perf
-    tts.playback_started_at = tts.time.monotonic() - 1.5  # halfway through the 3.0s line
+    tts.playback_started_at = tts.time.monotonic() - 1.5
     b = _bare_bubble()
     b._poll_speech()
-    assert b._shown[-1]  # some words revealed
-    assert b._shown[-1] != perf.text  # but not the full line yet
+    assert b._shown[-1]
+    assert b._shown[-1] != perf.text
 
 
 def test_poll_speech_reveals_full_text_once_duration_elapses(monkeypatch):
     _reset_tts()
     perf = performance.build_performance("Hi there", 1.0)
     tts.current_performance = perf
-    tts.playback_started_at = tts.time.monotonic() - 5.0  # long finished
+    tts.playback_started_at = tts.time.monotonic() - 5.0
     b = _bare_bubble()
     b._poll_speech()
     assert b._shown[-1] == "Hi there"
@@ -81,9 +81,9 @@ def test_poll_speech_does_not_repaint_when_revealed_text_unchanged(monkeypatch):
     _reset_tts()
     perf = performance.build_performance("Hi there", 5.0)
     tts.current_performance = perf
-    tts.playback_started_at = tts.time.monotonic()  # elapsed ~0, no words revealed yet
+    tts.playback_started_at = tts.time.monotonic()
     b = _bare_bubble()
     b._poll_speech()
     first_len = len(b._shown)
-    b._poll_speech()  # elapsed barely moved -- same (empty) revealed text
-    assert len(b._shown) == first_len  # no redundant repaint
+    b._poll_speech()
+    assert len(b._shown) == first_len

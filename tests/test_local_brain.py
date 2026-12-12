@@ -37,7 +37,12 @@ def _local_up(monkeypatch, up=True):
         local_brain._ready.set()
 
 
-# -- local_brain -------------------------------------------------------------------
+def _litert_installed(monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *a, **k: object() if name == "litert_lm" else real(name, *a, **k))
 
 
 def test_local_mode_is_off_by_default():
@@ -59,7 +64,7 @@ def test_mark_unhealthy_stops_routing_until_the_next_health_check(monkeypatch):
     _local_up(monkeypatch)
     local_brain.mark_unhealthy()
     assert not local_brain.ready()
-    assert local_brain._recheck.is_set()  # the watcher re-checks right away
+    assert local_brain._recheck.is_set()
 
 
 def test_start_reuses_a_server_already_running(monkeypatch):
@@ -74,6 +79,7 @@ def test_start_reuses_a_server_already_running(monkeypatch):
 
 def test_start_explains_a_missing_model_instead_of_spawning(monkeypatch, capsys, tmp_path):
     _local_up(monkeypatch, up=False)
+    _litert_installed(monkeypatch)
     monkeypatch.setenv("NIKKI_LOCAL_LLM_MODEL", str(tmp_path / "absent.litertlm"))
     monkeypatch.setattr(local_brain, "_healthy", lambda: False)
     spawned = []
@@ -87,6 +93,7 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
     model = tmp_path / "m.litertlm"
     model.write_bytes(b"")
     _local_up(monkeypatch, up=False)
+    _litert_installed(monkeypatch)
     monkeypatch.setenv("NIKKI_LOCAL_LLM_MODEL", str(model))
     monkeypatch.setenv("NIKKI_LOCAL_LLM_PORT", "9555")
     monkeypatch.setattr(local_brain, "_healthy", lambda: False)
@@ -97,7 +104,7 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
 
     class _Proc:
         def poll(self):
-            return 0  # already "exited", so stop() has nothing to terminate
+            return 0
 
     def _popen(cmd, **kwargs):
         spawned.append(cmd)
@@ -113,9 +120,6 @@ def test_start_spawns_the_server_tied_to_this_process(monkeypatch, tmp_path):
     assert cmd[cmd.index("--model") + 1] == str(model)
     assert cmd[cmd.index("--port") + 1] == "9555"
     assert cmd[cmd.index("--parent-pid") + 1] == str(local_brain.os.getpid())
-
-
-# -- llm routing -------------------------------------------------------------------
 
 
 def test_cloud_only_is_unchanged_when_local_mode_is_off(monkeypatch):
@@ -151,7 +155,6 @@ def test_local_failure_falls_back_to_the_cloud_and_marks_local_down(monkeypatch)
 
     monkeypatch.setattr(requests, "post", _post)
     assert llm.chat([{"role": "user", "content": "hi"}]) == "cloud"
-    # The local brain got its usual one retry, then the cloud answered.
     assert [u.startswith(local_brain.base_url()) for u in sent] == [True, True, False]
     assert not local_brain.ready()
 
@@ -191,7 +194,6 @@ def test_stream_falls_back_when_the_local_brain_refuses(monkeypatch):
 
 
 def test_an_abandoned_stream_closes_the_connection(monkeypatch):
-    # Closing it is what tells the local brain to stop generating.
     _local_up(monkeypatch)
     resp = _FakeResponse(lines=[b'data: {"choices": [{"delta": {"content": "one "}}]}',
                                 b'data: {"choices": [{"delta": {"content": "two"}}]}'])
@@ -229,3 +231,61 @@ def test_the_cloud_gets_no_format_reminder(monkeypatch):
     list(llm.stream_complete_with_history("the camera", {"mood": "content"}, []))
     (_, messages), = sent
     assert messages[-1] == {"role": "user", "content": "the camera"}
+
+
+def _hybrid(monkeypatch, local_up=True):
+    _local_up(monkeypatch, up=local_up)
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "hybrid")
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("NIKKI_LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("NIKKI_LLM_MODEL", "free-a,free-b")
+    monkeypatch.setattr(llm, "_model_cooling_until", {})
+
+
+def test_hybrid_starts_the_local_server_and_reports_its_mode(monkeypatch):
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "hybrid")
+    assert local_brain.mode() == "hybrid" and local_brain.enabled()
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "nonsense")
+    assert local_brain.mode() == "cloud" and not local_brain.enabled()
+
+
+def test_hybrid_asks_the_cloud_first_then_local(monkeypatch):
+    _hybrid(monkeypatch)
+    models = [(e.model, e.local) for e in llm._endpoints()]
+    assert models == [("free-a", False), ("free-b", False), (local_brain.model_id(), True)]
+
+
+def test_hybrid_puts_local_before_a_rate_limited_cloud_model(monkeypatch):
+    _hybrid(monkeypatch)
+    llm._model_cooling_until["free-a"] = llm.time.monotonic() + 60
+    models = [(e.model, e.local) for e in llm._endpoints()]
+    assert models == [("free-b", False), (local_brain.model_id(), True), ("free-a", False)]
+
+
+def test_hybrid_with_local_still_loading_is_just_the_cloud(monkeypatch):
+    _hybrid(monkeypatch, local_up=False)
+    assert [e.model for e in llm._endpoints()] == ["free-a", "free-b"]
+
+
+def test_local_mode_keeps_local_first(monkeypatch):
+    _hybrid(monkeypatch)
+    monkeypatch.setenv("NIKKI_LLM_BACKEND", "local")
+    assert llm._endpoints()[0].local is True
+
+
+def test_a_big_brain_log_is_rotated_before_the_next_start(tmp_path, monkeypatch):
+    log = tmp_path / "local_brain.log"
+    log.write_text("x" * 100, encoding="utf-8")
+    monkeypatch.setattr(local_brain, "LOG_FILE", log)
+    monkeypatch.setattr(local_brain, "LOG_MAX_BYTES", 10)
+    local_brain._rotate_log()
+    assert not log.exists()
+    assert (tmp_path / "local_brain.log.1").read_text(encoding="utf-8") == "x" * 100
+
+
+def test_a_small_brain_log_is_kept(tmp_path, monkeypatch):
+    log = tmp_path / "local_brain.log"
+    log.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(local_brain, "LOG_FILE", log)
+    local_brain._rotate_log()
+    assert log.read_text(encoding="utf-8") == "x"

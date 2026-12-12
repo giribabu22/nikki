@@ -15,14 +15,45 @@ import tempfile
 
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
-# Speech recognition would otherwise load (on a first run, download) the local
-# model the moment a test touches stt. Tests use the Google path, which they
-# stub, unless they install a fake model themselves.
 os.environ["NIKKI_STT_BACKEND"] = "google"
+os.environ["NIKKI_EMBED_MODEL"] = "off"
+os.environ["NIKKI_AGENT_BROWSER"] = "local"
+os.environ.pop("NIKKI_AGENT_BROWSER_WS", None)
 atexit.register(shutil.rmtree, _TEST_DATA_DIR, ignore_errors=True)
 
+import sys
+from pathlib import Path
 
-import pytest  # noqa: E402
+WINDOWS_ONLY = Path(__file__).with_name("windows_only.txt")
+
+
+def windows_only_tests() -> list[str]:
+    if not WINDOWS_ONLY.is_file():
+        return []
+    return [line.strip() for line in WINDOWS_ONLY.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+collect_ignore = [] if sys.platform == "win32" else windows_only_tests()
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_real_env_file(monkeypatch, tmp_path):
+    from nikki.core import keystore
+
+    monkeypatch.setattr(keystore, "ENV_PATH", tmp_path / ".env")
+
+
+@pytest.fixture(autouse=True)
+def _mediapipe_counts_as_installed(monkeypatch):
+    """mediapipe is an optional extra; the camera tests drive fake trackers,
+    so whether the real package is installed on this machine mustn't decide
+    whether they run. Tests of the missing-package path patch it back."""
+    from nikki.perception import gestures
+
+    monkeypatch.setattr(gestures, "mediapipe_installed", lambda: True)
 
 
 @pytest.fixture(autouse=True)
@@ -34,17 +65,30 @@ def _no_real_voice(monkeypatch):
     from nikki.interaction import tts
 
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
+    monkeypatch.setattr(tts, "_LIGHT_VOICE", False)
+    monkeypatch.setattr(tts, "_KOKORO_VOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled in tests", raising=False)
     monkeypatch.setattr(tts, "last_said", tts.last_said)
-    # An interrupt in one test (stop_speaking) must not silence the next.
     tts.clear_interrupt()
     yield
     tts.clear_interrupt()
 
 
-# nikki.core.config runs load_dotenv() at import, so without this every test
-# inherits the user's real .env -- and any test that didn't stub the model
-# sent its prompts to their real LLM provider, with their key.
+@pytest.fixture(autouse=True)
+def _no_real_microphone(monkeypatch):
+    """No test may open the real microphone: opening sr.Microphone or a
+    sounddevice input stream raises OSError, the no-device path every
+    listener already handles. Mic tests install their own fakes on top."""
+    import sounddevice
+    import speech_recognition as sr
+
+    def _no_mic(*args, **kwargs):
+        raise OSError("no microphone in tests")
+
+    monkeypatch.setattr(sr.Microphone, "__enter__", _no_mic)
+    monkeypatch.setattr(sounddevice, "InputStream", _no_mic)
+
+
 _LLM_ENV = (
     "NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_ALLOW_HTTP",
     "NIKKI_LLM_BACKEND", "NIKKI_LOCAL_LLM_MODEL", "NIKKI_LOCAL_LLM_DEVICE", "NIKKI_LOCAL_LLM_PORT",
@@ -60,7 +104,7 @@ def _offline(monkeypatch):
     requests.post/get themselves are unaffected; their fake sits above this."""
     import requests
 
-    for name in _LLM_ENV:
+    for name in _LLM_ENV + ("NIKKI_ACTIVITY_INSIGHTS",):
         monkeypatch.delenv(name, raising=False)
     attempts = []
 
@@ -84,9 +128,19 @@ def _no_ai_tool_planner(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _clean_session_watch():
+def _no_ai_first_router(monkeypatch):
+    monkeypatch.setenv("NIKKI_AI_FIRST", "false")
+    monkeypatch.setenv("NIKKI_ACTION_CHECKS", "false")
+
+
+@pytest.fixture(autouse=True)
+def _clean_session_watch(monkeypatch):
     from nikki.companion import session_watch
 
+    monkeypatch.setattr(session_watch, "os_last_unlock_time", lambda: None)
+    from nikki.interaction import audio_duck
+
+    monkeypatch.setattr(audio_duck, "enabled", lambda: False)
     session_watch.reset_screen_session_for_tests()
     try:
         session_watch.SCREEN_SESSION_FILE.unlink(missing_ok=True)
@@ -111,3 +165,11 @@ def _no_real_input_idle(monkeypatch):
     from nikki.companion import session_watch
 
     monkeypatch.setattr(session_watch, "idle_seconds", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _never_lock_the_screen(monkeypatch):
+    """No test may lock the PC, whatever path it takes to the lock intent."""
+    from nikki.interaction import system_control
+
+    monkeypatch.setattr(system_control, "lock_screen", lambda *a, **k: None)

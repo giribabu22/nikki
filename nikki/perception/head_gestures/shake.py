@@ -38,19 +38,10 @@ from typing import Sequence
 
 from nikki.perception.gesture_confidence import clamp01, weighted_blend
 from nikki.perception.gesture_event import GESTURE_SHAKE, SOURCE_HEAD, GestureEvent
-from nikki.perception.gesture_state import CONFIDENCE_CANDIDATE
 from nikki.perception.head_motion_history import HeadMotionSample
 
-# A shake must clear this confidence to count as detected -- same tier
-# nod.py uses (CONFIDENCE_CANDIDATE), so both head gestures sit at the same
-# trust level within this architecture.
-SHAKE_CONFIDENCE_THRESHOLD = HEAD_SHAKE_CONFIDENCE_THRESHOLD  # config, default CONFIDENCE_CANDIDATE (0.8)
+SHAKE_CONFIDENCE_THRESHOLD = HEAD_SHAKE_CONFIDENCE_THRESHOLD
 
-# Soft-score blend weights (amplitude, duration, oscillation, baseline_return)
-# -- see ShakeConfig fields below for what each measures. Amplitude weighted
-# highest (the most direct "did the head actually move enough" signal),
-# baseline-return next (a real shake settles back toward neutral), duration
-# and oscillation as secondary shape checks.
 DEFAULT_WEIGHTS = (0.35, 0.15, 0.2, 0.3)
 
 
@@ -66,21 +57,10 @@ class ShakeConfig:
     min_duration_s: float = 0.15
     max_duration_s: float = 2.5
     ideal_duration_s: float = 0.7
-    # A single leg (start-to-turn, or turn-to-turn) smaller than this is
-    # treated as noise/jitter, not a deliberate directional swing.
     min_excursion_deg: float = 6.0
     ideal_excursion_deg: float = 15.0
-    # The head must have moved at least this fast (peak instantaneous
-    # degrees/second, anywhere in the window) at some point -- filters out
-    # a slow, deliberate "look left, look right", which can otherwise
-    # satisfy every other gate.
     min_peak_velocity_deg_per_s: float = 20.0
-    # Yaw motion must dominate pitch/roll motion by at least this multiple,
-    # so a nod or a head-tilt-while-turning isn't misread as a shake.
     purity_margin: float = 1.3
-    # Interior direction reversals required (LEFT, RIGHT, LEFT/settle is 2
-    # reversals) -- a single turn-and-return (1 reversal) is a nod-shaped
-    # trajectory rotated 90 degrees, not a shake.
     min_direction_changes: int = 2
     ideal_direction_changes: int = 2
     weights: tuple[float, float, float, float] = DEFAULT_WEIGHTS
@@ -96,7 +76,7 @@ class ShakeEvaluation:
 
     is_shake: bool
     confidence: float
-    reason: str  # "" when is_shake is True; a short machine-readable tag otherwise
+    reason: str
     duration: float
     yaw_amplitude: float
     peak_velocity: float
@@ -128,7 +108,7 @@ def _zigzag_extrema(values: Sequence[float], min_swing: float) -> list[float]:
     if not values:
         return []
     extrema = [values[0]]
-    direction = 0  # -1, 0, +1: which way the current leg is moving
+    direction = 0
     for value in values[1:]:
         diff = value - extrema[-1]
         if direction == 0:
@@ -136,10 +116,8 @@ def _zigzag_extrema(values: Sequence[float], min_swing: float) -> list[float]:
                 direction = 1 if diff > 0 else -1
                 extrema.append(value)
         elif (direction > 0 and diff > 0) or (direction < 0 and diff < 0):
-            # still extending the current leg -- update its endpoint
             extrema[-1] = value
         elif abs(diff) >= min_swing:
-            # reversed far enough to confirm a new turning point
             direction = 1 if diff > 0 else -1
             extrema.append(value)
     return extrema

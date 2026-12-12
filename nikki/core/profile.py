@@ -25,9 +25,6 @@ from nikki.core.save import load_json
 
 PROFILE_FILE = DATA_DIR / "profile.json"
 
-# Spoken/typed experience levels Interview Buddy understands; the profile's
-# "default_level" is validated against this so a typo in the JSON can't
-# push a nonsense level into a prompt.
 _LEVELS = ("beginner", "intermediate", "senior", "lead")
 
 
@@ -59,8 +56,6 @@ class Profile:
     experience: list[Experience] = field(default_factory=list)
     projects: list[Project] = field(default_factory=list)
     achievements: list[str] = field(default_factory=list)
-    # Interview Buddy preferences: the level questions default to when none
-    # is spoken, the roles being interviewed for, topics to lean on.
     default_level: str = ""
     target_roles: list[str] = field(default_factory=list)
     focus_topics: list[str] = field(default_factory=list)
@@ -82,8 +77,6 @@ class Profile:
 
     def project_names(self) -> list[str]:
         return [p.name for p in self.projects if p.name]
-
-    # -- rendering ----------------------------------------------------------
 
     def context_lines(self, max_projects: int = 4) -> list[str]:
         """Short facts for the AI reply context (llm.py): what to know about

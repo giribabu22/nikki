@@ -22,19 +22,13 @@ from PySide6.QtCore import QTimer
 
 from nikki.ai import character_brain, session_journal, social_awareness, threads
 from nikki.companion import session_watch
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 
-# A beat that held something only to space lines out looks again after
-# this long, rather than leaving it for the next 60s tick.
 _RETRY_BEAT_MS = 21_000
 _RETRY_REASONS = ("spacing", "next_beat", "question_pending")
-_TYPING_RETRY_MS = 3_000  # held only until you pause typing: look again soon
-# A question Nikki asked this recently and that's still open blocks the
-# next question-carrying line (character_brain's "question_pending").
+_TYPING_RETRY_MS = 3_000
 _QUESTION_GRACE_S = 120.0
-# An absence at least this long earns a "here's where you were" line (M3).
 _WELCOME_BACK_AFTER_S = 600.0
-# Events after which what may be said can have changed.
 _BEAT_EVENTS = ("proposal_added", "background_tick", "session_locked", "session_woke", "idle_state", "presence_state")
 
 
@@ -88,15 +82,32 @@ class AgendaMixin:
             self._agenda_retry.start(_RETRY_BEAT_MS)
         if delivery is None:
             return
-        debug_log.log("decision", event="agenda", reason=delivery.reason, text=delivery.text)
+        cause = speech_arbiter.agenda_cause(
+            list(delivery.proposals),
+            time.time(),
+            self.worker.state.availability.last_return_at,
+        )
+        verdict = self._speech_arbiter().evaluate(
+            speech_arbiter.SpeechRequest(
+                kind="reply",
+                text=delivery.text,
+                source=delivery.proposals[0].source if delivery.proposals else "agenda",
+                cause=cause,
+            ),
+            self._speech_signals(),
+        )
+        debug_log.log("decision", event="agenda", reason=verdict.reason, detail=delivery.reason, text=delivery.text)
         agenda.delivered(delivery.proposals)
+        log = getattr(self.worker.state, "suggestions", None)
+        for proposal in delivery.proposals:
+            if log is not None and proposal.data.get("suggestion"):
+                log.mark_shown(proposal.data["suggestion"])
         if delivery.thread is not None:
-            # Open before speaking, so even an instant tap finds the question.
             kind, context = delivery.thread
             self.worker.state.threads.open(kind, context.get("question") or delivery.text, context)
         if delivery.gesture == "approach" and not self._is_wandering and not self._falling:
             self._try_start_follow()
-        self._speak_unprompted(delivery.text, delivery.mood, reason="agenda")
+        self._speak_unprompted(delivery.text, delivery.mood, reason=verdict.reason)
 
     def _on_status_for_agenda(self, status: str) -> None:
         """A conversation or flourish just finished -- whatever it held up
@@ -125,7 +136,7 @@ class AgendaMixin:
         if not availability.present or availability.last_absence_s < _WELCOME_BACK_AFTER_S:
             return
         if time.time() - availability.last_return_at > 5.0:
-            return  # this event isn't the return itself
+            return
         line = welcome_back_line(state.journal, availability.left_at)
         if line:
             state.agenda.propose("welcome_back", line, 0.5, 600.0, merge_key="welcome")

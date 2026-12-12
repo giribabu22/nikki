@@ -4,6 +4,7 @@ import pytest
 
 from nikki.automation import commands, command_intents
 from nikki.interaction import tts
+from nikki.ai import intelligence
 
 
 @pytest.fixture
@@ -11,14 +12,42 @@ def test_state(monkeypatch):
     said = []
     performed = []
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)
-    # The canned replies under test, not a live (billed) model call when an AI key is set.
-    monkeypatch.setattr(commands.llm, "available", lambda: False)
+    monkeypatch.setattr(commands.llm, "available", lambda: True)
     monkeypatch.setattr(tts, "say", lambda text, **kw: said.append(text))
-    monkeypatch.setattr(tts, "perform", lambda text, mood, **kw: performed.append((text, mood)))
+    monkeypatch.setattr(tts, "perform", lambda text, emotion=None, **kw: performed.append((text, emotion or kw.get("mood"))))
     monkeypatch.setattr(commands.tts, "say", lambda text, **kw: said.append(text))
-    monkeypatch.setattr(commands.tts, "perform", lambda text, mood, **kw: performed.append((text, mood)))
+    monkeypatch.setattr(commands.tts, "perform", lambda text, emotion=None, **kw: performed.append((text, emotion or kw.get("mood"))))
     monkeypatch.setattr(command_intents.tts, "say", lambda text, **kw: said.append(text))
-    monkeypatch.setattr(command_intents.tts, "perform", lambda text, mood, **kw: performed.append((text, mood)))
+    monkeypatch.setattr(command_intents.tts, "perform", lambda text, emotion=None, **kw: performed.append((text, emotion or kw.get("mood"))))
+
+    def mock_gen_resp(state, spoken_text, context=None, history=None, stream=False):
+        low = spoken_text.lower()
+        if "thank" in low:
+            res = {"speech": "You're very welcome!", "emotion": "grateful", "body_action": "jump"}
+        elif "sorry" in low:
+            res = {"speech": "No worries at all!", "emotion": "content", "body_action": "turn"}
+        elif "tired" in low:
+            res = {"speech": "Make sure to rest and take it easy!", "emotion": "content", "body_action": None}
+        elif "what can you do" in low:
+            res = {"speech": "I can check the weather, play games, and more!", "emotion": "happy", "body_action": None}
+        elif "fact" in low:
+            res = {"speech": "Fun fact: Honey never spoils even after thousands of years!", "emotion": "curious", "body_action": None}
+        elif "day" in low:
+            res = {"speech": "My day is going great on your desktop!", "emotion": "happy", "body_action": None}
+        elif any(g in low for g in ("hey", "hello", "hi")):
+            res = {"speech": "Hello there!", "emotion": "happy", "body_action": None}
+        elif "sounds good" in low or "ok" in low:
+            res = {"speech": "Awesome, sounds good!", "emotion": "content", "body_action": None}
+        else:
+            res = {"speech": "I hear you!", "emotion": "happy", "body_action": None}
+
+        if stream:
+            def _gen():
+                yield res
+            return _gen()
+        return res
+
+    monkeypatch.setattr(intelligence, "generate_conversational_response", mock_gen_resp)
 
     return SimpleNamespace(
         muted=False,

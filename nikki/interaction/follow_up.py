@@ -19,23 +19,63 @@ from __future__ import annotations
 
 import os
 import re
+from typing import Any
 
 ENV = "NIKKI_CONVERSATION_MODE"
-FOLLOW_UP_WAIT_S = 6.0  # how long she waits for you to *start* the next sentence
+FOLLOW_UP_WAIT_S = 6.0
+QUESTION_ANSWER_WAIT_S = 7.5
 MAX_FOLLOW_UPS = 10
-# Listening for the answer to her own question: wait for her to start
-# asking (she usually already has), then to finish, then a breath.
 QUESTION_START_WAIT_S = 1.5
 QUESTION_SPEAK_MAX_S = 30.0
 AFTER_QUESTION_PAUSE_S = 0.3
 
-# End the conversation without being treated as a command.
 _QUIET_CLOSERS = frozenset({
     "that's all", "that is all", "that's it", "that is it", "stop listening", "never mind",
     "nevermind", "nothing", "no thanks", "no thank you", "i'm done", "im done", "done", "that will be all",
 })
-# Answered as usual (she says goodbye, you're welcome...), then the conversation ends.
 _ENDINGS = ("bye", "goodbye", "good night", "goodnight", "see you", "thanks", "thank you")
+
+_QUESTION_STARTERS = (
+    "what", "why", "how", "when", "where", "who", "which",
+    "can you", "could you", "would you", "will you",
+    "do you", "did you", "have you", "are you", "is it", "is there",
+    "shall we", "shall i", "should we", "should i",
+    "want to", "wanna",
+)
+
+
+def is_question_utterance(text: str, state: Any = None) -> bool:
+    """Detects whether an utterance spoken by Nikki is asking the user a question.
+
+    Returns True if:
+    1. The utterance ends with a question mark ('?').
+    2. An open question/confirmation thread is active in state.threads.
+    3. The utterance begins with clear questioning phrasing.
+    """
+    if not text:
+        return False
+
+    cleaned = text.strip()
+    if cleaned.endswith("?"):
+        return True
+
+    if state is not None:
+        threads = getattr(state, "threads", None)
+        if threads is not None and hasattr(threads, "active"):
+            try:
+                active_thread = threads.active()
+                if active_thread is not None:
+                    return True
+            except Exception:
+                pass
+
+    lower = cleaned.lower()
+    first_words = " ".join(lower.split()[:3])
+    if any(first_words.startswith(starter) for starter in _QUESTION_STARTERS):
+        if any(term in lower for term in ("?", " or ", "what", "how", "why", "who", "where", "when", "which")):
+            return True
+
+    return False
 
 
 def enabled_by_default() -> bool:

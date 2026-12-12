@@ -1,4 +1,4 @@
-"""Tests for nikki/web_actions.py -- the tracked-page song-change counter
+"""Tests for nikki/automation/web_actions.py -- the tracked-page song-change counter
 (poll_song_change/reset_music_session) that drives the "long_listening"
 comment. Playwright itself isn't exercised here -- these are pure logic
 tests against a fake page-like object."""
@@ -39,9 +39,6 @@ def test_poll_song_change_no_tracked_page_is_false():
     assert web_actions.poll_song_change(browser=None) is False
 
 
-# -- URL query encoding ----------------------------------------------------
-
-
 class _RecordingPage:
     def __init__(self):
         self.urls = []
@@ -62,6 +59,11 @@ class _RecordingPage:
         raise PWTimeoutError("no match")
 
     def wait_for(self, state=None, timeout=None):
+        from playwright.sync_api import TimeoutError as PWTimeoutError
+
+        raise PWTimeoutError("no match")
+
+    def get_attribute(self, name, timeout=None):
         from playwright.sync_api import TimeoutError as PWTimeoutError
 
         raise PWTimeoutError("no match")
@@ -118,7 +120,7 @@ def test_first_observation_seeds_baseline_without_counting():
 def test_title_changes_count_toward_the_threshold_without_firing_early():
     page = _FakePage(title="Song A - YouTube Music")
     web_actions._music_page = page
-    web_actions.poll_song_change(browser=None)  # seed baseline
+    web_actions.poll_song_change(browser=None)
     for i, title in enumerate(["Song B", "Song C", "Song D"], start=1):
         page._title = f"{title} - YouTube Music"
         fired = web_actions.poll_song_change(browser=None)
@@ -130,7 +132,7 @@ def test_title_changes_count_toward_the_threshold_without_firing_early():
 def test_threshold_crossing_fires_and_resets_counter():
     page = _FakePage(title="Song A - YouTube Music")
     web_actions._music_page = page
-    web_actions.poll_song_change(browser=None)  # seed baseline
+    web_actions.poll_song_change(browser=None)
     fired = False
     for i in range(web_actions._LONG_LISTENING_SONGS):
         page._title = f"Song {i} - YouTube Music"
@@ -159,7 +161,35 @@ def test_reset_music_session_clears_baseline_and_counter():
     web_actions.reset_music_session()
     assert web_actions._songs_played == 0
     assert web_actions._last_seen_title is None
-    # Next poll re-seeds rather than counting a "change" against the old title.
     page._title = "Song C - YouTube Music"
     assert web_actions.poll_song_change(browser=None) is False
     assert web_actions._songs_played == 0
+
+
+class _TrackListPage(_RecordingPage):
+    def get_attribute(self, name, timeout=None):
+        return "watch?v=abc123"
+
+
+def test_play_song_reports_failure_when_nothing_can_be_played(monkeypatch):
+    said = []
+    monkeypatch.setattr(web_actions.tts, "say", lambda text, *a, **k: said.append(text))
+    assert web_actions.play_song(_RecordingBrowser(_RecordingPage()), "play lofi") is False
+    assert said[-1] == 'I couldn\'t find "lofi" on YouTube Music.'
+
+
+def test_play_song_falls_back_to_the_first_track_link(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    page = _TrackListPage()
+    assert web_actions.play_song(_RecordingBrowser(page), "play lofi") is True
+    assert page.urls[-1] == "https://music.youtube.com/watch?v=abc123"
+
+
+def test_music_playing_is_unknown_without_a_tab():
+    assert web_actions.music_playing(timeout_s=0) is None
+
+
+def test_book_search_reports_whether_a_book_opened(monkeypatch):
+    monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
+    assert web_actions.open_book_search(_RecordingBrowser(_RecordingPage()), "Dune") is False
+    assert web_actions.last_book_opened() is False

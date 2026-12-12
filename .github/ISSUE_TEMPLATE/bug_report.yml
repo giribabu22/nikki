@@ -1,0 +1,69 @@
+name: Bug Report
+description: Report a crash, incorrect behavior, or packaging issue in Nikki
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in Nikki! Please fill out the details below so we can reproduce and fix it quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+      placeholder: When I tap Nikki and say "weather in Tokyo", ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue.
+      placeholder: |
+        1. Start Nikki with `python main.py`
+        2. Press Ctrl+Alt+N
+        3. Say "..."
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - Ubuntu / Linux
+        - macOS
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installation Method
+      options:
+        - Source (`python main.py` in `.venv`)
+        - Standalone / Portable Release (`.zip` / `.tar.gz` / `.deb` / `.dmg`)
+        - Windows Installer (Inno Setup / MSIX)
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python Version (if running from source)
+      placeholder: "3.11.x"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Crash Traceback
+      description: Paste any terminal output or scrubbed crash report from `data/crashes/`. Remove any personal paths or API keys if present.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I checked existing issues to make sure this isn't a duplicate.
+          required: true
+        - label: I removed any personal data, tokens, or `.env` secrets from my logs.
+          required: true

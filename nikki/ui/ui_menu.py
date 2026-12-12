@@ -3,7 +3,9 @@ menu-picked "hold this pose" forced-pose commands -- split out of ui.py
 verbatim."""
 from __future__ import annotations
 
+import os
 import random
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -11,34 +13,46 @@ from datetime import datetime
 import psutil
 from PySide6.QtCore import QPoint, QTimer
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+    QWidgetAction,
+)
 
 from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import debug_log, latency
-from nikki.interaction import face_auth, tts, user_controls
+from nikki.core import config, crash_reporter, debug_log, latency, permissions, resources, settings, single_instance, updater, version
+from nikki.interaction import face_auth, tts
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
-from nikki.ai.context import app_awareness_enabled
+from nikki.ai.context import activity_insights_enabled, app_awareness_enabled
 from nikki.ui import ui_setup
-from nikki.ui.ui_help import HelpDialog
 from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
-_FORCED_POSE_DURATION_S = (300.0, 600.0)  # 5-10 min: menu-picked "hold this pose" commands
+_FORCED_POSE_DURATION_S = (300.0, 600.0)
 _FORCED_POSE_LINES = {
-    "sit": "Okay, sitting for a while.",
+    "sit": "Taking a seat in my chair.",
+    "phone": "Checking my phone.",
+    "ball": "Playing with my ball!",
     "dance": "Dance time!",
     "sleep": "Time for a nap.",
     "bow": "As you wish!",
+    "wait": "Okay, I'll wait right here.",
 }
 _FAREWELL_LINES = ["Bye for now!", "*waves*", "See you next time!", "Take care!"]
-_FAREWELL_DELAY_S = 1.6  # gives the wave animation/line a moment to land before the app actually exits
+_FAREWELL_DELAY_S = 1.6
 
 
-
-# M8: what Nikki says about gesture control's camera and the bystander guard.
 _GESTURE_NOTICES = {
     "gesture_paused": "Someone else is in view, so I've paused gesture control until it's just you.",
     "gesture_resumed": "Just you again, gesture control's back.",
@@ -46,73 +60,245 @@ _GESTURE_NOTICES = {
     "camera_recovered": "Camera's back.",
 }
 _GESTURE_NOTICE_GAP_S = 60.0
+_MENU_STATUS = {"listening": "Listening…", "thinking": "Thinking…", "speaking": "Speaking…", "reacting": "Ready"}
+
+
+def _icon(name: str):
+    from nikki.ui.ui_material import glyph_icon
+
+    return glyph_icon(name, size=18)
+
+
+def task_menu_text(line: str | None, limit: int = 70) -> str:
+    if not line:
+        return ""
+    line = " ".join(line.split())
+    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+
 
 class MenuMixin:
-    # The clip a forced pose holds when it isn't one of the named menu poses
-    # (hand play's animate mode sets it) -- see _apply_forced_pose.
     _forced_clip: list[str] | None = None
 
     def _build_menu(self) -> QMenu:
+        """Everyday things on top, everything else one level down:
+        Hub / Type / Look / Mute, then Today / Activities / Moves / Appearance /
+        Settings, then Help / Quit. Every item carries a glyph icon, a toggle
+        shows a filled tile while on, and a pick-one list keeps its check."""
+        from nikki.ui import ui_material, ui_menu_icons
+
         menu = QMenu()
-        menu.addAction("Show/Hide", lambda: self.setVisible(not self.isVisible()))
-        menu.addAction("Chat with Nikki (Type)...", self._type_to_nikki)
-        menu.addAction("Conversation History...", self._show_conversation_history)
-        self._mute_action = menu.addAction("Mute", self._toggle_mute)
-        self._mute_action.setCheckable(True)
-        self._mute_action.setChecked(self.worker.state.muted)
-        self._conversation_action = menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
+        menu.setAccessibleName("Nikki menu")
+        self._build_menu_header(menu)
+        menu.addSeparator()
+        self._here_menu = menu.addMenu(_icon("screen"), "In this window…")
+        self._refresh_here_menu()
+        menu.addAction(_icon("home"), "Open Nikki Hub", self.open_app_window)
+        menu.addAction(_icon("keyboard"), "Type to Nikki…", self._type_to_nikki)
+        menu.addAction(_icon("screen"), "Look at my screen", self._look_at_screen)
+        self._mute_action = menu.addAction(_icon("mute"), "Unmute" if self.worker.state.muted else "Mute",
+                                           self._toggle_mute)
+        menu.addAction(_icon("warning"), "Stop all tasks", self._stop_all_tasks)
+        menu.addSeparator()
+
+        today_menu = menu.addMenu(_icon("calendar"), "Today")
+        today_menu.addAction("Day view and notes…", self._show_day_view)
+        today_menu.addAction("How the week went…", self._show_dashboard)
+        today_menu.addAction("Conversation history…", self._show_conversation_history)
+
+        activities_menu = menu.addMenu(_icon("games"), "Activities")
+        self._build_games_menu(activities_menu)
+        self._build_interview_menu(activities_menu)
+        self._build_inside_apps_menu(activities_menu)
+        if settings.get_bool("NIKKI_GOLD_FEATURES"):
+            self._build_gold_menu(activities_menu)
+
+        self._build_moves_menu(menu.addMenu(_icon("moves"), "Moves"))
+        self._build_appearance_menu(menu)
+        self._build_settings_menu(menu.addMenu(_icon("settings"), "Settings"))
+        menu.addSeparator()
+        menu.addAction(_icon("help"), "Help", self._show_help)
+        menu.addAction(_icon("power"), "Quit Nikki", self._quit_with_farewell)
+        ui_menu_icons.apply(menu)
+        ui_material.style_menu(menu)
+        menu.aboutToShow.connect(self._refresh_menu)
+        return menu
+
+    def _build_menu_header(self, menu: QMenu) -> None:
+        from nikki.ui.ui_material import IconBadge
+
+        box = QWidget()
+        box.setObjectName("menuHeader")
+        row = QHBoxLayout(box)
+        row.setContentsMargins(14, 10, 14, 8)
+        row.setSpacing(12)
+        row.addWidget(IconBadge("person", "purple", 36))
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        title = QLabel("Nikki")
+        title.setObjectName("menuTitle")
+        self._menu_status = QLabel(self._menu_status_text())
+        self._menu_status.setObjectName("menuStatus")
+        col.addWidget(title)
+        col.addWidget(self._menu_status)
+        row.addLayout(col, 1)
+        self._task_pause_btn = QPushButton("Pause")
+        self._task_pause_btn.setToolTip("Pause or resume the web task")
+        self._task_pause_btn.clicked.connect(self._toggle_task_pause)
+        self._task_pause_btn.hide()
+        row.addWidget(self._task_pause_btn)
+        header = QWidgetAction(menu)
+        header.setDefaultWidget(box)
+        menu.addAction(header)
+
+    def _menu_status_text(self) -> str:
+        if self.worker.state.muted:
+            return "Muted · call her name to wake her"
+        task = self._task_line()
+        if task:
+            return task_menu_text(task, 48)
+        if not self.isVisible() and not getattr(getattr(self, "_avatar_3d_view", None), "isVisible", lambda: False)():
+            return "Hidden from the desktop"
+        return _MENU_STATUS.get(getattr(self, "status", "idle"), "Ready")
+
+    def _refresh_menu(self) -> None:
+        self._mute_action.setText("Unmute" if self.worker.state.muted else "Mute")
+        if getattr(self, "_menu_status", None) is not None:
+            self._menu_status.setText(self._menu_status_text())
+        if getattr(self, "_avatar_visible_action", None) is not None:
+            self._avatar_visible_action.setText("Hide from the desktop" if self.isVisible() else "Show on the desktop")
+        self._refresh_here_menu()
+        self._refresh_task_button()
+
+    def _task_line(self) -> str | None:
+        try:
+            from nikki.agent import control as agent_control
+            from nikki.agent import everyday
+
+            return everyday.status_line() or (
+                agent_control.status_line() if agent_control.active_runner() is not None else None)
+        except Exception:
+            return None
+
+    def _refresh_task_button(self) -> None:
+        button = getattr(self, "_task_pause_btn", None)
+        if button is None:
+            return
+        from nikki.agent import control as agent_control
+
+        runner = agent_control.active_runner()
+        paused = runner is not None and runner.view()["status"] == "paused"
+        button.setText("Resume" if paused else "Pause")
+        button.setVisible(runner is not None)
+
+    def _toggle_task_pause(self) -> None:
+        from nikki.agent import control as agent_control
+
+        runner = agent_control.active_runner()
+        if runner is None:
+            return
+        paused = runner.view()["status"] == "paused"
+        _ok, msg = agent_control.resume() if paused else agent_control.pause("You paused the task from the menu.")
+        threading.Thread(target=tts.say, args=(msg,), daemon=True).start()
+
+    def _refresh_here_menu(self) -> None:
+        here = getattr(self, "_here_menu", None)
+        if here is None:
+            return
+        from nikki.automation import active_context
+
+        here.clear()
+        label, actions = active_context.suggest_for_current()
+        here.setTitle(f"In {label}…")
+        for item_label, cmd in actions:
+            if cmd.startswith("prefill:"):
+                prefix = cmd[len("prefill:"):]
+                here.addAction(item_label, lambda p=prefix: self._type_to_nikki(prefill=p))
+            else:
+                here.addAction(item_label, lambda c=cmd: self.worker.submit_command(c))
+
+    def _build_settings_menu(self, settings_menu: QMenu) -> None:
+        settings_menu.addAction("All settings in Nikki Hub…", self._open_hub_settings)
+        settings_menu.addSeparator()
+        self._build_behavior_menu(settings_menu)
+        self._conversation_action = settings_menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
         self._conversation_action.setCheckable(True)
         self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
-        self._gesture_action = menu.addAction("Start gesture control", self._toggle_gesture_control)
-        self._gesture_action.setCheckable(True)
-        self._build_hand_play_menu(menu)
-        menu.addAction("Re-enroll face", self._reenroll_face)
-        menu.addSeparator()
-        self._follow_action = menu.addAction("Follow cursor", self._toggle_cursor_follow)
+        self._follow_action = settings_menu.addAction("Follow cursor", self._toggle_cursor_follow)
         self._follow_action.setCheckable(True)
         self._follow_action.setChecked(self._cursor_follow_enabled)
-        self._window_sit_action = menu.addAction("Sit on windows", self._toggle_window_sit)
+        self._window_sit_action = settings_menu.addAction("Sit on windows", self._toggle_window_sit)
         self._window_sit_action.setCheckable(True)
         self._window_sit_action.setChecked(self._window_sit_enabled)
-        menu.addSeparator()
-        self._build_games_menu(menu)
-        self._build_interview_menu(menu)
-        self._build_inside_apps_menu(menu)
-        self._build_gold_menu(menu)
-        menu.addAction("Help", self._show_help)
-        menu.addAction("Setup...", self._show_setup)
-        menu.addAction("Feature Status", self._show_feature_status)
+        settings_menu.addSeparator()
+        self._gesture_action = settings_menu.addAction("Start gesture control", self._toggle_gesture_control)
+        self._gesture_action.setCheckable(True)
+        self._build_hand_play_menu(settings_menu)
+        a11y_menu = settings_menu.addMenu("Accessibility Mode")
+        a11y_state = getattr(self.worker.state, "accessibility", None)
+        self._a11y_action = a11y_menu.addAction("Accessibility Mode", self._toggle_accessibility_mode)
+        self._a11y_action.setCheckable(True)
+        self._a11y_action.setChecked(bool(getattr(a11y_state, "enabled", False)))
+        self._large_target_action = a11y_menu.addAction("Large targets", self._toggle_large_target_mode)
+        self._large_target_action.setCheckable(True)
+        self._large_target_action.setChecked(bool(getattr(a11y_state, "large_target", False)))
+        a11y_menu.addAction("Calibration Wizard…", self._show_accessibility_wizard)
+        settings_menu.addSeparator()
+        settings_menu.addAction("Setup and API keys…", self._show_setup)
+        settings_menu.addAction("Download voice models…", self._show_model_downloader)
+        settings_menu.addAction("Re-enroll face…", self._reenroll_face)
+        settings_menu.addSeparator()
+        settings_menu.addAction("Feature status…", self._show_feature_status)
+        settings_menu.addAction("Check for updates…", self._check_for_updates)
+        self._crash_action = settings_menu.addAction("Send crash reports", self._toggle_crash_reports)
+        self._crash_action.setCheckable(True)
+        self._crash_action.setChecked(crash_reporter.get_reporter().opt_in)
         if debug_log.ENABLED:
-            menu.addAction("Debug: Show Internal State", self._show_debug_state)
+            settings_menu.addAction("Debug: show internal state…", self._show_debug_state)
 
-        menu.addSeparator()
-        self._build_appearance_menu(menu)
-        self._build_behavior_menu(menu)
-        menu.addSeparator()
-        pose_menu = menu.addMenu("Hold a pose (5-10 min)")
-        pose_menu.addAction("Sit", lambda: self._start_forced_pose("sit"))
+    def _build_moves_menu(self, pose_menu: QMenu) -> None:
+        pose_menu.addAction("Sit in my chair", lambda: self._start_forced_pose("sit"))
+        pose_menu.addAction("Check my phone", lambda: self._start_forced_pose("phone"))
+        pose_menu.addAction("Play with my ball", lambda: self._start_forced_pose("ball"))
         pose_menu.addAction("Dance", lambda: self._start_forced_pose("dance"))
         pose_menu.addAction("Sleep", lambda: self._start_forced_pose("sleep"))
         pose_menu.addAction("Bow", lambda: self._start_forced_pose("bow"))
         pose_menu.addSeparator()
-        pose_menu.addAction("Back to normal", self._cancel_forced_pose)
-        menu.addSeparator()
-        menu.addAction("Quit", self._quit_with_farewell)
-        return menu
+        routine_menu = pose_menu.addMenu("Daily routine")
+        routine_menu.addAction("Morning", lambda: self._run_routine_simulation("morning", announce=True))
+        routine_menu.addAction("Lunch", lambda: self._run_routine_simulation("lunch", announce=True))
+        routine_menu.addAction("Afternoon", lambda: self._run_routine_simulation("afternoon", announce=True))
+        routine_menu.addAction("Evening", lambda: self._run_routine_simulation("evening", announce=True))
+        routine_menu.addAction("Night sleep", lambda: self._run_routine_simulation("night", announce=True))
+        routine_menu.addSeparator()
+        routine_menu.addAction("Whole day tour", lambda: self._run_routine_simulation("day_tour", announce=True))
+        routine_menu.addAction("Wake up and stop", lambda: self._cancel_forced_pose(say_standing=True))
+        sim_menu = pose_menu.addMenu("Physics moves")
+        sim_menu.addAction("Jump", lambda: self._trigger_sim_action("jump"))
+        sim_menu.addAction("Samba dance", lambda: self._trigger_sim_action("sim_dance"))
+        sim_menu.addAction("Stumble back and recover", lambda: self._trigger_sim_action("stumble_back"))
+        sim_menu.addAction("Stumble sideways", lambda: self._trigger_sim_action("stumble_side"))
+        sim_menu.addAction("Soft landing", lambda: self._trigger_sim_action("land_soft"))
+        sim_menu.addAction("Hard landing", lambda: self._trigger_sim_action("land_hard"))
+        sim_menu.addAction("Hold balance", lambda: self._trigger_sim_action("sim_balance"))
+        sim_menu.addAction("Turn left", lambda: self._trigger_sim_action("sim_turn_left"))
+        pose_menu.addSeparator()
+        pose_menu.addAction("Stand up", lambda: self._cancel_forced_pose(say_standing=True))
 
-    # Games marked * unlock at the Close Friend relationship tier
-    # (commands.py's _play_gated_game) -- listed here anyway so they're
-    # discoverable; picking one early just gets Nikki's usual "that one's
-    # for closer friends" line instead of silently doing nothing.
+    def _open_hub_settings(self) -> None:
+        self.open_app_window()
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        NikkiAppWindow.get_instance(bubble=self, worker=self.worker).tabs.setCurrentIndex(3)
+
     _GAMES_MENU = [
         ("Trivia", "play trivia"),
-        ("Word Guess (Hangman)", "play word guess"),
-        ("Guess the Number", "play guess the number"),
-        ("Rock Paper Scissors", "play rock paper scissors"),
-        ("Hide and Seek *", "play hide and seek"),
-        ("Memory Cards *", "play memory cards"),
-        ("Reaction Time *", "play reaction time"),
-        ("Quick Draw *", "play quick draw"),
+        ("Word guess (hangman)", "play word guess"),
+        ("Guess the number", "play guess the number"),
+        ("Rock paper scissors", "play rock paper scissors"),
+        ("Hide and seek *", "play hide and seek"),
+        ("Memory cards *", "play memory cards"),
+        ("Reaction time *", "play reaction time"),
+        ("Quick draw *", "play quick draw"),
     ]
 
     def _build_games_menu(self, parent_menu: QMenu) -> None:
@@ -125,10 +311,6 @@ class MenuMixin:
         for label, phrase in self._GAMES_MENU:
             games_menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
 
-    # Topic labels shown in the menu -> the exact spoken phrase sent through
-    # worker.submit_command, same "menu picks a trigger phrase, then the
-    # normal voice-command path takes over" pattern as _build_games_menu --
-    # interview.parse_config() reads the topic back out of this phrase.
     _INTERVIEW_TOPICS_MENU = [
         ("Node.js", "node.js"), ("NestJS", "nestjs"), ("TypeScript", "typescript"), ("React", "react"),
         ("System Design", "system design"), ("AWS", "aws"), ("Serverless (Lambda/DynamoDB)", "serverless"),
@@ -144,10 +326,6 @@ class MenuMixin:
         ("Coding", "coding"), ("Behavioral", "behavioral"), ("Mixed", "mixed"),
     ]
 
-    # M9: the safe, read-only "inside apps" commands, one click each. They
-    # go through the same commands.handle path as speech, so nothing here
-    # skips a confirmation -- clicking and typing need a control named, so
-    # they're offered through the chat bar instead of as fixed entries.
     _INSIDE_APPS_MENU = [
         ("What can I click in Notepad?", "what can I click in notepad"),
         ("What can I click in File Explorer?", "what can I click in file explorer"),
@@ -163,7 +341,7 @@ class MenuMixin:
         menu = parent_menu.addMenu("Inside Apps")
         if not ui_automation.enabled():
             menu.addAction("Off -- I can't work inside your apps yet").setEnabled(False)
-            menu.addAction("Turn it on in Setup...", self._show_setup)
+            menu.addAction("Turn it on in Setup…", self._show_setup)
             return
         if not ui_automation.available():
             menu.addAction("Needs the uiautomation package (pip install uiautomation)").setEnabled(False)
@@ -171,7 +349,7 @@ class MenuMixin:
         for label, phrase in self._INSIDE_APPS_MENU:
             menu.addAction(label, lambda p=phrase: self.worker.submit_command(p))
         menu.addSeparator()
-        menu.addAction("Click or type something... (I'll ask first)", self._type_to_nikki)
+        menu.addAction("Click or type something… (I'll ask first)", self._type_to_nikki)
 
     def _build_interview_menu(self, parent_menu: QMenu) -> None:
         """Interview Buddy from the menu instead of only by voice ("start
@@ -183,44 +361,128 @@ class MenuMixin:
         reads the level/type keyword back out regardless of what else is in
         the phrase, same as it does for a fully spoken request."""
         menu = parent_menu.addMenu("Interview Buddy")
-        menu.addAction("Quick Interview (5 min)", lambda: self.worker.submit_command("start a 5 minute interview"))
-        menu.addAction("Standard Interview (15 min)", lambda: self.worker.submit_command("start a 15 minute interview"))
-        topic_menu = menu.addMenu("Practice a Topic")
+        menu.addAction("Quick interview (5 min)", lambda: self.worker.submit_command("start a 5 minute interview"))
+        menu.addAction("Standard interview (15 min)", lambda: self.worker.submit_command("start a 15 minute interview"))
+        topic_menu = menu.addMenu("Practice a topic")
         for label, topic in self._INTERVIEW_TOPICS_MENU:
             topic_menu.addAction(label, lambda t=topic: self.worker.submit_command(f"start interview {t}"))
-        level_menu = menu.addMenu("Experience Level")
+        level_menu = menu.addMenu("Experience level")
         for label, level in self._INTERVIEW_LEVELS_MENU:
             level_menu.addAction(label, lambda lv=level: self.worker.submit_command(f"start a 15 minute {lv} interview"))
-        type_menu = menu.addMenu("Interview Type")
+        type_menu = menu.addMenu("Interview type")
         for label, itype in self._INTERVIEW_TYPES_MENU:
             type_menu.addAction(label, lambda ty=itype: self.worker.submit_command(f"start a 15 minute {ty} interview"))
         menu.addSeparator()
-        menu.addAction("Practice My Weak Topic", lambda: self.worker.submit_command("practice my weak topic"))
-        menu.addAction("Revise Last Interview", lambda: self.worker.submit_command("revise my last interview"))
+        menu.addAction("Practice my weak topic", lambda: self.worker.submit_command("practice my weak topic"))
+        menu.addAction("Revise my last interview", lambda: self.worker.submit_command("revise my last interview"))
         menu.addSeparator()
-        menu.addAction("Interview Stats", lambda: self.worker.submit_command("interview stats"))
-        menu.addAction("Open Interview Dashboard", self._show_interview_dashboard)
+        menu.addAction("Interview stats", lambda: self.worker.submit_command("interview stats"))
+        menu.addAction("Interview page…", self._show_interview_dashboard)
 
     def _show_interview_dashboard(self) -> None:
-        """Opens the live dashboard on demand (it also auto-opens on
-        interview_started -- see Bubble.__init__'s bus subscriptions) so a
-        session's history/summary can be reviewed even when idle."""
-        self._interview_dashboard.show()
-        self._interview_dashboard.raise_()
-        self._interview_dashboard.activateWindow()
+        """The Hub's Interview page. It also opens by itself on
+        interview_started (see Bubble.__init__'s bus subscriptions)."""
+        self.open_hub_page("interview")
 
     def _build_gold_menu(self, parent_menu: QMenu) -> None:
         """Right-click menu section for Gold Buying Opportunities & Rates."""
         gold_menu = parent_menu.addMenu("Gold Buying Opportunity")
-        gold_menu.addAction("Open Gold Dashboard 📊", info.open_gold_dashboard)
+        gold_menu.addAction("Gold page…", lambda: self.open_hub_page("gold"))
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Gold Price & Score", lambda: self.worker.submit_command("gold price"))
-        gold_menu.addAction("Hyderabad Gold Rates (24K)", lambda: info.gold_opportunity(location="Hyderabad", carat="24k"))
-        gold_menu.addAction("Hyderabad Gold Rates (22K)", lambda: info.gold_opportunity(location="Hyderabad", carat="22k"))
+        gold_menu.addAction("Check gold price and score", lambda: self.worker.submit_command("gold price"))
+        gold_menu.addAction("Live rates (24K pure)", lambda: info.gold_opportunity(carat="24k"))
+        gold_menu.addAction("Live rates (22K jewellery)", lambda: info.gold_opportunity(carat="22k"))
+        gold_menu.addAction("Live rates (18K diamond)", lambda: info.gold_opportunity(carat="18k"))
         gold_menu.addSeparator()
-        gold_menu.addAction("Check Target Price (₹8,500/g)", lambda: info.gold_opportunity(target_price=8500.0, location="Hyderabad"))
-        gold_menu.addAction("Run Hourly Gold Check", lambda: self.worker.submit_command("check gold opportunity"))
+        gold_menu.addAction("Total cost of 8 g (1 pavan)", lambda: info.gold_calculate_cost(weight_grams=8.0, carat="22k"))
+        gold_menu.addAction("Total cost of 10 g (1 tola)", lambda: info.gold_calculate_cost(weight_grams=10.0, carat="22k"))
+        gold_menu.addSeparator()
+        gold_menu.addAction("Check target price alert", lambda: info.gold_opportunity())
+        gold_menu.addAction("Run the hourly gold check", lambda: self.worker.submit_command("check gold opportunity"))
 
+
+    def _toggle_accessibility_mode(self) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        if a11y.enabled:
+            a11y.disable()
+        else:
+            a11y.enable(large_target=True)
+        self._sync_accessibility_ui()
+
+    def _toggle_large_target_mode(self) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        a11y.set_large_target(not a11y.large_target)
+        self._sync_accessibility_ui()
+
+    def _sync_accessibility_ui(self, **_ignored) -> None:
+        a11y = getattr(self.worker.state, "accessibility", None)
+        if a11y is None:
+            return
+        if hasattr(self, "_a11y_action") and self._a11y_action is not None:
+            self._a11y_action.setChecked(a11y.enabled)
+        if hasattr(self, "_large_target_action") and self._large_target_action is not None:
+            self._large_target_action.setChecked(a11y.large_target)
+        if hasattr(self, "_speech") and self._speech is not None and hasattr(self._speech, "set_large_target"):
+            self._speech.set_large_target(a11y.large_target)
+        if hasattr(self, "_gaze_overlay") and self._gaze_overlay is not None and hasattr(self._gaze_overlay, "set_large_target"):
+            self._gaze_overlay.set_large_target(a11y.large_target)
+        gestures = getattr(self.worker.state, "gestures", None)
+        if gestures is not None and hasattr(gestures, "set_large_target"):
+            gestures.set_large_target(a11y.large_target)
+
+    def _show_accessibility_wizard(self) -> None:
+        from nikki.ui.ui_accessibility_wizard import CalibrationWizardDialog
+        dlg = CalibrationWizardDialog(self.worker.state, self)
+        bus = getattr(self.worker, "bus", None)
+        if bus is not None:
+            bus.subscribe("gaze_calibration_done", dlg.model.on_gaze_calibration_done)
+        dlg.exec()
+        self._sync_accessibility_ui()
+
+    def _show_model_downloader(self) -> None:
+        from nikki.ui.ui_model_downloader import ModelDownloaderDialog
+        ModelDownloaderDialog(parent=self).exec()
+
+    def _check_for_updates(self) -> None:
+        info_upd = updater.check_for_update()
+        if info_upd is None:
+            QMessageBox.information(
+                self,
+                "Nikki -- Updates",
+                f"Nikki {version.APP_VERSION} is up to date"
+                + ("." if updater.UPDATE_URL else " (no update feed configured)."),
+            )
+            return
+        reply = QMessageBox.question(
+            self,
+            "Nikki -- Update Available",
+            f"Nikki {info_upd.version} is available (you have {version.APP_VERSION}).\n"
+            f"{info_upd.notes}\n\nDownload update now?",
+        )
+        if reply == QMessageBox.Yes:
+            try:
+                path = updater.download_update(info_upd)
+                install_reply = QMessageBox.question(
+                    self,
+                    "Nikki -- Update Ready",
+                    f"Downloaded and verified:\n{path}\n\nClose Nikki and run the installer now?",
+                )
+                if install_reply == QMessageBox.Yes:
+                    single_instance._release()
+                    subprocess.Popen([str(path)])
+                    QApplication.quit()
+            except Exception as exc:
+                QMessageBox.warning(self, "Nikki -- Update Failed", f"Could not download update: {exc}")
+
+    def _toggle_crash_reports(self) -> None:
+        reporter = crash_reporter.get_reporter()
+        enabled = reporter.set_opt_in(not reporter.opt_in)
+        if hasattr(self, "_crash_action") and self._crash_action is not None:
+            self._crash_action.setChecked(enabled)
 
     def _show_setup(self) -> None:
         """M8: the first-run form (also reopened from the menu)."""
@@ -229,49 +491,83 @@ class MenuMixin:
             line = ui_setup.save_setup(dialog.values(), self.worker.state)
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()
         else:
-            ui_setup.mark_done()  # skipped: don't ask again at every start
+            ui_setup.mark_done()
 
     def _show_help(self) -> None:
-        """Right-click menu Help: a section-picker window (sidebar of
-        topics + detail pane, see ui_help.HelpDialog) covering both spoken
-        commands (HELP_SECTIONS) and menu-only features (appearance,
-        gestures, gold dashboard, poses...) via MENU_HELP_SECTIONS, plus a
-        short spoken pointer -- instead of expecting someone to remember
-        one long spoken sentence or scroll one wall-of-text popup. Built
-        once and reused (lazy singleton, same shape as the interview
-        dashboard) so the section picked last time is still selected next
-        time it's opened."""
+        """Right-click menu Help: the Hub's Help page, searchable, covering
+        both spoken commands (HELP_SECTIONS) and menu features
+        (MENU_HELP_SECTIONS), plus a short spoken pointer."""
         threading.Thread(
             target=tts.say,
-            args=("Here's everything I can do -- take a look at the Help window.",),
+            args=("Here's everything I can do. It's all on the Help page.",),
             daemon=True,
         ).start()
-        if self._help_dialog is None:
-            self._help_dialog = HelpDialog(self)
-        self._help_dialog.show()
-        self._help_dialog.raise_()
-        self._help_dialog.activateWindow()
+        self.open_app_window()
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        NikkiAppWindow.get_instance(bubble=self, worker=self.worker).show_guide()
+
+    def _show_day_view(self) -> None:
+        """The Hub's Today page: meetings, plan, to-dos, notes and what
+        Nikki noticed today."""
+        self.open_hub_page("today")
+
+    def _show_dashboard(self) -> None:
+        """The Hub's Today page, whose Looking back section holds today, this
+        week and this month."""
+        self.open_hub_page("today")
+
+    def _refresh_day_view(self, **_ignored) -> None:
+        from nikki.ui import ui_hub_shell
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        win = NikkiAppWindow._instance
+        page = ui_hub_shell.built(win, ui_hub_shell.TODAY_INDEX) if win is not None else None
+        if page is not None and page.isVisible() and hasattr(page, "refresh"):
+            page.refresh()
 
     def _show_conversation_history(self) -> None:
-        """Opens the transcript dialog displaying recent exchanges between user and Nikki."""
-        if not hasattr(self, "_history_dialog") or self._history_dialog is None:
-            from nikki.ui.ui_chat_history import ConversationHistoryDialog
-            self._history_dialog = ConversationHistoryDialog(self.worker.state, self)
-        self._history_dialog.reload_history()
-        self._history_dialog.show()
-        self._history_dialog.raise_()
-        self._history_dialog.activateWindow()
+        """The Hub's History page."""
+        self.open_hub_page("history")
 
-    def _type_to_nikki(self) -> None:
+    def _type_to_nikki(self, prefill: str = "") -> None:
         """A text fallback for when voice just isn't cooperating (noisy
         room, no mic, mishears) -- opens the floating chat input bar."""
         if hasattr(self, "_chat_bar") and self._chat_bar is not None:
             top_left = self.mapToGlobal(QPoint(0, 0))
             self._chat_bar.show_at(top_left.x() + self.width() // 2, top_left.y())
+            if prefill:
+                box = getattr(self._chat_bar, "_input", None) or getattr(self._chat_bar, "input", None)
+                if box is not None and hasattr(box, "setText"):
+                    box.setText(prefill)
+                    if hasattr(box, "setCursorPosition"):
+                        box.setCursorPosition(len(prefill))
+                    box.setFocus()
         else:
-            text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:")
+            text, ok = QInputDialog.getText(self, "Type to Nikki", "Say something:", text=prefill)
             if ok and text.strip():
                 self.worker.submit_command(text.strip())
+
+    def _stop_all_tasks(self) -> None:
+        from nikki.agent import control as agent_control
+
+        _ok, msg = agent_control.stop_everything(via="menu")
+        threading.Thread(target=tts.say, args=(msg,), daemon=True).start()
+
+    def _look_at_screen(self) -> None:
+        """Menu action: trigger Nikki's screen inspection."""
+        self.worker.submit_command("look at my screen and tell me what you see")
+
+    def _situation_hud_lines(self) -> list[str]:
+        """One HUD line for what she thinks you're doing (P3): focus state and
+        the guess with its confidence, only while activity insights run."""
+        current = getattr(self.worker.state, "situation", None)
+        if current is None:
+            return []
+        guess = (
+            f"{current.guess.claim} ({round(current.guess.confidence * 100)}%)" if current.guess is not None else "no guess"
+        )
+        return [f"Situation: {current.focus_state}, {guess}"]
 
     def _show_feature_status(self) -> None:
         """Right-click menu Feature Status: several real features (presence
@@ -285,15 +581,17 @@ class MenuMixin:
         rows = [
             ("Presence / room scan", presence.enabled(), "NIKKI_PRESENCE_SCAN"),
             ("App awareness (music/video/coding modes, window-sit)", app_awareness_enabled(), "NIKKI_APP_AWARENESS"),
+            ("Daily activity summary (apps and projects, minutes only)", activity_insights_enabled(),
+             "NIKKI_ACTIVITY_INSIGHTS=true (needs NIKKI_APP_AWARENESS)"),
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
-            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local (on-device) or NIKKI_LLM_API_KEY"),
+            ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local or hybrid (on-device), or NIKKI_LLM_API_KEY"),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
             ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),
             ("Build-status reactions", bool(dev_watch.build_status_file()), "NIKKI_BUILD_STATUS_FILE"),
             (f"Working inside apps ({', '.join(sorted(ui_policy.allowed_apps())) or 'no apps allowed'})",
              ui_automation.enabled() and ui_automation.available(),
-             "NIKKI_UI_AUTOMATION or tick it in Setup..., + pip install uiautomation"),
+             "NIKKI_UI_AUTOMATION or switch it on in Setup..., + pip install uiautomation"),
         ]
         lines = [
             f"{'ON ' if on else 'OFF'} -- {label}" + ("" if on else f"  (set {var} in .env)")
@@ -313,6 +611,11 @@ class MenuMixin:
             f"{'ON ' if hand.running else 'OFF'} -- Hand play, {hand.mode} mode "
             '(right-click "Start hand play", or say "start hand play")'
         )
+        lines.append(f"Performance -- {resources.describe()} (NIKKI_PERFORMANCE_PROFILE=low/balanced/high overrides)")
+        sensitive = settings.privacy_report()
+        lines.append("")
+        lines.append("Privacy -- switched on right now:" if sensitive else "Privacy -- nothing is watching or sending anything extra.")
+        lines.extend(f"  * {line}" for line in sensitive)
         box = QMessageBox(self)
         box.setWindowTitle("Nikki -- Feature Status")
         box.setText("\n".join(lines))
@@ -325,7 +628,7 @@ class MenuMixin:
         will eventually reason over -- current status/mood, the needs
         vector, affection score/level, personality traits, guard/focus
         flags -- plus the most recent logged mood/need/affection/state/
-        reaction/memory/speech events (nikki/debug_log.py), so behavior
+        reaction/memory/speech events (nikki/core/debug_log.py), so behavior
         before and after a character-system change can actually be compared
         instead of guessed at."""
         state = self.worker.state
@@ -377,9 +680,6 @@ class MenuMixin:
         activity = social_awareness.classify_activity(self.worker.context.focus_mode, datetime.now().hour)
         goal = state.daily_life.current_goal
         decision, reason = debug_log.last_decision()
-        # The live performance (tts.py's shared timeline): only while audio
-        # is actually playing -- after a line ends the HUD drops back to
-        # dashes rather than showing a stale decision.
         perf = tts.current_performance
         live = tts.is_speaking() and perf is not None
         if live:
@@ -415,6 +715,7 @@ class MenuMixin:
             "",
             f"Context: {activity}",
             f"Goal: {goal.replace('_', ' ').title() if goal else 'None'}",
+            *self._situation_hud_lines(),
             *self._agenda_hud_lines(),
             *self._camera_hud_lines(),
             "",
@@ -471,14 +772,10 @@ class MenuMixin:
         (not a standalone QMenu attached after the fact) so Qt parents the
         submenu correctly."""
         appearance = self.worker.state.appearance
-        menu = parent_menu.addMenu("Appearance")
+        menu = parent_menu.addMenu(_icon("palette"), "Appearance")
+        self._avatar_visible_action = menu.addAction("Hide from the desktop", self.toggle_avatar_visible)
+        menu.addSeparator()
 
-        # Avatar (sprites.py): swap the whole character for a generated skin
-        # (make_avatar.py). sprites.set_skin() reloads the clip constants and
-        # clears the pixmap cache, so the new look takes effect on the very
-        # next animation tick -- no restart needed.
-        # The 3D models (avatar_3d.py, ui_avatar_3d.py) come first and share
-        # one exclusive group with the 2D sheets: she wears exactly one.
         avatar_menu = menu.addMenu("Avatar")
         avatar_group = QActionGroup(self)
         avatar_group.setExclusive(True)
@@ -514,7 +811,7 @@ class MenuMixin:
             action.setChecked(appearance.size_name == value)
             size_group.addAction(action)
 
-        speed_menu = menu.addMenu("Walking Speed")
+        speed_menu = menu.addMenu("Walking speed")
         speed_group = QActionGroup(self)
         speed_group.setExclusive(True)
         for label, value in (("Slow", "slow"), ("Normal", "normal"), ("Fast", "fast")):
@@ -523,8 +820,9 @@ class MenuMixin:
             action.setChecked(appearance.speed_name == value)
             speed_group.addAction(action)
 
-        menu.addSeparator()
-        menu.addAction("Open 3D Nikki Companion...", self._open_3d_companion_window)
+        if not config.is_frozen():
+            menu.addSeparator()
+            menu.addAction("3D Nikki companion…", self._open_3d_companion_window)
 
     def _open_3d_companion_window(self) -> None:
         """Launch or focus the interactive 3D Nikki Companion."""
@@ -537,7 +835,8 @@ class MenuMixin:
                 self._preview_3d_win.raise_()
                 self._preview_3d_win.activateWindow()
         except Exception as e:
-            debug_log.log(f"Failed to open 3D companion: {e}")
+            debug_log.log("ui", error=f"Failed to open 3D companion: {e}")
+            self.open_app_window()
 
     _BEHAVIOR_PRESET_LABELS = (
         ("Quiet Nikki", "quiet"),
@@ -571,7 +870,7 @@ class MenuMixin:
     def _avatar_3d_models() -> tuple[tuple[str, str], ...]:
         try:
             from nikki.avatar.avatar_3d import MODELS, installed_models
-        except ImportError:  # PySide6 built without QtQuick3D
+        except ImportError:
             return ()
         installed = installed_models()
         return tuple((key, label) for key, label in MODELS if key in installed)
@@ -599,6 +898,37 @@ class MenuMixin:
     def _set_speed(self, speed: str) -> None:
         self.worker.state.appearance.set_speed(speed)
 
+    def _do_app_exit(self) -> None:
+        """Clean shutdown of all UI and background subsystems followed by process exit."""
+        try:
+            if hasattr(self, "_talk_hotkey") and self._talk_hotkey:
+                self._talk_hotkey.stop()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "worker") and self.worker:
+                self.worker.submit_quit()
+        except Exception:
+            pass
+        try:
+            from nikki.ai import local_brain
+            local_brain.stop()
+        except Exception:
+            pass
+        try:
+            self.hide()
+            if getattr(self, "_avatar_3d_view", None):
+                self._avatar_3d_view.hide()
+            if getattr(self, "_app_window", None):
+                self._app_window.close()
+        except Exception:
+            pass
+        QApplication.quit()
+        def _hard_exit():
+            time.sleep(0.8)
+            os._exit(0)
+        threading.Thread(target=_hard_exit, daemon=True).start()
+
     def _quit_with_farewell(self) -> None:
         """A wave + goodbye line before the app actually exits, instead of
         just vanishing mid-animation -- the one path both the tray/menu Quit
@@ -608,36 +938,61 @@ class MenuMixin:
         if self._farewell_started:
             return
         self._farewell_started = True
-        # Held like a forced pose (_forced_action/_forced_until) so
-        # _sync_action keeps the clip for the farewell instead of overriding
-        # it back to idle on the very next tick (which used to mean the
-        # farewell wave/bow never actually rendered). The app quits before
-        # the hold expires, so no pose-cancel path ever runs.
-        if sprites.WAVE and self.isVisible():
-            # Generated skins wave goodbye with a real wave clip; the built-
-            # in sheet keeps its bow.
-            self._forced_action = "wave"
-            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
-            self._set_action("wave", sprites.WAVE)
-        elif sprites.BOW and self.isVisible():
-            self._forced_action = "bow"
-            self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
-            self._set_action("bow", sprites.BOW)
-        # Character 2.0 Phase 9: occasionally (personality-weighted) says
-        # one of Nikki's own signature goodbye phrases instead -- the
-        # _FAREWELL_LINES pool stays the default, never replaced outright.
-        line = signature_behaviors.maybe_signature_line(
-            "goodbye", self.worker.state.personality.traits()
-        ) or random.choice(_FAREWELL_LINES)
-        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
-        QTimer.singleShot(int(_FAREWELL_DELAY_S * 1000), QApplication.quit)
+
+        visible = self.isVisible() or (getattr(self, "_avatar_3d_view", None) and self._avatar_3d_view.isVisible())
+        if visible:
+            if sprites.WAVE:
+                self._forced_action = "wave"
+                self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+                self._set_action("wave", sprites.WAVE)
+            elif sprites.BOW:
+                self._forced_action = "bow"
+                self._forced_until = time.monotonic() + _FAREWELL_DELAY_S
+                self._set_action("bow", sprites.BOW)
+            line = signature_behaviors.maybe_signature_line(
+                "goodbye", self.worker.state.personality.traits()
+            ) or random.choice(_FAREWELL_LINES)
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+            delay_ms = int(_FAREWELL_DELAY_S * 1000)
+        else:
+            delay_ms = 100
+
+        QTimer.singleShot(delay_ms, self._do_app_exit)
 
     def _build_tray(self) -> QSystemTrayIcon:
         tray = QSystemTrayIcon(_make_dot_icon(_COLORS["idle"]), self)
         tray.setContextMenu(self._menu)
         tray.setToolTip(self._tooltip_text())
+        tray.activated.connect(self._on_tray_activated)
         tray.show()
         return tray
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.DoubleClick or reason == QSystemTrayIcon.Trigger:
+            self.open_app_window()
+
+    def open_app_window(self) -> None:
+        from nikki.ui.ui_app_window import NikkiAppWindow
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def open_hub_page(self, name: str) -> None:
+        from nikki.ui import ui_hub_shell
+        from nikki.ui.ui_app_window import NikkiAppWindow
+
+        self.open_app_window()
+        win = NikkiAppWindow.get_instance(bubble=self, worker=self.worker)
+        if win.isMinimized():
+            win.showNormal()
+        ui_hub_shell.open_page(win, name)
+
+    def toggle_avatar_visible(self) -> None:
+        if hasattr(self, "set_avatar_visible"):
+            self.set_avatar_visible(not self.isVisible())
+        else:
+            self.setVisible(not self.isVisible())
 
     def _tooltip_text(self) -> str:
         """The tray tooltip carries the needs vector plus any recent sensor
@@ -655,20 +1010,17 @@ class MenuMixin:
     def _refresh_tray_tooltip(self, **_ignored) -> None:
         self.tray.setToolTip(self._tooltip_text())
 
-    def contextMenuEvent(self, event) -> None:  # noqa: N802 (Qt override)
-        # Mute can also change by voice ("mute"/"unmute") or by a forced
-        # sit/sleep pose (_start_forced_pose/_cancel_forced_pose) -- synced
-        # right before showing so the checkbox never shows a stale state.
-        self._mute_action.setChecked(self.worker.state.muted)
+    def contextMenuEvent(self, event) -> None:
         self._menu.exec(event.globalPos())
 
     def _toggle_mute(self) -> None:
         state = self.worker.state
         state.muted = not state.muted
-        state.focus_until = None  # a manual mute/unmute cancels any pending timed focus-mode auto-unmute
+        state.focus_until = None
+        wake_line = f"I'm back, {config.OWNER_NAME}." if config.OWNER_NAME and config.OWNER_NAME != "Boss" else "I'm back."
         threading.Thread(
             target=tts.say,
-            args=("Muted, call my name to wake me." if state.muted else "I'm back, Boss.",),
+            args=("Muted, call my name to wake me." if state.muted else wake_line,),
             daemon=True,
         ).start()
 
@@ -678,7 +1030,7 @@ class MenuMixin:
             gestures.stop()
             tts.say("Gesture control off.")
         else:
-            self.worker.state.hand_play.stop()  # both need the camera and drive the cursor -- see hand_play.py
+            self.worker.state.hand_play.stop()
             gestures.start()
             tts.say("Gesture control on. Turn your head to steer, pinch to click. Corner of the screen aborts.")
         self._sync_gesture_action()
@@ -690,6 +1042,7 @@ class MenuMixin:
         line = {
             "no_camera": "I couldn't open the camera, so gesture control is off.",
             "camera_lost": "I couldn't get the camera back, so gesture control is off.",
+            "no_mediapipe": "Gesture control needs the mediapipe package, and it isn't installed, so it's off.",
         }.get(reason)
         if line:
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()
@@ -731,38 +1084,72 @@ class MenuMixin:
 
     def _toggle_cursor_follow(self) -> None:
         self._cursor_follow_enabled = self._follow_action.isChecked()
+        settings.save("NIKKI_CURSOR_FOLLOW", self._cursor_follow_enabled)
         if not self._cursor_follow_enabled and self._following:
             self._cursor_mode = None
             self._finish_follow()
 
     def _toggle_conversation_mode(self) -> None:
-        """For this session; NIKKI_CONVERSATION_MODE sets the default."""
-        self.worker.conversation_mode = self._conversation_action.isChecked()
+        self.set_conversation_mode(self._conversation_action.isChecked())
+
+    def set_conversation_mode(self, on: bool) -> None:
+        self.worker.conversation_mode = on
+        settings.save("NIKKI_CONVERSATION_MODE", on)
+        action = getattr(self, "_conversation_action", None)
+        if action is not None and action.isChecked() != on:
+            action.setChecked(on)
 
     def _toggle_window_sit(self) -> None:
         self._window_sit_enabled = self._window_sit_action.isChecked()
+        settings.save("NIKKI_WINDOW_SIT", self._window_sit_enabled)
         if not self._window_sit_enabled and self._sitting_on_window:
             self._leave_window_seat()
 
     def _reenroll_face(self) -> None:
+        if not permissions.is_granted("camera_access"):
+            QMessageBox.information(
+                self,
+                "Camera Permission Required",
+                "Camera access is currently disabled. Allow 'Camera' in Nikki Hub > Settings first.",
+            )
+            return
         name, ok = QInputDialog.getText(self, "Enroll face", "Name for this face:")
         name = name.strip()
         if not ok or not name:
             return
-        tts.say(f"Look at the camera, {name}.")
-        threading.Thread(target=face_auth.enroll, args=(name,), daemon=True).start()
+        tts.say(f"Look at the camera for a few seconds, {name}.")
 
-    # -- Menu-picked "hold this pose" commands -------------------------------
+        def _capture() -> None:
+            added, reason = face_auth.learn_face(name)
+            if added > 0 and reason == face_auth.MATCHED:
+                tts.say(f"Got it, {name}. I updated your face recognition.")
+            else:
+                tts.say("I couldn't see a face clearly enough to enroll. Please try in brighter light.")
 
-    def _start_forced_pose(self, name: str) -> None:
-        """Right-click menu commands (sit/dance/sleep/bow): hold that pose
-        for 5-10 minutes regardless of the normal wander/mood cycle, instead
-        of the few-second one-shots those clips are normally used for.
-        Picking the pet up cancels it early and returns to normal behavior
-        (see mousePressEvent) -- a forced pose is meant to be overridable by
-        touch, not a lock."""
-        if self.status != "idle":
-            return
+        threading.Thread(target=_capture, daemon=True).start()
+
+    def _trigger_sim_action(self, action: str) -> None:
+        """Trigger a physics or simulation motion directly on the avatar."""
+        self._halt_activity()
+        dur = 3.2 if action in ("sim_turn_left", "sim_dance", "sim_balance", "dance") else 2.2
+        if hasattr(self, "_start_sim_action"):
+            self._start_sim_action(action, duration_s=dur, caption=f"Sim action: {action}")
+            print(f"Nikki: Triggered physics action '{action}'", flush=True)
+        elif hasattr(self, "_avatar_3d") and self._avatar_3d is not None:
+            self._set_action(action, sprites.IDLE, on_done=lambda: self._set_action("idle", sprites.IDLE))
+            if hasattr(self, "_sync_avatar_3d"):
+                self._sync_avatar_3d()
+            print(f"Nikki: Triggered physics action '{action}'", flush=True)
+        else:
+            self._bounce_start = time.monotonic()
+
+    def _start_forced_pose(self, name: str, duration_s: float | None = None, speak: bool = True) -> None:
+        """Menu and UI commands (sit/dance/sleep/bow/phone/ball/wait): hold that pose
+        for `duration_s` (or 5-10 minutes by default) regardless of the normal
+        wander/mood cycle.
+        Picking the pet up cancels it early and returns to normal behavior.
+        Works mid-conversation too: the pose is applied without touching
+        `status`, which belongs to the worker's listen/think/speak cycle."""
         self._is_wandering = False
         self._wander_target = None
         self._patrol_facing = None
@@ -776,56 +1163,73 @@ class MenuMixin:
         self._on_action_done = None
         self._forced_action = name
         self._forced_clip = None
-        self._forced_until = time.monotonic() + random.uniform(*_FORCED_POSE_DURATION_S)
+        hold_s = float(duration_s) if duration_s is not None and duration_s > 0 else random.uniform(*_FORCED_POSE_DURATION_S)
+        self._forced_until = time.monotonic() + hold_s
         self._apply_forced_pose()
-        # Sit/Sleep also mute -- but only actually flip it (and only
-        # restore it in _cancel_forced_pose) if she wasn't already muted,
-        # same "don't clobber a state you didn't set" rule _CameraPriority
-        # uses for gesture control: this should never *unmute* someone who
-        # deliberately muted her for an unrelated reason once the pose ends.
-        self._muted_by_pose = name in ("sit", "sleep") and not self.worker.state.muted
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+        self._muted_by_pose = (name == "sleep") and not self.worker.state.muted
         if self._muted_by_pose:
             self.worker.state.muted = True
-        threading.Thread(target=tts.say, args=(_FORCED_POSE_LINES.get(name, "Okay!"),), daemon=True).start()
+        if speak:
+            line = _FORCED_POSE_LINES.get(name, "Okay!")
+            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _apply_forced_pose(self) -> None:
         if self._forced_clip:
-            # Hand play's animate mode (ui_hand_play.py) holds whichever
-            # clip was swiped to, named after it -- not one of the menu
-            # poses below.
             self._set_action(self._forced_action, self._forced_clip)
-        elif self._forced_action == "sit" and sprites.SIT:
-            self._set_action("sitting", sprites.SIT[-1:])
+        elif self._forced_action in ("sit", "sitting"):
+            self._set_action("sitting", sprites.SIT[-1:] if sprites.SIT else sprites.IDLE)
+        elif self._forced_action == "phone":
+            self._set_action("phone", sprites.IDLE)
+        elif self._forced_action == "ball":
+            self._set_action("ball", sprites.IDLE)
         elif self._forced_action == "dance":
-            # Generated skins have a real dance clip; the built-in sheet
-            # falls back to the walk clip, same as the music reaction.
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
         elif self._forced_action == "wave" and sprites.WAVE:
-            # The farewell hold (_quit_with_farewell) -- loops the wave clip
-            # until the app exits.
             self._set_action("wave", sprites.WAVE)
         elif self._forced_action == "sleep" and sprites.SLEEPY:
             self._set_action("sleepy", sprites.SLEEPY)
         elif self._forced_action == "bow" and sprites.BOW:
             self._set_action("bow", sprites.BOW[-1:])
+        elif self._forced_action == "wait":
+            self._set_action("idle", sprites.IDLE)
         else:
             self._set_action("idle", sprites.IDLE)
 
-    def _cancel_forced_pose(self) -> None:
-        """Ends a forced pose (timer ran out, or the pet was picked up) and
-        lets the normal wander/mood cycle resume on its own next tick."""
-        if self._forced_action is None:
+    def _cancel_forced_pose(self, say_standing: bool = False) -> None:
+        """Ends a forced pose and lets normal idle/wander resume.
+
+        Called implicitly all the time (every pick-up, the pose timer, "follow
+        me", hand play), so with no forced pose holding it does nothing. An
+        explicit "Stand Up" (say_standing=True) also gets her out of a seat she
+        took on her own."""
+        was_forced = self._forced_action is not None
+        was_seated = bool(getattr(self, "_sitting", False) or getattr(self, "_sitting_on_window", False))
+        was_sleeping = bool(getattr(self, "_night_sleeping", False) or getattr(self, "_os_idle_napping", False))
+        was_simulating = bool(getattr(self, "_sim_action", None) or getattr(self, "_sim_sequence_name", None))
+        if not was_forced and not (say_standing and (was_seated or was_sleeping or was_simulating)):
             return
-        if self._muted_by_pose:
+        if hasattr(self, "_cancel_sim_sequence"):
+            self._cancel_sim_sequence()
+        self._night_sleeping = False
+        self._os_idle_napping = False
+        if getattr(self, "_muted_by_pose", False):
             self.worker.state.muted = False
             self._muted_by_pose = False
         self._forced_action = None
         self._forced_clip = None
         self._forced_until = 0.0
-        # A forced pose blocks _enter_quiet_sit_mode while it holds (see
-        # there); music/video may have started or still be going, so re-
-        # check now instead of waiting on the next focus_mode transition,
-        # which might not come for a while (or ever, if it was already
-        # "music" the whole time).
+        self._sitting = False
+        if getattr(self, "_sitting_on_window", False):
+            if hasattr(self, "_leave_window_seat"):
+                self._leave_window_seat()
+            else:
+                self._sitting_on_window = False
+        self._set_action("idle", sprites.IDLE)
+        if hasattr(self, "_sync_avatar_3d"):
+            self._sync_avatar_3d()
+        if say_standing:
+            threading.Thread(target=tts.say, args=("Standing up!",), daemon=True).start()
         if self._focus_mode in ("music", "video"):
             self._enter_quiet_sit_mode(self._focus_mode)

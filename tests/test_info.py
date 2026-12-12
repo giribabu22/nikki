@@ -1,4 +1,4 @@
-"""Tests for nikki/info.py's who_is() -- rewritten to use Wikipedia's REST
+"""Tests for nikki/companion/info.py's who_is() -- rewritten to use Wikipedia's REST
 summary API (stable, documented, no key) instead of scraping Google's
 search-result HTML for a CSS class Google renames often enough that lookup
 was effectively broken more often than not."""
@@ -82,9 +82,6 @@ def test_who_is_network_failure_is_graceful(monkeypatch):
     result = info.who_is("mars")
     assert result is None
     assert "failed" in said[0].lower()
-
-
-# -- translate(): distinct network-failure vs generic-failure messages -----
 
 
 class _FakeTranslator:

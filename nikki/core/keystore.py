@@ -16,23 +16,24 @@ import json
 import os
 import sys
 import tempfile
-from ctypes import wintypes
 from pathlib import Path
 
-from nikki.core.config import DATA_DIR, PROJECT_ROOT
+from nikki.core.config import DATA_DIR, WRITABLE_ROOT
 
 STORE_PATH = DATA_DIR / "secrets.json"
-ENV_PATH = PROJECT_ROOT / ".env"
+ENV_PATH = WRITABLE_ROOT / ".env"
 API_KEY = "NIKKI_LLM_API_KEY"
-
-
-class _Blob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+PASSPHRASE_KEY = "NIKKI_FALLBACK_PASSPHRASE"
 
 
 def _crypt(data: bytes, protect: bool) -> bytes:
     if sys.platform != "win32":
         raise OSError("DPAPI is only available on Windows")
+    from ctypes import wintypes
+
+    class _Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
     buf = ctypes.create_string_buffer(data, len(data))
     src = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
     out = _Blob()
@@ -87,7 +88,10 @@ def get_secret(name: str, path: Path | None = None) -> str | None:
         return None
 
 
-def load_into_environ(path: Path | None = None, names: tuple[str, ...] = (API_KEY,)) -> None:
+def load_into_environ(
+    path: Path | None = None,
+    names: tuple[str, ...] = (API_KEY, PASSPHRASE_KEY),
+) -> None:
     """Fill each unset variable from the store. An empty value counts as unset
     (dotenv sets the blank `KEY=` line the migration leaves behind)."""
     for name in names:

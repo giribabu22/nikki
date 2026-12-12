@@ -53,11 +53,8 @@ def _worker(state=None):
     worker.state = state or _tick_state()
     worker.bus = worker.state.bus
     worker.context = SimpleNamespace(poll_battery=_noop)
-    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (bubble.tts.perform(text, mood, **kw) if mood is not None else bubble.tts.say(text, **kw)))
+    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: bubble.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: bubble.tts.perform(text, emotion, **kw))
     return worker
-
-
-# -- the split ----------------------------------------------------------------------
 
 
 def test_housekeeping_runs_even_while_the_worker_is_busy():
@@ -65,10 +62,10 @@ def test_housekeeping_runs_even_while_the_worker_is_busy():
     ran = threading.Event()
     worker._lightweight_tick = ran.set
 
-    worker.submit_tick()  # nothing is consuming worker._jobs: the worker is "stuck" in a long session
+    worker.submit_tick()
 
     assert ran.wait(2), "the lightweight tick must not wait behind the worker queue"
-    assert worker._jobs.get_nowait() == ("tick",)  # the browser half is still queued in order
+    assert worker._jobs.get_nowait() == ("tick",)
 
 
 def test_a_slow_tick_is_skipped_not_stacked():
@@ -83,7 +80,7 @@ def test_a_slow_tick_is_skipped_not_stacked():
     worker._lightweight_tick = slow
     worker.submit_tick()
     assert started.wait(2)
-    worker.submit_tick()  # the first is still running
+    worker.submit_tick()
     worker.submit_tick()
     assert runs == [1]
 
@@ -91,7 +88,7 @@ def test_a_slow_tick_is_skipped_not_stacked():
     release.set()
     _wait_idle(worker)
     worker.submit_tick()
-    assert started.wait(2) and len(runs) == 2  # runs again once the previous finished
+    assert started.wait(2) and len(runs) == 2
 
 
 def test_a_failing_tick_is_contained_and_the_next_one_still_runs(capsys):
@@ -121,9 +118,6 @@ def test_the_queued_tick_job_is_only_the_browser_half(monkeypatch):
     worker._run_job(None, "tick", [])
 
     assert seen == ["browser"]
-
-
-# -- the lightweight half never speaks directly -------------------------------------
 
 
 def test_focus_expiry_goes_through_the_agenda_not_tts(monkeypatch):
@@ -164,7 +158,7 @@ def test_the_lightweight_tick_never_touches_the_browser(monkeypatch):
     monkeypatch.setattr(bubble, "check_and_join_due", touched)
     monkeypatch.setattr(bubble.web_actions, "poll_song_change", touched)
     monkeypatch.setattr(special_days, "greet_if_special", lambda say=None: False)
-    _worker()._lightweight_tick()  # must not raise
+    _worker()._lightweight_tick()
 
 
 def test_greet_if_special_hands_the_line_to_say(monkeypatch, tmp_path):
@@ -197,7 +191,7 @@ def test_the_real_state_survives_a_lightweight_tick_off_the_worker_thread(monkey
     def run():
         try:
             worker._lightweight_tick()
-        except Exception as exc:  # noqa: BLE001 -- the point is to catch any attribute/thread slip
+        except Exception as exc:
             errors.append(exc)
 
     thread = threading.Thread(target=run)

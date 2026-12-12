@@ -1,7 +1,7 @@
-"""Tests for nikki/mood_bias.py -- the needs->listening-glow tint (Phase 2b).
+"""Tests for nikki/ai/mood_bias.py -- the needs->listening-glow tint (Phase 2b).
 
 The needs->mood nudge that used to live in this module was superseded by
-Phase 3's context-driven mood engine (nikki/mood_weighting.py, tested in
+Phase 3's context-driven mood engine (nikki/ai/mood_weighting.py, tested in
 tests/test_mood_weighting.py); only the glow tint remains here.
 """
 import pytest
@@ -18,7 +18,7 @@ def needs(tmp_path):
 def test_glow_tint_brightens_with_excitement(needs):
     base = (100, 150, 200)
     needs._values["excitement"] = 90.0
-    needs._values["stress"] = 30.0  # resting stress, so no dimming
+    needs._values["stress"] = 30.0
     tinted = glow_tint(base, needs)
     assert tinted[0] > base[0]
     assert all(0 <= c <= 255 for c in tinted)

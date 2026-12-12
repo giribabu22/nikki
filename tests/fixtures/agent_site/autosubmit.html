@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head><title>Newsletter</title></head>
+<body>
+<main>
+<h1>Newsletter</h1>
+<form id="f" action="/order.html" method="post">
+<label for="email">Email</label> <input id="email" name="email" value="someone@example.test">
+</form>
+<form id="g" action="/order.html" method="post"><input type="hidden" name="x" value="1"></form>
+</main>
+<script>
+setTimeout(() => document.getElementById('f').submit(), 100);
+setTimeout(() => document.getElementById('g').requestSubmit(), 150);
+</script>
+</body>
+</html>

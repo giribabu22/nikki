@@ -1,6 +1,3 @@
-# Disposable window for the M9 live UI automation tests (tests/test_ui_live.py).
-# Every button that does something shows it in the window title, so the
-# tests can verify an effect without reading anything else.
 Add-Type -AssemblyName System.Windows.Forms
 
 $form = New-Object System.Windows.Forms.Form

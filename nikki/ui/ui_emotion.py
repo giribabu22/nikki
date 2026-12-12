@@ -28,7 +28,7 @@ from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHO
 from nikki.core import debug_log, state_machine
 from nikki.ui.ui_shared import _CELEBRATE_DURATION_S
 
-_PEEK_HOLD_MS = 3_000  # checking on you: how long she stays up looking before dozing off again
+_PEEK_HOLD_MS = 3_000
 
 
 class EmotionMixin:
@@ -39,8 +39,6 @@ class EmotionMixin:
         bus.subscribe("background_tick", self._on_check_on_user_tick)
         bus.subscribe("tap", self._on_user_active)
         bus.subscribe("welcomed_back", self._on_user_active)
-
-    # -- the one mood source -------------------------------------------------
 
     def _emotion_engine(self):
         """The state's EmotionEngine, or None for a Bubble built without one
@@ -70,8 +68,6 @@ class EmotionMixin:
         if engine is not None:
             engine.tick()
 
-    # -- feeling -> behaviour --------------------------------------------------
-
     def _on_emotion_update(
         self, old=None, new=None, cause=None, reason="", intensity=0.5, settling=False, **_ignored
     ) -> None:
@@ -100,9 +96,6 @@ class EmotionMixin:
         )
         if decision is not None:
             self._last_gesture_at[decision.animation_hint] = now
-            # A gesture answering something you did always plays; an
-            # ambient-tier one (a build passing, being ignored) has to fit
-            # her mode right now (director.py).
             self._play_gesture(decision.animation_hint, reactive=decision.priority != state_machine.AMBIENT)
         self.update()
 
@@ -136,8 +129,6 @@ class EmotionMixin:
         elif gesture == "tease":
             self._play_clip_or_hop("tease", sprites.TEASE)
         elif gesture == "huff":
-            # A comic "hmph": turns her back on you (the grumpy pose and
-            # frown come from the mood itself).
             if sprites.TURN and self._gesture_clip_ok():
 
                 def _turned_away() -> None:
@@ -171,8 +162,6 @@ class EmotionMixin:
         self._cursor_mode = None
         self._face_cursor()
 
-    # -- sleep and waking --------------------------------------------------------
-
     def _fall_asleep(self) -> None:
         """Yawn (the stretch clip, where the skin has one), then doze off
         and stay asleep until you're back -- the same nap state the OS-idle
@@ -195,6 +184,7 @@ class EmotionMixin:
         """Out of a nap with a stretch -- never straight from asleep to
         bouncing."""
         self._os_idle_napping = False
+        self._night_sleeping = False
         self._unanswered_checks = 0
         if sprites.STRETCH:
             self._set_action("stretch", sprites.STRETCH, on_done=lambda: self._set_action("idle", sprites.IDLE))
@@ -204,8 +194,6 @@ class EmotionMixin:
     def _on_user_active(self, **_ignored) -> None:
         """Any sign you're there (a tap, coming back) answers her checks."""
         self._unanswered_checks = 0
-
-    # -- checking on you -----------------------------------------------------------
 
     def _on_check_on_user_tick(self, **_ignored) -> None:
         """60s tick: while you're idle she occasionally wakes from her doze,

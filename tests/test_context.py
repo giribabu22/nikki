@@ -1,10 +1,6 @@
-"""Tests for nikki/context.py -- the Phase 4 unified desktop context."""
-import pytest
+"""Tests for nikki/ai/context.py -- the Phase 4 unified desktop context."""
 
 from nikki.ai.context import APP_REACTIONS, DesktopContext, app_awareness_enabled, app_name_for, classify_focus, reaction_for
-
-
-# -- fakes -----------------------------------------------------------------
 
 
 class _FakeBus:
@@ -72,9 +68,6 @@ def make_context(bus, music=None, presence=None, notifications=None, battery=Non
     )
 
 
-# -- republishing (dedup, payloads) ----------------------------------------
-
-
 def test_no_events_when_state_unchanged():
     bus = _FakeBus()
     ctx = make_context(bus)
@@ -90,7 +83,7 @@ def test_music_state_change_published_exactly_once():
     music.playing = True
     ctx.poll()
     assert bus.events == [("music_state", {"playing": True})]
-    ctx.poll()  # unchanged state -> no duplicate
+    ctx.poll()
     assert len(bus.events) == 1
     music.playing = False
     ctx.poll()
@@ -114,7 +107,7 @@ def test_notification_published_on_arrival_then_drained():
     ctx = make_context(bus, notifications=notifications)
     ctx.poll()
     assert bus.events == [("notification", {"text": "chat: hello"})]
-    ctx.poll()  # queue is drained -> nothing further
+    ctx.poll()
     assert len(bus.events) == 1
 
 
@@ -126,7 +119,7 @@ def test_battery_low_published_exactly_once_on_change():
     ctx.poll_battery()
     assert battery.checks == 1
     assert bus.events == [("battery_low", {"low": True})]
-    ctx.poll_battery()  # still low -> no duplicate
+    ctx.poll_battery()
     assert len(bus.events) == 1
     battery._low_warned = False
     ctx.poll_battery()
@@ -138,7 +131,7 @@ def test_app_focused_published_exactly_once_on_change():
     app = _FakeApp(app=None)
     ctx = make_context(bus, app=app)
     ctx.poll()
-    assert bus.events == []  # initial None is pre-seeded, not an event
+    assert bus.events == []
     app.app = "chrome"
     ctx.poll()
     assert bus.events == [("app_focused", {"app": "chrome"})]
@@ -148,24 +141,21 @@ def test_app_focused_published_exactly_once_on_change():
 
 def test_attach_presence_reseeds_state():
     bus = _FakeBus()
-    ctx = make_context(bus)  # no presence monitor at construction
+    ctx = make_context(bus)
     monitor = _FakePresence(present=True)
     ctx.attach_presence(monitor)
     ctx.poll()
-    assert bus.events == []  # attaching never fires an event
+    assert bus.events == []
 
 
 def test_missing_sensors_are_quiet():
     bus = _FakeBus()
-    ctx = DesktopContext(bus)  # no sensors at all
+    ctx = DesktopContext(bus)
     ctx.poll()
     ctx.poll_battery()
     assert bus.events == []
     assert ctx.music_playing is False
     assert ctx.presence_present is False
-
-
-# -- app_name_for ----------------------------------------------------------
 
 
 def test_app_name_for_maps_known_processes():
@@ -187,9 +177,6 @@ def test_app_name_for_generic_process_requires_title():
     assert app_name_for("some.exe", "") is None
 
 
-# -- reaction table --------------------------------------------------------
-
-
 def test_reaction_for_known_apps():
     vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
     browser_lines = [line for kws, lines in APP_REACTIONS if "chrome" in kws for line in lines]
@@ -198,9 +185,48 @@ def test_reaction_for_known_apps():
     assert reaction_for("firefox") in browser_lines
 
 
-def test_reaction_for_unknown_app_falls_back():
-    line = reaction_for("spotify")
-    assert line and "spotify" in line
+def test_reaction_for_named_app_uses_its_friendly_name():
+    line = reaction_for("notepad")
+    assert line and "Notepad" in line
+
+
+def test_reaction_for_never_speaks_a_raw_process_name():
+    assert reaction_for("python") is None
+    assert reaction_for("shellexperiencehost") is None
+    assert reaction_for("lockapp") is None
+    terminal = reaction_for("windowsterminal")
+    assert terminal and "windowsterminal" not in terminal.lower()
+    opera = reaction_for("opera")
+    assert opera and "opera" not in opera.lower()
+
+
+def test_antigravity_counts_as_coding():
+    assert classify_focus("antigravity", "x", fullscreen=False, music_playing=False) == "coding"
+
+
+def test_keeps_previous_app_for_own_window_and_transient_surfaces():
+    from nikki.ai.context import keeps_previous_app
+
+    assert keeps_previous_app("python.exe", pid=42, own_pid=42)
+    assert keeps_previous_app("QtWebEngineProcess.exe", pid=43, own_pid=42, parent_pid=42)
+    for proc in ("LockApp.exe", "ShellExperienceHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe"):
+        assert keeps_previous_app(proc, pid=7, own_pid=42, parent_pid=1)
+    assert not keeps_previous_app("python.exe", pid=7, own_pid=42, parent_pid=1)
+    assert not keeps_previous_app("Code.exe", pid=7, own_pid=42, parent_pid=1)
+
+
+def test_sensor_keeps_last_reading_when_nikki_herself_is_focused(monkeypatch):
+    from nikki.ai import context as ctx_mod
+
+    sensor = ctx_mod.AppFocusSensor()
+    sensor._set_current("vs code", (0, 0, 10, 10), "main.py - nikki", False)
+    readings = iter([ctx_mod._KEEP])
+    monkeypatch.setattr(sensor, "_poll_once", lambda: next(readings))
+    waits = iter([False, True])
+    monkeypatch.setattr(sensor._stop, "wait", lambda _s: next(waits))
+    sensor._run()
+    assert sensor.current_app == "vs code"
+    assert sensor.current_title == "main.py - nikki"
 
 
 def test_reaction_for_none_or_empty_is_silent():
@@ -212,12 +238,6 @@ def test_reaction_for_matches_case_insensitively():
     vs_code_lines = [line for kws, lines in APP_REACTIONS if "vs code" in kws for line in lines]
     assert reaction_for("VS Code") in vs_code_lines
     assert reaction_for("vs code") in vs_code_lines
-
-
-# -- opt-in gate -----------------------------------------------------------
-
-
-# -- classify_focus / DesktopContext.focus_mode ----------------------------
 
 
 def test_classify_focus_fullscreen_wins_outright():
@@ -248,7 +268,7 @@ def test_desktop_context_focus_mode_reads_through_app_sensor():
     assert ctx.focus_mode == "video"
     music = _FakeMusic(playing=True)
     ctx = make_context(bus, app=app, music=music)
-    assert ctx.focus_mode == "music"  # trusted over the title guess
+    assert ctx.focus_mode == "music"
 
 
 def test_fullscreen_state_published_exactly_once_on_change():
@@ -270,3 +290,21 @@ def test_app_awareness_opt_in_gate(monkeypatch):
     assert app_awareness_enabled() is True
     monkeypatch.delenv("NIKKI_APP_AWARENESS")
     assert app_awareness_enabled() is False
+
+
+def test_the_focused_window_rect_is_converted_from_physical_pixels(monkeypatch):
+    from nikki.perception import dpi
+
+    monkeypatch.setattr(dpi, "screen_specs", lambda: [(0.0, 0.0, 1536.0, 864.0, 1.25)])
+    app = _FakeApp(app="chrome")
+    app.current_rect = (500, 300, 1500, 900)
+    app.current_hwnd = 4242
+    ctx = make_context(_FakeBus(), app=app)
+    assert ctx.current_window_rect == (400, 240, 1200, 720)
+    assert ctx.current_hwnd == 4242
+
+
+def test_no_focused_window_means_no_rect(monkeypatch):
+    app = _FakeApp(app=None)
+    app.current_rect = None
+    assert make_context(_FakeBus(), app=app).current_window_rect is None

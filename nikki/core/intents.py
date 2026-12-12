@@ -27,10 +27,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
+import contextlib
 from typing import Any, Callable
 
-from nikki.ai import threads
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.perception.gesture_event import (
     GESTURE_CLICK,
@@ -59,12 +59,12 @@ class ActionResult:
     intent: str
     ok: bool = True
     speech: str = ""
-    emotion: str = ""  # mood override for speech delivery
+    emotion: str = ""
     data: dict[str, Any] = field(default_factory=dict)
-    detail: str = ""  # detail string for action_done bus events (e.g. app name, reminder text)
-    is_action: bool = False  # if True, announces action_done on the bus
-    follow_up: tuple[str, str, dict] | None = None  # (kind, question, context) to open a thread
-    record_as: str | None = None  # recorded in history/journal instead of speech when speech is private
+    detail: str = ""
+    is_action: bool = False
+    follow_up: tuple[str, str, dict] | None = None
+    record_as: str | None = None
 
 
 @dataclass
@@ -79,8 +79,6 @@ class Intent:
     confirm_voice: bool = False
     confirm_prompt: Callable[[str, dict[str, Any]], str | None] | None = None
 
-
-# ── Multimodal Gesture -> Intent Mapping ─────────────────────────────────────
 
 GESTURE_TO_INTENT: dict[str, str] = {
     GESTURE_NOD: "CONFIRM",
@@ -103,8 +101,6 @@ def gesture_to_intent(gesture: str | GestureEvent) -> str | None:
     return GESTURE_TO_INTENT.get(g_name.upper())
 
 
-# ── Response Delivery (M1 moved to M4) ───────────────────────────────────────
-
 def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
     """Handle an ActionResult: speak in Nikki's current mood, publish action_done
     on the bus for actions with lasting effect, and open follow-up threads."""
@@ -113,43 +109,44 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
 
     bus = getattr(state, "bus", None)
 
-    # 1. Action announcement: only for actions with lasting effect (is_action=True or detail present)
     if result.is_action and bus is not None:
         bus.publish("action_done", intent=result.intent, detail=result.detail, ok=result.ok)
 
-    # 2. Spoken response in her current mood
     if result.speech:
-        # Delivery mood: the result's own emotion wins, else her current
-        # mood (NikkiState.mood -- there is no "current_mood" attribute).
         mood = result.emotion or getattr(state, "mood", None)
+        orchestrator = getattr(state, "orchestrator", None)
+        say = orchestrator.say if orchestrator is not None else tts.say
         try:
             if result.record_as is None:
-                tts.say(result.speech, mood=mood)
+                say(result.speech, mood=mood)
             else:
-                tts.say(result.speech, mood=mood, record_as=result.record_as)
+                say(result.speech, mood=mood, record_as=result.record_as)
         except Exception as exc:
             debug_log.log("intent", action="respond_failed", error=str(exc))
 
-    # 3. Follow-up thread
     if result.follow_up and getattr(state, "threads", None):
         kind, question, ctx = result.follow_up
         state.threads.open(kind, question, context=ctx)
 
 
-# ── Intent Registry ──────────────────────────────────────────────────────────
-
 class IntentRegistry:
     def __init__(self) -> None:
         self._intents: dict[str, Intent] = {}
+        self._sorted_intents: list[Intent] | None = None
+        self._compiled_matchers: dict[str, tuple[re.Pattern | None, Any]] = {}
 
     def register(self, intent: Intent) -> None:
         self._intents[intent.name] = intent
+        self._sorted_intents = None
+        self._compiled_matchers.pop(intent.name, None)
 
     def get(self, name: str) -> Intent | None:
         return self._intents.get(name)
 
-    def list_intents(self) -> list[Intent]:
-        return list(self._intents.values())
+    def _get_sorted_intents(self) -> list[Intent]:
+        if self._sorted_intents is None:
+            self._sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
+        return self._sorted_intents
 
     def match(self, text: str) -> tuple[Intent, dict[str, Any]] | None:
         """Find the highest-priority matching intent for spoken/input text."""
@@ -157,15 +154,11 @@ class IntentRegistry:
         if not cleaned:
             return None
 
-        # Sort candidate intents by priority descending
-        sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
-
-        for candidate in sorted_intents:
+        for candidate in self._get_sorted_intents():
             matcher = candidate.matcher
             if matcher is None:
                 continue
 
-            # Callable matcher
             if callable(matcher):
                 res = matcher(cleaned)
                 if res is True:
@@ -173,18 +166,28 @@ class IntentRegistry:
                 elif isinstance(res, dict):
                     return candidate, res
 
-            # Regex pattern matcher
             elif isinstance(matcher, re.Pattern):
                 m = matcher.search(cleaned)
                 if m:
                     return candidate, m.groupdict()
 
-            # Sequence of keyword phrases matcher
             elif isinstance(matcher, (list, tuple, set)):
-                for phrase in matcher:
-                    # Match on word boundaries so short words ('no', 'hi') don't match inside other words ('nonexistentapp')
-                    if re.search(r"\b" + re.escape(phrase.lower()) + r"\b", cleaned):
-                        return candidate, {"matched_phrase": phrase}
+                entry = self._compiled_matchers.get(candidate.name)
+                if entry is None or entry[1] is not matcher:
+                    sorted_phrases = sorted(matcher, key=len, reverse=True)
+                    pat = re.compile(
+                        r"\b(" + "|".join(re.escape(p.lower()) for p in sorted_phrases) + r")\b"
+                    ) if sorted_phrases else None
+                    entry = (pat, matcher)
+                    self._compiled_matchers[candidate.name] = entry
+
+                pat = entry[0]
+                if pat is not None:
+                    m = pat.search(cleaned)
+                    if m:
+                        matched_str = m.group(1)
+                        orig_phrase = next((p for p in matcher if p.lower() == matched_str), matched_str)
+                        return candidate, {"matched_phrase": orig_phrase}
 
         return None
 
@@ -198,7 +201,7 @@ class IntentRegistry:
             return intent.confirm_prompt(text, match_info)
         except Exception as exc:
             debug_log.log("intent", action="confirm_prompt_failed", intent=intent.name, error=str(exc))
-            return default  # never skip the question because wording it failed
+            return default
 
     def dispatch(
         self,
@@ -220,11 +223,11 @@ class IntentRegistry:
 
         intent, match_info = matched
 
-        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires
-        # confirmation, and so does voice for confirm_voice intents.
         q = None
         if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
             q = self.confirm_question(intent, text, match_info)
+        orchestrator = getattr(state, "orchestrator", None)
+        trace = getattr(orchestrator, "trace", None)
         if q is not None:
             thread_ctx = {
                 "pending_intent": intent.name,
@@ -239,24 +242,60 @@ class IntentRegistry:
                 emotion="curious",
                 follow_up=("confirm", q, thread_ctx),
             )
-            respond(state, res, source=source)
+            audit_intent(intent, text, source, "asked to confirm")
+            reason = f"I asked for confirmation because you requested {speech_arbiter.quote_snippet(text)}."
+            scope = trace.reason_scope(reason, source="confirm") if trace is not None else contextlib.nullcontext()
+            with scope:
+                respond(state, res, source=source)
             return res
 
-        # Execute handler
         if intent.handler:
-            try:
-                res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
-                if res:
-                    respond(state, res, source=source)
-                return res
-            except Exception as exc:
-                debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
-                failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
-                respond(state, failed, source=source)  # never fail silently
-                return failed
+            if intent.name == "WHY_SAID_THAT":
+                reason = "I said that because you asked why I spoke earlier."
+            else:
+                desc = (intent.description or intent.name.replace("_", " ")).strip().rstrip(".").lower()
+                reason = f"I said that because you asked {speech_arbiter.quote_snippet(text)} and I handled {desc}."
+            scope = trace.reason_scope(reason, source=intent.name) if trace is not None else contextlib.nullcontext()
+            with scope:
+                try:
+                    res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
+                    audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
+                    if res:
+                        respond(state, res, source=source)
+                    return res
+                except Exception as exc:
+                    debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                    audit_intent(intent, text, source, "error", detail=str(exc), confirmed=confirmed)
+                    failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
+                    respond(state, failed, source=source)
+                    return failed
 
         return None
 
 
-# Global intent registry instance
+def outcome_of(res: Any) -> str:
+    if res is None:
+        return "no result"
+    ok = getattr(res, "ok", None)
+    if ok is None:
+        return "done"
+    return "ok" if ok else "failed"
+
+
+def audit_intent(
+    intent: Intent, text: str, source: str, outcome: str, detail: str | None = None, confirmed: bool = False
+) -> None:
+    from nikki.core import audit
+
+    audit.record(
+        "intent",
+        intent.name,
+        actor="user" if source == "voice" or source == "text" else source,
+        risk=intent.risk.value if isinstance(intent.risk, Risk) else str(intent.risk),
+        args={"text": text[:200], "source": source, "confirmed": confirmed},
+        outcome=outcome,
+        detail=detail,
+    )
+
+
 REGISTRY = IntentRegistry()

@@ -1,4 +1,4 @@
-"""Tests for nikki/character.py -- Phase 1 (Character 2.0 plan) identity.
+"""Tests for nikki/ai/character.py -- Phase 1 (Character 2.0 plan) identity.
 
 Unlike personality.py's per-install randomized birth chart, CharacterIdentity
 is fixed: these tests mostly pin that fact (same object, same fields, no
@@ -65,7 +65,5 @@ def test_signature_phrase_is_deterministic_with_injected_rng():
 
 
 def test_all_signature_phrase_categories_cover_signature_behavior_set():
-    # Phase 9 (Signature Character Behaviors) names these five categories --
-    # pin that identity's phrase pools are ready for it ahead of time.
     for category in ("greeting", "goodbye", "thinking", "surprise", "curiosity"):
         assert character.signature_phrase(category) is not None

@@ -18,14 +18,24 @@ def target_pixel(x: float, y: float, width: int, height: int) -> tuple[int, int]
     return round(x * width), round(y * height)
 
 
+def target_radii(large_target: bool) -> tuple[int, int]:
+    """(dot_radius, ring_radius) scaled when Large-Target Mode is on."""
+    return (21, 42) if large_target else (_DOT_RADIUS, _RING_RADIUS)
+
+
 class GazeCalibrationOverlay(QWidget):
-    def __init__(self) -> None:
+    def __init__(self, large_target: bool = False) -> None:
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._target: tuple[float, float] | None = None
         self._label = ""
+        self._large_target = bool(large_target)
+
+    def set_large_target(self, on: bool) -> None:
+        self._large_target = bool(on)
+        self.update()
 
     def show_target(self, index: int, total: int, x: float, y: float, **_ignored) -> None:
         screen = QApplication.primaryScreen()
@@ -41,17 +51,18 @@ class GazeCalibrationOverlay(QWidget):
         self._target = None
         self.hide()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt override)
+    def paintEvent(self, _event) -> None:
         if self._target is None:
             return
         px, py = target_pixel(*self._target, self.width(), self.height())
+        dot_r, ring_r = target_radii(self._large_target)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(255, 140, 0, 90))
-        painter.drawEllipse(px - _RING_RADIUS, py - _RING_RADIUS, 2 * _RING_RADIUS, 2 * _RING_RADIUS)
+        painter.drawEllipse(px - ring_r, py - ring_r, 2 * ring_r, 2 * ring_r)
         painter.setBrush(QColor(255, 140, 0))
-        painter.drawEllipse(px - _DOT_RADIUS, py - _DOT_RADIUS, 2 * _DOT_RADIUS, 2 * _DOT_RADIUS)
+        painter.drawEllipse(px - dot_r, py - dot_r, 2 * dot_r, 2 * dot_r)
         painter.setPen(QColor(255, 255, 255))
-        painter.drawText(px - 20, py + _RING_RADIUS + 18, self._label)
+        painter.drawText(px - 20, py + ring_r + 18, self._label)
         painter.end()

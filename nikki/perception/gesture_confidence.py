@@ -27,22 +27,13 @@ from __future__ import annotations
 
 import math
 
-# Default blend weights -- detection weighted highest since it's the most
-# direct signal, stability next (a debounce proxy), velocity least (a
-# secondary tie-breaker for "is this pose settled or transitional").
-# Callers can override per gesture type via gesture_confidence()'s weights
-# argument; these are a starting point, not a tuned constant like
-# gestures.py's pinch ratios.
-DEFAULT_WEIGHTS = (0.5, 0.3, 0.2)  # (detection, stability, velocity_stability)
+DEFAULT_WEIGHTS = (0.5, 0.3, 0.2)
 
 
 def clamp01(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
-# Backward-compatible private alias -- this module's own callers below
-# already used the underscore name before it was made public for reuse by
-# other confidence-scoring modules (see weighted_blend()).
 _clamp01 = clamp01
 
 

@@ -43,8 +43,6 @@ def _easter(year: int) -> date:
     return date(year, month, day)
 
 
-# Lunar-calendar holidays: real dates for the years listed, sourced from
-# published civil calendars (not computed). See the module docstring for why.
 MOVABLE_FEASTS: dict[int, dict[str, date]] = {
     2025: {"Diwali": date(2025, 10, 20), "Eid al-Fitr": date(2025, 3, 30)},
     2026: {"Diwali": date(2026, 11, 8), "Eid al-Fitr": date(2026, 3, 19)},
@@ -60,7 +58,6 @@ _MOVABLE_LINES = {
 BIRTHDAY_MMDD = os.getenv("NIKKI_BIRTHDAY", "").strip()
 CELEBRATED_FILE = DATA_DIR / "celebrated.json"
 
-# Fixed-date holidays. Movable feasts deliberately absent (see docstring).
 HOLIDAYS = {
     (1, 1): "New Year's Day",
     (2, 14): "Valentine's Day",
@@ -110,12 +107,11 @@ def celebration_for(today: date) -> str | None:
 
 
 def was_celebrated(today: date) -> bool:
-    # Phase 13: unified save helper returns {} on missing/corrupt files.
     return load_json(CELEBRATED_FILE, {}).get("last") == today.isoformat()
 
 
 def mark_celebrated(today: date) -> None:
-    save_json_atomic(CELEBRATED_FILE, {"last": today.isoformat()})  # Phase 13
+    save_json_atomic(CELEBRATED_FILE, {"last": today.isoformat()})
 
 
 

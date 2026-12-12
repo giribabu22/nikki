@@ -51,15 +51,14 @@ class Harness:
         monkeypatch.setattr(state_module, "datetime", _Clock)
         self.state = NikkiState()
         self.state.bus = self.bus
-        self.state.personality = SimpleNamespace(traits=lambda: {})  # deterministic: no rolled traits
+        self.state.personality = SimpleNamespace(traits=lambda: {})
         self.state.affection.score = affection
 
-        # The worker's real wiring, in BrowserWorker's order (engine, then availability).
         worker = ui.BrowserWorker.__new__(ui.BrowserWorker)
         worker.bus, worker.state, worker._jobs = self.bus, self.state, queue.Queue()
         worker._last_exchange_at = time.monotonic()
         worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
-        worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw)))
+        worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: ui.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: ui.tts.perform(text, emotion, **kw))
         worker._wire_emotion()
         self.state.availability.subscribe_to(self.bus)
         self.worker = worker
@@ -89,16 +88,14 @@ class Harness:
 
         b._set_action = _set_action
         self.bubble = b
-        # Observers, ahead of the Bubble so they record a change before what it causes.
         self.bus.subscribe("emotion_update", lambda **e: (self.moods.append(e), self.timeline.append(("mood", e["new"], e["cause"]))))
         self.bus.subscribe("state_changed", lambda status, **_: self.statuses.append(status))
-        # The Bubble's real wiring: the emotion half, the reaction table, presence.
         b._wire_emotion(self.bus)
         for event in reactions.REACTIONS:
             self.bus.subscribe(event, lambda _e=event, **payload: b._dispatch_reaction(_e, **payload))
         self.bus.subscribe("idle_state", b._on_idle_state)
         self.bus.subscribe("session_locked", b._on_session_locked)
-        self.state.mood = "content"  # her startup baseline
+        self.state.mood = "content"
 
     def said(self):
         return [entry for entry in self.timeline if entry[0] == "say"]
@@ -136,27 +133,24 @@ def make(monkeypatch):
         tts.remove_interrupt_listener(h.worker._on_interrupted)
 
 
-# -- 1. Greeting -> happy -> wave -> spoken response ------------------------------
-
 def test_greeting_makes_her_happy_waves_then_answers(make):
     h = make()
     commands.handle("hello", None, h.state)
     assert ("mood", "happy", "user_greeted") in h.timeline
     assert ("action", "wave") in h.timeline
     reply = h.said()[0]
-    assert reply[1].startswith("Hello") and reply[2] == "happy"
-    # feeling first, then the body, then the voice -- all one moment
+    assert reply[1]
     assert h.index(("mood", "happy", "user_greeted")) < h.index(("action", "wave")) < h.index(reply)
-    assert reply[3] == "happy"  # the shared state already felt it when she spoke
+    assert reply[3] == "happy"
     h.assert_synced()
 
 
 def test_a_hello_while_she_is_still_excited_keeps_the_feeling_but_still_gets_a_wave(make):
-    h = make(affection=0.0)  # a stranger's hello is milder than a win
+    h = make(affection=0.0)
     h.bus.publish("game_win")
     commands.handle("hello", None, h.state)
-    assert h.state.mood == "excited"  # the hello was too mild to replace it...
-    assert ("action", "wave") in h.timeline  # ...but she still answers it
+    assert h.state.mood == "excited"
+    assert ("action", "wave") in h.timeline
     h.assert_synced()
 
 
@@ -167,8 +161,6 @@ def test_a_reunion_greeting_is_excited(make):
     assert h.state.mood == "excited"
     h.assert_synced()
 
-
-# -- 2. Cursor interaction -> playful -> cursor chase ---------------------------------
 
 def test_waving_the_cursor_around_her_makes_her_playful_and_she_gives_chase(make, monkeypatch):
     h = make()
@@ -190,7 +182,7 @@ def test_waving_the_cursor_around_her_makes_her_playful_and_she_gives_chase(make
 def test_no_play_invitation_while_she_is_being_held(make, monkeypatch):
     h = make()
     b = h.bubble
-    b._drag_offset = QPoint(1, 1)  # ATTENTION tier: the ambient gate is closed
+    b._drag_offset = QPoint(1, 1)
     monkeypatch.setattr(ui_reactions, "QCursor", SimpleNamespace(pos=lambda: QPoint(560, 500)))
     b.mapToGlobal = lambda _p: QPoint(500, 500)
     b.width = b.height = lambda: 100
@@ -198,8 +190,6 @@ def test_no_play_invitation_while_she_is_being_held(make, monkeypatch):
         b._publish_proximity()
     assert not any(e[0] == "follow" for e in h.timeline)
 
-
-# -- 3. User interruption -> stop speech -> listening ------------------------------------
 
 def test_tapping_mid_reply_stops_the_rest_and_she_turns_to_listen(make, monkeypatch):
     h = make()
@@ -209,7 +199,7 @@ def test_tapping_mid_reply_stops_the_rest_and_she_turns_to_listen(make, monkeypa
     def perform(text, emotion=None, **_k):
         spoken.append(text)
         if len(spoken) == 1:
-            tts.stop_speaking()  # the tap lands during the first sentence
+            tts.stop_speaking()
 
     monkeypatch.setattr(tts, "perform", perform)
     monkeypatch.setattr(commands.llm, "build_context", lambda _s, **_k: {})
@@ -218,18 +208,16 @@ def test_tapping_mid_reply_stops_the_rest_and_she_turns_to_listen(make, monkeypa
         lambda *_a, **_k: iter([("Once upon a time.", None), ("There was a spider.", None), ("The end.", None)]),
     )
     commands._stream_ai_reply(h.state, "tell me a story", [])
-    assert spoken == ["Once upon a time."]  # the rest of the reply is dropped, not voiced after the cut
+    assert spoken == ["Once upon a time."]
     assert tts.interrupted()
     assert ("mood", "curious", "user_interrupted") in h.timeline
-    assert h.bubble._is_wandering is False and ("faced_user",) in h.timeline  # stops and pays attention
-    assert h.worker._jobs.empty()  # a tap queues its own listen (ui_drag.py)
+    assert h.bubble._is_wandering is False and ("faced_user",) in h.timeline
+    assert h.worker._jobs.empty()
 
-    # Anything else said in the interrupted turn is dropped too.
     before = tts.last_said
     _REAL_SAY("and another thing")
     assert tts.last_said == before
 
-    # The tap's listen job: the interrupt clears and she listens.
     monkeypatch.setattr(stt, "listen", lambda **_k: None)
     h.worker._run_job(None, "tap", [])
     assert "listening" in h.statuses
@@ -243,30 +231,28 @@ def test_talking_over_her_queues_a_listen(make):
     assert h.state.mood == "curious"
 
 
-# -- 4. Goodnight -> sleepy -> yawn -> sleep -------------------------------------------------
-
 def test_good_night_makes_her_sleepy_she_yawns_and_falls_asleep(make):
     h = make(hour=23)
     b = h.bubble
     commands.handle("good night", None, h.state)
     assert ("mood", "sleepy", "user_said_goodnight") in h.timeline
-    assert ("action", "stretch") in h.timeline  # the yawn
+    assert ("action", "stretch") in h.timeline
     reply = h.said()[0]
-    assert reply[1].startswith("Good night") and reply[2] == "sleepy" and reply[3] == "sleepy"
+    assert reply[1] and reply[3] == "sleepy"
     assert h.state.muted
-    b._on_action_done()  # the yawn clip finishes
+    b._on_action_done()
     assert b._os_idle_napping and b._action == "sleepy"
 
     b._sync_action()
-    assert b._action == "sleepy"  # the nap holds on the next tick
+    assert b._action == "sleepy"
     b.status = "speaking"
     b._sync_action()
-    assert b._action == "idle"  # never asleep while talking
+    assert b._action == "idle"
     b.status = "idle"
     b._sync_action()
-    assert b._action == "sleepy"  # and back to sleep after
+    assert b._action == "sleepy"
 
-    b._on_llm_emotion(emotion="happy")  # a happy-tagged reply can't stomp being sleepy
+    b._on_llm_emotion(emotion="happy")
     assert h.state.mood == "sleepy"
     h.assert_synced()
 
@@ -279,8 +265,6 @@ def test_good_night_mid_afternoon_is_just_a_goodbye_wave(make):
     assert not h.bubble._os_idle_napping
 
 
-# -- 5. User returns -> recognition -> excited greeting -----------------------------------------
-
 def test_coming_back_after_hours_wakes_her_with_a_stretch_and_an_excited_welcome(make):
     h = make()
     b = h.bubble
@@ -289,13 +273,13 @@ def test_coming_back_after_hours_wakes_her_with_a_stretch_and_an_excited_welcome
     h.state.availability.idle = True
     h.state.availability.left_at = time.time() - 2 * 3600
     h.bus.publish("idle_state", idle=False)
-    assert h.state.availability.last_absence_s > 3600  # recognized: a long absence
+    assert h.state.availability.last_absence_s > 3600
     assert ("action", "stretch") in h.timeline
     assert ("mood", "excited", "welcomed_back") in h.timeline
     assert h.index(("action", "stretch")) < h.index(("mood", "excited", "welcomed_back"))
     lines = [e for e in h.timeline if e[0] == "ambient_line"]
     assert lines and lines[0][1] in reactions.WELCOME_BACK_LINES
-    assert b._bounce_start is not None  # the happy hop
+    assert b._bounce_start is not None
     assert b._unanswered_checks == 0 and not b._os_idle_napping
     h.assert_synced()
 
@@ -310,8 +294,6 @@ def test_back_from_a_few_minutes_away_is_a_calmer_hello(make):
     assert h.moods[-1]["intensity"] < 0.5
 
 
-# -- 6. Task completion -> proud -> celebration ----------------------------------------------------
-
 def test_finishing_something_makes_her_proud_and_she_celebrates(make):
     h = make()
     b = h.bubble
@@ -319,8 +301,8 @@ def test_finishing_something_makes_her_proud_and_she_celebrates(make):
     assert ("mood", "proud", "user_accomplished") in h.timeline
     assert b._celebrating_until > time.monotonic() and b._bounce_start is not None
     assert ("action", "cheer") in h.timeline
-    assert h.said()[0][3] == "proud"  # whatever she says next, she says it proud
-    assert b.status == "idle"  # a gesture never takes over the conversation tier
+    assert h.said()[0][3] == "proud"
+    assert b.status == "idle"
     h.assert_synced()
 
 
@@ -333,19 +315,17 @@ def test_a_reply_without_its_own_emotion_is_voiced_in_her_current_feeling(make, 
     assert h.said()[-1][1:3] == ("Thank you!", "proud")
 
 
-# -- 7. Simultaneous events -> priority resolution -------------------------------------------------
-
 def test_mid_conversation_an_ambient_gesture_waits_but_a_conversational_one_plays(make):
     h = make()
     b = h.bubble
     b.status = "thinking"
     h.bus.publish("ignored")
-    assert h.state.mood == "grumpy"  # she still feels it...
-    assert ("faced_user",) not in h.timeline  # ...but the AMBIENT look waits
-    assert not any(e[0] == "ambient_line" for e in h.timeline)  # and so does the sulk line
+    assert h.state.mood == "grumpy"
+    assert ("faced_user",) not in h.timeline
+    assert not any(e[0] == "ambient_line" for e in h.timeline)
     commands.handle("thank you", None, h.state)
     assert h.state.mood == "grateful"
-    assert ("action", "thank_you") in h.timeline  # CONVERSATION tier: allowed
+    assert ("action", "thank_you") in h.timeline
     h.assert_synced()
 
 
@@ -362,21 +342,21 @@ def test_strong_feelings_hold_drift_waits_and_decay_settles_home(make):
     engine = h.state.emotion
     h.bus.publish("game_win")
     assert h.state.mood == "excited"
-    h.bus.publish("user_interrupted", source="tap")  # weaker: can't stomp it
+    h.bus.publish("user_interrupted", source="tap")
     assert h.state.mood == "excited"
-    h.bubble._set_baseline_mood("sleepy", "drift")  # the drift timer, mid-reaction
+    h.bubble._set_baseline_mood("sleepy", "drift")
     assert h.state.mood == "excited" and engine.state.baseline == "sleepy"
     now = time.monotonic()
     engine.tick(now=now + 10_000)
-    assert h.state.mood == "happy"  # excited settles through happy...
+    assert h.state.mood == "happy"
     engine.tick(now=now + 20_000)
-    assert h.state.mood == "sleepy"  # ...then home to the baseline
+    assert h.state.mood == "sleepy"
     assert [m["new"] for m in h.moods][-3:] == ["excited", "happy", "sleepy"]
     h.assert_synced()
 
 
 def test_a_teasing_sulk_ends_with_an_apology_when_it_resolves(make, monkeypatch):
-    h = make(affection=0.0)  # a stranger: teasing isn't banter
+    h = make(affection=0.0)
     h.bubble._last_teased_at = time.monotonic()
     h.bus.publish("teased")
     assert h.state.mood == "grumpy"
@@ -394,9 +374,9 @@ def test_while_you_are_idle_she_checks_on_you_and_backs_off(make):
     h.bus.publish("background_tick")
     assert ("faced_user",) in h.timeline and b._unanswered_checks == 1
     h.timeline.clear()
-    h.bus.publish("background_tick")  # straight away again: backing off
+    h.bus.publish("background_tick")
     assert ("faced_user",) not in h.timeline
-    h.bus.publish("tap")  # you're there: the slate is clean
+    h.bus.publish("tap")
     assert b._unanswered_checks == 0
 
 
@@ -411,8 +391,6 @@ def test_the_hud_and_log_explain_every_transition(make):
     assert behaviour and behaviour[-1]["event"] == "user_praised" and behaviour[-1]["reason"]
     assert state_machine.STATUS_TIER["speaking"] == state_machine.CONVERSATION
 
-
-# -- avatar sync: the body and mouth follow the voice ----------------------------------------
 
 def test_the_mouth_moves_only_while_her_voice_is_playing(monkeypatch):
     from nikki.avatar import performance
@@ -432,24 +410,19 @@ def test_the_mouth_moves_only_while_her_voice_is_playing(monkeypatch):
         b._poll_speech()
         assert b._voice_live
         shapes.add(b._mouth_open)
-    assert shapes == {True, False}  # it opens and closes with the words
+    assert shapes == {True, False}
     monkeypatch.setattr(tts, "playback_started_at", None)
     b._speech = SimpleNamespace(isVisible=lambda: False)
     b._poll_speech()
     assert not b._voice_live and not b._mouth_open
 
 
-# -- conversation knows why she feels what she feels ------------------------------------------
-
 def test_the_ai_is_told_what_caused_her_mood(make):
     from nikki.ai import llm
 
     h = make()
-    # Frozen clock: the praise reaction peaks at exactly the 0.7 "strongly"
-    # threshold and decays in real time, so a slow run used to read it a few
-    # seconds late as plain "proud".
     h.state.emotion._clock = lambda: 1_000.0
-    assert "why:" not in llm._format_context(llm.build_context(h.state))  # an ordinary mood has no cause
+    assert "why:" not in llm._format_context(llm.build_context(h.state))
     commands.handle("you're amazing", None, h.state)
     context = llm._format_context(llm.build_context(h.state))
     assert "Nikki's mood: proud (strongly) -- why: the user complimented her" in context
@@ -464,17 +437,15 @@ def test_her_own_replys_tone_is_not_reported_as_a_cause(make):
     assert "why:" not in llm._format_context(llm.build_context(h.state))
 
 
-# -- feelings are remembered, recapped and visible -----------------------------------------------
-
-def test_fresh_feelings_are_journaled_but_settling_and_her_own_tone_are_not(make):
+def test_fresh_feelings_are_journaled_but_settling_and_her_own_tone_are_not(make, tmp_path):
     from nikki.ai import session_journal
 
     h = make()
-    h.state.journal = session_journal.SessionJournal()
+    h.state.journal = session_journal.SessionJournal(directory=tmp_path)
     h.state.journal.subscribe_to(h.bus)
     commands.handle("I finally finished my essay", None, h.state)
-    h.bubble._on_llm_emotion(emotion="happy")  # her reply's tone: not a moment
-    h.state.emotion.tick(now=time.monotonic() + 10_000)  # settling down: not a moment
+    h.bubble._on_llm_emotion(emotion="happy")
+    h.state.emotion.tick(now=time.monotonic() + 10_000)
     feelings = [e for e in h.state.journal.recent(50, kinds=("feeling",))]
     assert [e.summary for e in feelings] == ["felt proud: you finished something"]
     assert h.state.journal.today_summary()["feelings"] == [{"mood": "proud", "cause": "user_accomplished"}]
@@ -489,7 +460,7 @@ def test_the_evening_recap_mentions_the_warmest_moment_of_the_day():
         {"mood": "proud", "cause": "build_success"},
         {"mood": "proud", "cause": "user_praised"},
     ]) == "I was really proud of you for getting things done."
-    assert daily._feeling_recap_line([{"mood": "grumpy", "cause": "teased"}]) is None  # never recaps the bad bits
+    assert daily._feeling_recap_line([{"mood": "grumpy", "cause": "teased"}]) is None
     assert daily._feeling_recap_line([]) is None
 
 

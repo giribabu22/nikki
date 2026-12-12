@@ -19,8 +19,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 AFFECTION_FILE = DATA_DIR / "affection.json"
 
-# (score floor, level name). Level is the highest entry whose floor the
-# score meets; "best friend" is 80+.
 _LEVELS = [
     (0, "stranger"),
     (20, "acquaintance"),
@@ -29,17 +27,15 @@ _LEVELS = [
     (80, "best friend"),
 ]
 
-# Per-event score deltas. Keep these small: affection is a slow burn, not
-# a high score to farm.
 _EVENT_DELTAS = {
-    "tap": 0.5,           # every tap on the bubble
-    "conversation": 2.0,  # a finished listen -> respond cycle
-    "praise": 5.0,        # "good job" / "well done" / "proud of you"
-    "game_win": 4.0,      # beat the pet at a mini-game
-    "birthday": 10.0,     # it's your birthday
-    "holiday": 3.0,       # a holiday Nikki celebrates
-    "teased": -3.0,       # picked up and dragged around repeatedly
-    "ignored": -1.0,      # long stretches with no interaction at all
+    "tap": 0.5,
+    "conversation": 2.0,
+    "praise": 5.0,
+    "game_win": 4.0,
+    "birthday": 10.0,
+    "holiday": 3.0,
+    "teased": -3.0,
+    "ignored": -1.0,
 }
 
 _GREETINGS = {
@@ -50,18 +46,8 @@ _GREETINGS = {
     "best friend": ["Best friend alert!", "There you are, my best friend!"],
 }
 
-# Phase 6: a small set of pet-names Nikki can call you -- but only at the
-# top tier, so the nickname is a Best-Friend reward, not a default.
 _NICKNAMES = ["champ", "chief", "sunshine", "pal", "buddy", "legend"]
 
-# Character 2.0 Phase 5: declarative behavioral differences per tier (plan
-# section 9) -- formality, how often she teases *you* (distinct from the
-# existing "teased" event, which is you dragging/picking *her* up
-# repeatedly), whether personal callbacks are in-bounds, and how big a
-# celebration/reunion reads. A reference layer other phases can consult
-# (dialogue selection, the Character Brain's intensity choices) -- same
-# "documented now, consumed later" seam character.py's identity took in
-# Phase 1. Not consumed by any dialogue logic yet.
 RELATIONSHIP_STYLE = {
     "stranger": {
         "formality": "formal",
@@ -114,19 +100,17 @@ class Affection:
     def __init__(self, path=AFFECTION_FILE) -> None:
         self._path = path
         self._lock = threading.Lock()
-        self.score = 30.0  # start as a friendly acquaintance, not a stranger
+        self.score = 30.0
         self.last_seen = date.today()
         self._load()
 
     def _load(self) -> None:
-        # Phase 13: the unified save helper returns {} on missing/corrupt
-        # files, so the same default-keeping fallback applies.
         data = load_json(self._path, {})
         try:
             self.score = float(data.get("score", self.score))
             self.last_seen = date.fromisoformat(data.get("last_seen", self.last_seen.isoformat()))
         except (ValueError, TypeError):
-            pass  # malformed values -> keep defaults (.get() can't raise KeyError)
+            pass
 
     def _save(self) -> None:
         save_json_atomic(
@@ -187,8 +171,6 @@ class Affection:
             return None
         return random.choice(_NICKNAMES)
 
-
-# -- helpers for voice commands --------------------------------------------
 
 def describe_score(affection: Affection) -> str:
     """A short spoken summary of where the relationship stands."""

@@ -33,39 +33,26 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from nikki.core.save import load_jsonl, save_jsonl_atomic
 
 
-# Maximum number of turns kept (and handed to the model): about 20 complete
-# exchanges, enough for "what were we talking about yesterday" without the
-# token budget growing unbounded.
 _MAX_TURNS = 40
 
-# Lines Nikki speaks this close together belong to one reply: a streamed AI
-# answer arrives sentence by sentence, each say() blocking for its own
-# playback, so consecutive sentences land a few seconds apart.
 _MERGE_WINDOW_S = 20.0
 
-# A line spoken within this long of the user's last turn is the reply to it
-# (an AI answer can take a while to start: planner round trips, TTS warm-up).
 _REPLY_WINDOW_S = 90.0
 
-# An ambient remark the user speaks within this long of is kept as the
-# thing they're answering; older ones are dropped unheard.
 _AMBIENT_KEEP_S = 300.0
 
-# A pause this long between turns is marked in the history, so the model
-# knows "the interview" was yesterday, not a minute ago.
 _GAP_MARK_S = 30 * 60.0
 
-# Upper bound on the history text sent with each reply (~2k tokens): forty
-# turns of long explanations would otherwise cost more than the reply. The
-# newest turns are kept; older sessions survive as reflection's summaries.
 _MAX_HISTORY_CHARS = 8000
 
-# A yes/no this soon after Nikki asked something answers her question.
 _QUESTION_ANSWER_S = 120.0
+
+_SESSION_GAP_S = 3 * 3600.0
 
 
 @dataclass
@@ -73,7 +60,7 @@ class Turn:
     """One exchange: the speaker ('user' or 'assistant'), what was said,
     when (monotonic seconds, for merge/reply windows) and the wall-clock
     time it happened (persisted, for gap markers across restarts)."""
-    role: str        # 'user' or 'assistant'
+    role: str
     text: str
     timestamp: float = field(default_factory=time.monotonic)
     at: float = field(default_factory=time.time)
@@ -105,12 +92,11 @@ class ConversationContext:
         # ready to splice into the chat API call.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, on_turn_dropped: Callable[[Turn], None] | None = None) -> None:
         self._path = Path(path) if path is not None else None
         self._lock = threading.Lock()
-        # The latest unanswered ambient line, held back until the user
-        # either answers it (it becomes a turn) or it goes stale.
         self._ambient: Turn | None = None
+        self._on_turn_dropped = on_turn_dropped
         self._turns: list[Turn] = self._load()
 
     def _load(self) -> list[Turn]:
@@ -123,18 +109,12 @@ class ConversationContext:
             except (KeyError, TypeError, ValueError):
                 continue
             if role in ("user", "assistant") and text.strip():
-                # -inf: a turn from an earlier run never merges with, or
-                # counts as the prompt for, a line spoken in this one.
                 turns.append(Turn(role=role, text=text, timestamp=float("-inf"), at=at))
         return turns[-_MAX_TURNS:]
 
     def _save(self) -> None:
         if self._path is not None:
             save_jsonl_atomic(self._path, [{"role": t.role, "text": t.text, "at": t.at} for t in self._turns])
-
-    # ------------------------------------------------------------------
-    # Recording turns
-    # ------------------------------------------------------------------
 
     def add_user(self, text: str, now: float | None = None) -> None:
         """Record a user utterance -- after the ambient line it answers,
@@ -184,13 +164,20 @@ class ConversationContext:
             self._ambient = Turn(role="assistant", text=text, timestamp=now)
 
     def _trim(self) -> None:
-        """Keep at most _MAX_TURNS turns; drop oldest first."""
-        if len(self._turns) > _MAX_TURNS:
-            self._turns = self._turns[-_MAX_TURNS:]
-
-    # ------------------------------------------------------------------
-    # LLM history building
-    # ------------------------------------------------------------------
+        """Keep at most _MAX_TURNS turns; drop oldest first -- each dropped
+        user turn goes to on_turn_dropped before it's gone for good (called
+        under self._lock, like _save(); the callback is a single cheap
+        record() call, not worth restructuring every caller to avoid)."""
+        if len(self._turns) <= _MAX_TURNS:
+            return
+        dropped, self._turns = self._turns[:-_MAX_TURNS], self._turns[-_MAX_TURNS:]
+        if self._on_turn_dropped is not None:
+            for turn in dropped:
+                if turn.role == "user":
+                    try:
+                        self._on_turn_dropped(turn)
+                    except Exception:
+                        pass
 
     def build_history(
         self, max_turns: int = _MAX_TURNS, now: float | None = None, max_chars: int = _MAX_HISTORY_CHARS
@@ -202,6 +189,8 @@ class ConversationContext:
         A turn that follows a long pause -- or the oldest turn, when it's
         from a while ago -- is prefixed with how long ago / how much later
         it was, e.g. "[2 days ago] ...", so old exchanges read as old.
+        Turns before the current conversation (a _SESSION_GAP_S pause) keep
+        only what the user said, never Nikki's old replies.
         Empty assistant turns (Nikki said nothing) are skipped so the
         model doesn't see blank entries. Oldest turns are dropped once the
         text passes max_chars (the newest turn is always kept).
@@ -209,6 +198,13 @@ class ConversationContext:
         now = time.time() if now is None else now
         with self._lock:
             window = [t for t in self._turns[-max_turns:] if t.text.strip()]
+        session_start = len(window)
+        edge = now
+        for i in range(len(window) - 1, -1, -1):
+            if edge - window[i].at >= _SESSION_GAP_S:
+                break
+            session_start, edge = i, window[i].at
+        window = [t for i, t in enumerate(window) if i >= session_start or t.role == "user"]
         total = 0
         for keep_from in range(len(window) - 1, -1, -1):
             total += len(window[keep_from].text)

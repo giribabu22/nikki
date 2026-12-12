@@ -1,10 +1,10 @@
 """Semantic memory (Phase 6 of the Character 2.0 plan): "facts Nikki has
 learned" -- "user likes X", "user works with Y", "user prefers Z" -- kept
-distinct from habit memory (nikki/memory.py, repeated *behavior* patterns
+distinct from habit memory (nikki/ai/memory.py, repeated *behavior* patterns
 like "VS Code around 9am") and relationship memory (nikki/
 relationship_memory.py, one-time milestones). A fact is a (subject,
 predicate, value) triple plus the shared MemoryRecord safeguards
-(nikki/memory_record.py): source, confidence, importance, created_at,
+(nikki/ai/memory_record.py): source, confidence, importance, created_at,
 last_used_at.
 
 Facts were originally explicitly told only -- parse_remember_command() is a
@@ -42,17 +42,11 @@ SEMANTIC_MEMORY_FILE = DATA_DIR / "semantic_memory.json"
 
 _PASSIVE_MEMORY_ENV = "NIKKI_PASSIVE_MEMORY"
 
-# A fact is never forgotten just for being old *unless* it's this unused for
-# this long AND below the importance floor is_stale() checks -- see
-# prune_stale(). Facts default to a fairly high importance (see remember())
-# since "the user told me this directly" is a strong signal, so most facts
-# never hit this in practice; it exists so a long-abandoned or superseded
-# fact can still eventually be pruned rather than accumulating forever.
-_DEFAULT_MAX_UNUSED_S = 180 * 86400  # ~6 months
+_DEFAULT_MAX_UNUSED_S = 180 * 86400
 
-# (keywords, predicate) -- first match wins; a phrase matching none of these
-# still becomes a "note" fact rather than being dropped.
 _VERB_PREDICATES = (
+    (("decided to", "decided on", "chose", "went with", "picked", "settled on"), "decision"),
+    (("learned that", "learned", "found out that"), "lesson"),
     (("dislike", "hate", "can't stand", "don't like"), "dislikes"),
     (("like", "love", "enjoy"), "likes"),
     (("work with", "work on", "use", "working with", "working on"), "works_with"),
@@ -77,7 +71,7 @@ def parse_remember_command(text: str) -> tuple[str, str] | None:
         return None
     rest = text[idx + len(marker) :].strip(" .!?")
     if not rest or rest.lower() == "i":
-        return None  # "remember that i" / "remember that" with nothing else -- no content to store
+        return None
     rest_l = rest.lower()
     for keywords, predicate in _VERB_PREDICATES:
         for kw in keywords:
@@ -95,11 +89,6 @@ def passive_memory_enabled() -> bool:
     return os.getenv(_PASSIVE_MEMORY_ENV, "false").strip().lower() == "true"
 
 
-# (compiled pattern, predicate) -- deliberately narrow: stable
-# self-disclosure shapes only (name/job/location/pet), each captured group
-# trimmed at the first clause boundary so a run-on sentence doesn't get
-# swallowed whole. No "I'm/I feel X" pattern on purpose -- that shape is
-# dominated by transient mood statements ("I'm so tired"), not facts.
 _PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmy name is ([a-z][\w' -]{1,40})", re.I), "name"),
     (re.compile(r"\bi'?m called ([a-z][\w' -]{1,40})", re.I), "name"),
@@ -111,6 +100,11 @@ _PASSIVE_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\bmy birthday is ([\w' ,.-]{1,40})", re.I), "birthday"),
     (re.compile(r"\bmy (?:dog|cat|pet)'s name is ([\w' -]{1,40})", re.I), "pet_name"),
     (re.compile(r"\bmy (?:dog|cat|pet) is named ([\w' -]{1,40})", re.I), "pet_name"),
+)
+_PASSIVE_REASONED: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"\b(?:i|we)(?:'ve)? decided to ([\w' ,-]{3,140})", re.I), "decision"),
+    (re.compile(r"\bi(?:'ll| will) go with ([\w' ,-]{3,140})", re.I), "decision"),
+    (re.compile(r"\b(?:i|we) learned (?:that )?([\w' ,-]{3,140})", re.I), "lesson"),
 )
 _CLAUSE_BREAKS = (" and ", " but ", " so ", " because ", " which ", " who ")
 
@@ -148,6 +142,12 @@ def extract_passive_facts(text: str) -> list[tuple[str, str]]:
         value = _clean_value(match.group(1))
         if value and value.lower() not in ("i", "me", "my"):
             found.append((predicate, value))
+    for pattern, predicate in _PASSIVE_REASONED:
+        match = pattern.search(text)
+        if match:
+            value = match.group(1).strip(" ,")
+            if value:
+                found.append((predicate, value))
     return found
 
 
@@ -160,11 +160,6 @@ class SemanticMemoryStore:
         self._path = path
         self._lock = threading.Lock()
         self._facts: list[dict] = self._load()
-        # subject/predicate/value(lower) -> index in self._facts, so
-        # remember()'s "is this a duplicate?" check is a dict lookup instead
-        # of a linear scan over every stored fact. Rebuilt wholesale after
-        # any operation that removes/reorders entries (forget*) -- those are
-        # already O(n) by nature, so an O(n) rebuild alongside them is free.
         self._index: dict[tuple[str, str, str], int] = self._build_index()
 
     def _build_index(self) -> dict[tuple[str, str, str], int]:
@@ -268,6 +263,43 @@ class SemanticMemoryStore:
                 self._save()
         return removed
 
+    def correct_last(self, new_value: str, subject: str = "user") -> tuple[str, str] | None:
+        """Replace the value of the most recently added fact ("that's wrong,
+        it's X"), keeping its predicate. Returns (predicate, old value)."""
+        new_value = new_value.strip()
+        if not new_value:
+            return None
+        with self._lock:
+            for i in range(len(self._facts) - 1, -1, -1):
+                fact = self._facts[i]
+                if fact["subject"] == subject:
+                    old = fact["value"]
+                    fact["value"] = new_value
+                    fact["content"] = f"{subject} {fact['predicate']} {new_value}"
+                    fact["last_used_at"] = time.time()
+                    self._index = self._build_index()
+                    self._save()
+                    return fact["predicate"], old
+        return None
+
+    def forget_matching(self, term: str, subject: str = "user") -> int:
+        """Removes every fact whose predicate or value mentions `term`
+        (case-insensitive) -- "forget everything about X"."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            before = len(self._facts)
+            self._facts = [
+                f for f in self._facts
+                if not (f["subject"] == subject and needle in f"{f['predicate']} {f['value']}".lower())
+            ]
+            removed = before - len(self._facts)
+            if removed:
+                self._index = self._build_index()
+                self._save()
+        return removed
+
     def forget_last(self, subject: str = "user") -> str | None:
         """Removes the most recently added fact for `subject` -- "forget
         this" (Section 21 of the plan): a quick undo right after telling
@@ -311,8 +343,13 @@ class SemanticMemoryStore:
             by_predicate.setdefault(f["predicate"], []).append(f["value"])
         phrases = []
         for predicate, values in by_predicate.items():
-            verb = {"likes": "like", "dislikes": "dislike", "works_with": "work with", "prefers": "prefer", "note": "told me about"}.get(
-                predicate, predicate
-            )
+            verb_map = {
+                "likes": "like",
+                "dislikes": "dislike",
+                "works_with": "work with",
+                "prefers": "prefer",
+                "note": "told me about",
+            }
+            verb = verb_map.get(predicate, predicate)
             phrases.append(f"you {verb} {', '.join(values)}")
         return "Here's what I remember: " + "; ".join(phrases) + "."

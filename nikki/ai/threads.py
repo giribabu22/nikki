@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 WEATHER_PLACE = "weather_place"
 BREAK_OFFER = "break_offer"
@@ -34,8 +35,12 @@ MEETING_CHECKIN = "meeting_checkin"
 PRACTICE_OFFER = "practice_offer"
 CONFIRM = "confirm"
 AI_QUESTION = "ai_question"
+NOTE_CAPTURE = "note_capture"
+TODO_CAPTURE = "todo_capture"
+CONFIRM_SITUATION = "confirm_situation"
+TASK_STRIKE = "task_strike"
+SUGGESTION = "suggestion"
 
-# kind -> (expected answer, seconds the question stays open)
 THREAD_KINDS: dict[str, tuple[str, float]] = {
     WEATHER_PLACE: ("place", 120.0),
     BREAK_OFFER: ("yes_no", 600.0),
@@ -45,6 +50,11 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     PRACTICE_OFFER: ("yes_no", 1800.0),
     CONFIRM: ("yes_no", INTENT_CONFIRM_TIMEOUT_S),
     AI_QUESTION: ("free", 600.0),
+    NOTE_CAPTURE: ("free", 180.0),
+    TODO_CAPTURE: ("free", 180.0),
+    CONFIRM_SITUATION: ("yes_no", 600.0),
+    TASK_STRIKE: ("free", 4 * 3600.0),
+    SUGGESTION: ("yes_no", 15 * 60.0),
 }
 
 
@@ -95,7 +105,7 @@ class ThreadStore:
             expired = self._expire(now)
             current = self._threads[-1] if self._threads else None
         for thread in expired:
-            self._publish("thread_closed", thread=thread.kind, outcome="expired")
+            self._publish_closed(thread, "expired")
         return current
 
     def take(self, now: float | None = None) -> OpenThread | None:
@@ -106,18 +116,39 @@ class ThreadStore:
             expired = self._expire(now)
             current = self._threads.pop() if self._threads else None
         for thread in expired:
-            self._publish("thread_closed", thread=thread.kind, outcome="expired")
+            self._publish_closed(thread, "expired")
         return current
 
     def finish(self, thread: OpenThread, outcome: str) -> None:
-        self._publish("thread_closed", thread=thread.kind, outcome=outcome)
+        self._publish_closed(thread, outcome)
+
+    def _publish_closed(self, thread: OpenThread, outcome: str) -> None:
+        extra = {"context": dict(thread.context)} if thread.context else {}
+        self._publish("thread_closed", thread=thread.kind, outcome=outcome, **extra)
 
     def clear(self) -> None:
         with self._lock:
             self._threads.clear()
 
+    def update_active_context(
+        self,
+        kind: str | None = None,
+        now: float | None = None,
+        **updates: Any,
+    ) -> OpenThread | None:
+        """Merge updates into the newest unexpired thread's context."""
+        now = time.time() if now is None else now
+        with self._lock:
+            expired = self._expire(now)
+            current = self._threads[-1] if self._threads else None
+            if current is not None and (kind is None or current.kind == kind):
+                current.context.update(updates)
+            else:
+                current = None
+        for thread in expired:
+            self._publish_closed(thread, "expired")
+        return current
 
-# -- answer parsing -----------------------------------------------------------
 
 _UNSURE = ("not sure", "don't know", "dont know", "maybe")
 _NO = ("no", "nope", "nah", "not now", "not yet", "later", "no thanks", "not really",

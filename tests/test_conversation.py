@@ -1,5 +1,4 @@
 import threading
-import pytest
 from nikki.ai.conversation import (
     _AMBIENT_KEEP_S,
     _MAX_TURNS,
@@ -28,7 +27,7 @@ class TestRollingWindow:
             ctx.add_user(f"msg {i}")
         history = ctx.build_history()
         assert len(history) == _MAX_TURNS
-        assert history[-1]["content"] == f"msg {_MAX_TURNS + 4}"  # oldest dropped, newest kept
+        assert history[-1]["content"] == f"msg {_MAX_TURNS + 4}"
 
     def test_blank_assistant_excluded(self):
         ctx = ConversationContext()
@@ -84,7 +83,7 @@ class TestAddSpoken:
     def test_merge_window_follows_the_latest_sentence(self):
         ctx = ConversationContext()
         ctx.add_user("tell me a long one", now=99.0)
-        for i in range(4):  # a long reply: each sentence restarts the window
+        for i in range(4):
             ctx.add_spoken(f"S{i}.", now=100.0 + i * (_MERGE_WINDOW_S - 1))
         assert [m["content"] for m in ctx.build_history()][1:] == ["S0. S1. S2. S3."]
 
@@ -160,7 +159,7 @@ class TestPersistence:
         path = tmp_path / "conversation.jsonl"
         ConversationContext(path).add_user("hello", now=10.0)
         again = ConversationContext(path)
-        again.add_spoken("Nice song!", now=11.0)  # not a reply to last run's turn
+        again.add_spoken("Nice song!", now=11.0)
         assert [m["role"] for m in again.build_history()] == ["user"]
 
     def test_clear_wipes_the_file_too(self, tmp_path):
@@ -195,3 +194,53 @@ class TestGapMarkers:
         ctx.add_user("hi")
         ctx.add_user("how are you")
         assert [m["content"] for m in ctx.build_history()] == ["hi", "how are you"]
+
+
+class TestTurnDroppedCallback:
+    """Phase 2: a turn _trim() permanently drops from the live window is
+    handed to on_turn_dropped -- NikkiState wires this to episodic_memory
+    (kind "conversation"), which is what llm.py's talked_about reads back,
+    so a dropped topic survives past the window instead of vanishing."""
+
+    def test_dropped_user_turns_are_reported_oldest_first(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")
+
+        assert [t.text for t in dropped] == ["msg 0", "msg 1", "msg 2"]
+        assert all(t.role == "user" for t in dropped)
+
+    def test_assistant_turns_are_never_reported(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"q{i}")
+            ctx.add_assistant(f"a{i}")
+
+        assert dropped and all(t.role == "user" for t in dropped)
+
+    def test_nothing_is_reported_before_the_cap_is_reached(self):
+        dropped = []
+        ctx = ConversationContext(on_turn_dropped=dropped.append)
+        for i in range(_MAX_TURNS):
+            ctx.add_user(f"msg {i}")
+        assert dropped == []
+
+    def test_a_raising_callback_does_not_break_trimming(self):
+        def boom(_turn):
+            raise RuntimeError("disk full")
+
+        ctx = ConversationContext(on_turn_dropped=boom)
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")
+
+        history = ctx.build_history()
+        assert len(history) == _MAX_TURNS
+        assert history[-1]["content"] == f"msg {_MAX_TURNS + 2}"
+
+    def test_no_callback_configured_is_the_existing_behaviour(self):
+        ctx = ConversationContext()
+        for i in range(_MAX_TURNS + 3):
+            ctx.add_user(f"msg {i}")
+        assert len(ctx.build_history()) == _MAX_TURNS

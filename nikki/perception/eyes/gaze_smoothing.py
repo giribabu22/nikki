@@ -67,7 +67,6 @@ class GazeOneEuroFilter:
             dt = max(1e-4, timestamp - self._last_time)
         self._last_time = timestamp
 
-        # Derivative
         if self._last_raw_val is None:
             d_val = 0.0
         else:
@@ -95,9 +94,9 @@ class GazeSnapshot:
     y: float
     raw_x: float
     raw_y: float
-    velocity_x: float  # units / sec
-    velocity_y: float  # units / sec
-    velocity: float    # Euclidean velocity (units / sec)
+    velocity_x: float
+    velocity_y: float
+    velocity: float
     confidence: float
     timestamp: float
     sample_count: int
@@ -120,9 +119,7 @@ class GazeSmoother:
 
     def update(self, estimate: GazeEstimate) -> GazeSnapshot:
         """Processes an incoming raw GazeEstimate and returns a smoothed GazeSnapshot."""
-        # Low confidence estimate (e.g. blink) does not corrupt the filter state
         if estimate.confidence < 0.1:
-            # When eyes close / confidence zero, return position frozen with 0 velocity & degraded confidence
             last_x = self._last_snapshot.x if self._last_snapshot else estimate.x
             last_y = self._last_snapshot.y if self._last_snapshot else estimate.y
             snap = GazeSnapshot(
@@ -143,7 +140,6 @@ class GazeSmoother:
         smoothed_x = self.filter_x.filter(estimate.x, estimate.timestamp)
         smoothed_y = self.filter_y.filter(estimate.y, estimate.timestamp)
 
-        # Compute velocity relative to previous estimate if available
         if self.history:
             prev = self.history[-1]
             dt = max(1e-4, estimate.timestamp - prev.timestamp)

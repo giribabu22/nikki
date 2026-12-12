@@ -1,4 +1,4 @@
-"""Cross-cutting constants + helpers shared by ui.py's mixin modules (kept
+"""Cross-cutting constants + helpers shared by the Bubble's mixin modules (kept
 here rather than duplicated so each mixin file that needs one of these
 imports the same single source of truth)."""
 from __future__ import annotations
@@ -8,20 +8,18 @@ from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 
 from nikki.avatar import sprites
 
-_SIZE = 64  # fallback drawn-face widget size, used only if sprite assets are missing
+_SIZE = 64
 _SPRITE_W, _SPRITE_H = sprites.FRAME_SIZE
-# The 3D avatar's widget (ui_avatar_3d.py): narrower and taller than the
-# sprite frame, so a full-height model stands at a readable size.
-_AVATAR_3D_W, _AVATAR_3D_H = 120, 180
-_ANIM_TICK_MS = 33  # ~30fps
-_CELEBRATE_DURATION_S = 3.0  # game_win: how long the confetti burst overlay stays up
+_AVATAR_3D_W, _AVATAR_3D_H = 220, 300
+_ANIM_TICK_MS = 33
+_CELEBRATE_DURATION_S = 3.0
 
 _COLORS = {
-    "idle": QColor(66, 133, 244),  # blue
-    "listening": QColor(234, 67, 53),  # red
-    "thinking": QColor(251, 188, 5),  # yellow
-    "speaking": QColor(52, 168, 83),  # green
-    "reacting": QColor(155, 81, 224),  # purple
+    "idle": QColor(66, 133, 244),
+    "listening": QColor(234, 67, 53),
+    "thinking": QColor(251, 188, 5),
+    "speaking": QColor(52, 168, 83),
+    "reacting": QColor(155, 81, 224),
 }
 
 

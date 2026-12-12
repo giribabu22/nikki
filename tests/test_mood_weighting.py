@@ -1,4 +1,4 @@
-"""Tests for nikki/mood_weighting.py -- the Phase 3 context-driven mood engine."""
+"""Tests for nikki/ai/mood_weighting.py -- the Phase 3 context-driven mood engine."""
 import pytest
 
 from nikki.ai import moods
@@ -22,9 +22,6 @@ class _WeightMaxRng:
     def choices(self, population, weights, k=1):
         self.seen = list(zip(population, weights))
         return [max(self.seen, key=lambda pw: pw[1])[0]]
-
-
-# -- needs -> mood shifts -------------------------------------------------
 
 
 def test_high_sleepiness_raises_sleepy(needs):
@@ -57,9 +54,6 @@ def test_resting_needs_shift_nothing(needs):
     assert needs_adjustments(needs) == {}
 
 
-# -- event -> mood shifts ------------------------------------------------
-
-
 def test_music_raises_playful_and_excited():
     adj = event_adjustments({"music"})
     assert adj.get("playful", 0.0) > 0
@@ -81,9 +75,6 @@ def test_unknown_events_are_ignored():
     assert event_adjustments({"spaceship_landing"}) == {}
 
 
-# -- assembled table -----------------------------------------------------
-
-
 def test_assemble_weights_shifts_sleepy_up_and_excited_down(needs):
     needs._values["sleepiness"] = 95.0
     weights = assemble_weights(12, needs, set())
@@ -99,18 +90,13 @@ def test_assemble_weights_music_raises_playful(needs):
 
 
 def test_weights_never_go_negative(needs):
-    needs._values["sleepiness"] = 0.0  # fully rested: sleepy gets hammered
+    needs._values["sleepiness"] = 0.0
     needs._values["excitement"] = 0.0
     weights = assemble_weights(12, needs, {"music", "notification", "battery_low"})
     assert all(w >= 0.0 for w in weights.values())
 
 
-# -- pick / startup consume the context table ----------------------------
-
-
 def test_pick_mood_prefers_context_bumped_mood(needs):
-    # At night (hour 3) sleepy is already favored; the needs bump on top
-    # must make it dominate a max-weight pick.
     needs._values["sleepiness"] = 95.0
     rng = _WeightMaxRng()
     picked = pick_mood("happy", 3, needs, set(), rng=rng)
@@ -120,7 +106,6 @@ def test_pick_mood_prefers_context_bumped_mood(needs):
 
 
 def test_pick_mood_music_prefers_playful_in_evening(needs):
-    # Evening already leans playful; music playing pushes it over the top.
     rng = _WeightMaxRng()
     assert pick_mood("happy", 19, needs, {"music"}, rng=rng) == "playful"
 
@@ -137,13 +122,7 @@ def test_startup_mood_valid_with_context(needs):
         assert startup_mood(hour, needs, {"battery_low"}) in moods.MOODS
 
 
-# -- RecentEvents bus tracking -------------------------------------------
-
-
 def test_recent_events_tracks_music_state_playing():
-    # Audit fix: the mood engine now listens to the sensor truth
-    # ("music_state" with a playing payload), not the gated "music"
-    # dance-reaction event.
     from PySide6.QtCore import QCoreApplication
 
     from nikki.core.bus import EventBus
@@ -158,7 +137,6 @@ def test_recent_events_tracks_music_state_playing():
 
 
 def test_recent_events_ignores_music_stopped():
-    # A stopped song (playing=False) must not start the mood window.
     from PySide6.QtCore import QCoreApplication
 
     from nikki.core.bus import EventBus
@@ -172,9 +150,6 @@ def test_recent_events_ignores_music_stopped():
 
 
 def test_recent_events_ignores_old_dance_reaction_event():
-    # Negative regression guard (audit fix): the "music" event is the
-    # gated dance-reaction event for the Phase 9 table, NOT the sensor
-    # truth -- it must never start the mood engine's music window.
     from PySide6.QtCore import QCoreApplication
 
     from nikki.core.bus import EventBus
@@ -183,7 +158,7 @@ def test_recent_events_ignores_old_dance_reaction_event():
     bus = EventBus()
     events = RecentEvents()
     events.subscribe_to(bus)
-    bus.publish("music")  # the old (now-unsubscribed) event name
+    bus.publish("music")
     assert "music" not in events.active()
 
 
@@ -207,13 +182,10 @@ def test_recent_events_window_expires(monkeypatch):
     now = 1000.0
     monkeypatch.setattr(mw.time, "monotonic", lambda: now)
     events = RecentEvents()
-    events._note("music")  # recorded at t=1000, music window is 600s
+    events._note("music")
     assert events.active() == {"music"}
-    now = 1601.0  # just past the window
+    now = 1601.0
     assert events.active() == set()
-
-
-# -- surfacing recent context to the user -----------------------------------
 
 
 def test_context_summary_empty_when_nothing_recent():

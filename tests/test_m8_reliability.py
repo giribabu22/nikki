@@ -68,14 +68,11 @@ class _NoHands(_Faces):
         return SimpleNamespace(multi_hand_landmarks=None, multi_handedness=None)
 
 
-# -- the bystander guard ------------------------------------------------------------
-
-
 @pytest.mark.parametrize("faces, expected", [
-    ([2, 2, 2], True),               # three double frames in a row
-    ([2, 2, 1, 2, 2], False),        # never three in a row: a flicker, not a person
-    ([2, 2, 2] + [1] * 14, True),    # not yet back long enough
-    ([2, 2, 2] + [1] * 15, False),   # back to one face
+    ([2, 2, 2], True),
+    ([2, 2, 1, 2, 2], False),
+    ([2, 2, 2] + [1] * 14, True),
+    ([2, 2, 2] + [1] * 15, False),
 ])
 def test_crowd_hysteresis(faces, expected):
     crowded, multi, single = False, 0, 0
@@ -91,7 +88,7 @@ def test_a_second_person_pauses_all_control_and_says_so():
     face_mesh, hands = _Faces([2, 2, 2] + [1] * 15), _NoHands()
     results = [controller._step(frame, hands, face_mesh, 100.0 + i / 30) for i in range(18)]
 
-    assert results[2] == (None, None) and controller.paused_for_others is False  # resumed by the end
+    assert results[2] == (None, None) and controller.paused_for_others is False
     assert controller.bus.named().count("gesture_paused") == 1
     assert controller.bus.named().count("gesture_resumed") == 1
     assert controller._mouse.moves == []
@@ -107,10 +104,7 @@ def test_while_paused_the_cursor_is_never_steered(monkeypatch):
     for i in range(10):
         controller._step(frame, _NoHands(), face_mesh, 100.0 + i / 30)
     assert controller.paused_for_others
-    assert set(steered[2:]) == {None}  # no head angles once paused
-
-
-# -- camera recovery -----------------------------------------------------------------
+    assert set(steered[2:]) == {None}
 
 
 class _Camera:
@@ -122,7 +116,7 @@ class _Camera:
             return False, None
         self.frames -= 1
         if self.frames == 0 and self.controller is not None:
-            self.controller._stop_event.set()  # end the run after the good frames
+            self.controller._stop_event.set()
         return True, np.zeros((48, 64, 3), dtype=np.uint8)
 
     def release(self):
@@ -155,16 +149,13 @@ def test_stopping_during_recovery_ends_quietly(monkeypatch):
     monkeypatch.setattr(gestures, "_make_face_mesh", lambda: _Faces([]))
     monkeypatch.setattr(gestures, "_MAX_READ_FAILURES", 2)
     monkeypatch.setattr(gestures, "_READ_RETRY_S", 0.0)
-    def stop_while_waiting(_timeout):  # "stop" arrives while waiting to retry
+    def stop_while_waiting(_timeout):
         controller._stop_event.set()
         return True
 
     monkeypatch.setattr(controller._stop_event, "wait", stop_while_waiting)
     controller._run()
     assert controller.bus.events[-1] == (gestures.GESTURE_CONTROL_STOPPED_EVENT, {"reason": "stopped"})
-
-
-# -- what Nikki says, and the HUD ------------------------------------------------------
 
 
 def _bubble(monkeypatch, running=True, paused=False):

@@ -1,12 +1,30 @@
 """Tests for the Gold Opportunity analysis module."""
 
 import unittest
-from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from nikki.companion import gold_opportunity
-from nikki.companion.gold_opportunity import GoldWatcher, analyze_gold_opportunity, calculate_smart_buy_score, evaluate_gold_notifications, fetch_gold_price_history, get_daily_price_drops, get_drop_from_peaks, get_moving_average_signals, get_suggested_action, get_time_based_lows, gold_opportunity_summary_text, run_hourly_gold_check
+from nikki.companion.gold_opportunity import (
+    GoldWatcher,
+    analyze_gold_opportunity,
+    calculate_gold_total,
+    calculate_smart_buy_score,
+    convert_gold_price,
+    evaluate_gold_notifications,
+    fetch_gold_price_history,
+    get_carat_rates,
+    get_city_comparison,
+    get_daily_price_drops,
+    get_drop_from_peaks,
+    get_moving_average_signals,
+    get_suggested_action,
+    get_time_based_lows,
+    gold_opportunity_summary_text,
+    load_gold_config,
+    run_hourly_gold_check,
+    save_gold_config,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +49,6 @@ class TestGoldOpportunity(unittest.TestCase):
 
     def test_daily_price_drops(self):
         history = fetch_gold_price_history(days=30)
-        # Set all records prior to current hour to 10000.0, and current to 9600.0 (4% drop)
         for item in history[:-1]:
             item["price"] = 10000.0
         history[-1]["price"] = 9600.0
@@ -112,8 +129,69 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertIn("smart_buy_score", res)
         watcher.stop()
 
+    def test_gold_config_save_and_load(self):
+        cfg = load_gold_config()
+        self.assertIn("location", cfg)
+        self.assertIn("target_price", cfg)
+        self.assertIn("carat", cfg)
 
-# -- honesty about what is live and what is simulated ------------------------------
+        saved = save_gold_config({"target_price": 9100.0, "location": "Mumbai"})
+        self.assertEqual(saved["target_price"], 9100.0)
+        self.assertEqual(saved["location"], "Mumbai")
+
+        reloaded = load_gold_config()
+        self.assertEqual(reloaded["target_price"], 9100.0)
+        self.assertEqual(reloaded["location"], "Mumbai")
+
+        save_gold_config({"target_price": 8500.0, "location": "Hyderabad"})
+
+    def test_carat_conversions(self):
+        base_24k = 8400.0
+        p_22k = convert_gold_price(base_24k, "22k")
+        p_18k = convert_gold_price(base_24k, "18k")
+        p_14k = convert_gold_price(base_24k, "14k")
+
+        self.assertAlmostEqual(p_22k, round(8400.0 * 22 / 24, 2), places=1)
+        self.assertAlmostEqual(p_18k, round(8400.0 * 18 / 24, 2), places=1)
+        self.assertAlmostEqual(p_14k, round(8400.0 * 14 / 24, 2), places=1)
+
+        rates = get_carat_rates(base_24k)
+        self.assertEqual(rates["24k"], 8400.0)
+        self.assertEqual(rates["22k"], p_22k)
+
+    def test_city_comparison(self):
+        comp = get_city_comparison(carat="24k", base_price=8450.0)
+        self.assertIsInstance(comp, list)
+        self.assertGreaterEqual(len(comp), 5)
+        cities = [item["city"] for item in comp]
+        self.assertIn("Hyderabad", cities)
+        self.assertIn("Mumbai", cities)
+        self.assertIn("Dubai (UAE)", cities)
+
+    def test_total_purchase_calculator(self):
+        calc = calculate_gold_total(
+            weight_grams=8.0,
+            price_per_gram=8000.0,
+            carat="22k",
+            making_charge_pct=10.0,
+            gst_pct=3.0,
+            hallmark_fee=45.0,
+        )
+        self.assertEqual(calc["weight_grams"], 8.0)
+        self.assertEqual(calc["metal_value"], 64000.0)
+        self.assertEqual(calc["making_charge_amount"], 6400.0)
+        self.assertEqual(calc["subtotal"], 70400.0)
+        self.assertEqual(calc["gst_amount"], 2112.0)
+        self.assertEqual(calc["hallmark_fee"], 53.1)
+        self.assertEqual(calc["grand_total"], 72565.1)
+        self.assertIn("preset_breakdown", calc)
+        self.assertIn("spoken_summary", calc)
+        self.assertIn("72,565", calc["spoken_summary"])
+
+    def test_summary_text_with_weight(self):
+        summary = gold_opportunity_summary_text(weight_grams=8.0, carat="22k")
+        self.assertIn("8g of 22K jewellery", summary)
+        self.assertIn(gold_opportunity.SIMULATION_NOTE, summary)
 
 
 def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeypatch):
@@ -128,7 +206,7 @@ def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeyp
 
 
 def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price():
-    analysis = analyze_gold_opportunity()  # the autouse fixture makes the live fetch fail
+    analysis = analyze_gold_opportunity()
     summary = gold_opportunity_summary_text()
 
     assert analysis["price_is_live"] is False
@@ -137,11 +215,19 @@ def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price(
     assert gold_opportunity.SIMULATION_NOTE in summary
 
 
-def test_the_dashboard_says_it_is_a_simulation():
-    from pathlib import Path
+def test_the_gold_page_says_it_is_a_simulation():
+    import inspect
 
-    html = (Path(gold_opportunity.__file__).resolve().parents[2] / "gold_dashboard.html").read_text(encoding="utf-8")
-    assert "Simulated data" in html and "Real-Time Price Analytics" not in html
+    from nikki.ui import ui_hub_pages
+
+    source = inspect.getsource(ui_hub_pages.GoldPage)
+    assert "SIMULATION_NOTE" in source and "simulated history" in source
+
+
+def test_analysis_carries_a_30_day_trend():
+    analysis = gold_opportunity.analyze_gold_opportunity(override_current_price=7500.0)
+    assert len(analysis["trend_30d"]) == 30
+    assert analysis["trend_30d"][-1] == analysis["current_price"]
 
 
 if __name__ == "__main__":

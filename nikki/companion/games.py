@@ -135,7 +135,7 @@ def rock_paper_scissors(listen_fn, say_fn, rng=None) -> bool:
     rng = rng or random
     moves = {"rock": "rock", "paper": "paper", "scissors": "scissors"}
     say_fn("Rock, paper, or scissors? Say your move.")
-    for _ in range(3):  # a few tries to catch a fumbled answer
+    for _ in range(3):
         choice = None
         for word in moves:
             if word in (listen_fn() or "").lower():
@@ -186,11 +186,64 @@ def rock_paper_scissors_camera(capture_fn, say_fn, rng=None) -> bool:
     return False
 
 
-# --- Phase 10 games (Close-Friend gate in commands.py) --------------------
+_RPS_BEATS = {"rock": "scissors", "scissors": "paper", "paper": "rock"}
+_RPS_WORDS = {"rock": "rock", "stone": "rock", "paper": "paper", "scissors": "scissors", "scissor": "scissors"}
+
+
+def parse_rps_move(text: str | None) -> str | None:
+    """rock / paper / scissors from a spoken answer ("stone" and "scissor"
+    count), or None."""
+    for word in re.findall(r"[a-z]+", (text or "").lower()):
+        if word in _RPS_WORDS:
+            return _RPS_WORDS[word]
+    return None
+
+
+def rock_paper_scissors_match(capture_fn, listen_fn, say_fn, rng=None, first_to: int = 2, max_rounds: int = 5) -> bool:
+    """A best-of-three match. Each round counts down ("Rock, paper,
+    scissors... shoot!") and only then reads your hand with capture_fn
+    (None without a camera): starting to watch the moment she asked used to
+    catch a hand resting in view as "paper" before you'd thrown anything.
+    If the camera can't see a clear shape, you can just say your move.
+    Returns True if you won the match."""
+    rng = rng or random
+    moves = ("rock", "paper", "scissors")
+    you = me = 0
+    say_fn(f"First to {first_to} wins. Get your hand ready!")
+    for _ in range(max_rounds):
+        say_fn("Rock, paper, scissors... shoot!")
+        choice = capture_fn() if capture_fn is not None else None
+        if choice not in moves:
+            say_fn("I couldn't see your hand. Just say it: rock, paper, or scissors?" if capture_fn is not None
+                   else "Rock, paper, or scissors?")
+            choice = parse_rps_move(listen_fn())
+        if choice is None:
+            say_fn("I missed that one, let's go again.")
+            continue
+        pet = rng.choice(moves)
+        if choice == pet:
+            say_fn(f"We both threw {choice}. Tie!")
+        elif _RPS_BEATS[choice] == pet:
+            you += 1
+            say_fn(f"Your {choice} beats my {pet}! That's {you} to {me}.")
+        else:
+            me += 1
+            say_fn(f"My {pet} beats your {choice}. That's {you} to {me}.")
+        if you >= first_to or me >= first_to:
+            break
+    if you > me:
+        say_fn(f"You win the match, {you} to {me}! Rematch any time.")
+        return True
+    if me > you:
+        say_fn(f"I win, {me} to {you}! Want a rematch?")
+        return False
+    say_fn(f"It's a draw, {you} all. Good game!")
+    return False
+
 
 _NUMBER_NAMES = {value: name for name, value in _NUMBER_WORDS.items()}
 _HIDING_SPOTS = ["behind the bookshelf", "under the desk", "in the closet", "behind the curtains"]
-_MEMORY_POOL = [1, 2, 3, 4]  # spoken as one/two/three/four
+_MEMORY_POOL = [1, 2, 3, 4]
 
 
 def parse_number_sequence(text: str | None) -> list[int]:
@@ -322,7 +375,7 @@ def target_shoot_camera(watch_fn, say_fn, window: tuple[float, float] = (0.4, 2.
     say_fn("Quick draw! I'll say Target -- then point your finger like a gun, not too early, not too late.")
     say_fn("Target!")
     low, high = window
-    elapsed = watch_fn(max_wait_s=high + 1.0)  # a little slack past the window so "too slow" is distinguishable from "never happened"
+    elapsed = watch_fn(max_wait_s=high + 1.0)
     if elapsed is None:
         say_fn("You didn't take the shot!")
         return False

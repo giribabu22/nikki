@@ -75,7 +75,7 @@ def _worker(state, monkeypatch, heard):
     worker.level_meter = SimpleNamespace(start=lambda: None, stop=lambda: None)
     worker._last_exchange_at = float("-inf")
     worker._needs_reauth = lambda: False
-    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (bubble.tts.perform(text, mood, **kw) if mood is not None else bubble.tts.say(text, **kw)))
+    worker.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: bubble.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: bubble.tts.perform(text, emotion, **kw))
     monkeypatch.setattr(bubble.stt, "listen", lambda **_k: heard.pop(0))
     return worker
 
@@ -84,29 +84,22 @@ def _spoken(state):
     return [e.summary for e in state.journal.recent(100, kinds=("nikki_said",))]
 
 
-# -- (a) --------------------------------------------------------------------------
-
-
 def test_a_question_is_answered_by_the_next_tap(state, voice, monkeypatch):
     worker = _worker(state, monkeypatch, heard=["yes"])
-    # Nikki's break nudge asked the question (ui_reactions._on_break_suggested).
     state.threads.open(threads.BREAK_OFFER, "Want to take a quick stretch or water break?")
 
     worker._listen_and_respond(browser=None)
 
     assert state.needs.applied == ["took_break"]
-    assert "Hi there!" not in _spoken(state)  # the tap was the answer, not a new hello
+    assert "Hi there!" not in _spoken(state)
     assert state.threads.active() is None
-
-
-# -- (b) --------------------------------------------------------------------------
 
 
 def test_command_and_ambient_lines_reach_journal_and_llm_history(state, voice, monkeypatch):
     monkeypatch.setattr(commands.system_control, "say_current_time", lambda: tts.say("It's 3 PM."))
 
     commands.handle("what time is it", None, state)
-    tts.perform("Ooh, nice song!", "playful")  # what _say_ambient does for a music remark
+    tts.perform("Ooh, nice song!", "playful")
 
     journal = [(e.kind, e.summary) for e in state.journal.recent(100)]
     assert ("user_said", "what time is it") in journal
@@ -119,20 +112,17 @@ def test_command_and_ambient_lines_reach_journal_and_llm_history(state, voice, m
     assert "It's 3 PM." in assistant and "Ooh, nice song!" in assistant
 
 
-# -- (c) --------------------------------------------------------------------------
-
-
 def test_no_greeting_within_90_seconds_of_the_last_exchange(state, voice, monkeypatch):
     worker = _worker(state, monkeypatch, heard=["hello", "hello again", "hello once more"])
     monkeypatch.setattr(bubble, "handle", lambda *_a, **_k: None)
     greetings = []
     state.bus.subscribe("greeted", lambda **_k: greetings.append(1))
 
-    worker._listen_and_respond(browser=None)  # first tap: greeted
-    worker._listen_and_respond(browser=None)  # seconds later: straight to listening
+    worker._listen_and_respond(browser=None)
+    worker._listen_and_respond(browser=None)
     assert len(greetings) == 1
 
-    worker._last_exchange_at -= bubble._GREETING_QUIET_S + 1  # a while later
+    worker._last_exchange_at -= bubble._GREETING_QUIET_S + 1
     worker._listen_and_respond(browser=None)
     assert len(greetings) == 2
 
@@ -171,7 +161,7 @@ def test_silent_greeting_still_marks_the_first_nickname_milestone(state, voice, 
 
 
 def test_a_tap_while_the_speech_model_is_still_loading_says_so_instead_of_hanging(state, voice, monkeypatch):
-    worker = _worker(state, monkeypatch, heard=[])  # any listen would pop from an empty list and fail
+    worker = _worker(state, monkeypatch, heard=[])
     monkeypatch.setattr(bubble.stt, "ready", lambda: False)
     statuses = []
     state.bus.subscribe("state_changed", lambda status="", **_k: statuses.append(status))

@@ -8,8 +8,8 @@ every time Google changed a CSS class name.
 """
 from __future__ import annotations
 
+import time
 import os
-import random
 import webbrowser
 
 import requests
@@ -24,13 +24,12 @@ try:
 except ImportError:
     GoogleTranslator = None
 
+from nikki.core import config
 from nikki.interaction import tts
 
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Nikki-assistant/2.0)"}
-# "translate X" target language. Default was hardcoded to Telugu (the
-# original project's audience); now configurable via .env, default kept.
-_TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "te")
+_TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "en")
 
 
 def open_search(query: str) -> None:
@@ -38,16 +37,33 @@ def open_search(query: str) -> None:
     webbrowser.open(f"https://www.google.com/search?q={requests.utils.quote(query)}")
 
 
+_WEATHER_TTL_S = 600.0
+_weather_cache: dict[str, tuple[float, str]] = {}
+
+
 def weather_line(place: str) -> str | None:
     """Same wttr.in fetch as weather() but silent -- returns the line instead
-    of speaking it, so nikki/daily.py's morning briefing can fold it into a
-    longer spoken summary without a separate, overlapping utterance."""
+    of speaking it, so nikki/companion/daily.py's morning briefing can fold it into a
+    longer spoken summary without a separate, overlapping utterance.
+
+    A reading under ten minutes old is reused rather than refetched. wttr.in
+    answers an unknown place (or an outage) with a 200 and an error page, so
+    HTML or a multi-line body is treated as a failed fetch instead of being
+    read out as the weather."""
+    key = place.strip().lower()
+    cached = _weather_cache.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _WEATHER_TTL_S:
+        return cached[1]
     try:
         resp = requests.get(f"https://wttr.in/{requests.utils.quote(place)}?format=3", timeout=8)
         resp.raise_for_status()
-        return resp.text.strip()
+        text = resp.text.strip()
     except requests.RequestException:
         return None
+    if not text or "<" in text or len(text.splitlines()) > 1 or text.lower().startswith("unknown location"):
+        return None
+    _weather_cache[key] = (time.monotonic(), text)
+    return text
 
 
 def weather(place: str) -> str | None:
@@ -85,7 +101,6 @@ def who_is(query: str) -> str | None:
         if not extract:
             tts.say(f"I couldn't find anything on {query}.")
             return None
-        # Trim to at most 2 sentences so the reply stays concise.
         sentences = [s.strip() for s in extract.split(".") if s.strip()]
         summary = ". ".join(sentences[:2]) + "."
         tts.say(summary)
@@ -103,7 +118,6 @@ def time_in(place: str) -> str | None:
     if not place:
         tts.say("Time in where?")
         return None
-    # Primary: worldtimeapi.org fuzzy search
     try:
         resp = requests.get(
             f"https://worldtimeapi.org/api/timezone/{requests.utils.quote(place.replace(' ', '_'))}",
@@ -114,7 +128,6 @@ def time_in(place: str) -> str | None:
             data = resp.json()
             dt_str = data.get("datetime", "")
             if dt_str:
-                # datetime format: "2024-08-17T14:30:00.123456+05:30"
                 from datetime import datetime
                 try:
                     dt = datetime.fromisoformat(dt_str)
@@ -125,7 +138,6 @@ def time_in(place: str) -> str | None:
                     pass
     except requests.RequestException:
         pass
-    # Fallback: Google scrape via BeautifulSoup
     if BeautifulSoup is None:
         tts.say("Time lookup requires beautifulsoup4 to be installed.")
         return None
@@ -151,37 +163,41 @@ def time_in(place: str) -> str | None:
 
 
 def news_today() -> str | None:
-    """Fetch the top 3 headlines. Tries GNews API (no-key, public feed)
-    first, then falls back to NDTV scraping for robustness. Returns a
-    spoken summary of up to 3 distinct headlines."""
+    """Fetch top 3 global headlines from public English RSS feeds (or GNews if API key/mock provides JSON)."""
+    import xml.etree.ElementTree as ET
+
     headlines: list[str] = []
-
-    # Primary: GNews public RSS feed (no API key, reliable)
-    try:
-        resp = requests.get(
-            "https://gnews.io/api/v4/top-headlines?lang=en&country=in&max=5&apikey=demo",
-            headers=_HEADERS, timeout=6,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            for article in data.get("articles", [])[:3]:
-                title = (article.get("title") or "").strip()
-                if title:
-                    headlines.append(title)
-    except requests.RequestException:
-        pass
-
-    # Fallback: NDTV scrape
-    if not headlines and BeautifulSoup is not None:
+    rss_urls = (
+        "https://feeds.bbci.co.uk/news/world/rss.xml",
+        "https://news.google.com/rss?hl=en&gl=US&ceid=US:en",
+    )
+    for url in rss_urls:
         try:
-            resp = requests.get("https://www.ndtv.com/latest", headers=_HEADERS, timeout=8)
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "lxml")
-            items = [i.get_text(strip=True) for i in soup.find_all("div", class_="news_Itm")]
-            items = [i for i in items if i and "window._taboola" not in i]
-            headlines = items[:3]
+            resp = requests.get(url, headers=_HEADERS, timeout=6)
+            if resp.status_code != 200:
+                continue
+            try:
+                data = resp.json()
+                if isinstance(data, dict) and data.get("articles"):
+                    for article in data.get("articles", [])[:3]:
+                        title = (article.get("title") or "").strip()
+                        if title:
+                            headlines.append(title)
+            except ValueError:
+                pass
+            if not headlines and getattr(resp, "text", ""):
+                try:
+                    root = ET.fromstring(resp.text)
+                    for item in root.findall(".//item/title")[:3]:
+                        title = (item.text or "").strip()
+                        if title:
+                            headlines.append(title)
+                except ET.ParseError:
+                    pass
+            if headlines:
+                break
         except requests.RequestException:
-            pass
+            continue
 
     if not headlines:
         tts.say("I couldn't reach any news sources right now.")
@@ -213,9 +229,6 @@ def translate(word: str, target: str | None = None) -> str | None:
         return result
 
     except requests.exceptions.RequestException:
-        # Distinct from the generic case below -- this is the one failure
-        # mode that's actually actionable ("check your connection"), same
-        # pattern as who_is/weather's network-vs-nothing-found split.
         tts.say("Sorry, I couldn't reach the translation service -- check your connection.")
         return None
     except Exception:
@@ -258,23 +271,70 @@ def open_website(name: str) -> None:
     webbrowser.open(name)
 
 
-def gold_opportunity(target_price: float | None = 8500.0, location: str = "Hyderabad", carat: str = "24k") -> str:
-    """Evaluates current gold buying opportunities for Hyderabad, India (or specified location) and speaks summary."""
+def gold_opportunity(
+    target_price: float | None = None,
+    location: str | None = None,
+    carat: str | None = None,
+    weight_grams: float | None = None,
+) -> str:
+    """Evaluates current gold buying opportunities for user location and speaks summary."""
     from nikki.companion.gold_opportunity import gold_opportunity_summary_text
-    summary = gold_opportunity_summary_text(target_price=target_price, location=location, carat=carat)
+    summary = gold_opportunity_summary_text(
+        target_price=target_price,
+        location=location,
+        carat=carat,
+        weight_grams=weight_grams,
+    )
     tts.say(summary)
     return summary
 
 
+def gold_calculate_cost(
+    weight_grams: float = 8.0,
+    carat: str = "22k",
+    location: str | None = None,
+    making_charge_pct: float | None = None,
+) -> str:
+    """Calculates total jewellery purchase cost including making charges and GST, and speaks summary."""
+    from nikki.companion.gold_opportunity import calculate_gold_total
+    calc = calculate_gold_total(
+        weight_grams=weight_grams,
+        carat=carat,
+        location=location,
+        making_charge_pct=making_charge_pct,
+    )
+    summary = calc["spoken_summary"]
+    tts.say(summary)
+    return summary
+
+
+def set_gold_target_price(target_price: float) -> str:
+    """Updates user's target gold price alert in config."""
+    from nikki.companion.gold_opportunity import save_gold_config
+    save_gold_config({"target_price": float(target_price)})
+    msg = f"Target gold price alert set to ₹{target_price:,.0f} per gram."
+    tts.say(msg)
+    return msg
+
+
+def set_gold_city(location: str) -> str:
+    """Updates user's preferred city for gold rates."""
+    from nikki.companion.gold_opportunity import save_gold_config
+    clean_loc = location.strip().title()
+    save_gold_config({"location": clean_loc})
+    msg = f"Preferred gold city updated to {clean_loc}."
+    tts.say(msg)
+    return msg
+
+
 def open_gold_dashboard() -> None:
-    """Opens the local interactive HTML5 Gold Opportunity Dashboard in the default browser."""
-    from pathlib import Path
-    dashboard_path = Path(__file__).resolve().parent.parent.parent / "gold_dashboard.html"
-    if dashboard_path.exists():
-        tts.say("Opening the Gold Price Dashboard.")
-        webbrowser.open(dashboard_path.as_uri())
+    """Shows the Gold page of Nikki Hub: rates, the buy score and the cost calculator."""
+    from nikki.ui.ui_agent_tasks import request_open_hub
+
+    if request_open_hub("gold"):
+        tts.say("Here are today's gold rates.")
     else:
-        tts.say("Gold dashboard file not found.")
+        tts.say("Open Nikki Hub to see the gold rates.")
 
 
 def currency_rate(from_currency: str, to_currency: str = "INR") -> str | None:
@@ -322,6 +382,3 @@ def my_ip() -> str | None:
     except (requests.RequestException, ValueError):
         tts.say("Sorry, I couldn't reach the IP lookup service.")
         return None
-
-
-

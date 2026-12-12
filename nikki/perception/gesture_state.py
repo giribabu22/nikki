@@ -56,7 +56,7 @@ CONFIDENCE_OBSERVE = 0.6
 CONFIDENCE_CANDIDATE = 0.8
 CONFIDENCE_EXECUTE = 0.9
 
-DEFAULT_COOLDOWN_STEPS = 12  # ~0.4s at a 30fps step rate, matching gestures.py's _CLICK_COOLDOWN in spirit
+DEFAULT_COOLDOWN_STEPS = 12
 
 
 def _tier_for(confidence: float) -> GestureState:

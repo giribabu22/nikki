@@ -1,8 +1,7 @@
 from __future__ import annotations
-import socket, time
+import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
-import pytest, requests
+import requests
 from nikki.ai import character, llm
 from nikki.companion import info
 from nikki.interaction import system_control, tts
@@ -26,7 +25,6 @@ class _FakeResponse:
     def json(self): return self._json
 
 
-# --- system_control: disk ---
 class TestSayDiskStatus:
     def test_speaks_drive_info(self, monkeypatch):
         said = _recorder(monkeypatch)
@@ -42,7 +40,6 @@ class TestSayDiskStatus:
         system_control.say_disk_status()
         assert 'couldn' in said[0].lower()
 
-# --- system_control: network ---
 class TestSayNetworkStatus:
     def test_online(self, monkeypatch):
         said = _recorder(monkeypatch)
@@ -58,7 +55,6 @@ class TestSayNetworkStatus:
         system_control.say_network_status()
         assert said
 
-# --- system_control: uptime ---
 class TestSayUptime:
     def test_hours_and_minutes(self, monkeypatch):
         said = _recorder(monkeypatch)
@@ -67,7 +63,6 @@ class TestSayUptime:
         system_control.say_uptime()
         assert '2 hour' in said[0].lower() and '15 minute' in said[0].lower()
 
-# --- info: who_is trim ---
 class TestWhoIsTrim:
     def test_trimmed_to_two_sentences(self, monkeypatch):
         said = []
@@ -78,7 +73,6 @@ class TestWhoIsTrim:
         result = info.who_is('test')
         assert result == 'One. Two.' and 'Three' not in result
 
-# --- info: news_today ---
 class TestNewsToday:
     def test_multiple_headlines(self, monkeypatch):
         said = []
@@ -89,7 +83,6 @@ class TestNewsToday:
         result = info.news_today()
         assert result and 'H1' in result and 'H2' in result
 
-# --- info: currency_rate ---
 class TestCurrencyRate:
     def test_speaks_rate(self, monkeypatch):
         said = []
@@ -105,7 +98,6 @@ class TestCurrencyRate:
         result = info.currency_rate('   ')
         assert result is None and 'which currency' in said[0].lower()
 
-# --- info: my_ip ---
 class TestMyIp:
     def test_speaks_ip(self, monkeypatch):
         said = []
@@ -115,7 +107,6 @@ class TestMyIp:
         result = info.my_ip()
         assert result and '1.2.3.4' in result
 
-# --- character: new categories ---
 class TestNewPhraseCategories:
     def test_status_exists(self):
         assert character.signature_phrase('status') is not None
@@ -127,14 +118,12 @@ class TestNewPhraseCategories:
         pool = character.NIKKI.signature_phrases['thinking']
         assert any(line in pool for line in ('Running that now.','On it.','Cross-referencing...'))
 
-# --- llm: prompt + tokens ---
 class TestLlmUpgrades:
     def test_system_prompt_not_pet(self):
         assert 'pet' not in llm._SYSTEM_PROMPT.lower()
     def test_system_prompt_is_assistant(self):
         assert 'assistant' in llm._SYSTEM_PROMPT.lower() or 'intelligent' in llm._SYSTEM_PROMPT.lower()
     def test_max_tokens_120(self):
-        # Room for a full spoken reply (plus its JSON envelope).
         assert llm._CONVERSATION_MAX_TOKENS >= 120
     def test_format_context_filters_mid_needs(self):
         ctx = {'hour':None,'time_of_day':None,'mood':None,

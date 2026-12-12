@@ -16,9 +16,6 @@ from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
 
 
-# -- Fake uiautomation -------------------------------------------------------
-
-
 class Invoke:
     def __init__(self, on_invoke=None, error=None):
         self.calls = 0
@@ -166,9 +163,6 @@ def _fast_and_fresh(monkeypatch):
     ui._helper = None
 
 
-# -- Listing -----------------------------------------------------------------
-
-
 def test_list_controls_keeps_named_actionable_controls(monkeypatch):
     root = Control("Window", "notes.txt - Notepad", [
         Control("Button", "Save"),
@@ -212,7 +206,7 @@ def test_chromium_window_is_walked_again_when_cold(monkeypatch):
     root = Control("Window", "vs", [Control("Button", "Close")])
 
     def warm_up(walk_number):
-        if walk_number == 2:  # the tree only exists once the first query has gone in
+        if walk_number == 2:
             for i in range(30):
                 root.add(Control("Button", f"Action {i}"))
 
@@ -221,9 +215,6 @@ def test_chromium_window_is_walked_again_when_cold(monkeypatch):
     res = ui.list_controls("notepad", limit=100)
     assert desk.uia.walks == 2
     assert len(res.data["controls"]) == 31
-
-
-# -- Finding -----------------------------------------------------------------
 
 
 def _find(monkeypatch, names, query, kind="Button"):
@@ -267,9 +258,6 @@ def test_no_close_match_is_not_found(monkeypatch):
     assert not res.ok and res.data["error"] == "not_found"
 
 
-# -- Clicking ----------------------------------------------------------------
-
-
 def test_click_invokes_and_verifies_a_visible_change(monkeypatch):
     desk = None
 
@@ -297,7 +285,7 @@ def test_focus_moving_onto_the_pressed_button_is_not_an_effect(monkeypatch):
     button = None
 
     def take_focus():
-        desk.uia.focused = button  # what a Win32 button does when invoked
+        desk.uia.focused = button
 
     button = Control("Button", "Do nothing", Invoke=Invoke(on_invoke=take_focus))
     desk = Desk(monkeypatch, Control("Window", "w", [button]))
@@ -306,7 +294,6 @@ def test_focus_moving_onto_the_pressed_button_is_not_an_effect(monkeypatch):
 
 
 def test_click_that_makes_its_control_vanish_is_still_verified(monkeypatch):
-    # An Explorer folder: invoking it navigates, and the list item is gone.
     class Vanishing(Control):
         gone = False
 
@@ -335,7 +322,7 @@ def test_focus_moving_elsewhere_still_counts(monkeypatch):
     other = Control("Edit", "Name")
 
     def focus_other():
-        desk.uia.focused = other  # e.g. a dialog opening with its first field focused
+        desk.uia.focused = other
 
     desk = Desk(monkeypatch, Control("Window", "w", [Control("Button", "Rename", Invoke=Invoke(on_invoke=focus_other)), other]))
     assert ui.click_control("notepad", "rename").verified
@@ -390,7 +377,6 @@ def test_any_title_bar_button_is_refused_even_unnamed_as_chrome(monkeypatch):
 
 
 def test_self_drawn_title_bar_buttons_are_refused_by_name(monkeypatch):
-    # VS Code: Minimize/Maximize/Restore/Close sit under a plain Pane.
     buttons = {n: Invoke() for n in ("Minimize", "Maximize", "Close")}
     root = Control("Window", "w", [Control("Pane", "", [Control("Button", n, Invoke=i) for n, i in buttons.items()])])
     Desk(monkeypatch, root)
@@ -464,9 +450,6 @@ def test_menu_that_does_not_hold_the_item_is_closed_again(monkeypatch):
     assert file_menu.patterns["ExpandCollapse"].ExpandCollapseState == 0
 
 
-# -- Typing ------------------------------------------------------------------
-
-
 def _editor(monkeypatch, value="", **kwargs):
     vp = Value(value, readonly=kwargs.pop("readonly", False))
     Desk(monkeypatch, Control("Window", "w", [Control("Document", "Text editor", Value=vp, **kwargs)]))
@@ -479,7 +462,7 @@ def test_type_into_empty_editor_sets_and_verifies(monkeypatch):
     assert res.ok and res.verified
     assert vp.set_calls == ["hello there"]
     assert res.data["chars"] == 11
-    assert "hello there" not in repr(res.data)  # typed text is never echoed into results/logs
+    assert "hello there" not in repr(res.data)
 
 
 def test_type_refuses_to_overwrite_existing_text(monkeypatch):
@@ -523,9 +506,6 @@ def test_newline_differences_still_verify(monkeypatch):
     assert ui.type_into_control("notepad", None, "a\nb").verified
 
 
-# -- Reading -----------------------------------------------------------------
-
-
 def test_read_main_text_area(monkeypatch):
     _editor(monkeypatch, value="some notes")
     res = ui.read_control("notepad")
@@ -533,8 +513,6 @@ def test_read_main_text_area(monkeypatch):
 
 
 def test_empty_field_reads_as_empty_not_as_its_label(monkeypatch):
-    # Explorer's address bar in breadcrumb mode: Value is "" -- reading back
-    # "Address Bar" would be the control's name, not its contents.
     Desk(monkeypatch, Control("Window", "w", [Control("Edit", "Address Bar", Value=Value(""))]))
     res = ui.read_control("notepad", "address bar")
     assert res.ok and res.data["value"] == ""
@@ -550,9 +528,6 @@ def test_read_is_capped(monkeypatch):
     _editor(monkeypatch, value="x" * 2500)
     res = ui.read_control("notepad")
     assert len(res.data["value"]) == 2000 and res.data["truncated"]
-
-
-# -- Failures ----------------------------------------------------------------
 
 
 def test_unknown_window(monkeypatch):
@@ -598,7 +573,7 @@ def test_menu_opened_to_find_a_refused_item_is_closed_again(monkeypatch):
     delete = Invoke()
     edit_menu = _menu("Edit", "Delete", delete)
     Desk(monkeypatch, Control("Window", "w", [Control("MenuBar", "", [edit_menu])]))
-    res = ui.click_control("notepad", "delete")  # found in the menu, but not allowed
+    res = ui.click_control("notepad", "delete")
     assert not res.ok and res.data["error"] == "destructive"
     assert delete.calls == 0
     assert edit_menu.patterns["ExpandCollapse"].ExpandCollapseState == 0

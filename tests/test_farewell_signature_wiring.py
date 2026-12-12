@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_menu.py's _quit_with_farewell (Character 2.0
+"""Regression test: nikki/ui/ui_menu.py's _quit_with_farewell (Character 2.0
 Phase 9) now occasionally picks a signature goodbye line instead of always
 _FAREWELL_LINES. Same "construct via __new__, no real Qt widgets" approach
 as the other ui_*.py regression tests -- threading.Thread and
@@ -42,7 +42,7 @@ def _patch_common(monkeypatch):
 
 def test_farewell_uses_signature_line_when_roll_passes(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always passes the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble()
     b._quit_with_farewell()
     assert spoken
@@ -53,7 +53,7 @@ def test_farewell_uses_signature_line_when_roll_passes(monkeypatch):
 
 def test_farewell_falls_back_to_farewell_lines_when_roll_fails(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line roll
+    monkeypatch.setattr("random.random", lambda: 0.999)
     b = _bare_bubble()
     b._quit_with_farewell()
     assert spoken

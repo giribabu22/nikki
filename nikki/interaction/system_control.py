@@ -1,21 +1,89 @@
-"""OS-level utility commands: clock, battery, screen lock, screenshot, volume,
-media keys. Deliberately does NOT include shutdown/restart/sign-out -- those
-are destructive and a single speech-recognition misfire ("shut down" heard
-instead of something else) would be a bad time to discover that gap. Lock
-screen is the one "safety" action included, since it's fully reversible with
-your password/PIN and has no data-loss risk.
+"""OS-level utility commands: clock, battery, screen lock, screenshot, webcam
+photo, screen recording, volume, media keys. Deliberately does NOT include
+shutdown/restart/sign-out -- those are destructive and a single
+speech-recognition misfire ("shut down" heard instead of something else) would
+be a bad time to discover that gap. Lock screen is the one "safety" action
+included, since it's fully reversible with your password/PIN and has no
+data-loss risk.
 """
 from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import socket
+import subprocess
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import psutil
-import pyautogui
+
+
+_FALLBACK_SIZE = (1920, 1080)
+_MISSING = object()
+
+
+class _LazyPyAutoGUI:
+    """Proxy that defers importing pyautogui + pyscreeze until first used.
+    Avoids ~385 ms dependency import on the main thread during startup."""
+
+    def __init__(self) -> None:
+        self.__dict__["_real"] = None
+        self.__dict__["_pending"] = {}
+
+    def _load(self):
+        real = self.__dict__["_real"]
+        if real is None:
+            import pyautogui as real_pag
+            self.__dict__["_real"] = real_pag
+            for k, v in self.__dict__["_pending"].items():
+                setattr(real_pag, k, v)
+            return real_pag
+        return real
+
+    def size(self) -> tuple[int, int]:
+        try:
+            import ctypes
+            w = ctypes.windll.user32.GetSystemMetrics(0)
+            h = ctypes.windll.user32.GetSystemMetrics(1)
+            if w > 0 and h > 0:
+                return (w, h)
+        except Exception:
+            pass
+        try:
+            return getattr(self._load(), "size")()
+        except Exception:
+            return _FALLBACK_SIZE
+
+    def __getattr__(self, name: str):
+        return getattr(self._load(), name)
+
+    def __setattr__(self, name: str, value: Any):
+        if self.__dict__["_real"] is None:
+            self.__dict__["_pending"][name] = value
+            return
+        real = self.__dict__["_real"]
+        originals = self.__dict__.setdefault("_originals", {})
+        if name not in originals:
+            originals[name] = getattr(real, name, _MISSING)
+        setattr(real, name, value)
+
+    def __delattr__(self, name: str):
+        if self.__dict__["_real"] is None and name in self.__dict__["_pending"]:
+            del self.__dict__["_pending"][name]
+            return
+        real = self._load()
+        original = self.__dict__.setdefault("_originals", {}).pop(name, _MISSING)
+        if original is _MISSING:
+            delattr(real, name)
+        else:
+            setattr(real, name, original)
+
+
+pyautogui: Any = _LazyPyAutoGUI()
 import pyperclip
 
 from nikki.interaction import tts
@@ -90,10 +158,10 @@ def say_top_processes() -> None:
     procs = []
     for proc in psutil.process_iter(["pid", "name", "cpu_percent"]):
         try:
-            proc.cpu_percent(interval=None)   # seed the counter
+            proc.cpu_percent(interval=None)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
-    time.sleep(0.5)  # let the kernel accumulate a real delta
+    time.sleep(0.5)
     for proc in psutil.process_iter(["pid", "name", "cpu_percent"]):
         try:
             cpu = proc.cpu_percent(interval=None)
@@ -139,7 +207,6 @@ def say_full_status() -> None:
 
     lines = [f"System report. CPU at {cpu:.0f} percent, RAM at {mem.percent:.0f} percent ({mem.available // (1024**3)} GB free)."]
 
-    # Disk: summarise all drives in one sentence
     disk_parts = []
     for partition in psutil.disk_partitions(all=False):
         try:
@@ -151,12 +218,10 @@ def say_full_status() -> None:
     if disk_parts:
         lines.append("Disk: " + ", ".join(disk_parts) + ".")
 
-    # Battery
     if battery is not None:
         batt_state = "charging" if battery.power_plugged else "on battery"
         lines.append(f"Battery at {int(battery.percent)} percent, {batt_state}.")
 
-    # Network
     try:
         start = time.perf_counter()
         with socket.create_connection(("8.8.8.8", 53), timeout=2):
@@ -183,12 +248,252 @@ def take_screenshot() -> None:
     try:
         pyautogui.screenshot(str(path))
     except Exception:
-        # A screen-capture failure (no display access, a locked session,
-        # etc.) used to raise past this function -- ui.py's job loop would
-        # swallow it silently and the user would just never hear anything.
         tts.say("Sorry, I couldn't take a screenshot just now.")
         return
     tts.say("Screenshot saved.")
+
+
+def take_photo() -> Path | None:
+    """Capture a single webcam frame and save it under Pictures/Nikki."""
+    try:
+        import cv2
+    except ImportError:
+        tts.say("Sorry, I can't take a photo because OpenCV isn't available.")
+        return None
+
+    from nikki.perception import camera as _camera
+
+    with _camera.camera_turn(timeout=3.0):
+        cap = None
+        try:
+            if os.name == "nt" and hasattr(cv2, "CAP_DSHOW"):
+                cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                if not cap or not cap.isOpened():
+                    if cap is not None:
+                        cap.release()
+                    cap = cv2.VideoCapture(0)
+            else:
+                cap = cv2.VideoCapture(0)
+            if not cap or not cap.isOpened():
+                tts.say("Sorry, I couldn't find a webcam to take a photo.")
+                return None
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                tts.say("Sorry, I couldn't capture a photo from the webcam.")
+                return None
+            pictures_dir = Path.home() / "Pictures" / "Nikki"
+            pictures_dir.mkdir(parents=True, exist_ok=True)
+            path = pictures_dir / f"photo_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+            if not cv2.imwrite(str(path), frame):
+                tts.say("Sorry, I couldn't save the photo just now.")
+                return None
+        except Exception:
+            tts.say("Sorry, I couldn't take a photo just now.")
+            return None
+        finally:
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+    tts.say("Photo saved.")
+    return path
+
+
+class _ScreenRecorder:
+    """Background screen recorder state for start/stop_screen_recording."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.stop_event = threading.Event()
+        self.thread: threading.Thread | None = None
+        self.proc: subprocess.Popen | None = None
+        self.error: str | None = None
+
+
+_RECORDING_LOCK = threading.Lock()
+_ACTIVE_RECORDER: _ScreenRecorder | None = None
+
+
+def is_screen_recording() -> bool:
+    with _RECORDING_LOCK:
+        return _ACTIVE_RECORDER is not None
+
+
+def _grab_frame_mss(sct: Any, monitor: Any, np: Any) -> Any:
+    raw = sct.grab(monitor)
+    return np.asarray(raw)[:, :, :3].copy()
+
+
+def _grab_frame_pil(image_grab: Any, cv2: Any, np: Any) -> Any:
+    img = image_grab.grab()
+    return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+
+
+def _open_video_writer(cv2: Any, base_path: Path, width: int, height: int, fps: float) -> tuple[Any, Path]:
+    for codec, suffix in (("mp4v", ".mp4"), ("XVID", ".avi")):
+        candidate = base_path.with_suffix(suffix)
+        fourcc = cv2.VideoWriter_fourcc(*codec)
+        writer = cv2.VideoWriter(str(candidate), fourcc, fps, (width, height))
+        if writer is not None and writer.isOpened():
+            return writer, candidate
+        if writer is not None:
+            writer.release()
+    raise RuntimeError("Could not open a video writer for screen recording.")
+
+
+def _record_frames_loop(recorder: _ScreenRecorder, use_mss: bool, fps: float = 10.0) -> None:
+    import cv2
+    import numpy as np
+
+    sct = None
+    monitor = None
+    image_grab = None
+    writer = None
+    try:
+        if use_mss:
+            import mss
+            sct = mss.mss()
+            monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+            first_frame = _grab_frame_mss(sct, monitor, np)
+        else:
+            from PIL import ImageGrab
+            image_grab = ImageGrab
+            first_frame = _grab_frame_pil(image_grab, cv2, np)
+
+        height, width = first_frame.shape[:2]
+        writer, final_path = _open_video_writer(cv2, recorder.path, width, height, fps)
+        recorder.path = final_path
+        writer.write(first_frame)
+
+        interval = 1.0 / fps
+        while not recorder.stop_event.is_set():
+            t0 = time.monotonic()
+            frame = _grab_frame_mss(sct, monitor, np) if use_mss else _grab_frame_pil(image_grab, cv2, np)
+            writer.write(frame)
+            remaining = interval - (time.monotonic() - t0)
+            if recorder.stop_event.wait(max(0.0, remaining)):
+                break
+    except Exception as exc:
+        recorder.error = str(exc) or type(exc).__name__
+    finally:
+        if writer is not None:
+            try:
+                writer.release()
+            except Exception:
+                pass
+        if sct is not None:
+            try:
+                sct.close()
+            except Exception:
+                pass
+
+
+def _probe_screen_backend() -> str | None:
+    """Return 'mss', 'pil', 'ffmpeg', or None if no recording backend works."""
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+        try:
+            import mss  # noqa: F401
+            return "mss"
+        except ImportError:
+            try:
+                from PIL import ImageGrab  # noqa: F401
+                return "pil"
+            except ImportError:
+                pass
+    except ImportError:
+        pass
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    return None
+
+
+def start_screen_recording() -> Path | None:
+    """Start recording the screen in the background to Videos/Nikki."""
+    global _ACTIVE_RECORDER
+    with _RECORDING_LOCK:
+        if _ACTIVE_RECORDER is not None:
+            tts.say("I'm already recording your screen.")
+            return None
+
+        backend = _probe_screen_backend()
+        if backend is None:
+            tts.say("Sorry, screen recording isn't available on this system.")
+            return None
+
+        videos_dir = Path.home() / "Videos" / "Nikki"
+        videos_dir.mkdir(parents=True, exist_ok=True)
+        path = videos_dir / f"recording_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+        recorder = _ScreenRecorder(path)
+
+        if backend == "ffmpeg":
+            input_fmt = "gdigrab" if os.name == "nt" else "x11grab"
+            input_src = "desktop" if os.name == "nt" else os.environ.get("DISPLAY", ":0.0")
+            try:
+                recorder.proc = subprocess.Popen(
+                    ["ffmpeg", "-y", "-f", input_fmt, "-framerate", "15", "-i", input_src,
+                     "-pix_fmt", "yuv420p", str(path)],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                tts.say("Sorry, I couldn't start screen recording just now.")
+                return None
+        else:
+            thread = threading.Thread(
+                target=_record_frames_loop,
+                args=(recorder, backend == "mss"),
+                name="nikki-screen-record",
+                daemon=True,
+            )
+            recorder.thread = thread
+            thread.start()
+
+        _ACTIVE_RECORDER = recorder
+
+    tts.say("Screen recording started.")
+    return recorder.path
+
+
+def stop_screen_recording() -> Path | None:
+    """Stop the active background screen recording and save the video."""
+    global _ACTIVE_RECORDER
+    with _RECORDING_LOCK:
+        recorder = _ACTIVE_RECORDER
+        _ACTIVE_RECORDER = None
+
+    if recorder is None:
+        tts.say("No screen recording is currently running.")
+        return None
+
+    recorder.stop_event.set()
+    if recorder.thread is not None:
+        recorder.thread.join(timeout=5.0)
+    if recorder.proc is not None:
+        try:
+            if recorder.proc.stdin is not None:
+                recorder.proc.stdin.write(b"q\n")
+                recorder.proc.stdin.flush()
+        except Exception:
+            pass
+        try:
+            recorder.proc.wait(timeout=5.0)
+        except Exception:
+            try:
+                recorder.proc.terminate()
+                recorder.proc.wait(timeout=2.0)
+            except Exception:
+                pass
+
+    if recorder.error:
+        tts.say("Sorry, the screen recording ran into an error.")
+        return None
+
+    tts.say("Screen recording saved.")
+    return recorder.path
 
 
 def volume_up() -> None:
@@ -222,9 +527,6 @@ def read_clipboard() -> None:
     try:
         text = (pyperclip.paste() or "").strip()
     except pyperclip.PyperclipException:
-        # No clipboard mechanism available (rare, but real on some minimal
-        # Linux setups pyperclip also has to support) -- used to raise
-        # past this function with no spoken feedback at all.
         tts.say("Sorry, I can't access the clipboard on this system.")
         return
     if not text:
@@ -246,3 +548,54 @@ def copy_to_clipboard(text: str) -> None:
         tts.say("Sorry, I can't access the clipboard on this system.")
         return
     tts.say("Copied.")
+
+
+def save_file(target_app: str = "") -> bool:
+    """Save active document or targeted app's file via Ctrl+S."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.hotkey("ctrl", "s")
+        label = f" in {target_app}" if target_app else ""
+        tts.say(f"Saved the file{label}.")
+        return True
+    except Exception:
+        tts.say("I couldn't trigger save.")
+        return False
+
+
+def send_keys_to_target(target_app: str, text: str, press_enter: bool = True) -> bool:
+    """Focus target app (e.g. terminal) and type text, optionally pressing enter."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.write(text, interval=0.01)
+        if press_enter:
+            time.sleep(0.05)
+            pyautogui.press("enter")
+        return True
+    except Exception:
+        return False
+
+
+def send_hotkey(target_app: str, keys: list[str]) -> bool:
+    """Focus target app and trigger a key combination (e.g. ['ctrl', 'c'])."""
+    import time
+    from nikki.perception import win32_windows
+
+    if target_app:
+        win32_windows.focus_app(target_app)
+        time.sleep(0.15)
+    try:
+        pyautogui.hotkey(*keys)
+        return True
+    except Exception:
+        return False

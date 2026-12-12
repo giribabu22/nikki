@@ -8,14 +8,277 @@ Provides functions to evaluate gold buying opportunities based on historical pri
 5. Smart Buy Score (0-100 score: Excellent, Good, Fair, Expensive)
 6. Suggested Action (Actionable advice text)
 7. Notification Rules Evaluator (30d low, >3% drop, score > 85, price < target_price)
+8. Total Cost & Jewellery Purchase Calculator (weight, making charges, GST, hallmark)
+9. Multi-City & Carat Conversion Analysis (24K, 22K, 18K, 14K, Indian hubs & Dubai)
+10. Dynamic Configuration & History Ledger (persisted user settings & recorded rates)
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-import math
+import json
 import random
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple
+
+from nikki.core.config import DATA_DIR
+
+CONFIG_FILE = DATA_DIR / "gold_config.json"
+HISTORY_FILE = DATA_DIR / "gold_price_history.json"
+
+BASELINE_PRICE = 8450.0
+
+SIMULATION_NOTE = (
+    "Only the price itself is live; the history behind the trend and score is simulated, "
+    "so this isn't real buying advice."
+)
+
+DEFAULT_GOLD_CONFIG: Dict[str, Any] = {
+    "location": "Hyderabad",
+    "carat": "24k",
+    "target_price": 8500.0,
+    "baseline_price": 8450.0,
+    "alert_drop_pct": 3.0,
+    "min_score_threshold": 85,
+    "weight_grams": 8.0,
+    "making_charge_pct": 10.0,
+    "gst_pct": 3.0,
+    "hallmark_fee": 45.0,
+    "currency": "INR",
+}
+
+CARAT_MULTIPLIERS: Dict[str, float] = {
+    "24k": 1.0,
+    "22k": 22.0 / 24.0,
+    "18k": 18.0 / 24.0,
+    "14k": 14.0 / 24.0,
+    "10k": 10.0 / 24.0,
+}
+
+CITY_MARKET_DIFFERENTIALS: Dict[str, Dict[str, Any]] = {
+    "hyderabad": {"name": "Hyderabad", "state": "Telangana", "diff_24k": 0.0, "notes": "Local standard benchmark"},
+    "mumbai": {"name": "Mumbai", "state": "Maharashtra", "diff_24k": -20.0, "notes": "Port of entry bullion discount"},
+    "delhi": {"name": "Delhi", "state": "NCR", "diff_24k": +25.0, "notes": "North India retail premium"},
+    "bengaluru": {"name": "Bengaluru", "state": "Karnataka", "diff_24k": +15.0, "notes": "Karnataka local jeweller rate"},
+    "bangalore": {"name": "Bengaluru", "state": "Karnataka", "diff_24k": +15.0, "notes": "Karnataka local jeweller rate"},
+    "chennai": {"name": "Chennai", "state": "Tamil Nadu", "diff_24k": +20.0, "notes": "High demand South hub"},
+    "kerala": {"name": "Kerala (Kochi)", "state": "Kerala", "diff_24k": -35.0, "notes": "Highly competitive retail margins"},
+    "kolkata": {"name": "Kolkata", "state": "West Bengal", "diff_24k": +15.0, "notes": "East India benchmark"},
+    "ahmedabad": {"name": "Ahmedabad", "state": "Gujarat", "diff_24k": +10.0, "notes": "Major trading hub"},
+    "dubai": {"name": "Dubai (UAE)", "state": "UAE", "diff_24k": -1050.0, "notes": "Zero import duty (approx. 12-14% cheaper before Indian customs)"},
+}
+
+
+def load_gold_config() -> Dict[str, Any]:
+    """Loads gold configuration from data/gold_config.json, with defaults and profile fallback."""
+    cfg = dict(DEFAULT_GOLD_CONFIG)
+
+    profile_path = DATA_DIR / "profile.json"
+    if profile_path.exists():
+        try:
+            p_data = json.loads(profile_path.read_text(encoding="utf-8"))
+            loc = p_data.get("location", "")
+            if loc:
+                city = loc.split(",")[0].strip()
+                if city:
+                    cfg["location"] = city
+        except Exception:
+            pass
+
+    if CONFIG_FILE.exists():
+        try:
+            saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                cfg.update(saved)
+        except Exception:
+            pass
+
+    return cfg
+
+
+def save_gold_config(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Updates and saves gold configuration to data/gold_config.json."""
+    cfg = load_gold_config()
+    cfg.update(updates)
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return cfg
+
+
+def convert_gold_price(price_24k: float, to_carat: str = "22k") -> float:
+    """Converts a 24K gold price to target carat using standard metal purity ratios."""
+    mult = CARAT_MULTIPLIERS.get(to_carat.lower(), 1.0)
+    return round(price_24k * mult, 2)
+
+
+def get_carat_rates(base_24k_price: float) -> Dict[str, float]:
+    """Calculates rates for all common gold carats from 24K price."""
+    return {
+        "24k": round(base_24k_price, 2),
+        "22k": round(base_24k_price * (22.0 / 24.0), 2),
+        "18k": round(base_24k_price * (18.0 / 24.0), 2),
+        "14k": round(base_24k_price * (14.0 / 24.0), 2),
+    }
+
+
+def get_city_comparison(carat: str = "24k", base_price: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Compares gold prices across top Indian cities and Dubai."""
+    if base_price is None:
+        cfg = load_gold_config()
+        base_price = float(cfg.get("baseline_price", BASELINE_PRICE))
+
+    mult = CARAT_MULTIPLIERS.get(carat.lower(), 1.0)
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for slug, info in CITY_MARKET_DIFFERENTIALS.items():
+        name = info["name"]
+        if name in seen:
+            continue
+        seen.add(name)
+
+        city_24k = max(100.0, base_price + info["diff_24k"])
+        city_price = round(city_24k * mult, 2)
+        diff_from_base = round(city_price - (base_price * mult), 2)
+
+        results.append({
+            "city": name,
+            "state": info["state"],
+            "carat": carat.upper(),
+            "price_per_gram": city_price,
+            "diff_from_base": diff_from_base,
+            "notes": info["notes"],
+        })
+    return results
+
+
+def record_observed_price(price: float, location: str = "Hyderabad", carat: str = "24k") -> None:
+    """Records an observed price point to local history ledger data/gold_price_history.json."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        records: List[Dict[str, Any]] = []
+        if HISTORY_FILE.exists():
+            try:
+                loaded = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+                if isinstance(loaded, list):
+                    records = loaded
+            except Exception:
+                records = []
+
+        now_str = datetime.now(timezone.utc).isoformat()
+        today_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+        existing = [
+            r for r in records
+            if r.get("date") == today_date
+            and r.get("location", "").lower() == location.lower()
+            and r.get("carat", "").lower() == carat.lower()
+        ]
+        if not existing:
+            records.append({
+                "timestamp": now_str,
+                "date": today_date,
+                "price": round(price, 2),
+                "location": location,
+                "carat": carat.lower(),
+            })
+            records = records[-500:]
+            HISTORY_FILE.write_text(json.dumps(records, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def calculate_gold_total(
+    weight_grams: float = 8.0,
+    price_per_gram: Optional[float] = None,
+    carat: str = "22k",
+    location: Optional[str] = None,
+    making_charge_pct: Optional[float] = None,
+    gst_pct: Optional[float] = None,
+    hallmark_fee: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Calculates total jewellery purchase cost including pure gold value, making charges, GST and hallmark."""
+    cfg = load_gold_config()
+    loc = location or cfg.get("location", "Hyderabad")
+    carat_clean = carat.lower()
+
+    if price_per_gram is None:
+        live_p = fetch_live_hyderabad_gold_price(carat=carat_clean, location=loc)
+        if live_p is not None:
+            rate = live_p
+        else:
+            base_24k = float(cfg.get("baseline_price", BASELINE_PRICE))
+            rate = convert_gold_price(base_24k, to_carat=carat_clean)
+    else:
+        rate = float(price_per_gram)
+
+    m_pct = float(making_charge_pct if making_charge_pct is not None else cfg.get("making_charge_pct", 10.0))
+    g_pct = float(gst_pct if gst_pct is not None else cfg.get("gst_pct", 3.0))
+    h_fee = float(hallmark_fee if hallmark_fee is not None else cfg.get("hallmark_fee", 45.0))
+
+    weight = max(0.1, float(weight_grams))
+    metal_value = round(rate * weight, 2)
+    making_charge = round(metal_value * (m_pct / 100.0), 2)
+    subtotal = round(metal_value + making_charge, 2)
+    gst_amount = round(subtotal * (g_pct / 100.0), 2)
+    hallmark_total = round(h_fee * 1.18, 2) if weight >= 2.0 else 0.0
+    grand_total = round(subtotal + gst_amount + hallmark_total, 2)
+    effective_per_gram = round(grand_total / weight, 2)
+
+    presets = [
+        {"name": "1 Gram (Coin/Ring)", "grams": 1.0},
+        {"name": "4 Grams (1/2 Pavan)", "grams": 4.0},
+        {"name": "8 Grams (1 Pavan / Sovereign)", "grams": 8.0},
+        {"name": "10 Grams (1 Tola / Standard Bar)", "grams": 10.0},
+        {"name": "20 Grams (Chain/Bangles)", "grams": 20.0},
+        {"name": "50 Grams (Bridal Set)", "grams": 50.0},
+        {"name": "100 Grams (Bullion Bar)", "grams": 100.0},
+    ]
+    preset_breakdown = []
+    for pr in presets:
+        w = pr["grams"]
+        mv = round(rate * w, 2)
+        mc = round(mv * (m_pct / 100.0), 2)
+        sub = round(mv + mc, 2)
+        gst = round(sub * (g_pct / 100.0), 2)
+        hf = round(h_fee * 1.18, 2) if w >= 2.0 else 0.0
+        tot = round(sub + gst + hf, 2)
+        preset_breakdown.append({
+            "label": pr["name"],
+            "grams": w,
+            "metal_value": mv,
+            "making_charge": mc,
+            "gst": gst,
+            "hallmark_fee": hf,
+            "total_payable": tot,
+            "effective_rate_per_gram": round(tot / w, 2),
+        })
+
+    spoken_summary = (
+        f"For {weight:g} grams of {carat_clean.upper()} gold at ₹{rate:,.2f} per gram in {loc}: "
+        f"gold metal value is ₹{metal_value:,.2f}. Adding {m_pct:g}% making charges (₹{making_charge:,.2f}) "
+        f"and {g_pct:g}% GST (₹{gst_amount:,.2f}), the total estimated cost is ₹{grand_total:,.2f} "
+        f"(approx. ₹{effective_per_gram:,.2f} per gram all-inclusive)."
+    )
+
+    return {
+        "location": loc,
+        "carat": carat_clean.upper(),
+        "weight_grams": weight,
+        "rate_per_gram": rate,
+        "metal_value": metal_value,
+        "making_charge_pct": m_pct,
+        "making_charge_amount": making_charge,
+        "subtotal": subtotal,
+        "gst_pct": g_pct,
+        "gst_amount": gst_amount,
+        "hallmark_fee": hallmark_total,
+        "grand_total": grand_total,
+        "effective_per_gram": effective_per_gram,
+        "spoken_summary": spoken_summary,
+        "preset_breakdown": preset_breakdown,
+    }
 
 
 def generate_mock_gold_history(
@@ -33,20 +296,15 @@ def generate_mock_gold_history(
     now = datetime.now(timezone.utc)
     records: List[Dict[str, Any]] = []
 
-    # Generate daily records for `days`
     price = current_price
-    # Work backwards from now
     temp_prices: List[float] = [price]
     for _ in range(days - 1):
-        # random daily drift with mean shift
         change_pct = rng.gauss(-trend_factor, volatility)
         price = max(100.0, price * (1.0 + change_pct))
         temp_prices.append(price)
 
-    # Reverse back so oldest is first
     temp_prices.reverse()
 
-    # Create timestamped records
     start_date = now - timedelta(days=days - 1)
     for i, p in enumerate(temp_prices):
         dt = start_date + timedelta(days=i)
@@ -56,7 +314,6 @@ def generate_mock_gold_history(
             "price": round(p, 2),
         })
 
-    # Add intra-day 24h hourly points for the last day to support 24h granular analytics
     last_dt = now
     last_price = records[-1]["price"]
     hourly_records: List[Dict[str, Any]] = []
@@ -71,8 +328,7 @@ def generate_mock_gold_history(
             "price": round(h_price, 2),
             "is_hourly": True,
         })
-    
-    # Replace last day with hourly series for 24h precision, keeping historical daily
+
     return records[:-1] + hourly_records + [records[-1]]
 
 
@@ -91,37 +347,23 @@ def fetch_live_hyderabad_gold_price(carat: str = "24k", location: str = "Hyderab
         resp = requests.get(url, headers=headers, timeout=6)
         if resp.status_code == 200:
             text = resp.text
-            # Look for 1 gram row in the HTML table
             rows = re.findall(r'<tr[^>]*>(.*?)</tr>', text, re.DOTALL)
             for row in rows:
                 row_clean = re.sub(r'<[^<]+?>', ' ', row).strip()
-                # Check for 1 gram row
                 if row_clean.startswith("1 ") or " 1 " in row_clean:
-                    # Extract numbers with commas like 14,989 or 13,740
                     nums = [
                         float(m.replace(",", ""))
                         for m in re.findall(r'[\u20b9&#x20b9;₹]?\s*([0-9]{1,2},[0-9]{3}|[0-9]{4,6})', row_clean)
                     ]
                     if len(nums) >= 2:
-                        # Index 0 is 24K, Index 1 is 22K
                         selected_price = nums[0] if carat.lower() == "24k" else nums[1]
                         if 4000.0 <= selected_price <= 30000.0:
+                            record_observed_price(selected_price, location=location, carat=carat)
                             return selected_price
     except Exception:
         pass
 
     return None
-
-
-# Used as "today's price" when the live fetch fails; callers must say so.
-BASELINE_PRICE = 8450.0
-
-# Only the latest price can come from the web; every earlier day is generated
-# (generate_mock_gold_history), so the lows, averages and score are simulated.
-SIMULATION_NOTE = (
-    "Only the price itself is live; the history behind the trend and score is simulated, "
-    "so this isn't real buying advice."
-)
 
 
 def fetch_gold_price_history(
@@ -140,18 +382,22 @@ def fetch_gold_price_history(
         base_price = float(override_current_price)
     else:
         live_price = fetch_live_hyderabad_gold_price(carat=carat, location=location)
-        base_price = live_price if live_price is not None else BASELINE_PRICE
+        if live_price is not None:
+            base_price = live_price
+        else:
+            cfg = load_gold_config()
+            cfg_base = cfg.get("baseline_price", BASELINE_PRICE)
+            base_price = float(cfg_base) if carat.lower() == "24k" else convert_gold_price(float(cfg_base), to_carat=carat)
 
     history = generate_mock_gold_history(current_price=base_price, days=days)
-    
+
     if history and history[-1]["price"] != base_price:
         current = history[-1]["price"]
         scale = base_price / current if current > 0 else 1.0
         for item in history:
             item["price"] = round(item["price"] * scale, 2)
-            
-    return history
 
+    return history
 
 
 def get_time_based_lows(history: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -177,7 +423,7 @@ def get_time_based_lows(history: List[Dict[str, Any]]) -> Dict[str, Any]:
         ]
         if not window_prices:
             return (current_price, history[-1]["timestamp"], 0.0)
-        
+
         min_price, min_ts = min(window_prices, key=lambda x: x[0])
         diff_pct = round(((current_price - min_price) / min_price) * 100, 2)
         return (min_price, min_ts, diff_pct)
@@ -210,11 +456,10 @@ def get_daily_price_drops(history: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {"drop_pct": 0.0, "is_drop": False, "alerts": {}}
 
     current_price = history[-1]["price"]
-    
-    # Get price from ~24h ago (or previous day record)
+
     now_dt = datetime.fromisoformat(history[-1]["timestamp"])
     day_ago_cutoff = now_dt - timedelta(hours=24)
-    
+
     prev_items = [
         item for item in history[:-1]
         if datetime.fromisoformat(item["timestamp"]) <= day_ago_cutoff
@@ -261,10 +506,10 @@ def get_drop_from_peaks(history: List[Dict[str, Any]]) -> Dict[str, Any]:
                 for item in history
                 if datetime.fromisoformat(item["timestamp"]) >= cutoff
             ]
-        
+
         if not window_prices:
             return (current_price, history[-1]["timestamp"], 0.0, 0.0)
-        
+
         high_price, high_ts = max(window_prices, key=lambda x: x[0])
         drop_amount = max(0.0, round(high_price - current_price, 2))
         drop_pct = max(0.0, round(((high_price - current_price) / high_price) * 100, 2))
@@ -322,7 +567,7 @@ def get_moving_average_signals(history: List[Dict[str, Any]]) -> Dict[str, Any]:
         ]
         if not window_prices:
             return (current_price, 0.0, False)
-        
+
         ma_val = round(sum(window_prices) / len(window_prices), 2)
         diff_pct = round(((current_price - ma_val) / ma_val) * 100, 2)
         buy_signal = current_price < ma_val
@@ -345,19 +590,11 @@ def get_moving_average_signals(history: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Requirement 5: Smart Buy Score
-    Calculates a overall buying opportunity score (0 to 100):
+    Calculates an overall buying opportunity score (0 to 100):
     - 🟢 Excellent Buy (90–100)
     - 🟢 Good Buy (70–89)
     - 🟡 Fair (50–69)
     - 🔴 Expensive (below 50)
-
-    Considers:
-    - Current price vs. 30-day low (Weight: 25%)
-    - Current price vs. 52-week low (Weight: 20%)
-    - Daily price drop % (Weight: 20%)
-    - Weekly & Monthly price drops (Weight: 15%)
-    - Moving average discount (MA30, MA90, MA200) (Weight: 15%)
-    - Trend (up/down momentum) (Weight: 5%)
     """
     if not history:
         return {"score": 50, "category": "Fair", "color": "yellow", "badge": "🟡"}
@@ -369,23 +606,19 @@ def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     current_price = history[-1]["price"]
 
-    # 1. 30-day low factor (0 - 25 points)
-    # The closer to 30-day low, the higher score
     low_30d = time_lows["low_30d"]["price"]
     high_30d = peaks["high_30d"]["peak_price"]
     range_30d = max(1.0, high_30d - low_30d)
-    pos_30d = (current_price - low_30d) / range_30d  # 0 at low, 1 at high
+    pos_30d = (current_price - low_30d) / range_30d
     score_30d_low = max(0.0, min(25.0, (1.0 - pos_30d) * 25.0))
 
-    # 2. 52-week (1-year) low factor (0 - 20 points)
     low_1y = time_lows["low_1y"]["price"]
     high_1y = peaks["all_time_high"]["peak_price"]
     range_1y = max(1.0, high_1y - low_1y)
     pos_1y = (current_price - low_1y) / range_1y
     score_1y_low = max(0.0, min(20.0, (1.0 - pos_1y) * 20.0))
 
-    # 3. Daily price drop factor (0 - 20 points)
-    drop_pct = daily_drops["drop_pct"]  # positive if price fell
+    drop_pct = daily_drops["drop_pct"]
     if drop_pct >= 5.0:
         score_daily_drop = 20.0
     elif drop_pct >= 3.0:
@@ -399,16 +632,12 @@ def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         score_daily_drop = 0.0
 
-    # 4. Multi-day / monthly drop factor (0 - 15 points)
     drop_30d_pct = peaks["high_30d"]["drop_pct"]
     score_multi_drop = max(0.0, min(15.0, (drop_30d_pct / 10.0) * 15.0))
 
-    # 5. Moving Average discount factor (0 - 15 points)
     buy_signals_count = ma_signals.get("total_buy_signals", 0)
-    score_ma = buy_signals_count * 5.0  # 5 points per MA signal (max 15)
+    score_ma = buy_signals_count * 5.0
 
-    # 6. Trend factor (0 - 5 points)
-    # Compare 7-day average vs 30-day average for direction
     ma30 = ma_signals["ma30"]["ma_price"]
     trend_down = current_price < ma30
     score_trend = 5.0 if trend_down else 1.0
@@ -416,7 +645,6 @@ def calculate_smart_buy_score(history: List[Dict[str, Any]]) -> Dict[str, Any]:
     raw_score = score_30d_low + score_1y_low + score_daily_drop + score_multi_drop + score_ma + score_trend
     final_score = int(round(max(0.0, min(100.0, raw_score))))
 
-    # Categorization
     if final_score >= 90:
         category = "Excellent Buy"
         color = "emerald"
@@ -469,31 +697,25 @@ def get_suggested_action(history: List[Dict[str, Any]], score_data: Optional[Dic
     peaks = get_drop_from_peaks(history)
     ma_signals = get_moving_average_signals(history)
 
-    # Rule 1: High daily drop
     if daily_drops["drop_pct"] >= 5.0:
         return f"💰 Strong Buy – gold dropped significantly by {daily_drops['drop_pct']}% today!"
 
-    # Rule 2: Near 30-day low
     if time_lows["low_30d"]["above_low_pct"] <= 0.5:
         return "💰 Buy now – price is at or near the 30-day low."
 
-    # Rule 3: Significant weekly/monthly drop
     drop_30d_pct = peaks["high_30d"]["drop_pct"]
     if drop_30d_pct >= 5.0:
         return f"💰 Strong Buy – gold has fallen {drop_30d_pct}% from its recent 30-day peak."
 
-    # Rule 4: High Smart Buy Score
     if score >= 90:
         return f"💰 Excellent Buy Opportunity – Smart Buy Score is {score}/100."
     elif score >= 70:
         return f"💰 Good Buy – Smart Buy Score is {score}/100 with active buying signals."
 
-    # Rule 5: Near monthly peak
     high_30d_drop = peaks["high_30d"]["drop_pct"]
     if high_30d_drop <= 1.5:
         return f"💰 Wait – price is only {high_30d_drop}% below the monthly peak high."
 
-    # Rule 6: Below key moving averages
     if ma_signals["total_buy_signals"] >= 2:
         return f"💰 Buy Signal – price is below {ma_signals['total_buy_signals']} key moving averages."
 
@@ -505,9 +727,9 @@ def get_suggested_action(history: List[Dict[str, Any]], score_data: Optional[Dic
 
 def evaluate_gold_notifications(
     history: List[Dict[str, Any]],
-    target_price: Optional[float] = 8500.0,
-    min_score_threshold: int = 85,
-    min_daily_drop_pct: float = 3.0,
+    target_price: Optional[float] = None,
+    min_score_threshold: Optional[int] = None,
+    min_daily_drop_pct: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """Requirement 7: Notification Rules
     Evaluates whether specific notification trigger rules are met:
@@ -519,6 +741,11 @@ def evaluate_gold_notifications(
     if not history:
         return []
 
+    cfg = load_gold_config()
+    tgt = target_price if target_price is not None else float(cfg.get("target_price", 8500.0))
+    score_thresh = min_score_threshold if min_score_threshold is not None else int(cfg.get("min_score_threshold", 85))
+    drop_thresh = min_daily_drop_pct if min_daily_drop_pct is not None else float(cfg.get("alert_drop_pct", 3.0))
+
     notifications: List[Dict[str, Any]] = []
     current_price = history[-1]["price"]
 
@@ -526,7 +753,6 @@ def evaluate_gold_notifications(
     daily_drops = get_daily_price_drops(history)
     score_data = calculate_smart_buy_score(history)
 
-    # 1. New 30-day low trigger
     if time_lows["low_30d"]["at_low"] or time_lows["low_30d"]["above_low_pct"] <= 0.1:
         notifications.append({
             "type": "NEW_30D_LOW",
@@ -535,8 +761,7 @@ def evaluate_gold_notifications(
             "message": f"Gold reached a 30-day low of ₹{time_lows['low_30d']['price']}/g.",
         })
 
-    # 2. Daily price drop trigger (>= min_daily_drop_pct)
-    if daily_drops["drop_pct"] >= min_daily_drop_pct:
+    if daily_drops["drop_pct"] >= drop_thresh:
         notifications.append({
             "type": "SIGNIFICANT_DAILY_DROP",
             "priority": "HIGH" if daily_drops["drop_pct"] >= 5.0 else "MEDIUM",
@@ -544,9 +769,8 @@ def evaluate_gold_notifications(
             "message": f"Gold price fell {daily_drops['drop_pct']}% in a single day to ₹{current_price}/g.",
         })
 
-    # 3. High Buy Score trigger (>= min_score_threshold)
     score = score_data["score"]
-    if score >= min_score_threshold:
+    if score >= score_thresh:
         notifications.append({
             "type": "HIGH_BUY_SCORE",
             "priority": "HIGH",
@@ -554,36 +778,47 @@ def evaluate_gold_notifications(
             "message": f"Gold Smart Buy Score is {score}/100 ({score_data['category']}). Excellent time to consider buying.",
         })
 
-    # 4. Below target price trigger
-    if target_price is not None and current_price <= target_price:
-        diff = round(target_price - current_price, 2)
+    if tgt is not None and current_price <= tgt:
+        diff = round(tgt - current_price, 2)
         notifications.append({
             "type": "TARGET_PRICE_REACHED",
             "priority": "HIGH",
             "title": "🎯 Target Price Reached!",
-            "message": f"Gold price (₹{current_price}/g) is ₹{diff} below your target price of ₹{target_price}/g.",
+            "message": f"Gold price (₹{current_price}/g) is ₹{diff} below your target price of ₹{tgt}/g.",
         })
 
     return notifications
 
 
 def analyze_gold_opportunity(
-    target_price: Optional[float] = 8500.0,
+    target_price: Optional[float] = None,
     override_current_price: Optional[float] = None,
-    location: str = "Hyderabad",
-    carat: str = "24k",
+    location: Optional[str] = None,
+    carat: Optional[str] = None,
     unit: str = "INR",
+    weight_grams: Optional[float] = None,
+    making_charge_pct: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Master function that runs all 7 gold buying opportunity analyses and returns a consolidated summary dict."""
+    """Master function that runs all gold buying opportunity analyses and returns a consolidated summary dict."""
+    cfg = load_gold_config()
+    loc = location or cfg.get("location", "Hyderabad")
+    car = carat or cfg.get("carat", "24k")
+    tgt = target_price if target_price is not None else float(cfg.get("target_price", 8500.0))
+
     price_is_live = False
     if override_current_price is None:
-        live_price = fetch_live_hyderabad_gold_price(carat=carat, location=location)
+        live_price = fetch_live_hyderabad_gold_price(carat=car, location=loc)
         price_is_live = live_price is not None
-        override_current_price = live_price if price_is_live else BASELINE_PRICE
+        if price_is_live:
+            override_current_price = live_price
+        else:
+            base_24k = float(cfg.get("baseline_price", BASELINE_PRICE))
+            override_current_price = base_24k if car.lower() == "24k" else convert_gold_price(base_24k, to_carat=car)
+
     history = fetch_gold_price_history(
         override_current_price=override_current_price,
-        location=location,
-        carat=carat,
+        location=loc,
+        carat=car,
     )
 
     time_lows = get_time_based_lows(history)
@@ -592,22 +827,33 @@ def analyze_gold_opportunity(
     moving_averages = get_moving_average_signals(history)
     smart_score = calculate_smart_buy_score(history)
     suggested_action = get_suggested_action(history, score_data=smart_score)
-    notifications = evaluate_gold_notifications(history, target_price=target_price)
+    notifications = evaluate_gold_notifications(history, target_price=tgt)
 
     currency_symbol = "₹" if unit.upper() == "INR" else "$"
     currency_suffix = "/g" if unit.upper() == "INR" else "/oz"
 
+    purchase_calc = calculate_gold_total(
+        weight_grams=weight_grams or cfg.get("weight_grams", 8.0),
+        price_per_gram=history[-1]["price"],
+        carat=car,
+        location=loc,
+        making_charge_pct=making_charge_pct,
+    )
+
+    city_comparison = get_city_comparison(carat=car, base_price=history[-1]["price"])
+    carat_rates = get_carat_rates(history[-1]["price"] if car.lower() == "24k" else history[-1]["price"] / CARAT_MULTIPLIERS.get(car.lower(), 1.0))
+
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "location": location,
-        "carat": carat,
+        "location": loc,
+        "carat": car,
         "unit": unit,
         "currency_symbol": currency_symbol,
         "currency_suffix": currency_suffix,
         "current_price": history[-1]["price"],
         "price_is_live": price_is_live,
         "history_is_simulated": True,
-        "target_price": target_price,
+        "target_price": tgt,
         "time_based_lows": time_lows,
         "daily_drops": daily_drops,
         "drop_from_peaks": peaks,
@@ -616,16 +862,27 @@ def analyze_gold_opportunity(
         "suggested_action": suggested_action,
         "notifications": notifications,
         "has_active_alerts": len(notifications) > 0,
+        "purchase_calculation": purchase_calc,
+        "city_comparison": city_comparison,
+        "carat_rates": carat_rates,
+        "trend_30d": [h["price"] for h in history if not h.get("is_hourly")][-30:],
+        "config": cfg,
     }
 
 
 def gold_opportunity_summary_text(
-    target_price: Optional[float] = 8500.0,
-    location: str = "Hyderabad",
-    carat: str = "24k",
+    target_price: Optional[float] = None,
+    location: Optional[str] = None,
+    carat: Optional[str] = None,
+    weight_grams: Optional[float] = None,
 ) -> str:
     """Formats the gold opportunity analysis into a clean spoken / readable summary for Nikki."""
-    analysis = analyze_gold_opportunity(target_price=target_price, location=location, carat=carat)
+    cfg = load_gold_config()
+    tgt = target_price if target_price is not None else float(cfg.get("target_price", 8500.0))
+    loc = location or cfg.get("location", "Hyderabad")
+    car = carat or cfg.get("carat", "24k")
+
+    analysis = analyze_gold_opportunity(target_price=tgt, location=loc, carat=car, weight_grams=weight_grams)
     p = analysis["current_price"]
     sym = analysis["currency_symbol"]
     suf = analysis["currency_suffix"]
@@ -636,10 +893,10 @@ def gold_opportunity_summary_text(
     drop_pct = analysis["daily_drops"]["drop_pct"]
 
     if analysis["price_is_live"]:
-        text = f"Current Gold Price in {location} ({carat.upper()}) is {sym}{p}{suf}. "
+        text = f"Current Gold Price in {loc} ({car.upper()}) is {sym}{p}{suf}. "
     else:
         text = (
-            f"I couldn't fetch today's live rate in {location}, so {sym}{p}{suf} is only a placeholder. "
+            f"I couldn't fetch today's live rate in {loc}, so {sym}{p}{suf} is only a placeholder. "
         )
     if drop_pct > 0:
         text += f"It dropped {drop_pct}% in the last 24 hours. "
@@ -649,16 +906,19 @@ def gold_opportunity_summary_text(
     if analysis["notifications"]:
         text += f" You have {len(analysis['notifications'])} active buying alerts."
 
+    if weight_grams is not None:
+        calc = analysis.get("purchase_calculation", {})
+        tot = calc.get("grand_total")
+        if tot:
+            text += f" Total estimated cost for {weight_grams:g}g of {car.upper()} jewellery with making & GST is {sym}{tot:,.0f}."
+
     return f"{text} {SIMULATION_NOTE}"
 
 
-
 import threading
-import time
 
 class GoldWatcher:
-    """Background watcher thread that checks gold buying opportunities every 1 hour
-    (or a custom configurable interval in seconds).
+    """Background watcher thread that checks gold buying opportunities periodically.
     
     If bus is provided, publishes 'gold_alert' events when buying signals or notifications trigger.
     """
@@ -666,12 +926,17 @@ class GoldWatcher:
     def __init__(
         self,
         bus=None,
-        target_price: Optional[float] = 8500.0,
+        target_price: Optional[float] = None,
         poll_interval_hours: float = 1.0,
         on_alert_callback=None,
+        location: Optional[str] = None,
+        carat: Optional[str] = None,
     ) -> None:
         self._bus = bus
-        self._target_price = target_price
+        self._cfg = load_gold_config()
+        self._target_price = target_price if target_price is not None else float(self._cfg.get("target_price", 8500.0))
+        self._location = location or self._cfg.get("location", "Hyderabad")
+        self._carat = carat or self._cfg.get("carat", "24k")
         self._poll_interval_s = float(poll_interval_hours) * 3600.0
         self._on_alert_callback = on_alert_callback
         self._stop = threading.Event()
@@ -696,9 +961,12 @@ class GoldWatcher:
         self._thread = None
 
     def check_now(self) -> Dict[str, Any]:
-
         """Runs an instant check of gold buying opportunities."""
-        analysis = analyze_gold_opportunity(target_price=self._target_price)
+        analysis = analyze_gold_opportunity(
+            target_price=self._target_price,
+            location=self._location,
+            carat=self._carat,
+        )
         self._last_analysis = analysis
 
         if analysis.get("has_active_alerts"):
@@ -716,40 +984,32 @@ class GoldWatcher:
                 self.check_now()
             except Exception:
                 pass
-            # Wait for poll interval or stop signal
             if self._stop.wait(timeout=self._poll_interval_s):
                 break
 
 
-def run_hourly_gold_check(target_price: Optional[float] = 8500.0) -> Dict[str, Any]:
+def run_hourly_gold_check(target_price: Optional[float] = None) -> Dict[str, Any]:
     """Convenience function to perform a single 1-hour recurring cycle check."""
     watcher = GoldWatcher(target_price=target_price, poll_interval_hours=1.0)
     return watcher.check_now()
-
 
 
 if __name__ == "__main__":
     import sys
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    
-    # Self-test when executed directly
+
     print("Running Gold Opportunity Analysis self-test...")
     result = analyze_gold_opportunity(target_price=8500.0)
     print("\n--- ANALYSIS RESULT ---")
+    print(f"Location: {result['location']} | Carat: {result['carat'].upper()}")
     print(f"Current Price: {result['currency_symbol']}{result['current_price']}{result['currency_suffix']}")
     print(f"Smart Buy Score: {result['smart_buy_score']['score']}/100 ({result['smart_buy_score']['category']})")
     print(f"Suggested Action: {result['suggested_action']}")
-    print("\n--- TIME-BASED LOWS ---")
-    for k, v in result['time_based_lows'].items():
-        if isinstance(v, dict):
-            print(f"  {k}: {v['price']} (Above low: {v['above_low_pct']}%)")
-    print("\n--- MOVING AVERAGES ---")
-    for k, v in result['moving_averages'].items():
-        if isinstance(v, dict):
-            print(f"  {k}: {v['ma_price']} (Buy Signal: {v['buy_signal']})")
-    print("\n--- ACTIVE NOTIFICATIONS ---")
-    for notif in result['notifications']:
-        print(f"  [{notif['priority']}] {notif['title']} - {notif['message']}")
-    print("\nSpoken summary:\n", gold_opportunity_summary_text())
-
+    print("\n--- TOTAL COST PURCHASE CALCULATOR (8g / 1 Pavan) ---")
+    calc = result["purchase_calculation"]
+    print(f"  Metal Value: ₹{calc['metal_value']:,.2f}")
+    print(f"  Making Charges ({calc['making_charge_pct']}%): ₹{calc['making_charge_amount']:,.2f}")
+    print(f"  GST (3%): ₹{calc['gst_amount']:,.2f}")
+    print(f"  Grand Total: ₹{calc['grand_total']:,.2f}")
+    print("\n--- SPOKEN SUMMARY ---\n", gold_opportunity_summary_text())

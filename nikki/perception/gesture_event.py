@@ -28,17 +28,11 @@ from dataclasses import dataclass
 
 GESTURE_EVENT = "gesture_event"
 
-# Sources a GestureEvent can come from. A plain string (not an enum) so it
-# round-trips cleanly through the EventBus/debug_log the same way HandFrame's
-# `shape`/`handedness` strings do -- these three are the only values used.
 SOURCE_HAND = "hand"
 SOURCE_HEAD = "head"
 SOURCE_EYE = "eye"
+SOURCE_FACE = "face"
 
-# Gesture names hand-tracking (gestures.py) can publish today. DRAG is
-# split into START/END (not a single "DRAG") because, unlike click/scroll/
-# zoom which are momentary, a drag has a duration a consumer may care about
-# (e.g. suppressing other actions while dragging is in progress).
 GESTURE_CLICK = "CLICK"
 GESTURE_RIGHT_CLICK = "RIGHT_CLICK"
 GESTURE_DRAG_START = "DRAG_START"
@@ -47,25 +41,23 @@ GESTURE_SCROLL = "SCROLL"
 GESTURE_ZOOM = "ZOOM"
 GESTURE_PAUSE = "PAUSE"
 GESTURE_RESUME = "RESUME"
-# The held-shape -> reaction bridge (_shape_hold_event/_GESTURE_REACTION_EVENTS
-# in gestures.py) has published its own raw bus event names ("gesture_fist",
-# "gesture_point") straight to reactions.py since before GestureEvent existed
-# -- these two constants let it ALSO publish a standard GestureEvent (T019,
-# see docs/hci/hand-gesture-audit.md Finding 2) without touching that
-# existing raw-event wiring.
 GESTURE_FIST = "FIST"
 GESTURE_POINT = "POINT"
 
-# Gesture names head-tracking (head_gestures/nod.py, head_gestures/shake.py)
-# can publish. See docs/gesture-system-audit.md section 3 -- no nod/shake
-# detection existed at all before this; these are new, not a rename of
-# anything.
 GESTURE_NOD = "NOD"
 GESTURE_SHAKE = "SHAKE"
 
-# Eye / gaze gestures (Phase 4, G013 / T090-T095)
 GESTURE_GAZE_DWELL = "GAZE_DWELL"
 GESTURE_GAZE_BLINK = "GAZE_BLINK"
+
+GESTURE_WINK_LEFT = "WINK_LEFT"
+GESTURE_WINK_RIGHT = "WINK_RIGHT"
+GESTURE_DOUBLE_BLINK = "DOUBLE_BLINK"
+GESTURE_DOUBLE_CLICK = "DOUBLE_CLICK"
+GESTURE_CURSOR_DWELL = "CURSOR_DWELL"
+GESTURE_EMERGENCY_PAUSE = "EMERGENCY_PAUSE"
+GESTURE_MOUTH_OPEN = "MOUTH_OPEN"
+GESTURE_SMILE = "SMILE"
 
 
 @dataclass(frozen=True)

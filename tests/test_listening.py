@@ -14,8 +14,6 @@ from nikki.interaction import follow_up, talk_hotkey, tts
 from nikki.ui import bubble as ui
 from nikki.ui.ui_menu import MenuMixin
 
-# -- Closing phrases ------------------------------------------------------------------
-
 
 @pytest.mark.parametrize("text", ["that's all", "That's all, Nikki.", "never mind", "stop listening", "nothing"])
 def test_quiet_closers(text):
@@ -42,9 +40,6 @@ def test_on_by_default_and_switchable(monkeypatch):
     assert not follow_up.enabled_by_default()
 
 
-# -- The conversation loop ----------------------------------------------------------------
-
-
 @pytest.fixture
 def worker(monkeypatch):
     """A BrowserWorker with a scripted microphone: `heard` is what each
@@ -62,7 +57,7 @@ def worker(monkeypatch):
     w._should_greet = lambda: False
     w.conversation_mode = True
     w._in_conversation = False
-    w.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: (ui.tts.perform(text, mood, **kw) if mood is not None else ui.tts.say(text, **kw)))
+    w.orchestrator = SimpleNamespace(trace=Trace(), say=lambda text, mood=None, **kw: ui.tts.say(text, mood=mood, **kw), perform=lambda text, emotion=None, **kw: ui.tts.perform(text, emotion, **kw))
     heard = []
 
     def fake_listen(phrase_time_limit=4, timeout=5, pause_threshold=None):
@@ -90,8 +85,8 @@ def _talk(ctx, *heard):
 def test_one_tap_carries_a_back_and_forth(worker):
     _talk(worker, "what time is it", "and the date", "should I take a break")
     assert worker.handled == ["what time is it", "and the date", "should I take a break"]
-    assert worker.listens == [5, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S]
-    assert worker.said == []  # the closing silence is quiet: no "I didn't hear anything"
+    assert worker.listens == [ui._TAP_LISTEN_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S, follow_up.FOLLOW_UP_WAIT_S]
+    assert worker.said == []
     assert worker.events[-1] == ("state_changed", "idle")
     assert worker.w._in_conversation is False
 
@@ -101,10 +96,16 @@ def test_answering_her_question_needs_no_second_tap(worker):
     assert worker.handled == ["click save in notepad", "yes"]
 
 
-def test_silence_on_the_first_listen_still_says_so(worker):
+def test_silence_after_a_tap_gets_one_nudge_then_ends_quietly(worker):
     _talk(worker)
-    assert worker.handled == [] and worker.said == ["I didn't hear anything."]
-    assert worker.listens == [5]
+    assert worker.handled == [] and worker.said == ["I'm listening."]
+    assert worker.listens == [ui._TAP_LISTEN_S, ui._TAP_RETRY_S]
+
+
+def test_speaking_after_the_nudge_is_heard(worker):
+    _talk(worker, None, "what's the weather")
+    assert worker.handled[0] == "what's the weather"
+    assert worker.said[0] == "I'm listening."
 
 
 def test_thats_all_ends_without_a_command(worker):
@@ -143,28 +144,29 @@ def test_talking_over_her_mid_conversation_adds_no_stray_listen(worker):
     assert queued == []
     worker.w._in_conversation = False
     worker.w._on_interrupted("voice")
-    assert queued == ["tap"]  # outside a conversation, talking over her still starts a listen
+    assert queued == ["tap"]
 
 
-# -- Menu toggle and the hotkey's handler -----------------------------------------------------
+def test_menu_toggle_switches_it_and_remembers_it(monkeypatch):
+    from nikki.core import keystore, settings
+    from nikki.core.env_file import read_env
 
-
-def test_menu_toggle_switches_it_for_the_session():
+    monkeypatch.delenv("NIKKI_CONVERSATION_MODE", raising=False)
     owner = SimpleNamespace(worker=SimpleNamespace(conversation_mode=True),
                             _conversation_action=SimpleNamespace(isChecked=lambda: False))
+    owner.set_conversation_mode = lambda on: MenuMixin.set_conversation_mode(owner, on)
     MenuMixin._toggle_conversation_mode(owner)
     assert owner.worker.conversation_mode is False
+    assert settings.get_bool("NIKKI_CONVERSATION_MODE") is False
+    assert read_env(keystore.ENV_PATH)["NIKKI_CONVERSATION_MODE"] == "false"
 
 
 def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():
     calls = []
     fake = SimpleNamespace(isVisible=lambda: False, show=lambda: calls.append("show"),
-                           _on_tapped=lambda: calls.append("tap"))
+                           bring_to_top=lambda: calls.append("top"), _on_tapped=lambda: calls.append("tap"))
     ui.Bubble._on_talk_hotkey(fake)
-    assert calls == ["show", "tap"]
-
-
-# -- The hotkey itself --------------------------------------------------------------------------
+    assert calls == ["show", "top", "tap"]
 
 
 @pytest.mark.parametrize("spec, expected", [
@@ -172,7 +174,7 @@ def test_hotkey_does_what_a_tap_does_and_shows_her_if_hidden():
     ("Ctrl + Shift + Space", (0x6, 0x20)),
     ("alt+f9", (0x1, 0x78)),
     ("win+`", (0x8, 0xC0)),
-    ("n", None),  # no modifier: would swallow a letter everywhere
+    ("n", None),
     ("ctrl+alt", None),
     ("ctrl+alt+n+m", None),
     ("ctrl+banana", None),
@@ -197,34 +199,32 @@ def test_off_or_invalid_never_registers():
 
 @pytest.mark.skipif(os.name != "nt", reason="Win32 RegisterHotKey")
 def test_real_registration_press_and_conflict():
-    spec = "ctrl+alt+shift+f24"  # nobody's real shortcut
+    spec = "ctrl+alt+shift+f24"
     pressed = threading.Event()
     first = talk_hotkey.TalkHotkey(pressed.set, spec)
-    assert first.start(), first.status
+    if not first.start():
+        pytest.skip(f"RegisterHotKey not available: {first.status}")
     try:
         assert first.status == "on: Ctrl+Alt+Shift+F24"
         second = talk_hotkey.TalkHotkey(lambda: None, spec)
         assert not second.start()
         assert second.status.startswith("taken by another app")
-        # What Windows sends when the keys are pressed.
         ctypes.windll.user32.PostThreadMessageW(first._thread_id, talk_hotkey._WM_HOTKEY,
                                                 talk_hotkey._HOTKEY_ID, 0)
         assert pressed.wait(timeout=3)
     finally:
         first.stop()
     assert not first._thread.is_alive()
-    again = talk_hotkey.TalkHotkey(lambda: None, spec)  # released on stop
+    again = talk_hotkey.TalkHotkey(lambda: None, spec)
     assert again.start()
     again.stop()
 
 
-# -- Answering her own questions without a tap -------------------------------------------------
+import queue
 
-import queue  # noqa: E402
-
-from nikki.ai import threads  # noqa: E402
-from nikki.ai.threads import ThreadStore  # noqa: E402
-from nikki.core.bus import EventBus  # noqa: E402
+from nikki.ai import threads
+from nikki.ai.threads import ThreadStore
+from nikki.core.bus import EventBus
 
 
 @pytest.fixture
@@ -260,7 +260,7 @@ def test_her_question_queues_a_listen_for_the_answer(asking):
 @pytest.mark.parametrize("blocker", ["in_conversation", "muted", "mode_off"])
 def test_no_answer_listen_when(asking, blocker):
     if blocker == "in_conversation":
-        asking.w._in_conversation = True  # the follow-up listen already covers it
+        asking.w._in_conversation = True
     elif blocker == "muted":
         asking.w.state.muted = True
     else:
@@ -300,7 +300,7 @@ def test_already_answered_question_does_not_open_the_mic(asking):
     asking.open_question["active"] = None
     asking.w._listen_for_answer(browser=None)
     assert asking.listens == []
-    assert asking.events == []  # no listening/idle flicker either
+    assert asking.events == []
 
 
 def test_unverified_user_gets_no_answer_listen(asking):
@@ -324,3 +324,21 @@ def test_real_question_store_and_bus_reach_the_worker(asking):
     store.attach_bus(bus)
     store.open(threads.BREAK_OFFER, "You've been at it a while. Want a break?")
     assert asking.w._jobs.get_nowait() == ("answer",)
+
+
+def test_tap_while_muted_unmutes_and_listens(worker):
+    worker.w.state.muted = True
+    worker.w.state.focus_until = 12345
+    worker.w.state.muted_by_meeting = False
+    _talk(worker, "tell me a joke")
+    assert worker.w.state.muted is False
+    assert worker.w.state.focus_until is None
+    assert worker.handled == ["tell me a joke"]
+
+
+def test_tap_during_a_meeting_keeps_the_meeting_mute(worker):
+    worker.w.state.muted = True
+    worker.w.state.muted_by_meeting = True
+    _talk(worker, "tell me a joke")
+    assert worker.w.state.muted is True
+    assert worker.w.state.muted_by_meeting is True

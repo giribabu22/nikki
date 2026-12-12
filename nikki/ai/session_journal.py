@@ -27,19 +27,20 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from nikki.ai.context import CODING_APPS
 from nikki.core.config import DATA_DIR
 from nikki.core.save import append_jsonl, load_jsonl
 
 JOURNAL_DIR = DATA_DIR / "journal"
 
 RETENTION_DAYS = 14
-_LOAD_DAYS = 2  # today + yesterday are loaded into memory at startup
+_LOAD_DAYS = 2
 _MAX_IN_MEMORY = 2000
 
 
 @dataclass(frozen=True)
 class JournalEntry:
-    ts: float  # epoch seconds
+    ts: float
     kind: str
     summary: str
     data: dict = field(default_factory=dict)
@@ -107,13 +108,16 @@ def _feeling_summary(p: dict) -> str | None:
     return f"felt {p['new']}: {p.get('reason') or cause}"
 
 
-# bus event -> (journal kind, summary builder, data builder). A summary
-# builder returning None skips the event (e.g. app_focused with no app).
 _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dict]]] = {
     "user_said": ("user_said", lambda p: p.get("text"), _scalars),
     "nikki_said": ("nikki_said", lambda p: p.get("text"), _scalars),
     "action_done": ("action", _action_summary, _scalars),
     "app_focused": ("context", lambda p: f"focused {p['app']}" if p.get("app") else None, _scalars),
+    "project_focused": (
+        "context",
+        lambda p: f"working on {p['project']}" if p.get("project") and p.get("app") else None,
+        _scalars,
+    ),
     "session_locked": ("segment", lambda p: "screen locked" if p.get("locked") else "screen unlocked", _scalars),
     "session_woke": ("segment", lambda p: "woke from sleep", _scalars),
     "idle_state": ("segment", lambda p: "went idle" if p.get("idle") else "back from idle", _scalars),
@@ -127,6 +131,8 @@ _EVENTS: dict[str, tuple[str, Callable[[dict], str | None], Callable[[dict], dic
     "meeting_ended": ("event", lambda p: f"meeting ended: {p.get('text') or 'a meeting'}", _scalars),
     "thread_opened": ("thread", lambda p: f"asked: {p.get('question') or p.get('thread')}", _scalars),
     "thread_closed": ("thread", lambda p: f"{p.get('thread')}: {p.get('outcome')}", _scalars),
+    "build_failure": ("event", lambda p: "build failed", _scalars),
+    "build_success": ("event", lambda p: "build passed", _scalars),
     "emotion_update": ("feeling", _feeling_summary, lambda p: {"mood": p.get("new"), "cause": p.get("cause")}),
 }
 
@@ -143,7 +149,7 @@ class SessionJournal:
 
     def _load_recent(self, now: float) -> None:
         today = datetime.fromtimestamp(now).date()
-        for offset in range(_LOAD_DAYS - 1, -1, -1):  # oldest first, so deque order is chronological
+        for offset in range(_LOAD_DAYS - 1, -1, -1):
             for raw in load_jsonl(self._path_for(today - timedelta(days=offset)), []):
                 entry = JournalEntry.from_dict(raw)
                 if entry is not None:
@@ -161,7 +167,12 @@ class SessionJournal:
             entries = [e for e in self._entries if kinds is None or e.kind in kinds]
         return entries[-n:]
 
-    def since(self, seconds: float, now: float | None = None, kinds: tuple[str, ...] | None = None) -> list[JournalEntry]:
+    def since(
+    self,
+    seconds: float,
+    now: float | None = None,
+    kinds: tuple[str, ...] | None = None,
+) -> list[JournalEntry]:
         cutoff = (time.time() if now is None else now) - seconds
         with self._lock:
             return [e for e in self._entries if e.ts >= cutoff and (kinds is None or e.kind in kinds)]
@@ -225,19 +236,9 @@ class SessionJournal:
             bus.subscribe(event, lambda _e=event, **payload: self._on_event(_e, payload))
 
 
-# -- M3: a day, summarized ------------------------------------------------------
-
-# One focused-app stretch counts for at most this long -- an app left in
-# front while you walk away isn't time spent in it.
-_MAX_APP_STRETCH_S = 30 * 60.0
 _STRETCH_ENDERS = ("context", "segment")
 
-_CODING_APPS = (
-    "vs code", "vscode", "code", "cursor", "pycharm", "intellij",
-    "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
-    "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
-    "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
-)
+_CODING_APPS = CODING_APPS
 
 
 def summarize_day(entries: list[JournalEntry], until: float | None = None) -> dict:
@@ -262,20 +263,12 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
         "breaks": 0,
         "exchanges": 0,
         "conversations": 0,
-        "feelings": [],  # {"mood", "cause"} for each fresh reaction, in order
+        "feelings": [],
     }
-    app, since = None, 0.0
+    from nikki.mind import activity
 
-    def close(at: float) -> None:
-        if app is not None:
-            minutes = min(max(0.0, at - since), _MAX_APP_STRETCH_S) / 60.0
-            summary["app_minutes"][app] = summary["app_minutes"].get(app, 0.0) + minutes
-
+    summary["app_minutes"] = activity.minutes_by(activity.segments_from_journal(entries, until=until))
     for e in entries:
-        if e.kind in _STRETCH_ENDERS:
-            close(e.ts)
-            app = e.data.get("app") if e.kind == "context" else None
-            since = e.ts
         if e.kind == "user_said":
             summary["exchanges"] += 1
         elif e.kind == "action":
@@ -300,10 +293,7 @@ def summarize_day(entries: list[JournalEntry], until: float | None = None) -> di
             elif e.data.get("event") in ("game_win", "game_loss"):
                 summary["games_played"] += 1
                 summary["games_won"] += e.data.get("event") == "game_win"
-    if until is not None:
-        close(until)
 
-    # Sync aliases and computed fields
     summary["apps"] = dict(summary["app_minutes"])
     summary["conversations"] = summary["exchanges"]
     summary["games"] = {"won": summary["games_won"], "played": summary["games_played"]}

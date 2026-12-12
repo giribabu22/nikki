@@ -15,21 +15,18 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from playwright.sync_api import TimeoutError as PWTimeoutError
 
 from nikki.automation import web_actions
+from nikki.companion import calendar_ics
 from nikki.interaction import tts
 from nikki.automation.browser import Browser
 from nikki.core.config import MEETINGS_FILE
 from nikki.core.save import load_json, save_json_atomic
 
 
-_warned_no_file = False  # say the setup hint once, not every tick
+_warned_no_file = False
 _warned_malformed = False
 
-# Sentinel default for load_json: a *missing* file and a *corrupt* file
-# must be told apart from a valid-but-empty list ([] is a perfectly valid
-# meetings state, e.g. right after you clear the file by hand).
 _MISSING = object()
 
 
@@ -41,8 +38,6 @@ def _load() -> list[dict]:
     global _warned_no_file, _warned_malformed
     if not MEETINGS_FILE.exists():
         if not _warned_no_file:
-            # Console only (M8): this ran on the first 60s tick of every
-            # start, so it was spoken unprompted every single time.
             print(
                 "Nikki: no meetings saved -- add data/meetings.json or say "
                 "'collect my meetings' to grab them from Google Meet.",
@@ -50,8 +45,6 @@ def _load() -> list[dict]:
             )
             _warned_no_file = True
         return []
-    # Phase 13: the unified save helper does the file I/O; the sentinel
-    # default keeps the missing-vs-corrupt-vs-empty distinction intact.
     data = load_json(MEETINGS_FILE, _MISSING)
     if data is _MISSING or not isinstance(data, list):
         if not _warned_malformed:
@@ -62,7 +55,7 @@ def _load() -> list[dict]:
 
 
 def _save(meetings: list[dict]) -> None:
-    save_json_atomic(MEETINGS_FILE, meetings)  # Phase 13: atomic write
+    save_json_atomic(MEETINGS_FILE, meetings)
 
 
 def _valid(meeting) -> bool:
@@ -81,9 +74,9 @@ def _valid(meeting) -> bool:
 
 
 def current_meeting(now: datetime | None = None) -> str | None:
-    """The scheduled meeting whose window contains `now`, if any. This is
-    what "in a meeting" means for keeping Nikki quiet (M2), and its end is
-    when she checks in afterwards."""
+    """The scheduled meeting whose window contains `now`, if any. Checks both
+    data/meetings.json and any configured read-only .ics calendar (timed
+    events only, so all-day markers never mute Nikki all day)."""
     now = now or datetime.now()
     for meeting in _load():
         if not _valid(meeting):
@@ -92,14 +85,28 @@ def current_meeting(now: datetime | None = None) -> str | None:
         end = datetime.strptime(str(meeting["end"]), "%H:%M").time()
         if start <= now.time() <= end:
             return str(meeting["name"])
+    for event in calendar_ics.all_today_events(now):
+        if event.get("all_day"):
+            continue
+        start = datetime.strptime(str(event["start"]), "%H:%M").time()
+        end = datetime.strptime(str(event["end"]), "%H:%M").time()
+        if start <= now.time() <= end:
+            return str(event["name"])
     return None
+
+
+MAX_JOIN_ATTEMPTS = 3
 
 
 def check_and_join_due(browser: Browser) -> str | None:
     """Call periodically; joins any meeting whose window we're inside and that
     hasn't already been joined today. Returns the name of the meeting that
     was joined this call (or None), so Phase 9 can publish a
-    meeting_started event for the reaction registry's quiet-mode entry."""
+    meeting_started event for the reaction registry's quiet-mode entry.
+
+    A join that fails (the lobby didn't load, no join button) is retried on
+    the following ticks, up to MAX_JOIN_ATTEMPTS a day, while the meeting is
+    still on; only the last failed try tells the user to join by hand."""
     meetings = _load()
     if not meetings:
         return None
@@ -115,31 +122,68 @@ def check_and_join_due(browser: Browser) -> str | None:
             continue
         start = datetime.strptime(str(meeting["start"]), "%H:%M").time()
         end = datetime.strptime(str(meeting["end"]), "%H:%M").time()
-        if start <= now.time() <= end:
+        if not start <= now.time() <= end:
+            continue
+        attempts = int(meeting.get("attempts") or 0) if meeting.get("attempts_on") == today else 0
+        if attempts >= MAX_JOIN_ATTEMPTS:
+            continue
+        if attempts == 0:
             tts.say(f"You have the {meeting['name']} meeting, joining now.")
-            web_actions.join_meet(browser, meeting.get("link"))
+        attempts += 1
+        last_try = attempts >= MAX_JOIN_ATTEMPTS
+        ok = web_actions.join_meet(browser, meeting.get("link"), report_failure=last_try)
+        if ok is False:
+            meeting["attempts_on"] = today
+            meeting["attempts"] = attempts
+        else:
             meeting["joined_on"] = today
-            changed = True
+            meeting.pop("attempts", None)
+            meeting.pop("attempts_on", None)
             joined = meeting["name"]
+        changed = True
 
     if changed:
         _save(meetings)
     return joined
 
 
+def _merge_agenda(local: list[dict], cal_events: list[dict]) -> list[dict]:
+    seen = {(m["name"].strip().lower(), m["start"]) for m in local}
+    merged = list(local)
+    for event in cal_events:
+        key = (event["name"].strip().lower(), event["start"])
+        if key not in seen:
+            seen.add(key)
+            merged.append(event)
+    merged.sort(key=lambda m: (0 if m.get("all_day") else 1, m["start"], m["name"].lower()))
+    return merged
+
+
+def all_today_agenda(now: datetime | None = None) -> list[dict]:
+    """Read-only: all of today's valid meetings (ended, active, and upcoming)
+    from both data/meetings.json and the configured .ics calendar."""
+    now = now or datetime.now()
+    local = [
+        {"name": m["name"], "start": m["start"], "end": m["end"], "source": "local"}
+        for m in _load()
+        if _valid(m)
+    ]
+    return _merge_agenda(local, calendar_ics.all_today_events(now))
+
+
 def today_agenda(now: datetime | None = None) -> list[dict]:
     """Read-only: today's valid meetings not yet ended, soonest first (for
-    nikki/daily.py's morning briefing). Never mutates the file."""
+    nikki/companion/daily.py's morning briefing). Merges data/meetings.json and any
+    read-only .ics calendar feed without mutating either."""
     now = now or datetime.now()
-    out = []
+    local = []
     for meeting in _load():
         if not _valid(meeting):
             continue
         end = datetime.strptime(str(meeting["end"]), "%H:%M").time()
         if end >= now.time():
-            out.append({"name": meeting["name"], "start": meeting["start"], "end": meeting["end"]})
-    out.sort(key=lambda m: m["start"])
-    return out
+            local.append({"name": meeting["name"], "start": meeting["start"], "end": meeting["end"], "source": "local"})
+    return _merge_agenda(local, calendar_ics.today_events(now))
 
 
 def joined_today(today: date | None = None) -> list[str]:
@@ -160,7 +204,7 @@ def collect_from_google_meet(browser: Browser) -> list[dict]:
     collected: list[dict] = []
     try:
         page.wait_for_selector("[class='wKIIs']", timeout=8_000)
-    except PWTimeoutError:
+    except web_actions._pw_timeout():
         tts.say("I couldn't find any scheduled meetings on the Meet homepage.")
         return collected
 

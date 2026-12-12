@@ -37,8 +37,6 @@ def _capture(monkeypatch, ai=True):
     return said, ai_calls
 
 
-# -- routing ---------------------------------------------------------------
-
 def test_how_are_you_is_answered_by_nikki_not_a_status_readout(monkeypatch):
     said, ai_calls = _capture(monkeypatch)
     commands.handle("hello nikki how are you", None, _state())
@@ -89,8 +87,6 @@ def test_a_model_reply_lets_the_reflector_learn(monkeypatch):
     assert noted == [1]
 
 
-# -- what the model sees ---------------------------------------------------
-
 def test_context_carries_facts_name_tasks_and_topics(monkeypatch, tmp_path):
     semantic = SemanticMemoryStore(tmp_path / "semantic.json")
     semantic.remember("name", "prem")
@@ -116,8 +112,6 @@ def test_conversation_messages_dont_repeat_the_users_line():
     assert [m["content"] for m in messages[1:]] == ["Hey!", "how are you"]
     assert llm.conversation_messages("hi", {}, [])[-1] == {"role": "user", "content": "hi"}
 
-
-# -- reflection --------------------------------------------------------------
 
 def test_parse_reflection_keeps_known_kinds_only():
     facts, topic = reflection.parse_reflection(

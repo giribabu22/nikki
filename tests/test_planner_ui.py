@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nikki.ai import planner as planner_mod
 from nikki.ai import threads
 from nikki.ai.planner import AIPlanner, TOOL_DEFINITIONS, tool_definitions, tool_result_content
 from nikki.automation import commands, ui_automation, ui_intents
@@ -60,23 +59,21 @@ def on(monkeypatch):
     return SimpleNamespace(state=state, planner=AIPlanner(state), spoken=spoken, calls=calls)
 
 
-# -- Which tools the model is offered ------------------------------------------
-
-
 def _names(tools):
     return {t["function"]["name"] for t in tools}
 
 
 def test_ui_tools_hidden_when_the_feature_is_off(monkeypatch):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "false")
-    assert tool_definitions() == TOOL_DEFINITIONS
-    assert "click_control" not in _names(TOOL_DEFINITIONS)
+    offered = _names(tool_definitions())
+    assert _names(TOOL_DEFINITIONS) <= offered
+    assert not offered & {"list_windows", "inspect_window", "click_control", "type_into_control", "read_control"}
 
 
 def test_ui_tools_offered_when_on_and_name_the_allowed_apps(on):
     names = _names(tool_definitions())
     assert {"list_windows", "inspect_window", "click_control", "type_into_control"} <= names
-    assert "read_control" not in names  # field contents never go to the model
+    assert "read_control" not in names
     inspect = next(t for t in tool_definitions() if t["function"]["name"] == "inspect_window")
     assert "code, explorer, notepad" in inspect["function"]["parameters"]["properties"]["app"]["description"]
 
@@ -88,9 +85,6 @@ def test_plan_loop_sends_the_ui_tools(on, monkeypatch):
     with patch("requests.post", return_value=reply) as post:
         on.planner.plan_and_run("hello")
     assert "click_control" in _names(post.call_args.kwargs["json"]["tools"])
-
-
-# -- Typed text survives the command round trip -------------------------------
 
 
 @pytest.mark.parametrize("text", [
@@ -114,9 +108,6 @@ def test_named_field_round_trips(on):
         "type_into_control", {"app": "explorer", "text": "budget", "control": "search box"})
     parsed = ui_intents.parse_type(command)
     assert (parsed["text"], parsed["target"], parsed["window"]) == ("budget", "search box", "explorer")
-
-
-# -- Clicking and typing are confirmed first ----------------------------------
 
 
 def test_click_opens_a_confirm_with_the_intents_own_question(on):
@@ -158,9 +149,6 @@ def test_click_when_feature_off_explains_instead_of_asking(on, monkeypatch):
     res = on.planner.execute_tool("click_control", {"app": "notepad", "control": "Save"})
     assert res.speech == ui_intents.OFF_MESSAGE
     assert on.state.threads.active() is None and on.calls == []
-
-
-# -- What the model sees --------------------------------------------------------
 
 
 def test_inspect_result_for_the_model_has_no_values_titles_or_notepad_tabs(on):

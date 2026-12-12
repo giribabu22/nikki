@@ -12,6 +12,9 @@ import threading
 import numpy as np
 import sounddevice as sd
 
+from nikki.core import permissions
+from nikki.interaction import audio_lock
+
 
 class LevelMeter:
     def __init__(self) -> None:
@@ -19,32 +22,47 @@ class LevelMeter:
         self._lock = threading.Lock()
         self._stream: sd.InputStream | None = None
 
-    def _callback(self, indata, frames, time_info, status) -> None:  # noqa: ARG002 (sounddevice callback signature)
+    def _callback(self, indata, frames, time_info, status) -> None:
         rms = float(np.sqrt(np.mean(np.square(indata))))
         with self._lock:
             self._level = min(rms * 15.0, 1.0)
 
-    def start(self) -> None:
-        if self._stream is not None:
+    def start(self, device: int | str | None = None) -> None:
+        if not permissions.is_granted("mic_access"):
             return
-        try:
-            self._stream = sd.InputStream(channels=1, samplerate=16_000, callback=self._callback)
-            self._stream.start()
-        except Exception:
-            # No input device, device busy in exclusive mode, etc -- the
-            # waveform just stays flat, it's not worth failing the whole tap.
+        with audio_lock.LOCK:
+            if self._stream is not None:
+                return
+            for target in (device, None) if device is not None else (None,):
+                stream = None
+                try:
+                    stream = sd.InputStream(device=target, channels=1, samplerate=16_000, callback=self._callback)
+                    stream.start()
+                    self._stream = stream
+                    return
+                except Exception:
+                    if stream is not None:
+                        try:
+                            stream.close(ignore_errors=True)
+                        except Exception:
+                            pass
             self._stream = None
 
     def stop(self) -> None:
-        if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
-            self._stream = None
+        with audio_lock.LOCK:
+            stream, self._stream = self._stream, None
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
         with self._lock:
             self._level = 0.0
+
+    @property
+    def is_running(self) -> bool:
+        return self._stream is not None
 
     @property
     def level(self) -> float:

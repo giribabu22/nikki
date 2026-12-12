@@ -1,4 +1,4 @@
-"""Tests for nikki/relationship_memory.py -- Phase 5 (Character 2.0 plan)
+"""Tests for nikki/ai/relationship_memory.py -- Phase 5 (Character 2.0 plan)
 relationship milestones."""
 import json
 
@@ -28,7 +28,7 @@ def test_mark_known_milestone_returns_true_once(memory):
 
 def test_mark_is_idempotent(memory):
     assert memory.mark("first_game", now=100.0) is True
-    assert memory.mark("first_game", now=200.0) is False  # already reached -- doesn't re-fire
+    assert memory.mark("first_game", now=200.0) is False
 
 
 def test_mark_persists_across_instances(tmp_path):
@@ -42,7 +42,7 @@ def test_mark_persists_across_instances(tmp_path):
 def test_note_conversation_marks_long_conversation_at_threshold(memory):
     for _ in range(4):
         assert memory.note_conversation() is False
-    assert memory.note_conversation() is True  # 5th conversation
+    assert memory.note_conversation() is True
     assert memory.reached("first_long_conversation") is True
 
 
@@ -134,7 +134,7 @@ def test_forget_all_resets_conversation_count(memory):
     memory.forget_all()
     for _ in range(4):
         assert memory.note_conversation() is False
-    assert memory.note_conversation() is True  # 5th since the reset, not the 5th ever
+    assert memory.note_conversation() is True
 
 
 def test_forget_all_lets_a_milestone_be_reached_again(memory):

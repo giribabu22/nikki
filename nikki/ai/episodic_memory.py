@@ -1,8 +1,8 @@
 """Episodic memory (Phase 6 of the Character 2.0 plan): "specific events" --
 "yesterday we played Quick Draw, you won three times" -- kept distinct from
-habit memory (nikki/memory.py, *repeated* patterns) and semantic memory
-(nikki/semantic_memory.py, facts). An episode is a short, human-readable
-summary plus the shared MemoryRecord safeguards (nikki/memory_record.py).
+habit memory (nikki/ai/memory.py, *repeated* patterns) and semantic memory
+(nikki/ai/semantic_memory.py, facts). An episode is a short, human-readable
+summary plus the shared MemoryRecord safeguards (nikki/ai/memory_record.py).
 
 Auto-captured from bus events that already exist (game_win/game_loss,
 milestone_reached, interview_ended) -- no new event plumbing needed. Game
@@ -30,7 +30,7 @@ from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 EPISODIC_MEMORY_FILE = DATA_DIR / "episodic_memory.json"
 
-_DEFAULT_MAX_AGE_S = 90 * 86400  # ~90 days
+_DEFAULT_MAX_AGE_S = 90 * 86400
 _MIN_IMPORTANCE_TO_KEEP = 0.8
 
 _KIND_SUMMARIES = {
@@ -58,7 +58,14 @@ class EpisodicMemoryStore:
         episodes (prune/forget*). record() appends instead; see _append()."""
         save_jsonl_atomic(self._path, self._episodes)
 
-    def record(self, kind: str, summary: str, source: str = "bus_event", importance: float = 0.4, now: float | None = None) -> None:
+    def record(
+        self,
+        kind: str,
+        summary: str,
+        source: str = "bus_event",
+        importance: float = 0.4,
+        now: float | None = None,
+    ) -> None:
         ts = now if now is not None else time.time()
         record = MemoryRecord(content=summary, source=source, importance=importance, created_at=ts, last_used_at=ts)
         entry = {"kind": kind, **record.to_dict()}
@@ -112,7 +119,9 @@ class EpisodicMemoryStore:
         record = record or {}
         topic = record.get("topic") or "general"
         score = record.get("score")
-        summary = f"you practiced a {topic} interview" + (f" and scored {score} out of 100" if score is not None else "")
+        summary = f"you practiced a {topic} interview"
+        if score is not None:
+            summary += f" and scored {score} out of 100"
         self.record("interview", summary, importance=0.6)
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
@@ -138,6 +147,19 @@ class EpisodicMemoryStore:
             self._episodes = [
                 e for e in self._episodes if datetime.fromtimestamp(e.get("created_at", 0.0)).date() != today
             ]
+            removed = before - len(self._episodes)
+            if removed:
+                self._save()
+        return removed
+
+    def forget_matching(self, term: str) -> int:
+        """Removes episodes whose text mentions `term` (case-insensitive)."""
+        needle = term.strip().lower()
+        if not needle:
+            return 0
+        with self._lock:
+            before = len(self._episodes)
+            self._episodes = [e for e in self._episodes if needle not in str(e.get("content", "")).lower()]
             removed = before - len(self._episodes)
             if removed:
                 self._save()

@@ -5,7 +5,7 @@ on mediapipe.solutions.hands, so gesture control, games, reactions, and
 future avatar/command work can all drive off the same event without each
 opening their own camera + Hands model (see gestures.py, the one publisher).
 
-Only nikki/gestures.py constructs and publishes HandFrame today -- it already
+Only nikki/perception/gestures.py constructs and publishes HandFrame today -- it already
 runs the MediaPipe Hands loop for cursor control.
 
 vision_games.py deliberately keeps its own camera + Hands session rather

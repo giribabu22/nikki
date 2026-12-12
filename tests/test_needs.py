@@ -1,4 +1,4 @@
-"""Tests for nikki/needs.py -- the Phase 1 needs vector."""
+"""Tests for nikki/ai/needs.py -- the Phase 1 needs vector."""
 import json
 
 import pytest
@@ -40,36 +40,33 @@ def test_tick_converges_to_baseline_over_ticks(needs):
 
 
 def test_tick_does_not_overshoot_baseline(needs):
-    needs._values["energy"] = _RESTING["energy"] + 0.5  # less than one full step
+    needs._values["energy"] = _RESTING["energy"] + 0.5
     needs.tick()
     assert needs.get("energy") == pytest.approx(_RESTING["energy"])
 
 
 def test_clamps_upper_bound(needs):
     needs._values["excitement"] = 99.0
-    needs.apply_event("tap")  # +10 -> 109, clamped to 100
+    needs.apply_event("tap")
     assert needs.get("excitement") == 100.0
 
 
 def test_clamps_lower_bound(needs):
     needs._values["stress"] = 2.0
-    needs.apply_event("tap")  # -5 -> -3, clamped to 0
+    needs.apply_event("tap")
     assert needs.get("stress") == 0.0
 
 
 def test_event_delta_mappings(needs):
-    # tap -> +Excitement / -Stress
     needs.apply_event("tap")
     assert needs.get("excitement") == pytest.approx(_RESTING["excitement"] + _EVENT_DELTAS["tap"]["excitement"])
     assert needs.get("stress") == pytest.approx(_RESTING["stress"] + _EVENT_DELTAS["tap"]["stress"])
 
-    # ignored-timeout -> +Stress
     needs.apply_event("ignored")
     assert needs.get("stress") == pytest.approx(
         _RESTING["stress"] + _EVENT_DELTAS["tap"]["stress"] + _EVENT_DELTAS["ignored"]["stress"]
     )
 
-    # drag / teased -> +Stress
     needs.apply_event("drag")
     needs.apply_event("teased")
     assert needs.get("stress") == pytest.approx(
@@ -80,7 +77,6 @@ def test_event_delta_mappings(needs):
         + _EVENT_DELTAS["teased"]["stress"]
     )
 
-    # game_win -> +Confidence
     needs.apply_event("game_win")
     assert needs.get("confidence") == pytest.approx(_RESTING["confidence"] + _EVENT_DELTAS["game_win"]["confidence"])
 
@@ -102,12 +98,12 @@ def test_sleepiness_idle_climb_is_bounded(needs):
 
 def test_interaction_wakes_pet_up(needs):
     for _ in range(20):
-        needs.tick()  # left alone -> sleepy
+        needs.tick()
     sleepy = needs.get("sleepiness")
     assert sleepy > _RESTING["sleepiness"]
-    needs.apply_event("tap")  # any interaction resets the idle clock
+    needs.apply_event("tap")
     for _ in range(15):
-        needs.tick()  # drifts back down toward its resting level
+        needs.tick()
     assert needs.get("sleepiness") < sleepy
 
 
@@ -145,7 +141,6 @@ def test_describe_needs_calm_at_rest(needs):
 
 
 def test_describe_needs_resting_energy_is_not_low(needs):
-    # Regression: a rested pet (energy 55) must NOT report "low on energy".
     assert "low on energy" not in describe_needs(needs)
 
 
@@ -153,14 +148,11 @@ def test_describe_needs_mentions_sleepiness(needs):
     needs._values["sleepiness"] = 85.0
     text = describe_needs(needs)
     assert "sleepy" in text
-    assert text.count("sleepy") == 1  # one phrase per need, not two
+    assert text.count("sleepy") == 1
 
 
 def test_describe_needs_reachable_via_idle(needs):
-    # Regression for the reviewer's dead-flavor note: after enough idle ticks
-    # the pet really is sleepy enough that describe_needs says so -- no need
-    # to poke _values directly in production.
-    for _ in range(_IDLE_GRACE_TICKS + 6):  # 70 + 6 climb -> 76 >= 74
+    for _ in range(_IDLE_GRACE_TICKS + 6):
         needs.tick()
     assert "sleepy" in describe_needs(needs)
 
@@ -210,9 +202,7 @@ def test_bus_subscription_drives_needs(tmp_path):
     bus.publish("game_win")
     assert needs.get("confidence") > _RESTING["confidence"]
 
-    # The 60s background tick drives drift: raise energy above resting, tick,
-    # and it should come back down toward baseline.
-    bus.publish("background_tick")  # no-op-ish first tick from resting levels
+    bus.publish("background_tick")
     needs._values["energy"] = 90.0
     bus.publish("background_tick")
     assert needs.get("energy") < 90.0

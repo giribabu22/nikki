@@ -1,0 +1,244 @@
+"""Contextual recall (P4 of docs/NIKKI_INTELLIGENCE_PLAN.md): one question --
+"what do we know that matters here?" -- answered from every store Nikki has,
+instead of each consumer reading a store by hand.
+
+Stores read: facts (including decisions and lessons), episodes, the journal,
+daily digests, beliefs and the user's to-dos/notes. Each item becomes a
+Recollection that says which store it came from and when, so the user can
+see, correct and delete what Nikki "remembers" (the inspector commands).
+
+Scoring is deliberately plain: keyword overlap with the query x recency x
+importance. No model is needed; an optional re-ranker can sit on top later.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from nikki.ai.session_journal import describe_minutes
+from nikki.mind import embed, embed_model
+
+_JOURNAL_KINDS = ("action", "episode", "goal", "event")
+_RECENCY_HALF_LIFE_DAYS = 30.0
+
+
+@dataclass(frozen=True)
+class Recollection:
+    text: str
+    store: str
+    ts: float
+    score: float = 0.0
+
+
+def _keywords(text: str) -> set[str]:
+    """llm's keyword rules, except "nikki": that is her name to the chat
+    code but also the user's project, so a topic search must keep it."""
+    import re
+
+    from nikki.ai import llm
+
+    stop = llm._STOPWORDS - {"nikki"}
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) >= 3 and w not in stop}
+
+
+def _day_ts(day: date) -> float:
+    return datetime.combine(day, datetime.min.time()).timestamp() + 12 * 3600
+
+
+def describe_digest(digest: dict) -> str:
+    """One sentence for a day's digest, from facts it holds."""
+    parts = []
+    projects = digest.get("project_minutes") or {}
+    if projects:
+        name = max(projects, key=projects.get)
+        parts.append(f"worked on {name} for {describe_minutes(projects[name])}")
+    elif digest.get("app_minutes"):
+        apps = digest["app_minutes"]
+        name = max(apps, key=apps.get)
+        parts.append(f"spent {describe_minutes(apps[name])} in {name}")
+    if digest.get("plan"):
+        parts.append(f"planned: {digest['plan']}")
+    if digest.get("meetings"):
+        parts.append("meetings: " + ", ".join(digest["meetings"][:3]))
+    if digest.get("accomplishments"):
+        parts.append("finished: " + ", ".join(digest["accomplishments"][:3]))
+    return f"On {digest['day']} you " + "; ".join(parts) if parts else f"On {digest['day']} there is little recorded"
+
+
+def _items(state, now: float) -> list[tuple[Recollection, float]]:
+    """(unscored Recollection, importance) for everything recall can search."""
+    items: list[tuple[Recollection, float]] = []
+
+    memory = getattr(state, "semantic_memory", None)
+    if memory is not None:
+        for f in memory.facts():
+            label = f["predicate"].replace("_", " ")
+            ts = f.get("last_used_at") or f.get("created_at") or 0.0
+            items.append((Recollection(f"{label}: {f['value']}", "fact", ts), f.get("importance", 0.6)))
+
+    episodic = getattr(state, "episodic_memory", None)
+    if episodic is not None:
+        for e in episodic.entries_since(90 * 86400, now):
+            items.append((Recollection(str(e.get("content", "")), "episode", e.get("created_at", 0.0)), e.get("importance", 0.4)))
+
+    journal = getattr(state, "journal", None)
+    if journal is not None:
+        for e in journal.since(14 * 86400, now=now, kinds=_JOURNAL_KINDS):
+            items.append((Recollection(e.summary, "journal", e.ts), 0.3))
+
+    digests = getattr(state, "digests", None)
+    if digests is not None:
+        for day in digests.days():
+            digest = digests.load(day)
+            if digest:
+                items.append((Recollection(describe_digest(digest), "digest", _day_ts(day)), 0.5))
+
+    beliefs = getattr(state, "beliefs", None)
+    if beliefs is not None:
+        for b in beliefs.active():
+            weight = 0.9 if b.status == "confirmed" else 0.6 * b.confidence
+            items.append((Recollection(f"{b.claim} ({b.status})", "belief", b.updated_at), weight))
+
+    registry = getattr(state, "projects", None)
+    if registry is not None:
+        notes_for_projects = getattr(state, "notes", None)
+        for p in registry.tracked():
+            from nikki.mind import projects as projects_mod
+
+            open_n = len(projects_mod.project_tasks(notes_for_projects, p.name))
+            phase = f", {p.phase} phase" if p.phase else ""
+            items.append((Recollection(f"project {p.name}{phase}, {open_n} open task{'s' if open_n != 1 else ''}", "project", 0.0), 0.7))
+
+    notes = getattr(state, "notes", None)
+    if notes is not None:
+        for item in notes.list_items(include_done=False):
+            try:
+                ts = datetime.fromisoformat(item["created_at"]).timestamp()
+            except (KeyError, ValueError):
+                ts = 0.0
+            items.append((Recollection(item["text"], "task" if item["kind"] == "todo" else "note", ts), 0.6))
+    return items
+
+
+def recall(state, query: str, now: float | None = None, limit: int = 6, stores: tuple[str, ...] | None = None) -> list[Recollection]:
+    """The best-matching recollections for `query`, highest score first. Only
+    items sharing a keyword with the query are returned."""
+    now = time.time() if now is None else now
+    wanted = _keywords(query)
+    if not wanted:
+        return []
+    fuzzy = embed.enabled()
+    if fuzzy:
+        embed_model.ensure_background()
+    floor = embed.floor()
+    scored: list[Recollection] = []
+    for rec, importance in _items(state, now):
+        if stores is not None and rec.store not in stores:
+            continue
+        overlap = len(_keywords(rec.text) & wanted)
+        sim = embed.relevance(query, rec.text) if fuzzy else 0.0
+        if not overlap and sim < floor:
+            continue
+        age_days = max(0.0, (now - rec.ts) / 86400.0) if rec.ts else 365.0
+        weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)
+        score = max((overlap / len(wanted)) * weight, 0.6 * sim * weight)
+        scored.append(Recollection(rec.text, rec.store, rec.ts, round(score, 4)))
+    scored.sort(key=lambda r: (-r.score, -r.ts))
+    return scored[:limit]
+
+
+@dataclass(frozen=True)
+class Continuation:
+    day: date | None
+    project: str | None
+    minutes: float
+    plan: str | None
+    open_tasks: tuple[str, ...]
+    confirmed: tuple[str, ...]
+    accomplishments: tuple[str, ...]
+
+
+def continue_from(state, now: float | None = None) -> Continuation:
+    """Where you left off: the most recent finished day's digest (rebuilt from
+    the journal when the digest store is off), plus what is still open."""
+    from nikki.mind.digests import build_digest
+
+    now = time.time() if now is None else now
+    today = datetime.fromtimestamp(now).date()
+    digests = getattr(state, "digests", None)
+    journal = getattr(state, "journal", None)
+    digest, day = None, None
+    for back in range(1, 8):
+        candidate = today - timedelta(days=back)
+        found = digests.load(candidate) if digests is not None else None
+        if found is None and journal is not None:
+            found = build_digest(journal, candidate, now)
+        if found:
+            digest, day = found, candidate
+            break
+    projects = (digest or {}).get("project_minutes") or {}
+    project = max(projects, key=projects.get) if projects else None
+    notes = getattr(state, "notes", None)
+    open_tasks = tuple(t["text"] for t in (notes.pending_todos() if notes is not None else []))[:3]
+    beliefs = getattr(state, "beliefs", None)
+    confirmed = tuple(
+        b.claim for b in (beliefs.confirmed() if beliefs is not None else [])
+        if project and b.subject.endswith(f":{project}")
+    )
+    return Continuation(
+        day, project, projects.get(project, 0.0) if project else 0.0,
+        (digest or {}).get("plan"), open_tasks, confirmed, tuple((digest or {}).get("accomplishments") or ()),
+    )
+
+
+def describe_continuation(c: Continuation, today: date | None = None) -> str:
+    today = today or date.today()
+    if c.day is None and not c.open_tasks:
+        return "I don't have anything from earlier to pick up from yet."
+    parts = []
+    if c.day is not None:
+        when = "Yesterday" if c.day == today - timedelta(days=1) else f"On {c.day.strftime('%A')}"
+        if c.project:
+            parts.append(f"{when} you spent {describe_minutes(c.minutes)} on {c.project}.")
+        else:
+            parts.append(f"{when} I have no project time recorded.")
+        if c.accomplishments:
+            parts.append("You finished " + ", ".join(c.accomplishments) + ".")
+        if c.plan:
+            parts.append(f"Your plan was: {c.plan}.")
+        for claim in c.confirmed:
+            parts.append(f"You told me {claim}.")
+    if c.open_tasks:
+        parts.append("Still open: " + "; ".join(c.open_tasks) + f". A good next step is {c.open_tasks[0]}.")
+    else:
+        parts.append("I don't see any open tasks, so you choose the next step.")
+    return " ".join(parts)
+
+
+_STORE_LABELS = {
+    "fact": "something you told me", "episode": "a memory", "journal": "from our log", "digest": "from a daily summary",
+    "belief": "something I guessed", "task": "a to-do", "note": "a note", "project": "a project I follow",
+}
+
+
+def describe_recollections(topic: str, found: list[Recollection], limit: int = 4) -> str:
+    if not found:
+        return f"I don't have anything about {topic}."
+    lines = []
+    for r in found[:limit]:
+        when = datetime.fromtimestamp(r.ts).strftime("%b %d") if r.ts else "undated"
+        lines.append(f"{r.text} ({_STORE_LABELS.get(r.store, r.store)}, {when})")
+    more = f" And {len(found) - limit} more." if len(found) > limit else ""
+    return f"About {topic}, I have {len(found)} thing{'s' if len(found) != 1 else ''}: " + "; ".join(lines) + "." + more
+
+
+def forget_matching(state, topic: str) -> dict[str, int]:
+    """Delete everything in the facts, episodes and beliefs stores that
+    mentions `topic`. Journal entries and daily digests are not edited here:
+    they expire or go with "forget today" / "forget everything"."""
+    counts = {}
+    for name, attr in (("facts", "semantic_memory"), ("memories", "episodic_memory"), ("guesses", "beliefs")):
+        store = getattr(state, attr, None)
+        counts[name] = store.forget_matching(topic) if store is not None else 0
+    return counts

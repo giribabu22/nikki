@@ -24,15 +24,11 @@ from datetime import date, datetime
 
 from nikki.core import debug_log
 from nikki.core.config import MEMORY_EVENTS_FILE, MEMORY_HABITS_FILE
-from nikki.ai.context import reaction_for
+from nikki.ai.context import display_name, reaction_for
 from nikki.core.save import load_json, save_json_atomic, save_jsonl_atomic
 
-# Bus events the pet logs (with a timestamp) as potential habits.
-_RECORDED_EVENTS = ("app_focused", "tap", "game_win")
+_RECORDED_EVENTS = ("app_focused", "tap", "game_win", "music_state")
 
-# A (event, value, hour) triple becomes a habit once it has happened this
-# many times across at least this many distinct days within the window -- so
-# a one-off or a single-day burst never counts.
 _MIN_OCCURRENCES = 3
 _MIN_DISTINCT_DAYS = 2
 
@@ -69,12 +65,15 @@ def habit_line(event: str, value: str, friend: bool = False) -> str:
         line = reaction_for(value)
         if line:
             return line
-        return f"Looks like {value} time!" if value else "Looks like app time!"
+        name = display_name(value)
+        return f"Looks like {name} time!" if name else "Right on schedule, huh?"
     if event == "game_win":
         return "Winning time, buddy!" if friend else "Winning time!"
+    if event == "music_state":
+        return "Music time, buddy!" if friend else "Music time!"
     if event == "tap":
         return "Hello again, friend!" if friend else "Tap time!"
-    return f"Looks like {value or event} time!"
+    return f"Looks like {(value or event).replace('_', ' ')} time!"
 
 
 class MemoryStore:
@@ -97,14 +96,12 @@ class MemoryStore:
         self._promoted: dict[tuple, dict] = {
             (h["event"], h["value"], h["hour"]): h for h in self._habits
         }
-        self._fired_today: dict[tuple, str] = {}  # habit key -> date it was announced
+        self._fired_today: dict[tuple, str] = {}
 
     def subscribe_to(self, bus) -> None:
         self._bus = bus
         for event in _RECORDED_EVENTS:
             bus.subscribe(event, lambda _e=event, **payload: self.record_event(_e, payload))
-
-    # -- event log ---------------------------------------------------------
 
     def record_event(self, event: str, payload: dict, ts: float | None = None) -> None:
         """Append one bus event to the log and, if it recurs a promoted
@@ -113,7 +110,11 @@ class MemoryStore:
         if event == "app_focused":
             value = str(payload.get("app") or payload.get("value") or "")
             if not value:
-                return  # desktop/shell focus isn't a habit
+                return
+        elif event == "music_state":
+            if not payload.get("playing"):
+                return
+            value = "music"
         else:
             value = str(payload.get("value") or "")
         self._append(event, value, ts)
@@ -125,7 +126,7 @@ class MemoryStore:
             with self._path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"event": event, "value": value, "ts": ts}) + "\n")
         except OSError:
-            pass  # best-effort; never crash the pet over a memory file
+            pass
 
     def events_since(self, since_ts: float) -> list[tuple[str, str, float]]:
         """(event, value, ts) records newer than since_ts, in log order.
@@ -163,16 +164,12 @@ class MemoryStore:
             save_jsonl_atomic(self._path, [{"event": e, "value": v, "ts": ts} for e, v, ts in kept])
         return removed
 
-    # -- habit promotion ---------------------------------------------------
-
     def _maybe_fire(self, event: str, value: str, ts: float) -> None:
         key = (event, value, _hour_of(ts))
         today = date.today().isoformat()
         with self._lock:
             if key not in self._promoted or self._fired_today.get(key) == today:
                 return
-            # M3: a weekday-only routine (Monday standup) isn't announced on
-            # a Saturday. Habits saved before M3 have no "days" -> any day.
             habit_days = self._promoted[key].get("days", "any")
             weekday_name = datetime.fromtimestamp(ts).strftime("%A")
             if habit_days not in ("any", _day_kind(ts), weekday_name):
@@ -249,13 +246,12 @@ class MemoryStore:
         try:
             self._path.write_text("", encoding="utf-8")
         except OSError:
-            pass  # best-effort, same as _append -- never crash the pet over a memory file
+            pass
 
     def _save_habits(self) -> None:
-        save_json_atomic(self._habits_path, self._habits)  # Phase 13: atomic write
+        save_json_atomic(self._habits_path, self._habits)
 
     def _load_habits(self) -> list[dict]:
-        # Phase 13: unified save helper returns [] on missing/corrupt files.
         data = load_json(self._habits_path, [])
         if isinstance(data, list):
             return [

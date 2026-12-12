@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nikki — Private 3D AI Desktop Companion for Windows</title>
+  <meta name="description" content="A private 3D/2D desktop companion for Windows with local CPU voice (Kokoro + faster-whisper), tap-to-talk, hands-free Accessibility Mode, and Interview Buddy." />
+  <meta property="og:title" content="Nikki — Private 3D AI Desktop Companion for Windows" />
+  <meta property="og:description" content="Tap-to-talk, local CPU voice, hands-free Accessibility Mode, Interview Buddy, and opt-in web tasks. MIT licensed." />
+  <meta property="og:image" content="media/social_preview.png" />
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #131929;
+      --surface-2: #1a2236;
+      --border: #26314a;
+      --text: #eef2ff;
+      --muted: #9aa7c7;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --teal: #2dd4bf;
+      --radius: 14px;
+      --max-w: 1120px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(1200px 600px at 50% -120px, rgba(99, 102, 241, 0.22), transparent 65%), var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Nav */
+    header {
+      border-bottom: 1px solid rgba(38, 49, 74, 0.6);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 15, 25, 0.85);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(45, 212, 191, 0.14);
+      color: var(--teal);
+      border: 1px solid rgba(45, 212, 191, 0.3);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--teal);
+      background: rgba(45, 212, 191, 0.1);
+      border: 1px solid rgba(45, 212, 191, 0.25);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: clamp(2.1rem, 4.2vw, 3.2rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin: 0 0 16px;
+    }
+
+    .hero p {
+      font-size: 1.08rem;
+      color: var(--muted);
+      margin: 0 0 28px;
+      max-width: 540px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--muted);
+      background: var(--surface-2);
+    }
+
+    .hero-media {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .hero-media img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 10px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .hero-caption {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    /* Showcase strip */
+    .showcase {
+      margin: 24px 0 56px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      overflow: hidden;
+    }
+
+    .showcase img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 10px;
+    }
+
+    /* Section */
+    section {
+      padding: 36px 0;
+    }
+
+    .section-title {
+      font-size: 1.75rem;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+    }
+
+    .section-sub {
+      color: var(--muted);
+      margin: 0 0 28px;
+    }
+
+    /* Feature Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.06rem;
+      color: var(--text);
+    }
+
+    .card p {
+      margin: 0;
+      font-size: 0.93rem;
+      color: var(--muted);
+    }
+
+    /* Quick Start */
+    .quickstart-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    pre {
+      margin: 0;
+      padding: 18px;
+      background: #070a12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: #dbeafe;
+    }
+
+    .note {
+      margin-top: 14px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 48px;
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    footer a:hover { color: var(--text); text-decoration: underline; }
+
+    @media (max-width: 880px) {
+      .hero { grid-template-columns: 1fr; padding-top: 40px; }
+      .grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 580px) {
+      .grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <span>Nikki</span>
+        <span class="brand-badge">MIT · v4.0</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0">Releases (v4.0.0)</a>
+        <a href="https://github.com/giribabu22/nikki">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <span class="pill">Windows 10/11 · Python 3.11 · No GPU Needed</span>
+        <h1>A private 3D desktop companion who lives on your taskbar.</h1>
+        <p>
+          Nikki talks with you by voice, remembers what you tell her, helps with everyday tasks,
+          and stays quiet while you type or meet — running speech and voice locally on your CPU.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0">
+            Download v4.0.0
+          </a>
+          <a class="btn btn-secondary" href="#downloads">
+            All OS Builds
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/giribabu22/nikki">
+            View on GitHub
+          </a>
+        </div>
+      </div>
+
+      <div class="hero-media">
+        <img src="media/nikki_demo.gif" alt="Nikki 3D desktop companion animated pose loop" width="480" height="400" />
+        <div class="hero-caption">Blended 3D character poses powered by Qt3D &amp; Behavior Director</div>
+      </div>
+    </section>
+
+    <div class="showcase">
+      <img src="media/nikki_showcase.png" alt="Nikki pose strip and key highlights" />
+    </div>
+
+    <section id="features">
+      <h2 class="section-title">Everything in one cohesive companion</h2>
+      <p class="section-sub">Designed for daily utility, low resource overhead, and local-first privacy.</p>
+
+      <div class="grid">
+        <article class="card">
+          <h3>3D / 2D Desktop Companion</h3>
+          <p>
+            Walks along your taskbar with smooth blended 3D animations, mood-aware posture,
+            eye contact while listening, and a Behavior Director that keeps actions natural.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Tap-to-Talk &amp; Local CPU Voice</h3>
+          <p>
+            Click Nikki or press <strong>Ctrl+Alt+N</strong> — never an always-listening mic loop.
+            Uses <code>faster-whisper</code> and <code>Kokoro</code> on your CPU with automatic audio ducking.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Accessibility Mode &amp; Hand Gestures</h3>
+          <p>
+            Calibration Wizard, head-cursor steering (Steady / Balanced / Fast), 5-point eye-gaze
+            calibration, Large-Target Mode, hands-free voice browsing, and optional MediaPipe gestures.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Interview Buddy</h3>
+          <p>
+            Voice-driven mock interviews across system design, backend, frontend, and behavioral rounds.
+            Adapts to your profile and tracks strengths and weak topics over time.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Screen Vision &amp; Web Tasks</h3>
+          <p>
+            Opt-in browser agent in Microsoft Edge with explicit confirmation gates before submitting,
+            buying, or changing settings — plus inside-app automation and reminders.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Private by Default</h3>
+          <p>
+            Memories, journals, and profiles stay locally in <code>data/</code>. Neural memory recall
+            runs on <code>onnxruntime</code>, and the AI brain is optional (on-device LiteRT-LM or API key).
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <h2 class="section-title">Download Nikki v4.0.0</h2>
+      <p class="section-sub">
+        Prebuilt slim bundles from <a href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0" style="color: var(--teal); text-decoration: underline;">GitHub Releases (v4.0.0)</a> — AI voice &amp; speech models download automatically on first run.
+      </p>
+
+      <div class="grid">
+        <article class="card">
+          <h3>Windows 10 / 11</h3>
+          <p style="margin-bottom: 14px;">
+            Portable bundle: <code>Nikki_v4.0.0_Slim_Portable_windows_amd64.zip</code>
+          </p>
+          <a class="btn btn-primary" href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0" style="width: 100%;">
+            Download Windows (.zip)
+          </a>
+        </article>
+
+        <article class="card">
+          <h3>Ubuntu / Linux</h3>
+          <p style="margin-bottom: 14px;">
+            Debian package: <code>nikki-slim_4.0.0_amd64.deb</code><br />
+            Portable archive: <code>Nikki_v4.0.0_Slim_linux_x86_64.tar.gz</code>
+          </p>
+          <a class="btn btn-secondary" href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0" style="width: 100%;">
+            Download Linux (.deb / .tar.gz)
+          </a>
+        </article>
+
+        <article class="card">
+          <h3>macOS</h3>
+          <p style="margin-bottom: 14px;">
+            Disk image: <code>Nikki_v4.0.0_Slim_macOS_arm64.dmg</code><br />
+            App archive: <code>Nikki_v4.0.0_Slim_Portable_macos_arm64.zip</code>
+          </p>
+          <a class="btn btn-secondary" href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0" style="width: 100%;">
+            Download macOS (.dmg / .zip)
+          </a>
+        </article>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <h2 class="section-title">Quick Start from Source</h2>
+      <p class="section-sub">Requires Windows 10/11 and Python 3.11. Voice and speech models download automatically on first use.</p>
+
+      <div class="quickstart-box">
+        <pre><code>git clone https://github.com/giribabu22/nikki.git
+cd nikki
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env
+python main.py</code></pre>
+        <p class="note">
+          Prefer zero setup? Grab the latest Windows, Linux, or macOS bundle from
+          <a href="https://github.com/giribabu22/nikki/releases/tag/v4.0.0" style="color: var(--teal); text-decoration: underline;">GitHub Releases (v4.0.0)</a>
+          and use the built-in GUI Model Downloader.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      <div>Nikki — MIT License · Copyright (c) 2026 giribabu22</div>
+      <div>
+        <a href="https://github.com/giribabu22/nikki/blob/main/CONTRIBUTING.md">Contributing</a> ·
+        <a href="https://github.com/giribabu22/nikki/blob/main/CODE_OF_CONDUCT.md">Code of Conduct</a> ·
+        <a href="https://github.com/giribabu22/nikki/blob/main/THIRD_PARTY_NOTICES.md">Third-Party Notices</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

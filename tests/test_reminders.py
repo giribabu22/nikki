@@ -1,4 +1,4 @@
-"""Tests for nikki/reminders.py -- duration parsing and reminder storage."""
+"""Tests for nikki/companion/reminders.py -- duration parsing and reminder storage."""
 from datetime import datetime, timedelta
 
 from nikki.companion import reminders
@@ -49,11 +49,8 @@ def test_reminder_store_round_trip(tmp_path):
     now = datetime(2026, 8, 1, 12, 0, 0)
     store.add("stretch", timedelta(minutes=10), now=now)
 
-    # Not due yet 5 minutes later:
     assert store.due(now=now + timedelta(minutes=5)) == []
-    # Due once the 10 minutes have passed:
     assert store.due(now=now + timedelta(minutes=10)) == ["stretch"]
-    # Already popped -- doesn't fire again:
     assert store.due(now=now + timedelta(minutes=20)) == []
 
 
@@ -74,9 +71,6 @@ def test_reminder_store_survives_malformed_file(tmp_path):
     path.write_text("not json", encoding="utf-8")
     store = reminders.ReminderStore(path=path)
     assert store.due() == []
-
-
-# -- daily-help additions: recurring / snooze / app-triggered / read-only ---
 
 
 def test_parse_recurring_reminder_every_day():
@@ -112,9 +106,7 @@ def test_recurring_reminder_reschedules_instead_of_dropping(tmp_path):
 
     fired = store.due(now=now + timedelta(minutes=30))
     assert fired == ["drink water"]
-    # Rescheduled, not dropped -- doesn't fire again before the next slot:
     assert store.due(now=now + timedelta(minutes=45)) == []
-    # But does fire again once the next interval elapses:
     assert store.due(now=now + timedelta(minutes=60)) == ["drink water"]
 
 
@@ -123,9 +115,6 @@ def test_recurring_reminder_skips_stale_slots_after_a_gap(tmp_path):
     now = datetime(2026, 8, 1, 9, 0, 0)
     store.add_recurring("drink water", timedelta(minutes=30), now=now)
 
-    # App was "closed" for 3 hours -- due() is only called once, way past
-    # several missed slots. It should fire once and land on the next FUTURE
-    # slot, not replay every missed occurrence.
     fired = store.due(now=now + timedelta(hours=3))
     assert fired == ["drink water"]
     assert store.due(now=now + timedelta(hours=3, minutes=29)) == []
@@ -133,15 +122,11 @@ def test_recurring_reminder_skips_stale_slots_after_a_gap(tmp_path):
 
 
 def test_app_triggered_reminder_fires_on_matching_focused_app(tmp_path):
-    # app_focused's payload is already a normalized key (context.app_name_for),
-    # e.g. "vs code" -- not a raw window title -- so that's what
-    # check_app_trigger is called with in practice.
     store = reminders.ReminderStore(path=tmp_path / "r.json", fired_path=tmp_path / "f.json")
     store.add_app_trigger("commit my changes", "vs code")
 
     assert store.check_app_trigger("chrome") == []
     assert store.check_app_trigger("vs code") == ["commit my changes"]
-    # One-shot: doesn't fire again on a later focus of the same app.
     assert store.check_app_trigger("vs code") == []
 
 
@@ -182,7 +167,6 @@ def test_fired_today_tracks_same_day_firings(tmp_path):
     store.due(now=now + timedelta(minutes=10))
 
     assert store.fired_today(now + timedelta(minutes=10)) == ["stretch", "drink water"]
-    # A different day sees none of today's firings:
     assert store.fired_today(now + timedelta(days=1)) == []
 
 
@@ -230,7 +214,5 @@ def test_fired_log_prunes_old_entries(tmp_path):
     store.add("fresh", timedelta(minutes=5), now=recent)
     store.due(now=recent + timedelta(minutes=5))
 
-    # The ancient firing is well past the retention window and gets pruned
-    # once a newer one is logged.
     log = store._load_fired()
     assert [e["what"] for e in log] == ["fresh"]

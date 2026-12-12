@@ -1,0 +1,530 @@
+"""Build/validate Nikki standalone (PyInstaller), ZIP/TAR.GZ portable, Inno Setup (Windows), DEB (Ubuntu), and DMG (macOS) packages.
+
+Usage:
+  python scripts/build_package.py --format check
+  python scripts/build_package.py --format pyinstaller         # full bundle
+  python scripts/build_package.py --format pyinstaller --slim  # lightweight bundle
+  python scripts/build_package.py --format zip
+  python scripts/build_package.py --format targz               # Linux / macOS portable archive
+  python scripts/build_package.py --format deb                 # Ubuntu / Debian .deb package
+  python scripts/build_package.py --format dmg                 # macOS .dmg disk image
+  python scripts/build_package.py --format inno                # Windows full installer
+  python scripts/build_package.py --format inno --slim         # Windows slim installer
+  python scripts/build_package.py --format msix                # Windows MSIX
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC_PATH = ROOT / "packaging" / "nikki.spec"
+MANIFEST_PATH = ROOT / "packaging" / "Package.appxmanifest"
+INNO_SCRIPT = ROOT / "packaging" / "installer.iss"
+
+
+def validate_packaging_files(root: Path = ROOT) -> list[str]:
+    """Validate spec, MSIX manifest XML, asset/license exclusions, and required bundled files."""
+    errors: list[str] = []
+    spec = root / "packaging" / "nikki.spec"
+    slim_spec = root / "packaging" / "nikki_slim.spec"
+    manifest = root / "packaging" / "Package.appxmanifest"
+    for spec_path in (spec, slim_spec):
+        if not spec_path.is_file():
+            errors.append(f"Missing PyInstaller spec: {spec_path}")
+        else:
+            txt = spec_path.read_text(encoding="utf-8")
+            before_excludes, sep, excludes_part = txt.partition("excludes =")
+            if not sep:
+                errors.append(f"Missing excludes list in {spec_path}")
+            else:
+                for gpl_pkg in ("phonemizer", "espeakng_loader"):
+                    if gpl_pkg in before_excludes:
+                        errors.append(f"{spec_path.name} references {gpl_pkg} before excludes")
+                    if gpl_pkg not in excludes_part:
+                        errors.append(f"{spec_path.name} does not exclude {gpl_pkg}")
+                for restricted in ("nikki/assets/3d/michelle", "nikki/assets/3d/clonex", "nikki/assets/3d/mira"):
+                    if restricted not in txt:
+                        errors.append(f"{spec_path.name} missing restricted asset filter: {restricted}")
+    if not manifest.is_file():
+        errors.append(f"Missing MSIX manifest: {manifest}")
+    else:
+        try:
+            ET.parse(manifest)
+        except ET.ParseError as exc:
+            errors.append(f"Invalid XML in {manifest}: {exc}")
+    for rel in ("main.py", "nikki/assets", ".env.example", "THIRD_PARTY_NOTICES.md", "LICENSE"):
+        if not (root / rel).exists():
+            errors.append(f"Missing required bundle input: {rel}")
+    return errors
+
+
+def find_pyinstaller() -> list[str] | None:
+    """Find pyinstaller either as a binary or through current python -m PyInstaller."""
+    exe_name = "pyinstaller.exe" if sys.platform == "win32" else "pyinstaller"
+    scripts_dir = "Scripts" if sys.platform == "win32" else "bin"
+    venv_pyinstaller = Path(sys.prefix) / scripts_dir / exe_name
+    if venv_pyinstaller.is_file():
+        return [str(venv_pyinstaller)]
+    root_venv_pyinstaller = ROOT / ".venv" / scripts_dir / exe_name
+    if root_venv_pyinstaller.is_file():
+        return [str(root_venv_pyinstaller)]
+    which = shutil.which("pyinstaller")
+    if which:
+        return [which]
+    try:
+        import PyInstaller
+        return [sys.executable, "-m", "PyInstaller"]
+    except ImportError:
+        return None
+
+
+def populate_bundle_extras(
+    dist_dir: Path,
+    slim: bool = False,
+    portable: bool = False,
+    root: Path = ROOT,
+) -> None:
+    """Populate clean bundle extras (README, .env.example, license, icon) and optionally portable markers/folders."""
+    if not dist_dir.is_dir():
+        return
+    env_ex = root / ".env.example"
+    if env_ex.is_file():
+        shutil.copy2(env_ex, dist_dir / ".env.example")
+
+    for f in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        src = root / f
+        if src.is_file():
+            shutil.copy2(src, dist_dir / f)
+
+    for asset_name in ("nikki.ico", "nikki.png", "nikki.icns"):
+        asset_src = root / "nikki" / "assets" / asset_name
+        if asset_src.is_file():
+            shutil.copy2(asset_src, dist_dir / asset_name)
+
+    for stale_dir in ("data", ".browser_profile"):
+        stale_path = dist_dir / stale_dir
+        if stale_path.exists():
+            shutil.rmtree(stale_path, ignore_errors=True)
+
+    launch_bat = dist_dir / "Launch_Nikki.bat"
+    hub_bat = dist_dir / "Launch_App_Hub.bat"
+    launch_sh = dist_dir / "launch_nikki.sh"
+    hub_sh = dist_dir / "launch_app_hub.sh"
+    desktop_file = dist_dir / "nikki.desktop"
+    portable_txt = dist_dir / "portable.txt"
+
+    if portable:
+        if sys.platform == "win32":
+            launch_bat.write_text(
+                "@echo off\r\n"
+                "title Nikki AI Companion\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "start \"\" \"%~dp0Nikki.exe\"\r\n",
+                encoding="utf-8",
+            )
+            hub_bat.write_text(
+                "@echo off\r\n"
+                "title Nikki Control Hub\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "start \"\" \"%~dp0Nikki.exe\" --app\r\n",
+                encoding="utf-8",
+            )
+        else:
+            launch_sh.write_text(
+                "#!/usr/bin/env bash\n"
+                "DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
+                "exec \"$DIR/Nikki\" \"$@\"\n",
+                encoding="utf-8",
+            )
+            hub_sh.write_text(
+                "#!/usr/bin/env bash\n"
+                "DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
+                "exec \"$DIR/Nikki\" --app \"$@\"\n",
+                encoding="utf-8",
+            )
+            for sh_path in (launch_sh, hub_sh):
+                sh_path.chmod(sh_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if sys.platform.startswith("linux"):
+                desktop_file.write_text(
+                    "[Desktop Entry]\n"
+                    "Type=Application\n"
+                    "Name=Nikki\n"
+                    "Comment=AI Desktop Companion\n"
+                    "Exec=./launch_nikki.sh\n"
+                    "Icon=nikki\n"
+                    "Terminal=false\n"
+                    "Categories=Utility;ArtificialIntelligence;\n",
+                    encoding="utf-8",
+                )
+        portable_txt.write_text(
+            "# Nikki Portable Marker\r\n"
+            "# Presence of this file tells Nikki to keep data, logs, and configuration inside this folder.\r\n",
+            encoding="utf-8",
+        )
+        data_dir = dist_dir / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "appearance.json").write_text(
+            '{\n  "accessory": null,\n  "size": "normal",\n  "speed": "normal",\n  "skin": "nikki",\n  "custom_scale": 1.0,\n  "avatar_mode": "3d",\n  "avatar_3d_model": "robot"\n}\n',
+            encoding="utf-8",
+        )
+    else:
+        for extra in (launch_bat, hub_bat, launch_sh, hub_sh, desktop_file, portable_txt):
+            extra.unlink(missing_ok=True)
+
+    readme_txt = dist_dir / "README.txt"
+    newline = "\r\n" if sys.platform == "win32" else "\n"
+    exe_label = "Nikki.exe" if sys.platform == "win32" else "./Nikki"
+    data_loc = (
+        "%LOCALAPPDATA%\\Nikki"
+        if sys.platform == "win32"
+        else ("~/Library/Application Support/Nikki" if sys.platform == "darwin" else "~/.local/share/Nikki")
+    )
+    mode_note = (
+        f"PORTABLE MODE:{newline}"
+        f"  - Because 'portable.txt' is in this folder, all conversations, appearance,{newline}"
+        f"    and preferences are stored locally alongside {exe_label}.{newline}{newline}"
+        if portable
+        else f"DATA & PRIVACY:{newline}"
+        f"  - Installed builds store user data, preferences, and encrypted API keys under{newline}"
+        f"    {data_loc} (never inside the program install directory).{newline}{newline}"
+    )
+    readme_content = (
+        "===============================================================================\n"
+        "                           NIKKI - AI DESKTOP COMPANION\n"
+        "===============================================================================\n\n"
+        "QUICK START:\n"
+        f"  1. Launch Nikki ({exe_label}, or Nikki.app on macOS).\n"
+        "  2. Complete the first-run Permissions & Setup dialogs (name, city, optional API key).\n"
+        "  3. Tap / Click on Nikki to speak with her, or double-click for text chat.\n\n"
+        "INTERACTIONS:\n"
+        "  - Click / Tap: Starts voice listening (Tap-to-Talk).\n"
+        "  - Double-Click: Opens the floating text Chat Bar.\n"
+        "  - Right-Click: Opens the Context Menu (Appearance, Setup, Hub, Settings).\n"
+        "  - Drag: Left-click and hold anywhere on Nikki to move her around the screen.\n\n"
+        "APP CONTROL HUB:\n"
+        f"  - Choose 'Open App Control Hub' in the right-click menu or run '{exe_label} --app'\n"
+        "    to manage chat history, voice settings, permissions, and AI providers.\n\n"
+        "3D & 2D AVATARS:\n"
+        "  - Ships with Robot (3D, CC0 1.0) as the default 3D companion plus 2D sprite skins.\n"
+        "  - See THIRD_PARTY_NOTICES.md for asset and dependency license details.\n\n"
+        "OPTIONAL AI SETUP (CLOUD OR LOCAL):\n"
+        "  - Enter an OpenAI / Gemini / Ollama endpoint & key directly in Setup or Control Hub.\n"
+        "    No manual .env editing needed.\n\n"
+    ).replace("\n", newline) + mode_note + (
+        "===============================================================================\n"
+    ).replace("\n", newline)
+    readme_txt.write_text(readme_content, encoding="utf-8")
+
+
+def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = False) -> int:
+    cmd = find_pyinstaller()
+    if cmd is None:
+        print("PyInstaller is not installed. Install it with: pip install pyinstaller", file=sys.stderr)
+        return 2
+    spec = "nikki_slim.spec" if slim else "nikki.spec"
+    full_cmd = cmd + ["--noconfirm", "--clean", str(root / "packaging" / spec)]
+    label = "SLIM (AI downloads on first run)" if slim else "FULL"
+    print(f"Building {label} standalone application with: {' '.join(full_cmd)}")
+    rc = subprocess.call(full_cmd, cwd=str(root))
+    if rc == 0:
+        dist_name = "Nikki_Slim" if slim else "Nikki_App"
+        populate_bundle_extras(root / "dist" / dist_name, slim=slim, portable=portable, root=root)
+    return rc
+
+
+def _get_version_str() -> str:
+    try:
+        from nikki.core.version import APP_VERSION
+        return str(APP_VERSION)
+    except Exception:
+        return "4.0.0"
+
+
+def _platform_tag() -> str:
+    os_name = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    arch = platform.machine().lower() or "x86_64"
+    return f"{os_name}_{arch}"
+
+
+def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim, portable=True)
+        if rc != 0:
+            return rc
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, portable=True, root=root)
+    version_str = f"v{_get_version_str()}"
+    suffix = "_Slim" if slim else ""
+    out_zip = root / "dist" / f"Nikki_{version_str}{suffix}_Portable_{_platform_tag()}"
+    app_bundle = root / "dist" / "Nikki.app"
+    if sys.platform == "darwin" and app_bundle.is_dir():
+        ditto = shutil.which("ditto")
+        zip_path = Path(f"{out_zip}.zip")
+        if ditto:
+            print(f"Creating macOS app zip with ditto: {zip_path}")
+            return subprocess.call([ditto, "-c", "-k", "--sequesterRsrc", "--keepParent", str(app_bundle), str(zip_path)], cwd=str(root))
+    print(f"Creating portable zip: {out_zip}.zip")
+    shutil.make_archive(str(out_zip), "zip", root_dir=str(root / "dist"), base_dir=dist_name)
+    print(f"Portable zip created at: {out_zip}.zip")
+    return 0
+
+
+def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    """Create a .tar.gz archive preserving executable permissions (for Ubuntu/Linux & macOS)."""
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim, portable=True)
+        if rc != 0:
+            return rc
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, portable=True, root=root)
+    version_str = f"v{_get_version_str()}"
+    suffix = "_Slim" if slim else ""
+    out_tar = root / "dist" / f"Nikki_{version_str}{suffix}_{_platform_tag()}.tar.gz"
+    print(f"Creating tar.gz archive: {out_tar}")
+    with tarfile.open(out_tar, "w:gz") as tar:
+        tar.add(dist_dir, arcname=dist_name)
+    print(f"Archive created at: {out_tar}")
+    return 0
+
+
+def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    """Build an Ubuntu/Debian .deb package installing Nikki to /opt/nikki."""
+    if not sys.platform.startswith("linux"):
+        print("--format deb is only supported on Linux (Ubuntu/Debian).", file=sys.stderr)
+        return 2
+    dpkg_deb = shutil.which("dpkg-deb")
+    if dpkg_deb is None:
+        print("dpkg-deb not found on PATH; cannot build .deb package.", file=sys.stderr)
+        return 2
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim, portable=False)
+        if rc != 0:
+            return rc
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, portable=False, root=root)
+
+    version = _get_version_str()
+    machine = platform.machine().lower()
+    deb_arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine, "amd64")
+    pkg_name = "nikki-slim" if slim else "nikki"
+    stage = root / "dist" / f"{pkg_name}_{version}_{deb_arch}"
+    if stage.exists():
+        shutil.rmtree(stage)
+
+    opt_dir = stage / "opt" / "nikki"
+    bin_dir = stage / "usr" / "local" / "bin"
+    apps_dir = stage / "usr" / "share" / "applications"
+    icon_dir = stage / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
+    debian_dir = stage / "DEBIAN"
+    for d in (opt_dir, bin_dir, apps_dir, icon_dir, debian_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    shutil.copytree(dist_dir, opt_dir, dirs_exist_ok=True, symlinks=True)
+    nikki_bin = opt_dir / "Nikki"
+    if nikki_bin.is_file():
+        nikki_bin.chmod(nikki_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    wrapper = bin_dir / "nikki"
+    wrapper.write_text("#!/usr/bin/env bash\nexec /opt/nikki/Nikki \"$@\"\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+
+    png_src = root / "nikki" / "assets" / "nikki.png"
+    if png_src.is_file():
+        shutil.copy2(png_src, icon_dir / "nikki.png")
+
+    (apps_dir / "nikki.desktop").write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Nikki\n"
+        "Comment=AI Desktop Companion\n"
+        "Exec=/usr/local/bin/nikki\n"
+        "Icon=nikki\n"
+        "Terminal=false\n"
+        "Categories=Utility;ArtificialIntelligence;\n",
+        encoding="utf-8",
+    )
+
+    control_text = (
+        f"Package: {pkg_name}\n"
+        f"Version: {version}\n"
+        "Section: utils\n"
+        "Priority: optional\n"
+        f"Architecture: {deb_arch}\n"
+        "Maintainer: Nikki Contributors <noreply@example.com>\n"
+        "Description: Nikki AI Desktop Companion\n"
+        " Interactive 3D/2D desktop companion with voice, chat, and automation.\n"
+    )
+    (debian_dir / "control").write_text(control_text, encoding="utf-8")
+
+    out_deb = root / "dist" / f"{pkg_name}_{version}_{deb_arch}.deb"
+    print(f"Building Debian package: {out_deb}")
+    return subprocess.call([dpkg_deb, "--build", "--root-owner-group", str(stage), str(out_deb)], cwd=str(root))
+
+
+def build_dmg(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    """Build a macOS .dmg disk image containing Nikki.app."""
+    if sys.platform != "darwin":
+        print("--format dmg is only supported on macOS.", file=sys.stderr)
+        return 2
+    hdiutil = shutil.which("hdiutil")
+    if hdiutil is None:
+        print("hdiutil not found on PATH; cannot create .dmg.", file=sys.stderr)
+        return 2
+    app_bundle = root / "dist" / "Nikki.app"
+    if rebuild or not app_bundle.is_dir():
+        rc = build_pyinstaller(root, slim=slim, portable=False)
+        if rc != 0:
+            return rc
+    if not app_bundle.is_dir():
+        print(f"Expected macOS app bundle at {app_bundle}, but it was not found.", file=sys.stderr)
+        return 1
+
+    version_str = f"v{_get_version_str()}"
+    suffix = "_Slim" if slim else ""
+    arch = platform.machine().lower() or "universal"
+    stage = root / "dist" / "dmg_stage"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(app_bundle, stage / "Nikki.app", symlinks=True)
+    apps_link = stage / "Applications"
+    if not apps_link.exists():
+        apps_link.symlink_to("/Applications")
+
+    out_dmg = root / "dist" / f"Nikki_{version_str}{suffix}_macOS_{arch}.dmg"
+    if out_dmg.exists():
+        out_dmg.unlink()
+    print(f"Creating macOS DMG: {out_dmg}")
+    return subprocess.call(
+        [hdiutil, "create", "-volname", "Nikki", "-srcfolder", str(stage), "-ov", "-format", "UDZO", str(out_dmg)],
+        cwd=str(root),
+    )
+
+
+def find_iscc() -> str | None:
+    """Locate Inno Setup compiler iscc.exe."""
+    which = shutil.which("iscc")
+    if which:
+        return which
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 7" / "ISCC.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inno Setup 7" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inno Setup 6" / "ISCC.exe",
+        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",
+    ]
+    for c in candidates:
+        if c.is_file():
+            return str(c)
+    return None
+
+
+def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> int:
+    dist_name = "Nikki_Slim" if slim else "Nikki_App"
+    dist_dir = root / "dist" / dist_name
+    if rebuild or not dist_dir.is_dir():
+        rc = build_pyinstaller(root, slim=slim, portable=False)
+        if rc != 0:
+            return rc
+    else:
+        populate_bundle_extras(dist_dir, slim=slim, portable=False, root=root)
+    iscc = find_iscc()
+    if iscc is None:
+        print(
+            "Inno Setup compiler (ISCC.exe) was not found on PATH or in Program Files.\n"
+            "Install Inno Setup from https://jrsoftware.org/isdl.php or via 'winget install JRSoftware.InnoSetup'.\n"
+            "Once installed, run: iscc packaging\\installer.iss",
+            file=sys.stderr,
+        )
+        return 2
+    iss = "installer_slim.iss" if slim else "installer.iss"
+    label = "SLIM" if slim else "FULL"
+    print(f"Compiling {label} Windows Installer with: {iscc} packaging/{iss}")
+    res = subprocess.call([iscc, str(root / "packaging" / iss)], cwd=str(root))
+    if res == 0:
+        try:
+            from nikki.core.version import APP_VERSION
+            version_str = f"v{APP_VERSION}"
+        except Exception:
+            version_str = "v4.0.0"
+        base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
+        src_exe = root / "dist" / f"{base_name}.exe"
+        versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"
+        if src_exe.is_file():
+            shutil.copy2(src_exe, versioned_exe)
+            print(f"Versioned installer created at: {versioned_exe}")
+    return res
+
+
+def build_msix(root: Path = ROOT) -> int:
+    dist_dir = root / "dist" / "Nikki_App"
+    if not dist_dir.is_dir():
+        rc = build_pyinstaller(root)
+        if rc != 0:
+            return rc
+    makeappx = shutil.which("makeappx")
+    if makeappx is None:
+        print("Windows SDK makeappx.exe not found on PATH; cannot pack MSIX here.", file=sys.stderr)
+        return 2
+    stage = root / "dist" / "msix_stage"
+    if stage.exists():
+        shutil.rmtree(stage)
+    (stage / "Nikki").mkdir(parents=True, exist_ok=True)
+    shutil.copytree(dist_dir, stage / "Nikki", dirs_exist_ok=True)
+    shutil.copy2(root / "packaging" / "Package.appxmanifest", stage / "AppxManifest.xml")
+    out_msix = root / "dist" / "Nikki.msix"
+    return subprocess.call([makeappx, "pack", "/o", "/d", str(stage), "/p", str(out_msix)], cwd=str(root))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Validate or build Nikki standalone, ZIP, TAR.GZ, DEB (Ubuntu), DMG (macOS), Inno, or MSIX packages."
+    )
+    parser.add_argument(
+        "--format",
+        choices=("check", "pyinstaller", "zip", "targz", "deb", "dmg", "inno", "msix"),
+        default="check",
+    )
+    parser.add_argument("--rebuild", action="store_true", help="Force rebuild pyinstaller binaries even if dist/Nikki exists.")
+    parser.add_argument("--slim", action="store_true", help="Build lightweight bundle (AI downloads on first run, ~250 MB).")
+    args = parser.parse_args(argv)
+    errors = validate_packaging_files()
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    if args.format == "check":
+        print("Packaging spec, MSIX manifest, Inno script, and bundle inputs validated.")
+        return 0
+    if args.format == "pyinstaller":
+        return build_pyinstaller(slim=args.slim)
+    if args.format == "zip":
+        return build_zip(rebuild=args.rebuild, slim=args.slim)
+    if args.format == "targz":
+        return build_targz(rebuild=args.rebuild, slim=args.slim)
+    if args.format == "deb":
+        return build_deb(rebuild=args.rebuild, slim=args.slim)
+    if args.format == "dmg":
+        return build_dmg(rebuild=args.rebuild, slim=args.slim)
+    if args.format == "inno":
+        return build_inno(rebuild=args.rebuild, slim=args.slim)
+    return build_msix()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

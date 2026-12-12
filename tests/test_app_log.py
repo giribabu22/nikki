@@ -1,0 +1,46 @@
+import logging
+
+from nikki.core import app_log
+
+
+def _cleanup():
+    log = logging.getLogger("nikki")
+    for h in list(log.handlers):
+        if getattr(h, "_nikki_app_log", False):
+            h.close()
+            log.removeHandler(h)
+
+
+def test_warnings_reach_the_file_and_info_does_not(tmp_path):
+    _cleanup()
+    path = tmp_path / "logs" / "nikki.log"
+    try:
+        app_log.setup(path)
+        app_log.get("tts").info("chatty")
+        app_log.get("tts").warning("worker restarted")
+        for h in logging.getLogger("nikki").handlers:
+            h.flush()
+        text = path.read_text(encoding="utf-8")
+        assert "worker restarted" in text and "nikki.tts" in text
+        assert "chatty" not in text
+    finally:
+        _cleanup()
+
+
+def test_setup_twice_adds_one_handler(tmp_path):
+    _cleanup()
+    try:
+        app_log.setup(tmp_path / "a.log")
+        app_log.setup(tmp_path / "a.log")
+        ours = [h for h in logging.getLogger("nikki").handlers if getattr(h, "_nikki_app_log", False)]
+        assert len(ours) == 1
+    finally:
+        _cleanup()
+
+
+def test_unwritable_location_does_not_raise(tmp_path):
+    _cleanup()
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    app_log.setup(blocker / "sub" / "nikki.log")
+    _cleanup()

@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import asyncio
+import socket
+
+import pytest
+
+from nikki.agent import browser_session as bs
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("", bs.DEFAULT_ISOLATED_WS),
+    ("ws://127.0.0.1:3200/", "ws://127.0.0.1:3200/"),
+    ("ws://localhost:3100/", "ws://localhost:3100/"),
+    ("ws://10.0.0.5:3100/", bs.DEFAULT_ISOLATED_WS),
+    ("ws://evil.example:3100/", bs.DEFAULT_ISOLATED_WS),
+    ("wss://127.0.0.1:3100/", bs.DEFAULT_ISOLATED_WS),
+    ("http://127.0.0.1:3100/", bs.DEFAULT_ISOLATED_WS),
+])
+def test_isolated_endpoint_must_be_ws_on_this_pc(monkeypatch, raw, expected):
+    monkeypatch.setenv("NIKKI_AGENT_BROWSER_WS", raw)
+    assert bs.isolated_ws_endpoint() == expected
+
+
+@pytest.mark.parametrize("raw, where", [("", "local"), ("docker", "docker"), ("Docker ", "docker"), ("vm", "local")])
+def test_browser_where(monkeypatch, raw, where):
+    monkeypatch.setenv("NIKKI_AGENT_BROWSER", raw)
+    assert bs.browser_where() == where
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_container_down_stops_with_how_to_start_it(tmp_path):
+    browser = bs.AgentBrowser(where="docker", ws_endpoint=f"ws://127.0.0.1:{_free_port()}/",
+                              profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+
+    async def go():
+        try:
+            await browser.ensure()
+        finally:
+            await browser.close()
+
+    with pytest.raises(bs.AgentError) as err:
+        asyncio.run(go())
+    assert err.value.code == "isolated_browser_down"
+    assert "docker compose" in err.value.message and "Hub" in err.value.message
+    assert browser._pw is None and browser._remote is None
+
+
+def test_version_mismatch_is_named_instead_of_saying_the_container_is_down():
+    banner = ("WebSocket error: ws://127.0.0.1:3100/ 428 Precondition Required\n"
+              "Playwright version mismatch:\n  - server version: v1.65\n  - client version: v1.49\n")
+    err = bs.isolated_connect_error(Exception(banner))
+    assert err.code == "isolated_browser_version"
+    assert "1.65" in err.message and "1.49" in err.message and "requirements.txt" in err.message
+    assert bs.isolated_connect_error(Exception("connect ECONNREFUSED 127.0.0.1:3100")).code == "isolated_browser_down"
+
+
+class FakeRoute:
+    def __init__(self):
+        self.result = None
+
+    async def continue_(self):
+        self.result = "continue"
+
+    async def abort(self, reason="failed"):
+        self.result = f"abort:{reason}"
+
+
+def _route(browser, url):
+    route = FakeRoute()
+    asyncio.run(browser._guard_route(route, type("Req", (), {"url": url})()))
+    return route.result
+
+
+def test_guard_route_blocks_private_and_metadata_addresses(tmp_path, monkeypatch):
+    browser = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+    monkeypatch.setattr(bs.net_guard, "check_dns", lambda url: (True, ""))
+    assert _route(browser, "https://example.org/") == "continue"
+    assert _route(browser, "http://169.254.169.254/latest/meta-data") == "abort:blockedbyclient"
+    assert _route(browser, "http://192.168.1.1/admin") == "abort:blockedbyclient"
+    assert _route(browser, "http://localhost:8080/") == "abort:blockedbyclient"
+    assert browser.last_blocked
+    assert _route(browser, "data:text/html,hi") == "continue"
+
+
+def test_guard_route_checks_dns_once_per_host(tmp_path, monkeypatch):
+    browser = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+    seen = []
+
+    def fake_dns(url):
+        seen.append(url)
+        return (False, "'rebind.example' points at a private or local address, so I won't open it.")
+
+    monkeypatch.setattr(bs.net_guard, "check_dns", fake_dns)
+    assert _route(browser, "https://rebind.example/a") == "abort:blockedbyclient"
+    assert _route(browser, "https://rebind.example/b") == "abort:blockedbyclient"
+    assert len(seen) == 1
+    assert "private" in browser.last_blocked
+
+
+def test_default_storage_state_is_disabled_under_pytest_unless_overridden(monkeypatch, tmp_path):
+    monkeypatch.delenv("NIKKI_AGENT_STORAGE_STATE", raising=False)
+    assert bs.default_storage_state_path() is None
+    custom = tmp_path / "state.json"
+    monkeypatch.setenv("NIKKI_AGENT_STORAGE_STATE", str(custom))
+    assert bs.default_storage_state_path() == custom
+
+
+def test_docker_mode_persists_and_reloads_storage_state(monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    state_path = tmp_path / "agent_browser_state.json"
+    seen_opts = []
+
+    class FakePage:
+        main_frame = object()
+        url = "https://example.test/"
+
+        def is_closed(self):
+            return False
+
+        def on(self, *_a):
+            pass
+
+        async def title(self):
+            return "Example"
+
+        async def evaluate(self, *_a):
+            return None
+
+    class FakeContext:
+        def __init__(self, opts):
+            self.opts = opts
+            self.pages = [FakePage()]
+            self.closed = False
+
+        def on(self, *_a):
+            pass
+
+        async def add_init_script(self, *_a):
+            pass
+
+        async def route(self, *_a):
+            pass
+
+        async def storage_state(self):
+            return {"cookies": [{"name": "sid", "value": "xyz"}], "origins": []}
+
+        async def close(self):
+            self.closed = True
+
+    class FakeRemote:
+        def on(self, *_a):
+            pass
+
+        async def new_context(self, **opts):
+            seen_opts.append(opts)
+            return FakeContext(opts)
+
+        async def close(self):
+            pass
+
+    class FakeChromium:
+        async def connect(self, *_a, **_kw):
+            return FakeRemote()
+
+    class FakePW:
+        chromium = FakeChromium()
+
+        async def stop(self):
+            pass
+
+    class FakeCM:
+        async def start(self):
+            return FakePW()
+
+    monkeypatch.setitem(sys.modules, "playwright.async_api", SimpleNamespace(async_playwright=lambda: FakeCM()))
+
+    async def scenario():
+        b1 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b1.ensure()
+        assert "storage_state" not in seen_opts[-1]
+        await b1.close()
+        assert state_path.is_file()
+        assert json.loads(state_path.read_text(encoding="utf-8"))["cookies"][0]["name"] == "sid"
+
+        b2 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b2.ensure()
+        assert seen_opts[-1]["storage_state"] == str(state_path)
+        await b2.close()
+
+        # Corrupt JSON is ignored safely on launch
+        state_path.write_text("{not-json", encoding="utf-8")
+        b3 = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d",
+                             storage_state_path=state_path)
+        await b3.ensure()
+        assert "storage_state" not in seen_opts[-1]
+        await b3.close()
+
+    asyncio.run(scenario())
+
+    from nikki.agent import docker_services as ds
+
+    monkeypatch.setenv("NIKKI_AGENT_STORAGE_STATE", str(state_path))
+    assert ds.browser_state_path() == state_path
+    assert ds.has_browser_state() is True
+    assert ds.clear_browser_state() is True
+    assert ds.has_browser_state() is False

@@ -22,19 +22,37 @@ import sys
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "nikki" / "assets" / "3d"
-MODELS = {  # source model -> (the action it rests in, the head joint's id)
+MODELS = {
     ASSETS / "michelle" / "Michelle.qml": ("idle", "mixamorig_Head"),
     ASSETS / "clonex" / "Clonex.qml": ("idle", "head"),
     ASSETS / "mira" / "Mira.qml": ("Idle", "head"),
     ASSETS / "robot" / "RobotExpressive.qml": ("Idle", "head"),
 }
+POSTURE: dict[str, dict[str, str]] = {
+    "Michelle.qml": {
+        "spine": "mixamorig_Spine1",
+        "l_shoulder": "mixamorig_LeftShoulder", "r_shoulder": "mixamorig_RightShoulder",
+        "l_arm": "mixamorig_LeftArm", "r_arm": "mixamorig_RightArm",
+        "l_forearm": "mixamorig_LeftForeArm", "r_forearm": "mixamorig_RightForeArm",
+    },
+}
+_POSTURE_AXES = {
+    "spine": [((-1.0, 0.0, 0.0), "postureSpine")],
+    "l_shoulder": [((0.0, 0.0, 1.0), "(postureShoulders + gestureShrug)")],
+    "r_shoulder": [((0.0, 0.0, 1.0), "-(postureShoulders + gestureShrug)")],
+    "l_arm": [((0.0, 0.0, 1.0), "-(postureArmsIn - gestureOpen + gestureInL)"),
+              ((-1.0, 0.0, 0.0), "(gestureFwdL - postureSpine)")],
+    "r_arm": [((0.0, 0.0, 1.0), "(postureArmsIn - gestureOpen + gestureInR)"),
+              ((-1.0, 0.0, 0.0), "(gestureFwdR - postureSpine)")],
+    "l_forearm": [((0.0, 1.0, 0.0), "-gestureLiftL")],
+    "r_forearm": [((0.0, 1.0, 0.0), "gestureLiftR")],
+}
+_GESTURE_PROPS = ("gestureFwdL", "gestureFwdR", "gestureLiftL", "gestureLiftR",
+                  "gestureInL", "gestureInR", "gestureOpen", "gestureShrug")
 FADE_MS = 300
+SEATED_ACTIONS = frozenset({"sit", "sit_sleep", "sitting", "SitIdle", "Sitting", "BenchSitIdle"})
+SEATED_FADE_MS = 900
 
-# How a clip ends, where the source model has it wrong. The balsam export
-# loops everything, so the robot sat down (and stood up) every 0.4 s and
-# waved forever; the anime Nikki's SitDown ended by going back to Idle --
-# standing her straight back up before sitting again. HOLD plays once and
-# stays on the last frame (seated, fallen); a name plays once, then that.
 HOLD = "hold"
 ENDINGS: dict[str, dict[str, str]] = {
     "RobotExpressive.qml": {
@@ -46,6 +64,13 @@ ENDINGS: dict[str, dict[str, str]] = {
     "Clonex.qml": {"jump": "idle", "turn": "idle"},
 }
 
+FOLLOW = {
+    "RobotExpressive.qml": [
+        ("foot_L", "lowerLeg_L_end", "bone"),
+        ("foot_R", "lowerLeg_R_end", "bone"),
+    ],
+}
+
 _TIMELINE = re.compile(r"^    Timeline \{\n.*?^    \}\n", re.M | re.S)
 _QUAT = re.compile(r"rotation: Qt\.quaternion\(([^)]*)\)")
 _VEC = re.compile(r"position: Qt\.vector3d\(([^)]*)\)")
@@ -54,8 +79,6 @@ _VEC = re.compile(r"position: Qt\.vector3d\(([^)]*)\)")
 def blended_path(source: Path) -> Path:
     return source.with_name(source.stem + "Blend.qml")
 
-
-# -- quaternions (w, x, y, z) -----------------------------------------------------
 
 def _qmul(a, b):
     aw, ax, ay, az = a
@@ -71,7 +94,12 @@ def _rotate(q, v):
 
 
 def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, float, float]]]:
-    """Puts a look pivot around the head joint, so the head can turn toward
+    """The head's look pivot (see _wrap_pivot)."""
+    return _wrap_pivot(text, head_id, "node._lookRotation")
+
+
+def _wrap_pivot(text: str, head_id: str, rotation: str) -> tuple[str, dict[str, tuple[float, float, float]]]:
+    """Puts a pivot around a joint (first used for the head's look), so it can turn toward
     something on top of whatever clip is playing (the clips keep driving the
     head itself). Returns the new text and the model-space look axes
     (up / right / forward) expressed in the pivot's own frame -- every rig
@@ -85,8 +113,6 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
     if start is None:
         raise ValueError(f"no head joint {head_id!r}")
     indent = start.group(1)
-    # Walk the hierarchy above the head: its ancestors' rest rotations give
-    # the frame the pivot lives in.
     stack: list[dict] = []
     for line in text[:start.start()].splitlines():
         s = line.strip()
@@ -98,12 +124,11 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
         elif stack and (m := _QUAT.match(s)):
             stack[-1]["rot"] = tuple(float(v) for v in m.group(1).split(","))
     frame = (1.0, 0.0, 0.0, 0.0)
-    for entry in stack[1:]:  # stack[0] is the model root, whose frame *is* model space
+    for entry in stack[1:]:
         frame = _qmul(frame, entry["rot"])
     inverse = (frame[0], -frame[1], -frame[2], -frame[3])
     axes = {name: _rotate(inverse, v) for name, v in (("up", (0, 1, 0)), ("right", (1, 0, 0)), ("forward", (0, 0, 1)))}
 
-    # The head block: from its "Node {" to the matching close.
     depth, i = 0, text.index("{", start.start())
     while True:
         if text[i] == "{":
@@ -115,15 +140,15 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
         i += 1
     end = text.index("\n", i) + 1
     head = text[start.start():end]
-    own = head[head.index("\n") + 1:]  # the head's own properties: up to its first child node
+    own = head[head.index("\n") + 1:]
     child = own.find("Node {")
     pos = _VEC.search(own if child < 0 else own[:child])
     p = tuple(float(v) for v in pos.group(1).split(",")) if pos else (0.0, 0.0, 0.0)
     neg = ", ".join(f"{-v:g}" for v in p)
     inner = "".join(f"        {line}" if line.strip() else line for line in head.splitlines(keepends=True))
-    wrapped = (f"{indent}Node {{  // look pivot at the head joint (scripts/blend_3d_models.py)\n"
+    wrapped = (f"{indent}Node {{\n"
                f"{indent}    position: Qt.vector3d({', '.join(f'{v:g}' for v in p)})\n"
-               f"{indent}    rotation: node._lookRotation\n"
+               f"{indent}    rotation: {rotation}\n"
                f"{indent}    Node {{\n"
                f"{indent}        position: Qt.vector3d({neg})\n"
                f"{inner}"
@@ -132,11 +157,28 @@ def _wrap_head(text: str, head_id: str) -> tuple[str, dict[str, tuple[float, flo
     return text[:start.start()] + wrapped + text[end:], axes
 
 
+def _attach_followers(text: str, model_file: str) -> str:
+    """Apply FOLLOW: remove each follower's position keyframes and bind its
+    position to the node it follows (see FOLLOW)."""
+    for node_id, leader, parent in FOLLOW.get(model_file, []):
+        group = re.compile(
+            r"^        KeyframeGroup \{\n            target: %s\n            property: \"position\"\n"
+            r"            keyframeSource: [^\n]+\n        \}\n" % re.escape(node_id), re.M)
+        text = group.sub("", text)
+        node = re.compile(r"(id: %s\n\s+objectName: \"[^\"]+\"\n(\s+))position: [^\n]+\n" % re.escape(node_id))
+        found = node.search(text)
+        if found is None:
+            raise ValueError(f"{model_file}: no position line for {node_id}")
+        text = node.sub(
+            lambda m: f"{m.group(1)}position: {parent}.mapPositionFromScene({leader}.scenePosition)\n", text, count=1)
+    return text
+
+
 def convert(source: Path, rest_action: str | None = None, head_id: str | None = None) -> Path:
     default_rest, default_head = MODELS.get(source.resolve(), ("idle", None))
     rest_action, head_id = rest_action or default_rest, head_id or default_head
     text = source.read_text(encoding="utf-8")
-    clips: dict[str, str] = {}  # action -> blend node id
+    clips: dict[str, str] = {}
     rest_node = None
 
     def rewrite(match: re.Match) -> str:
@@ -145,7 +187,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
         enabled = re.search(r"^        enabled: (.+)$", block, re.M)
         actions = re.findall(r'currentAction === "(\w+)"', enabled.group(1)) if enabled else []
         if not actions:
-            return block  # blink, or a clip no action plays: untouched
+            return block
         timeline_id = re.search(r"^        id: (\w+)$", block, re.M).group(1)
         node_id = f"clip_{timeline_id}"
         for action in actions:
@@ -153,19 +195,17 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
         is_rest = rest_action in actions
         if is_rest:
             rest_node = node_id
-        block = block.replace(enabled.group(0), "        enabled: false  // sampled by the blend tree below instead")
-        # The animation moves out of the timeline's own list: a
-        # TimelineAnimationNode only advances an animation it owns.
+        block = block.replace(enabled.group(0), "        enabled: false")
         anim = re.search(r"^        animations: TimelineAnimation \{\n(.*?)^        \}\n", block, re.M | re.S)
         block = block.replace(anim.group(0), "")
         body = "".join(line[4:] if line.startswith("    ") else line for line in anim.group(1).splitlines(keepends=True))
-        # The mixer starts and stops the animations itself (see _play below).
         body = re.sub(r"^(\s*)running: .+$", rf"\1running: {'true' if is_rest else 'false'}", body, count=1, flags=re.M)
-        # Her mood sets the pace (node.tempo: >1 livelier, <1 slower).
         body = re.sub(r"^(\s*)duration: (\d+)", r"\1duration: \2 / node.tempo", body, count=1, flags=re.M)
+        if "sim_balance" in actions:
+            body = re.sub(r"^(\s*)duration: .+$", r"\1duration: 2800 / node.tempo", body, count=1, flags=re.M)
+            body = re.sub(r"^(\s*)to: .+$", r"\1to: 2800", body, count=1, flags=re.M)
         ending = next((ENDINGS[source.name][a] for a in actions if a in ENDINGS.get(source.name, {})), None)
         if ending is not None:
-            # Play once instead of looping, then hold or move on (ENDINGS).
             body = re.sub(r"^(\s*)loops: .+$", r"\1loops: 1", body, count=1, flags=re.M)
             body = re.sub(r"^\s*onFinished: \{.*?^        \}\n|^\s*onFinished: .+\n", "", body, count=1, flags=re.M | re.S)
             if ending != HOLD:
@@ -175,6 +215,7 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
                 + f"    TimelineAnimationNode {{ id: {node_id}; timeline: {timeline_id}; animation: {timeline_id}_anim }}\n")
 
     text = _TIMELINE.sub(rewrite, text)
+    text = _attach_followers(text, source.name)
     if rest_node is None:
         raise ValueError(f"{source.name}: no timeline plays the rest action {rest_action!r}")
     text, axes = _wrap_head(text, head_id)
@@ -182,23 +223,46 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
     def vec(v):
         return "Qt.vector3d(" + ", ".join(f"{c:.5f}" for c in v) + ")"
 
+    posture_qml = ""
+    joints = POSTURE.get(source.name, {})
+    if joints:
+        lines = [
+            "    property real postureSpine: 0",
+            "    property real postureShoulders: 0",
+            "    property real postureArmsIn: 0",
+            "    Behavior on postureSpine { SmoothedAnimation { velocity: 12 } }",
+            "    Behavior on postureShoulders { SmoothedAnimation { velocity: 12 } }",
+            "    Behavior on postureArmsIn { SmoothedAnimation { velocity: 15 } }",
+            *[f"    property real {p}: 0" for p in _GESTURE_PROPS],
+            *[f"    Behavior on {p} {{ SmoothedAnimation {{ velocity: 260 }} }}" for p in _GESTURE_PROPS],
+        ]
+        for part, joint in joints.items():
+            text, frame = _wrap_pivot(text, joint, f"node._posture_{part}")
+            terms = []
+            for model_axis, angle in _POSTURE_AXES[part]:
+                axis = tuple(model_axis[0] * r + model_axis[1] * u + model_axis[2] * f
+                             for r, u, f in zip(frame["right"], frame["up"], frame["forward"]))
+                terms.append(f"Quaternion.fromAxisAndAngle({vec(axis)}, {angle})")
+            lines.append(f"    readonly property quaternion _posture_{part}: " + " .times(".join(terms) + ")" * (len(terms) - 1))
+        posture_qml = "\n".join(lines) + "\n"
+
     up, right, forward = axes["up"], axes["right"], axes["forward"]
-    down = tuple(-c for c in right)  # +pitch looks up: about model-space -X
+    down = tuple(-c for c in right)
     text = text.replace("import QtQuick.Timeline\n", "import QtQuick.Timeline\nimport QtQuick.Timeline.BlendTrees\n", 1)
     table = ",\n".join(f'        "{a}": {n}' for a, n in sorted(clips.items()))
+    seated = ", ".join(sorted({n for a, n in clips.items() if a in SEATED_ACTIONS and n != rest_node}))
     controller = f"""
-    // -- Head look and pace, on top of whatever clip plays (generated) --
-    property real lookYaw: 0    // degrees, + toward screen-right
-    property real lookPitch: 0  // degrees, + up
-    property real lookRoll: 0   // degrees, + tilts toward screen-right
-    property real tempo: 1.0    // clip speed: her mood's pace
+    property real lookYaw: 0
+    property real lookPitch: 0
+    property real lookRoll: 0
+    property real tempo: 1.0
     readonly property quaternion _lookRotation: Quaternion.fromAxesAndAngles(
         {vec(up)}, lookYaw, {vec(down)}, lookPitch, {vec(forward)}, -lookRoll)
-
-    // -- Crossfade between actions (generated by scripts/blend_3d_models.py) --
+{posture_qml}
     readonly property var _clips: ({{
 {table}
     }})
+    readonly property var _seatedClips: [{seated}]
     property var _from: null
     property var _to: {rest_node}
     property real _mix: 1.0
@@ -230,11 +294,12 @@ def convert(source: Path, rest_action: str | None = None, head_id: str | None = 
         if (next === _to)
             return;
         if (_from && _from !== next)
-            _from.animation.stop();  // a third action mid-fade: drop the oldest
+            _from.animation.stop();
         _from = _to;
         _to = next;
         if (!next.animation.running)
             next.animation.restart();
+        _fade.duration = (_seatedClips.indexOf(_from) >= 0 || _seatedClips.indexOf(next) >= 0) ? {SEATED_FADE_MS} : {FADE_MS};
         _mix = 0;
         _fade.restart();
     }}

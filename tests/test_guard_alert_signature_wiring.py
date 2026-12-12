@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_guard_alert (Character 2.0
+"""Regression test: nikki/ui/ui_reactions.py's _on_guard_alert (Character 2.0
 Phase 9 gap-fill) now occasionally prefixes a signature "surprise" line
 ahead of the actual guard-alert text, instead of always speaking the same
 fixed sentence -- "surprise" previously had no call site since every other
@@ -39,18 +39,18 @@ def _patch_common(monkeypatch):
 
 def test_guard_alert_prefixes_a_signature_line_when_roll_passes(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.0)  # always passes the signature-line chance roll
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble()
     b._on_guard_alert()
     assert len(spoken) == 1
-    assert spoken[0].endswith("Guard alert -- someone's here!")  # the alert text always survives
+    assert spoken[0].endswith("Guard alert -- someone's here!")
     prefix = spoken[0].rsplit(" Guard alert", 1)[0]
     assert prefix in character.NIKKI.signature_phrases["surprise"]
 
 
 def test_guard_alert_falls_back_to_the_plain_alert_when_roll_fails(monkeypatch):
     spoken = _patch_common(monkeypatch)
-    monkeypatch.setattr("random.random", lambda: 0.999)  # always fails the signature-line roll
+    monkeypatch.setattr("random.random", lambda: 0.999)
     b = _bare_bubble()
     b._on_guard_alert()
     assert spoken == ["Guard alert -- someone's here!"]

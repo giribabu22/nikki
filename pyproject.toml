@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nikki"
+version = "4.0.0"
+description = "AI Desktop Companion - Nikki"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+  { name = "Nikki Contributors" },
+]
+keywords = ["ai", "desktop-companion", "voice", "chatbot"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+]
+
+# The core install is the light stack: Whisper on the CPU, the Kokoro voice
+# (onnxruntime + espeak-ng), no torch. The heavy pieces are opt-in extras:
+#   pip install -e .[hq-voice]     OmniVoice (torch; for CUDA install the
+#                                  matching torch wheel first, see requirements.txt)
+#   pip install -e .[gestures]     hand-gesture control (mediapipe)
+#   pip install -e .[local-brain]  on-device LLM (LiteRT-LM)
+# Neural memory recall needs no extra: its model runs on onnxruntime.
+dependencies = [
+    "SpeechRecognition>=3.10.4",
+    "PyAudio>=0.2.14",
+    "faster-whisper>=1.2.1",
+    "onnxruntime>=1.20",
+    "tokenizers>=0.15",
+    "huggingface-hub>=0.23",
+    # Kokoro's text-to-phoneme front end. Both are GPL-3.0 (Nikki is MIT):
+    # fine to install alongside, but see THIRD_PARTY_NOTICES.md before
+    # bundling them into a distributed build.
+    "phonemizer>=3.3",
+    "espeakng-loader>=0.2.4",
+    "PySide6>=6.8.1",
+    "sounddevice>=0.5.5",
+    "numpy>=1.26.4",
+    "pillow>=12.0.0",
+    "python-dotenv>=1.0.1",
+    "packaging>=23",
+    "requests>=2.32.3",
+    "beautifulsoup4>=4.12.3",
+    "lxml>=5.3.0",
+    "deep-translator>=1.11.4",
+    "psutil>=6.1.0",
+    "pyperclip>=1.11.0",
+    "pycaw>=20240210; sys_platform == 'win32'",
+    "playwright>=1.65.2",
+    "opencv-contrib-python>=4.10.0.84",
+    "pyautogui>=0.9.54",
+    "uiautomation>=2.0.29; sys_platform == 'win32'",
+    "mcp>=2.3.0",
+    "fastapi>=0.141.1",
+    "uvicorn>=0.52.3",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+hq-voice = ["torch", "torchaudio", "omnivoice>=0.2.1"]
+gestures = ["mediapipe>=0.10.18"]
+local-brain = ["litert-lm-api>=0.19.0"]
+full = ["nikki[hq-voice,gestures,local-brain]"]
+
+[project.scripts]
+nikki = "nikki.main:main"
+
+[tool.setuptools.packages.find]
+include = ["nikki"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "ignore:'aifc' is deprecated:DeprecationWarning",
+    "ignore:'audioop' is deprecated:DeprecationWarning",
+    "ignore:distutils Version classes are deprecated:DeprecationWarning",
+    "ignore:Couldn't find ffmpeg or avconv:RuntimeWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv", ".browser_profile", "data", "nikki/assets"]
+
+[tool.ruff.lint]
+# Correctness only (syntax errors, undefined names, redefinitions). Unused
+# imports (F401) and variables (F841) are a separate cleanup pass.
+select = ["E9", "F821", "F811"]

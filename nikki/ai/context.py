@@ -25,7 +25,7 @@ declarative APP_REACTIONS table proves the pipe end to end; Phase 9 grows
 it into a full reaction registry.
 
 DesktopContext.focus_mode (see classify_focus below) is the coarse activity
-bucket ui.py's Bubble uses to decide whether to wander normally, settle into
+bucket bubble.py's Bubble uses to decide whether to wander normally, settle into
 a quiet sit (music actually playing, via the always-on MusicMonitor -- no
 app-awareness opt-in needed for that part -- or a recognized video site in
 focus), go fully silent (an exclusive-fullscreen game/video), or just stay
@@ -35,13 +35,22 @@ NIKKI_APP_AWARENESS=true; without it focus_mode only ever reports "music" or
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import Any
+
 import os
 import random
+import re
 import threading
+import time
+
+from nikki.core import config
+from nikki.core.save import load_json
+from nikki.perception import dpi, win32_windows
 
 _APP_AWARENESS_ENV = "NIKKI_APP_AWARENESS"
 
-_APP_POLL_S = 2.0  # how often the foreground-window thread reads the screen
+_APP_POLL_S = 2.0
 
 
 def app_awareness_enabled() -> bool:
@@ -62,36 +71,97 @@ def _win32():
         return None, None
 
 
-# -- Declarative app reaction table (seeded; Phase 9 grows this) ------------
-
-# (keywords, lines). The first group whose keyword appears in the normalized
-# app key wins; the generic fallback below covers every other named app.
 APP_REACTIONS = [
-    (("vs code",), ["Coding time!", "Ooh, writing some code?", "Nice, that's some code!"]),
-    (("chrome", "edge", "firefox"), ["Browsing, huh?", "What are we looking up?", "Searching for something?"]),
+    (("vs code",), ["Coding time!", "Ooh, writing some code?", "Back to the code, huh?"]),
+    (
+        ("chrome", "edge", "firefox", "opera", "brave"),
+        ["Browsing, huh?", "What are we looking up?", "Searching for something?"],
+    ),
+    (("spotify",), ["Picking some music?", "Ooh, what are we listening to?"]),
+    (
+        ("slack", "teams", "discord", "whatsapp", "telegram"),
+        ["Catching up on messages?", "Anyone interesting?"],
+    ),
 ]
+
+_CODING_LINES = ["Coding time!", "Back to the code, huh?"]
 
 _APP_FALLBACK_LINES = ["Oh, {app}!", "Working in {app} now?"]
 
+_DISPLAY_NAMES = {
+    "vs code": "VS Code", "chrome": "Chrome", "edge": "Edge", "firefox": "Firefox",
+    "opera": "Opera", "brave": "Brave", "spotify": "Spotify", "notepad": "Notepad",
+    "windowsterminal": "the terminal", "cursor": "Cursor", "pycharm64": "PyCharm",
+    "antigravity": "Antigravity", "slack": "Slack", "teams": "Teams", "ms-teams": "Teams",
+    "discord": "Discord", "whatsapp": "WhatsApp", "telegram": "Telegram", "zoom": "Zoom",
+    "outlook": "Outlook", "olk": "Outlook", "winword": "Word", "excel": "Excel",
+    "powerpnt": "PowerPoint", "obsidian": "Obsidian", "notion": "Notion", "figma": "Figma",
+    "postman": "Postman", "vlc": "VLC",
+}
 
-def reaction_for(app: str | None) -> str | None:
-    """A reaction line for the focused app (random pick), or None when the
-    foreground window isn't meaningful (desktop, no app). The generic
-    fallback covers any named app so the pipe always has something to say."""
+
+def display_name(app: str | None) -> str | None:
+    """The friendly name for an app key ("windowsterminal" -> "the
+    terminal"), or None when she doesn't know one."""
     if not app:
         return None
+    return _DISPLAY_NAMES.get(app.strip().lower())
+
+
+def reaction_for(app: str | None, state: Any = None) -> str | None:
+    """A reaction line for the focused app. Uses dynamic LLM generation via
+    intelligence.evaluate_proactive_opportunity when available; falls back
+    to declarative APP_REACTIONS / CODING_LINES when offline or uninitialized."""
+    if not app:
+        return None
+
+    try:
+        from nikki.ai import intelligence
+        if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            opp = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": app})
+            if opp is not None:
+                should_speak = (
+                    opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
+                )
+                if not should_speak:
+                    return None
+                speech = (
+                    opp.get("speech") if isinstance(opp, dict) else getattr(opp, "speech", None)
+                )
+                if speech and str(speech).strip():
+                    return str(speech).strip()
+    except Exception:
+        pass
+
     app_l = app.lower()
     for keywords, lines in APP_REACTIONS:
         if any(keyword in app_l for keyword in keywords):
             return random.choice(lines)
-    return random.choice(_APP_FALLBACK_LINES).format(app=app)
+    if is_coding_app(app_l):
+        return random.choice(_CODING_LINES)
+    name = display_name(app_l)
+    if name is None:
+        return None
+    return random.choice(_APP_FALLBACK_LINES).format(app=name)
 
 
-# Best-effort title keywords for "the user is watching a video" -- same
-# shape as APP_REACTIONS above: a plain substring check, not a real media
-# API, so it only ever gates the quiet-sit behavior, never anything
-# destructive.
 _VIDEO_TITLE_KEYWORDS = ("youtube", "netflix", "prime video", "twitch", "hulu", "disney+")
+
+
+CODING_APPS = (
+    "vs code", "vscode", "code", "cursor", "pycharm", "intellij",
+    "sublime", "vim", "neovim", "nvim", "emacs", "terminal",
+    "powershell", "cmd", "bash", "git bash", "iterm", "alacritty",
+    "warp", "xcode", "android studio", "clion", "webstorm", "rider", "eclipse",
+    "antigravity", "windsurf",
+)
+
+
+def is_coding_app(app: str | None) -> bool:
+    """One list for "this app is development work", shared by the focus
+    classifier and the day summary so they never disagree."""
+    app_l = (app or "").lower()
+    return bool(app_l) and any(c in app_l for c in CODING_APPS)
 
 
 def classify_focus(app: str | None, title: str | None, fullscreen: bool, music_playing: bool) -> str:
@@ -109,9 +179,67 @@ def classify_focus(app: str | None, title: str | None, fullscreen: bool, music_p
     title_l = (title or "").lower()
     if any(keyword in title_l for keyword in _VIDEO_TITLE_KEYWORDS):
         return "video"
-    if app and "vs code" in app.lower():
+    if is_coding_app(app):
         return "coding"
     return "normal"
+
+
+_ACTIVITY_INSIGHTS_ENV = "NIKKI_ACTIVITY_INSIGHTS"
+_ROOTS_TTL_S = 60.0
+_roots_cache: tuple[float, tuple[str, ...]] = (0.0, ())
+_TITLE_SPLIT_RE = re.compile(r"\s+[-–—|]\s+")
+
+
+def activity_insights_enabled() -> bool:
+    """Opt-in gate for project keys, segments and digests (P2.6). Needs
+    foreground-app awareness too, since that is what feeds it."""
+    on = os.getenv(_ACTIVITY_INSIGHTS_ENV, "false").strip().lower() == "true"
+    return on and app_awareness_enabled()
+
+
+def project_roots() -> tuple[str, ...]:
+    """Names of the projects the user has put under their consent: folders
+    directly inside PROJECTS_DIR plus names in data/projects.json. Cached
+    for a minute -- the foreground poll runs every 2 s."""
+    global _roots_cache
+    now = time.monotonic()
+    if _roots_cache[1] and now - _roots_cache[0] < _ROOTS_TTL_S:
+        return _roots_cache[1]
+    names: set[str] = set()
+    try:
+        folders = [p for p in config.PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    except OSError:
+        folders = []
+    repos = [p for p in folders if (p / ".git").exists()]
+    names.update(p.name for p in (repos or folders))
+    saved = load_json(config.PROJECTS_FILE, [])
+    if isinstance(saved, list):
+        for entry in saved:
+            name = entry.get("name") if isinstance(entry, dict) else entry
+            if isinstance(name, str) and name.strip():
+                names.add(name.strip())
+    _roots_cache = (now, tuple(sorted(names)))
+    return _roots_cache[1]
+
+
+def project_key_for(title: str | None, roots) -> str | None:
+    """Which consented project a window title belongs to, or None. Only the
+    project NAME ever leaves this function -- never the title -- and only
+    when a title segment equals a root's name ("util.py - nikki - Visual
+    Studio Code") or contains it as a whole word. Longest name wins."""
+    if not title or not roots:
+        return None
+    lowered = title.lower()
+    segments = {s.strip() for s in _TITLE_SPLIT_RE.split(lowered)}
+    best: str | None = None
+    for name in roots:
+        key = name.lower()
+        if len(key) < 3:
+            continue
+        if key in segments or re.search(rf"(?<![\w]){re.escape(key)}(?![\w])", lowered):
+            if best is None or len(name) > len(best):
+                best = name
+    return best
 
 
 def app_name_for(process_name: str, window_title: str) -> str | None:
@@ -122,9 +250,9 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
     title = (window_title or "").lower()
     if not proc:
         return None
-    if proc in ("explorer.exe", "dwm.exe", "applicationframehost.exe", "searchapp.exe"):
+    if proc in ("explorer.exe", "dwm.exe", "applicationframehost.exe"):
         return None
-    if "code" in proc:  # Code.exe -> VS Code
+    if "code" in proc:
         return "vs code"
     if "chrome" in proc:
         return "chrome"
@@ -135,6 +263,25 @@ def app_name_for(process_name: str, window_title: str) -> str | None:
     if not title:
         return None
     return proc[:-4] if proc.endswith(".exe") else proc
+
+
+_TRANSIENT_PROCESSES = frozenset({
+    "lockapp.exe", "logonui.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
+    "searchhost.exe", "searchapp.exe", "searchui.exe", "textinputhost.exe",
+    "credentialuibroker.exe", "consent.exe",
+})
+
+
+def keeps_previous_app(process_name: str, pid: int, own_pid: int, parent_pid: int | None = None) -> bool:
+    """True when this foreground window shouldn't count as a new app: one
+    of Nikki's own windows (clicking or dragging her) or a transient
+    Windows surface. The sensor then keeps whatever it last reported."""
+    if pid and (pid == own_pid or parent_pid == own_pid):
+        return True
+    return (process_name or "").lower() in _TRANSIENT_PROCESSES
+
+
+_KEEP = object()
 
 
 class AppFocusSensor:
@@ -153,6 +300,8 @@ class AppFocusSensor:
         self._rect: tuple[int, int, int, int] | None = None
         self._title: str | None = None
         self._fullscreen = False
+        self._hwnd: int | None = None
+        self._polled_hwnd: int | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -169,6 +318,13 @@ class AppFocusSensor:
             return self._app
 
     @property
+    def current_hwnd(self) -> int | None:
+        """The focused window's handle (set on the same poll as current_app),
+        so something can stay with THAT window when focus moves on."""
+        with self._lock:
+            return self._hwnd
+
+    @property
     def current_rect(self) -> tuple[int, int, int, int] | None:
         """(left, top, right, bottom) of the currently-focused window, in
         the same global screen coordinates as everything else (win32
@@ -183,6 +339,16 @@ class AppFocusSensor:
     def current_title(self) -> str | None:
         with self._lock:
             return self._title
+
+    @property
+    def current_project(self) -> str | None:
+        """The consented project the focused window belongs to (see
+        project_key_for), or None -- always None while activity insights
+        are off. Derived from the title on read; the title itself is never
+        stored beyond the sensor."""
+        if not activity_insights_enabled():
+            return None
+        return project_key_for(self.current_title, project_roots())
 
     @property
     def current_fullscreen(self) -> bool:
@@ -208,8 +374,13 @@ class AppFocusSensor:
 
     def _run(self) -> None:
         while not self._stop.wait(_APP_POLL_S):
-            app, rect, title, fullscreen = self._poll_once()
-            self._set_current(app, rect, title, fullscreen)
+            self._polled_hwnd = None
+            reading = self._poll_once()
+            if reading is _KEEP:
+                continue
+            self._set_current(*reading)
+            with self._lock:
+                self._hwnd = self._polled_hwnd
 
     def _set_current(
         self,
@@ -224,11 +395,12 @@ class AppFocusSensor:
             self._title = title
             self._fullscreen = fullscreen
 
-    def _poll_once(self) -> tuple[str | None, tuple[int, int, int, int] | None, str | None, bool]:
-        """One foreground-window read; (None, None, None, False) on any
-        problem (a spurious None is harmless -- reaction_for(None) is
-        silent, and a missing rect just means no window-sit/peek target
-        this cycle)."""
+    def _poll_once(self):
+        """One foreground-window read: (app, rect, title, fullscreen), _KEEP
+        for Nikki's own window or a transient Windows surface (see
+        keeps_previous_app), or (None, None, None, False) on any problem (a
+        spurious None is harmless -- reaction_for(None) is silent, and a
+        missing rect just means no window-sit/peek target this cycle)."""
         try:
             gui, process = _win32()
             if gui is None:
@@ -238,15 +410,22 @@ class AppFocusSensor:
                 return None, None, None, False
             _, pid = process.GetWindowThreadProcessId(hwnd)
             title = gui.GetWindowText(hwnd)
-            rect = gui.GetWindowRect(hwnd)
+            raw_rect = gui.GetWindowRect(hwnd)
+            rect = win32_windows.visible_rect(hwnd) or raw_rect
             name = ""
+            parent_pid = None
             try:
                 import psutil
 
-                name = psutil.Process(pid).name()
+                proc = psutil.Process(pid)
+                name = proc.name()
+                parent_pid = proc.ppid()
             except Exception:
                 pass
-            return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, rect)
+            if keeps_previous_app(name, pid, os.getpid(), parent_pid):
+                return _KEEP
+            self._polled_hwnd = hwnd
+            return app_name_for(name, title), rect, title, self._is_fullscreen(hwnd, raw_rect)
         except Exception:
             return None, None, None, False
 
@@ -292,7 +471,6 @@ class DesktopContext:
         self.battery = battery
         self.presence = presence
         self._app = app if app is not None else AppFocusSensor()
-        # Pre-seed with current states so only real changes publish.
         self._last = {
             "music": self.music_playing,
             "presence": self.presence_present,
@@ -322,11 +500,24 @@ class DesktopContext:
         return bool(self.presence and getattr(self.presence, "present", False))
 
     @property
+    def current_app(self) -> str | None:
+        """The focused app's key (see app_name_for), or None."""
+        return getattr(self._app, "current_app", None)
+
+    @property
     def current_window_rect(self) -> tuple[int, int, int, int] | None:
-        """Passthrough to the app-focus sensor's current_rect (see there) --
+        """The focused window's visible frame in Qt's logical coordinates
+        (the sensor reads physical pixels; at 125% display scaling a window
+        at x=1000 is at x=800 to a Qt widget -- see perception/dpi.py) --
         None whenever app awareness is off/unavailable or there's no
         meaningful foreground window."""
-        return getattr(self._app, "current_rect", None)
+        rect = getattr(self._app, "current_rect", None)
+        return dpi.rect_to_logical(rect) if rect is not None else None
+
+    @property
+    def current_hwnd(self) -> int | None:
+        """Passthrough to the sensor's current_hwnd (None without one)."""
+        return getattr(self._app, "current_hwnd", None)
 
     @property
     def fullscreen(self) -> bool:
@@ -346,9 +537,6 @@ class DesktopContext:
         )
 
     def _battery_low(self) -> bool:
-        # Wraps BatteryMonitor without rewriting it (keep-as-is list): its
-        # _low_warned flag is True while the battery is at/under the warning
-        # threshold.
         return bool(self.battery and getattr(self.battery, "_low_warned", False))
 
     def _changed(self, key: str, value) -> bool:
@@ -392,8 +580,12 @@ class DesktopContext:
 
     def _poll_app(self) -> None:
         app = self._app.current_app
+        project = getattr(self._app, "current_project", None)
         if self._changed("app", app):
-            self._bus.publish("app_focused", app=app)
+            self._last["project"] = project
+            self._bus.publish("app_focused", app=app, **({"project": project} if project else {}))
+        elif self._changed("project", project) and app:
+            self._bus.publish("project_focused", app=app, project=project)
 
     def _poll_fullscreen(self) -> None:
         if self._changed("fullscreen", self.fullscreen):
@@ -401,10 +593,6 @@ class DesktopContext:
 
     def snapshot(self, state: Any = None) -> ContextSnapshot:
         return snapshot(state=state, context=self)
-
-
-# -- Unified Context Snapshot (M4.4) ------------------------------------------
-from dataclasses import dataclass, field
 
 
 @dataclass

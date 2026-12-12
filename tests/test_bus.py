@@ -1,4 +1,4 @@
-"""Tests for nikki/bus.py -- the Phase 0 event bus.
+"""Tests for nikki/core/bus.py -- the Phase 0 event bus.
 
 The bus is Qt-backed (a QObject with one internal Signal) so publish() is
 thread-safe across the worker/Qt-main-thread split, but these tests only
@@ -43,7 +43,7 @@ def test_unsubscribed_callback_not_called(bus):
     bus.publish("tap")
     bus.unsubscribe("tap", handler)
     bus.publish("tap")
-    assert calls == [{}]  # only the publish before unsubscribe
+    assert calls == [{}]
 
 
 def test_no_payload_event(bus):
@@ -77,7 +77,7 @@ def test_different_event_names_do_not_cross(bus):
 
 
 def test_unsubscribe_missing_callback_is_safe(bus):
-    bus.unsubscribe("never_subscribed", lambda **p: None)  # must not raise
+    bus.unsubscribe("never_subscribed", lambda **p: None)
 
 
 def test_failing_subscriber_does_not_block_the_rest(bus):
@@ -88,7 +88,7 @@ def test_failing_subscriber_does_not_block_the_rest(bus):
 
     bus.subscribe("tick", broken)
     bus.subscribe("tick", lambda **p: seen.append("after"))
-    bus.publish("tick")  # must not raise out of publish()
+    bus.publish("tick")
     assert seen == ["after"]
 
 

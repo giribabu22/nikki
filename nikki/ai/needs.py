@@ -23,7 +23,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 NEEDS_FILE = DATA_DIR / "needs.json"
 
-# The needs, in display order.
 NEED_NAMES = (
     "energy",
     "curiosity",
@@ -34,9 +33,6 @@ NEED_NAMES = (
     "excitement",
 )
 
-# Natural resting level per need: drift pulls each value here over time.
-# Sleepiness rests high so it creeps up while the pet is left alone; stress
-# rests low so it settles back down after you interact.
 _RESTING = {
     "energy": 55.0,
     "curiosity": 55.0,
@@ -47,24 +43,12 @@ _RESTING = {
     "excitement": 45.0,
 }
 
-_DRIFT_PER_TICK = 1.0  # how far one 60s tick moves a need toward rest
+_DRIFT_PER_TICK = 1.0
 _MIN, _MAX = 0.0, 100.0
 
-# Sleepiness creeps while the pet is left alone: after this many consecutive
-# idle 60s ticks its drift target becomes _SLEEPY_MAX instead of its resting
-# level, so a neglected pet genuinely gets sleepy (describe_needs and the
-# mood bias have a real signal to react to). Any interaction resets the clock.
 _IDLE_GRACE_TICKS = 10
 _SLEEPY_MAX = 95.0
 
-# Event deltas from the Phase 1 spec: tap -> +Excitement/-Stress,
-# ignored-timeout -> +Stress, drag/teased -> +Stress, game_win -> +Confidence.
-# Note: "ignored" is published by ui.py only when affection's multi-day grace
-# decay actually applies, so the stress bump from ignoring is a rare, coarse
-# signal -- ordinary idle minutes drift via tick() instead.
-# "took_break" (daily-help addition, nikki/daily.py): fired when the user
-# tells Nikki they stepped away/stretched, either after a break_suggested
-# nudge or unprompted -- undoes a chunk of the long-session buildup.
 _EVENT_DELTAS = {
     "tap": {"excitement": 10.0, "stress": -5.0},
     "ignored": {"stress": 4.0},
@@ -87,13 +71,6 @@ def _clamp(value: float) -> float:
     return max(_MIN, min(_MAX, value))
 
 
-# (need, op, threshold, phrase) -- how describe_needs puts the vector into
-# words. "op" is ">=" or "<=" so "low on energy" really means low. Rules are
-# ordered most-extreme-first per need, and each need contributes at most one
-# phrase (the first rule that matches wins). Every threshold sits clear of its
-# need's resting level (sleepiness rests at 70, so its thresholds are 74/82),
-# keeping a rested pet silent -- a value can only trip a rule by drifting or
-# being nudged away from rest.
 _SPEECH_RULES = [
     ("sleepiness", ">=", 82, "I'm getting sleepy"),
     ("sleepiness", ">=", 74, "a bit sleepy"),
@@ -116,7 +93,7 @@ def describe_needs(needs: Needs) -> str:
     seen: set[str] = set()
     for name, op, threshold, phrase in _SPEECH_RULES:
         if name in seen:
-            continue  # each need contributes at most one phrase
+            continue
         value = v.get(name, 50.0)
         matches = value >= threshold if op == ">=" else value <= threshold
         if matches:
@@ -132,18 +109,17 @@ class Needs:
         self._path = path
         self._lock = threading.Lock()
         self._values = dict(_RESTING)
-        self._idle_ticks = 0  # consecutive idle 60s ticks; reset by interaction
+        self._idle_ticks = 0
         self._load()
 
     def _load(self) -> None:
-        # Phase 13: unified save helper returns {} on missing/corrupt files.
         data = load_json(self._path, {})
         for name in NEED_NAMES:
             try:
                 if name in data:
                     self._values[name] = _clamp(float(data[name]))
             except (TypeError, ValueError):
-                pass  # one bad value shouldn't poison the whole vector
+                pass
 
     def _save(self) -> None:
         save_json_atomic(

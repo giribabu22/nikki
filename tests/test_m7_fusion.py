@@ -20,9 +20,6 @@ def _calibrated():
                             CalibrationPoint(0.5, 0.5, 0.5, 0.5)])
 
 
-# -- the pure rules -------------------------------------------------------------------
-
-
 def test_look_then_pinch_targets_a_far_dwell():
     memory = GazeMemory()
     memory.note_dwell(1500, 200, 0.9, NOW)
@@ -54,9 +51,6 @@ def test_low_confidence_gaze_is_never_remembered():
     memory.note_steady(640, 360, 0.4, NOW)
     memory.note_dwell(640, 360, 0.4, NOW)
     assert memory.steady_since(NOW, 10) is None and memory.dwell_since(NOW, 10) is None
-
-
-# -- gesture control wiring ------------------------------------------------------------
 
 
 class _Mouse:
@@ -109,9 +103,6 @@ def test_click_at_moves_then_clicks(monkeypatch):
     c = _controller(monkeypatch)
     assert c.click_at((700, 400))
     assert c._mouse.events == [("move_to", 700, 400), ("press",), ("release",)]
-
-
-# -- voice + gaze --------------------------------------------------------------------------
 
 
 @pytest.fixture

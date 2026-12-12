@@ -5,7 +5,6 @@ Friend+ habit-line variants. Scoring/decay of Affection itself is untouched
 from nikki.ai.affection import Affection, _NICKNAMES
 from nikki.ai.memory import habit_line
 
-# (score, tier, expected) -- every boundary floor/ceiling from _LEVELS
 _TIER_BOUNDARIES = [
     (0.0, "stranger", True),
     (19.0, "acquaintance", False),
@@ -21,7 +20,7 @@ _TIER_BOUNDARIES = [
 
 
 def _affection_at(score: float) -> Affection:
-    a = Affection.__new__(Affection)  # skip file IO
+    a = Affection.__new__(Affection)
     a.score = score
     return a
 
@@ -39,7 +38,7 @@ def test_unlocked_for_boundaries():
 
 def test_unlocked_for_higher_tier_implies_lower():
     """Once a tier is unlocked, every tier below it is too (no gaps)."""
-    a = _affection_at(60.0)  # close friend
+    a = _affection_at(60.0)
     assert a.unlocked_for("best friend") is False
     assert a.unlocked_for("close friend") is True
     assert a.unlocked_for("friend") is True
@@ -58,8 +57,6 @@ def test_nickname_only_at_best_friend():
 
 
 def test_nickname_always_a_valid_choice():
-    # Repeated calls at the same best-friend score all come from the list
-    # (the choice itself is random, but it must always be a valid nickname).
     a = _affection_at(95.0)
     assert a.nickname() in _NICKNAMES
     assert a.nickname() in _NICKNAMES
@@ -74,8 +71,6 @@ def test_greeting_is_tier_aware():
                         (70.0, "close friend"), (90.0, "best friend")]:
         assert _affection_at(score).greeting() in _GREETINGS[tier], f"score={score}"
 
-
-# -- habit lines -----------------------------------------------------------
 
 def test_habit_line_friend_variants():
     assert habit_line("game_win", "", friend=False) == "Winning time!"

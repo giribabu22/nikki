@@ -1,5 +1,5 @@
 """Regression tests: the Character 2.0 Phase 8 interaction policy
-(nikki/social_awareness.py) wired into ui_reactions.py's
+(nikki/ai/social_awareness.py) wired into ui_reactions.py's
 _on_habit_detected/_on_routine_transition (now backed off during
 WORKING/coding, not just full meetings/fullscreen) and ui_speech.py's
 _maybe_quip/_maybe_fidget (replacing their old fixed
@@ -108,7 +108,7 @@ def test_maybe_quip_silent_while_coding():
 
 
 def test_maybe_quip_speaks_while_normal(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.9)  # skip the joke/activity antic branch
+    monkeypatch.setattr("random.random", lambda: 0.9)
     b = _bare_speech_bubble(focus_mode="normal")
     b._maybe_quip()
     assert b._spoken

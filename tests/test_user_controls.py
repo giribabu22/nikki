@@ -1,4 +1,4 @@
-"""Tests for nikki/user_controls.py -- Phase 13 (Character 2.0 plan) user
+"""Tests for nikki/interaction/user_controls.py -- Phase 13 (Character 2.0 plan) user
 experience controls."""
 import pytest
 
@@ -32,7 +32,7 @@ def test_apply_unknown_preset_returns_false_and_does_not_change_anything(control
 def test_quiet_is_less_frequent_than_very_social():
     quiet = PRESETS["quiet"]
     social = PRESETS["very_social"]
-    assert quiet["speech_frequency"] > social["speech_frequency"]  # higher = longer delay = less frequent
+    assert quiet["speech_frequency"] > social["speech_frequency"]
     assert quiet["interaction_frequency"] < social["interaction_frequency"]
     assert quiet["autonomous_behavior"] < social["autonomous_behavior"]
 

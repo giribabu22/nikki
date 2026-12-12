@@ -5,43 +5,182 @@ Indexes the same Start Menu shortcut folders the Windows key search does
 against shortcut names, and launches the .lnk directly via os.startfile --
 Windows resolves the shortcut, so there's no need for pywin32 to read .lnk
 targets or a slower whole-filesystem .exe crawl.
+
+Built-in Windows apps (Notepad, Calculator, Paint, ...) are mostly Store
+apps with no shortcut there, so they launch by their own program name
+instead; fuzzy matching used to turn "notepad" into OneNote.
 """
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
+from typing import Union
+
+IndexTarget = Union[Path, str]
 
 _START_MENU_DIRS = [
     Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
     Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
 ]
 
-_MATCH_CUTOFF = 0.55
-_INDEX_MAX_AGE_S = 600  # re-scan the Start Menu if the index is this old
-# A lookup miss force-rebuilds the index so a freshly-installed app is found
-# immediately -- but not more than once per this many seconds, or a string of
-# misses ("open xyz" when nothing matches) would each pay for a full .lnk walk.
+_MATCH_CUTOFF = 0.75
+_START_APPS_TIMEOUT_S = 3.0
+_APP_PATHS_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
+
+SYSTEM_APPS = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "paint": "mspaint.exe",
+    "file explorer": "explorer.exe",
+    "command prompt": "cmd.exe",
+    "powershell": "powershell.exe",
+    "windows terminal": "wt.exe",
+    "task manager": "taskmgr.exe",
+    "control panel": "control.exe",
+    "settings": "ms-settings:",
+    "snipping tool": "snippingtool.exe",
+}
+
+ALIASES = {
+    "calc": "calculator",
+    "mspaint": "paint",
+    "explorer": "file explorer",
+    "cmd": "command prompt",
+    "terminal": "windows terminal",
+    "wt": "windows terminal",
+    "taskmgr": "task manager",
+    "code": "vs code",
+    "vscode": "vs code",
+    "visual studio code": "vs code",
+    "windows settings": "settings",
+}
+
+_START_MENU_NAMES = {"vs code": "visual studio code"}
+
+
+def canonical_name(app_name: str) -> str:
+    name = re.sub(r"\.exe$", "", str(app_name or "").strip().lower())
+    name = " ".join(re.split(r"[^a-z0-9+]+", name)).strip()
+    return ALIASES.get(name, ALIASES.get(name.replace(" ", ""), name))
+_INDEX_MAX_AGE_S = 600
 _FORCE_REBUILD_MIN_GAP_S = 30
 
-_index: dict[str, Path] | None = None
+_index: dict[str, IndexTarget] | None = None
 _index_built_at = 0.0
 _last_force_rebuild_at = 0.0
 
 
-def _build_index() -> dict[str, Path]:
-    index: dict[str, Path] = {}
+def _discover_start_apps() -> dict[str, IndexTarget]:
+    """Discover installed Store/UWP/MSIX apps via PowerShell Get-StartApps."""
+    if os.name != "nt" or os.environ.get("PYTEST_CURRENT_TEST"):
+        return {}
+    kwargs: dict = {}
+    if hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        proc = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=_START_APPS_TIMEOUT_S,
+            **kwargs,
+        )
+        if proc.returncode != 0 or not (proc.stdout or "").strip():
+            return {}
+        data = json.loads(proc.stdout)
+    except Exception:
+        return {}
+    rows = [data] if isinstance(data, dict) else (data if isinstance(data, list) else [])
+    found: dict[str, IndexTarget] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("Name") or "").strip().lower()
+        appid = str(row.get("AppID") or "").strip()
+        if name and appid:
+            found[name] = f"shell:AppsFolder\\{appid}"
+    return found
+
+
+def _clean_registry_exe(raw: str) -> Path | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if text.startswith('"') and '"' in text[1:]:
+        text = text[1:text.index('"', 1)]
+    elif not text.lower().endswith(".exe") and ".exe " in text.lower():
+        idx = text.lower().index(".exe ")
+        text = text[: idx + 4]
+    expanded = os.path.expandvars(text.strip().strip('"'))
+    if not expanded:
+        return None
+    path = Path(expanded)
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _discover_app_paths() -> dict[str, IndexTarget]:
+    """Discover executables registered under HKCU/HKLM App Paths."""
+    if os.name != "nt" or os.environ.get("PYTEST_CURRENT_TEST"):
+        return {}
+    try:
+        import winreg
+    except ImportError:
+        return {}
+    found: dict[str, IndexTarget] = {}
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, _APP_PATHS_KEY) as root:
+                count = winreg.QueryInfoKey(root)[0]
+                for i in range(count):
+                    try:
+                        subname = winreg.EnumKey(root, i)
+                        with winreg.OpenKey(root, subname) as sub:
+                            val, _ = winreg.QueryValueEx(sub, "")
+                    except OSError:
+                        continue
+                    exe = _clean_registry_exe(str(val or ""))
+                    if exe is None:
+                        continue
+                    alias = subname.lower().removesuffix(".exe").strip()
+                    if alias:
+                        found.setdefault(alias, exe)
+                    stem = exe.stem.lower().strip()
+                    if stem:
+                        found.setdefault(stem, exe)
+        except OSError:
+            continue
+    return found
+
+
+def _build_index() -> dict[str, IndexTarget]:
+    index: dict[str, IndexTarget] = {}
+    index.update(_discover_start_apps())
+    index.update(_discover_app_paths())
     for base in _START_MENU_DIRS:
         if not base.exists():
             continue
+        for shortcut in base.rglob("*.url"):
+            index[shortcut.stem.lower()] = shortcut
         for shortcut in base.rglob("*.lnk"):
             index[shortcut.stem.lower()] = shortcut
     return index
 
 
-def refresh_index() -> dict[str, Path]:
+def refresh_index() -> dict[str, IndexTarget]:
     global _index, _index_built_at, _last_force_rebuild_at
     _index = _build_index()
     now = time.monotonic()
@@ -50,16 +189,14 @@ def refresh_index() -> dict[str, Path]:
     return _index
 
 
-def _get_index(force: bool = False) -> dict[str, Path]:
+def _get_index(force: bool = False) -> dict[str, IndexTarget]:
     global _index, _index_built_at
-    # Refresh if we've never built it, it's stale, or a lookup just missed
-    # (so a freshly-installed app is found without waiting for the age out).
     if _index is None or force or time.monotonic() - _index_built_at > _INDEX_MAX_AGE_S:
         refresh_index()
     return _index
 
 
-def _match_in(index: dict[str, Path], app_name: str) -> Path | None:
+def _match_in(index: dict[str, IndexTarget], app_name: str) -> IndexTarget | None:
     if app_name in index:
         return index[app_name]
 
@@ -67,13 +204,6 @@ def _match_in(index: dict[str, Path], app_name: str) -> Path | None:
     if matches:
         return index[matches[0]]
 
-    # Prefer a name where the query is a whole word (e.g. "code" matching
-    # "visual studio code") over an arbitrary substring hit -- a plain
-    # substring search alone can match "code" against some unrelated
-    # project's shortcut like "mastercode-feature-login-logout.lnk" before
-    # it ever reaches "Visual Studio Code". Among whole-word matches, the
-    # shortest name wins, since that's most likely the actual app rather
-    # than something with extra decoration in its name.
     word_matches = [(name, path) for name, path in index.items() if app_name in re.split(r"[^a-z0-9]+", name)]
     if word_matches:
         return min(word_matches, key=lambda item: len(item[0]))[1]
@@ -85,15 +215,11 @@ def _match_in(index: dict[str, Path], app_name: str) -> Path | None:
     return None
 
 
-def find(app_name: str) -> Path | None:
+def find(app_name: str) -> IndexTarget | None:
     global _last_force_rebuild_at
     app_name = app_name.strip().lower()
     if not app_name:
         return None
-    # First pass against the (possibly stale) index; if it misses, force a
-    # rebuild once and retry, so a brand-new install is found immediately --
-    # but rate-limit the force rebuild so a miss streak doesn't re-walk the
-    # Start Menu every time.
     result = _match_in(_get_index(), app_name)
     if result is None:
         now = time.monotonic()
@@ -103,14 +229,30 @@ def find(app_name: str) -> Path | None:
     return result
 
 
+def resolve(app_name: str) -> str | None:
+    name = canonical_name(app_name)
+    if not name:
+        return None
+    if name in SYSTEM_APPS:
+        return SYSTEM_APPS[name]
+    path = find(_START_MENU_NAMES.get(name, name)) or find(app_name)
+    return str(path) if path is not None else None
+
+
 def open_app(app_name: str) -> bool:
     if os.name != "nt":
-        return False  # os.startfile / Start Menu paths are Windows-only
-    path = find(app_name)
-    if path is None:
         return False
-    os.startfile(str(path))  # noqa: S606 -- launching a resolved Start Menu shortcut, not arbitrary input
-    return True
+    target = resolve(app_name)
+    if target is None:
+        return False
+    try:
+        if target.startswith("shell:AppsFolder\\"):
+            subprocess.Popen(["explorer.exe", target])
+            return True
+        os.startfile(target)
+        return True
+    except OSError:
+        return False
 
 
 _COMMON_FOLDERS = {
@@ -129,12 +271,12 @@ def open_common_folder(name: str) -> bool:
     lookup, since resolving an arbitrary spoken folder name against the
     filesystem has no safe/sane way to disambiguate or bound it."""
     if os.name != "nt":
-        return False  # os.startfile is Windows-only
+        return False
     folder = _COMMON_FOLDERS.get(name.strip().lower())
     if folder is None:
         return False
     path = Path.home() / folder
     if not path.exists():
         return False
-    os.startfile(str(path))  # noqa: S606 -- fixed known-folder allowlist above, not arbitrary input
+    os.startfile(str(path))
     return True

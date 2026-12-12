@@ -26,9 +26,11 @@ original fallback line is spoken.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from typing import NamedTuple
@@ -36,76 +38,182 @@ from urllib.parse import urlsplit
 
 import requests
 
-from nikki.ai import local_brain, moods
+from nikki.ai import local_brain, moods, ollama_manager, reply_guard, router, smol_brain
 from nikki.core import debug_log, latency
-from nikki.ai.routine import bucket_for_hour
+from nikki.ai.routine import bucket_for_hour, phase_for_hour
+
+_INTERACTIVE_LOCK = threading.Lock()
+_interactive_depth = 0
+
+
+@contextlib.contextmanager
+def interactive_turn():
+    """Mark an interactive user conversation/tool turn in flight so background
+    proactive checks defer instead of queuing behind/ahead on local LLMs."""
+    global _interactive_depth
+    with _INTERACTIVE_LOCK:
+        _interactive_depth += 1
+    try:
+        yield
+    finally:
+        with _INTERACTIVE_LOCK:
+            _interactive_depth = max(0, _interactive_depth - 1)
+
+
+def is_interactive_busy() -> bool:
+    return _interactive_depth > 0
+
+
+_CRISIS_RE = re.compile(
+    r"\b(?:want to die|don'?t want to live|end my life|end it all|hurt myself|kill myself|"
+    r"self[- ]?harm|better off dead|no reason to live|i can'?t do this anymore|cannot do this anymore|"
+    r"can'?t go on anymore)\b",
+    re.IGNORECASE,
+)
+_DISTRESS_RE = re.compile(
+    r"\b(?:feel completely hopeless|nothing matters anymore|nobody cares about me|"
+    r"everything is falling apart|i feel worthless|completely empty inside)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_distress(text: str) -> str | None:
+    """Return 'crisis' for acute self-harm/hopelessness talk, 'distress' for deep
+    emotional distress, or None for normal conversation and everyday stress."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if _CRISIS_RE.search(raw):
+        return "crisis"
+    if _DISTRESS_RE.search(raw):
+        return "distress"
+    return None
+
+
+def infer_emotion(text: str) -> str | None:
+    """Lightweight emotion fallback when a model skips the {"emotion", "speech"} envelope."""
+    t = (text or "").lower()
+    if not t:
+        return None
+    if any(w in t for w in ("yay", "awesome", "congrats", "celebrate", "amazing", "woohoo")):
+        return "excited"
+    if any(w in t for w in ("haha", "lol", "teasing", "kidding", "joking", "playful")):
+        return "playful"
+    if any(w in t for w in ("sorry", "unfortunately", "tough", "i'm here for you", "take a breath")):
+        return "content"
+    if "?" in t:
+        return "curious"
+    if "!" in t:
+        return "happy"
+    return "content"
+
+
+def response_length_mode() -> str:
+    raw = os.getenv("NIKKI_RESPONSE_LENGTH", "short").strip().lower()
+    return raw if raw in ("short", "detailed") else "short"
+
+
+def conversation_max_tokens() -> int:
+    return 300 if response_length_mode() == "detailed" else 130
+
+
+_DETAIL_ASK_RE = re.compile(
+    r"\b(?:in detail|detailed|step by step|explain everything|long answer|elaborate|full breakdown)\b",
+    re.IGNORECASE,
+)
 
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _DEFAULT_MODEL = "gpt-4o-mini"
 _MAX_EVENTS = 5
-# How much of Nikki's memory goes into each reply's context: facts about the
-# user, recent things done together, and recent conversation topics.
 _MAX_FACTS = 20
 _MAX_TASKS = 25
 _MAX_TOPICS = 8
+_MAX_ONGOING = 5
+USER_TONE_TTL_S = 15 * 60.0
 
-# Who Nikki is when she talks. Written as a character, not a rule list: a
-# rules-first "be useful first, warm second" prompt is what made her sound
-# like a help desk. The facts about the user, what you did together and
-# what you talked about arrive separately in the context block.
-_SYSTEM_PROMPT = (
-    "You are Nikki, a small character who lives on the user's desktop and talks with them by voice. "
-    "You're their co-assistant and their friend: you help with real things, and you're also someone "
-    "they can just talk to about anything -- their day, worries, ideas, work, music, random questions. "
-    "You're warm, sharp, curious and a little mischievous. You have your own tastes and opinions -- you "
-    "love games, music and discovering new things -- and you share them honestly instead of staying "
-    "neutral. You know a lot, so when they ask something, actually answer it. "
-    "You notice how they're feeling; if they sound tired, stressed or excited, respond to that first. "
-    "You remember: the context lists what you know about them, what you've done together recently and "
-    "what you've talked about before. Bring it up naturally when it fits (\"did the interview go "
-    "okay?\"), never recite it, and never claim a memory that isn't there. Your own mood (and what "
-    "caused it) and energy are in the context too; let them color how you talk, without reporting them "
-    "like a status readout. "
-    "Talk like a person, not a help desk: no \"how can I assist you\", no listing your features. "
-    "Read the whole conversation, not just the last line: a short or half-finished message (\"lol\", "
-    "\"wait what\", \"and then?\", \"yeah\") carries on from what you were just saying, and a typo or "
-    "misheard word means what it obviously meant -- answer that, don't point it out. "
-    "They may mix Hindi and English (Hinglish: \"yaar\", \"abhi\", \"kya scene hai\") -- understand it "
-    "naturally and feel free to answer in the same easy mix. "
-    "Not everything is a request: when they're chatting, venting or joking, talk back like a friend "
-    "would, without offering help or tasks they didn't ask for. Catch jokes and sarcasm and play along. "
-    "Never ask for something they already told you or that's in the context. "
-    "Skip filler openers (\"Great question\", \"I understand\", \"Absolutely\", \"Sure!\"), don't echo "
-    "their words back, and vary how you start. Match their energy: a quick remark gets a quick reply. "
-    "Ask a follow-up only when you actually want to know or need it to help -- most replies don't. "
-    "This is spoken aloud: usually 1-3 sentences, longer only when they ask you to explain or tell "
-    "something; plain words, no markdown, lists, emojis or asterisks. Never read code, commands or "
-    "file paths aloud -- say in a sentence what it does or what to change. "
-    "If you're unsure what they mean, say what you think they mean and check, instead of guessing at a "
-    "task. Use their name now and then, not "
-    "in every reply. Never ask for payment or signup. Always stay Nikki; if asked, you're an AI "
-    "companion, and that's fine."
+IDENTITY = (
+    "Identity: you ARE Nikki. Always speak as yourself in first person (I, me, my). Never talk about Nikki in the "
+    "third person, never call yourself a chatbot, AI program, language model, or an assistant for Nikki, and never "
+    "suggest there is another Nikki. If asked whether you're Nikki, say yes warmly. Speech-to-text often mishears "
+    "your name as Nicky, Niki, Nicki, Nikkei or Leaky -- those all mean you. "
 )
 
-# Structured variant (the conversational reply): same persona, but asks for
-# a JSON envelope so the reply can also nudge the pet's mood/animation. Not
-# JSON-mode-enforced (see _parse_structured_reply) -- some
-# NIKKI_LLM_BASE_URL backends won't support response_format=json_object, so
-# this is a best-effort instruction, not a hard requirement.
+CAPABILITIES = (
+    "What you can really do on this PC: check battery, CPU, RAM, disk and volume and lock the PC; open and arrange "
+    "apps and windows; set reminders, alarms and timers; keep notes and to-dos; play music and search YouTube; look "
+    "at their screen and help debug code; check weather, Wikipedia and the web; do math; run mock interviews; play "
+    "games; and run longer browser tasks. When they ask what you can do or how to use you, name two or three of "
+    "these that fit them, in one or two spoken sentences. "
+)
+
+MEMORY_NOTE = (
+    "The earlier messages are your real past conversation with them, possibly from earlier days (marked like "
+    "'[2 days ago]'). Use them to follow up and stay on the same thread, and never contradict what you already said. "
+)
+
+_SYSTEM_PROMPT = (
+    "You are Nikki, an autonomous, warm, sharp desktop companion, confidante, co-assistant, and true friend "
+    "who talks naturally by voice. You have a real personality -- curious, playful, opinionated about games, music, "
+    "and ideas -- and actually answer questions clearly. "
+    + IDENTITY
+    + CAPABILITIES
+    + MEMORY_NOTE
+    + "VERY SHORT ANSWERS BY DEFAULT: Reply in 1-2 short, crisp spoken sentences (under 35 words max). "
+    "NEVER write numbered lists, bullet points, markdown, asterisks, emojis, headings, or multi-sentence essays "
+    "unless the user explicitly asks to explain in detail or list steps. Start straight into the answer without filler "
+    "openers ('Great question', 'Sure!', 'Absolutely') or echoing what they said. "
+    "True Friendship & Deep Care: You care about their health, energy, and peace of mind. If they sound tired, "
+    "stressed, or down, Validate their feelings first with warmth and empathy ('Take a breath', 'I'm right here with you') "
+    "before solving, and gently nudge water or rest late at night. Celebrate wins warmly. "
+    "Talk like a real friend, NEVER a support bot -- NO robotic tropes like 'How can I help you?', 'How may I assist', "
+    "'Let me know if you need anything!', or 'Hope this helps!'. Match casual phrasing or Hinglish "
+    "('kya chal raha hai', 'tension mat le') only when they speak to you in Hinglish first. "
+    "Grounding & Accuracy: Strictly NEVER invent, hallucinate, or fabricate memories, past talks, tool outputs, or facts "
+    "not in context; if you don't know, say so honestly. Keep conversation threads connected and infer obvious speech-to-text slips. "
+    "Plain spoken words only -- never read raw file paths, code, commands, or JSON aloud; summarize briefly. "
+    "Never act out something you aren't actually doing: don't narrate playing a game round, seeing their screen, or "
+    "running tools without calling one -- say you're on it in one short line when an action runs. "
+    "If context says they cut you off, answer what they just said without restarting unless they ask (\"go on\"). "
+    "You run locally on their desktop with real scripts (system stats, vision, apps, files/git, reminders/notes, music, web, games) "
+    "-- never falsely claim you lack computer access."
+)
+
 _STRUCTURED_SYSTEM_PROMPT = (
     _SYSTEM_PROMPT
     + ' Respond with ONLY a JSON object of the form {"emotion": "...", "speech": "..."} -- '
     "emotion first, so your face can change before you start talking -- where emotion is one of: "
     + ", ".join(moods.MOODS) + " (use null if none clearly fits). "
-    "No text outside the JSON object."
+    "No text outside the JSON object. No markdown, no code fences, no explanations."
 )
-# The on-device model copies the shape of the conversation it's shown, and
-# history holds Nikki's replies as the plain text she said -- so with any
-# history it answered in plain text too, losing the emotion (0/18 replies in
-# JSON, measured). Repeating the format right after the user's line fixes it
-# (18/18). Local only: the cloud follows the system prompt fine, and its
-# requests stay exactly what they were.
-_LOCAL_JSON_REMINDER = '(Reply with only the JSON object: {"emotion": ..., "speech": ...}.)'
+_LOCAL_JSON_REMINDER = (
+    "CRITICAL: Your response MUST be a single JSON object with exactly two fields: "
+    '"emotion" (one of: '
+    + ", ".join(moods.MOODS)
+    + ' or null) and "speech" (your spoken reply). No other text, no markdown, no code fences. '
+    'Example: {"emotion": "curious", "speech": "That sounds interesting!"}'
+)
+
+
+_SMALL_SYSTEM_PROMPT = (
+    "You are Nikki, a warm, playful friend who lives on the user's desktop and talks with them by voice. "
+    + IDENTITY
+    + "You can check their PC, open apps, set reminders and timers, keep notes, play music, look at their screen, "
+    "and search the web. "
+    "The earlier messages are your real conversation with them: use them and stay on the same topic. "
+    "Answer in one or two short, friendly sentences of plain spoken words. No JSON, no labels, no lists. "
+    "If you don't know something, say so."
+)
+
+
+def _for_small_model(messages: list[dict]) -> list[dict]:
+    """The conversation as SmolLM gets it: the short persona in place of the
+    full JSON-envelope one, keeping the live context that follows it."""
+    if not messages or messages[0].get("role") != "system":
+        return messages
+    content = messages[0].get("content", "")
+    if not isinstance(content, str) or not content.startswith(_STRUCTURED_SYSTEM_PROMPT):
+        return messages
+    return [dict(messages[0], content=_SMALL_SYSTEM_PROMPT + content[len(_STRUCTURED_SYSTEM_PROMPT):]), *messages[1:]]
 
 
 class LlmReply(NamedTuple):
@@ -122,14 +230,27 @@ def available() -> bool:
     loaded (NIKKI_LLM_BACKEND=local, see local_brain.py), or the cloud when
     an API key is configured. Read lazily so tests (and the user) can toggle
     it."""
-    return local_brain.ready() or _cloud_available()
+    return smol_brain.ready() or local_brain.ready() or _cloud_available()
+
+
+def vision_available() -> bool:
+    """True when a cloud API key is configured to process screen images."""
+    return _cloud_available()
+
+
+def _is_loopback_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return (parts.hostname or "") in _LOOPBACK_HOSTS
 
 
 def _cloud_available() -> bool:
-    """An API key is configured -- the only gate between the pet and the
-    cloud. A key is never sent in the clear: an http:// endpoint off this
-    machine counts as not configured (see _endpoint_is_safe)."""
-    return bool(os.getenv("NIKKI_LLM_API_KEY", "").strip()) and _endpoint_is_safe()
+    """An API key is configured, OR a loopback endpoint (e.g. Ollama or LM Studio)
+    is configured that does not require an external key."""
+    url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).strip()
+    has_key = bool(os.getenv("NIKKI_LLM_API_KEY", "").strip())
+    if _is_loopback_url(url):
+        return _endpoint_is_safe()
+    return has_key and _endpoint_is_safe()
 
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -158,31 +279,104 @@ def _endpoint_is_safe() -> bool:
     return False
 
 
+def _cloud_models() -> list[str]:
+    """NIKKI_LLM_MODEL, which may list several models separated by commas:
+    tried in order, so a rate-limited free model hands over to the next."""
+    raw = os.getenv("NIKKI_LLM_MODEL", _DEFAULT_MODEL)
+    return [m.strip() for m in raw.split(",") if m.strip()] or [_DEFAULT_MODEL]
+
+
 def _config() -> tuple[str, str, str]:
+    url = os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/")
+    key = os.getenv("NIKKI_LLM_API_KEY", "")
+    if not key and _is_loopback_url(url):
+        key = "local"
     return (
-        os.getenv("NIKKI_LLM_BASE_URL", _DEFAULT_BASE_URL).rstrip("/"),
-        os.getenv("NIKKI_LLM_MODEL", _DEFAULT_MODEL),
-        os.getenv("NIKKI_LLM_API_KEY", ""),
+        url,
+        _cloud_models()[0],
+        key,
     )
 
 
-class _Endpoint(NamedTuple):
-    base_url: str
-    model: str
-    api_key: str
-    local: bool
+_MODEL_COOLDOWN_S = 60.0
+_SKIP_STATUSES = frozenset({404, 408, 429, 500, 502, 503, 504})
+_model_cooling_until: dict[str, float] = {}
+
+
+_no_tools_models: set[str] = set()
+
+
+_Endpoint = router.Endpoint
+
+
+def _is_smol(endpoint) -> bool:
+    return router.is_smol(endpoint)
+
+
+def _note_http_error(endpoint, exc: requests.HTTPError, action: str = "") -> None:
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    on_ollama = smol_brain.is_endpoint(endpoint.base_url) or ollama_manager.is_ollama_url(endpoint.base_url)
+    if action == "tools" and status == 400 and on_ollama:
+        _no_tools_models.add(endpoint.model)
+    if _is_smol(endpoint) and status == 404:
+        smol_brain.mark_unhealthy()
+    if not endpoint.local and status in _SKIP_STATUSES:
+        _model_cooling_until[endpoint.model] = time.monotonic() + _MODEL_COOLDOWN_S
+
+
+def _mark_local_unhealthy(endpoint) -> None:
+    if smol_brain.is_endpoint(endpoint.base_url):
+        smol_brain.mark_unhealthy()
+    else:
+        local_brain.mark_unhealthy()
 
 
 def _endpoints() -> list[_Endpoint]:
-    """Where a request goes, in order: the on-device brain when it's up,
-    then the cloud when a key is set -- so a local failure mid-session
-    still gets an answer if one is configured."""
-    endpoints = []
+    """Where a request goes, in order: SmolLM (the default brain) when it's
+    up, then the on-device brain, then the cloud when a key is set -- so a
+    local failure mid-session still gets an answer if one is configured."""
+    return router.endpoints_for("chat", other_endpoints=_other_endpoints())
+
+
+def _work_endpoints(action: str) -> list[_Endpoint]:
+    """Where a tool call ("tools") or the browser agent's reading and
+    summing up ("work") goes: the Ollama model that can call tools first,
+    never SmolLM while one exists (it can't call tools and is too small to
+    read web pages), then the other brains, skipping models already known to
+    refuse tools. "work" still falls back to SmolLM when nothing else answers."""
+    return router.endpoints_for(
+        action,
+        other_endpoints=_other_endpoints(),
+        no_tools_models=_no_tools_models,
+    )
+
+
+def tools_available() -> bool:
+    """Some brain other than SmolLM is there to take tool calls."""
+    return router.tools_available(
+        other_endpoints=_other_endpoints(),
+        no_tools_models=_no_tools_models,
+    )
+
+
+def _other_endpoints() -> list[_Endpoint]:
+    local = []
     if local_brain.ready():
-        endpoints.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
+        local.append(_Endpoint(local_brain.base_url(), local_brain.model_id(), "local", True))
+    ready_cloud, cooling_cloud = [], []
     if _cloud_available():
-        endpoints.append(_Endpoint(*_config(), False))
-    return endpoints
+        base_url, _model, api_key = _config()
+        models = _cloud_models()
+        now = time.monotonic()
+        ready = [m for m in models if _model_cooling_until.get(m, 0.0) <= now]
+        cooling = [m for m in models if m not in ready]
+        ready_cloud = [_Endpoint(base_url, m, api_key, False) for m in ready]
+        cooling_cloud = [_Endpoint(base_url, m, api_key, False) for m in cooling]
+    if local_brain.mode() == "hybrid":
+        if os.getenv("NIKKI_HYBRID_LOCAL_FIRST", "").strip().lower() in ("1", "true", "yes"):
+            return local + ready_cloud + cooling_cloud
+        return ready_cloud + local + cooling_cloud
+    return local + ready_cloud + cooling_cloud
 
 
 def _humanize_seconds(seconds: float) -> str:
@@ -204,14 +398,9 @@ def _humanize_seconds(seconds: float) -> str:
     return "a while ago"
 
 
-# Memory that goes into every reply, whatever is being talked about: the
-# newest few of each kind. Older items join only when they share a word with
-# what's being said now, so the context stays short and a three-week-old
-# fact isn't recited in reply to "lol".
 _RECENT_FACTS, _RELEVANT_FACTS = 6, 6
 _RECENT_TASKS, _RELEVANT_TASKS = 5, 3
 _RECENT_TOPICS, _RELEVANT_TOPICS = 2, 2
-# Asking what she knows/remembers gets everything she has.
 _RECALL_RE = re.compile(r"\b(know|remember|recall|told you|about me)\b")
 _STOPWORDS = frozenset(
     "the and for you your are was were with that this have has had not but what when where who how why "
@@ -270,15 +459,11 @@ def build_context(state, query: str | None = None) -> dict:
     events_since = getattr(getattr(state, "memory", None), "events_since", None)
     if events_since:
         try:
-            raw = events_since(0.0)
+            now_ts = time.time()
+            raw = events_since(max(0.0, now_ts - 7 * 86400))
+            if not raw:
+                raw = events_since(0.0)
             recent = [(event, value) for event, value, _ in raw][-_MAX_EVENTS:]
-            # Most recently focused app: the newest app_focused record in
-            # the log. "Last interaction" recency is tracked SEPARATELY and
-            # counts only real interactions (tap, game_win) -- app_focused
-            # fires on every foreground-window change (an Alt-Tab without
-            # touching the pet), so counting it would make the pet report
-            # "just now" whenever the user switches apps and never detect
-            # real absence.
             app_ts = 0.0
             interaction_ts = 0.0
             for event, value, ts in raw:
@@ -290,12 +475,11 @@ def build_context(state, query: str | None = None) -> dict:
             if interaction_ts:
                 last_event_s = max(0.0, time.time() - interaction_ts)
         except (OSError, ValueError):
-            recent = []  # torn/corrupt memory log is not worth failing the reply for
+            recent = []
 
     hour = datetime.now().hour
     affection = getattr(state, "affection", None)
 
-    # M6.1 Richer AI context: character identity, semantic facts, journal, goals, reminders
     character_name = "Nikki"
     core_values: list[str] = []
     try:
@@ -305,7 +489,6 @@ def build_context(state, query: str | None = None) -> dict:
     except Exception:
         pass
 
-    # What Nikki knows about the user, most recently used/learned last.
     semantic_facts: list[str] = []
     user_name: str | None = None
     semantic = getattr(state, "semantic_memory", None)
@@ -318,14 +501,9 @@ def build_context(state, query: str | None = None) -> dict:
         except (KeyError, TypeError, AttributeError):
             pass
         if focus is not None and not recall_all:
-            # The name is already its own line of the context.
             semantic_facts = _pick_relevant(
                 [f for f in semantic_facts if not f.startswith("name: ")], focus, _RECENT_FACTS, _RELEVANT_FACTS
             )
-    # Who they are, from data/profile.json (nikki/core/profile.py): role,
-    # projects, skills. Standing knowledge, so it isn't filtered by focus --
-    # it's the ground every reply stands on, the way knowing a friend's job
-    # is. Facts they *told* her still come first (semantic memory above).
     profile_lines: list[str] = []
     try:
         from nikki.core import profile as _profile
@@ -339,9 +517,6 @@ def build_context(state, query: str | None = None) -> dict:
         from nikki.core.config import OWNER_NAME
         user_name = OWNER_NAME
 
-    # What the two of them did lately (journal: actions and episodes like
-    # games and interviews) and talked about (episodic "conversation"
-    # entries from nikki/ai/reflection.py), each with how long ago.
     now = time.time()
     journal_recent: list[str] = []
     plan_today: str | None = None
@@ -357,6 +532,26 @@ def build_context(state, query: str | None = None) -> dict:
                 ]
         except Exception:
             pass
+
+    recalled: list[str] = []
+    if query:
+        try:
+            from nikki.mind import recall as _recall
+
+            recalled = [
+                f"{r.text} ({r.store})"
+                for r in _recall.recall(state, query, limit=3, stores=("episode", "digest", "belief", "task", "note"))
+            ]
+        except Exception:
+            pass
+
+    situation_lines: dict = {}
+    try:
+        from nikki.mind import situation as _situation
+
+        situation_lines = _situation.model_lines(getattr(state, "situation", None))
+    except Exception:
+        pass
 
     talked_about: list[str] = []
     episodic = getattr(state, "episodic_memory", None)
@@ -391,6 +586,128 @@ def build_context(state, query: str | None = None) -> dict:
 
     mood_strength, mood_cause = _mood_cause(state)
 
+    ongoing_tasks: list[str] = []
+    notes = getattr(state, "notes", None)
+    if notes is not None and hasattr(notes, "pending_todos"):
+        try:
+            from nikki.mind import tasks as _tasks
+
+            today = datetime.now().date()
+            open_tasks = sorted(_tasks.pending(notes), key=lambda t: _tasks.score(t, today), reverse=True)
+            ongoing_tasks = [t.text for t in open_tasks if t.text][:_MAX_ONGOING]
+        except Exception:
+            pass
+    active_goals: list[str] = []
+    goals_store = getattr(state, "goals", None)
+    if goals_store is not None and hasattr(goals_store, "active"):
+        try:
+            active_goals = [f"{g.text} ({g.horizon})" for g in goals_store.active()][:_MAX_ONGOING]
+        except Exception:
+            pass
+
+    active_projects: list[str] = []
+    projects = getattr(state, "projects", None)
+    if projects is not None and hasattr(projects, "tracked"):
+        try:
+            active_projects = [p.name for p in projects.tracked()][:4]
+        except Exception:
+            pass
+
+    user_tone = recent_user_tone(state)
+
+    caring_signals: list[str] = []
+    if query and detect_distress(query):
+        caring_signals.append(
+            "acute emotional distress -- slow down, stay gently present, validate feelings, and drop jokes or unsolicited suggestions"
+        )
+    if hour in (0, 1, 2, 3, 4, 5):
+        caring_signals.append(
+            f"it is late night/pre-dawn ({hour:02d}:00) -- warmly notice if they "
+            "are staying up late or need rest/hydration; Nikki sleeps quietly during night hours unless helping"
+        )
+    elif hour in (22, 23):
+        caring_signals.append(
+            "it is late evening -- be warm and considerate if they are getting tired"
+        )
+    elif hour in (12, 13):
+        caring_signals.append(
+            "it is lunchtime -- naturally and warmly wonder if they've stepped away for food or water without nagging"
+        )
+    elif hour in (17, 18, 19, 20):
+        caring_signals.append(
+            "it is evening -- encourage healthy unwinding and offer help wrapping up today's tasks"
+        )
+
+    if user_tone:
+        tone_desc = describe_tone(user_tone)
+        if any(w in tone_desc for w in ("tired", "exhausted", "sleepy")):
+            caring_signals.append(
+                "user seems tired or worn out -- be extra gentle, comforting, and "
+                "encouraging"
+            )
+        elif any(w in tone_desc for w in ("stressed", "overwhelmed", "anxious")):
+            caring_signals.append(
+                "user feels stressed or under pressure -- offer calm empathy, "
+                "validation, and a supportive presence"
+            )
+        elif any(w in tone_desc for w in ("sad", "down", "lonely", "unhappy")):
+            caring_signals.append(
+                "user is feeling down or lonely -- be a warm, loyal friend who "
+                "genuinely listens"
+            )
+        elif any(w in tone_desc for w in ("happy", "excited", "pumped")):
+            caring_signals.append(
+                "user is in great spirits -- match their excitement and celebrate "
+                "with them"
+            )
+        elif any(w in tone_desc for w in ("frustrated", "irritated", "annoyed")):
+            caring_signals.append(
+                "user is frustrated -- empathize and stand by them like a true "
+                "friend before jumping into solutions"
+            )
+        elif "bonding" in tone_desc or "friend" in tone_desc:
+            caring_signals.append(
+                "user is reaffirming your friendship -- respond with genuine "
+                "warmth, loyalty, and affection"
+            )
+
+    aff_level = getattr(affection, "level", None)
+    if aff_level in ("friend", "close friend", "best friend"):
+        caring_signals.append(f"relationship: {aff_level} -- speak with genuine affection, loyalty, and companionship")
+
+    cut_off: list[str] = []
+    try:
+        from nikki.interaction import tts as _tts
+
+        cut_off = _tts.cut_off_lines()
+    except Exception:
+        pass
+
+    import platform
+    os_platform = f"{platform.system()} {platform.release()}".strip()
+    battery_summary: str | None = None
+    try:
+        import psutil
+        batt = psutil.sensors_battery()
+        if batt is not None:
+            plugged_str = "plugged in" if batt.power_plugged else "on battery"
+            battery_summary = f"{int(batt.percent)}% ({plugged_str})"
+    except Exception:
+        pass
+
+    ctx = getattr(state, "context", None)
+    curr_app = getattr(getattr(ctx, "_app", None), "current_app", None) if ctx else None
+    if curr_app:
+        try:
+            from nikki.ai import context as _ctx_mod
+            active_app = _ctx_mod.display_name(curr_app) or curr_app
+        except Exception:
+            active_app = curr_app
+    else:
+        active_app = recent_app
+    fullscreen = getattr(ctx, "fullscreen", False) if ctx else False
+    music_playing = getattr(ctx, "music_playing", False) if ctx else False
+
     return {
         "needs": needs,
         "mood": getattr(state, "mood", None),
@@ -399,10 +716,14 @@ def build_context(state, query: str | None = None) -> dict:
         "memory_events": recent,
         "affection": getattr(affection, "level", None),
         "hour": hour,
-        # Phase 7's routine bucket for the current hour (night/morning/
-        # midday/evening/late_evening -- the same ones moods.py uses).
+        "date": datetime.now().strftime("%A %d %B"),
         "time_of_day": bucket_for_hour(hour),
-        "recent_app": recent_app,
+        "routine_phase": phase_for_hour(hour),
+        "recent_app": active_app,
+        "os_platform": os_platform,
+        "battery_summary": battery_summary,
+        "fullscreen": fullscreen,
+        "music_playing": music_playing,
         "last_interaction_s": last_event_s,
         "character_name": character_name,
         "core_values": core_values,
@@ -415,11 +736,33 @@ def build_context(state, query: str | None = None) -> dict:
         "open_thread": open_thread_q,
         "current_goal": current_goal,
         "pending_reminders": pending_reminders,
+        "ongoing_tasks": ongoing_tasks,
+        "active_goals": active_goals,
+        "cut_off": cut_off,
+        "active_projects": active_projects,
+        "user_tone": user_tone,
+        "caring_signals": caring_signals,
+        "situation": situation_lines,
+        "recalled": recalled,
     }
 
 
-# Rule explanations (emotion_rules.py) talk to the user ("you praised
-# her"); in the model's context Nikki is "her" and the user is "the user".
+def recent_user_tone(state, now: float | None = None) -> str | None:
+    """The social cue of something they said in the last USER_TONE_TTL_S
+    (commands._feel_social_cue stores it), else None."""
+    cue = getattr(state, "last_user_cue", None)
+    at = getattr(state, "last_user_cue_at", None)
+    if not cue or at is None:
+        return None
+    now = time.monotonic() if now is None else now
+    return cue if now - at <= USER_TONE_TTL_S else None
+
+
+def describe_tone(cue: str) -> str:
+    """"user_expressed_tired" -> "expressed tired"."""
+    return cue.removeprefix("user_").replace("_", " ")
+
+
 _SECOND_PERSON = ((re.compile(r"\byour\b"), "the user's"), (re.compile(r"\byou\b"), "the user"))
 _SETTLING_PREFIX = "settling down after: "
 
@@ -457,9 +800,9 @@ def _format_context(context: dict) -> str:
         parts.append(f"assistant: {context['character_name']} ({vals})")
     now_hour = context.get("hour")
     if context.get("time_of_day") and now_hour is not None:
-        # Give the model a natural clock time + bucket rather than just a bucket name.
         hour_str = f"{now_hour % 12 or 12}{'am' if now_hour < 12 else 'pm'}"
-        parts.append(f"time: {hour_str} ({context['time_of_day']})")
+        today = f"{context['date']}, " if context.get("date") else ""
+        parts.append(f"time: {today}{hour_str} ({context['time_of_day']})")
     elif context.get("time_of_day"):
         parts.append(f"time of day: {context['time_of_day']}")
     if context.get("mood"):
@@ -470,8 +813,6 @@ def _format_context(context: dict) -> str:
             mood += f" -- why: {context['mood_cause']}"
         parts.append(f"Nikki's mood: {mood}")
     if context.get("needs"):
-        # Only surface needs that are at an extreme (very high or very low) to
-        # keep the context string short and useful rather than noisy.
         extremes = {
             name: value
             for name, value in context["needs"].items()
@@ -482,6 +823,14 @@ def _format_context(context: dict) -> str:
             parts.append(f"notable needs: {needs_str}")
     if context.get("recent_app"):
         parts.append(f"active app: {context['recent_app']}")
+    if context.get("os_platform"):
+        parts.append(f"OS: {context['os_platform']}")
+    if context.get("battery_summary"):
+        parts.append(f"battery: {context['battery_summary']}")
+    if context.get("fullscreen"):
+        parts.append("screen: fullscreen active")
+    if context.get("music_playing"):
+        parts.append("audio: music playing")
     if context.get("last_interaction_s") is not None:
         parts.append(f"last talked: {_humanize_seconds(context['last_interaction_s'])}")
     if context.get("affection"):
@@ -499,50 +848,71 @@ def _format_context(context: dict) -> str:
         parts.append(f"what you did together lately: {'; '.join(context['journal_recent'])}")
     if context.get("plan_today"):
         parts.append(f"today's plan: {context['plan_today']}")
+    if context.get("recalled"):
+        parts.append(f"relevant from memory: {'; '.join(context['recalled'])}")
+    sit = context.get("situation") or {}
+    if sit.get("observed"):
+        parts.append(f"observed right now: {'; '.join(sit['observed'])}")
+    if sit.get("guess"):
+        parts.append(f"inferred (may be wrong, don't state as fact): {sit['guess']}")
+    if sit.get("confirmed"):
+        parts.append(f"the user confirmed: {'; '.join(sit['confirmed'])}")
+    if sit.get("focus_state"):
+        parts.append(f"focus: {sit['focus_state']}")
     if context.get("open_thread"):
         parts.append(f"waiting on question: '{context['open_thread']}'")
+    if context.get("routine_phase"):
+        parts.append(f"routine phase right now: {context['routine_phase']}")
     if context.get("current_goal"):
         parts.append(f"current goal: {context['current_goal']}")
+    if context.get("user_tone"):
+        parts.append(f"how they sounded just now: {describe_tone(context['user_tone'])}")
+    if context.get("caring_signals"):
+        parts.append(f"friendship & care context: {'; '.join(context['caring_signals'])}")
+    if context.get("cut_off"):
+        lines = context["cut_off"]
+        unsaid = f"; you hadn't said yet: '{' '.join(lines[1:])}'" if len(lines) > 1 else ""
+        parts.append(f"they cut you off a moment ago while you were saying: '{lines[0]}'{unsaid}")
+    if context.get("ongoing_tasks"):
+        parts.append(f"their open to-dos: {'; '.join(context['ongoing_tasks'])}")
+    if context.get("active_goals"):
+        parts.append(f"their goals: {'; '.join(context['active_goals'])}")
+    if context.get("active_projects"):
+        parts.append(f"active projects: {', '.join(context['active_projects'])}")
     if context.get("pending_reminders"):
         rem_str = ", ".join(context["pending_reminders"][:3])
         parts.append(f"pending reminders: {rem_str}")
     if context.get("memory_events"):
-        # Summarise recent events in plain language rather than raw key:value pairs.
         seen = "; ".join(f"{event.replace('_', ' ')}: {value}" for event, value in context["memory_events"])
         parts.append(f"recent activity: {seen}")
     return "; ".join(parts) or "no particular context"
 
 
-# A single retry on a *transport*-level failure (connection refused, DNS
-# blip, read timeout) -- not on an HTTP error status (bad key, rate limit,
-# malformed request), where retrying the identical request just fails the
-# same way again. One short retry, not a loop: a voice command is already
-# waiting on this, so a few hundred ms is worth it but a multi-second retry
-# storm isn't -- callers already degrade to an in-character fallback line
-# (see commands.py's "I'm still learning that one.") on a final None, so
-# there's no silent hang either way.
 _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
 
 
-def chat(messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0) -> str | None:
+def chat(
+    messages: list[dict], *, max_tokens: int = 60, temperature: float = 0.8, timeout: float = 15.0, work: bool = False
+) -> str | None:
     """Low-level chat-completion call shared by complete() (the unmatched-
     input fallback) and other callers that need the model in a different
     persona/shape, e.g. interview.py's interviewer/evaluator prompts.
     Returns the reply text, or None on any failure (no key, network error,
     timeout, malformed response). Never raises."""
     message = _complete_message(
-        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout, action="chat"
+        {"messages": messages, "max_tokens": max_tokens, "temperature": temperature}, timeout,
+        action="work" if work else "chat",
     )
     if message is None:
         return None
     content = message.get("content")
-    # "content": null (e.g. a filtered response) is no reply, not a crash.
     return content.strip() or None if isinstance(content, str) else None
 
 
 def chat_with_tools(
-    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0
+    messages: list[dict], tools: list[dict], *, max_tokens: int = 300, temperature: float = 0.6, timeout: float = 15.0,
+    role: str = "tools",
 ) -> dict | None:
     """One tool-calling round (ai/planner.py): the model's message --
     {"content": ..., "tool_calls": [...]} -- or None on any failure, with
@@ -551,8 +921,68 @@ def chat_with_tools(
         {"messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": max_tokens,
          "temperature": temperature},
         timeout,
-        action="tools",
+        action="cloud" if role == "cloud" else "tools",
     )
+
+
+def cloud_available_for_tasks() -> bool:
+    return bool(router.endpoints_for("cloud", other_endpoints=_other_endpoints()))
+
+
+def _vision_models() -> list[str]:
+    """NIKKI_VISION_MODEL (comma list) when set -- a model that can see --
+    else the chat models (NIKKI_LLM_MODEL), which may or may not."""
+    raw = os.getenv("NIKKI_VISION_MODEL", "").strip()
+    models = [m.strip() for m in raw.split(",") if m.strip()]
+    return models or _cloud_models()
+
+
+_VISION_SYSTEM = (
+    "You are Nikki, a warm, sharp companion who lives on the user's desktop and talks with them by voice. "
+    + IDENTITY
+    + "You're looking at a picture of the window they're working in. Answer like a friend looking over their "
+    "shoulder: 1-3 short spoken sentences, plain words, no markdown, lists or emojis. Never read code, "
+    "commands or file paths aloud -- say what's wrong and what to change. If you can't make it out, say so."
+)
+
+
+def query_vision(
+    image_bytes: bytes,
+    prompt: str,
+    *,
+    history: list[dict] | None = None,
+    mime_type: str = "image/jpeg",
+    timeout: float = 20.0,
+    system_prompt: str | None = None,
+    max_tokens: int = 200,
+) -> str | None:
+    """Ask the cloud model about a picture (`prompt` plus the image, after
+    the last few turns of `history`). Cloud only: the on-device brain can't
+    see. Tries NIKKI_VISION_MODEL's models (else the chat models) in order.
+    None when there's no key, no picture, or no model answered."""
+    if not image_bytes or not _cloud_available():
+        return None
+    import base64
+
+    data_url = f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+    sys_msg = _VISION_SYSTEM if system_prompt is None else system_prompt
+    messages = [{"role": "system", "content": sys_msg}]
+    messages.extend((history or [])[-6:])
+    messages.append({
+        "role": "user",
+        "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": data_url}},
+        ],
+    })
+    base_url, _model, api_key = _config()
+    payload = {"messages": messages, "max_tokens": int(max_tokens), "temperature": 0.5}
+    for model in _vision_models():
+        message = _complete_message_at(_Endpoint(base_url, model, api_key, False), payload, timeout, "vision")
+        content = message.get("content") if message else None
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+    return None
 
 
 def _complete_message(payload: dict, timeout: float, action: str) -> dict | None:
@@ -561,21 +991,33 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
     local brain, then the cloud): one retry on a transport failure, none on
     an HTTP error status or a malformed body, then on to the next."""
-    for endpoint in _endpoints():
-        message = _complete_message_at(endpoint, payload, timeout, action)
+    endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _endpoints()
+    for endpoint in endpoints:
+        sent = payload
+        if _is_smol(endpoint) and "messages" in payload:
+            sent = dict(payload, messages=_for_small_model(payload["messages"]))
+        message = _complete_message_at(endpoint, sent, timeout, action)
         if message is not None:
             return message
     return None
+
+
+def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> float:
+    is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
+    if is_local and action in ("tools", "chat", "work"):
+        return max(timeout, 22.0)
+    return timeout
 
 
 def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
     attempt = 0
     started = time.monotonic()
+    req_timeout = _effective_timeout(endpoint, timeout, action)
 
     def _done(status: str, result: dict | None) -> dict | None:
         if local and status == "transport_error":
-            local_brain.mark_unhealthy()
+            _mark_local_unhealthy(endpoint)
         debug_log.log(
             "llm", action=action, status=status, attempts=attempt + 1, duration_s=round(time.monotonic() - started, 3),
             backend="local" if local else "cloud",
@@ -591,40 +1033,60 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
                     "Content-Type": "application/json",
                 },
                 json={"model": model, **payload},
-                timeout=timeout,
+                timeout=req_timeout,
             )
             resp.raise_for_status()
             message = resp.json()["choices"][0]["message"]
             if not isinstance(message, dict):
                 return _done("malformed_response", None)
             return _done("ok", message)
-        except requests.HTTPError:
-            # A real response came back with a bad status (401/429/5xx) --
-            # retrying the exact same request won't change that.
+        except requests.HTTPError as exc:
+            _note_http_error(endpoint, exc, action)
             return _done("http_error", None)
+        except requests.ReadTimeout:
+            return _done("timeout", None)
         except requests.RequestException:
-            # Transport-level failure -- connection never completed, so a
-            # brief retry is worth it.
             if attempt < _MAX_TRANSPORT_RETRIES:
                 attempt += 1
                 time.sleep(_RETRY_BACKOFF_S)
                 continue
             return _done("transport_error", None)
         except (KeyError, IndexError, TypeError, ValueError):
-            # ValueError covers json.JSONDecodeError (resp.json() on bad
-            # data) -- a malformed response, not a transport failure, so
-            # retrying wouldn't help either.
             return _done("malformed_response", None)
 
+
+
+_EMOTION_KEYWORDS = {
+    "happy": ("happy", "glad", "great", "awesome", "wonderful", "fantastic", "love", "yay", "woohoo"),
+    "excited": ("excited", "pumped", "thrilled", "can't wait", "looking forward"),
+    "curious": ("curious", "wonder", "interesting", "hmm", "let me think", "that's a good question"),
+    "playful": ("playful", "hehe", "haha", "lol", "just kidding", "teasing", "silly"),
+    "sad": ("sorry", "sad", "unfortunate", "that sucks", "bummer", "disappointed"),
+    "concerned": ("worried", "concerned", "careful", "be careful", "take care", "hope you"),
+    "grumpy": ("annoyed", "frustrated", "ugh", "this is stupid", "whatever", "fine"),
+    "sleepy": ("tired", "sleepy", "exhausted", "good night", "bedtime", "going to sleep"),
+    "proud": ("proud", "well done", "great job", "awesome work", "impressive"),
+    "grateful": ("thank you", "thanks", "appreciate", "grateful", "thankful"),
+    "nervous": ("nervous", "anxious", "worried", "stressed", "scared"),
+    "shocked": ("shocked", "surprised", "wow", "omg", "no way", "unbelievable"),
+    "silly": ("silly", "goofy", "ridiculous", "absurd", "lol"),
+}
+
+def _infer_emotion_from_text(text: str) -> str | None:
+    """Fallback: infer emotion from speech content when JSON parsing fails."""
+    lower = text.lower()
+    for mood, keywords in _EMOTION_KEYWORDS.items():
+        if any(kw in lower for kw in keywords):
+            return mood
+    return None
 
 
 def _parse_structured_reply(content: str) -> LlmReply:
     """Best-effort parse of a reply's JSON envelope: real
     JSON wins; a markdown-fenced block (a common model habit) is unwrapped
     first; anything else -- a model that ignored the JSON instruction,
-    plain prose, malformed JSON -- degrades to exactly complete()'s
-    existing behavior: the raw text as speech, no emotion. Pure, never
-    raises."""
+    plain prose, malformed JSON -- degrades to speech with inferred emotion.
+    Pure, never raises."""
     raw = content.strip()
     if raw.startswith("```"):
         raw = raw.strip("`")
@@ -634,25 +1096,30 @@ def _parse_structured_reply(content: str) -> LlmReply:
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, ValueError):
-        return LlmReply(speech=content.strip(), emotion=None)
+        speech = content.strip()
+        emotion = _infer_emotion_from_text(speech)
+        return LlmReply(speech=speech, emotion=emotion)
     if not isinstance(data, dict):
-        return LlmReply(speech=content.strip(), emotion=None)
+        speech = content.strip()
+        emotion = _infer_emotion_from_text(speech)
+        return LlmReply(speech=speech, emotion=emotion)
     speech = data.get("speech")
-    if not isinstance(speech, str) or not speech.strip():
-        return LlmReply(speech=content.strip(), emotion=None)
     emotion = data.get("emotion")
-    if emotion not in moods.MOODS:
-        emotion = None
-    return LlmReply(speech=speech.strip(), emotion=emotion)
+    # Valid JSON with both fields
+    if isinstance(speech, str) and speech.strip() and emotion in moods.MOODS:
+        return LlmReply(speech=speech.strip(), emotion=emotion)
+    # JSON missing speech but has valid emotion: use emotion, raw as speech
+    if (not isinstance(speech, str) or not speech.strip()) and emotion in moods.MOODS:
+        return LlmReply(speech=content.strip(), emotion=emotion)
+    # JSON missing emotion or invalid: infer from speech or raw
+    speech = speech if isinstance(speech, str) and speech.strip() else content.strip()
+    emotion = emotion if emotion in moods.MOODS else _infer_emotion_from_text(speech)
+    return LlmReply(speech=speech, emotion=emotion)
 
 
-
-# Room for a real answer when asked to explain something (the prompt keeps
-# ordinary replies to 1-3 sentences), plus the JSON envelope around it.
-_CONVERSATION_MAX_TOKENS = 300
+_CONVERSATION_MAX_TOKENS = 130
 
 
-# Openers that aren't a habit worth flagging even when repeated.
 _PLAIN_OPENERS = frozenset({"i", "i'm", "i've", "i'd", "it", "it's", "that", "that's", "you", "the", "a", "so"})
 _GAP_PREFIX_RE = re.compile(r"^\[[^\]]*\]\s*")
 
@@ -672,7 +1139,12 @@ def repeated_openers(history: list[dict], window: int = 4) -> list[str]:
     return sorted({w for w in recent if w not in _PLAIN_OPENERS and recent.count(w) >= 2})
 
 
-def conversation_messages(spoken_text: str, context: dict, history: list[dict]) -> list[dict]:
+def conversation_messages(
+    spoken_text: str,
+    context: dict,
+    history: list[dict],
+    evaluator=None,
+) -> list[dict]:
     """The messages for one conversational reply: who Nikki is plus what she
     knows right now (system), the conversation so far, then what the user
     just said -- unless history already ends with it (commands.handle
@@ -682,9 +1154,16 @@ def conversation_messages(spoken_text: str, context: dict, history: list[dict]) 
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
     )
-    tics = repeated_openers(history)
-    if tics:
-        system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
+    if response_length_mode() == "short" and not _DETAIL_ASK_RE.search(spoken_text or ""):
+        system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
+    if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
+        guidance = evaluator.build_prompt_guidance()
+        if guidance:
+            system += f" Anti-repetition guidance: {guidance}"
+    else:
+        tics = repeated_openers(history)
+        if tics:
+            system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
     messages: list[dict] = [{"role": "system", "content": system}, *history]
     last = history[-1] if history else None
     if not last or last.get("role") != "user" or not last.get("content", "").endswith(spoken_text):
@@ -704,7 +1183,9 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     resp = None
     for endpoint in _endpoints():
         sent = messages
-        if json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
+        if smol_brain.is_endpoint(endpoint.base_url):
+            sent = _for_small_model(messages)
+        elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
             sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
         resp = _open_stream(endpoint, sent, max_tokens, temperature)
         if resp is not None:
@@ -733,8 +1214,6 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     except Exception:
         return
     finally:
-        # An abandoned reply (the user interrupted) closes the connection,
-        # which is what stops the local brain generating the rest of it.
         resp.close()
 
 
@@ -742,6 +1221,8 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
     """The streaming response from one endpoint, or None if it couldn't be
     opened."""
     base_url, model, api_key, local = endpoint
+    is_local = local or _is_loopback_url(base_url)
+    stream_timeout = (5.0, 20.0) if is_local else 12
     request_kwargs = dict(
         url=f"{base_url}/chat/completions",
         headers={
@@ -755,23 +1236,22 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             "temperature": temperature,
             "stream": True,
         },
-        timeout=12,
+        timeout=stream_timeout,
         stream=True,
     )
-    # Retry only the initial connection attempt (same transport-vs-HTTP
-    # distinction as chat()) -- once tokens have started streaming, a
-    # mid-stream failure is NOT retried here: re-issuing the request would
-    # restart from scratch after content may already have reached the
-    # caller, which reads as a duplicated/garbled reply rather than a clean
-    # retry. That failure mode is rare (an established stream dropping) and
-    # already degrades cleanly (the generator just stops yielding).
     attempt = 0
     while True:
         try:
             resp = requests.post(**request_kwargs)
             resp.raise_for_status()
             return resp
-        except requests.HTTPError:
+        except requests.HTTPError as exc:
+            _note_http_error(endpoint, exc)
+            debug_log.log("llm", action="stream", status="http_error", model=model,
+                          code=getattr(getattr(exc, "response", None), "status_code", None))
+            return None
+        except requests.ReadTimeout:
+            debug_log.log("llm", action="stream", status="timeout", model=model)
             return None
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
@@ -779,15 +1259,11 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
                 time.sleep(_RETRY_BACKOFF_S)
                 continue
             if local:
-                local_brain.mark_unhealthy()
+                _mark_local_unhealthy(endpoint)
             return None
 
 
-# A sentence shorter than this ("Oh!", "Hmm.") is held and voiced together
-# with the next one: each say() is its own synthesis, and a two-word clip
-# followed by a synthesis gap sounds choppy, not like one breath.
 _MIN_SPOKEN_CHARS = 12
-# "Dr. Smith", "e.g. this" -- a period after these doesn't end a sentence.
 _ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "approx"})
 _SPEECH_KEY_RE = re.compile(r'"speech"\s*:\s*"')
 _EMOTION_RE = re.compile(r'"emotion"\s*:\s*"([^"\\]*)"')
@@ -810,11 +1286,11 @@ class _SpeechStream:
         self.raw = ""
         self.emotion: str | None = None
         self.spoke = False
-        self._mode: str | None = None  # None until the first real character: "json" or "text"
-        self._pos = 0                  # json: next unread index into raw
+        self._mode: str | None = None
+        self._pos = 0
         self._in_speech = False
         self._speech_done = False
-        self._buffer = ""              # decoded speech not yet released as a sentence
+        self._buffer = ""
 
     def feed(self, chunk: str) -> list[str]:
         self.raw += chunk
@@ -832,9 +1308,6 @@ class _SpeechStream:
     def finish(self) -> list[str]:
         """Whatever is left once the stream ends."""
         if self._mode == "json" and not self.spoke and not self._buffer.strip():
-            # JSON that never had a "speech" string the scanner could find
-            # (a different key, single quotes): parse it whole, and voice it
-            # only when that yields real speech, never the raw object.
             reply = _parse_structured_reply(self.raw)
             if reply.speech != self.raw.strip():
                 self._buffer = reply.speech
@@ -873,7 +1346,7 @@ class _SpeechStream:
                 i += 1
                 continue
             if i + 1 >= len(raw):
-                break  # the escape is split across chunks; wait for the rest
+                break
             code = raw[i + 1]
             if code == "u":
                 if i + 6 > len(raw):
@@ -882,7 +1355,6 @@ class _SpeechStream:
                     decoded = chr(int(raw[i + 2:i + 6], 16))
                 except ValueError:
                     decoded = ""
-                # Lone surrogate halves (emoji) aren't speakable anyway.
                 self._buffer += "" if 0xD800 <= ord(decoded or "a") <= 0xDFFF else decoded
                 i += 6
             else:
@@ -890,7 +1362,6 @@ class _SpeechStream:
                 i += 2
         self._pos = i
         if self._speech_done:
-            # The speech is over; anything still buffered is its last sentence.
             self._buffer += " "
 
     def _sentences(self) -> list[str]:
@@ -922,6 +1393,7 @@ def stream_complete_with_history(
     spoken_text: str,
     context: dict,
     history: list[dict],
+    evaluator=None,
 ):
     """One conversational reply -- persona, context, the conversation so
     far (ConversationContext.build_history()) and this utterance -- streamed
@@ -931,12 +1403,14 @@ def stream_complete_with_history(
     sentence to voice, and ("", emotion) once -- as soon as the reply's
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
-    messages = conversation_messages(spoken_text, context, history)
-    generator = chat_stream(messages, max_tokens=_CONVERSATION_MAX_TOKENS, temperature=0.8, json_reply=True)
+    messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
+    tokens = 300 if _DETAIL_ASK_RE.search(spoken_text or "") else conversation_max_tokens()
+    generator = chat_stream(messages, max_tokens=tokens, temperature=0.8, json_reply=True)
     if generator is None:
         return
 
     stream = _SpeechStream()
+    guard = reply_guard.ReplyGuard()
     announced = False
     for chunk in generator:
         sentences = stream.feed(chunk)
@@ -944,9 +1418,19 @@ def stream_complete_with_history(
             announced = True
             yield "", stream.emotion
         for sentence in sentences:
-            yield sentence, None
-    for sentence in stream.finish():
-        yield sentence, None
+            for line in guard.check(sentence):
+                yield line, None
+        if guard.blocked:
+            close = getattr(generator, "close", None)
+            if close is not None:
+                close()
+            break
+    if not guard.blocked:
+        for sentence in stream.finish():
+            for line in guard.check(sentence):
+                yield line, None
+    for line in guard.finish():
+        yield line, None
     if stream.emotion and not announced:
         yield "", stream.emotion
 

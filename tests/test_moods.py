@@ -1,4 +1,4 @@
-"""Tests for nikki/moods.py -- the 12-mood vocabulary."""
+"""Tests for nikki/ai/moods.py -- the 12-mood vocabulary."""
 from nikki.ai import moods
 
 
@@ -31,7 +31,7 @@ def test_every_mood_has_all_data():
         r, g, b = moods.GLOW[mood]
         assert all(0 <= c <= 255 for c in (r, g, b))
         assert moods.FACE_MOUTH[mood] in tables["face_mouth"]
-        assert moods.QUIPS[mood]  # non-empty
+        assert moods.QUIPS[mood]
 
 
 def test_hour_weights_sum_to_one():
@@ -61,10 +61,6 @@ def test_startup_mood_is_valid():
 
 
 def test_base_clip_new_moods_reuse_existing_clips():
-    # Every mood must map to a clip name sprites.py actually exposes as a
-    # module attribute (existence, not non-emptiness -- an unregenerated
-    # skin legitimately resolves a mood-idle row empty and the UI falls
-    # back to idle, same contract as grumpy/GRUMPY always had).
     from nikki.avatar import sprites
 
     clip_to_frames = {

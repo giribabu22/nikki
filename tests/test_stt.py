@@ -1,4 +1,4 @@
-"""Tests for nikki/stt.py -- specifically that a missing/unavailable
+"""Tests for nikki/interaction/stt.py -- specifically that a missing/unavailable
 microphone degrades gracefully (returns None, same as every other listen
 failure mode) instead of raising and crashing the worker thread. PyAudio
 (underneath sr.Microphone) can raise OSError either from the constructor or
@@ -36,10 +36,8 @@ def test_listen_returns_none_when_microphone_constructor_fails(monkeypatch, caps
     assert "no microphone" in capsys.readouterr().out.lower()
 
 
-# -- listening behaviour, driven with a synthetic microphone ---------------------
-
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
+import numpy as np
+import pytest
 
 _RATE, _CHUNK = 16_000, 512
 
@@ -53,8 +51,7 @@ def _isolated_recognizer(monkeypatch):
     monkeypatch.setattr(stt, "_device_index", None)
     monkeypatch.setattr(stt, "_device_resolved", False)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", stt._recognizer.energy_threshold)
-    # The Google path (stubbed) unless a test installs a fake local model;
-    # preload() is a no-op so nothing can start loading the real one.
+    monkeypatch.setattr(stt, "_baseline_threshold", None)
     monkeypatch.setattr(stt, "STT_BACKEND", "google")
     monkeypatch.setattr(stt, "_whisper_model", None)
     monkeypatch.setattr(stt, "_whisper_failed", None)
@@ -92,14 +89,10 @@ class _FakeMic(sr.AudioSource):
 def _answer_loudness_in(audio):
     samples = np.frombuffer(audio.frame_data, "<i2").astype(float)
     blocks = samples[: len(samples) // 800 * 800].reshape(-1, 800)
-    return (np.sqrt((blocks ** 2).mean(axis=1)) > 1000).sum() * 800 / _RATE  # seconds of answer captured
+    return (np.sqrt((blocks ** 2).mean(axis=1)) > 1000).sum() * 800 / _RATE
 
 
 def test_a_prompt_answer_is_heard_in_full(monkeypatch):
-    # Regression: every listen() used to spend its first 0.4 s calibrating
-    # to "background noise" -- an answer given right after Nikki's question
-    # was swallowed by that and raised the threshold above the speaker's
-    # own voice, so it was never heard (games, the interview, quick taps).
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "mars")
@@ -144,16 +137,13 @@ def test_no_microphone_is_reported_as_no_mic(monkeypatch):
 
 
 def test_the_speech_threshold_stays_within_sane_bounds():
-    stt._recognizer.energy_threshold = 0.01  # e.g. dragged down by a noise-gated headset's silence
+    stt._recognizer.energy_threshold = 0.01
     assert stt._recognizer.energy_threshold == stt._MIN_ENERGY
-    stt._recognizer.energy_threshold = 1e6  # e.g. pushed up by music during the last listen
+    stt._recognizer.energy_threshold = 1e6
     assert stt._recognizer.energy_threshold == stt._MAX_ENERGY
 
 
 def test_a_near_silent_mic_still_ends_a_phrase_promptly(monkeypatch):
-    # Noise-suppressing headsets send almost exact silence between words.
-    # Without a threshold floor, the dynamic adjustment sank to ~0, any
-    # flicker counted as speech, and every listen ran its full time limit.
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.5, noise_rms=0.5))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "yes")
@@ -181,9 +171,6 @@ def test_calibrate_warns_when_the_mic_sends_silence(monkeypatch, capsys):
 def test_calibrate_without_a_microphone_returns_none(monkeypatch):
     monkeypatch.setattr(sr, "Microphone", _broken_microphone_ctor)
     assert stt.calibrate() is None
-
-
-# -- picking the microphone (NIKKI_MIC) --------------------------------------------
 
 
 class _FakePyAudio:
@@ -225,11 +212,9 @@ def test_a_configured_mic_is_the_one_opened(monkeypatch):
     assert opened == [{"device_index": 2}]
 
 
-# -- local recognition (faster-whisper), with a fake model --------------------------
-
-import sys  # noqa: E402
-import threading  # noqa: E402
-from types import SimpleNamespace  # noqa: E402
+import sys
+import threading
+from types import SimpleNamespace
 
 
 class _FakeWhisper:
@@ -261,7 +246,7 @@ def test_the_local_model_hears_the_phrase_as_16k_float_audio(monkeypatch):
     assert stt.last_status == "heard"
     samples, kwargs = model.calls[0]
     assert samples.dtype == np.float32 and float(np.abs(samples).max()) <= 1.0
-    assert 0.5 * _RATE < len(samples) < 4 * _RATE  # the captured phrase, not the whole 12 s
+    assert 0.5 * _RATE < len(samples) < 4 * _RATE
     assert kwargs["language"] == "en" and kwargs["vad_filter"] is True
     assert stt.last_transcribe_s is not None and stt.last_transcribe_s >= 0
 
@@ -284,12 +269,12 @@ def test_when_the_local_model_cannot_load_google_is_used(monkeypatch):
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
     monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "mars")
     assert stt.listen() == "mars"
-    assert stt.ready() is True  # nothing left to wait for
+    assert stt.ready() is True
 
 
 def test_a_missing_package_is_reported_once_and_remembered(monkeypatch, capsys):
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
-    monkeypatch.setitem(sys.modules, "faster_whisper", None)  # `from faster_whisper import` raises ImportError
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
     monkeypatch.setitem(sys.modules, "torch", None)
     assert stt._load_whisper() is None
     assert "isn't installed" in stt._whisper_failed
@@ -307,18 +292,72 @@ def test_the_gpu_is_tried_first_and_the_cpu_is_the_fallback(monkeypatch, capsys)
 
         def transcribe(self, samples, **kwargs):
             if self.device == "cuda":
-                raise RuntimeError("cudnn_ops64_9.dll missing")  # the real failure comes at first use
+                raise RuntimeError("cudnn_ops64_9.dll missing")
             return iter(()), None
 
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_DEVICE", "cuda")
     monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
     monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: True)
     model = stt._load_whisper()
     assert model.device == "cpu"
     assert tried == [("tiny.en", "cuda", "float16"), ("tiny.en", "cpu", "int8")]
     assert "tiny.en on cpu" in capsys.readouterr().out
     assert stt._whisper_model is model and stt.ready() is True
+
+
+def test_by_default_the_cpu_is_used_even_with_an_nvidia_gpu_and_torch_is_never_imported(monkeypatch):
+    """STT_DEVICE "cpu" (the default): importing torch only to lend its CUDA
+    DLLs to CTranslate2 cost ~0.5 GB of RAM and ~4.5 GB of mapped libraries."""
+    tried = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            tried.append((name, device, compute_type))
+
+        def transcribe(self, samples, **kwargs):
+            return iter(()), None
+
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_DEVICE", "cpu")
+    monkeypatch.setattr(stt, "STT_MODEL", "base.en")
+    monkeypatch.setattr(stt, "_whisper_model", None)
+    monkeypatch.setattr(stt, "_whisper_failed", None)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: True)
+    imported = []
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def spy(name, *args, **kwargs):
+        if name == "torch":
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", spy)
+    assert stt._load_whisper() is not None
+    assert tried == [("base.en", "cpu", "int8")]
+    assert imported == []
+
+
+@pytest.mark.parametrize(
+    ("device", "tiny", "profile", "expected"),
+    [
+        ("cpu", False, "balanced", "base.en"),
+        ("cpu", False, "high", "base.en"),
+        ("cpu", False, "low", "tiny.en"),
+        ("cpu", True, "low", "tiny.en"),
+        ("cuda", False, "balanced", "small.en"),
+        ("cuda", False, "low", "base.en"),
+    ],
+)
+def test_default_model_suits_where_it_runs(monkeypatch, device, tiny, profile, expected):
+    from nikki.core import config, resources
+
+    monkeypatch.setattr(resources, "tiny_machine", lambda: tiny)
+    monkeypatch.setattr(resources, "profile", lambda: profile)
+    assert config.default_stt_model(device) == expected
 
 
 def test_ready_starts_the_load_once_and_reports_when_it_is_usable(monkeypatch):
@@ -329,7 +368,7 @@ def test_ready_starts_the_load_once_and_reports_when_it_is_usable(monkeypatch):
     monkeypatch.setattr(stt, "_load_whisper", lambda: (loads.append(1), done.set()))
 
     assert stt.ready() is False
-    assert stt.ready() is False  # a second tap doesn't start a second load
+    assert stt.ready() is False
     assert done.wait(2) and loads == [1]
 
     monkeypatch.setattr(stt, "_whisper_model", object())
@@ -347,3 +386,65 @@ def test_calibrate_kicks_off_the_model_load(monkeypatch):
     monkeypatch.setattr(stt, "microphone_name", lambda: "Test Mic")
     stt.calibrate()
     assert started == [1]
+
+
+def test_without_an_nvidia_driver_neither_the_gpu_nor_torch_is_touched(monkeypatch):
+    tried = []
+
+    class Model:
+        def __init__(self, name, device, compute_type):
+            tried.append((name, device, compute_type))
+
+        def transcribe(self, samples, **kwargs):
+            return iter(()), None
+
+    class _NoTorch(dict):
+        """sys.modules stand-in check: importing torch here would be the bug."""
+
+    monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
+    monkeypatch.setattr(stt, "STT_MODEL", "tiny.en")
+    monkeypatch.setattr(stt, "_whisper_model", None)
+    monkeypatch.setattr(stt, "_whisper_failed", None)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(stt, "_has_nvidia_gpu", lambda: False)
+    imported = []
+    real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
+
+    def spy(name, *args, **kwargs):
+        if name == "torch":
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", spy)
+    assert stt._load_whisper() is not None
+    assert tried == [("tiny.en", "cpu", "int8")]
+    assert imported == []
+
+
+def test_transcribe_passes_initial_prompt_and_reload_config_updates(monkeypatch):
+    import speech_recognition as sr
+
+    seen = {}
+
+    class Model:
+        def transcribe(self, samples, **kwargs):
+            seen.update(kwargs)
+            seg = SimpleNamespace(text="search flipkart for earbuds", no_speech_prob=0.05, avg_logprob=-0.2, compression_ratio=1.1)
+            return [seg], None
+
+    audio = sr.AudioData(b"\x00\x00" * 1600, 16_000, 2)
+    out = stt._transcribe_whisper(audio, Model())
+    assert out == "search flipkart for earbuds"
+    assert "Flipkart" in seen.get("initial_prompt", "")
+
+    monkeypatch.setenv("NIKKI_STT_BACKEND", "google")
+    monkeypatch.setenv("NIKKI_STT_MODEL", "small.en")
+    monkeypatch.setenv("NIKKI_STT_DEVICE", "cuda")
+    stt.reload_config()
+    assert stt.STT_BACKEND == "google"
+    assert stt.STT_MODEL == "small.en"
+    assert stt.STT_DEVICE == "cuda"
+    monkeypatch.delenv("NIKKI_STT_BACKEND", raising=False)
+    monkeypatch.delenv("NIKKI_STT_MODEL", raising=False)
+    monkeypatch.delenv("NIKKI_STT_DEVICE", raising=False)
+    stt.reload_config()

@@ -39,14 +39,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from nikki.core import resources
+
 DEFAULT_PORT = 9379
 MODELS_DIR = Path.home() / ".litert-lm" / "models"
-# Sampling defaults for requests that don't say otherwise. top_k is what
-# switches the runtime from greedy decoding to sampling at all.
 _DEFAULT_TOP_K = 40
 _DEFAULT_TOP_P = 0.95
 _DEFAULT_TEMPERATURE = 0.8
-_MAX_NUM_TOKENS = 4096
+_MAX_NUM_TOKENS = resources.pick(low=2048, balanced=4096)
 
 
 def resolve_model(ref: str) -> Path:
@@ -191,12 +191,10 @@ class Brain:
             engine = litert_lm.Engine(str(self.model_path), backend=backend, max_num_tokens=_MAX_NUM_TOKENS,
                                       cache_dir="")
             engine.__enter__()
-            # The first generation also compiles kernels -- pay that here,
-            # not on the first thing the user says.
             with engine.create_conversation(automatic_tool_calling=False) as conv:
                 for _ in conv.send_message_async("hi", max_output_tokens=1):
                     pass
-        except Exception as exc:  # noqa: BLE001 -- any load failure is reported, not raised
+        except Exception as exc:
             self.error = f"{type(exc).__name__}: {exc}"
             print(f"local brain: failed to load {self.model_path} ({self.error})", flush=True)
             return
@@ -249,8 +247,8 @@ class _Handler(BaseHTTPRequestHandler):
     server: "_Server"
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, format, *args):  # noqa: A002 -- the stdlib's name
-        pass  # one line per request would drown the useful output
+    def log_message(self, format, *args):
+        pass
 
     def _json(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode("utf-8")
@@ -276,9 +274,6 @@ class _Handler(BaseHTTPRequestHandler):
     _DRAIN_CAP = 1 << 20
 
     def _refuse(self) -> None:
-        # Read the body before answering: closing a socket with unread request
-        # bytes makes Windows reset it, and the client then sees a connection
-        # error instead of the 403. Capped so a huge body can't tie us up.
         try:
             length = min(int(self.headers.get("Content-Length") or 0), self._DRAIN_CAP)
         except ValueError:
@@ -291,7 +286,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._error(403, "forbidden")
 
-    def do_GET(self) -> None:  # noqa: N802 -- the stdlib's name
+    def do_GET(self) -> None:
         if self._from_a_browser_or_foreign_host():
             return self._refuse()
         brain = self.server.brain
@@ -303,7 +298,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(503, "loading")
         self._json(200, {"object": "list", "data": [{"id": brain.model_id, "object": "model", "owned_by": "nikki"}]})
 
-    def do_POST(self) -> None:  # noqa: N802 -- the stdlib's name
+    def do_POST(self) -> None:
         if self._from_a_browser_or_foreign_host():
             return self._refuse()
         brain = self.server.brain
@@ -332,11 +327,8 @@ class _Handler(BaseHTTPRequestHandler):
                     (text if kind == "text" else calls).append(value)
                 self._json(200, completion_body(brain.model_id, "".join(text), openai_tool_calls(calls, stamp), stamp))
         except ConnectionError:
-            # The caller gave up (an interrupted reply); generate() cancels on
-            # close. Windows reports it as ConnectionAbortedError, others as
-            # BrokenPipe/ConnectionReset -- all ConnectionError.
             pass
-        except Exception as exc:  # noqa: BLE001 -- a failed generation is a 500, not a dead server
+        except Exception as exc:
             print(f"local brain: generation failed ({type(exc).__name__}: {exc})", flush=True)
             try:
                 self._error(500, f"{type(exc).__name__}: {exc}")
@@ -372,7 +364,7 @@ class _Handler(BaseHTTPRequestHandler):
                     calls.append(value)
         except ConnectionError:
             raise
-        except Exception as exc:  # noqa: BLE001 -- headers are out; report in-stream and end it
+        except Exception as exc:
             print(f"local brain: generation failed mid-stream ({type(exc).__name__}: {exc})", flush=True)
             send({"error": {"message": f"{type(exc).__name__}: {exc}"}})
             send("[DONE]")
@@ -386,9 +378,6 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
-    # On Windows SO_REUSEADDR lets a second server bind a port that's already
-    # serving, and requests then land on either one. A port in use should be
-    # an error instead -- local_brain reuses a healthy server it finds there.
     allow_reuse_address = False
 
     def __init__(self, address, brain: Brain, verbose: bool):
@@ -406,7 +395,7 @@ def _exit_with_parent(pid: int, server: _Server) -> None:
         parent = psutil.Process(pid)
         parent.wait()
     except psutil.Error:
-        pass  # already gone
+        pass
     print("local brain: Nikki exited, shutting down", flush=True)
     server.shutdown()
 
@@ -425,7 +414,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"local brain: no model at {model_path} -- import one with `litert-lm import`", flush=True)
         return 2
     brain = Brain(model_path, args.backend)
-    # Only ever this machine: there's no key, and the conversation is private.
     try:
         server = _Server(("127.0.0.1", args.port), brain, args.verbose)
     except OSError as exc:

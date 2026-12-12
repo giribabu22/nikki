@@ -35,9 +35,10 @@ any of it.
   another number to feel bad about.
 - LaptopUptimeWatcher: distinct from SessionTracker above -- that one only
   counts ticks since NIKKI ITSELF started, so restarting the app resets it.
-  This watches psutil.boot_time(), i.e. how long the LAPTOP has actually
-  been on, and fires "long_session" once past config.LONG_SESSION_HOURS
-  (default 5). Deliberately NOT idle-gated in ui.py's handler and walks to
+  This watches session_watch's last-unlock time -- only that: the last
+  time you unlocked the laptop (or woke it, per Windows' event log when
+  Nikki was closed) -- and fires "long_session" once past config.LONG_SESSION_HOURS
+  (default 5). Deliberately NOT idle-gated in the Bubble's handler and walks to
   the mouse cursor (reusing the existing cursor-follow wander behavior) --
   the whole point is to interrupt rather than wait politely. Fires once per
   boot: a persisted marker keyed by the boot time itself (data/
@@ -56,20 +57,12 @@ from nikki.companion import info, meetings
 from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR, HOME_LOCATION, LONG_SESSION_HOURS
 from nikki.ai import session_journal
 from nikki.ai.needs import describe_needs
-from nikki.ai.routine import bucket_for_hour
+from nikki.ai.routine import bucket_for_hour, care_prompt_for, normalize_phase
 from nikki.core.save import load_json, save_json_atomic
 
 DAILY_ANNOUNCER_FILE = DATA_DIR / "daily_announcer.json"
 TALLY_FILE = DATA_DIR / "tally.json"
 LONG_SESSION_FILE = DATA_DIR / "long_session.json"
-
-
-def _battery_line() -> str | None:
-    battery = psutil.sensors_battery()
-    if battery is None:
-        return None
-    state = "plugged in" if battery.power_plugged else "on battery"
-    return f"battery's at {int(battery.percent)} percent, {state}"
 
 
 def _weather_line() -> str | None:
@@ -83,7 +76,7 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     a needs-based focus suggestion into one spoken briefing. Closes with a
     JARVIS-style prompt so the user knows Nikki is ready to go."""
     now = now or datetime.now()
-    day_str = now.strftime("%A, %B %d")  # e.g. "Sunday, August 17"
+    day_str = now.strftime("%A, %B %d")
     user_name = None
     if hasattr(state, "semantic_memory") and state.semantic_memory is not None:
         names = state.semantic_memory.facts_for("name")
@@ -92,7 +85,6 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     greeting = f"Good morning, {user_name}! It's {day_str}." if user_name else f"Good morning! It's {day_str}."
     parts = [greeting]
 
-    # Meetings
     agenda = meetings.today_agenda(now)
     if agenda:
         names = ", ".join(f"{m['name']} at {m['start']}" for m in agenda[:3])
@@ -101,7 +93,6 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     else:
         parts.append("Your calendar is clear today.")
 
-    # Reminders: count + speak the first one
     pending = state.reminders.pending(now)
     if pending:
         first = pending[0]
@@ -112,22 +103,30 @@ def morning_briefing(state, now: datetime | None = None) -> str:
         else:
             parts.append(f"You have {len(pending)} reminders pending. {first_text}")
 
-    # Weather (if configured)
+    notes_store = getattr(state, "notes", None)
+    if notes_store is not None and hasattr(notes_store, "pending_todos"):
+        open_todos = notes_store.pending_todos()
+        if open_todos:
+            if len(open_todos) == 1:
+                parts.append(f"On your to-do list: {open_todos[0]['text']}.")
+            else:
+                parts.append(f"You have {len(open_todos)} open to-dos, starting with {open_todos[0]['text']}.")
+
+    carried = [i for i in (notes_store.pending_todos() if notes_store is not None else []) if int(i.get("carried_over") or 0) > 0]
+    if carried:
+        names = ", ".join(i["text"] for i in carried[:2])
+        parts.append(f"{len(carried)} carried over from yesterday: {names}. I'll fit them in first.")
+
     weather_line = _weather_line()
     if weather_line:
         parts.append(f"Weather: {weather_line}.")
 
-    # Battery — only call it out when critical (below 30% and discharging)
     battery = psutil.sensors_battery()
     if battery is not None and not battery.power_plugged and battery.percent < 30:
         parts.append(f"Heads up: battery is down to {int(battery.percent)} percent. Might want to plug in.")
 
-    # M3: yesterday, from the session journal and interview history. (The
-    # old needs-based lines read Nikki's own stress/energy out as if they
-    # were the user's, and are gone.)
     parts.extend(_yesterday_lines(state, now))
 
-    # JARVIS-style closing prompt
     parts.append("That's your briefing. What are we starting with?")
 
     return " ".join(parts)
@@ -135,14 +134,28 @@ def morning_briefing(state, now: datetime | None = None) -> str:
 
 def _yesterday_lines(state, now: datetime) -> list[str]:
     lines = []
+    yesterday = (now - timedelta(days=1)).date()
+    tough_yesterday = False
     journal = getattr(state, "journal", None)
     if journal is not None:
-        y = session_journal.day_summary(journal, (now - timedelta(days=1)).date(), now=now.timestamp())
+        y = session_journal.day_summary(journal, yesterday, now=now.timestamp())
         if y["plan"]:
             lines.append(f"Yesterday you started with {y['plan']}.")
         left = [r for r in y["reminders_snoozed"] if r not in y["reminders_done"]]
         if left:
             lines.append(f"You snoozed {left[-1]} yesterday and never got back to it.")
+        tough_yesterday = any(
+            (f.get("cause") or "") in ("user_crisis", "user_distress", "user_sad", "user_tired")
+            for f in (y.get("feelings") or [])
+            if isinstance(f, dict)
+        )
+    digests = getattr(state, "digests", None)
+    if not tough_yesterday and digests is not None and hasattr(digests, "load"):
+        yd = digests.load(yesterday)
+        if isinstance(yd, dict) and yd.get("tough_day"):
+            tough_yesterday = True
+    if tough_yesterday:
+        lines.append("Yesterday looked a bit heavy -- take things at a gentle pace today if you need to.")
     interviews = getattr(state, "interviews", None)
     last = interviews.last_session() if interviews is not None else None
     if last and str(last.get("date", "")).startswith((now - timedelta(days=1)).date().isoformat()):
@@ -165,9 +178,6 @@ def _yesterday_lines(state, now: datetime) -> list[str]:
     return lines
 
 
-# What the day's feelings (the journal's emotion_update entries) add up to,
-# for the recap: the cause she reacted to most warmly, in one line. Only
-# causes worth thanking you for -- never "you teased me five times".
 _RECAP_FEELINGS = {
     "user_accomplished": "I was really proud of you for getting things done.",
     "build_success": "I was really proud of you for getting things done.",
@@ -229,9 +239,6 @@ def evening_recap(state, now: datetime | None = None) -> str:
 
     fired = state.reminders.fired_today(now)
     if fired:
-        # A recurring reminder ("every minute to stretch") can fire dozens
-        # of times a day -- collapse repeats into one "text (Nx)" entry
-        # each instead of reading out every single occurrence.
         counts = Counter(fired)
         summary = ", ".join(
             f"{what} ({count}x)" if count > 1 else what for what, count in counts.items()
@@ -258,6 +265,64 @@ def evening_recap(state, now: datetime | None = None) -> str:
     else:
         parts.append(f"I'm winding down too. {needs_line}")
     return " ".join(parts)
+
+
+def phase_checkin_message(state, phase: str, now: datetime | None = None) -> str:
+    """Build a natural, helpful companion check-in for a routine phase using real state."""
+    now = now or datetime.now()
+    canon = normalize_phase(phase)
+    user_name = ""
+    semantic = getattr(state, "semantic_memory", None)
+    if semantic is not None and hasattr(semantic, "facts_for"):
+        try:
+            names = semantic.facts_for("name")
+            if names:
+                user_name = str(names[-1])
+        except Exception:
+            pass
+    if not user_name:
+        try:
+            from nikki.core.config import OWNER_NAME
+            if OWNER_NAME:
+                user_name = str(OWNER_NAME)
+        except Exception:
+            pass
+
+    water = water_count_today(now)
+    base = care_prompt_for(canon, user_name=user_name, water_today=water)
+
+    pending_count = 0
+    reminders_store = getattr(state, "reminders", None)
+    if reminders_store is not None and hasattr(reminders_store, "pending"):
+        try:
+            pending_count = len(reminders_store.pending())
+        except Exception:
+            pending_count = 0
+
+    extras: list[str] = []
+    if canon == "morning" and pending_count:
+        extras.append(
+            f"You have {pending_count} reminder{'s' if pending_count != 1 else ''} lined up today -- just say the word if you want to review them."
+        )
+    elif canon == "lunch" and water > 0:
+        extras.append(f"You've already had water {water} time{'s' if water != 1 else ''} today -- nice job!")
+    elif canon == "evening":
+        journal = getattr(state, "journal", None)
+        if journal is not None:
+            try:
+                today = session_journal.day_summary(journal, now.date(), now=now.timestamp())
+                done_count = len(today.get("reminders_done") or ())
+                if done_count:
+                    extras.append(
+                        f"You already checked off {done_count} reminder{'s' if done_count != 1 else ''} today."
+                    )
+            except Exception:
+                pass
+    elif canon == "night" and pending_count:
+        extras.append(
+            f"Don't worry about your {pending_count} remaining reminder{'s' if pending_count != 1 else ''} tonight unless something's urgent."
+        )
+    return " ".join([base, *extras]) if extras else base
 
 
 def log_water(now: datetime | None = None) -> int:

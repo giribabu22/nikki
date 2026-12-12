@@ -7,35 +7,43 @@ import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPoint, QPropertyAnimation, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from nikki.ai import character_brain, dialogue_quality, goals, social_awareness
+from nikki.ai import dialogue_quality, goals, social_awareness
 from nikki.avatar import performance, sprites
 from nikki.companion import activities, jokes, session_watch
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.avatar.animation_registry import ONE_SHOT_BODY_ACTIONS as _ONE_SHOT_BODY_ACTIONS
 from nikki.avatar.animation_registry import ONE_SHOT_GESTURE_ACTIONS as _ONE_SHOT_GESTURE_ACTIONS
-from nikki.core.config import AMBIENT_SPEECH_GAP_S
 from nikki.ai.moods import QUIPS as _QUIPS
 
-_SPEECH_DISPLAY_MIN_S = 2.0  # floor -- even "Hi!" needs a moment to be readable
-_SPEECH_DISPLAY_MAX_S = 12.0  # ceiling -- a very long reply doesn't hold the bubble forever
-_SPEECH_DISPLAY_PAD_S = 0.6  # a little extra beyond the raw speaking time so reading isn't a race
-_SPEECH_MAX_WIDTH = 220
-_SPEECH_PADDING = 10
-_SPEECH_TAIL = 9  # the little point toward her, so the words come *from* her
-_SPEECH_SHADOW = 3
-_HEAD_TOP_3D = 0.09  # her hair's top, as a fraction of the 3D window's height (measured)
+_SPEECH_DISPLAY_MIN_S = 2.0
+_SPEECH_DISPLAY_MAX_S = 12.0
+_SPEECH_DISPLAY_PAD_S = 0.6
+_SPEECH_MAX_WIDTH = 300
+_SPEECH_MIN_WIDTH = 70
+_SPEECH_PADDING_X = 14
+_SPEECH_PADDING_Y = 10
+_SPEECH_TAIL = 10
+_SPEECH_SHADOW = 4
+_HEADER_H = 18
+_DOTS_H = 18
+_CORNER = 18
+_FADE_MS = 160
+_GLIDE = 0.35
+_SNAP_PX = 240
+_HEAD_GAP = 6
+_HEAD_TOP_STANDING = 0.26
+_HEAD_TOP_SITTING = 0.46
+_HEAD_MEASURE_S = 0.4
+_SEATED_ACTIONS = ("sit", "sitting", "sit_down", "chair", "sit_chair", "sit_sleep", "sleep", "sleepy")
 
-_QUIP_MS = (480_000, 1_200_000)  # 8-20 min between unprompted remarks
-_QUIP_TYPING_RETRY_MS = 4_000  # a remark held while you type: try again this soon
+_QUIP_MS = (480_000, 1_200_000)
+_QUIP_TYPING_RETRY_MS = 4_000
 
-# Occasional idle antics -- stretch/yawn/hum -- text + audio only, no new
-# art needed. Mixed into the mood-quip pool at ~30% so the pet's idle
-# chatter has physical little moments, not just commentary.
 _IDLE_ANTICS = [
     "*stretches* Ahh, that's better.",
     "*yawn* ...okay, I'm awake.",
@@ -56,93 +64,242 @@ def _speech_display_seconds(text: str) -> float:
 
 
 class SpeechBubble(QWidget):
-    """A floating text balloon shown above the pet whenever it speaks or
-    when the user speaks -- showing both sides of the dialogue so the user
-    has clear visual confirmation of what was heard and answered."""
+    """The balloon above Nikki's head while she or you speak. It points at
+    her head wherever it is (standing, sitting, perched), glides after it,
+    fades in and out, and stays on screen."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._text = ""
         self._speaker = "nikki"
-        self._font = QFont()
-        self._font.setPointSize(9)
-        self._header_font = QFont()
-        self._header_font.setPointSize(8)
-        self._header_font.setBold(True)
+        self._is_thinking = False
+        self._is_listening = False
+        self._font = QFont("Segoe UI", 10)
+        self._font.setStyleStrategy(QFont.PreferAntialias)
+        self._header_font = QFont("Segoe UI", 8)
+        self._header_font.setWeight(QFont.DemiBold)
+        self._header_font.setStyleStrategy(QFont.PreferAntialias)
+        self._max_width = _SPEECH_MAX_WIDTH
+        self._tail_x = 0.0
+        self._target: QPoint | None = None
+        self._phase = 0
+        self._dots = QTimer(self)
+        self._dots.setInterval(320)
+        self._dots.timeout.connect(self._step_dots)
+        self._fade = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade.setDuration(_FADE_MS)
+        self._fade.finished.connect(self._after_fade)
+        self._fading_out = False
         self.hide()
 
-    def show_text(self, text: str, anchor_global_x: int, anchor_global_y: int, speaker: str = "nikki") -> None:
+    def set_large_target(self, on: bool) -> None:
+        self._font.setPointSize(13 if on else 10)
+        self._header_font.setPointSize(10 if on else 8)
+        self._max_width = 400 if on else _SPEECH_MAX_WIDTH
+
+    def _animated(self) -> bool:
+        return self._is_thinking or self._speaker == "listening"
+
+    def show_text(
+        self,
+        text: str,
+        anchor_global_x: int,
+        anchor_global_y: int,
+        speaker: str = "nikki",
+        is_thinking: bool = False,
+    ) -> None:
         self._text = text
         self._speaker = speaker
+        self._is_thinking = is_thinking
+        if speaker != "listening":
+            self._is_listening = False
         metrics = QFontMetrics(self._font)
-        bounds = metrics.boundingRect(0, 0, _SPEECH_MAX_WIDTH, 1000, int(Qt.TextWordWrap), text)
-        header_height = 14
-        self.resize(
-            max(80, bounds.width() + _SPEECH_PADDING * 2) + _SPEECH_SHADOW,
-            bounds.height() + _SPEECH_PADDING * 2 + header_height + _SPEECH_TAIL + _SPEECH_SHADOW,
-        )
-        self.reposition(anchor_global_x, anchor_global_y)
+        max_w = getattr(self, "_max_width", _SPEECH_MAX_WIDTH)
+        bounds = metrics.boundingRect(0, 0, max_w, 1000, int(Qt.TextWordWrap), text)
+        header_w = QFontMetrics(self._header_font).horizontalAdvance(self._header()) + 22
+        body_h = _DOTS_H if is_thinking else bounds.height()
+        width = max(_SPEECH_MIN_WIDTH, bounds.width(), header_w) + _SPEECH_PADDING_X * 2 + _SPEECH_SHADOW * 2
+        height = body_h + _SPEECH_PADDING_Y * 2 + _HEADER_H + _SPEECH_TAIL + _SPEECH_SHADOW // 2 + 2
+        was_shown = self.isVisible() and not self._fading_out
+        self.resize(width, height)
+        self._place(QPoint(anchor_global_x, anchor_global_y), glide=was_shown)
+        if self._animated():
+            if not self._dots.isActive():
+                self._dots.start()
+        else:
+            self._dots.stop()
+        if not was_shown:
+            self._fade_to(1.0, start=0.0)
         self.show()
         self.raise_()
         self.update()
 
-    def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
-        # The tail's tip lands just above her head.
-        self.move(anchor_global_x - self.width() // 2, anchor_global_y - self.height() + 4)
+    def show_thinking(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        self._is_listening = False
+        self.show_text("Thinking", anchor_global_x, anchor_global_y, speaker="nikki", is_thinking=True)
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt override)
+    def show_listening(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        self._is_thinking = False
+        self._is_listening = True
+        self.show_text("Go ahead, I'm listening", anchor_global_x, anchor_global_y, speaker="listening")
+
+    def reposition(self, anchor_global_x: int, anchor_global_y: int) -> None:
+        self._place(QPoint(anchor_global_x, anchor_global_y), glide=True)
+
+    def fade_out(self) -> None:
+        if not self.isVisible() or self._fading_out:
+            return
+        self._fading_out = True
+        self._dots.stop()
+        self._fade_to(0.0)
+
+    def hide(self) -> None:
+        self._fade.stop()
+        self._fading_out = False
+        self._dots.stop()
+        super().hide()
+
+    def _fade_to(self, value: float, start: float | None = None) -> None:
+        self._fade.stop()
+        if value > 0:
+            self._fading_out = False
+        self._fade.setStartValue(self.windowOpacity() if start is None else start)
+        self._fade.setEndValue(value)
+        self._fade.start()
+
+    def _after_fade(self) -> None:
+        if self._fading_out:
+            self.hide()
+            self.setWindowOpacity(1.0)
+
+    def _step_dots(self) -> None:
+        if not self.isVisible():
+            self._dots.stop()
+            return
+        self._phase = (self._phase + 1) % 3
+        self.update()
+
+    def _place(self, anchor: QPoint, glide: bool) -> None:
+        w, h = self.width(), self.height()
+        x = anchor.x() - w // 2
+        y = anchor.y() - h
+        screen = QGuiApplication.screenAt(anchor) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            x = max(area.left() + 4, min(x, area.right() - w - 4))
+            y = max(area.top() + 4, y)
+        target = QPoint(x, y)
+        here = self.pos()
+        far = abs(target.x() - here.x()) + abs(target.y() - here.y())
+        if glide and self.isVisible() and 2 < far < _SNAP_PX:
+            target = QPoint(round(here.x() + (target.x() - here.x()) * _GLIDE),
+                            round(here.y() + (target.y() - here.y()) * _GLIDE))
+        tail_x = float(min(max(anchor.x() - target.x(), _CORNER + 10), w - _CORNER - 10 - _SPEECH_SHADOW))
+        if target != here or tail_x != self._tail_x:
+            self._tail_x = tail_x
+            self.move(target)
+            self.update()
+
+    def _header(self) -> str:
+        if self._speaker == "user":
+            return "You"
+        if self._is_thinking:
+            return "Nikki is thinking"
+        if self._speaker == "listening":
+            return "Nikki is listening"
+        return "Nikki"
+
+    def _colors(self) -> tuple[QColor, QColor, QColor, QColor]:
+        from nikki.ui import theme
+
+        dark = theme.system_is_dark()
+        if self._speaker == "user":
+            return QColor("#3e91ff"), QColor("#dce9ff"), QColor("#ffffff"), QColor("#ffffff")
+        accent = QColor("#f2a93b") if self._is_thinking else QColor("#2fbf9f") if self._speaker == "listening" else QColor("#3e91ff")
+        if dark:
+            return QColor(28, 28, 30, 246), accent, QColor("#fafafa"), accent
+        return QColor(255, 255, 255, 250), accent, QColor("#1c1c1e"), accent
+
+    def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-
-        is_user = self._speaker == "user"
-        if is_user:
-            bg_color = QColor(245, 248, 255, 245)
-            border_color = QColor(99, 102, 241, 200)
-            tag_color = QColor(79, 70, 229)
-            text_color = QColor(30, 41, 59)
-            speaker_tag = "You"
-        else:
-            bg_color = QColor(255, 255, 255, 245)
-            border_color = QColor(168, 85, 247, 180)
-            tag_color = QColor(147, 51, 234)
-            text_color = QColor(30, 41, 59)
-            speaker_tag = "Nikki"
-
-        # One outline: the rounded balloon plus a tail pointing down at her.
-        body = QRectF(1, 1, self.width() - 2 - _SPEECH_SHADOW, self.height() - 2 - _SPEECH_SHADOW - _SPEECH_TAIL)
-        cx = body.center().x()
+        fill, tag, ink, dot = self._colors()
+        s = _SPEECH_SHADOW
+        body = QRectF(s, s // 2, self.width() - s * 2, self.height() - s // 2 - 2 - _SPEECH_TAIL)
+        tail_x = self._tail_x or body.center().x()
         balloon = QPainterPath()
-        balloon.addRoundedRect(body, 10, 10)
+        balloon.addRoundedRect(body, _CORNER, _CORNER)
         tail = QPainterPath()
-        tail.moveTo(cx - 7, body.bottom() - 1)
-        tail.lineTo(cx, body.bottom() + _SPEECH_TAIL)
-        tail.lineTo(cx + 7, body.bottom() - 1)
+        tail.moveTo(tail_x - 8, body.bottom() - 2)
+        tail.quadTo(tail_x - 1, body.bottom() + _SPEECH_TAIL * 0.6, tail_x + 1, body.bottom() + _SPEECH_TAIL)
+        tail.quadTo(tail_x + 3, body.bottom() + _SPEECH_TAIL * 0.4, tail_x + 9, body.bottom() - 2)
         tail.closeSubpath()
         balloon = balloon.united(tail)
-        # A soft shadow underneath lifts it off the desktop.
+
         painter.setPen(Qt.NoPen)
-        for i, alpha in enumerate((28, 18, 10)):
-            painter.setBrush(QColor(15, 23, 42, alpha))
-            painter.drawPath(balloon.translated(i + 1, i + 1.5))
-        painter.setBrush(QBrush(bg_color))
-        painter.setPen(QPen(border_color, 1.2))
+        for i, alpha in enumerate((34, 20, 10)):
+            painter.setBrush(QColor(0, 0, 0, alpha))
+            painter.drawPath(balloon.translated(0, i + 1.0))
+        painter.setBrush(QBrush(fill))
+        if self._speaker == "user":
+            painter.setPen(Qt.NoPen)
+        else:
+            painter.setPen(QPen(QColor(255, 255, 255, 22) if fill.lightness() < 128 else QColor(0, 0, 0, 18), 1.0))
         painter.drawPath(balloon)
 
-        # Header speaker label
+        left = body.left() + _SPEECH_PADDING_X
+        top = body.top() + _SPEECH_PADDING_Y
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(dot))
+        painter.drawEllipse(QRectF(left, top + 4, 7, 7))
         painter.setFont(self._header_font)
-        painter.setPen(tag_color)
-        painter.drawText(_SPEECH_PADDING, _SPEECH_PADDING + 9, speaker_tag)
+        painter.setPen(tag)
+        painter.drawText(QRectF(left + 12, top - 1, body.width(), _HEADER_H), int(Qt.AlignLeft | Qt.AlignTop), self._header())
 
-        # Body text
+        text_top = top + _HEADER_H
+        if self._is_thinking:
+            for i in range(3):
+                lift = 3 if i == self._phase else 0
+                shade = QColor(ink)
+                shade.setAlpha(235 if i == self._phase else 110)
+                painter.setBrush(shade)
+                painter.setPen(Qt.NoPen)
+                painter.drawEllipse(QRectF(left + 2 + i * 15, text_top + 7 - lift, 8, 8))
+            return
         painter.setFont(self._font)
-        painter.setPen(text_color)
-        text_rect = self.rect().adjusted(
-            _SPEECH_PADDING, _SPEECH_PADDING + 14,
-            -_SPEECH_PADDING - _SPEECH_SHADOW, -_SPEECH_PADDING - _SPEECH_TAIL - _SPEECH_SHADOW,
+        painter.setPen(ink)
+        text = self._text
+        if self._speaker == "listening":
+            text = text + " " + "·" * (self._phase + 1)
+        painter.drawText(
+            QRectF(left, text_top, body.width() - _SPEECH_PADDING_X * 2, body.bottom() - text_top - _SPEECH_PADDING_Y + 4),
+            int(Qt.TextWordWrap), text,
         )
-        painter.drawText(text_rect, int(Qt.TextWordWrap), self._text)
+
+
+def _measure_head_top(view) -> float | None:
+    """The first row from the top where her body shows in the 3D frame, as a
+    share of its height; None when the frame is empty or not see-through."""
+    try:
+        import numpy as np
+
+        image = view.grabFramebuffer()
+        if image.isNull():
+            return None
+        image = image.convertToFormat(image.Format.Format_RGBA8888)
+        w, h = image.width(), image.height()
+        rows = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())
+        alpha = rows[:, 3: w * 4: 4][:, w // 5: w - w // 5]
+        solid = np.nonzero((alpha > 40).any(axis=1))[0]
+    except Exception:
+        return None
+    if solid.size == 0 or solid[0] <= h * 0.02:
+        return None
+    return float(solid[0]) / h
 
 
 class SpeechMixin:
@@ -155,7 +312,7 @@ class SpeechMixin:
         """random.choice(pool), but excludes whatever line was said last
         (when the pool has another option) so a 2-3 line quip pool doesn't
         visibly repeat itself back to back. Character 2.0 Phase 11: also
-        prefers lines nikki/dialogue_quality.py's DialogueHistory hasn't
+        prefers lines nikki/ai/dialogue_quality.py's DialogueHistory hasn't
         seen recently (a longer, session-wide window on top of the
         immediate-last-line rule) -- still never goes silent, since
         pick_fresh() falls back to the full pool if every option was said
@@ -165,79 +322,60 @@ class SpeechMixin:
         return self.worker.state.dialogue_history.pick_fresh(pool)
 
     def _maybe_quip(self) -> None:
-        # Stay quiet while music plays or the interaction policy says the
-        # user is focused/busy (Character 2.0 Phase 8: nikki/
-        # social_awareness.py -- meeting/fullscreen/coding, replacing the
-        # old fixed ("fullscreen", "coding") tuple with the richer, tested
-        # policy) -- the reaction table's "long_listening"/quiet-mode
-        # handling covers the occasional remark instead; this is only the
-        # ambient chatter.
-        if (
-            self.worker.context.music_playing
-            or not social_awareness.allows_chatter(self._focus_mode, datetime.now().hour)
-            or self._playing_dead()
-            or (self._director is not None and not self._director.may_quip())  # e.g. napping, being held
-        ):
-            self._quip_timer.start(self._next_quip_delay_ms())
-            return
-        quiet_s = session_watch.idle_seconds()
-        if quiet_s is not None and quiet_s < character_brain.TYPING_PAUSE_S:
-            # You're mid-sentence: wait for a lull, the way a person would.
+        verdict = self._speech_arbiter().check(
+            speech_arbiter.SpeechRequest(kind="quip", text="(quip)", source="quip"),
+            self._speech_signals(),
+        )
+        if verdict.code == "mid_typing":
             self._quip_timer.start(_QUIP_TYPING_RETRY_MS)
             return
-        if self.status == "idle" and self._drag_offset is None and self.isVisible():
-            # Mostly a mood quip, but occasionally a stretch/yawn/hum moment.
-            # Phase 8: the antic branch can also pick a weighted idle
-            # activity (reading / light exercise / drawing -- chosen by
-            # personality traits and needs), still through the same
-            # text+audio flourish mechanism; no new animation code.
-            if random.random() < 0.3:
-                # Character 2.0 Phase 11: an occasional personal callback
-                # (nikki/dialogue_quality.py) built from a known fact
-                # (semantic_memory.py, Phase 6) -- "prefer callbacks when
-                # memory supports them" -- before falling through to the
-                # existing joke/activity/idle-antic sources.
-                facts = self.worker.state.semantic_memory.facts()
-                callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
-                # Funny pets turn some of these moments into an actual joke
-                # instead of a stretch/yawn/activity line -- same text+audio
-                # flourish, just a different line source.
-                if callback:
-                    text = callback
-                    self.worker.state.dialogue_history.record(text)
-                elif random.random() < self._personality.funny_joke_chance():
-                    text = jokes.random_joke()
-                elif random.random() < 0.6:
-                    activity = activities.pick_activity(
-                        self._personality.traits(), self.worker.state.needs
-                    )
-                    text = self._pick_varied(activity["lines"])
-                else:
-                    text = self._pick_varied(_IDLE_ANTICS)
+        if not verdict.allow:
+            self._quip_timer.start(self._next_quip_delay_ms())
+            return
+        quip_source = "quip"
+        quip_cause = "I made a casual remark because we were hanging out with nothing else going on."
+        if random.random() < 0.3:
+            facts = self.worker.state.semantic_memory.facts()
+            callback = dialogue_quality.callback_line(facts) if facts and random.random() < 0.25 else None
+            if callback:
+                text = callback
+                quip_source = "callback"
+                quip_cause = "I brought that up as a callback to something you told me earlier."
+                self.worker.state.dialogue_history.record(text)
+            elif random.random() < self._personality.funny_joke_chance():
+                text = jokes.random_joke()
+                quip_source = "joke"
+                quip_cause = "I told a joke because I was hanging out idle and felt playful."
+            elif random.random() < 0.6:
+                activity = activities.pick_activity(
+                    self._personality.traits(), self.worker.state.needs
+                )
+                text = self._pick_varied(activity["lines"])
+                quip_source = "activity"
+                quip_cause = "I said that because I picked an idle activity while hanging out."
             else:
-                text = self._pick_varied(_QUIPS[self._quip_pool()])
-            self._last_quip_text = text
-            self._say_ambient(text)
-            # Character 2.0 Phase 12 gap-fill: the stretch idle antic gets
-            # its own real pose (generated skins only) instead of the
-            # generic bow-after-quip flourish every other line gets.
-            one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
-            one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
-            if (
-                one_shot_clip
-                and not self._is_wandering
-                and self._action not in _ONE_SHOT_GESTURE_ACTIONS
-                and self._admit_beat(one_shot_action)  # only when a flourish fits right now
-            ):
-                was_sitting = self._sitting
+                text = self._pick_varied(_IDLE_ANTICS)
+        else:
+            text = self._pick_varied(_QUIPS[self._quip_pool()])
+        self._last_quip_text = text
+        self._queue_ambient_cause(quip_source, quip_cause)
+        self._say_ambient(text)
+        one_shot_action = "stretch" if text == _IDLE_ANTICS[0] and sprites.STRETCH else "bow"
+        one_shot_clip = sprites.STRETCH if one_shot_action == "stretch" else sprites.BOW
+        if (
+            one_shot_clip
+            and not self._is_wandering
+            and self._action not in _ONE_SHOT_GESTURE_ACTIONS
+            and self._admit_beat(one_shot_action)
+        ):
+            was_sitting = self._sitting
 
-                def _after_one_shot() -> None:
-                    if was_sitting:
-                        self._settle_sitting()
-                    # otherwise leave it to _sync_action, which picks idle/sleepy next tick
+            def _after_one_shot() -> None:
+                if was_sitting:
+                    self._settle_sitting()
 
-                self._sitting = False  # bow/stretch use the standing pose regardless of prior state
-                self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
+            self._sitting = False
+            self._set_action(one_shot_action, one_shot_clip, on_done=_after_one_shot)
         self._quip_timer.start(self._next_quip_delay_ms())
 
     def _next_quip_delay_ms(self) -> int:
@@ -280,12 +418,10 @@ class SpeechMixin:
         if fidget is not None:
             self._do_fidget(fidget)
 
-    # -- Speech bubble / cursor-proximity reaction ---------------------------
-
     def _poll_speech(self) -> None:
         """Anything Nikki says, from anywhere in the app, shows up here.
         Nikki performance sync: when tts.py has a real performance timeline
-        for the current line (nikki/performance.py -- built right after
+        for the current line (nikki/avatar/performance.py -- built right after
         audio generation finishes, from the actual measured duration), the
         bubble reveals text progressively in step with real playback
         instead of showing the full line all at once. Falls back to the
@@ -302,14 +438,11 @@ class SpeechMixin:
         mood, so text + voice + face + body all answer to the same clock."""
         perf = tts.current_performance
         started = tts.playback_started_at
-        # The body and mouth follow the voice: live only while audio plays.
         self._voice_live = perf is not None and started is not None
-        self._mouth_open = self._voice_live and performance.mouth_open(perf, time.monotonic() - started)
+        heard_s = time.monotonic() - started - tts.output_latency_s if self._voice_live else 0.0
+        self._mouth_level = performance.mouth_level(perf, heard_s) if self._voice_live else 0.0
+        self._mouth_open = self._voice_live and performance.mouth_open(perf, heard_s)
         if perf is not None and started is None:
-            # Playback for the current line finished (or was cut off by
-            # stop_speaking) -- the performance's transient emotion is no
-            # longer live, so the drawn face falls back to the persistent
-            # mood.
             self._performance_mood = None
         if perf is not None and started is not None:
             if perf is not self._active_performance:
@@ -323,7 +456,7 @@ class SpeechMixin:
             elapsed = time.monotonic() - started
             self._update_speech_text(performance.revealed_text(perf, elapsed))
             return
-        if tts.is_busy() and tts._HAS_OMNIVOICE:
+        if tts.is_busy() and tts.voice_available():
             return
         if tts.last_said and tts.last_said != self._last_shown_speech:
             self._last_shown_speech = tts.last_said
@@ -332,13 +465,6 @@ class SpeechMixin:
         elif self._speech.isVisible():
             self._reposition_speech()
 
-    # -- Nikki Performance Controller: body action for the current line ----
-
-    # body action name -> sprites clip attribute. Every one is a real,
-    # existing one-shot clip (generated skins ship all of them; the built-in
-    # sheet degrades to no flourish when a clip is missing, guarded per
-    # action below). "jump" is special-cased: it's the paint-only happy hop
-    # (_bounce_start), which works on every sheet.
     _BODY_CLIP_ATTR = {
         "cheer": "CHEER",
         "wave": "WAVE",
@@ -362,9 +488,6 @@ class SpeechMixin:
         if body == "jump":
             self._admit_beat("hop", reactive=True)
             self._bounce_start = time.monotonic()
-            # The line's intensity scales the hop (see _bounce_offset); a
-            # plain click/petted reaction that never went through a
-            # performance keeps the default full-strength 1.0.
             self._bounce_intensity = intensity
             return
         if (
@@ -379,16 +502,14 @@ class SpeechMixin:
         clip = getattr(sprites, self._BODY_CLIP_ATTR[body], None) if body in self._BODY_CLIP_ATTR else None
         if not clip:
             return
-        if not self._admit_beat(body, reactive=True):  # recorded; seated, a nod instead
+        if not self._admit_beat(body, reactive=True):
             return
         was_sitting = self._sitting
-        self._sitting = False  # gesture clips use the standing pose regardless of prior state
+        self._sitting = False
 
         def _after_one_shot() -> None:
             if was_sitting:
                 self._settle_sitting()
-            # otherwise leave it to _sync_action, which picks the mood base
-            # clip next tick
 
         self._set_action(body, clip, on_done=_after_one_shot)
 
@@ -399,22 +520,60 @@ class SpeechMixin:
             return
         anchor = self._speech_anchor()
         self._speech.show_text(text, anchor.x(), anchor.y(), speaker="user")
-        self._speech_hide_timer.start(4000)
+        self._speech_hide_timer.start(3500)
+
+    def _show_thinking_speech(self) -> None:
+        """Show visual thinking state in the speech balloon while AI processes."""
+        if not self.isVisible():
+            return
+        anchor = self._speech_anchor()
+        self._speech.show_thinking(anchor.x(), anchor.y())
+        self._speech_hide_timer.start(9000)
+
+    def _on_thinking_ended_speech(self) -> None:
+        """Clear thinking bubble if AI went idle without speaking."""
+        if getattr(self._speech, "_is_thinking", False):
+            self._speech.hide()
+
+    def _show_listening_speech(self) -> None:
+        """Show visual listening state in the speech balloon when Nikki awaits an answer."""
+        if not self.isVisible():
+            return
+        anchor = self._speech_anchor()
+        self._speech.show_listening(anchor.x(), anchor.y())
+        self._speech_hide_timer.start(8000)
+
+    def _on_listening_ended_speech(self) -> None:
+        """Clear listening bubble when listening completes."""
+        if getattr(self._speech, "_is_listening", False):
+            self._speech.hide()
 
     def _update_speech_text(self, text: str) -> None:
         """Repaints the bubble only when the revealed substring actually
         grew (SpeechBubble.show_text resizes/repositions on every call, so
         calling it every ~33ms tick with an unchanged string would just be
         wasted layout work)."""
-        if text == self._speech._text and self._speech.isVisible() and getattr(self._speech, "_speaker", None) == "nikki":
+        if (
+            text == self._speech._text
+            and self._speech.isVisible()
+            and getattr(self._speech, "_speaker", None) == "nikki"
+            and not getattr(self._speech, "_is_thinking", False)
+        ):
             self._reposition_speech()
             return
         anchor = self._speech_anchor()
-        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki", is_thinking=False)
+
+    def _hide_speech_softly(self) -> None:
+        fade = getattr(self._speech, "fade_out", None)
+        if fade is not None:
+            fade()
+        else:
+            self._speech.hide()
 
     def _show_speech(self, text: str) -> None:
         anchor = self._speech_anchor()
-        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki")
+        self._speech.show_text(text, anchor.x(), anchor.y(), speaker="nikki", is_thinking=False)
         self._speech_hide_timer.start(int(_speech_display_seconds(text) * 1000))
 
     def _reposition_speech(self) -> None:
@@ -422,11 +581,31 @@ class SpeechMixin:
         self._speech.reposition(anchor.x(), anchor.y())
 
     def _speech_anchor(self) -> QPoint:
-        """Just above her head. The sprite's head is at the top of its
-        frame; the 3D window keeps headroom above her for raised arms, so
-        there the bubble comes down to where her hair is."""
-        drop = int(self.height() * _HEAD_TOP_3D) if getattr(self, "_avatar_3d", None) is not None else 0
-        return self.mapToGlobal(QPoint(self.width() // 2, drop))
+        """Just above the top of her head, wherever it is right now. In 3D
+        that is read from the rendered frame, so the balloon drops when she
+        sits and rises when she stands; the sprite's head is at the top of
+        its frame."""
+        view = getattr(self, "_avatar_3d", None)
+        if view is None:
+            return self.mapToGlobal(QPoint(self.width() // 2, 0))
+        top = self._head_top(view)
+        return view.mapToGlobal(QPoint(view.width() // 2, max(0, int(view.height() * top) - _HEAD_GAP)))
+
+    def _head_top(self, view) -> float:
+        """Share of the 3D view's height above the top of her head, measured
+        from the frame at most every _HEAD_MEASURE_S, with a pose guess when
+        the frame can't be read."""
+        now = time.monotonic()
+        action = getattr(self, "_action", "")
+        seated = bool(getattr(self, "_sitting", False)) or action in _SEATED_ACTIONS
+        cached = getattr(self, "_head_cache", None)
+        if cached is not None and cached[1] == seated and now - cached[2] < _HEAD_MEASURE_S:
+            return cached[0]
+        top = _measure_head_top(view)
+        if top is None:
+            top = _HEAD_TOP_SITTING if seated else _HEAD_TOP_STANDING
+        self._head_cache = (top, seated, now)
+        return top
 
     def _quip_pool(self) -> str:
         """Which mood's quip pool an idle remark draws from: what she's
@@ -442,36 +621,86 @@ class SpeechMixin:
             return "curious"
         return self.mood
 
-    def _say_ambient(self, text: str | None, mood: str | None = None) -> bool:
-        """Speaks `text` only if at least AMBIENT_SPEECH_GAP_S has passed
-        since the last ambient remark of ANY kind -- the shared gate that
-        keeps unrelated flavor events (a proximity greeting, a drag flourish,
-        an idle quip, a weather comment...) from queuing up and coming out
-        back-to-back just because each one's OWN per-event cooldown happened
-        to allow it around the same time. Too soon -> silently skipped, no
-        queueing/delaying (a missed "ooh, nice song!" is harmless; this is
-        never used for reminders/alerts/briefings, which stay direct
-        tts.say calls precisely so they're never silently dropped this way).
-        Returns whether it actually spoke, for callers that also drive an
-        animation off the same line.
+    def _speech_arbiter(self) -> speech_arbiter.SpeechArbiter:
+        orch = getattr(getattr(self, "worker", None), "orchestrator", None)
+        arbiter = getattr(orch, "arbiter", None)
+        if arbiter is not None:
+            return arbiter
+        fallback = getattr(self, "_fallback_speech_arbiter", None)
+        if fallback is None:
+            fallback = speech_arbiter.SpeechArbiter()
+            self._fallback_speech_arbiter = fallback
+        return fallback
 
-        `mood` (Nikki Performance Controller) overrides the ambient mood
-        for this ONE line -- a reaction's own emotion (reactions.py's
-        `mood` key), so voice delivery AND the emotion's body action come
-        from the same decision instead of the persistent mood. Omitted =
-        speak in the persistent mood, exactly as before."""
+    def _speech_signals(self) -> speech_arbiter.SpeechSignals:
+        worker = getattr(self, "worker", None)
+        state = getattr(worker, "state", None)
+        context = getattr(worker, "context", None)
+        availability = getattr(state, "availability", None)
+        now = time.time()
+        focus_mode = getattr(context, "focus_mode", None) or getattr(self, "_focus_mode", "normal")
+        if hasattr(self, "_ambient_gate_open") and hasattr(self, "_drag_offset"):
+            tier_ok = self._ambient_gate_open()
+        else:
+            tier_ok = getattr(self, "status", "idle") == "idle" and getattr(self, "_drag_offset", None) is None
+        last_ambient = getattr(self, "_last_ambient_speech_at", float("-inf"))
+        since_unprompted_s = time.monotonic() - last_ambient if last_ambient > 0 else float("inf")
+        director = getattr(self, "_director", None)
+        user_controls = getattr(state, "user_controls", None)
+        daily_life = getattr(state, "daily_life", None)
+        threads_store = getattr(state, "threads", None)
+        open_q = threads_store.active(now) if hasattr(threads_store, "active") else None
+        try:
+            performing = bool(self._playing_dead()) if hasattr(self, "_playing_dead") else False
+        except AttributeError:
+            performing = time.monotonic() < getattr(self, "_dying_until", 0.0)
+        try:
+            visible = bool(self.isVisible()) if hasattr(self, "isVisible") else True
+        except RuntimeError:
+            visible = True
+        return speech_arbiter.SpeechSignals(
+            now=now,
+            tier_ok=tier_ok,
+            performing=performing,
+            visible=visible,
+            away=bool(getattr(availability, "away", False)),
+            idle=bool(getattr(availability, "idle", False)),
+            in_meeting=bool(getattr(state, "meeting", None)),
+            focus_mode=focus_mode,
+            music_playing=bool(getattr(context, "music_playing", False)),
+            since_unprompted_s=since_unprompted_s,
+            speech_factor=float(user_controls.quip_interval_factor()) if hasattr(user_controls, "quip_interval_factor") else 1.0,
+            goal=getattr(daily_life, "current_goal", None),
+            last_return_at=float(getattr(availability, "last_return_at", 0.0)),
+            chatter_ok=social_awareness.allows_chatter(focus_mode, datetime.now().hour),
+            director_may_quip=bool(director.may_quip()) if director is not None else True,
+            muted=bool(getattr(state, "muted", False)),
+            question_pending=open_q is not None and (now - open_q.opened_at) < 120.0,
+            input_quiet_s=session_watch.idle_seconds(),
+        )
+
+    def _queue_ambient_cause(self, source: str, cause: str) -> None:
+        self._pending_ambient_cause = (source, cause)
+
+    def _pop_ambient_cause(self) -> tuple[str, str]:
+        pending = getattr(self, "_pending_ambient_cause", None)
+        self._pending_ambient_cause = None
+        return pending if pending is not None else ("ambient", "")
+
+    def _say_ambient(self, text: str | None, mood: str | None = None) -> bool:
+        """Speaks `text` through the unified speak-or-not arbiter. Returns
+        whether it actually spoke."""
+        source, cause = self._pop_ambient_cause()
         if not text:
             return False
-        if getattr(getattr(self.worker, "state", None), "meeting", None):
-            # M2: no ambient chatter into a meeting (lines that must wait
-            # for its end go through the agenda instead).
-            debug_log.log("speech", spoke=False, reason="meeting", text=text)
+        verdict = self._speech_arbiter().evaluate(
+            speech_arbiter.SpeechRequest(kind="ambient", text=text, source=source, cause=cause),
+            self._speech_signals(),
+        )
+        if not verdict.allow:
+            debug_log.log("speech", spoke=False, code=verdict.code, reason=verdict.reason, text=text)
             return False
-        now = time.monotonic()
-        if now - self._last_ambient_speech_at < AMBIENT_SPEECH_GAP_S:
-            debug_log.log("speech", spoke=False, reason="ambient_gap", text=text)
-            return False
-        self._speak_unprompted(text, mood)
+        self._speak_unprompted(text, mood, reason=verdict.reason)
         return True
 
     def _speak_unprompted(self, text: str, mood: str | None = None, reason: str = "ambient") -> None:
@@ -489,17 +718,12 @@ class SpeechMixin:
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
-            # Character 2.0 Phase 10 + Performance Controller: one perform()
-            # call, one emotion -- voice delivery, body action (rides the
-            # shared timeline so it plays as the audio starts, see
-            # _play_performance_body for the guards), and intensity, all
-            # resolved from the emotion by tts.perform.
-            tts.perform(text, mood or self.mood, traits=self._personality.traits())
-            # Only revert to idle if nothing higher-priority (e.g. a REACTING
-            # flourish that started while this line was still in flight, see
-            # ui_reactions.py's celebrate/die/sulk branches) has already
-            # taken over -- otherwise this would end that flourish early.
-            if self.status == "speaking":
-                self.worker.bus.publish("state_changed", status="idle")
+            try:
+                tts.perform(text, mood or self.mood, traits=self._personality.traits())
+            except Exception as exc:
+                debug_log.log("tts", action="unprompted_error", error=type(exc).__name__)
+            finally:
+                if self.status == "speaking":
+                    self.worker.bus.publish("state_changed", status="idle")
 
         threading.Thread(target=_speak_and_return, daemon=True).start()

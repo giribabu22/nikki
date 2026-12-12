@@ -84,9 +84,6 @@ def test_works_without_a_bus():
     assert s.take().kind == threads.BREAK_OFFER
 
 
-# -- parsers -------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -97,11 +94,11 @@ def test_works_without_a_bus():
         ("no", False),
         ("not now", False),
         ("nah I'm good", False),
-        ("no thanks, okay", False),  # negatives win
+        ("no thanks, okay", False),
         ("maybe", None),
         ("I'm not sure", None),
         ("what's the weather in Delhi", None),
-        ("nobody", None),  # word boundary: "no" inside a word doesn't count
+        ("nobody", None),
     ],
 )
 def test_parse_yes_no(text, expected):
@@ -132,9 +129,26 @@ def test_parse_done_or_later(text, expected):
         ("never mind", True),
         ("cancel", True),
         ("forget it", True),
-        ("cancel my reminder about stretching", False),  # a real request, not dropping the question
+        ("cancel my reminder about stretching", False),
         ("Hyderabad", False),
     ],
 )
 def test_is_cancel(text, expected):
     assert threads.is_cancel(text) is expected
+
+
+def test_update_active_context_merges_into_matching_thread_and_expires(store):
+    store.open(threads.CONFIRM, "Should I open notepad?", {"pending_intent": "OPEN_APP"}, now=100.0)
+    assert store.update_active_context(kind=threads.AI_QUESTION, now=101.0, remaining_steps=[{"tool_name": "add_note"}]) is None
+    updated = store.update_active_context(
+        kind=threads.CONFIRM,
+        now=101.0,
+        remaining_steps=[{"tool_name": "add_note", "arguments": {"text": "hi"}}],
+    )
+    assert updated is not None
+    assert updated.context["pending_intent"] == "OPEN_APP"
+    assert updated.context["remaining_steps"] == [{"tool_name": "add_note", "arguments": {"text": "hi"}}]
+
+    ttl = THREAD_KINDS[threads.CONFIRM][1]
+    assert store.update_active_context(kind=threads.CONFIRM, now=100.0 + ttl + 1, extra=1) is None
+    assert store.active(now=100.0 + ttl + 1) is None

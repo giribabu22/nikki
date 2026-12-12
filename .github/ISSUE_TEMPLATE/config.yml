@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Quick Start
+    url: https://github.com/giribabu22/nikki#readme
+    about: Check Quick Start, voice commands, and known limitations in README.md before opening an issue.
+  - name: Contributing Guide
+    url: https://github.com/giribabu22/nikki/blob/main/CONTRIBUTING.md
+    about: Setup instructions, pytest/ruff commands, and PR checklist.

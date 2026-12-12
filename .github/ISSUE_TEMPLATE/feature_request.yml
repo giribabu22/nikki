@@ -1,0 +1,48 @@
+name: Feature Request
+description: Suggest a new capability, voice command, accessibility improvement, or integration
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make Nikki better? Share the details below!
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: A concise description of what you'd like Nikki to do.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow, accessibility need, or daily task does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-ux
+    attributes:
+      label: Proposed UX / Voice Command (optional)
+      description: How would you trigger or configure it (voice phrase, Hub setting, `.env` flag, or menu item)?
+      placeholder: 'Say "start focus timer for 25 minutes" or toggle in Hub > Permissions'
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Voice & Conversation
+        - Accessibility Mode
+        - 3D / 2D Avatar & Animations
+        - Web Tasks / Browser Agent
+        - Interview Buddy
+        - Packaging / Installer
+        - Documentation / Other
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be interested in opening a PR for this feature.
+          required: false

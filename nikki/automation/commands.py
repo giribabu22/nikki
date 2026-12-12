@@ -168,6 +168,8 @@ HELP_SECTIONS: list[tuple[str, list[str]]] = [
         "full system report",
         "lock the screen",
         "screenshot",
+        "take a photo / take a selfie",
+        "record my screen / stop recording",
         "volume up / volume down / mute the volume",
         "check for updates / download models",
         "learn my face",

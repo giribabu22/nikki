@@ -459,6 +459,18 @@ def register_all_intents(cmd_mod: Any) -> None:
         system_control.take_screenshot()
         return ActionResult(intent="SYSTEM_SCREENSHOT")
 
+    def _handle_photo(state, text, **_kw):
+        system_control.take_photo()
+        return ActionResult(intent="SYSTEM_PHOTO")
+
+    def _handle_record_start(state, text, **_kw):
+        system_control.start_screen_recording()
+        return ActionResult(intent="SYSTEM_RECORD_START")
+
+    def _handle_record_stop(state, text, **_kw):
+        system_control.stop_screen_recording()
+        return ActionResult(intent="SYSTEM_RECORD_STOP")
+
     def _matches_vision_request(t: str) -> bool:
         return bool(_VISION_RE.search(t.lower()))
 
@@ -552,6 +564,9 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="SYSTEM_UPTIME", description="Computer uptime", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: (("uptime" in t or ("how long" in t and any(w in t for w in ("computer", "pc", "system", "laptop")))) and "been on" in t) or ("uptime" in t and "how long" not in t), handler=_handle_uptime))
     REGISTRY.register(Intent(name="SYSTEM_LOCK", description="Lock the computer screen", risk=Risk.MEDIUM, priority=60, category="System", matcher=_wants_lock, handler=_handle_lock))
     REGISTRY.register(Intent(name="SYSTEM_SCREENSHOT", description="Take a screenshot", risk=Risk.LOW, priority=60, category="System", matcher=["screenshot"], handler=_handle_screenshot))
+    REGISTRY.register(Intent(name="SYSTEM_PHOTO", description="Take a webcam photo or selfie", risk=Risk.LOW, priority=60, category="System", matcher=lambda t: bool(re.search(r"\b(?:take|snap|capture)\s+(?:a\s+)?(?:photo|selfie|webcam\s+(?:photo|picture))\b", t)) or t.strip() in ("take photo", "take selfie"), handler=_handle_photo))
+    REGISTRY.register(Intent(name="SYSTEM_RECORD_START", description="Start recording the screen", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: bool(re.search(r"\b(?:record\s+(?:my|the)\s+screen|start\s+(?:a\s+)?screen\s+recording)\b", t)) and "stop" not in t, handler=_handle_record_start))
+    REGISTRY.register(Intent(name="SYSTEM_RECORD_STOP", description="Stop recording the screen", risk=Risk.LOW, priority=66, category="System", matcher=lambda t: bool(re.search(r"\b(?:stop|end|finish)\s+(?:the\s+|my\s+)?(?:screen\s+)?recording\b", t)), handler=_handle_record_stop))
     REGISTRY.register(Intent(name="VISION_ANALYZE_SCREEN", description="Look at your screen and answer about it", risk=Risk.LOW, priority=75, category="Vision", matcher=_matches_vision_request, handler=_handle_vision_screen))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_UP", description="Turn volume up", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("up", "increase", "louder")), handler=_handle_volume_up))
     REGISTRY.register(Intent(name="SYSTEM_VOLUME_DOWN", description="Turn volume down", risk=Risk.LOW, priority=65, category="System", matcher=lambda t: "volume" in t and any(w in t for w in ("down", "decrease", "lower", "quieter")), handler=_handle_volume_down))

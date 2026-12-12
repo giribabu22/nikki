@@ -171,7 +171,10 @@ PHRASES: dict[str, list[str]] = {
     "SYSTEM_DISK": ["how much disk space do i have"],
     "SYSTEM_FULL_REPORT": ["full system report"],
     "SYSTEM_NETWORK": ["am i connected to the internet"],
+    "SYSTEM_PHOTO": ["take a photo", "take a selfie"],
     "SYSTEM_PROCESSES": ["top processes"],
+    "SYSTEM_RECORD_START": ["record my screen", "start screen recording"],
+    "SYSTEM_RECORD_STOP": ["stop recording", "stop screen recording"],
     "SYSTEM_SCREENSHOT": ["take a screenshot"],
     "SYSTEM_STATUS": ["system status", "how is my cpu"],
     "SYSTEM_TIME": ["what time is it"],
@@ -362,7 +365,8 @@ def sandbox(monkeypatch, tmp_path):
         monkeypatch.setattr(pyautogui, fn, rec, raising=False)
     from nikki.interaction import system_control
 
-    for fn in ("lock_screen", "take_screenshot", "volume_up", "volume_down", "volume_mute_toggle", "media_next",
+    for fn in ("lock_screen", "take_screenshot", "take_photo", "start_screen_recording",
+               "stop_screen_recording", "volume_up", "volume_down", "volume_mute_toggle", "media_next",
                "media_previous"):
         monkeypatch.setattr(system_control, fn, lambda *a, _fn=fn, **k: (rec(_fn), tts.say(f"[{_fn}]"))[1])
     from nikki.perception import win32_windows

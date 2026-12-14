@@ -246,7 +246,7 @@ def _get_version_str() -> str:
         from nikki.core.version import APP_VERSION
         return str(APP_VERSION)
     except Exception:
-        return "4.0.2"
+        return "4.0.3"
 
 
 def _platform_tag() -> str:
@@ -461,7 +461,7 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
             from nikki.core.version import APP_VERSION
             version_str = f"v{APP_VERSION}"
         except Exception:
-            version_str = "v4.0.2"
+            version_str = "v4.0.3"
         base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
         src_exe = root / "dist" / f"{base_name}.exe"
         versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"

@@ -28,7 +28,11 @@ def _pid_is_this_app(pid: int) -> bool:
     except (psutil.NoSuchProcess, psutil.Error, ValueError):
         return False
     try:
-        cmdline = " ".join(proc.cmdline()).lower()
+        parts = proc.cmdline()
+        exe_name = os.path.basename(parts[0]).lower() if parts else ""
+        if exe_name in ("nikki", "nikki.exe"):
+            return True
+        cmdline = " ".join(parts).lower()
         try:
             cwd = proc.cwd().lower()
         except Exception:

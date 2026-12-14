@@ -27,6 +27,11 @@ def test_pid_is_this_app_true_for_a_matching_main_py_process(monkeypatch):
     assert single_instance._pid_is_this_app(1234) is True
 
 
+def test_pid_is_this_app_true_for_macos_frozen_app_binary(monkeypatch):
+    monkeypatch.setattr(psutil, "Process", lambda pid: _FakeProcess(["/Applications/Nikki.app/Contents/MacOS/Nikki"]))
+    assert single_instance._pid_is_this_app(1234) is True
+
+
 def test_pid_is_this_app_false_for_an_unrelated_process(monkeypatch):
     monkeypatch.setattr(psutil, "Process", lambda pid: _FakeProcess(["notepad.exe"]))
     assert single_instance._pid_is_this_app(1234) is False

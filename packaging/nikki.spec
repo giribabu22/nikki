@@ -266,6 +266,7 @@ if sys.platform == "darwin":
             "CFBundleDisplayName": "Nikki",
             "CFBundleShortVersionString": _app_version,
             "CFBundleVersion": _app_version,
+            "LSUIElement": True,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",
             "NSCameraUsageDescription": "Nikki uses your camera for optional face-gate and hand-gesture controls.",

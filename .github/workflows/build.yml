@@ -14,7 +14,7 @@ on:
 
 jobs:
   build-ubuntu:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +55,22 @@ jobs:
           fi
           python scripts/build_package.py --format targz $SLIM_FLAG
           python scripts/build_package.py --format deb $SLIM_FLAG
+      - name: Check the oldest Linux it runs on
+        run: |
+          NEED=$(find dist -type f \( -name '*.so*' -o -name Nikki \) -print0 \
+            | xargs -0 -r readelf -V 2>/dev/null | sed -n '/Version needs/,/^$/p' \
+            | grep -o 'Name: GLIBC_[0-9.]*' | sed 's/Name: GLIBC_//' | sort -V | tail -1)
+          echo "The Linux build needs glibc $NEED or newer"
+          if [ "$(printf '%s\n' "$NEED" 2.35 | sort -V | tail -1)" != "2.35" ]; then
+            echo "::error::The build needs glibc $NEED, so it will not start on Ubuntu 22.04 (glibc 2.35)"
+            exit 1
+          fi
+      - name: Check the first-run voice download
+        timeout-minutes: 5
+        run: |
+          APP=dist/Nikki_Slim/Nikki
+          [ -x "$APP" ] || APP=dist/Nikki_App/Nikki
+          NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke" "$APP" --bootstrap
       - name: Upload Ubuntu artifacts
         uses: actions/upload-artifact@v4
         with:

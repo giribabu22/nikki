@@ -168,6 +168,9 @@ if sys.platform == "win32":
 
     a.binaries = [_python_openssl(item) for item in a.binaries]
 
+if sys.platform.startswith("linux"):
+    a.binaries = [item for item in a.binaries if not Path(item[0]).name.startswith("libmvec.so")]
+
 a.datas = [item for item in a.datas if _allowed_entry(item)]
 
 pyz = PYZ(a.pure)

@@ -46,8 +46,10 @@ Download the latest **`v4.0.0`** build from [**GitHub Releases (`v4.0.0`)**](htt
 | Platform | Formats (`v4.0.0`) | Download |
 | :--- | :--- | :--- |
 | **Windows 10/11** | Portable `.zip` (`Nikki_v4.0.0_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
-| **Ubuntu / Linux** | Debian `.deb` (`nikki-slim_4.0.0_*.deb`) & `.tar.gz` (`Nikki_v4.0.0_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
-| **macOS** | Disk Image `.dmg` (`Nikki_v4.0.0_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
+| **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_4.0.0_*.deb`) & `.tar.gz` (`Nikki_v4.0.0_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
+| **macOS** (Apple silicon `arm64`, Intel `x86_64`) | Disk Image `.dmg` (`Nikki_v4.0.0_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.0.0) |
+
+On a Mac or Linux PC, read **[Nikki on macOS and Linux](docs/MAC_AND_LINUX.md)** first: which file to pick, the one-time "Open Anyway" step on macOS, and what still works only on Windows.
 
 ### Option 2: 4-Line Python Quick Start
 Requires **Windows 10/11** and **Python 3.11** (no GPU needed):

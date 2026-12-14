@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Iterable, NamedTuple, Optional
 
-from nikki.ai import ollama_manager, smol_brain
+from nikki.ai import local_brain, ollama_manager, smol_brain
 
 
 class Endpoint(NamedTuple):
@@ -69,7 +69,8 @@ def endpoints_for(
         return [e for e in rest_all if not e.local]
 
     if role == "chat":
-        return smol + rest_all
+        lead = [e for e in rest_all if e.local] if local_brain.mode() == "local" else []
+        return lead + smol + [e for e in rest_all if e not in lead]
 
     lead = _tools_endpoint()
     rest = [

@@ -332,9 +332,10 @@ def _mark_local_unhealthy(endpoint) -> None:
 
 
 def _endpoints() -> list[_Endpoint]:
-    """Where a request goes, in order: SmolLM (the default brain) when it's
-    up, then the on-device brain, then the cloud when a key is set -- so a
-    local failure mid-session still gets an answer if one is configured."""
+    """Where a request goes, in order: the on-device brain (Gemma) when
+    NIKKI_LLM_BACKEND=local and it's loaded, then SmolLM when it's up, then
+    the cloud when a key is set -- so a local failure mid-session still gets
+    an answer if one is configured."""
     return router.endpoints_for("chat", other_endpoints=_other_endpoints())
 
 

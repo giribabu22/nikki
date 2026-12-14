@@ -99,10 +99,28 @@ def test_works_without_a_bus():
         ("I'm not sure", None),
         ("what's the weather in Delhi", None),
         ("nobody", None),
+        ("later", None),
     ],
 )
 def test_parse_yes_no(text, expected):
     assert threads.parse_yes_no(text) is expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("later", True),
+        ("snooze", True),
+        ("in 10 minutes", True),
+        ("maybe in 10 minutes", True),
+        ("give me 5 minutes", True),
+        ("not now", False),
+        ("no", False),
+        ("yes", False),
+    ],
+)
+def test_parse_later(text, expected):
+    assert threads.parse_later(text) is expected
 
 
 @pytest.mark.parametrize(

@@ -53,14 +53,35 @@ class Situation:
 
 
 def _current(entries: list[JournalEntry]) -> tuple[str | None, str | None, float]:
-    """(app, project, since) of the open stretch: the last focus entry, unless
-    a lock/idle/wake entry came after it."""
-    for entry in sorted(entries, key=lambda e: e.ts, reverse=True):
-        if entry.kind == "segment":
-            return None, None, entry.ts
+    """(app, project, effective_since) of the open stretch: preserves the active
+    (app, project) across `_RESUME` segments (`back from idle`, `screen unlocked`,
+    `woke from sleep`) while shifting `since` past pause gaps so active time
+    is retained without counting away/idle time."""
+    app: str | None = None
+    project: str | None = None
+    paused: tuple[str | None, str | None, float, float] = (None, None, 0.0, 0.0)
+    since = 0.0
+
+    for entry in sorted(entries, key=lambda e: e.ts):
         if entry.kind == "context":
-            return entry.data.get("app"), entry.data.get("project"), entry.ts
-    return None, None, 0.0
+            new_app = entry.data.get("app")
+            new_project = entry.data.get("project")
+            if new_app != app or new_project != project or app is None:
+                since = entry.ts
+            app, project = new_app, new_project
+            paused = (None, None, 0.0, 0.0)
+        elif entry.kind == "segment":
+            if entry.summary in activity._RESUME:
+                if app is None and paused[0] is not None:
+                    p_app, p_proj, p_since, paused_at = paused
+                    app, project = p_app, p_proj
+                    since = p_since + max(0.0, entry.ts - paused_at)
+                paused = (None, None, 0.0, 0.0)
+            else:
+                if app is not None:
+                    paused = (app, project, since, entry.ts)
+                app, project, since = None, None, entry.ts
+    return app, project, since
 
 
 def _bounces(segments: list[activity.ActivitySegment], window_s: float, now: float) -> int:

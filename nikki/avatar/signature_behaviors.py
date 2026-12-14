@@ -28,7 +28,7 @@ import random
 
 from nikki.ai import character
 
-CATEGORIES = ("greeting", "goodbye", "thinking", "surprise", "curiosity")
+CATEGORIES = ("greeting", "goodbye", "thinking", "surprise", "curiosity", "status", "proactive", "caring")
 
 _BASE_CHANCE = {
     "greeting": 0.35,
@@ -36,6 +36,9 @@ _BASE_CHANCE = {
     "thinking": 0.2,
     "surprise": 0.25,
     "curiosity": 0.5,
+    "status": 0.3,
+    "proactive": 0.3,
+    "caring": 0.4,
 }
 
 _TRAIT_BIAS = {
@@ -44,6 +47,9 @@ _TRAIT_BIAS = {
     "thinking": ("smart", "boost"),
     "surprise": ("mischievous", "boost"),
     "curiosity": ("curious", "boost"),
+    "status": ("helpful", "boost"),
+    "proactive": ("curious", "boost"),
+    "caring": ("helpful", "boost"),
 }
 
 

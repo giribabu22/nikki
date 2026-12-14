@@ -58,6 +58,17 @@ _ACTION_FRAME_MS = {
 }
 
 _MOOD_NEUTRAL_ACTIONS = {"idle", "walk", "run", "sitting"}
+_MOOD_CLIP_ACTIONS = _MOOD_NEUTRAL_ACTIONS | set(moods.BASE_CLIP.values())
+_GLOW_ALIAS = {
+    "sad": "nervous",
+    "concerned": "nervous",
+    "empathetic": "grateful",
+    "thoughtful": "curious",
+    "confused": "curious",
+    "surprised": "shocked",
+    "angry": "grumpy",
+    "neutral": "content",
+}
 
 _FACE_EYE_Y_FRAC = 0.60
 _FACE_MOUTH_Y_FRAC = 0.685
@@ -214,8 +225,7 @@ class AnimationMixin:
         if self._celebrating():
             self._draw_confetti(painter)
         elif (
-            (self.status == "idle" or getattr(self, "_voice_live", False))
-            and self._action in _MOOD_NEUTRAL_ACTIONS
+            (getattr(self, "_voice_live", False) or (self.status == "idle" and self._action in _MOOD_CLIP_ACTIONS))
             and not self._playing_dead()
         ):
             self._draw_mood_mouth(painter)
@@ -327,8 +337,13 @@ class AnimationMixin:
         elif mouth == "o":
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(QColor(20, 20, 20)))
-            d = w * 0.05
-            painter.drawEllipse(int(cx - d / 2), int(cy - d / 2), int(d), int(d))
+            if getattr(self, "_mouth_open", False):
+                level = min(max(float(getattr(self, "_mouth_level", 1.0) or 0.0), 0.0), 1.0)
+                dw = w * (0.04 + 0.025 * level)
+                dh = w * (0.025 + 0.045 * level)
+            else:
+                dw = dh = w * 0.05
+            painter.drawEllipse(int(cx - dw / 2), int(cy - dh / 2), int(dw), int(dh))
         painter.restore()
 
     def _draw_x_eyes(self, painter: QPainter) -> None:
@@ -425,9 +440,11 @@ class AnimationMixin:
             elif mouth == "o":
                 painter.setBrush(QBrush(QColor(20, 20, 20)))
                 if is_speaking_open and FACE_MOUTH.get(face_mood) == "smile":
+                    level = min(max(float(getattr(self, "_mouth_level", 1.0) or 0.0), 0.0), 1.0)
+                    chord_h = 3 + round(5 * level)
                     pen = QPen(QColor(20, 20, 20), 1.5)
                     painter.setPen(pen)
-                    painter.drawChord(int(cx - 5), int(cy + 5), 10, 6, 180 * 16, 180 * 16)
+                    painter.drawChord(int(cx - 5), int(cy + 5), 10, chord_h, 180 * 16, 180 * 16)
                 elif is_speaking_open and face_mood == "shocked":
                     painter.setPen(Qt.NoPen)
                     painter.drawEllipse(int(cx - 3), int(cy + 5), 6, 7)
@@ -456,7 +473,9 @@ class AnimationMixin:
         elif thinking:
             accent = QColor(255, 205, 110, 75)
         else:
-            base = _LISTEN_GLOW.get(self.mood, _LISTEN_GLOW.get("happy", (255, 158, 196)))
+            active_mood = getattr(self, "_performance_mood", None) or self.mood
+            glow_mood = active_mood if active_mood in _LISTEN_GLOW else _GLOW_ALIAS.get(active_mood, self.mood)
+            base = _LISTEN_GLOW.get(glow_mood, _LISTEN_GLOW.get("happy", (255, 158, 196)))
             if hasattr(self, "worker") and hasattr(self.worker, "state") and hasattr(self.worker.state, "needs"):
                 base = mood_bias.glow_tint(base, self.worker.state.needs)
             accent = QColor(*base, 70)

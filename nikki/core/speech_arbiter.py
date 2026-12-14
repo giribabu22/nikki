@@ -72,6 +72,7 @@ class SpeechSignals:
     muted: bool = False
     question_pending: bool = False
     input_quiet_s: float | None = None
+    deep_focus: bool = False
     ambient_gap_s: float = AMBIENT_SPEECH_GAP_S
     min_beat_gap_s: float = MIN_BEAT_GAP_S
     typing_pause_s: float = TYPING_PAUSE_S
@@ -91,6 +92,7 @@ class SpeechRequest:
     created_at: float = 0.0
     after_away: bool = False
     has_thread: bool = False
+    allow_during_focus: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,11 @@ def hold_reason(request: SpeechRequest, signals: SpeechSignals) -> tuple[str, st
         return "muted", "I stayed quiet because I am muted."
     if signals.focus_mode in _QUIET_FOCUS_MODES:
         return "fullscreen", "I stayed quiet because you are in fullscreen or watching video."
-    if signals.goal == _GOAL_SUPPORT_FOCUS and request.urgency < URGENT:
+    if (
+        (signals.goal == _GOAL_SUPPORT_FOCUS or signals.deep_focus)
+        and not request.allow_during_focus
+        and request.urgency < URGENT
+    ):
         return "user_focused", "I stayed quiet because you are focused."
     if (
         request.urgency < URGENT
@@ -252,6 +258,8 @@ class SpeechArbiter:
                 return SpeechVerdict(False, "music_playing", "I stayed quiet because music is playing.")
             if not signals.director_may_quip:
                 return SpeechVerdict(False, "director_mode", "I stayed quiet because it doesn't fit what I'm doing right now.")
+            if signals.deep_focus:
+                return SpeechVerdict(False, "user_focused", "I stayed quiet because you are focused.")
             if not signals.chatter_ok:
                 return SpeechVerdict(False, "user_working", "I stayed quiet because you are busy working.")
             if signals.input_quiet_s is not None and signals.input_quiet_s < signals.typing_pause_s:

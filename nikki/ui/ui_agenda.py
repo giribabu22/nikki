@@ -66,6 +66,7 @@ class AgendaMixin:
             muted=state.muted,
             question_pending=open_question is not None and now - open_question.opened_at < _QUESTION_GRACE_S,
             input_quiet_s=session_watch.idle_seconds(),
+            deep_focus=getattr(getattr(state, "situation", None), "focus_state", None) == "deep",
         )
 
     def _run_agenda(self, **_ignored) -> None:
@@ -98,8 +99,11 @@ class AgendaMixin:
         )
         debug_log.log("decision", event="agenda", reason=verdict.reason, detail=delivery.reason, text=delivery.text)
         agenda.delivered(delivery.proposals)
+        announcer = getattr(self.worker.state, "daily_announcer", None)
         log = getattr(self.worker.state, "suggestions", None)
         for proposal in delivery.proposals:
+            if announcer is not None and hasattr(announcer, "mark_delivered") and proposal.source in ("briefing", "recap"):
+                announcer.mark_delivered(proposal.source)
             if log is not None and proposal.data.get("suggestion"):
                 log.mark_shown(proposal.data["suggestion"])
         if delivery.thread is not None:

@@ -131,7 +131,8 @@ Item {
 
         Node {
             id: characterRoot
-            y: root.hop * 1.9
+            // Michelle's Mixamo mesh has no mouth morphs or jaw bone; speech modulates lift/breath with talkBob and glow.
+            y: root.hop * 1.9 + root.voiceLevel * 0.012
             
             eulerRotation: Qt.vector3d(0, root.targetYRotation, root.tiltAngle)
 

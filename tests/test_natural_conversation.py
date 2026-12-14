@@ -89,6 +89,13 @@ def test_json_without_a_speech_key_is_never_read_out_raw(monkeypatch):
     assert [s for s, _ in _stream(monkeypatch, '{"text": "oops", "mood": 3}', 4) if s] == []
 
 
+def test_short_preamble_before_json_is_not_spoken_and_emotion_normalizes(monkeypatch):
+    reply = 'Sure: {"emotion": "thoughtful", "speech": "Let me think about that! That is an interesting angle."}'
+    results = _stream(monkeypatch, reply, 5)
+    assert [s for s, _ in results if s] == ["Let me think about that!", "That is an interesting angle."]
+    assert [e for _, e in results if e] == ["curious"]
+
+
 @pytest.mark.parametrize("phrase", [
     "my commute was brutal today",
     "the mutex keeps deadlocking",
@@ -419,4 +426,4 @@ def test_a_multi_turn_chat_keeps_continuity(monkeypatch):
     assert seen[3][1][-2:] == ["Wait, it broke twice? What happened the second time?", "yeah"]
     final = [m["content"] for m in state.conversation.build_history()]
     assert len(final) == 10 and len(set(final)) == 10
-    assert ("llm_emotion", {"emotion": "sad"}) in state.bus.events
+    assert ("llm_emotion", {"emotion": "nervous"}) in state.bus.events

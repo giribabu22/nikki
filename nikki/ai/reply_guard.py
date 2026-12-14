@@ -13,7 +13,9 @@ _STATES = (
 _CLAIMS = tuple(re.compile(p, re.IGNORECASE) for p in (
     rf"\b(?:is|are) now {_STATES}\b",
     r"\bshould (?:now )?be back (?:where|to|on|up|in)\b",
-    r"^(?:confirmed|done|all set|all done|there you go|there we go)\s*[!.]",
+    r"^confirmed\s*[!.]",
+    r"^(?:done|all set|all done|there you go|there we go)\s*[!.]\s+"
+    r"(?:(?:it|that)(?:'s| is)|your\b|the\b|i(?:'ve| have)\b|everything(?:'s| is)\b)",
     r"\bi(?:'ve| have)?(?: just| now| already)? (?:opened|reopened|launched|relaunched|restarted|restored|recovered"
     r"|closed|minimi[sz]ed|maximi[sz]ed|muted|unmuted|scheduled|emailed|installed|uninstalled|downloaded|uploaded)"
     r"\b(?! up\b)(?! my\b)(?! myself\b)",
@@ -21,7 +23,7 @@ _CLAIMS = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\bi(?:'ve| have)?(?: just| now| already)? (?:turned|switched) (?:on|off|up|down) (?:the|your)\b",
     r"\bi(?:'ve| have)?(?: just| now| already)? (?:brought|pulled) (?:back|up) (?:it|that|chrome|the|your)\b",
     r"\b(?:let me|i'?ll|i will|i'?m going to|i am going to) (?:do|handle|take care of|sort out|get on) (?:that|it|this)"
-    r"\b(?! (?:math|sum|calculation)\b)",
+    r"\b(?! (?:math|sum|calculation|breakup|mess|feeling|feelings|thoughts|emotion|emotions|pain|grief|stress|day|week|life|on my own|myself)\b)",
     r"^(?:(?:okay|ok|alright|sure(?: thing)?|got it|you got it)[,!.]?\s+)?on it\b",
     r"^(?:(?:okay|ok|alright|sure(?: thing)?|got it|on it)[,!.]?\s+)?(?:i'?m |i am )?(?:now )?(?:opening|reopening|launching"
     r"|restarting|restoring|recovering|closing|minimi[sz]ing|maximi[sz]ing|muting|unmuting|scheduling"
@@ -43,10 +45,12 @@ _FILLER = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"|do for you)\b",
     r"\bhow (?:can|may) i (?:help|assist)\b",
     r"\b(?:i'?m|i am) (?:always )?here to (?:help|assist)\b",
+    r"\b(?:always )?happy to (?:help|assist)\b",
+    r"\bglad i could (?:help|assist)\b",
     r"\blet me know if (?:you need|there'?s) (?:anything|any)\b",
     r"\bhope (?:this|that) helps\b",
 ))
-_FILLER_MAX_WORDS = 18
+_FILLER_MAX_WORDS = 35
 
 _NAME = r"(?:nikki|nicky|niki|nicki|nikky|nikkei)"
 _SELF_POSSESSIVE_OK = (
@@ -64,14 +68,17 @@ _OUT_OF_CHARACTER = tuple(re.compile(p, re.IGNORECASE) for p in (
     rf"\bboth (?:{_NAME}|nick)\b",
     r"\b(?:i'?m|i am)(?: just| only| actually| really| more like| basically| simply)* (?:a|an|your)"
     r"(?: [\w-]+){0,3} (?:chat ?bot|language model|ai model|ai program|computer program|virtual assistant"
-    r"|digital assistant|assistant program)\b",
+    r"|digital assistant|assistant program|virtual companion|digital companion|ai companion)\b",
     r"\b(?:i'?m|i am)(?: just| only| actually| really| basically| simply)* (?:a|an|your)"
-    r"(?: (?:intelligent|smart|friendly|helpful|virtual|digital|ai|simple|little|computer|conversational))*"
-    r" (?:bot|ai|assistant|program)\b",
+    r"(?: (?:intelligent|smart|friendly|helpful|virtual|digital|ai|simple|little|computer|conversational|large))*"
+    r" (?:bot|ai|assistant|program|language model)\b",
+    r"\b(?:i'?m|i am)(?: just| only| merely)? (?:software|code|a script|an algorithm)\b",
+    r"\bi (?:don'?t|do not) have (?:personal )?(?:feelings|emotions|a body|a physical body|consciousness)\b",
+    r"\b(?:my|the) (?:developers|creators|programmers|engineers)\b",
     r"\b(?:i'?m|i am|i was) (?:designed|programmed|built|trained) to\b",
     r"\bmy (?:main |primary |sole )?purpose is\b",
     r"\bmy (?:speech|emotion) (?:is|field)\b",
-    r"\bas an? (?:ai|language model|chat ?bot|virtual assistant|digital assistant)\b",
+    r"\bas an? (?:ai|language model|large language model|chat ?bot|virtual assistant|digital assistant|virtual companion)\b",
     r"\bchat ?bot (?:chat ?bot|assistant)\b",
 ))
 
@@ -85,8 +92,34 @@ HONEST_LINES = (
     "Hold on, I didn't actually do that. Can you tell me again what you need?",
 )
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+_ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "approx", "etc"})
 _JUNK_LINE = re.compile(r"^\s*(?:null|none|undefined|n/a)\s*(?:\n|$)", re.IGNORECASE)
+
+
+def _split_sentences(text: str) -> list[str]:
+    """Split text into sentences without breaking on common abbreviations (Dr., e.g., etc.)."""
+    raw = (text or "").strip()
+    if not raw:
+        return []
+    parts = re.split(r"([.!?]+(?:\s+|$))", raw)
+    sentences: list[str] = []
+    current = ""
+    for part in parts:
+        if not part:
+            continue
+        current += part
+        if re.search(r"[.!?]+(?:\s+|$)", part):
+            s_clean = current.strip()
+            words = s_clean.split()
+            last_word = words[-1].rstrip(".!?").lower() if words else ""
+            if last_word in _ABBREVIATIONS:
+                continue
+            if s_clean:
+                sentences.append(s_clean)
+            current = ""
+    if current.strip():
+        sentences.append(current.strip())
+    return sentences or [raw]
 
 
 def is_action_claim(sentence: str) -> bool:
@@ -156,7 +189,7 @@ class ReplyGuard:
 def clean(text: str, rng: random.Random | None = None) -> str:
     guard = ReplyGuard(rng)
     lines: list[str] = []
-    for sentence in _SENTENCE_SPLIT.split(text.strip()):
+    for sentence in _split_sentences(text):
         lines.extend(guard.check(sentence))
     lines.extend(guard.finish())
     return " ".join(lines)

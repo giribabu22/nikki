@@ -40,6 +40,14 @@ _MOOD_DELIVERY: dict[str, tuple[float, float, str | None]] = {
     "shocked": (1.15, 1.0, "high pitch"),
     "sleepy": (0.75, 0.85, "low pitch"),
     "grumpy": (1.0, 0.9, "low pitch"),
+    "sad": (0.85, 0.85, "low pitch"),
+    "empathetic": (0.92, 0.94, None),
+    "thoughtful": (0.90, 0.95, "low pitch"),
+    "surprised": (1.15, 1.04, "high pitch"),
+    "confused": (0.96, 0.98, None),
+    "concerned": (0.92, 0.95, "low pitch"),
+    "angry": (1.06, 1.08, "low pitch"),
+    "neutral": (1.0, 1.0, None),
 }
 
 _SPEED_MIN, _SPEED_MAX = 0.5, 1.6

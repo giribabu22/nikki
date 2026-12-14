@@ -151,12 +151,13 @@ class ThreadStore:
 
 
 _UNSURE = ("not sure", "don't know", "dont know", "maybe")
-_NO = ("no", "nope", "nah", "not now", "not yet", "later", "no thanks", "not really",
+_NO = ("no", "nope", "nah", "not now", "not yet", "no thanks", "not really",
        "i'm good", "im good", "skip", "don't", "dont", "do not", "pass")
 _YES = ("yes", "yeah", "yep", "yup", "sure", "okay", "ok", "alright", "all right", "of course",
         "definitely", "absolutely", "go ahead", "why not", "sounds good", "good idea",
         "let's do it", "lets do it", "let's go", "please")
 _LATER = ("later", "snooze", "not yet", "not now", "remind me again", "in a bit", "give me")
+_SNOOZE = ("later", "snooze", "remind me again", "in a bit", "give me")
 _DONE = ("done", "did it", "i did", "finished", "already", "completed", "took care")
 _CANCEL = ("never mind", "nevermind", "cancel", "forget it", "nothing")
 
@@ -180,6 +181,12 @@ def parse_yes_no(text: str) -> bool | None:
     if _has_any(text, _YES):
         return True
     return None
+
+
+def parse_later(text: str) -> bool:
+    """True when the user asks to snooze/defer an offer ("later", "snooze",
+    "in 10 minutes", "maybe in 10 minutes") rather than declining outright."""
+    return _has_any(text, _SNOOZE) or bool(re.search(r"\bin \d+|\bminutes?\b", text.lower()))
 
 
 def parse_done_or_later(text: str) -> str | None:

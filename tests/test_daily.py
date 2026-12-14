@@ -314,3 +314,38 @@ def test_weather_line_is_cached_and_rejects_error_pages(monkeypatch):
     assert len(calls) == 1
     assert info.weather_line("Nowhere") is None
     info._weather_cache.clear()
+
+
+def test_yesterday_lines_detects_user_expressed_cues(tmp_path):
+    from nikki.ai.session_journal import SessionJournal
+
+    morning = datetime(2026, 12, 14, 8, 30)
+    yday_ts = (morning - timedelta(days=1)).timestamp()
+    j = SessionJournal(directory=tmp_path / "journal", now=yday_ts)
+    j.record("feeling", "user expressed stressed", {"mood": "nervous", "cause": "user_expressed_stressed"}, now=yday_ts)
+    state = SimpleNamespace(journal=j)
+    lines = daily._yesterday_lines(state, morning)
+    assert any("gentle pace" in line.lower() for line in lines)
+
+
+def test_peek_and_mark_first_chat_today_persists_without_clobbering_announcer(tmp_path):
+    path = tmp_path / "announcer.json"
+    bus = _FakeBus()
+    announcer = daily.DailyAnnouncer(bus=bus, path=path)
+    state = SimpleNamespace(daily_announcer=announcer)
+
+    day1_afternoon = datetime(2026, 12, 14, 16, 0)
+    assert daily.peek_first_chat_today(state, now=day1_afternoon) is True
+    assert daily.peek_first_chat_today(state, now=day1_afternoon) is True
+
+    daily.mark_chatted_today(state, now=day1_afternoon)
+    assert daily.peek_first_chat_today(state, now=day1_afternoon) is False
+
+    # DailyAnnouncer._save must preserve last_chat_date
+    announcer.check(datetime(2026, 12, 14, 23, 30))
+    assert daily.peek_first_chat_today(state, now=day1_afternoon) is False
+
+    # Reloaded announcer still sees chatted date for day 1, and True on day 2
+    reloaded = SimpleNamespace(daily_announcer=daily.DailyAnnouncer(bus=bus, path=path))
+    assert daily.peek_first_chat_today(reloaded, now=day1_afternoon) is False
+    assert daily.peek_first_chat_today(reloaded, now=datetime(2026, 12, 15, 13, 0)) is True

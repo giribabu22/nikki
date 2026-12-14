@@ -211,4 +211,50 @@ def test_system_doctor_and_wizard():
     wiz.deleteLater()
 
 
+def test_app_window_mute_sync_and_companion_status(monkeypatch):
+    from datetime import datetime, timedelta
+    from nikki.core import settings
+
+    app = _get_app()
+    bus = EventBus()
+    worker_mock = MagicMock()
+    worker_mock.bus = bus
+    worker_mock.state.appearance.avatar_3d_model = "girl"
+    worker_mock.state.appearance.skin_name = "original"
+    worker_mock.state.appearance.size_scale = 1.0
+    worker_mock.state.muted = False
+    worker_mock.state.muted_by_meeting = True
+    worker_mock.state.focus_until = datetime.now() + timedelta(minutes=10)
+    worker_mock.state.mood = "curious"
+    worker_mock.state.gestures.running = False
+    worker_mock.conversation_mode = True
+
+    win = NikkiAppWindow(worker=worker_mock)
+    assert "Curious" in win._companion_mood_lbl.text()
+
+    win._mute_chk.setChecked(True)
+    app.processEvents()
+    assert worker_mock.state.muted is True
+    assert worker_mock.state.focus_until is None
+    assert "Muted" in win._companion_mood_lbl.text()
+
+    worker_mock.state.muted = False
+    bus.publish("mute_changed", muted=False)
+    app.processEvents()
+    assert win._mute_chk.isChecked() is False
+
+    worker_mock.state.mood = "happy"
+    bus.publish("emotion_update")
+    bus.publish("state_changed", status="listening")
+    app.processEvents()
+    assert "Happy" in win._companion_mood_lbl.text()
+    assert "Listening" in win._companion_mood_lbl.text()
+
+    saved = []
+    monkeypatch.setattr(settings, "save", lambda k, v: saved.append((k, v)))
+    win._thinking_sounds_chk.setChecked(not win._thinking_sounds_chk.isChecked())
+    assert saved and saved[-1][0] == "NIKKI_THINKING_SOUNDS"
+    win.close()
+
+
 

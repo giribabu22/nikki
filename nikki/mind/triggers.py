@@ -460,6 +460,25 @@ def build_context(state, now: datetime) -> SuggestionContext:
                     break
         except Exception:
             research_goal = None
+    tidy_folder: str | None = None
+    tidy_count = 0
+    try:
+        from pathlib import Path
+        from nikki.core import permissions
+
+        if permissions.is_granted("personal_info"):
+            raw_dir = getattr(state, "tidy_dir", None)
+            folder_path = Path(raw_dir) if raw_dir is not None else (Path.home() / "Downloads")
+            if folder_path.is_dir():
+                tidy_folder = folder_path.name
+                tidy_count = sum(
+                    1
+                    for p in folder_path.iterdir()
+                    if not p.name.startswith(".") and p.name.lower() not in ("desktop.ini", "thumbs.db")
+                )
+    except Exception:
+        tidy_folder, tidy_count = None, 0
+
     return SuggestionContext(
         now=now, situation=getattr(state, "situation", None), meetings=agenda,
         planned_unfinished=planned_open,
@@ -468,6 +487,8 @@ def build_context(state, now: datetime) -> SuggestionContext:
         work_start=prefs.work_start, work_end=prefs.work_end, open_task_texts=[i["text"] for i in open_items],
         tracked_projects=tracked, horizon_goals=horizon, project_last_active=last_active,
         research_goal=research_goal,
+        tidy_folder=tidy_folder,
+        tidy_file_count=tidy_count,
     )
 
 
@@ -603,12 +624,16 @@ def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, ev
     restraint and the mutes. Falls back to a plain proposal when there is no
     log. Returns whether it was queued."""
     import time
+    from nikki.core import orchestrator
 
     queue = getattr(state, "agenda", None)
     if queue is None:
         return False
-    log = getattr(state, "suggestions", None)
     stamp = time.time() if now is None else now
+    guards_ok, guard_reason = orchestrator.proactive_guards_ok(state, stamp, allow_during_focus=False)
+    if not guards_ok and (guard_reason != "quiet_hours" or now is not None):
+        return False
+    log = getattr(state, "suggestions", None)
     data: dict = {}
     context: dict = {}
     if log is not None:

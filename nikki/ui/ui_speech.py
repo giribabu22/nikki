@@ -445,16 +445,21 @@ class SpeechMixin:
         if perf is not None and started is None:
             self._performance_mood = None
         if perf is not None and started is not None:
+            now = time.monotonic()
             if perf is not self._active_performance:
                 self._active_performance = perf
                 self._last_shown_speech = perf.text
                 hold_s = min(_SPEECH_DISPLAY_MAX_S, max(_SPEECH_DISPLAY_MIN_S, perf.duration_s + _SPEECH_DISPLAY_PAD_S))
                 self._speech_hide_timer.start(int(hold_s * 1000))
-                if perf.body:
+                last_body = getattr(self, "_last_perf_body", None)
+                last_live = getattr(self, "_last_perf_live_at", 0.0)
+                same_streamed_flourish = bool(perf.body and perf.body == last_body and (now - last_live) < 1.5)
+                if perf.body and not same_streamed_flourish:
                     self._play_performance_body(perf.body, intensity=perf.intensity or 1.0)
+                self._last_perf_body = perf.body
                 self._performance_mood = perf.mood
-            elapsed = time.monotonic() - started
-            self._update_speech_text(performance.revealed_text(perf, elapsed))
+            self._last_perf_live_at = now
+            self._update_speech_text(performance.revealed_text(perf, heard_s))
             return
         if tts.is_busy() and tts.voice_available():
             return
@@ -474,6 +479,18 @@ class SpeechMixin:
         "apology": "APOLOGY",
         "stretch": "STRETCH",
         "turn": "TURN",
+        "bow": "BOW",
+        "agree": "BOW",
+        "nod": "BOW",
+        "dance": "DANCE",
+        "celebrate": "CHEER",
+        "sulk": "SAD",
+        "shrug": "APOLOGY",
+        "tilt_head": "TURN",
+        "surprised": "SHOCKED",
+        "spin": "TURN",
+        "slide": "TURN",
+        "die": "SLEEPY",
     }
 
     def _play_performance_body(self, body: str, intensity: float = 1.0) -> None:
@@ -485,7 +502,7 @@ class SpeechMixin:
         flourish), being held, a walk, a dance, or another gesture already
         mid-play -- a line spoken over any of those just keeps the existing
         pose, exactly as before."""
-        if body == "jump":
+        if body in ("jump", "bounce"):
             self._admit_beat("hop", reactive=True)
             self._bounce_start = time.monotonic()
             self._bounce_intensity = intensity
@@ -499,10 +516,21 @@ class SpeechMixin:
             or self._action in _ONE_SHOT_BODY_ACTIONS
         ):
             return
-        clip = getattr(sprites, self._BODY_CLIP_ATTR[body], None) if body in self._BODY_CLIP_ATTR else None
-        if not clip:
+        clip_attr = self._BODY_CLIP_ATTR.get(body)
+        if not clip_attr:
             return
-        if not self._admit_beat(body, reactive=True):
+        clip = getattr(sprites, clip_attr, None)
+        has_3d = getattr(self, "_avatar_3d", None) is not None
+        if not clip:
+            if not has_3d:
+                return
+            clip = sprites.IDLE
+        if has_3d:
+            action_name = "agree" if body == "nod" else ("dead" if body == "die" else body)
+        else:
+            alias = performance.BODY_ACTION_ALIASES.get(body, body)
+            action_name = "bow" if alias == "agree" else ("turn" if alias == "spin" else alias)
+        if not self._admit_beat(action_name, reactive=True):
             return
         was_sitting = self._sitting
         self._sitting = False
@@ -511,7 +539,7 @@ class SpeechMixin:
             if was_sitting:
                 self._settle_sitting()
 
-        self._set_action(body, clip, on_done=_after_one_shot)
+        self._set_action(action_name, clip, on_done=_after_one_shot)
 
     def _show_user_speech(self, text: str) -> None:
         """Display what the user said in the SpeechBubble so they immediately see
@@ -677,6 +705,7 @@ class SpeechMixin:
             muted=bool(getattr(state, "muted", False)),
             question_pending=open_q is not None and (now - open_q.opened_at) < 120.0,
             input_quiet_s=session_watch.idle_seconds(),
+            deep_focus=getattr(getattr(state, "situation", None), "focus_state", None) == "deep",
         )
 
     def _queue_ambient_cause(self, source: str, cause: str) -> None:
@@ -712,6 +741,16 @@ class SpeechMixin:
         the HUD's lines-per-hour."""
         self._last_ambient_speech_at = time.monotonic()
         debug_log.log("speech", spoke=True, reason=reason, text=text)
+        worker = getattr(self, "worker", None)
+        if worker is not None and not getattr(worker, "_in_conversation", False):
+            state = getattr(worker, "state", None)
+            threads_store = getattr(state, "threads", None)
+            has_thread = threads_store is not None and threads_store.active() is not None
+            if not has_thread:
+                if state is not None and hasattr(state, "suppress_question_for"):
+                    state.suppress_question_for(text)
+                if hasattr(worker, "_suppress_question_for"):
+                    worker._suppress_question_for(text)
         agenda = getattr(getattr(self.worker, "state", None), "agenda", None)
         if agenda is not None:
             agenda.note_unprompted()

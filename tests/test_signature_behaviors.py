@@ -46,3 +46,11 @@ def test_chance_never_negative():
 
 def test_category_without_trait_bias_uses_flat_base_chance():
     assert signature_behaviors._chance("unmapped_category", {}) == 0.3
+
+
+def test_extended_categories_return_signature_lines():
+    rng = random.Random()
+    rng.random = lambda: 0.0
+    for category in ("status", "proactive", "caring"):
+        line = signature_behaviors.maybe_signature_line(category, {"helpful": 1.0, "curious": 1.0}, rng=rng)
+        assert line in character.NIKKI.signature_phrases[category]

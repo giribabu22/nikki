@@ -92,6 +92,8 @@ class EpisodicMemoryStore:
         losses = sum(1 for e in entries if e["kind"] == "game_loss")
         milestones = [e["content"] for e in entries if e["kind"] == "milestone"]
         interviews = [e["content"] for e in entries if e["kind"] == "interview"]
+        meetings = [e["content"] for e in entries if e["kind"] == "meeting"]
+        conversations = [e["content"] for e in entries if e["kind"] == "conversation"]
         bits = []
         games_played = wins + losses
         if games_played:
@@ -102,7 +104,22 @@ class EpisodicMemoryStore:
             else:
                 bits.append(f"we played {games_played} game{'s' if games_played != 1 else ''}")
         bits.extend(interviews)
+        bits.extend(meetings[-3:])
         bits.extend(milestones)
+        if conversations:
+            seen_topics: list[str] = []
+            for raw in reversed(conversations):
+                cleaned = " ".join(str(raw).split()).strip(" .")
+                if not cleaned:
+                    continue
+                if len(cleaned) > 80:
+                    cleaned = cleaned[:77].rstrip() + "..."
+                if cleaned.lower() not in {t.lower() for t in seen_topics}:
+                    seen_topics.append(cleaned)
+                if len(seen_topics) >= 3:
+                    break
+            if seen_topics:
+                bits.append(f"we talked about {', '.join(reversed(seen_topics))}")
         if not bits:
             return "Nothing notable happened recently."
         return "Lately, " + "; ".join(bits) + "."

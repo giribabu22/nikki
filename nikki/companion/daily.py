@@ -59,9 +59,11 @@ from nikki.ai import session_journal
 from nikki.ai.needs import describe_needs
 from nikki.ai.routine import bucket_for_hour, care_prompt_for, normalize_phase
 from nikki.core.save import load_json, save_json_atomic
+from nikki.mind.digests import _TOUGH_CAUSES
 
 DAILY_ANNOUNCER_FILE = DATA_DIR / "daily_announcer.json"
 TALLY_FILE = DATA_DIR / "tally.json"
+SESSION_TRACKER_FILE = DATA_DIR / "session_tracker.json"
 LONG_SESSION_FILE = DATA_DIR / "long_session.json"
 
 
@@ -145,7 +147,7 @@ def _yesterday_lines(state, now: datetime) -> list[str]:
         if left:
             lines.append(f"You snoozed {left[-1]} yesterday and never got back to it.")
         tough_yesterday = any(
-            (f.get("cause") or "") in ("user_crisis", "user_distress", "user_sad", "user_tired")
+            (f.get("cause") or "") in _TOUGH_CAUSES
             for f in (y.get("feelings") or [])
             if isinstance(f, dict)
         )
@@ -352,29 +354,89 @@ def water_count_today(now: datetime | None = None) -> int:
 
 
 class SessionTracker:
-    """Publishes "break_suggested" once BREAK_INTERVAL_MIN worth of 60s
-    background ticks have passed since the last nudge (or the last
-    explicit break). Purely tick-driven -- no wall-clock reads -- so tests
-    can drive it deterministically with synthetic ticks."""
+    """Publishes "break_suggested" once BREAK_INTERVAL_MIN (or work_prefs.break_every_min)
+    worth of active 60s background ticks have passed since the last nudge or break.
+    Pauses while the user is away/idle and optionally persists same-day ticks."""
 
-    def __init__(self, bus=None, interval_min: float | None = None) -> None:
+    def __init__(
+        self,
+        bus=None,
+        interval_min: float | None = None,
+        *,
+        path=None,
+        availability=None,
+        factor: float = 1.0,
+        respect_work_prefs: bool = False,
+    ) -> None:
         self._bus = bus
         self._interval_min = BREAK_INTERVAL_MIN if interval_min is None else interval_min
-        self._ticks = 0
+        self._respect_work_prefs = respect_work_prefs or (interval_min is None)
+        self._factor = factor
+        self._path = path
+        self._availability = availability
+        self._paused_flags = {"locked": False, "idle": False, "camera_absent": False}
+        self._ticks = self._load_ticks()
 
-    def subscribe_to(self, bus) -> None:
+    def _effective_interval_min(self) -> float:
+        if self._respect_work_prefs:
+            try:
+                from nikki.mind import work_prefs
+
+                prefs = work_prefs.load()
+                if work_prefs.PREFS_FILE.exists() or prefs.break_every_min != work_prefs.WorkPrefs.break_every_min:
+                    return max(1.0, float(prefs.break_every_min) * float(self._factor))
+            except Exception:
+                pass
+        return max(1.0, float(self._interval_min))
+
+    def _load_ticks(self) -> int:
+        if self._path is None:
+            return 0
+        data = load_json(self._path, {})
+        if not isinstance(data, dict):
+            return 0
+        today = datetime.now().date().isoformat()
+        if data.get("date") != today:
+            return 0
+        try:
+            raw = int(data.get("ticks", 0))
+        except (TypeError, ValueError):
+            return 0
+        cap = max(0, int(self._effective_interval_min()) - 1)
+        return max(0, min(raw, cap))
+
+    def _save_ticks(self) -> None:
+        if self._path is None:
+            return
+        save_json_atomic(self._path, {"date": datetime.now().date().isoformat(), "ticks": self._ticks})
+
+    def is_paused(self) -> bool:
+        if self._availability is not None:
+            return bool(getattr(self._availability, "away", False) or getattr(self._availability, "idle", False))
+        return any(self._paused_flags.values())
+
+    def subscribe_to(self, bus, availability=None) -> None:
         self._bus = bus
+        if availability is not None:
+            self._availability = availability
         bus.subscribe("background_tick", lambda **_ignored: self.tick())
+        if self._availability is None:
+            bus.subscribe("session_locked", lambda locked=False, **_: self._paused_flags.__setitem__("locked", bool(locked)))
+            bus.subscribe("idle_state", lambda idle=False, **_: self._paused_flags.__setitem__("idle", bool(idle)))
+            bus.subscribe("presence_state", lambda present=True, **_: self._paused_flags.__setitem__("camera_absent", not present))
 
-    def tick(self) -> bool:
-        """One 60s tick. Returns True (and publishes break_suggested) the
-        tick the threshold is crossed, then resets to count the next
-        interval."""
+    def tick(self, paused: bool | None = None) -> bool:
+        """One 60s tick. Pauses when away/idle. Returns True (and publishes
+        break_suggested) when the active interval is crossed, then resets."""
+        if self.is_paused() if paused is None else paused:
+            return False
         self._ticks += 1
-        if self._ticks * 1.0 < self._interval_min:
+        if self._ticks * 1.0 < self._effective_interval_min():
+            self._save_ticks()
             return False
         minutes = self._ticks
         self._ticks = 0
+        self._save_ticks()
         if self._bus is not None:
             self._bus.publish("break_suggested", minutes=minutes)
         return True
@@ -383,6 +445,47 @@ class SessionTracker:
         """Called when the user says they took a break -- restarts the
         count instead of waiting out the rest of the current interval."""
         self._ticks = 0
+        self._save_ticks()
+
+
+def _resolve_now(now: datetime | float | None) -> datetime:
+    if now is None:
+        return datetime.now()
+    if isinstance(now, (int, float)):
+        return datetime.fromtimestamp(now)
+    return now
+
+
+def _chat_date_path(state=None):
+    announcer = getattr(state, "daily_announcer", None)
+    return getattr(announcer, "_path", None) or DAILY_ANNOUNCER_FILE
+
+
+def peek_first_chat_today(state=None, now: datetime | float | None = None) -> bool:
+    """Read-only: True when no chat turn has been marked yet on this calendar day."""
+    today = _resolve_now(now).date().isoformat()
+    path = _chat_date_path(state)
+    data = load_json(path, {})
+    last_chat = data.get("last_chat_date") if isinstance(data, dict) else None
+    if last_chat is None:
+        announcer = getattr(state, "daily_announcer", None)
+        last_chat = getattr(announcer, "_last_chat_date", None)
+    return last_chat != today
+
+
+def mark_chatted_today(state=None, now: datetime | float | None = None) -> None:
+    """Persist today's calendar date as having had a chat turn in DAILY_ANNOUNCER_FILE."""
+    today = _resolve_now(now).date().isoformat()
+    path = _chat_date_path(state)
+    data = load_json(path, {})
+    if not isinstance(data, dict):
+        data = {}
+    announcer = getattr(state, "daily_announcer", None)
+    if data.get("last_chat_date") != today:
+        data["last_chat_date"] = today
+        save_json_atomic(path, data)
+    if announcer is not None:
+        announcer._last_chat_date = today
 
 
 class DailyAnnouncer:
@@ -400,25 +503,67 @@ class DailyAnnouncer:
         data = load_json(path, {})
         self._briefed_on = data.get("briefed_on") if isinstance(data, dict) else None
         self._recapped_on = data.get("recapped_on") if isinstance(data, dict) else None
+        self._briefed_delivered_on = data.get("briefed_delivered_on") if isinstance(data, dict) else None
+        self._recapped_delivered_on = data.get("recapped_delivered_on") if isinstance(data, dict) else None
+        self._last_chat_date = data.get("last_chat_date") if isinstance(data, dict) else None
 
     def subscribe_to(self, bus) -> None:
         self._bus = bus
 
     def _save(self) -> None:
-        save_json_atomic(self._path, {"briefed_on": self._briefed_on, "recapped_on": self._recapped_on})
+        data = load_json(self._path, {})
+        if not isinstance(data, dict):
+            data = {}
+        data["briefed_on"] = self._briefed_on
+        data["recapped_on"] = self._recapped_on
+        if self._briefed_delivered_on is not None:
+            data["briefed_delivered_on"] = self._briefed_delivered_on
+        if self._recapped_delivered_on is not None:
+            data["recapped_delivered_on"] = self._recapped_delivered_on
+        if self._last_chat_date and "last_chat_date" not in data:
+            data["last_chat_date"] = self._last_chat_date
+        save_json_atomic(self._path, data)
 
-    def check(self, now: datetime | None = None) -> None:
-        """One tick's worth of work: publish the due event at most once per
-        day, the first tick that lands in the relevant bucket."""
+    def mark_delivered(self, kind: str, now: datetime | None = None) -> None:
+        today = (now or datetime.now()).date().isoformat()
+        if kind == "briefing":
+            self._briefed_delivered_on = today
+            self._briefed_on = today
+        elif kind == "recap":
+            self._recapped_delivered_on = today
+            self._recapped_on = today
+        self._save()
+
+    def check(self, now: datetime | None = None, agenda=None) -> None:
+        """One tick's worth of work: publish briefing/recap once per day,
+        allowing morning briefing across active daytime hours (6..16) and
+        evening recap in evening/late-evening hours (19..23, never pre-dawn),
+        and re-proposing if an earlier proposal expired undelivered."""
         now = now or datetime.now()
         today = now.date().isoformat()
-        bucket = bucket_for_hour(now.hour)
-        if bucket == "morning" and self._briefed_on != today:
+        if agenda is not None and hasattr(agenda, "pending"):
+            try:
+                pending = agenda.pending(now.timestamp())
+            except Exception:
+                pending = []
+            if (
+                self._briefed_on == today
+                and self._briefed_delivered_on != today
+                and not any(getattr(p, "source", None) == "briefing" for p in pending)
+            ):
+                self._briefed_on = None
+            if (
+                self._recapped_on == today
+                and self._recapped_delivered_on != today
+                and not any(getattr(p, "source", None) == "recap" for p in pending)
+            ):
+                self._recapped_on = None
+        if 6 <= now.hour < 17 and self._briefed_on != today:
             self._briefed_on = today
             self._save()
             if self._bus is not None:
                 self._bus.publish("morning_briefing_due")
-        if bucket == "night" and self._recapped_on != today:
+        if now.hour >= 19 and self._recapped_on != today:
             self._recapped_on = today
             self._save()
             if self._bus is not None:

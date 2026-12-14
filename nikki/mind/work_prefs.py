@@ -31,8 +31,8 @@ class WorkPrefs:
     break_min: int = 10
 
 
-def load(path=PREFS_FILE) -> WorkPrefs:
-    raw = load_json(path, {})
+def load(path=None) -> WorkPrefs:
+    raw = load_json(PREFS_FILE if path is None else path, {})
     if not isinstance(raw, dict):
         return WorkPrefs()
     known = {k: v for k, v in raw.items() if k in WorkPrefs.__dataclass_fields__}
@@ -42,8 +42,8 @@ def load(path=PREFS_FILE) -> WorkPrefs:
         return WorkPrefs()
 
 
-def save(prefs: WorkPrefs, path=PREFS_FILE) -> None:
-    save_json_atomic(path, asdict(prefs))
+def save(prefs: WorkPrefs, path=None) -> None:
+    save_json_atomic(PREFS_FILE if path is None else path, asdict(prefs))
 
 
 def _hour(h: str, m: str | None, suffix: str | None, fallback_pm: bool) -> float:

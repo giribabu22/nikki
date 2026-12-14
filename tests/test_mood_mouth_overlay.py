@@ -106,19 +106,40 @@ def test_sitting_uses_its_own_calibrated_mouth_offset():
     assert "drawArc" in p_idle.calls and "drawArc" in p_sit.calls
 
 
-def test_idle_gate_only_fires_on_mood_neutral_actions():
-    """_paint_accessories only calls _draw_mood_mouth for actions whose art
-    doesn't already carry a mood-specific face (idle/walk/run/sitting) --
-    turn/sit_down/stand_up/bow/dance/grumpy/etc. already show mood-distinct
-    or transitional art and shouldn't get a second, possibly-conflicting
-    mouth drawn over them. Idle, or while her voice is live (the talking
-    mouth) -- either way only over those neutral actions."""
+def test_idle_gate_allows_mood_base_clips_and_live_voice():
+    """_paint_accessories draws _draw_mood_mouth during live speech and across
+    mood base clips (_MOOD_CLIP_ACTIONS), not only _MOOD_NEUTRAL_ACTIONS."""
     import inspect
 
-    from nikki.avatar.ui_animation import _MOOD_NEUTRAL_ACTIONS
+    from nikki.avatar.ui_animation import _MOOD_CLIP_ACTIONS, _MOOD_NEUTRAL_ACTIONS
 
     assert _MOOD_NEUTRAL_ACTIONS == {"idle", "walk", "run", "sitting"}
+    assert _MOOD_NEUTRAL_ACTIONS < _MOOD_CLIP_ACTIONS
     src = inspect.getsource(ui.Bubble._paint_accessories)
-    assert '_draw_mood_mouth' in src
-    assert '(self.status == "idle" or getattr(self, "_voice_live", False))' in src
-    assert 'and self._action in _MOOD_NEUTRAL_ACTIONS' in src
+    assert "_draw_mood_mouth" in src
+    assert "_voice_live" in src
+    assert "_MOOD_CLIP_ACTIONS" in src
+
+
+def test_mouth_level_scales_2d_o_mouth_aperture():
+    b_quiet = _fake_bubble_sized("happy")
+    b_quiet._mouth_open = True
+    b_quiet._mouth_level = 0.1
+    b_loud = _fake_bubble_sized("happy")
+    b_loud._mouth_open = True
+    b_loud._mouth_level = 1.0
+
+    rects_q, rects_l = [], []
+
+    class _RectPainter(_RecordingPainter):
+        def __init__(self, out):
+            super().__init__()
+            self.out = out
+
+        def drawEllipse(self, x, y, w, h):
+            self.out.append((w, h))
+
+    b_quiet._draw_mood_mouth(_RectPainter(rects_q))
+    b_loud._draw_mood_mouth(_RectPainter(rects_l))
+    assert rects_q and rects_l
+    assert rects_l[0][0] > rects_q[0][0] and rects_l[0][1] > rects_q[0][1]

@@ -118,8 +118,15 @@ def reaction_for(app: str | None, state: Any = None) -> str | None:
     try:
         from nikki.ai import intelligence
         if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            clear_fn = getattr(intelligence, "_clear_proactive_outcome", None)
+            if callable(clear_fn):
+                clear_fn()
             opp = intelligence.evaluate_proactive_opportunity(state, "app_focused", {"app": app})
-            if opp is not None:
+            if opp is None:
+                outcome_fn = getattr(intelligence, "_last_proactive_outcome", None)
+                if callable(outcome_fn) and outcome_fn() == "llm_silent":
+                    return None
+            else:
                 should_speak = (
                     opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
                 )
@@ -635,7 +642,18 @@ def snapshot(state: Any = None, context: DesktopContext | None = None) -> Contex
 
     if state is not None:
         mood = getattr(state, "mood", None)
-        if hasattr(state, "agenda") and state.agenda is not None:
+        avail_obj = getattr(state, "availability", None)
+        in_meeting = bool(getattr(state, "meeting", None) or getattr(state, "in_meeting", False))
+        if in_meeting:
+            availability = "in_meeting"
+        elif avail_obj is not None:
+            if getattr(avail_obj, "away", False):
+                availability = "away"
+            elif getattr(avail_obj, "idle", False):
+                availability = "idle"
+            else:
+                availability = "free"
+        elif hasattr(state, "agenda") and state.agenda is not None and hasattr(state.agenda, "availability"):
             try:
                 avail = state.agenda.availability()
                 availability = avail.value if hasattr(avail, "value") else str(avail)
@@ -649,14 +667,20 @@ def snapshot(state: Any = None, context: DesktopContext | None = None) -> Contex
                 pass
         if hasattr(state, "journal") and state.journal is not None:
             try:
-                if hasattr(state.journal, "tail"):
+                if hasattr(state.journal, "recent"):
+                    recent_entries = state.journal.recent(5)
+                    recent_journal = [
+                        e.to_dict() if hasattr(e, "to_dict") else e for e in recent_entries
+                    ]
+                elif hasattr(state.journal, "tail"):
                     recent_journal = state.journal.tail(limit=5)
                 elif hasattr(state.journal, "entries"):
                     recent_journal = state.journal.entries[-5:]
             except Exception:
                 pass
-        if hasattr(state, "current_goal"):
-            current_goal = state.current_goal
+        current_goal = getattr(state, "current_goal", None) or getattr(
+            getattr(state, "daily_life", None), "current_goal", None
+        )
 
     return ContextSnapshot(
         focus_mode=focus_mode,

@@ -14,7 +14,10 @@ def store(tmp_path):
 
 @pytest.fixture
 def app():
-    return QCoreApplication.instance() or QCoreApplication([])
+    # Do not instantiate a non-GUI QCoreApplication here: it blocks QApplication
+    # creation in later widget tests within the same pytest process, and
+    # EventBus dispatches same-thread Qt signals without a QCoreApplication.
+    return QCoreApplication.instance()
 
 
 def test_record_appends_entry(store):
@@ -192,3 +195,11 @@ def test_loads_a_legacy_json_array_file(tmp_path):
     store = EpisodicMemoryStore(path=path)
     assert len(store._episodes) == 1
     assert store._episodes[0]["kind"] == "game_win"
+
+
+def test_recent_summary_includes_meetings_and_conversations(store):
+    store.record("meeting", "sprint sync: ship on Friday", now=900.0)
+    store.record("conversation", "refactor auth flow", now=950.0)
+    summary = store.recent_summary(days=1.0, now=1000.0)
+    assert "sprint sync: ship on Friday" in summary
+    assert "refactor auth flow" in summary

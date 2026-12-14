@@ -32,7 +32,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -65,14 +65,20 @@ def is_interactive_busy() -> bool:
 
 
 _CRISIS_RE = re.compile(
-    r"\b(?:want to die|don'?t want to live|end my life|end it all|hurt myself|kill myself|"
-    r"self[- ]?harm|better off dead|no reason to live|i can'?t do this anymore|cannot do this anymore|"
-    r"can'?t go on anymore)\b",
+    r"\b(?:want to die|wanna die|suicidal|commit suicide|don'?t want to live|don'?t wanna live|"
+    r"dont want to live|dont wanna live|no point(?: in)? living|wish i (?:was|were) dead|"
+    r"end my life|end it all|hurt myself|kill myself|self[- ]?harm|better off dead|no reason to live|"
+    r"i can'?t do this anymore|cannot do this anymore|can'?t take it anymore|cant take it anymore|"
+    r"can'?t go on anymore|jeena nahi|jina nahi|mar jana|mar jaung[ai]|marna chaht[ai]|"
+    r"khatam kar lu|zindagi khatam)\b",
     re.IGNORECASE,
 )
 _DISTRESS_RE = re.compile(
     r"\b(?:feel completely hopeless|nothing matters anymore|nobody cares about me|"
-    r"everything is falling apart|i feel worthless|completely empty inside)\b",
+    r"nobody understands me|everything is falling apart|i feel worthless|completely empty inside|"
+    r"feel so alone|can'?t cope|cant cope|breaking down|lost all hope|"
+    r"sab khatam|bohot akel[ai]|bahut akel[ai]|koi nahi hai mera|"
+    r"kuch samajh nahi aa raha|dil toot gaya|bohot bura lag raha)\b",
     re.IGNORECASE,
 )
 
@@ -90,22 +96,69 @@ def detect_distress(text: str) -> str | None:
     return None
 
 
+_EMOTION_MOOD_ALIASES: dict[str, str] = {
+    "sad": "nervous",
+    "sorry": "nervous",
+    "concerned": "nervous",
+    "worried": "nervous",
+    "anxious": "nervous",
+    "stressed": "nervous",
+    "empathetic": "grateful",
+    "caring": "grateful",
+    "warm": "grateful",
+    "love": "grateful",
+    "thoughtful": "curious",
+    "thinking": "curious",
+    "confused": "curious",
+    "surprised": "shocked",
+    "angry": "grumpy",
+    "annoyed": "grumpy",
+    "frustrated": "grumpy",
+    "laughing": "happy",
+    "glad": "happy",
+    "amused": "playful",
+    "tired": "sleepy",
+    "exhausted": "sleepy",
+}
+
+_EMOTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("excited", re.compile(r"\b(?:yay|awesome|congrats|celebrate|amazing|woohoo|excited|pumped|thrilled|can'?t wait|looking forward)\b", re.IGNORECASE)),
+    ("playful", re.compile(r"\b(?:playful|hehe|haha|lol|just kidding|teasing)\b", re.IGNORECASE)),
+    ("silly", re.compile(r"\b(?:silly|goofy|ridiculous|absurd|boop)\b", re.IGNORECASE)),
+    ("proud", re.compile(r"\b(?:proud|well done|great job|awesome work|impressive|nailed it)\b", re.IGNORECASE)),
+    ("grateful", re.compile(r"\b(?:thank you|thanks|appreciate|grateful|thankful)\b", re.IGNORECASE)),
+    ("shocked", re.compile(r"\b(?:shocked|surprised|wow|omg|no way|unbelievable|whoa)\b", re.IGNORECASE)),
+    ("sleepy", re.compile(r"\b(?:tired|sleepy|exhausted|good night|bedtime|going to sleep)\b", re.IGNORECASE)),
+    ("grumpy", re.compile(r"\b(?:annoyed|frustrated|ugh|this is stupid|whatever)\b", re.IGNORECASE)),
+    ("nervous", re.compile(r"\b(?:nervous|anxious|worried|stressed|scared|sorry|sad|unfortunate|tough|that sucks|bummer|disappointed|concerned|be careful|take care|i'?m here for you|take a breath)\b", re.IGNORECASE)),
+    ("curious", re.compile(r"\b(?:curious|wonder|interesting|hmm|let me think|that'?s a good question)\b", re.IGNORECASE)),
+    ("happy", re.compile(r"\b(?:happy|glad|great|wonderful|fantastic|love)\b", re.IGNORECASE)),
+)
+
+
+def normalize_emotion(emotion: str | None) -> str | None:
+    """Normalize an emotion tag into a valid moods.MOODS value, or None."""
+    if not isinstance(emotion, str):
+        return None
+    clean = emotion.strip().lower()
+    if not clean:
+        return None
+    if clean in moods.MOODS:
+        return clean
+    return _EMOTION_MOOD_ALIASES.get(clean)
+
+
 def infer_emotion(text: str) -> str | None:
     """Lightweight emotion fallback when a model skips the {"emotion", "speech"} envelope."""
-    t = (text or "").lower()
-    if not t:
+    raw = (text or "").strip()
+    if not raw:
         return None
-    if any(w in t for w in ("yay", "awesome", "congrats", "celebrate", "amazing", "woohoo")):
-        return "excited"
-    if any(w in t for w in ("haha", "lol", "teasing", "kidding", "joking", "playful")):
-        return "playful"
-    if any(w in t for w in ("sorry", "unfortunately", "tough", "i'm here for you", "take a breath")):
-        return "content"
-    if "?" in t:
+    for mood, pattern in _EMOTION_PATTERNS:
+        if pattern.search(raw):
+            return mood
+    if "?" in raw:
         return "curious"
-    if "!" in t:
-        return "happy"
-    return "content"
+    return None
 
 
 def response_length_mode() -> str:
@@ -200,6 +253,8 @@ _SMALL_SYSTEM_PROMPT = (
     + "You can check their PC, open apps, set reminders and timers, keep notes, play music, look at their screen, "
     "and search the web. "
     "The earlier messages are your real conversation with them: use them and stay on the same topic. "
+    "Talk like a real friend, never a support bot -- no 'How can I help you?' or 'Let me know if you need anything!'. "
+    "Be warm and gentle if they sound tired or down, and match Hinglish only when they use Hinglish first. "
     "Answer in one or two short, friendly sentences of plain spoken words. No JSON, no labels, no lists. "
     "If you don't know something, say so."
 )
@@ -217,12 +272,13 @@ def _for_small_model(messages: list[dict]) -> list[dict]:
 
 
 class LlmReply(NamedTuple):
-    """Structured result of _parse_structured_reply(): speech is always a
-    usable string (falling back to the model's raw text when it didn't
-    return JSON), emotion is one of moods.MOODS or None."""
+    """Structured result of _parse_structured_reply(): speech is a usable
+    string (or "" if a JSON envelope had no speech), emotion is one of
+    moods.MOODS or None, and body_action is an optional body cue."""
 
     speech: str
     emotion: str | None
+    body_action: str | None = None
 
 
 def available() -> bool:
@@ -478,15 +534,26 @@ def build_context(state, query: str | None = None) -> dict:
         except (OSError, ValueError):
             recent = []
 
-    hour = datetime.now().hour
+    now_dt = datetime.now()
+    hour = now_dt.hour
     affection = getattr(state, "affection", None)
 
     character_name = "Nikki"
     core_values: list[str] = []
+    character_likes: list[str] = []
+    character_dislikes: list[str] = []
+    character_quirks: list[str] = []
+    character_social_style = ""
+    character_boundaries: list[str] = []
     try:
         from nikki.ai.character import NIKKI
         character_name = NIKKI.name
         core_values = list(NIKKI.core_values)
+        character_likes = list(NIKKI.likes)
+        character_dislikes = list(NIKKI.dislikes)
+        character_quirks = list(NIKKI.quirks)
+        character_social_style = NIKKI.social_style
+        character_boundaries = list(NIKKI.boundaries)
     except Exception:
         pass
 
@@ -555,19 +622,27 @@ def build_context(state, query: str | None = None) -> dict:
         pass
 
     talked_about: list[str] = []
+    recent_episodes: list[str] = []
     episodic = getattr(state, "episodic_memory", None)
     if episodic is not None and hasattr(episodic, "entries_since"):
         try:
+            recent_raw = episodic.entries_since(14 * 86400)
             talked_about = [
                 f"{e['content']} ({_humanize_seconds(now - e['created_at'])})"
-                for e in episodic.entries_since(14 * 86400)
+                for e in recent_raw
                 if e.get("kind") == "conversation"
+            ][-_MAX_TOPICS:]
+            recent_episodes = [
+                f"{e['content']} ({_humanize_seconds(now - e['created_at'])})"
+                for e in recent_raw
+                if e.get("kind") in ("interview", "meeting", "milestone", "game_win", "game_loss")
             ][-_MAX_TOPICS:]
         except (KeyError, TypeError, ValueError):
             pass
     if focus is not None and not recall_all:
         journal_recent = _pick_relevant(journal_recent, focus, _RECENT_TASKS, _RELEVANT_TASKS)
         talked_about = _pick_relevant(talked_about, focus, _RECENT_TOPICS, _RELEVANT_TOPICS)
+        recent_episodes = _pick_relevant(recent_episodes, focus, _RECENT_TOPICS, _RELEVANT_TOPICS)
 
     open_thread_q: str | None = None
     threads_store = getattr(state, "threads", None)
@@ -579,9 +654,104 @@ def build_context(state, query: str | None = None) -> dict:
     current_goal = getattr(state, "current_goal", None)
     pending_reminders: list[str] = []
     reminders_store = getattr(state, "reminders", None)
-    if reminders_store and hasattr(reminders_store, "list_pending"):
+    if reminders_store and hasattr(reminders_store, "pending"):
         try:
-            pending_reminders = [r.text for r in reminders_store.list_pending()][:5]
+            for r in reminders_store.pending(now_dt)[:5]:
+                if isinstance(r, dict):
+                    what = str(r.get("what") or "").strip()
+                    if not what:
+                        continue
+                    due = r.get("due")
+                    if hasattr(due, "strftime"):
+                        due_str = (
+                            due.strftime("%I:%M %p").lstrip("0")
+                            if due.date() == now_dt.date()
+                            else due.strftime("%b %d %I:%M %p")
+                        )
+                        pending_reminders.append(f"{what} at {due_str}")
+                    elif due:
+                        pending_reminders.append(f"{what} ({due})")
+                    else:
+                        pending_reminders.append(what)
+                elif hasattr(r, "text") and r.text:
+                    pending_reminders.append(str(r.text))
+        except Exception:
+            pass
+
+    milestones_reached: list[str] = []
+    rel_mem = getattr(state, "relationship_memory", None)
+    if rel_mem is not None and hasattr(rel_mem, "all_reached"):
+        try:
+            reached = rel_mem.all_reached()
+            if isinstance(reached, dict):
+                milestones_reached = [
+                    k for k, _ts in sorted(reached.items(), key=lambda kv: kv[1])
+                ]
+        except Exception:
+            pass
+
+    yesterday_summary: str | None = None
+    digests_store = getattr(state, "digests", None)
+    if digests_store is not None and hasattr(digests_store, "load"):
+        try:
+            yd = digests_store.load((now_dt - timedelta(days=1)).date())
+            if isinstance(yd, dict):
+                y_parts: list[str] = []
+                if yd.get("tough_day"):
+                    y_parts.append("yesterday looked a bit heavy")
+                if yd.get("plan"):
+                    y_parts.append(f"yesterday's plan was {yd['plan']}")
+                proj_mins = yd.get("project_minutes") or {}
+                if isinstance(proj_mins, dict) and proj_mins:
+                    top_proj, top_min = max(proj_mins.items(), key=lambda kv: kv[1])
+                    if top_min > 0:
+                        y_parts.append(f"worked most on {top_proj} ({round(top_min)} min)")
+                accomps = [a for a in (yd.get("accomplishments") or []) if a]
+                if accomps:
+                    y_parts.append(f"accomplished: {', '.join(accomps[:3])}")
+                if y_parts:
+                    yesterday_summary = "; ".join(y_parts)
+        except Exception:
+            pass
+
+    first_chat_today = False
+    try:
+        from nikki.companion import daily as _daily
+        first_chat_today = bool(_daily.peek_first_chat_today(state, now=now_dt))
+    except Exception:
+        pass
+
+    weekly_highlights: str | None = None
+    if query and re.search(
+        r"\b(week|weekly|this week|past week|how was my|how did .* go|reflect|reflection|progress|recap|hafta|hafte)\b",
+        query,
+        re.IGNORECASE,
+    ):
+        try:
+            from nikki.mind import insights as _insights
+
+            w_summary = _insights.weekly(
+                digests_store,
+                getattr(state, "notes", None),
+                getattr(state, "goals", None),
+                now_dt,
+                getattr(state, "learning", None),
+                journal=getattr(state, "journal", None),
+            )
+            if any(
+                (
+                    w_summary.get("tasks_done"),
+                    w_summary.get("accomplishments"),
+                    w_summary.get("project_minutes"),
+                    w_summary.get("coding_minutes"),
+                    w_summary.get("breaks"),
+                    w_summary.get("meetings"),
+                    w_summary.get("interviews"),
+                    w_summary.get("tough_days"),
+                    w_summary.get("goals"),
+                )
+            ):
+                weekly_highlights = _insights.describe_weekly(w_summary)
         except Exception:
             pass
 
@@ -624,7 +794,7 @@ def build_context(state, query: str | None = None) -> dict:
     if hour in (0, 1, 2, 3, 4, 5):
         caring_signals.append(
             f"it is late night/pre-dawn ({hour:02d}:00) -- warmly notice if they "
-            "are staying up late or need rest/hydration; Nikki sleeps quietly during night hours unless helping"
+            "are staying up late or need rest or water without lecturing"
         )
     elif hour in (22, 23):
         caring_signals.append(
@@ -638,6 +808,21 @@ def build_context(state, query: str | None = None) -> dict:
         caring_signals.append(
             "it is evening -- encourage healthy unwinding and offer help wrapping up today's tasks"
         )
+
+    try:
+        from nikki.companion import daily as _daily_care
+        water_today = _daily_care.water_count_today(now=now_dt)
+        if water_today == 0 and hour >= 11:
+            caring_signals.append("no water logged yet today -- gentle hydration check if natural")
+        elif water_today > 0:
+            caring_signals.append(f"water logged today: {water_today} glass(es)")
+    except Exception:
+        pass
+    session_tracker = getattr(state, "session", None)
+    if session_tracker is not None:
+        work_min = int(getattr(session_tracker, "_ticks", 0) or 0)
+        if work_min >= 45:
+            caring_signals.append(f"continuous work session: ~{work_min} min without a logged break")
 
     if user_tone:
         tone_desc = describe_tone(user_tone)
@@ -673,6 +858,19 @@ def build_context(state, query: str | None = None) -> dict:
             )
 
     aff_level = getattr(affection, "level", None)
+    relationship_style: dict | None = None
+    pet_nickname: str | None = None
+    if aff_level:
+        try:
+            from nikki.ai import affection as _aff_mod
+            relationship_style = _aff_mod.style_for(aff_level)
+        except Exception:
+            pass
+    if aff_level == "best friend" and callable(getattr(affection, "nickname", None)):
+        try:
+            pet_nickname = affection.nickname()
+        except Exception:
+            pass
     if aff_level in ("friend", "close friend", "best friend"):
         caring_signals.append(f"relationship: {aff_level} -- speak with genuine affection, loyalty, and companionship")
 
@@ -716,8 +914,10 @@ def build_context(state, query: str | None = None) -> dict:
         "mood_cause": mood_cause,
         "memory_events": recent,
         "affection": getattr(affection, "level", None),
+        "relationship_style": relationship_style,
+        "pet_nickname": pet_nickname,
         "hour": hour,
-        "date": datetime.now().strftime("%A %d %B"),
+        "date": now_dt.strftime("%A %d %B"),
         "time_of_day": bucket_for_hour(hour),
         "routine_phase": phase_for_hour(hour),
         "recent_app": active_app,
@@ -728,11 +928,21 @@ def build_context(state, query: str | None = None) -> dict:
         "last_interaction_s": last_event_s,
         "character_name": character_name,
         "core_values": core_values,
+        "character_likes": character_likes,
+        "character_dislikes": character_dislikes,
+        "character_quirks": character_quirks,
+        "character_social_style": character_social_style,
+        "character_boundaries": character_boundaries,
         "user_name": user_name,
         "profile": profile_lines,
         "semantic_facts": semantic_facts,
         "journal_recent": journal_recent,
         "talked_about": talked_about,
+        "recent_episodes": recent_episodes,
+        "milestones_reached": milestones_reached,
+        "yesterday_summary": yesterday_summary,
+        "weekly_highlights": weekly_highlights,
+        "first_chat_today": first_chat_today,
         "plan_today": plan_today,
         "open_thread": open_thread_q,
         "current_goal": current_goal,
@@ -799,6 +1009,16 @@ def _format_context(context: dict) -> str:
     if context.get("character_name"):
         vals = ", ".join(context.get("core_values", []))
         parts.append(f"assistant: {context['character_name']} ({vals})")
+    if context.get("character_social_style"):
+        parts.append(f"style: {context['character_social_style']}")
+    if context.get("character_likes"):
+        parts.append(f"likes: {', '.join(context['character_likes'])}")
+    if context.get("character_dislikes"):
+        parts.append(f"dislikes: {', '.join(context['character_dislikes'])}")
+    if context.get("character_quirks"):
+        parts.append(f"quirks: {', '.join(context['character_quirks'])}")
+    if context.get("character_boundaries"):
+        parts.append(f"boundaries: {'; '.join(context['character_boundaries'])}")
     now_hour = context.get("hour")
     if context.get("time_of_day") and now_hour is not None:
         hour_str = f"{now_hour % 12 or 12}{'am' if now_hour < 12 else 'pm'}"
@@ -836,6 +1056,16 @@ def _format_context(context: dict) -> str:
         parts.append(f"last talked: {_humanize_seconds(context['last_interaction_s'])}")
     if context.get("affection"):
         parts.append(f"relationship tier: {context['affection']}")
+    if isinstance(context.get("relationship_style"), dict) and context["relationship_style"]:
+        rs = context["relationship_style"]
+        parts.append(
+            f"relationship style: {rs.get('formality', 'friendly')} "
+            f"(teasing={rs.get('teasing_chance', 0)}, "
+            f"personal_refs={'yes' if rs.get('personal_references') else 'no'}, "
+            f"celebration={rs.get('celebration_intensity', 'mild')})"
+        )
+    if context.get("pet_nickname"):
+        parts.append(f"warm nickname (optional, use sparingly): {context['pet_nickname']}")
     if context.get("user_name"):
         parts.append(f"the user's name: {context['user_name']}")
     if context.get("profile"):
@@ -845,6 +1075,22 @@ def _format_context(context: dict) -> str:
         parts.append(f"what you know about them: {facts_str}")
     if context.get("talked_about"):
         parts.append(f"things you've talked about: {'; '.join(context['talked_about'])}")
+    if context.get("recent_episodes"):
+        parts.append(f"recent events together: {'; '.join(context['recent_episodes'])}")
+    if context.get("milestones_reached"):
+        ms = ", ".join(m.replace("_", " ") for m in context["milestones_reached"])
+        parts.append(f"relationship milestones reached: {ms}")
+    if context.get("yesterday_summary"):
+        parts.append(f"yesterday: {context['yesterday_summary']}")
+    if context.get("weekly_highlights"):
+        parts.append(f"this week: {context['weekly_highlights']}")
+    if context.get("first_chat_today"):
+        if context.get("yesterday_summary"):
+            parts.append(
+                "first chat today: greet naturally and lightly check in once on yesterday's mood or work without lecturing"
+            )
+        else:
+            parts.append("first chat today: this is your first chat with them today -- greet naturally")
     if context.get("journal_recent"):
         parts.append(f"what you did together lately: {'; '.join(context['journal_recent'])}")
     if context.get("plan_today"):
@@ -999,6 +1245,11 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
             sent = dict(payload, messages=_for_small_model(payload["messages"]))
         message = _complete_message_at(endpoint, sent, timeout, action)
         if message is not None:
+            has_tools = bool(message.get("tool_calls"))
+            content = message.get("content")
+            if not has_tools and (not isinstance(content, str) or not content.strip()):
+                debug_log.log("llm", action=action, status="empty_content", model=endpoint.model)
+                continue
             return message
     return None
 
@@ -1057,65 +1308,77 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
 
 
 
-_EMOTION_KEYWORDS = {
-    "happy": ("happy", "glad", "great", "awesome", "wonderful", "fantastic", "love", "yay", "woohoo"),
-    "excited": ("excited", "pumped", "thrilled", "can't wait", "looking forward"),
-    "curious": ("curious", "wonder", "interesting", "hmm", "let me think", "that's a good question"),
-    "playful": ("playful", "hehe", "haha", "lol", "just kidding", "teasing", "silly"),
-    "sad": ("sorry", "sad", "unfortunate", "that sucks", "bummer", "disappointed"),
-    "concerned": ("worried", "concerned", "careful", "be careful", "take care", "hope you"),
-    "grumpy": ("annoyed", "frustrated", "ugh", "this is stupid", "whatever", "fine"),
-    "sleepy": ("tired", "sleepy", "exhausted", "good night", "bedtime", "going to sleep"),
-    "proud": ("proud", "well done", "great job", "awesome work", "impressive"),
-    "grateful": ("thank you", "thanks", "appreciate", "grateful", "thankful"),
-    "nervous": ("nervous", "anxious", "worried", "stressed", "scared"),
-    "shocked": ("shocked", "surprised", "wow", "omg", "no way", "unbelievable"),
-    "silly": ("silly", "goofy", "ridiculous", "absurd", "lol"),
-}
+_FENCE_BLOCK_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+
 
 def _infer_emotion_from_text(text: str) -> str | None:
     """Fallback: infer emotion from speech content when JSON parsing fails."""
-    lower = text.lower()
-    for mood, keywords in _EMOTION_KEYWORDS.items():
-        if any(kw in lower for kw in keywords):
-            return mood
-    return None
+    return infer_emotion(text)
+
+
+def _extract_json_dict(raw: str) -> tuple[dict | None, bool]:
+    """Return (parsed_dict, was_json_value) from raw model output, unwrapping
+    markdown fences and short prose lead-ins around an embedded JSON object."""
+    candidate = raw.strip()
+    if not candidate:
+        return None, False
+
+    if candidate.startswith("```"):
+        unwrapped = candidate.strip("`")
+        if unwrapped[:4].lower() == "json":
+            unwrapped = unwrapped[4:]
+        candidate = unwrapped.strip()
+    else:
+        fenced = _FENCE_BLOCK_RE.search(candidate)
+        if fenced:
+            candidate = fenced.group(1).strip()
+
+    try:
+        data = json.loads(candidate)
+        return (data, True) if isinstance(data, dict) else (None, True)
+    except (json.JSONDecodeError, ValueError):
+        pass
+
+    decoder = json.JSONDecoder()
+    search_from = 0
+    while True:
+        brace = candidate.find("{", search_from)
+        if brace == -1:
+            return None, False
+        try:
+            obj, _end = decoder.raw_decode(candidate, brace)
+            if isinstance(obj, dict):
+                return obj, True
+        except (json.JSONDecodeError, ValueError):
+            pass
+        search_from = brace + 1
 
 
 def _parse_structured_reply(content: str) -> LlmReply:
     """Best-effort parse of a reply's JSON envelope: real
-    JSON wins; a markdown-fenced block (a common model habit) is unwrapped
-    first; anything else -- a model that ignored the JSON instruction,
-    plain prose, malformed JSON -- degrades to speech with inferred emotion.
-    Pure, never raises."""
-    raw = content.strip()
-    if raw.startswith("```"):
-        raw = raw.strip("`")
-        if raw[:4].lower() == "json":
-            raw = raw[4:]
-        raw = raw.strip()
-    try:
-        data = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        speech = content.strip()
-        emotion = _infer_emotion_from_text(speech)
-        return LlmReply(speech=speech, emotion=emotion)
-    if not isinstance(data, dict):
-        speech = content.strip()
-        emotion = _infer_emotion_from_text(speech)
-        return LlmReply(speech=speech, emotion=emotion)
-    speech = data.get("speech")
-    emotion = data.get("emotion")
-    # Valid JSON with both fields
-    if isinstance(speech, str) and speech.strip() and emotion in moods.MOODS:
-        return LlmReply(speech=speech.strip(), emotion=emotion)
-    # JSON missing speech but has valid emotion: use emotion, raw as speech
-    if (not isinstance(speech, str) or not speech.strip()) and emotion in moods.MOODS:
-        return LlmReply(speech=content.strip(), emotion=emotion)
-    # JSON missing emotion or invalid: infer from speech or raw
-    speech = speech if isinstance(speech, str) and speech.strip() else content.strip()
-    emotion = emotion if emotion in moods.MOODS else _infer_emotion_from_text(speech)
-    return LlmReply(speech=speech, emotion=emotion)
+    JSON wins; a markdown-fenced block or short prose lead-in before {...}
+    is unwrapped first; plain prose degrades to speech with inferred emotion.
+    Never returns raw JSON when speech is empty. Pure, never raises."""
+    raw = (content or "").strip()
+    data, is_json = _extract_json_dict(raw)
+    if data is None:
+        if is_json:
+            return LlmReply(speech=raw, emotion=infer_emotion(raw), body_action=None)
+        return LlmReply(speech=raw, emotion=infer_emotion(raw), body_action=None)
+
+    raw_speech = data.get("speech")
+    speech = raw_speech.strip() if isinstance(raw_speech, str) else ""
+
+    raw_body = data.get("body_action")
+    body_action = raw_body.strip().lower() if isinstance(raw_body, str) and raw_body.strip() else None
+
+    emotion = normalize_emotion(data.get("emotion"))
+    if emotion is None and speech:
+        emotion = infer_emotion(speech)
+
+    if not speech:
+        return LlmReply(speech="", emotion=emotion, body_action=body_action)
+    return LlmReply(speech=speech, emotion=emotion, body_action=body_action)
 
 
 _CONVERSATION_MAX_TOKENS = 130
@@ -1165,8 +1428,14 @@ def conversation_messages(
         tics = repeated_openers(history)
         if tics:
             system += f" You've been starting replies with {', '.join(repr(w) for w in tics)} -- start differently."
-    messages: list[dict] = [{"role": "system", "content": system}, *history]
-    last = history[-1] if history else None
+    conv_history = list(history)
+    if conv_history and conv_history[0].get("role") == "system":
+        summary_note = str(conv_history[0].get("content") or "").strip()
+        if summary_note:
+            system += f" {summary_note}"
+        conv_history = conv_history[1:]
+    messages: list[dict] = [{"role": "system", "content": system}, *conv_history]
+    last = conv_history[-1] if conv_history else None
     if not last or last.get("role") != "user" or not last.get("content", "").endswith(spoken_text):
         messages.append({"role": "user", "content": spoken_text})
     return messages
@@ -1176,46 +1445,53 @@ def conversation_messages(
 def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: float = 0.75, json_reply: bool = False):
     """Token-by-token streaming chat completions request.
     Yields string text chunks as they arrive from the API -- from the first
-    endpoint (the local brain, then the cloud) that accepts the request.
+    endpoint (the local brain, then the cloud) that accepts the request and
+    begins streaming; falls back to the next endpoint if opening or reading
+    fails before any tokens are yielded.
     json_reply: the messages ask for the {"emotion", "speech"} envelope
     (conversation_messages), so the local brain gets its format reminder."""
     started = time.monotonic()
-    first_token = True
-    resp = None
     for endpoint in _endpoints():
         sent = messages
-        if smol_brain.is_endpoint(endpoint.base_url):
+        if _is_smol(endpoint):
             sent = _for_small_model(messages)
         elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
             sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
         resp = _open_stream(endpoint, sent, max_tokens, temperature)
-        if resp is not None:
-            break
-    if resp is None:
-        return
-    try:
-        for line in resp.iter_lines():
-            if not line:
+        if resp is None:
+            continue
+        yielded_any = False
+        try:
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                decoded = line.decode("utf-8").strip()
+                if decoded.startswith("data: "):
+                    data_str = decoded[6:]
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                        content = chunk["choices"][0]["delta"].get("content", "")
+                        if content:
+                            if not yielded_any:
+                                latency.record("llm", time.monotonic() - started)
+                                yielded_any = True
+                            yield content
+                    except (ValueError, KeyError, IndexError):
+                        pass
+        except Exception as exc:
+            debug_log.log(
+                "llm", action="stream", status="stream_error",
+                model=endpoint.model, error=type(exc).__name__, yielded=yielded_any,
+            )
+            if not yielded_any:
                 continue
-            decoded = line.decode("utf-8").strip()
-            if decoded.startswith("data: "):
-                data_str = decoded[6:]
-                if data_str == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(data_str)
-                    content = chunk["choices"][0]["delta"].get("content", "")
-                    if content:
-                        if first_token:
-                            latency.record("llm", time.monotonic() - started)
-                            first_token = False
-                        yield content
-                except (ValueError, KeyError, IndexError):
-                    pass
-    except Exception:
-        return
-    finally:
-        resp.close()
+            return
+        finally:
+            resp.close()
+        if yielded_any:
+            return
 
 
 def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, temperature: float):
@@ -1265,9 +1541,11 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
 
 
 _MIN_SPOKEN_CHARS = 12
+_PREAMBLE_BUFFER_LIMIT = 80
 _ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "approx"})
 _SPEECH_KEY_RE = re.compile(r'"speech"\s*:\s*"')
 _EMOTION_RE = re.compile(r'"emotion"\s*:\s*"([^"\\]*)"')
+_JSON_ENVELOPE_START_RE = re.compile(r'\{\s*"(?:emotion|speech|body_action)"\s*:')
 _JSON_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "", "f": "", "n": " ", "r": " ", "t": " "}
 
 
@@ -1275,12 +1553,12 @@ class _SpeechStream:
     """Turns a streamed reply into speakable sentences as the tokens arrive.
 
     The model is asked for {"emotion": ..., "speech": ...} but may also
-    answer in plain prose (or fence the JSON in ```), so both are handled.
-    Only the speech string is ever voiced, decoded as it streams (JSON
-    escapes included, so a "\\n" is a pause rather than the letter n), and
-    each sentence is released as soon as it's complete -- the first one
-    can be synthesizing while the model is still writing the rest. The
-    emotion is picked up wherever it appears in the object, the moment it
+    answer in plain prose (or fence the JSON in ``` or add a short preamble),
+    so all are handled. Only the speech string is ever voiced, decoded as it
+    streams (JSON escapes included, so a "\\n" is a pause rather than the
+    letter n), and each sentence is released as soon as it's complete -- the
+    first one can be synthesizing while the model is still writing the rest.
+    The emotion is picked up wherever it appears in the object, the moment it
     has fully arrived."""
 
     def __init__(self) -> None:
@@ -1299,20 +1577,61 @@ class _SpeechStream:
             head = self.raw.lstrip()
             if not head:
                 return []
-            self._mode = "json" if head[0] in "{`" else "text"
+            if head[0] in "{`":
+                self._mode = "json"
+            elif "```" in self.raw:
+                self._mode = "json"
+                self._pos = self.raw.index("```")
+            elif "{" in self.raw:
+                brace_idx = self.raw.index("{")
+                after = self.raw[brace_idx + 1:].lstrip()
+                if not after:
+                    return []
+                if after[0] in '"}':
+                    self._mode = "json"
+                    self._pos = brace_idx
+                elif len(head) >= _PREAMBLE_BUFFER_LIMIT:
+                    self._mode = "text"
+                    self._buffer = self.raw
+                    return self._sentences()
+                else:
+                    return []
+            elif len(head) >= _PREAMBLE_BUFFER_LIMIT:
+                self._mode = "text"
+                self._buffer = self.raw
+                return self._sentences()
+            else:
+                return []
         if self._mode == "text":
             self._buffer += chunk
+            if not self.spoke:
+                m = _JSON_ENVELOPE_START_RE.search(self._buffer)
+                if m:
+                    self._mode = "json"
+                    self._pos = len(self.raw) - len(self._buffer) + m.start()
+                    self._buffer = ""
+                    self._scan_json()
+                    return self._sentences()
             return self._sentences()
         self._scan_json()
         return self._sentences()
 
     def finish(self) -> list[str]:
         """Whatever is left once the stream ends."""
+        if self._mode is None and self.raw.strip():
+            brace_idx = self.raw.find("{")
+            if "```" in self.raw or (brace_idx != -1 and '"' in self.raw[brace_idx:]):
+                self._mode = "json"
+                self._pos = brace_idx if brace_idx != -1 else 0
+                self._scan_json()
+            else:
+                self._mode = "text"
+                self._buffer = self.raw
         if self._mode == "json" and not self.spoke and not self._buffer.strip():
             reply = _parse_structured_reply(self.raw)
-            if reply.speech != self.raw.strip():
+            self.emotion = self.emotion or reply.emotion
+            if reply.speech and reply.speech != self.raw.strip():
                 self._buffer = reply.speech
-                self.emotion = self.emotion or reply.emotion
         out = self._sentences()
         tail = self._buffer.strip()
         self._buffer = ""
@@ -1325,8 +1644,10 @@ class _SpeechStream:
     def _scan_json(self) -> None:
         if self.emotion is None:
             found = _EMOTION_RE.search(self.raw)
-            if found and found.group(1) in moods.MOODS:
-                self.emotion = found.group(1)
+            if found:
+                norm = normalize_emotion(found.group(1))
+                if norm:
+                    self.emotion = norm
         if self._speech_done:
             return
         if not self._in_speech:

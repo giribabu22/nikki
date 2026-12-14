@@ -36,7 +36,7 @@ _rule(
     "Boredom alert! We could play a game, or I can find you a song. Your pick.",
 )
 _rule(
-    r"\b(?:tired|sleepy|exhausted|thak gaya|neend)\b",
+    r"\b(?:tired|sleepy|exhausted|thak gay[aei]|bohot thak|neend(?: aa rahi)?|sone ja rah[aei])\b",
     "You sound tired. Maybe a short break, or some water?",
     "Long {part}, huh? Go easy on yourself.",
 )
@@ -61,9 +61,9 @@ _rule(
     "Doing great. How about you?",
 )
 _rule(
-    r"^(?:thanks|thank you|thx|thank u|shukriya|dhanyavad)\b",
+    r"^(?:thanks|thank you|thx|thank u|shukriya|dhanyavad|dhanyawad)\b",
     "Anytime!",
-    "Happy to help.",
+    "You got it!",
 )
 _rule(
     r"^(?:no+|nah|nope)?[ ,]*(?:nothing|nothing much|kuch nahi|nahi kuch)\b",
@@ -71,7 +71,7 @@ _rule(
     "Okay! Just say the word if something comes up.",
 )
 _rule(
-    r"^(?:hi|hey|hello|hii+|yo|sup|namaste)\b",
+    r"^(?:hi|hey|hello|hii+|yo|sup|namaste|namaskar)\b",
     "Hey! What's up?",
     "Hi! Good to hear you.",
 )
@@ -80,7 +80,7 @@ _rule(
     "Okay, I'll just sit here with you.",
 )
 _rule(
-    r"\b(?:stressed|rough day|bad day|tough day|anxious|overwhelmed)\b",
+    r"\b(?:stressed|rough day|bad day|tough day|anxious|overwhelmed|mood off|tension|pareshan|udaas|bura lag raha)\b",
     "Take a deep breath. You're doing your best, and I'm right here with you.",
     "That sounds like a lot. I'm right here if you want to talk it through.",
 )
@@ -116,10 +116,24 @@ _rule(
     "Morning! Ready when you are.",
 )
 _rule(
-    r"\b(?:good night|going to sleep|sweet dreams|off to bed)\b",
+    r"\b(?:good night|going to sleep|sweet dreams|off to bed|shubh ratri)\b",
     "Good night! Rest well and have sweet dreams.",
     "Sleep well! I'll keep an eye on things while you rest.",
 )
+
+_DISTRESS_REPLIES = (
+    "I'm really sorry things feel so heavy right now. I'm right here with you — take your time, no rush.",
+    "That sounds really hard to carry alone. Take a breath; I'm right here listening whenever you want to talk.",
+    "You don't have to pretend everything's fine with me. I'm right here beside you.",
+)
+
+
+def distress_reply(rng: random.Random | None = None, history=None) -> str:
+    """Warm, empathetic offline support when the user expresses deep distress."""
+    rng = rng or random
+    if history is not None and hasattr(history, "pick_fresh"):
+        return history.pick_fresh(list(_DISTRESS_REPLIES), rng=rng)
+    return rng.choice(_DISTRESS_REPLIES)
 
 
 def _part_of_day(hour: int) -> str:
@@ -158,9 +172,9 @@ def reply(text: str, hour: int, rng: random.Random | None = None, history=None) 
         thing = _clean_thing(match.groupdict().get("thing") or "")
         if "{thing}" in replies[0] and not thing:
             continue
+        part = _part_of_day(hour)
+        formatted = [r.format(thing=thing, part=part) for r in replies]
         if history is not None and hasattr(history, "pick_fresh"):
-            chosen = history.pick_fresh(list(replies), rng=rng)
-        else:
-            chosen = rng.choice(replies)
-        return chosen.format(thing=thing, part=_part_of_day(hour))
+            return history.pick_fresh(formatted, rng=rng)
+        return rng.choice(formatted)
     return None

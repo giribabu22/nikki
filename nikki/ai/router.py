@@ -69,8 +69,12 @@ def endpoints_for(
         return [e for e in rest_all if not e.local]
 
     if role == "chat":
-        lead = [e for e in rest_all if e.local] if local_brain.mode() == "local" else []
-        return lead + smol + [e for e in rest_all if e not in lead]
+        rest = [
+            e for e in rest_all
+            if not any(e.base_url == s.base_url and e.model == s.model for s in smol)
+        ]
+        lead = [e for e in rest if e.local] if local_brain.mode() == "local" else []
+        return lead + smol + [e for e in rest if e not in lead]
 
     lead = _tools_endpoint()
     rest = [

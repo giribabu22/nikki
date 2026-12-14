@@ -1,6 +1,6 @@
-"""Voice-triggered interrupt (opt-in, off by default): while Nikki is
-speaking, briefly listen for the user talking over her and stop her
-speech, the same way a tap does (see ui_drag.py's _on_tapped). This is
+"""Voice-triggered interrupt (on by default; NIKKI_VOICE_INTERRUPT=false
+turns it off): while Nikki is speaking, briefly listen for the user talking
+over her and stop her speech, the same way a tap does (see ui_drag.py's _on_tapped). This is
 deliberately NOT an always-on mic: the input stream is only ever open
 during the bounded window Nikki is actually speaking (started/stopped
 around each tts.py sd.play()/sd.wait() call), and it never transcribes or
@@ -61,9 +61,41 @@ NOISE_MARGIN = 2.0
 _SUSTAIN_LEAK = 0.25
 CALIBRATION_S = 0.6
 _LEARN_ALPHA = 0.08
-_REVERB_BLOCKS = 2
+_REVERB_BLOCKS = 4
 _SPEAKING_REF = 0.3
 _QUIET_REF = 0.05
+
+_calibration_epoch = 0
+
+
+def invalidate_calibration() -> None:
+    """Signal listeners to re-adapt noise/echo calibration (e.g. after a speaker
+    or microphone change)."""
+    global _calibration_epoch
+    _calibration_epoch += 1
+
+
+def _resolve_input_device() -> int | None:
+    """Resolve NIKKI_MIC dynamically to a sounddevice input device index, or
+    None for the system default."""
+    spec = os.getenv("NIKKI_MIC", "").strip()
+    if not spec:
+        return None
+    try:
+        with audio_lock.LOCK:
+            devices = sd.query_devices()
+    except Exception:
+        return None
+    inputs = [
+        (i, str(dev.get("name", f"Microphone {i}")))
+        for i, dev in enumerate(devices)
+        if dev.get("max_input_channels", 0) > 0
+    ]
+    if spec.isdigit():
+        idx = int(spec)
+        return idx if any(i == idx for i, _ in inputs) else None
+    lower = spec.lower()
+    return next((i for i, name in inputs if lower in name.lower()), None)
 
 _RING_S = 1.5
 PREROLL_S = 0.25
@@ -112,6 +144,16 @@ class VoiceInterruptListener:
         self._spike_started_at: float | None = None
         self._triggered = False
         self._generation: int | None = None
+        self._epoch = _calibration_epoch
+        self._last_device: int | None = None
+
+    def reset_calibration(self) -> None:
+        with self._lock:
+            self._noise = None
+            self._coupling = 0.0
+            self._calibrated_s = 0.0
+            self._over_s = 0.0
+            self._recent_ref.clear()
 
     def _callback(self, indata, frames, time_info, status) -> None:
         rms = float(np.sqrt(np.mean(np.square(indata))))
@@ -185,27 +227,31 @@ class VoiceInterruptListener:
     def triggered(self) -> bool:
         return self._triggered
 
+    def _preroll_locked(self) -> bytes:
+        blocks = list(self._ring)
+        first = self._blocks_seen - len(blocks)
+        spike = self._spike_start_block if self._spike_start_block is not None else self._blocks_seen
+        start = max(0, spike - int(PREROLL_S / BLOCK_S) - first)
+        return b"".join(blocks[start:])
+
     def preroll(self) -> bytes:
         """The mic audio from PREROLL_S before the sound that fired, as
         16-bit PCM -- what you'd said by the time she stopped."""
         with self._lock:
-            blocks = list(self._ring)
-            first = self._blocks_seen - len(blocks)
-            spike = self._spike_start_block if self._spike_start_block is not None else self._blocks_seen
-        start = max(0, spike - int(PREROLL_S / BLOCK_S) - first)
-        return b"".join(blocks[start:])
+            return self._preroll_locked()
 
     def detach(self) -> "HandoffSource | None":
         """After firing: hand the still-open mic stream over as a
         HandoffSource (preroll first, then live) and free this listener for
         the next line. None if there is no stream or it hasn't fired."""
-        if self._stream is None or not self._triggered or self._stream_sink is None:
-            return None
-        handoff = HandoffSource(self._stream, self.preroll())
-        self._stream_sink["sink"] = handoff
-        self._stream = None
-        self._stream_sink = None
-        return handoff
+        with self._lock:
+            if self._stream is None or not self._triggered or self._stream_sink is None:
+                return None
+            handoff = HandoffSource(self._stream, self._preroll_locked())
+            self._stream_sink["sink"] = handoff
+            self._stream = None
+            self._stream_sink = None
+            return handoff
 
     @property
     def generation(self) -> int | None:
@@ -227,6 +273,11 @@ class VoiceInterruptListener:
             return
         if self._stream is not None:
             return
+        device = _resolve_input_device()
+        if self._epoch != _calibration_epoch or device != self._last_device:
+            self.reset_calibration()
+            self._epoch = _calibration_epoch
+            self._last_device = device
         with self._lock:
             self._baseline = 0.0
             self._spike_started_at = None
@@ -249,18 +300,29 @@ class VoiceInterruptListener:
         self._stream_sink = sink
         blocksize = int(BLOCK_S * _SAMPLE_RATE) if self._reference is not None else 0
         with audio_lock.LOCK:
-            stream = None
-            try:
-                stream = sd.InputStream(channels=1, samplerate=_SAMPLE_RATE, blocksize=blocksize, callback=callback)
-                stream.start()
-                self._stream = stream
-            except Exception:
-                if stream is not None:
-                    try:
-                        stream.close(ignore_errors=True)
-                    except Exception:
-                        pass
-                self._stream = None
+            targets = (device, None) if device is not None else (None,)
+            for target_dev in targets:
+                stream = None
+                try:
+                    kw: dict = {
+                        "channels": 1,
+                        "samplerate": _SAMPLE_RATE,
+                        "blocksize": blocksize,
+                        "callback": callback,
+                    }
+                    if target_dev is not None:
+                        kw["device"] = target_dev
+                    stream = sd.InputStream(**kw)
+                    stream.start()
+                    self._stream = stream
+                    return
+                except Exception:
+                    if stream is not None:
+                        try:
+                            stream.close(ignore_errors=True)
+                        except Exception:
+                            pass
+            self._stream = None
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None

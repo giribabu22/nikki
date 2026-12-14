@@ -77,6 +77,8 @@ class BrainSignals:
     away: bool = False
     idle: bool = False
     since_unprompted_s: float = 1e9
+    chatter_ok: bool = True
+    deep_focus: bool = False
 
 
 def _tier_ok(signals: BrainSignals) -> bool:
@@ -107,6 +109,8 @@ def check_user_availability(
             goal=signals.current_goal,
             muted=signals.muted,
             input_quiet_s=signals.input_quiet_s,
+            chatter_ok=signals.chatter_ok,
+            deep_focus=signals.deep_focus,
             ambient_gap_s=AMBIENT_SPEECH_GAP_S,
             min_beat_gap_s=_MIN_BEAT_GAP_S,
             typing_pause_s=TYPING_PAUSE_S,
@@ -118,8 +122,14 @@ def check_user_availability(
 
     if speech_sigs.in_meeting:
         return False, "in_meeting"
+    if speech_sigs.away:
+        return False, "away"
+    if speech_sigs.idle:
+        return False, "idle"
     if speech_sigs.focus_mode in _QUIET_FOCUS_MODES:
         return False, f"focus_mode_{speech_sigs.focus_mode}"
+    if speech_sigs.deep_focus:
+        return False, "deep_focus"
     if speech_sigs.muted:
         return False, "muted"
     if speech_sigs.input_quiet_s is not None and speech_sigs.input_quiet_s < speech_sigs.typing_pause_s:
@@ -141,32 +151,24 @@ def check_user_availability(
     return True, "ok"
 
 
-def decide_proactive_opportunity(
+def _decide_proactive_internal(
     event_type: str,
     signals: BrainSignals | AgentSignals,
     state: Any = None,
     context: dict | None = None,
     arbiter: speech_arbiter.SpeechArbiter | None = None,
-) -> BehaviorDecision | None:
-    """Evaluate whether Nikki should proactively speak or react using dynamic LLM intelligence.
-
-    1. Checks state priority and tier.
-    2. Respects user availability and focus (meetings, fullscreen gaming, rapid typing, focus mode)
-       using SpeechArbiter.
-    3. Delegates the proactive opportunity to intelligence.evaluate_proactive_opportunity(state, event_type, context).
-    4. The LLM decides whether to speak or remain silent (returns None if silence).
-    5. Returns a rich BehaviorDecision with dynamic speech, emotion, and body animation.
-    """
+) -> tuple[BehaviorDecision | None, bool]:
+    """Evaluate proactive opportunity and track explicit LLM silence."""
     if isinstance(signals, BrainSignals):
         if not _tier_ok(signals):
-            return None
+            return None, False
     elif isinstance(signals, AgentSignals):
         if not signals.tier_ok:
-            return None
+            return None, False
 
-    available, code = check_user_availability(signals, arbiter=arbiter)
+    available, _code = check_user_availability(signals, arbiter=arbiter)
     if not available:
-        return None
+        return None, False
 
     ctx = dict(context or {})
     if isinstance(signals, BrainSignals):
@@ -176,52 +178,87 @@ def decide_proactive_opportunity(
             "curiosity": signals.curiosity,
             "affection_level": signals.affection_level,
             "current_goal": signals.current_goal,
+            "in_meeting": signals.in_meeting,
+            "muted": signals.muted,
+            "away": signals.away,
+            "idle": signals.idle,
+            "deep_focus": signals.deep_focus,
+            "input_quiet_s": signals.input_quiet_s,
+            "chatter_ok": signals.chatter_ok,
         })
     elif isinstance(signals, AgentSignals):
         ctx.update({
             "focus_mode": signals.focus_mode,
             "goal": signals.goal,
             "chatter_ok": signals.chatter_ok,
+            "in_meeting": signals.in_meeting,
+            "muted": signals.muted,
+            "away": signals.away,
+            "idle": signals.idle,
+            "deep_focus": signals.deep_focus,
+            "input_quiet_s": signals.input_quiet_s,
         })
 
     try:
         from nikki.ai import intelligence
         if hasattr(intelligence, "evaluate_proactive_opportunity"):
+            clear_fn = getattr(intelligence, "_clear_proactive_outcome", None)
+            if callable(clear_fn):
+                clear_fn()
             opp = intelligence.evaluate_proactive_opportunity(state, event_type, ctx)
             if opp is None:
-                return None
+                outcome_fn = getattr(intelligence, "_last_proactive_outcome", None)
+                explicit_silence = bool(callable(outcome_fn) and outcome_fn() == "llm_silent")
+                return None, explicit_silence
 
             should_speak = (
                 opp.get("should_speak", True) if isinstance(opp, dict) else getattr(opp, "should_speak", True)
             )
             if not should_speak:
-                return None
+                return None, True
 
             speech = (
                 opp.get("speech", "") if isinstance(opp, dict) else getattr(opp, "speech", "")
             )
             if not speech or not str(speech).strip():
-                return None
+                return None, True
 
             emotion = opp.get("emotion") if isinstance(opp, dict) else getattr(opp, "emotion", None)
             body_action = opp.get("body_action") if isinstance(opp, dict) else getattr(opp, "body_action", None)
 
-            return BehaviorDecision(
-                action=f"proactive_{event_type}",
-                intensity="engaged",
-                speech_required=True,
-                speech_text=str(speech).strip(),
-                emotion=emotion,
-                body_action=body_action,
-                animation_hint=body_action,
-                target=ctx.get("app") or event_type,
-                priority=state_machine.AMBIENT,
-                reason=f"LLM decided proactive speech for {event_type}: emotion={emotion} body={body_action}",
+            return (
+                BehaviorDecision(
+                    action=f"proactive_{event_type}",
+                    intensity="engaged",
+                    speech_required=True,
+                    speech_text=str(speech).strip(),
+                    emotion=emotion,
+                    body_action=body_action,
+                    animation_hint=body_action,
+                    target=ctx.get("app") or event_type,
+                    priority=state_machine.AMBIENT,
+                    reason=f"LLM decided proactive speech for {event_type}: emotion={emotion} body={body_action}",
+                ),
+                False,
             )
     except Exception as exc:
         logger.debug("Dynamic proactive evaluation failed: %s", exc)
 
-    return None
+    return None, False
+
+
+def decide_proactive_opportunity(
+    event_type: str,
+    signals: BrainSignals | AgentSignals,
+    state: Any = None,
+    context: dict | None = None,
+    arbiter: speech_arbiter.SpeechArbiter | None = None,
+) -> BehaviorDecision | None:
+    """Evaluate whether Nikki should proactively speak or react using dynamic LLM intelligence."""
+    decision, _explicit_silence = _decide_proactive_internal(
+        event_type, signals, state=state, context=context, arbiter=arbiter
+    )
+    return decision
 
 
 def decide_app_focus(
@@ -260,7 +297,7 @@ def decide_app_focus(
     if signals.current_goal in ("REST", "NAP"):
         return None
 
-    proactive = decide_proactive_opportunity(
+    proactive, explicit_silence = _decide_proactive_internal(
         "app_focused",
         signals,
         state=state,
@@ -280,6 +317,8 @@ def decide_app_focus(
             body_action=proactive.body_action,
             animation_hint=proactive.animation_hint,
         )
+    if explicit_silence:
+        return None
 
     fallback_line = context_module.reaction_for(signals.app, state=state)
     if fallback_line is None:
@@ -320,6 +359,7 @@ class AgentSignals:
     muted: bool = False
     question_pending: bool = False
     input_quiet_s: float | None = None
+    deep_focus: bool = False
 
 
 @dataclass(frozen=True)
@@ -353,6 +393,7 @@ def to_speech_signals(signals: AgentSignals) -> speech_arbiter.SpeechSignals:
         muted=signals.muted,
         question_pending=signals.question_pending,
         input_quiet_s=signals.input_quiet_s,
+        deep_focus=signals.deep_focus,
         ambient_gap_s=AMBIENT_SPEECH_GAP_S,
         min_beat_gap_s=_MIN_BEAT_GAP_S,
         typing_pause_s=TYPING_PAUSE_S,
@@ -371,6 +412,7 @@ def proposal_request(proposal, text: str = "", cause: str = "") -> speech_arbite
         created_at=getattr(proposal, "created_at", 0.0),
         after_away=getattr(proposal, "after_away", False),
         has_thread=getattr(proposal, "thread", None) is not None,
+        allow_during_focus=(getattr(proposal, "source", "") == "debug_offer"),
     )
 
 

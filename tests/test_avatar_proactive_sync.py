@@ -246,7 +246,7 @@ def test_performance_plan_for_expanded_emotions_and_body_actions():
     assert p1.intensity == 0.5
 
     p2 = performance.plan_for("I understand how you feel.", emotion="empathetic")
-    assert p2.expression == "smile"
+    assert p2.expression == "neutral"
     assert p2.body == "thank_you"
     assert p2.intensity == 0.6
 

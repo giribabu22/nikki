@@ -8,11 +8,14 @@ directly within the app with no technical knowledge required.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import logging
 import os
 import subprocess
 import sys
 import threading
+import time
+from unittest.mock import NonCallableMock
 
 import cv2
 import numpy as np
@@ -36,9 +39,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nikki.ai import ollama_manager
+from nikki.ai import ollama_manager, threads
+from nikki.companion import daily
 from nikki.core import config, keystore, permissions, resources, settings, windows_privacy
-from nikki.interaction import stt, tts
+from nikki.interaction import stt, tts, voice_interrupt
 from nikki.perception import camera
 from nikki.ui import theme, ui_hub_help, ui_hub_shell, ui_onboarding, ui_polish
 
@@ -307,6 +311,10 @@ class NikkiAppWindow(QMainWindow):
     ollama_service_started = Signal(bool, str)
     model_statuses_probed = Signal(dict)
     cameras_found = Signal(list)
+    companion_status_changed = Signal()
+    mute_state_changed = Signal(bool)
+    thread_state_changed = Signal(object)
+    voice_interrupted = Signal(str)
 
     _instance: NikkiAppWindow | None = None
 
@@ -340,6 +348,7 @@ class NikkiAppWindow(QMainWindow):
         self._tab_level_meter = None
 
         self._last_spoken_text = ""
+        self._pending_typed_echo: list[str] = []
         self.model_statuses_probed.connect(self._apply_model_statuses)
         self.cameras_found.connect(self._fill_camera_devices)
 
@@ -513,6 +522,7 @@ class NikkiAppWindow(QMainWindow):
         name = self._speaker_combo.currentData() or ""
         tts.set_output_device(name or None)
         self._persist_env_value("NIKKI_SPEAKER", name)
+        self._refresh_voice_status()
 
     def _open_system_doctor(self) -> None:
         dlg = SystemDoctorDialog(self)
@@ -610,6 +620,7 @@ class NikkiAppWindow(QMainWindow):
 
         app_layout = SwitchGroup(layout, "Preferences", {
             "closing": ("window", "blue"), "screen": ("screen", "teal"), "interrupt": ("mic", "green"),
+            "thinking": ("speaker", "purple"),
         })
 
         self._tray_close_chk = QCheckBox("Closing this window keeps Nikki running in the background")
@@ -624,8 +635,14 @@ class NikkiAppWindow(QMainWindow):
 
         self._voice_interrupt_chk = QCheckBox("Let me interrupt Nikki by talking (works best with a headset)")
         self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
-        self._voice_interrupt_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_VOICE_INTERRUPT", val))
+        self._voice_interrupt_chk.toggled.connect(self._on_toggle_voice_interrupt)
         app_layout.addWidget(self._voice_interrupt_chk)
+
+        self._thinking_sounds_chk = QCheckBox("Play thinking sounds while preparing a reply")
+        self._thinking_sounds_chk.setToolTip("Short warm filler sound when a reply takes a moment")
+        self._thinking_sounds_chk.setChecked(settings.get_bool("NIKKI_THINKING_SOUNDS"))
+        self._thinking_sounds_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_THINKING_SOUNDS", val))
+        app_layout.addWidget(self._thinking_sounds_chk)
 
         open_logs = LinkRow("folder", "orange", "Open logs and data folder", "", trailing="open")
         open_logs.clicked.connect(self._on_open_logs)
@@ -672,14 +689,24 @@ class NikkiAppWindow(QMainWindow):
         self.ollama_pull_progress.connect(self._on_ollama_pull_progress)
         self.ollama_pull_finished.connect(self._on_ollama_pull_finished)
         self.ollama_service_started.connect(self._on_ollama_service_started)
+        self.companion_status_changed.connect(self._refresh_companion_status)
+        self.mute_state_changed.connect(self._on_external_mute_changed)
+        self.thread_state_changed.connect(self._on_thread_state_changed)
+        self.voice_interrupted.connect(self._on_voice_interrupted_ui)
 
         if hasattr(self, "tabs"):
             self.tabs.currentChanged.connect(self._on_tab_changed)
 
         if self._worker is not None and hasattr(self._worker, "bus"):
             self._worker.bus.subscribe("state_changed", lambda status, **_: self.speech_status_changed.emit(status))
-            self._worker.bus.subscribe("user_said", lambda text, **_: self.message_received.emit("user", text))
+            self._worker.bus.subscribe("user_said", self._on_bus_user_said)
             self._worker.bus.subscribe("nikki_said", lambda text, **_: self.message_received.emit("nikki", text))
+            self._worker.bus.subscribe("emotion_update", lambda **_kw: self.companion_status_changed.emit())
+            self._worker.bus.subscribe("llm_emotion", lambda **_kw: self.companion_status_changed.emit())
+            self._worker.bus.subscribe("mute_changed", lambda muted=False, **_: self.mute_state_changed.emit(bool(muted)))
+            self._worker.bus.subscribe("thread_opened", lambda **kw: self.thread_state_changed.emit({"event": "opened", **kw}))
+            self._worker.bus.subscribe("thread_closed", lambda **kw: self.thread_state_changed.emit({"event": "closed", **kw}))
+            self._worker.bus.subscribe("user_interrupted", lambda source="tap", **_: self.voice_interrupted.emit(str(source or "tap")))
 
     def _sync_states_from_companion(self) -> None:
         self._sync_switches()
@@ -737,6 +764,9 @@ class NikkiAppWindow(QMainWindow):
         self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
         self._voice_interrupt_chk.blockSignals(False)
 
+        self._refresh_companion_status()
+        self._refresh_companion_continuity()
+        self._refresh_pending_thread()
         self._check_all_model_statuses()
 
     def _on_speech_status_changed(self, status: str) -> None:
@@ -755,11 +785,178 @@ class NikkiAppWindow(QMainWindow):
         else:
             self._mic_level_timer.stop()
             self._mic_meter.setValue(0)
+        self._refresh_companion_status(status=status)
+
+    def _on_external_mute_changed(self, _muted: bool = False) -> None:
+        self._sync_switches()
+
+    def _refresh_companion_status(self, status: str | None = None) -> None:
+        lbl = getattr(self, "_companion_mood_lbl", None)
+        if lbl is None:
+            return
+        worker = getattr(self, "_worker", None)
+        state = getattr(worker, "state", None) if worker is not None else None
+        raw_mood = getattr(state, "mood", None) if state is not None else None
+        mood = raw_mood if isinstance(raw_mood, str) and raw_mood else "content"
+        raw_muted = getattr(state, "muted", False) if state is not None else False
+        muted = raw_muted is True
+        if isinstance(status, str) and status:
+            self._last_speech_status = status
+        raw_status = getattr(self, "_last_speech_status", "idle")
+        status_label = "Muted" if muted else {
+            "idle": "Ready",
+            "listening": "Listening…",
+            "thinking": "Thinking…",
+            "speaking": "Speaking…",
+            "reacting": "Reacting",
+        }.get(raw_status, "Ready")
+        lbl.setText(f"Mood: {mood.capitalize()} · {status_label}")
+        self._refresh_voice_status()
+
+    def _on_toggle_voice_interrupt(self, enabled: bool) -> None:
+        self._persist_env_toggle("NIKKI_VOICE_INTERRUPT", enabled)
+        tts.sync_voice_interrupt()
+        self._refresh_voice_status()
+
+    def _on_voice_interrupted_ui(self, source: str = "tap") -> None:
+        if source == "voice":
+            self._barge_in_until = time.monotonic() + 3.0
+            QTimer.singleShot(3100, self._refresh_voice_status)
+        self._refresh_voice_status()
+
+    def _refresh_voice_status(self) -> None:
+        lbl = getattr(self, "_voice_status_lbl", None)
+        if lbl is None:
+            return
+        backend = {
+            "kokoro": "Kokoro",
+            "omnivoice": "OmniVoice",
+            "light": "Windows voice",
+        }.get(tts.voice_backend(), "Silent")
+        mic_spec = os.getenv("NIKKI_MIC", "").strip()
+        mic_label = mic_spec if mic_spec else "Default"
+        if len(mic_label) > 24:
+            mic_label = mic_label[:21].rstrip() + "…"
+        barge_on = voice_interrupt.enabled()
+        parts = [f"Voice: {backend}", f"Mic: {mic_label}", f"Barge-in: {'On' if barge_on else 'Off'}"]
+        worker = getattr(self, "_worker", None)
+        state = getattr(worker, "state", None) if worker is not None else None
+        if state is not None and not isinstance(state, NonCallableMock):
+            if bool(getattr(state, "meeting", None)):
+                parts.append("Meeting quiet")
+            elif getattr(state, "muted", False) is True:
+                parts.append("Mic idle (muted)")
+            elif getattr(getattr(state, "situation", None), "focus_state", None) == "deep":
+                parts.append("Deep focus")
+        if time.monotonic() < getattr(self, "_barge_in_until", 0.0):
+            parts.append("Barge-in heard")
+        lbl.setText(" · ".join(parts))
+
+    def _on_bus_user_said(self, text: str = "", **_ignored) -> None:
+        if self._pending_typed_echo and self._pending_typed_echo[0] == text:
+            self._pending_typed_echo.pop(0)
+            return
+        self.message_received.emit("user", text)
+
+    def _on_thread_state_changed(self, payload: object = None) -> None:
+        self._refresh_pending_thread(payload if isinstance(payload, dict) else None)
+        self._refresh_companion_continuity()
+
+    @staticmethod
+    def _format_pending_thread(kind: str, question: str, expects: str | None = None) -> str:
+        if expects is None and kind:
+            expects = threads.THREAD_KINDS.get(kind, ("free", 0))[0]
+        prefix = {
+            "yes_no": "Waiting for your reply (yes / no)",
+            "done_or_later": "Waiting for your reply (done / later)",
+            "place": "Waiting for a place",
+        }.get(expects or "", "Waiting for your reply")
+        return f"{prefix}: {question.strip()}"
+
+    def _refresh_pending_thread(self, payload: dict | None = None) -> None:
+        banner = getattr(self, "_pending_thread_banner", None)
+        lbl = getattr(self, "_pending_thread_lbl", None)
+        chat_input = getattr(self, "_chat_input", None)
+        if banner is None or lbl is None:
+            return
+        if isinstance(payload, dict) and payload.get("event") == "opened":
+            q = payload.get("question")
+            if isinstance(q, str) and q.strip():
+                kind = payload.get("thread") if isinstance(payload.get("thread"), str) else ""
+                lbl.setText(self._format_pending_thread(kind, q))
+                banner.setVisible(True)
+                if chat_input is not None:
+                    chat_input.setPlaceholderText("Answer Nikki's question…")
+                return
+
+        state = getattr(self._worker, "state", None) if self._worker is not None else None
+        active = None
+        if state is not None and not isinstance(state, NonCallableMock):
+            store = getattr(state, "threads", None)
+            if store is not None and not isinstance(store, NonCallableMock):
+                active_fn = getattr(store, "active", None)
+                if callable(active_fn):
+                    active = active_fn()
+        if (
+            active is not None
+            and isinstance(getattr(active, "question", None), str)
+            and active.question.strip()
+        ):
+            kind = active.kind if isinstance(getattr(active, "kind", None), str) else ""
+            expects = active.expects if isinstance(getattr(active, "expects", None), str) else None
+            lbl.setText(self._format_pending_thread(kind, active.question, expects))
+            banner.setVisible(True)
+            if chat_input is not None:
+                chat_input.setPlaceholderText("Answer Nikki's question…")
+        else:
+            lbl.setText("")
+            banner.setVisible(False)
+            if chat_input is not None:
+                chat_input.setPlaceholderText("Message Nikki")
+
+    def _refresh_companion_continuity(self) -> None:
+        lbl = getattr(self, "_continuity_lbl", None)
+        if lbl is None:
+            return
+        state = getattr(self._worker, "state", None) if self._worker is not None else None
+        if state is None or isinstance(state, NonCallableMock):
+            lbl.setText("")
+            lbl.setVisible(False)
+            return
+
+        peek_fn = getattr(daily, "peek_first_chat_today", None)
+        first_chat = bool(callable(peek_fn) and peek_fn(state) is True)
+
+        y_note = ""
+        digests = getattr(state, "digests", None)
+        if digests is not None and not isinstance(digests, NonCallableMock) and callable(getattr(digests, "load", None)):
+            yesterday = (datetime.now() - timedelta(days=1)).date()
+            yd = digests.load(yesterday)
+            if isinstance(yd, dict):
+                if yd.get("tough_day") is True:
+                    y_note = "Yesterday felt heavy — easy pace today"
+                elif isinstance(yd.get("plan"), str) and yd["plan"].strip():
+                    y_note = f"Yesterday's plan: {yd['plan'].strip()}"
+                elif isinstance(yd.get("accomplishments"), list) and yd["accomplishments"] and isinstance(yd["accomplishments"][0], str):
+                    y_note = f"Yesterday: {yd['accomplishments'][0]}"
+
+        if first_chat and y_note:
+            text = f"First chat today · {y_note}"
+        elif y_note:
+            text = y_note
+        elif first_chat:
+            text = "First chat today — ready when you are"
+        else:
+            text = ""
+
+        lbl.setText(text)
+        lbl.setVisible(bool(text))
 
     def _append_chat_message(self, role: str, text: str) -> None:
         if role != "user":
             self._last_spoken_text = text
         self._chat_history.add(role, str(text or ""))
+        self._refresh_companion_continuity()
 
     def _toggle_avatar_visibility(self) -> None:
         if self._bubble is None:
@@ -796,6 +993,9 @@ class NikkiAppWindow(QMainWindow):
     def _send_user_message(self, text: str) -> None:
         if not text.strip() or self._worker is None:
             return
+        self._pending_typed_echo.append(text)
+        if len(self._pending_typed_echo) > 16:
+            del self._pending_typed_echo[:-16]
         self._append_chat_message("user", text)
         self._worker.submit_typed(text)
 
@@ -807,7 +1007,19 @@ class NikkiAppWindow(QMainWindow):
 
     def _on_toggle_mute(self, checked: bool) -> None:
         if self._worker:
-            self._worker.state.muted = checked
+            st = self._worker.state
+            st.muted = checked
+            st.focus_until = None
+            if not checked:
+                st.muted_by_meeting = False
+                if self._bubble is not None:
+                    self._bubble._muted_by_pose = False
+            bus = getattr(self._worker, "bus", None)
+            if bus is not None:
+                bus.publish("mute_changed", muted=checked)
+        if self._bubble is not None and hasattr(self._bubble, "_refresh_menu"):
+            self._bubble._refresh_menu()
+        self._refresh_companion_status()
 
     def _on_toggle_conv_mode(self, checked: bool) -> None:
         setter = getattr(self._bubble, "set_conversation_mode", None) if self._bubble is not None else None
@@ -824,6 +1036,8 @@ class NikkiAppWindow(QMainWindow):
             (getattr(self, "_proactive_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
             (getattr(self, "_proactive_vision_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
             (getattr(self, "_tray_close_chk", None), settings.get_bool("NIKKI_CLOSE_TO_TRAY")),
+            (getattr(self, "_voice_interrupt_chk", None), settings.get_bool("NIKKI_VOICE_INTERRUPT")),
+            (getattr(self, "_thinking_sounds_chk", None), settings.get_bool("NIKKI_THINKING_SOUNDS")),
         ]
         if self._worker is not None:
             st = self._worker.state
@@ -837,6 +1051,10 @@ class NikkiAppWindow(QMainWindow):
                 box.setChecked(on)
                 box.blockSignals(False)
         self._sync_stt_widgets()
+        self._refresh_companion_status()
+        self._refresh_voice_status()
+        self._refresh_companion_continuity()
+        self._refresh_pending_thread()
 
     def _sync_stt_widgets(self) -> None:
         backend = settings.get_str("NIKKI_STT_BACKEND").lower()
@@ -872,10 +1090,12 @@ class NikkiAppWindow(QMainWindow):
         dev_idx = self._mic_combo.currentData()
         stt.set_microphone_device(dev_idx if dev_idx != -1 else None)
         self._persist_env_value("NIKKI_MIC", self._mic_combo.currentText() if dev_idx not in (None, -1) else "")
+        voice_interrupt.invalidate_calibration()
         if hasattr(self, "_tab_level_meter") and self._tab_level_meter and self._tab_level_meter.is_running:
             target_dev = dev_idx if dev_idx is not None and dev_idx != -1 else None
             self._tab_level_meter.stop()
             self._tab_level_meter.start(device=target_dev)
+        self._refresh_voice_status()
 
     def _start_mic_monitoring(self) -> None:
         if not hasattr(self, "_tab_level_meter") or self._tab_level_meter is None:

@@ -280,3 +280,37 @@ def test_every_nikki_voice_carries_identity_capabilities_and_memory():
     assert llm.MEMORY_NOTE in llm._SYSTEM_PROMPT
     assert llm.IDENTITY in llm._STRUCTURED_SYSTEM_PROMPT
     assert llm.IDENTITY in llm._VISION_SYSTEM
+
+
+def test_clean_for_conversation_ux_strips_emotion_first_json_and_resolves_nod():
+    text1, _ = intelligence.clean_for_conversation_ux('{"emotion": "happy", "speech": "Hey friend!"}')
+    assert text1 == "Hey friend!"
+
+    text2, _ = intelligence.clean_for_conversation_ux(
+        '{"emotion": "curious", "speech": "She said \\"hi\\"!", "body_action": "nod"}'
+    )
+    assert text2 == 'She said "hi"!'
+
+    text3, _ = intelligence.clean_for_conversation_ux('{"emotion": "happy", "speech": ""}')
+    assert text3 == ""
+
+    text4, action4 = intelligence.clean_for_conversation_ux("*nods* Sounds like a plan!")
+    assert text4 == "Sounds like a plan!"
+    assert action4 == "agree"
+    assert "agree" in intelligence.VALID_BODY_ACTIONS
+    assert intelligence.resolve_body_action(None, "nod") == "agree"
+    assert intelligence.resolve_body_action(None, "agree") == "agree"
+
+
+def test_generate_conversational_response_maps_inferred_emotion_and_body_action(monkeypatch):
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(
+        llm,
+        "chat",
+        lambda *_a, **_k: 'Sure: {"emotion": "empathetic", "speech": "I am right here with you.", "body_action": "nod"}',
+    )
+    state = DummyState()
+    res = intelligence.generate_conversational_response(state, "rough day", stream=False)
+    assert res.speech == "I am right here with you."
+    assert res.emotion in moods.MOODS
+    assert res.body_action == "agree"

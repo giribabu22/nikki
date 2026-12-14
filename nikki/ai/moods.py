@@ -121,6 +121,14 @@ FACE_MOUTH = {
     "proud": "smile",
     "grateful": "smile",
     "shocked": "o",
+    "empathetic": "neutral",
+    "concerned": "frown",
+    "sad": "frown",
+    "thoughtful": "neutral",
+    "surprised": "o",
+    "confused": "neutral",
+    "angry": "frown",
+    "neutral": "neutral",
 }
 FACE_SLEEPY_EYES = {"sleepy", "content", "grumpy"}
 

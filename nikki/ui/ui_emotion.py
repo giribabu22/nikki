@@ -215,14 +215,19 @@ class EmotionMixin:
         debug_log.log("behaviour", event="check_on_user", selected=True, reason=decision.reason)
         self._last_check_at = time.monotonic()
         self._unanswered_checks += 1
-        was_napping = self._os_idle_napping
-        self._os_idle_napping = False
-        self._set_action("idle", sprites.IDLE)
-        self._face_cursor()
 
-        def _settle_back() -> None:
-            if was_napping and self.worker.state.availability.idle and self.status == "idle":
-                self._os_idle_napping = True
+        def _apply_check_ui() -> None:
+            was_napping = self._os_idle_napping
+            self._os_idle_napping = False
+            self._set_action("idle", sprites.IDLE)
+            self._face_cursor()
 
-        QTimer.singleShot(_PEEK_HOLD_MS, _settle_back)
+            def _settle_back() -> None:
+                if was_napping and self.worker.state.availability.idle and self.status == "idle":
+                    self._os_idle_napping = True
+
+            QTimer.singleShot(_PEEK_HOLD_MS, _settle_back)
+
+        if not (hasattr(self, "_post_to_ui") and self._post_to_ui(_apply_check_ui)):
+            _apply_check_ui()
 

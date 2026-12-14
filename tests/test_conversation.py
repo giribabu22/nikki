@@ -244,3 +244,71 @@ class TestTurnDroppedCallback:
         for i in range(_MAX_TURNS + 3):
             ctx.add_user(f"msg {i}")
         assert len(ctx.build_history()) == _MAX_TURNS
+
+
+class TestCrossDayContinuity:
+    def test_pre_gap_paired_assistant_turn_retained_across_session_gap(self):
+        import time
+
+        now = time.time()
+        ctx = ConversationContext()
+        ctx.add_assistant("Want to practice a mock interview?")
+        ctx.add_user("yeah let's do that")
+        ctx.add_assistant("Great, I'll queue a question.")
+        ctx.add_user("ready now")
+        ctx._turns[0].at = now - 5 * 3600
+        ctx._turns[1].at = now - 5 * 3600 + 10
+        ctx._turns[2].at = now - 5 * 3600 + 20
+        ctx._turns[3].at = now
+
+        history = ctx.build_history(now=now)
+        contents = [m["content"] for m in history]
+        roles = [m["role"] for m in history]
+        assert roles == ["assistant", "user", "user"]
+        assert any("Want to practice a mock interview?" in c for c in contents)
+        assert any("yeah let's do that" in c for c in contents)
+        assert not any("queue a question" in c for c in contents)
+
+    def test_max_chars_accounts_for_gap_marker_prefix_lengths(self):
+        import time
+
+        now = time.time()
+        ctx = ConversationContext()
+        ctx.add_user("first older message")
+        ctx.add_user("second older message")
+        ctx.add_user("recent message")
+        ctx._turns[0].at = now - 3 * 86400
+        ctx._turns[1].at = now - 2 * 86400
+        ctx._turns[2].at = now - 60
+
+        max_chars = 65
+        history = ctx.build_history(now=now, max_chars=max_chars)
+        total_chars = sum(len(m["content"]) for m in history)
+        assert total_chars <= max_chars
+        assert history[-1]["content"].endswith("recent message")
+
+    def test_rolling_summary_generated_and_persisted_past_max_turns(self, tmp_path):
+        path = tmp_path / "conversation.jsonl"
+        ctx = ConversationContext(path)
+        for i in range(_MAX_TURNS + 4):
+            ctx.add_user(f"topic item {i}")
+        assert ctx.rolling_summary()
+        assert "topic item 0" in ctx.rolling_summary()
+
+        history = ctx.build_history()
+        assert len(history) == _MAX_TURNS
+        assert history[0]["role"] == "system"
+        assert "topic item 0" in history[0]["content"]
+
+        reloaded = ConversationContext(path)
+        assert reloaded.rolling_summary() == ctx.rolling_summary()
+        assert len(reloaded.build_history()) == _MAX_TURNS
+
+    def test_add_spoken_pairs_slow_reply_past_90s(self):
+        ctx = ConversationContext()
+        ctx.add_user("explain how async works", now=100.0)
+        ctx.add_spoken("Async runs an event loop.", now=240.0)  # 140s later (>90s, <_REPLY_WINDOW_S)
+        assert ctx.build_history() == [
+            {"role": "user", "content": "explain how async works"},
+            {"role": "assistant", "content": "Async runs an event loop."},
+        ]

@@ -17,6 +17,7 @@ Item {
     property bool travelling: false
     property real hop: 0.0
     property real voiceLevel: 0.0
+    property real mouthLevel: 0.0
     property bool compact: false
     property bool lowPower: false
     property bool propChair: false
@@ -143,6 +144,7 @@ Item {
                 expressionAngry: root.expressionAngry
                 expressionSurprised: root.expressionSurprised
                 expressionSad: root.expressionSad
+                mouthLevel: root.mouthLevel > 0 ? root.mouthLevel : (root.voiceLevel > 0.26 ? (root.voiceLevel - 0.25) / 0.75 : 0.0)
             }
         }
     }

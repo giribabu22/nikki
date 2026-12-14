@@ -56,7 +56,7 @@ _ACTIONS = {
         "idle": "idle", "stand": "idle", "walk": "walk", "sim_walk": "walk", "run": "run", "sim_run": "run", "dance": "dance", "sim_dance": "dance",
         "sit": "sit", "sit_down": "sit", "sitting": "sit", "chair": "sit", "stand_up": "stand", "sleepy": "sit", "sleep": "sit",
         "phone": "idle", "check_phone": "idle", "ball": "jump", "play_ball": "jump",
-        "turn_left": "turn", "sim_turn_left": "turn", "turn_right": "turn", "strafe_left": "idle", "strafe_right": "idle", "walk_back": "idle", "run_back": "idle",
+        "turn_left": "turn", "sim_turn_left": "turn", "turn_right": "turn", "strafe_left": "idle", "strafe_right": "idle", "walk_back": "idle", "run_back": "idle", "dead": "idle",
         "cheer": "cheer", "stretch": "cheer", "yawn": "cheer", "wave": "wave", "thank_you": "wave", "bow": "turn", "talk": "happy", "happy": "happy", "proud": "cheer", "sad": "turn", "apology": "turn", "grumpy": "turn", "shocked": "surprise", "tease": "shy", "listen": "listen",
         "nod": "happy", "agree": "happy", "disagree": "turn", "headShake": "turn", "shake_head": "turn", "jump": "jump", "bounce": "jump", "celebrate": "cheer", "sulk": "turn", "shrug": "turn", "tilt_head": "shy", "thoughtful": "turn",
         "land": "jump", "landing": "jump", "land_soft": "jump", "land_hard": "jump", "stumble": "turn", "stumble_back": "turn", "stumble_side": "turn", "slide": "turn",
@@ -181,6 +181,7 @@ class AvatarDriver:
         self._heard_at = 0.0
         self._last_nod = float("-inf")
         self._nods = 0
+        self._sent_mouth_level: float | None = None
 
     def _look(self, look: str, status: str, cursor: tuple[float, float], body_yaw: float, facing: int, now: float) -> tuple[float, float]:
         """(head yaw, pitch) relative to her body, for where she's looking."""
@@ -266,7 +267,10 @@ class AvatarDriver:
         target = self.action_for(action)
         if perched and action in ("sitting", "sit_down") and self.model in PERCH_ACTION:
             target = PERCH_ACTION[self.model]
-        if voice_live and not self._voice_was_live and target == self.idle:
+        if voice_live and (
+            (not self._voice_was_live and target == self.idle)
+            or (self.model == "girl" and (target == self.idle or target.startswith("Expression_")))
+        ):
             target = (self._actions.get(expression) if expression else None) or self._actions.get("talk", target)
         elif status == "listening" and target == self.idle and "listen" in self._actions:
             target = self._actions["listen"]
@@ -281,10 +285,18 @@ class AvatarDriver:
         self._listening_nod(status, mic_level, now)
         mood_pitch, mood_tilt, tempo = MOOD_POSTURE.get(mood, (0.0, 0.0, 1.0))
         if voice_live and mouth_level is not None:
-            level = round(min(max(float(mouth_level), 0.0), 1.0), 1)
+            raw_level = round(min(max(float(mouth_level), 0.0), 1.0), 2)
+            prev_level = self._sent_mouth_level
+            if prev_level is None or raw_level == 0.0 or abs(raw_level - prev_level) >= 0.05:
+                level = raw_level
+                self._sent_mouth_level = level
+            else:
+                level = prev_level
             voice_level = round(0.25 + 0.75 * level, 2)
             talk_bob = round(TALK_BOB * level, 2)
         else:
+            self._sent_mouth_level = None
+            level = 1.0 if mouth_open else 0.0
             voice_level = 1.0 if mouth_open else (0.4 if voice_live else 0.0)
             talk_bob = TALK_BOB if mouth_open else 0.0
         has_phone = action in ("phone", "check_phone")
@@ -318,20 +330,26 @@ class AvatarDriver:
         }
         if self.model in expressions.EXPRESSION_MODELS:
             wanted.update(expressions.scene_properties(expression or mood))
+        if self.model in ("human", "girl", "robot") and (
+            (voice_live and mouth_level is not None) or "mouthLevel" in self._sent
+        ):
+            wanted["mouthLevel"] = level if (voice_live and mouth_level is not None) else 0.0
         changed = {k: v for k, v in wanted.items() if self._sent.get(k, object()) != v}
         self._sent.update(changed)
         return changed
 
 
+# Note: Michelle's Mixamo mesh ships no facial morph targets or jaw bone, so speech
+# drives talkBob, breathing modulation, and PointLight glow; CloneX ("human") uses jawbone_X.
 _SCENES = {
     "michelle": MICHELLE_SCENE_FILE,
-    "human": MICHELLE_SCENE_FILE,
+    "human": CLONEX_SCENE_FILE,
     "girl": NIKKI_SCENE_FILE,
     "robot": ROBOT_SCENE_FILE,
 }
 _BLENDED = {
     "michelle": SCENE_DIR / "michelle" / "MichelleBlend.qml",
-    "human": SCENE_DIR / "michelle" / "MichelleBlend.qml",
+    "human": SCENE_DIR / "clonex" / "ClonexBlend.qml",
     "girl": SCENE_DIR / "mira" / "MiraBlend.qml",
     "robot": SCENE_DIR / "robot" / "RobotExpressiveBlend.qml",
 }

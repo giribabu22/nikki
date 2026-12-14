@@ -34,6 +34,7 @@ import queue
 import re
 import sys
 import importlib.util
+import inspect
 import threading
 import time
 
@@ -432,10 +433,13 @@ def is_busy() -> bool:
 
 current_performance: "performance.NikkiPerformance | None" = None
 playback_started_at: float | None = None
+last_finished_at: float | None = None
 output_latency_s: float = 0.0
 
 _playback_generation = 0
 _generation_lock = threading.Lock()
+_active_interrupt_listener = None
+_current_recordable = True
 
 _VOICE_INSTRUCT = "female, high pitch"
 _SPEECH_SPEED = 1.0
@@ -487,6 +491,16 @@ def current_voice() -> str:
     return _voice_name
 
 
+def _soft_clip(samples: np.ndarray) -> np.ndarray:
+    """Soft-limit samples exceeding [-1.0, 1.0] to prevent harsh digital clipping."""
+    if len(samples) == 0:
+        return samples
+    peak = float(np.abs(samples).max())
+    if peak <= 1.0:
+        return samples
+    return np.tanh(samples).astype(samples.dtype)
+
+
 def _robotize(samples: "np.ndarray") -> "np.ndarray":
     """A robot's voice from a human one: part ring-modulated (metallic
     buzz) plus a short comb echo (tinny resonance), at the same peak level."""
@@ -498,7 +512,7 @@ def _robotize(samples: "np.ndarray") -> "np.ndarray":
     out = mixed.copy()
     out[delay:] += 0.35 * mixed[:-delay]
     peak = float(np.abs(out).max()) or 1.0
-    return (out * (float(np.abs(samples).max()) / peak)).astype(samples.dtype)
+    return _soft_clip((out * (float(np.abs(samples).max()) / peak)).astype(samples.dtype))
 
 _SPEECH_RATE = 165
 
@@ -708,15 +722,38 @@ def _worker() -> None:
             return
     prompts: dict = {}
     _prompt_for(model, DEFAULT_VOICE, prompts)
-    def _on_voice_interrupt() -> None:
-        stop_speaking(interrupt_listener.generation if interrupt_listener is not None else None, source="voice")
-
-    interrupt_listener = (
-        voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt, reference=voice_level_now)
+    listener_box = [
+        voice_interrupt.VoiceInterruptListener(on_trigger=lambda: _on_voice_interrupt(), reference=voice_level_now)
         if voice_interrupt.enabled() else None
-    )
+    ]
+
+    def _on_voice_interrupt() -> None:
+        listener = listener_box[0]
+        stop_speaking(listener.generation if listener is not None else None, source="voice")
+
+    def _make_interrupt_listener():
+        listener = voice_interrupt.VoiceInterruptListener(on_trigger=_on_voice_interrupt, reference=voice_level_now)
+        listener_box[0] = listener
+        return listener
+
+    interrupt_listener = listener_box[0]
     playback: "queue.Queue[tuple]" = queue.Queue(maxsize=1)
-    threading.Thread(target=_play_loop, args=(playback, interrupt_listener), name="nikki-tts-play", daemon=True).start()
+    play_kwargs: dict = {}
+    try:
+        params = inspect.signature(_play_loop).parameters
+        if "listener_factory" in params:
+            play_kwargs["listener_factory"] = _make_interrupt_listener
+        if "listener_box" in params:
+            play_kwargs["listener_box"] = listener_box
+    except (TypeError, ValueError):
+        pass
+    threading.Thread(
+        target=_play_loop,
+        args=(playback, interrupt_listener),
+        kwargs=play_kwargs,
+        name="nikki-tts-play",
+        daemon=True,
+    ).start()
     idle_s = 0.0 if isinstance(model, light_voice.LightVoice) else _idle_unload_s()
     while True:
         try:
@@ -775,9 +812,10 @@ def _worker() -> None:
                     raise
             if _interrupted.is_set():
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
-                _note_dropped(text)
+                if getattr(done, "said", None) is None or done.said[1] != "":
+                    _note_dropped(text)
                 continue
-            samples = audio[0] * gain if gain != 1.0 else audio[0]
+            samples = _soft_clip(audio[0] * gain) if gain != 1.0 else audio[0]
             if VOICES[voice_name].effect == "robot":
                 samples = _robotize(samples)
             duration_s = len(audio[0]) / _SAMPLE_RATE
@@ -852,6 +890,7 @@ def set_output_device(target: str | int | None) -> bool:
     try:
         if target is None or target == "" or target == -1:
             sd.default.reset()
+            voice_interrupt.invalidate_calibration()
             return True
         if isinstance(target, int) or str(target).isdigit():
             index = int(target)
@@ -860,9 +899,20 @@ def set_output_device(target: str | int | None) -> bool:
             if index is None:
                 return False
         sd.default.device[1] = index
+        voice_interrupt.invalidate_calibration()
         return True
     except Exception:
         return False
+
+
+def sync_voice_interrupt() -> None:
+    """Apply live NIKKI_VOICE_INTERRUPT toggle immediately to any active listener."""
+    listener = _active_interrupt_listener
+    if listener is not None and not voice_interrupt.enabled():
+        try:
+            listener.stop()
+        except Exception:
+            pass
 
 
 def _apply_speaker_from_env() -> None:
@@ -885,17 +935,38 @@ def _stream_latency() -> float:
         return 0.0
 
 
-def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
+def _play_loop(
+    playback: "queue.Queue[tuple]",
+    interrupt_listener,
+    listener_factory=None,
+    listener_box: list | None = None,
+) -> None:
     """Plays synthesized lines in order. Same never-die, always-set-done
     contract as _worker(): a failed playback costs that line, nothing else."""
-    global current_performance, playback_started_at, _playback_generation, output_latency_s
+    global current_performance, playback_started_at, last_finished_at, _playback_generation, output_latency_s
+    global _active_interrupt_listener, _current_recordable
     while True:
         text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
         try:
             if _interrupted.is_set():
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
-                _note_dropped(text)
+                if getattr(done, "said", None) is None or done.said[1] != "":
+                    _note_dropped(text)
                 continue
+            if listener_factory is not None:
+                if voice_interrupt.enabled():
+                    if interrupt_listener is None:
+                        interrupt_listener = listener_factory()
+                elif interrupt_listener is not None:
+                    interrupt_listener.stop()
+                    interrupt_listener = None
+                    if listener_box is not None:
+                        listener_box[0] = None
+            active_listener = (
+                interrupt_listener
+                if interrupt_listener is not None and (listener_factory is not None or voice_interrupt.enabled())
+                else None
+            )
             try:
                 envelope = performance.speech_envelope(samples, _SAMPLE_RATE)
             except Exception:
@@ -903,17 +974,19 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
             current_performance = performance.build_performance(
                 text, duration_s, mood, body, priority, intensity, envelope=envelope
             )
-            playback_started_at = time.monotonic()
-            latency.playing(playback_started_at)
+            _current_recordable = getattr(done, "said", None) is None or done.said[1] != ""
             with _generation_lock:
                 _playback_generation += 1
                 my_generation = _playback_generation
-            if interrupt_listener is not None:
-                interrupt_listener.start(my_generation)
+            _active_interrupt_listener = active_listener
+            if active_listener is not None:
+                active_listener.start(my_generation)
             try:
                 _apply_speaker_from_env()
                 _player.play(samples, _SAMPLE_RATE)
+                playback_started_at = time.monotonic()
                 output_latency_s = _stream_latency()
+                latency.playing(playback_started_at)
                 _announce_said(done)
                 _player.wait()
             except Exception as exc:
@@ -922,14 +995,17 @@ def _play_loop(playback: "queue.Queue[tuple]", interrupt_listener) -> None:
                 print(f"Nikki: audio playback failed ({type(exc).__name__}: {exc}) -- speaker unavailable?", flush=True)
                 _announce_said(done)
             finally:
-                if interrupt_listener is not None:
-                    if interrupt_listener.triggered and voice_interrupt.handoff_allowed():
-                        voice_interrupt.offer_handoff(interrupt_listener.detach())
-                    interrupt_listener.stop()
+                _active_interrupt_listener = None
+                if active_listener is not None:
+                    if active_listener.triggered and voice_interrupt.handoff_allowed():
+                        voice_interrupt.offer_handoff(active_listener.detach())
+                    active_listener.stop()
         except Exception as exc:
             debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
         finally:
+            _current_recordable = True
             playback_started_at = None
+            last_finished_at = time.monotonic()
             done.set()
 
 
@@ -1077,11 +1153,19 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
             if generation != _playback_generation:
                 return
     if playback_started_at is not None or is_busy():
-        playing = current_performance.text if (playback_started_at is not None and current_performance is not None) else None
+        playing = (
+            current_performance.text
+            if (_current_recordable and playback_started_at is not None and current_performance is not None)
+            else None
+        )
         _start_cut_off(playing, time.monotonic())
     _interrupted.set()
     _player.stop()
     playback_started_at = None
+    if source == "voice":
+        listener = _active_interrupt_listener
+        if listener is not None and getattr(listener, "triggered", False) and voice_interrupt.handoff_allowed():
+            voice_interrupt.offer_handoff(listener.detach())
     debug_log.log("tts", action="interrupt", source=source)
     for fn in list(_interrupt_listeners):
         try:

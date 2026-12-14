@@ -236,6 +236,9 @@ def register_all_intents(cmd_mod: Any) -> None:
         """Delegate conversational response generation directly to dynamic LLM communication intelligence.
         Falls back to honest offline response if the model is unreachable."""
         handled = False
+        offline_reply = False
+        offline_speech: str | None = None
+        bus = getattr(state, "bus", None)
         try:
             from nikki.ai import intelligence
             if hasattr(intelligence, "generate_conversational_response"):
@@ -244,38 +247,52 @@ def register_all_intents(cmd_mod: Any) -> None:
                 res = intelligence.generate_conversational_response(state, text, history=history_msgs, stream=False)
                 if res:
                     if isinstance(res, dict) and res.get("offline"):
-                        pass
+                        offline_reply = True
+                        speech_val = res.get("speech")
+                        offline_speech = str(speech_val).strip() if speech_val else None
                     elif isinstance(res, dict):
                         speech = res.get("speech", "")
                         emotion = res.get("emotion") or emotion_hint or getattr(state, "mood", None)
+                        if not emotion and speech:
+                            emotion = llm.infer_emotion(speech)
                         body = res.get("body_action") or body_hint
                         if speech:
+                            if bus is not None and emotion:
+                                bus.publish("llm_emotion", emotion=emotion)
                             tts.perform(speech, emotion=emotion, body=body)
                             handled = True
                     elif isinstance(res, str) and res.strip():
-                        tts.perform(res, emotion=emotion_hint or getattr(state, "mood", None), body=body_hint)
+                        emotion = emotion_hint or getattr(state, "mood", None) or llm.infer_emotion(res)
+                        if bus is not None and emotion:
+                            bus.publish("llm_emotion", emotion=emotion)
+                        tts.perform(res, emotion=emotion, body=body_hint)
                         handled = True
                     elif res is True:
                         handled = True
         except Exception:
             handled = False
 
-        if not handled:
+        if not handled and not offline_reply:
             conv = getattr(state, "conversation", None)
             if cmd_mod is not None and hasattr(cmd_mod, "_ai_reply"):
                 handled = bool(cmd_mod._ai_reply(state, text, conv, tools=False))
+
+        if handled:
+            getattr(daily, "mark_chatted_today", lambda *a, **kw: None)(state)
 
         if not handled:
             if cmd_mod is not None and hasattr(cmd_mod, "_report_offline"):
                 cmd_mod._report_offline(state, text)
             else:
-                offline_msg = None
-                try:
-                    from nikki.ai import intelligence
-                    if hasattr(intelligence, "honest_offline_response"):
-                        offline_msg = intelligence.honest_offline_response()
-                except Exception:
-                    offline_msg = None
+                offline_msg = offline_speech
+                if not offline_msg:
+                    try:
+                        from nikki.ai import intelligence
+                        if hasattr(intelligence, "honest_offline_response"):
+                            resp = intelligence.honest_offline_response(state)
+                            offline_msg = getattr(resp, "speech", None) or (str(resp) if resp else None)
+                    except Exception:
+                        offline_msg = None
                 if not offline_msg:
                     offline_msg = "My local brain is still initializing, give me a few moments to catch up!"
                 tts.say(offline_msg)
@@ -284,7 +301,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_confirm(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
-        if active and active.expects in ("yes_no", "confirm", "done_or_later"):
+        if active and active.expects in ("yes_no", "done_or_later"):
             cmd_mod.handle("yes", None, state)
             return ActionResult(intent="CONFIRM", speech="")
         tts.perform("Sounds good!", "content")
@@ -292,7 +309,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_cancel(state, text, **_kw):
         active = state.threads.active() if getattr(state, "threads", None) else None
-        if active and active.expects in ("yes_no", "confirm", "done_or_later"):
+        if active and active.expects in ("yes_no", "done_or_later"):
             cmd_mod.handle("no", None, state)
             return ActionResult(intent="CANCEL", speech="")
         return ActionResult(intent="CANCEL", speech="Okay.")
@@ -2206,6 +2223,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             suggestions.forget_today()
         conv = getattr(state, "conversation", None)
         logged += conv.forget_today() if conv is not None else 0
+        logged += int(getattr(transcript, "forget_today", lambda: 0)() or 0)
         if removed:
             tts.say(f"Cleared {removed} thing{'s' if removed != 1 else ''} from today.")
         elif logged:

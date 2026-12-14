@@ -22,30 +22,54 @@ from nikki.mind import activity
 DIGEST_DIR = DATA_DIR / "digests"
 
 
-_TOUGH_CAUSES = frozenset({"user_crisis", "user_distress", "user_sad", "user_tired"})
+_TOUGH_CAUSES = frozenset({
+    "user_crisis",
+    "user_distress",
+    "user_sad",
+    "user_tired",
+    "user_expressed_sad",
+    "user_expressed_tired",
+    "user_expressed_stressed",
+    "user_expressed_frustrated",
+})
 
 
 def _is_tough_day(feelings: list[dict]) -> bool:
     return any((f.get("cause") or "") in _TOUGH_CAUSES for f in feelings if isinstance(f, dict))
 
 
-def build_digest(journal, day: date, now: float | None = None) -> dict | None:
+def build_digest(
+    journal, day: date, now: float | None = None, *, include_activity: bool | None = None
+) -> dict | None:
     """The digest for `day` from the journal, or None when the journal holds
     nothing for it (no empty files)."""
     now = time.time() if now is None else now
     entries = _entries_for_day(journal, day)
     if not entries:
         return None
+    if include_activity is None:
+        include_activity = True
     until = now if day == datetime.fromtimestamp(now).date() else None
     summary = day_summary(journal, day, now)
-    segments = activity.segments_from_journal(entries, until=until)
-    switches = sum(1 for a, b in zip(segments, segments[1:]) if a.app != b.app)
+    if include_activity:
+        segments = activity.segments_from_journal(entries, until=until)
+        app_minutes = {k: round(v, 1) for k, v in summary["app_minutes"].items()}
+        project_minutes = {k: round(v, 1) for k, v in activity.minutes_by(segments, "project").items()}
+        coding_minutes = summary["coding_minutes"]
+        segment_count = len(segments)
+        switches = sum(1 for a, b in zip(segments, segments[1:]) if a.app != b.app)
+    else:
+        app_minutes = {}
+        project_minutes = {}
+        coding_minutes = 0.0
+        segment_count = 0
+        switches = 0
     return {
         "day": day.isoformat(),
-        "app_minutes": {k: round(v, 1) for k, v in summary["app_minutes"].items()},
-        "project_minutes": {k: round(v, 1) for k, v in activity.minutes_by(segments, "project").items()},
-        "coding_minutes": summary["coding_minutes"],
-        "segments": len(segments),
+        "app_minutes": app_minutes,
+        "project_minutes": project_minutes,
+        "coding_minutes": coding_minutes,
+        "segments": segment_count,
         "switches": switches,
         "exchanges": summary["exchanges"],
         "meetings": list(summary["meetings"]),
@@ -82,7 +106,9 @@ class DigestStore:
                 continue
         return sorted(found)
 
-    def refresh(self, journal, now: float | None = None) -> None:
+    def refresh(
+        self, journal, now: float | None = None, *, include_activity: bool | None = None
+    ) -> None:
         """Rewrite today's digest and finalise yesterday's if it is missing
         (the first tick after midnight). Accomplishments the user confirmed
         are kept across a rewrite."""
@@ -91,7 +117,7 @@ class DigestStore:
         for day in (today - timedelta(days=1), today):
             if day != today and self.load(day) is not None:
                 continue
-            digest = build_digest(journal, day, now)
+            digest = build_digest(journal, day, now, include_activity=include_activity)
             if digest is None:
                 continue
             previous = self.load(day)

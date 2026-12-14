@@ -199,3 +199,11 @@ def test_care_prompt_and_day_simulation_helpers():
     assert phases == ["morning", "lunch", "afternoon", "evening", "late_evening", "night"]
     assert timeline[-1]["sleep_mode"] is True
     assert ambient_step_for("evening").action in {s.action for s in ROUTINE_PLANS["evening"].micro_actions}
+
+
+def test_evening_routine_plan_has_valid_suggestion_context():
+    evening = routine_plan_for("evening")
+    assert evening.helper_thread == "suggestion"
+    assert evening.helper_thread_ctx.get("kind") == "reschedule_offer"
+    assert evening.helper_thread_ctx.get("suggestion") == "routine_evening"
+    assert evening.helper_thread_ctx.get("question")

@@ -175,7 +175,7 @@ class Avatar3DMixin:
             playing=self._avatar_3d.playing_action(),
             look=look,
             cursor=(float(cursor.x() - head.x()), float(cursor.y() - head.y())),
-            mood=self.mood,
+            mood=getattr(self, "_performance_mood", None) or self.mood,
             mic_level=self.worker.level_meter.level if self.status == "listening" else 0.0,
             now=now,
             expression=getattr(self, "_performance_mood", None) or self.mood,

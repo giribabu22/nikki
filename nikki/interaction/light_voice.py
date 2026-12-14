@@ -16,12 +16,21 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from xml.sax.saxutils import escape as _xml_escape
 
 import numpy as np
 
 _FORMAT_FOR_RATE = {16000: 18, 22050: 22, 24000: 26, 32000: 30, 44100: 34, 48000: 38}
 _PREFERRED_VOICES = ("zira", "hazel", "aria", "jenny")
 _MIN_RATE, _MAX_RATE = -10, 10
+_SAPI_XML_FLAG = 8
+_INSTRUCT_SAPI_PITCH = {
+    "very high pitch": 6,
+    "high pitch": 3,
+    "moderate pitch": 0,
+    "low pitch": -3,
+    "very low pitch": -6,
+}
 
 
 def installed() -> bool:
@@ -93,14 +102,22 @@ class LightVoice:
             self._voice = voice
         return self._voice
 
-    def generate(self, text: str, speed: float = 1.0, **_omnivoice_only) -> list[np.ndarray]:
-        """Synthesize `text` into memory. The OmniVoice-only arguments
-        (voice_clone_prompt, num_step, instruct) are accepted and ignored."""
+    def generate(self, text: str, speed: float = 1.0, instruct: str | None = None, **_omnivoice_only) -> list[np.ndarray]:
+        """Synthesize `text` into memory. Honors pitch `instruct` via SAPI XML
+        when provided; other OmniVoice-only arguments are accepted and ignored."""
         voice = self._ensure()
         stream = self._client.Dispatch("SAPI.SpMemoryStream")
         stream.Format.Type = _FORMAT_FOR_RATE[self.sample_rate]
         voice.AudioOutputStream = stream
         voice.Rate = rate_for(speed)
-        voice.Speak(text, 0)
+        pitch_shift = _INSTRUCT_SAPI_PITCH.get((instruct or "").strip().lower(), 0)
+        if pitch_shift:
+            xml = f'<pitch absmiddle="{pitch_shift}">{_xml_escape(text)}</pitch>'
+            try:
+                voice.Speak(xml, _SAPI_XML_FLAG)
+            except Exception:
+                voice.Speak(text, 0)
+        else:
+            voice.Speak(text, 0)
         pcm = np.frombuffer(bytes(stream.GetData()), dtype=np.int16)
         return [pcm.astype(np.float32) / 32768.0]

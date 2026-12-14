@@ -64,6 +64,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+import inspect
 import os
 import queue
 import random
@@ -131,6 +132,12 @@ _NOTHING_HEARD_LINES = {
     "blocked": "Windows is blocking my microphone. Open the Nikki Hub, Settings tab, and I'll show you the switch.",
 }
 _STILL_LOADING_LINE = "Give me a moment, I'm still loading my ears."
+_CLARIFY_LINES = (
+    "Sorry, I didn't quite catch that — could you say it again?",
+    "I missed part of that — mind repeating it?",
+    "That came through a little unclear — what was that?",
+    "Didn't quite get that — could you try once more?",
+)
 _TAP_LISTEN_S = 8.0
 _TAP_RETRY_S = 6.0
 _STILL_LISTENING_LINE = "I'm listening."
@@ -167,6 +174,7 @@ class BrowserWorker:
         self.conversation_mode = follow_up.enabled_by_default()
         self._in_conversation = False
         self._question_pending = False
+        self._barge_in_pending = False
         self._listening = False
         tts.add_said_listener(self.state.record_spoken)
         self.state.gestures.attach_bus(bus)
@@ -186,7 +194,7 @@ class BrowserWorker:
         self.state.availability.subscribe_to(bus)
         self.state.memory.subscribe_to(bus)
         self.state.routine.subscribe_to(bus)
-        self.state.session.subscribe_to(bus)
+        self.state.session.subscribe_to(bus, availability=self.state.availability)
         self.state.daily_announcer.subscribe_to(bus)
         self.state.uptime_watcher.subscribe_to(bus)
         self.state.on_quit = lambda: bus.publish("quit_requested")
@@ -356,10 +364,14 @@ class BrowserWorker:
         """tts interrupt listener (audio or UI thread): the user cut Nikki
         off. The tap path already queues its own listen (ui_drag.py's
         _on_tapped); talking over her has no tap behind it, so this queues
-        the listen that hears what they're saying."""
+        the listen that hears what they're saying -- or flags _converse()
+        to continue listening if already inside a conversation."""
         self.bus.publish("user_interrupted", source=source)
-        if source == "voice" and not getattr(self, "_in_conversation", False):
-            self.submit_tap()
+        if source == "voice":
+            if getattr(self, "_in_conversation", False):
+                self._barge_in_pending = True
+            else:
+                self.submit_tap()
 
     def _on_emotion_changed(self, old, new) -> None:
         """Emotion engine listener, on whichever thread caused the update:
@@ -495,6 +507,7 @@ class BrowserWorker:
             self.bus.publish("greeted")
 
         self._in_conversation = True
+        self._barge_in_pending = False
         try:
             if self._typed_pending():
                 return
@@ -505,8 +518,14 @@ class BrowserWorker:
                 spoken = self._listen_once(timeout=_TAP_RETRY_S)
                 if not spoken and stt.last_status == "silence":
                     return
+            clarified = False
+            if self._needs_clarification(spoken) and not self.state.muted and not self._typed_pending():
+                clarified = True
+                spoken = self._clarify_and_retry(timeout=_TAP_RETRY_S)
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
+                if clarified and stt.last_status == "silence":
+                    return
                 if (line := _NOTHING_HEARD_LINES.get(stt.last_status)) is not None:
                     self.orchestrator.trace.expect_reason(line, "I said that because you tapped me to talk and I didn't catch clear speech.", "tap")
                     self.orchestrator.say(line)
@@ -514,23 +533,74 @@ class BrowserWorker:
             self._converse(spoken, browser)
         finally:
             self._in_conversation = False
+            self._barge_in_pending = False
             self.bus.publish("state_changed", status="idle")
+
+    def _clarification_line(self) -> str:
+        history = getattr(self.state, "dialogue_history", None)
+        if history is not None and hasattr(history, "pick_fresh"):
+            return history.pick_fresh(_CLARIFY_LINES)
+        return random.choice(_CLARIFY_LINES)
+
+    def _needs_clarification(self, spoken: str | None) -> bool:
+        status = getattr(stt, "last_status", None)
+        confidence = getattr(stt, "last_confidence", None)
+        if not spoken:
+            return status == "unclear"
+        return confidence == "low"
+
+    def _clarify_and_retry(self, timeout: float) -> str | None:
+        line = self._clarification_line()
+        self.orchestrator.trace.expect_reason(
+            line,
+            "I asked you to repeat that because the audio came through unclear.",
+            "tap",
+        )
+        self.bus.publish("state_changed", status="speaking")
+        self.orchestrator.say(line)
+        if self.state.muted or self._typed_pending():
+            return None
+        return self._listen_once(timeout=timeout)
+
+    def _suppress_question_for(self, text: str) -> None:
+        key = " ".join((text or "").split()).lower()
+        if not key:
+            return
+        suppressed = getattr(self, "_suppress_question_texts", None)
+        if suppressed is None:
+            suppressed = []
+            self._suppress_question_texts = suppressed
+        suppressed.append(key)
+        if len(suppressed) > 8:
+            del suppressed[:-8]
 
     def _converse(self, spoken: str, browser: Browser) -> None:
         """Answer, then keep the conversation going (follow_up.py): the mic
-        stays open for the next sentence -- especially whenever she asks a question --
-        so one tap carries a natural back-and-forth. Silence ends it quietly."""
+        stays open for the next sentence -- especially whenever she asks a question
+        or the user barged in with their voice -- so one tap carries a natural
+        back-and-forth. Silence ends it quietly."""
         self._question_pending = False
+        self._barge_in_pending = False
         self._respond(spoken, browser)
-        for _ in range(follow_up.MAX_FOLLOW_UPS):
+        turns = 0
+        while True:
+            barge_in = getattr(self, "_barge_in_pending", False)
             is_question = getattr(self, "_question_pending", False)
-            if not is_question and (not getattr(self, "conversation_mode", False) or follow_up.ends_conversation(spoken)):
-                return
+            if not barge_in:
+                if turns >= follow_up.MAX_FOLLOW_UPS:
+                    return
+                if not is_question and (not getattr(self, "conversation_mode", False) or follow_up.ends_conversation(spoken)):
+                    return
             if self.state.muted or self._typed_pending():
+                self._barge_in_pending = False
                 return
             wait_s = follow_up.QUESTION_ANSWER_WAIT_S if is_question else follow_up.FOLLOW_UP_WAIT_S
             self._question_pending = False
+            self._barge_in_pending = False
+            turns += 1
             spoken = self._listen_once(timeout=wait_s)
+            if self._needs_clarification(spoken) and not self.state.muted and not self._typed_pending():
+                spoken = self._clarify_and_retry(timeout=wait_s)
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
@@ -553,11 +623,20 @@ class BrowserWorker:
         She must listen for their spoken answer once playback finishes, hands-free."""
         if self.state.muted or self._typed_pending():
             return
-        arbiter = getattr(self.state, "speech_arbiter", None)
-        if arbiter is not None and getattr(arbiter, "is_meeting_active", None) and arbiter.is_meeting_active():
+        if bool(getattr(self.state, "meeting", None)):
+            return
+        if getattr(self, "_current_command_typed", False):
+            return
+        suppressed = getattr(self, "_suppress_question_texts", None)
+        key = " ".join((text or "").split()).lower()
+        if suppressed and key in suppressed:
+            suppressed.remove(key)
+            return
+        in_conv = getattr(self, "_in_conversation", False)
+        if not in_conv and not getattr(self, "conversation_mode", False):
             return
         self._question_pending = True
-        if not getattr(self, "_in_conversation", False) and not getattr(self, "_listening", False):
+        if not in_conv and not getattr(self, "_listening", False):
             self._jobs.put(("answer_question", text))
 
     def _listen_for_question(self, browser: Browser, asked_text: str = "") -> None:
@@ -570,7 +649,16 @@ class BrowserWorker:
         self._in_conversation = True
         listened = False
         self._question_pending = False
+        self._barge_in_pending = False
         try:
+            finished_at = getattr(tts, "last_finished_at", None)
+            said_at = getattr(tts, "last_said_at", None) or 0.0
+            self._already_spoken_hint = bool(
+                not (tts.is_busy() or tts.is_speaking())
+                and isinstance(finished_at, (int, float))
+                and isinstance(said_at, (int, float))
+                and finished_at >= said_at > 0
+            )
             if not self._wait_until_question_asked():
                 return
             if self._typed_pending():
@@ -578,6 +666,8 @@ class BrowserWorker:
             listened = True
             self.bus.publish("state_changed", status="listening")
             spoken = self._listen_once(timeout=follow_up.QUESTION_ANSWER_WAIT_S)
+            if self._needs_clarification(spoken) and not self.state.muted and not self._typed_pending():
+                spoken = self._clarify_and_retry(timeout=follow_up.QUESTION_ANSWER_WAIT_S)
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
@@ -587,6 +677,7 @@ class BrowserWorker:
             self._converse(spoken, browser)
         finally:
             self._in_conversation = False
+            self._barge_in_pending = False
             if listened:
                 self.bus.publish("state_changed", status="idle")
 
@@ -598,6 +689,7 @@ class BrowserWorker:
         if (self.state.muted or self._in_conversation or self._needs_reauth()):
             return
         self._in_conversation = True
+        self._barge_in_pending = False
         listened = False
         try:
             if not self._wait_until_question_asked():
@@ -619,23 +711,34 @@ class BrowserWorker:
             self._converse(spoken, browser)
         finally:
             self._in_conversation = False
+            self._barge_in_pending = False
             if listened:
                 self.bus.publish("state_changed", status="idle")
 
-    def _wait_until_question_asked(self) -> bool:
+    def _wait_until_question_asked(self, already_spoken: bool = False) -> bool:
         """Blocks until her question has been spoken, so the mic never
-        hears her own voice. The question is usually still being spoken (or
-        about to be) when this job starts. False if speech never finishes
-        within follow_up.QUESTION_SPEAK_MAX_S."""
-        start_by = time.monotonic() + follow_up.QUESTION_START_WAIT_S
-        while not (tts.is_busy() or tts.is_speaking()) and time.monotonic() < start_by:
-            time.sleep(0.05)
+        hears her own voice. When `already_spoken` is True (e.g. after
+        synchronous _respond()), skips the 1.5s start-wait poll so the mic
+        opens immediately. False if speech never finishes within
+        follow_up.QUESTION_SPEAK_MAX_S."""
+        already_spoken = already_spoken or bool(getattr(self, "_already_spoken_hint", False))
+        self._already_spoken_hint = False
+        if not already_spoken:
+            start_by = time.monotonic() + follow_up.QUESTION_START_WAIT_S
+            while not (tts.is_busy() or tts.is_speaking()) and time.monotonic() < start_by:
+                time.sleep(0.05)
         done_by = time.monotonic() + follow_up.QUESTION_SPEAK_MAX_S
         while tts.is_busy() or tts.is_speaking():
             if time.monotonic() >= done_by:
                 return False
             time.sleep(0.1)
-        time.sleep(follow_up.AFTER_QUESTION_PAUSE_S)
+        pause = follow_up.AFTER_QUESTION_PAUSE_S
+        finished_at = getattr(tts, "last_finished_at", None)
+        if already_spoken and isinstance(finished_at, (int, float)):
+            elapsed = max(0.0, time.monotonic() - finished_at)
+            pause = max(0.0, pause - elapsed)
+        if pause > 0:
+            time.sleep(pause)
         return True
 
     def _listen_once(self, timeout: float) -> str | None:
@@ -655,7 +758,20 @@ class BrowserWorker:
         return spoken
 
     def _respond(self, spoken: str, browser: Browser) -> None:
-        handle(spoken, browser, self.state)
+        if getattr(self, "_current_command_typed", False):
+            try:
+                sig = inspect.signature(handle)
+                accepts_source = "source" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                accepts_source = False
+            if accepts_source:
+                handle(spoken, browser, self.state, source="typed")
+            else:
+                handle(spoken, browser, self.state)
+        else:
+            handle(spoken, browser, self.state)
         self._last_exchange_at = time.monotonic()
         self.state.affection.record("conversation")
         self.state.relationship_memory.note_conversation()
@@ -676,13 +792,23 @@ class BrowserWorker:
         self.bus.publish("state_changed", status="thinking")
         self._in_conversation = True
         self._question_pending = False
+        self._barge_in_pending = False
         try:
             self._respond(phrase, browser)
-            if not typed and getattr(self, "_question_pending", False) and not self.state.muted and not self._typed_pending():
+            barge_in = getattr(self, "_barge_in_pending", False)
+            ask_follow = not typed and getattr(self, "_question_pending", False)
+            if (barge_in or ask_follow) and not self.state.muted and not self._typed_pending():
                 self._question_pending = False
-                if self._wait_until_question_asked() and not self._typed_pending():
+                self._barge_in_pending = False
+                if barge_in:
+                    ready = True
+                else:
+                    self._already_spoken_hint = True
+                    ready = self._wait_until_question_asked()
+                if ready and not self._typed_pending():
                     self.bus.publish("state_changed", status="listening")
-                    spoken = self._listen_once(timeout=follow_up.QUESTION_ANSWER_WAIT_S)
+                    wait_s = follow_up.FOLLOW_UP_WAIT_S if barge_in else follow_up.QUESTION_ANSWER_WAIT_S
+                    spoken = self._listen_once(timeout=wait_s)
                     self.bus.publish("state_changed", status="thinking")
                     if spoken and not follow_up.is_quiet_closer(spoken):
                         self._converse(spoken, browser)
@@ -690,6 +816,7 @@ class BrowserWorker:
                 self._question_pending = False
         finally:
             self._in_conversation = False
+            self._barge_in_pending = False
             self.bus.publish("state_changed", status="idle")
 
     def _propose_weekly_review(self) -> None:
@@ -705,14 +832,24 @@ class BrowserWorker:
         notes = getattr(state, "notes", None)
         goals = getattr(state, "goals", None)
         agenda = getattr(state, "agenda", None)
-        if digests is None or notes is None or goals is None or agenda is None:
+        journal = getattr(state, "journal", None)
+        if (digests is None and journal is None) or notes is None or goals is None or agenda is None:
             return
-        summary = insights_module.weekly(digests, notes, goals, now, getattr(state, "learning", None))
+        summary = insights_module.weekly(digests, notes, goals, now, getattr(state, "learning", None), journal=journal)
         text = insights_module.describe_weekly(summary)
         question = None
-        if any(h == "week" for _t, h, _p in summary["goals"]):
-            text += " Do you want to keep, change or drop this week's goals?"
-            question = (threads.AI_QUESTION, {"source": "weekly_review"})
+        week_goals = [t for t, h, _p in summary["goals"] if h == "week"]
+        if week_goals:
+            prompt = "Do you want to keep, change or drop this week's goals?"
+            text += f" {prompt}"
+            question = (
+                threads.AI_QUESTION,
+                {
+                    "source": "weekly_review",
+                    "question": prompt,
+                    "goals": week_goals,
+                },
+            )
         agenda.propose("weekly_review", text, 0.6, 6 * 3600.0, thread=question)
         insights_module.mark_weekly(now)
 
@@ -744,8 +881,21 @@ class BrowserWorker:
         self.state.semantic_memory.prune_stale()
         self.state.episodic_memory.prune_old()
         self.state.journal.prune_old()
+        digests = getattr(self.state, "digests", None)
+        if digests is not None:
+            include_activity = activity_insights_enabled()
+            try:
+                sig = inspect.signature(digests.refresh)
+                accepts_kw = "include_activity" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                accepts_kw = False
+            if accepts_kw:
+                digests.refresh(self.state.journal, include_activity=include_activity)
+            else:
+                digests.refresh(self.state.journal)
         if activity_insights_enabled():
-            self.state.digests.refresh(self.state.journal)
             situation_module.refresh(self.state)
         for slipped in day_plan_module.rollover(self.state):
             self.state.agenda.propose(
@@ -758,7 +908,10 @@ class BrowserWorker:
         check_phase = getattr(self.state.routine, "check_phase", None)
         if check_phase is not None:
             check_phase()
-        self.state.daily_announcer.check()
+        try:
+            self.state.daily_announcer.check(agenda=self.state.agenda)
+        except TypeError:
+            self.state.daily_announcer.check()
         self.state.uptime_watcher.check()
 
     def _browser_tick(self, browser: Browser) -> None:
@@ -1271,7 +1424,7 @@ def _warm_up_speech() -> None:
 
     print("Nikki: Pre-warming voice & speech services...", flush=True)
     stt.preload()
-    if not resources.is_low():
+    if not resources.tiny_machine() and (not resources.is_low() or tts.voice_backend() in ("kokoro", "light")):
         tts._ensure_worker()
 
 

@@ -10,6 +10,7 @@ Node {
     property real expressionAngry: 0.0
     property real expressionSurprised: 0.0
     property real expressionSad: 0.0
+    property real mouthLevel: 0.0
     property color mainColor: "#ff8da1"
     property color accentColor: "#fff0f5"
 
@@ -47,7 +48,7 @@ Node {
         id: morphTarget22
         attributes: MorphTarget.Position
         property real clipWeight: 0.0
-        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised))
+        weight: Math.max(0.0, Math.min(1.0, clipWeight + node.expressionSurprised + node.mouthLevel * 0.4))
     }
     MorphTarget {
         id: morphTarget23

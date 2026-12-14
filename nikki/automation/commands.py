@@ -3,6 +3,7 @@ a tool plan, or a conversational reply."""
 from __future__ import annotations
 
 import contextlib
+import inspect
 import queue
 import sys
 import difflib
@@ -15,11 +16,11 @@ import subprocess
 from datetime import datetime, timedelta
 from typing import Any
 
-from nikki.ai import history, llm, local_brain, smalltalk, social_cues, threads
+from nikki.ai import character, history, llm, local_brain, smalltalk, social_cues, threads
 from nikki.automation import app_launcher, quiet
 from nikki.companion import daily, games, info, interview, jokes, reminders
 from nikki.core import debug_log, speech_arbiter
-from nikki.interaction import stt, system_control, tts
+from nikki.interaction import stt, stt_filter, system_control, tts
 from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner, PlanStep
 from nikki.agent import everyday
@@ -465,19 +466,46 @@ def _game_listen(state: NikkiState):
     return _listen
 
 
-def _interview_say(text: str) -> None:
+def _traits(state: NikkiState | None) -> dict[str, float] | None:
+    pers = getattr(state, "personality", None)
+    if pers is not None and callable(getattr(pers, "traits", None)):
+        try:
+            return pers.traits()
+        except Exception:
+            return None
+    return None
+
+
+def _accepts_kw(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+def _interview_say(text: str, traits: dict[str, float] | None = None) -> None:
     """Welcomes/concludes with an animated greeting performance and lip-sync."""
-    tts.perform(text, "happy")
+    if traits is not None and _accepts_kw(tts.perform, "traits"):
+        tts.perform(text, "happy", traits=traits)
+    else:
+        tts.perform(text, "happy")
 
 
-def _interview_ask(text: str) -> None:
+def _interview_ask(text: str, traits: dict[str, float] | None = None) -> None:
     """Engaged, attentive pacing and avatar gesture for asking questions."""
-    tts.perform(text, "curious")
+    if traits is not None and _accepts_kw(tts.perform, "traits"):
+        tts.perform(text, "curious", traits=traits)
+    else:
+        tts.perform(text, "curious")
 
 
-def _interview_react(text: str) -> None:
+def _interview_react(text: str, traits: dict[str, float] | None = None) -> None:
     """Thoughtful acknowledgment with matching facial reaction and gesture."""
-    tts.perform(text, "thoughtful")
+    if traits is not None and _accepts_kw(tts.perform, "traits"):
+        tts.perform(text, "thoughtful", traits=traits)
+    else:
+        tts.perform(text, "thoughtful")
 
 
 def _interview_extend_check(state: NikkiState):
@@ -649,6 +677,7 @@ def interview_hooks(state: NikkiState) -> dict:
     same."""
     while _take_typed_answer(state):  # nothing typed for an earlier session carries over
         pass
+    traits = _traits(state)
     return dict(
         bus=state.bus,
         extend_check_fn=_interview_extend_check(state),
@@ -658,8 +687,8 @@ def interview_hooks(state: NikkiState) -> dict:
         skip_check_fn=_event_check(state, "interview_skip_event"),
         hint_check_fn=_event_check(state, "interview_hint_event"),
         pause_check_fn=_event_check(state, "interview_pause_event"),
-        ask_fn=_interview_ask,
-        react_fn=_interview_react,
+        ask_fn=(lambda text, _t=traits: _interview_ask(text, traits=_t)) if traits is not None else _interview_ask,
+        react_fn=(lambda text, _t=traits: _interview_react(text, traits=_t)) if traits is not None else _interview_react,
     )
 
 
@@ -798,20 +827,25 @@ def _say(state: NikkiState, text: str, emotion: str | None = None, *, reason: st
     the voice layer (NikkiState.record_spoken), like every other line.
     Through the Orchestrator's speech gateway when state carries one
     (BrowserWorker wires this); plain tts otherwise, exactly as before."""
+    traits = _traits(state)
     orchestrator = getattr(state, "orchestrator", None)
     if orchestrator is not None:
         trace = getattr(orchestrator, "trace", None)
         if reason and trace is not None and hasattr(trace, "expect_reason"):
             trace.expect_reason(text, reason, source)
+        fn = orchestrator.perform if emotion else orchestrator.say
+        kw = {"traits": traits} if (traits is not None and _accepts_kw(fn, "traits")) else {}
         if emotion:
-            orchestrator.perform(text, emotion)
+            orchestrator.perform(text, emotion, **kw)
         else:
-            orchestrator.say(text)
+            orchestrator.say(text, **kw)
     else:
+        fn = tts.perform if emotion else tts.say
+        kw = {"traits": traits} if (traits is not None and _accepts_kw(fn, "traits")) else {}
         if emotion:
-            tts.perform(text, emotion)
+            tts.perform(text, emotion, **kw)
         else:
-            tts.say(text)
+            tts.say(text, **kw)
 
 
 def _action_done(state: NikkiState, intent: str, detail: str = "", ok: bool = True) -> None:
@@ -851,16 +885,34 @@ def _ask(state: NikkiState, kind: str, question: str, context: dict | None = Non
     tts.say(question)
 
 
-_COMMAND_STARTS = (
-    "open ", "play ", "start ", "stop ", "search ", "remind ", "set ", "tell ",
-    "show ", "turn ", "what", "who ", "how ", "why ", "when ", "ask ",
+_EXPLICIT_COMMAND_STARTS = (
+    "open ", "play ", "stop ", "remind ", "turn ", "ask nikki", "ask niki",
 )
+_QUESTION_COMMAND_RE = re.compile(
+    r"^(?:what(?:'s|s)?|who(?:'s|s)?|how|why|when)\s+"
+    r"(?:is|are|was|were|am|do|does|did|can|could|will|would|should|time|date|weather)\b"
+)
+
+
+def _is_registry_command(text: str) -> bool:
+    """True when `text` matches a non-chat, non-ack command intent with high confidence."""
+    matched = REGISTRY.match(text)
+    if matched is not None and not _keyword_overreach(text):
+        name = matched[0].name
+        if name not in _CHAT_INTENTS and name not in _ANSWER_INTENTS:
+            if not (name == "TODO_DONE" and text.startswith(("finish ", "complete "))):
+                return True
+    return _closest_command(text, cutoff=0.8) is not None
 
 
 def _looks_like_command(text: str) -> bool:
     """An utterance that's evidently a new request rather than an answer to
     the question Nikki asked -- so a tap that moves on isn't swallowed."""
-    return text.startswith(_COMMAND_STARTS) or len(text.split()) > 6 or _closest_command(text) is not None
+    return (
+        _is_registry_command(text)
+        or text.startswith(_EXPLICIT_COMMAND_STARTS)
+        or _QUESTION_COMMAND_RE.match(text) is not None
+    )
 
 
 def _answer_weather_place(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
@@ -871,6 +923,19 @@ def _answer_weather_place(spoken_text: str, text: str, thread, state: NikkiState
 
 
 def _answer_break_offer(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    if threads.parse_later(text):
+        duration = reminders.parse_duration(spoken_text)
+        minutes = max(1, int(duration.total_seconds() // 60)) if duration else 10
+        reminders_store = getattr(state, "reminders", None)
+        if reminders_store is not None:
+            reminders_store.add("take a break", timedelta(minutes=minutes))
+        _say(
+            state,
+            f"Okay, I'll check back about a break in {minutes} minutes.",
+            reason="I snoozed your break reminder because you asked to take one later.",
+        )
+        _action_done(state, "snooze_break", f"{minutes} minutes")
+        return "later"
     answer = threads.parse_yes_no(text)
     if answer is None:
         return None
@@ -1144,29 +1209,163 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
     return None
 
 
+def _answer_weekly_review(spoken_text: str, text: str, state: NikkiState) -> str | None:
+    """Handle answers to Sunday's weekly review goal question (keep/change/drop)."""
+    goals = getattr(state, "goals", None)
+    if re.search(r"\b(drop|delete|remove|clear|scrap)\b", text):
+        weekly = goals.active("week") if goals is not None else []
+        for goal in weekly:
+            goals.drop(goal.text)
+        if weekly:
+            _say(
+                state,
+                f"Okay, I dropped your weekly goal{'s' if len(weekly) != 1 else ''}.",
+                reason="I dropped your weekly goals because you asked to drop them during the weekly review.",
+            )
+            _action_done(state, "drop_weekly_goals", ", ".join(g.text for g in weekly))
+        else:
+            _say(
+                state,
+                "You don't have any active weekly goals right now.",
+                reason="I checked your weekly goals during the weekly review.",
+            )
+        return "answered"
+
+    if re.search(r"\b(change|update|replace|switch|edit)\b", text):
+        match = re.search(
+            r"\b(?:change|update|replace|switch|edit)(?:\s+(?:it|them|my\s+goals?|this\s+week'?s\s+goals?))?\s+to\s+(?P<goal>.+)$",
+            spoken_text,
+            re.IGNORECASE,
+        )
+        new_goal = match.group("goal").strip(" .") if match else ""
+        if new_goal and goals is not None:
+            for goal in goals.active("week"):
+                goals.drop(goal.text)
+            saved = goals.set("week", new_goal)
+            _say(
+                state,
+                f"Got it. Your goal this week is now: {saved.text}.",
+                reason="I updated your weekly goal during the weekly review.",
+            )
+            _action_done(state, "set_goal", saved.text)
+            return "answered"
+        prompt = "What would you like your goal for this week to be?"
+        store = getattr(state, "threads", None)
+        if store is not None:
+            store.open(threads.AI_QUESTION, prompt, {"source": "weekly_review_change"})
+        _say(state, prompt, reason="I asked for your updated weekly goal.")
+        return "answered"
+
+    if re.search(r"\bkeep\b", text) or threads.parse_yes_no(text) is True:
+        weekly = goals.active("week") if goals is not None else []
+        if weekly:
+            names = "; ".join(g.text for g in weekly)
+            _say(
+                state,
+                f"Got it, keeping your weekly goal{'s' if len(weekly) != 1 else ''}: {names}.",
+                reason="I kept your weekly goals because you chose to keep them.",
+            )
+        else:
+            _say(
+                state,
+                "Okay, keeping your weekly goals as they are.",
+                reason="I kept your weekly goals as you asked.",
+            )
+        _action_done(state, "keep_weekly_goals")
+        return "answered"
+
+    if threads.parse_yes_no(text) is False:
+        _say(
+            state,
+            "Okay, I'll leave your weekly goals as they are.",
+            reason="I left your weekly goals unchanged.",
+        )
+        return "no"
+
+    return None
+
+
 def _answer_ai_question(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     ctx = dict(thread.context or {})
-    if ctx.get("source") != "ai_planner" and not ctx.get("remaining_steps") and not ctx.get("plan_steps"):
-        return None
-    matched = REGISTRY.match(text)
-    if (matched is not None and not _keyword_overreach(text)) or _closest_command(text, cutoff=0.8) is not None:
+    source = ctx.get("source")
+    if source == "weekly_review":
+        outcome = _answer_weekly_review(spoken_text, text, state)
+        if outcome is not None:
+            return outcome
+
+    if _is_registry_command(text):
         _clear_remaining_plan(thread)
         return None
+
+    if source == "weekly_review_change":
+        if threads.parse_yes_no(text) is False:
+            _say(
+                state,
+                "Okay, I'll leave your weekly goals as they are.",
+                reason="I left your weekly goals unchanged.",
+            )
+            return "no"
+        new_goal = re.sub(
+            r"^(?:make\s+it|set\s+it\s+to|change\s+it\s+to)\s+",
+            "",
+            spoken_text.strip(" ."),
+            flags=re.IGNORECASE,
+        ).strip(" .")
+        goals = getattr(state, "goals", None)
+        if new_goal and goals is not None:
+            for goal in goals.active("week"):
+                goals.drop(goal.text)
+            saved = goals.set("week", new_goal)
+            _say(
+                state,
+                f"Got it. Your goal this week is now: {saved.text}.",
+                reason="I updated your weekly goal during the weekly review.",
+            )
+            _action_done(state, "set_goal", saved.text)
+            return "answered"
+
+    if source == "kill_disambiguation":
+        pid_match = re.search(r"\b(\d+)\b", text)
+        if pid_match:
+            pid = int(pid_match.group(1))
+            proc_name = ctx.get("target") or "that"
+            prompt = f"Are you sure you want to terminate {proc_name} process ID {pid}?"
+            if getattr(state, "threads", None) is not None:
+                state.threads.open(
+                    threads.CONFIRM,
+                    prompt,
+                    context={"pending_mcp_tool": "kill_process", "args": {"pid": pid, "process_name": proc_name}, "source": "voice"},
+                )
+            _say(state, prompt, reason="I asked you to confirm before terminating that process.")
+            return "answered"
+
     remaining_steps = _clear_remaining_plan(thread)
     browser = ctx.get("browser", None)
     conv = getattr(state, "conversation", None)
     history_msgs = conv.build_history() if conv is not None else []
     plan_prompt = ctx.get("plan_prompt")
 
-    if llm.available() and AI_TOOLS:
+    if llm.available():
         prompt = spoken_text if history_msgs else (f"{plan_prompt}: {spoken_text}" if plan_prompt else spoken_text)
-        if _plan_with_tools(state, prompt, history_msgs, browser=browser):
-            if remaining_steps and not _attach_remaining_to_active(state, remaining_steps, plan_prompt=plan_prompt):
+        if AI_TOOLS and (source == "ai_planner" or bool(remaining_steps) or _wants_action(text)):
+            if _plan_with_tools(state, prompt, history_msgs, browser=browser):
+                if remaining_steps and not _attach_remaining_to_active(state, remaining_steps, plan_prompt=plan_prompt):
+                    _resume_remaining_steps(state, remaining_steps, ctx)
+                return "answered"
+        question = getattr(thread, "question", "") or ""
+        reply_prompt = spoken_text if history_msgs else (f"{question}\nUser answered: {spoken_text}" if question else spoken_text)
+        if _stream_ai_reply(state, reply_prompt, history_msgs):
+            if remaining_steps:
                 _resume_remaining_steps(state, remaining_steps, ctx)
             return "answered"
 
     if remaining_steps:
         _resume_remaining_steps(state, remaining_steps, ctx)
+        return "answered"
+
+    if spoken_text.strip():
+        _action_done(state, "ai_question", spoken_text.strip(" .,!?"))
+        _say(state, "Got it, thanks.", reason="I acknowledged your answer to my question.")
         return "answered"
     return None
 
@@ -1283,7 +1482,8 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
     if thread is None:
         return False
     text = spoken_text.lower().strip()
-    if threads.is_cancel(text):
+    cancel_requested = threads.is_cancel(text)
+    if cancel_requested and thread.kind != threads.TASK_STRIKE:
         if thread.context.get("approval_id"):
             from nikki.agent import approvals
             approvals.answer_by_voice(thread.context["approval_id"], False, state, speak=False)
@@ -1293,10 +1493,20 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
         return True
     with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
         outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
-    if outcome is None and thread.kind == threads.CONFIRM:
-        _say(state, thread.question, reason="I repeated the question because your answer was unclear.")
-        store.open(thread.kind, thread.question, thread.context)
+    if outcome is None and cancel_requested:
+        _clear_remaining_plan(thread)
+        store.finish(thread, "cancelled")
+        _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True
+    if outcome is None and thread.kind == threads.CONFIRM:
+        retries = int((thread.context or {}).get("_confirm_retries", 0))
+        if not _looks_like_command(text) and retries < 1:
+            updated_ctx = dict(thread.context or {})
+            updated_ctx["_confirm_retries"] = retries + 1
+            _say(state, thread.question, reason="I repeated the question because your answer was unclear.")
+            store.open(thread.kind, thread.question, updated_ctx)
+            return True
+        _clear_remaining_plan(thread)
     store.finish(thread, outcome or "ignored")
     return outcome is not None
 
@@ -1315,7 +1525,12 @@ def _plan_with_tools(
     bus = getattr(state, "bus", None)
     if bus is not None:
         bus.publish("state_changed", status="thinking")
-    result = AIPlanner(state, browser=browser).plan_and_run(prompt, history_msgs)
+    thinking = _start_thinking_timer()
+    try:
+        result = AIPlanner(state, browser=browser).plan_and_run(prompt, history_msgs)
+    finally:
+        if thinking is not None:
+            thinking.cancel()
     if not result.ok:
         return False
     spoke = False
@@ -1328,14 +1543,30 @@ def _plan_with_tools(
             has_music = any(s.tool_name == "play_music" for s in result.steps)
             emotion = "happy" if has_music else "content"
             body = stage_body or ("dance" if has_music else None)
-            tts.perform(speech, emotion=emotion, body=body)
+            traits = _traits(state)
+            kw = {"traits": traits} if (traits is not None and _accepts_kw(tts.perform, "traits")) else {}
+            tts.perform(speech, emotion=emotion, body=body, **kw)
             spoke = True
     return bool(result.steps or spoke)
 
 
 _THINKING_AFTER_S = 2.5
-_THINKING_LINES = ("Hmm.", "Hmm, let me think.", "Okay, one sec.", "Let me think.", "Mm, good question.")
+_FALLBACK_THINKING_LINES = ("Hmm.", "Hmm, let me think.", "Okay, one sec.", "Let me think.", "Mm, good question.")
 _last_thinking_line: str | None = None
+
+
+def _thinking_lines() -> tuple[str, ...]:
+    """Return Nikki's thinking signature phrases with a safe fallback."""
+    try:
+        lines = tuple(character.NIKKI.signature_phrases.get("thinking") or ())
+        if lines:
+            return lines
+    except Exception:
+        pass
+    return _FALLBACK_THINKING_LINES
+
+
+_THINKING_LINES = _thinking_lines()
 
 
 def _thinking_sounds_on() -> bool:
@@ -1344,15 +1575,26 @@ def _thinking_sounds_on() -> bool:
     return os.getenv("NIKKI_THINKING_SOUNDS", "true").strip().lower() != "false"
 
 
+def _start_thinking_timer() -> threading.Timer | None:
+    if not _thinking_sounds_on():
+        return None
+    timer = threading.Timer(_THINKING_AFTER_S, _say_thinking)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def _say_thinking() -> None:
     """The slow-reply filler: never over something she's already saying,
     never after an interruption, never the same one twice running, and
     kept out of the conversation history (record_as="") so the model
     doesn't learn to open every reply with it."""
     global _last_thinking_line
-    if tts.interrupted() or tts.is_busy():
+    if tts.interrupted() or tts.is_busy() or tts.is_speaking():
         return
-    line = random.choice([l for l in _THINKING_LINES if l != _last_thinking_line])
+    pool = _thinking_lines()
+    choices = [line for line in pool if line != _last_thinking_line] or list(pool)
+    line = random.choice(choices)
     _last_thinking_line = line
     tts.say(line, record_as="", wait=False)
 
@@ -1373,7 +1615,7 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
     spoke = False
     reply_emotion = None
     queued: list = []
-    thinking = threading.Timer(_THINKING_AFTER_S, _say_thinking) if _thinking_sounds_on() else None
+    thinking = _start_thinking_timer()
 
     try:
         generator = None
@@ -1392,9 +1634,6 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
         if generator is None:
             return False
 
-        if thinking is not None:
-            thinking.daemon = True
-            thinking.start()
         for item in generator:
             sentence = ""
             emotion = None
@@ -1430,7 +1669,9 @@ def _stream_ai_reply(state: NikkiState, prompt: str, history_msgs: list[dict]) -
                         if state.bus is not None:
                             state.bus.publish("llm_emotion", emotion=inferred)
                 spoke = True
-                queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), body=body, wait=False))
+                traits = _traits(state)
+                kw = {"traits": traits} if (traits is not None and _accepts_kw(tts.perform, "traits")) else {}
+                queued.append(tts.perform(sentence, emotion=reply_emotion or getattr(state, "mood", None), body=body, wait=False, **kw))
                 if len(queued) > 1:
                     _wait_spoken(queued.pop(0))
     except Exception as exc:
@@ -1691,6 +1932,8 @@ def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, bro
     reflector = getattr(state, "reflector", None)
     if replied and reflector is not None:
         reflector.note_exchange()
+    if replied:
+        getattr(daily, "mark_chatted_today", lambda *a, **kw: None)(state)
     return replied
 
 
@@ -1707,12 +1950,25 @@ def _feel_social_cue(spoken_text: str, state: NikkiState) -> None:
         engine.feel(cue)
 
 
-def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source: str = "voice") -> None:
-    if not spoken_text:
-        return
+_CLARIFICATION_LINES = (
+    "Sorry, I didn't quite catch that — could you say it again?",
+    "I think I misheard that bit — could you repeat or confirm what you said?",
+    "That came through a little unclear — mind saying it again?",
+    "Wait, say that again? I didn't catch it clearly.",
+)
+_last_clarification_line: str | None = None
+
+
+def _clarification_line() -> str:
+    global _last_clarification_line
+    choices = [line for line in _CLARIFICATION_LINES if line != _last_clarification_line] or list(_CLARIFICATION_LINES)
+    _last_clarification_line = random.choice(choices)
+    return _last_clarification_line
+
+
+def _record_user_turn(spoken_text: str, state: NikkiState) -> None:
     history.record(spoken_text)
     _apply_passive_memory(spoken_text, state)
-
     conv = getattr(state, "conversation", None)
     if conv is not None:
         conv.add_user(spoken_text)
@@ -1720,10 +1976,19 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     if bus is not None:
         bus.publish("user_said", text=spoken_text)
 
+
+def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source: str = "voice") -> None:
+    if not spoken_text:
+        return
     text = spoken_text.lower().strip()
+    if not text:
+        return
+
+    bus = getattr(state, "bus", None)
 
     if state.muted:
         if _WAKE_RE.search(text):
+            _record_user_turn(spoken_text, state)
             state.muted = False
             state.focus_until = None
             if bus is not None:
@@ -1731,9 +1996,48 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
             wake_line = f"I'm back, {OWNER_NAME}." if OWNER_NAME and OWNER_NAME != "Boss" else "I'm back."
             _say(state, wake_line, "happy", reason="I woke back up because you called my name while I was muted.")
             _action_done(state, "unmute")
+        elif source == "voice" and (stt.is_low_confidence() or stt_filter.is_stray_noise(spoken_text)):
+            return
         elif _muted_reminder_due():
             _say(state, _MUTED_REMINDER, reason="I reminded you I was muted because you spoke without waking me first.")
         return
+
+    distress_level = llm.detect_distress(spoken_text)
+    if distress_level == "crisis":
+        _record_user_turn(spoken_text, state)
+        _feel_social_cue(spoken_text, state)
+        if getattr(state, "journal", None) is not None:
+            state.journal.record("feeling", "user shared acute distress", {"mood": "nervous", "cause": "user_crisis"})
+        with _trace_scope(state, "I stayed supportive and shared crisis helpline resources because you sounded in deep distress.", source="care"):
+            _say(
+                state,
+                "I'm really glad you told me, and you don't have to carry this alone. "
+                "Please reach out to someone you trust right now, or contact your local crisis helpline "
+                "(such as 988 in the US/Canada, 111 in the UK, Tele-MANAS at 14416 in India, or findahelpline.com) for free 24/7 support.",
+                emotion="content",
+                reason="I offered calm crisis support because your message signaled acute distress.",
+            )
+        return
+
+    if source == "voice" and (stt.is_low_confidence() or stt_filter.is_stray_noise(spoken_text)):
+        debug_log.log(
+            "stt",
+            action="clarification_guard",
+            confidence=getattr(stt, "last_confidence", None),
+            avg_logprob=getattr(stt, "last_avg_logprob", None),
+            stray=stt_filter.is_stray_noise(spoken_text),
+        )
+        with _trace_scope(state, "I asked you to repeat that because the audio was unclear or low confidence.", source="stt_clarify"):
+            _say(
+                state,
+                _clarification_line(),
+                emotion="curious",
+                reason="I asked for clarification because I wasn't sure I heard you clearly.",
+            )
+        return
+
+    _record_user_turn(spoken_text, state)
+    conv = getattr(state, "conversation", None)
 
     wants_quiet, quiet_for = quiet.quiet_request(text)
     if _MUTE_RE.match(text) or wants_quiet:
@@ -1754,30 +2058,22 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     _feel_social_cue(spoken_text, state)
 
-    distress_level = llm.detect_distress(spoken_text)
-    if distress_level == "crisis":
-        if getattr(state, "journal", None) is not None:
-            state.journal.record("feeling", "user shared acute distress", {"mood": "nervous", "cause": "user_crisis"})
-        with _trace_scope(state, "I stayed supportive and shared crisis helpline resources because you sounded in deep distress.", source="care"):
-            _say(
-                state,
-                "I'm really glad you told me, and you don't have to carry this alone. "
-                "Please reach out to someone you trust right now, or contact your local crisis helpline "
-                "(such as 988 in the US/Canada, 111 in the UK, Tele-MANAS at 14416 in India, or findahelpline.com) for free 24/7 support.",
-                emotion="content",
-                reason="I offered calm crisis support because your message signaled acute distress.",
-            )
-        return
-
     if _resolve_open_thread(spoken_text, state):
         return
 
-    if distress_level == "distress" and llm.available():
+    if distress_level == "distress":
         if getattr(state, "journal", None) is not None:
             state.journal.record("feeling", "user sounded overwhelmed", {"mood": "nervous", "cause": "user_distress"})
         with _trace_scope(state, f"I replied gently because you sounded overwhelmed in {speech_arbiter.quote_snippet(spoken_text)}.", source="care"):
-            if _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
+            if llm.available() and _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
                 return
+            _say(
+                state,
+                smalltalk.distress_reply(history=getattr(state, "dialogue_history", None)),
+                emotion="empathetic",
+                reason="I stayed supportive offline because your message sounded deeply distressed.",
+            )
+            return
 
     if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
         return

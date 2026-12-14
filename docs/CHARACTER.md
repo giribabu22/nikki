@@ -628,12 +628,10 @@ fires only on a *sustained spike* above that baseline -- approximating
 "any sound," since no VAD library actually solves the real risk here
 (Nikki's own voice bleeding into the mic on a speaker+mic desktop setup
 with no echo cancellation -- that needs AEC or a headset, not a better
-classifier). On trigger, it calls the exact same `tts.stop_speaking()`
-tap-to-interrupt already uses. Off by default behind
-`NIKKI_VOICE_INTERRUPT` (same opt-in pattern as `NIKKI_APP_AWARENESS`/
-`NIKKI_PRESENCE_SCAN`/`NIKKI_PASSIVE_MEMORY`), with the headset caveat
-documented in `.env.example`; tap-to-interrupt keeps working regardless
-of this setting either way.
+Tap-to-interrupt keeps working regardless of this setting either way;
+voice interrupt is on by default (`NIKKI_VOICE_INTERRUPT=true`, set
+`NIKKI_VOICE_INTERRUPT=false` to turn it off) with the headset caveat
+documented in `.env.example`.
 
 ## Developer debug HUD ([nikki/ui/ui_debug_hud.py](../nikki/ui/ui_debug_hud.py))
 

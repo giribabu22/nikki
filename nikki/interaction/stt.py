@@ -57,6 +57,7 @@ _mic_lock = threading.Lock()
 
 last_status: str | None = None
 last_confidence: str | None = None
+last_avg_logprob: float | None = None
 
 _device_index: int | None = None
 _device_resolved = False
@@ -65,7 +66,8 @@ _device_resolved = False
 _NO_SPEECH_PROB = 0.6
 DEFAULT_STT_PROMPT = (
     "Nikki, Flipkart, Amazon, YouTube, GitHub, Notepad, Calculator, "
-    "Downloads, Documents, Desktop, WhatsApp, Chrome, Edge."
+    "Downloads, Documents, Desktop, WhatsApp, Chrome, Edge, "
+    "haan, achha, theek hai, yaar, dost, batao, suno, chalo, bohot, thoda, kaise ho, kya haal."
 )
 STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
 
@@ -210,6 +212,17 @@ def ready() -> bool:
     return False
 
 
+def is_low_confidence(threshold: float | None = None) -> bool:
+    """True when the most recent STT transcription had low confidence."""
+    if threshold is not None:
+        return stt_filter.is_low_confidence(last_avg_logprob, threshold=threshold)
+    if last_confidence == "low":
+        return True
+    if last_confidence == "high":
+        return False
+    return stt_filter.is_low_confidence(last_avg_logprob)
+
+
 def _google_language() -> dict:
     """Google Web Speech hears one language a request: the first one listed,
     when it isn't English."""
@@ -239,8 +252,12 @@ def _language_for(model, samples) -> str | None:
 
 
 def _transcribe_whisper(audio: sr.AudioData, model) -> str:
-    global last_confidence
+    global last_confidence, last_avg_logprob
     raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
+    if not raw:
+        last_avg_logprob = None
+        last_confidence = None
+        return ""
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     spoken = _language_for(model, samples)
     kwargs: dict = {"language": spoken, "vad_filter": True, "condition_on_previous_text": False}
@@ -266,37 +283,60 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
         debug_log.log("stt", action="hallucination_dropped", heard=text[:120], kept=cleaned[:120])
     if cleaned and probs:
         mean_lp = sum(probs) / len(probs)
-        last_confidence = "low" if mean_lp < stt_filter.MIN_AVG_LOGPROB else "high"
+        last_avg_logprob = mean_lp
+        last_confidence = "low" if stt_filter.is_low_confidence(mean_lp) else "high"
     else:
+        last_avg_logprob = None
         last_confidence = "high" if cleaned else None
     return cleaned
 
 
 def _transcribe(audio: sr.AudioData) -> str | None:
     """Text for a captured phrase, or None with last_status saying why."""
-    global last_status, last_transcribe_s
+    global last_status, last_transcribe_s, last_confidence, last_avg_logprob
+    last_confidence = None
+    last_avg_logprob = None
+    if audio is None or (hasattr(audio, "frame_data") and not audio.frame_data):
+        last_status = "unclear"
+        return None
     started = time.monotonic()
     model = _load_whisper() if STT_BACKEND != "google" else None
     if model is not None:
-        text = _transcribe_whisper(audio, model)
+        try:
+            text = _transcribe_whisper(audio, model)
+        except Exception as exc:
+            last_confidence = None
+            last_avg_logprob = None
+            last_status = "unclear"
+            debug_log.log("stt", action="transcribe_error", backend="whisper", error=type(exc).__name__)
+            return None
         last_transcribe_s = time.monotonic() - started
         latency.record("stt", last_transcribe_s)
         debug_log.log("stt", action="transcribe", backend="whisper", seconds=round(last_transcribe_s, 2), heard=bool(text))
         if not text:
+            last_confidence = None
+            last_avg_logprob = None
             last_status = "unclear"
             return None
         return text
     try:
         text = _recognizer.recognize_google(audio, **_google_language())
     except sr.UnknownValueError:
+        last_confidence = None
+        last_avg_logprob = None
         last_status = "unclear"
         return None
     except sr.RequestError:
+        last_confidence = None
+        last_avg_logprob = None
         last_status = "network"
         tts.say(f"{OWNER_NAME}, network error, check your wifi")
         return None
     last_transcribe_s = time.monotonic() - started
     latency.record("stt", last_transcribe_s)
+    if not (text or "").strip():
+        last_status = "unclear"
+        return None
     debug_log.log("stt", action="transcribe", backend="google", seconds=round(last_transcribe_s, 2), heard=True)
     return text
 
@@ -526,8 +566,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     listener's audio (voice_interrupt.HandoffSource), which starts with
     what you said while she was still talking.
     """
-    global last_status
+    global last_status, last_confidence, last_avg_logprob
     last_status = None
+    last_confidence = None
+    last_avg_logprob = None
     if source is None and not permissions.is_granted("mic_access"):
         last_status = "denied"
         return None
@@ -564,8 +606,14 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
                 return None
         finally:
             _recognizer.pause_threshold = previous_pause_threshold
+    if _cancel_requested.is_set():
+        last_status = "cancelled"
+        return None
     phrase_ended = time.monotonic()
     text = _transcribe(audio)
+    if _cancel_requested.is_set():
+        last_status = "cancelled"
+        return None
     if text is None:
         return None
     latency.heard(phrase_ended)

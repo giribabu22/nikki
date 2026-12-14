@@ -25,18 +25,81 @@ def week_key(now: datetime) -> str:
     return f"{year}-W{week:02d}"
 
 
-def rollup(digests, notes, goals, now: datetime, learning=None, days: int = 7, label: str = "This week",
-           horizons: tuple[str, ...] = ("week", "long")) -> dict:
-    """The last `days` days (today included) as plain numbers and names."""
+def rollup(
+    digests,
+    notes,
+    goals,
+    now: datetime,
+    learning=None,
+    days: int = 7,
+    label: str = "This week",
+    horizons: tuple[str, ...] = ("week", "long"),
+    journal=None,
+    water: int | None = None,
+) -> dict:
+    """The last `days` days (today included) as plain numbers and names,
+    falling back to SessionJournal when digests omit activity or don't exist."""
+    from nikki.ai import session_journal
+    from nikki.mind import activity, digests as digests_mod
+
     since = (now - timedelta(days=days - 1)).date()
     seen = [d for d in (digests.days() if digests is not None else []) if since <= d <= now.date()]
+    seen_set = set(seen)
     project_minutes: dict[str, float] = {}
     accomplishments: list[str] = []
+    coding_minutes = 0.0
+    breaks = 0
+    meetings = 0
+    interviews = 0
+    tough_days = 0
+    water_total = int(water or 0)
+    empty_activity_days: set = set()
+
     for day in seen:
         digest = digests.load(day) or {}
-        for name, minutes in (digest.get("project_minutes") or {}).items():
+        proj = digest.get("project_minutes") or {}
+        for name, minutes in proj.items():
             project_minutes[name] = project_minutes.get(name, 0.0) + minutes
         accomplishments.extend(digest.get("accomplishments") or [])
+        c_mins = float(digest.get("coding_minutes") or 0.0)
+        coding_minutes += c_mins
+        breaks += int(digest.get("breaks") or 0)
+        meetings += len(digest.get("meetings") or [])
+        interviews += len(digest.get("interviews") or [])
+        if digest.get("tough_day"):
+            tough_days += 1
+        water_total += int(digest.get("water") or 0)
+        if not proj and c_mins <= 0.0 and int(digest.get("segments") or 0) == 0:
+            empty_activity_days.add(day)
+
+    if journal is not None:
+        cutoff_day = now.date() - timedelta(days=days - 1)
+        for offset in range(days):
+            day = now.date() - timedelta(days=offset)
+            if day < cutoff_day:
+                continue
+            if day in seen_set and day not in empty_activity_days:
+                continue
+            try:
+                entries = session_journal._entries_for_day(journal, day)
+            except Exception:
+                entries = []
+            if not entries:
+                continue
+            until = now.timestamp() if day == now.date() else None
+            day_sum = session_journal.summarize_day(entries, until=until)
+            segments = activity.segments_from_journal(entries, until=until)
+            for name, minutes in activity.minutes_by(segments, "project").items():
+                if minutes > 0:
+                    project_minutes[name] = project_minutes.get(name, 0.0) + round(minutes, 1)
+            coding_minutes += float(day_sum.get("coding_minutes") or 0.0)
+            if day not in seen_set:
+                seen_set.add(day)
+                breaks += int(day_sum.get("breaks") or 0)
+                meetings += len(day_sum.get("meetings") or [])
+                interviews += len(day_sum.get("interviews") or [])
+                if digests_mod._is_tough_day(day_sum.get("feelings") or []):
+                    tough_days += 1
 
     done, open_items = [], []
     if notes is not None:
@@ -53,8 +116,14 @@ def rollup(digests, notes, goals, now: datetime, learning=None, days: int = 7, l
     cutoff = datetime.combine(since, datetime.min.time()).timestamp()
     return {
         "label": label,
-        "days_with_data": len(seen),
+        "days_with_data": len(seen_set),
         "project_minutes": project_minutes,
+        "coding_minutes": round(coding_minutes, 1),
+        "breaks": breaks,
+        "meetings": meetings,
+        "interviews": interviews,
+        "tough_days": tough_days,
+        "water": water_total,
         "tasks_done": done,
         "tasks_open": len(open_items),
         "tasks_carried": sum(1 for i in open_items if int(i.get("carried_over") or 0) > 0),
@@ -64,16 +133,19 @@ def rollup(digests, notes, goals, now: datetime, learning=None, days: int = 7, l
     }
 
 
-def daily(digests, notes, goals, now: datetime, learning=None) -> dict:
-    return rollup(digests, notes, goals, now, learning, days=1, label="Today")
+def daily(digests, notes, goals, now: datetime, learning=None, journal=None, water: int | None = None) -> dict:
+    return rollup(digests, notes, goals, now, learning, days=1, label="Today", journal=journal, water=water)
 
 
-def weekly(digests, notes, goals, now: datetime, learning=None) -> dict:
-    return rollup(digests, notes, goals, now, learning, days=7, label="This week")
+def weekly(digests, notes, goals, now: datetime, learning=None, journal=None, water: int | None = None) -> dict:
+    return rollup(digests, notes, goals, now, learning, days=7, label="This week", journal=journal, water=water)
 
 
-def monthly(digests, notes, goals, now: datetime, learning=None) -> dict:
-    return rollup(digests, notes, goals, now, learning, days=30, label="This month", horizons=("month", "long"))
+def monthly(digests, notes, goals, now: datetime, learning=None, journal=None, water: int | None = None) -> dict:
+    return rollup(
+        digests, notes, goals, now, learning, days=30, label="This month", horizons=("month", "long"),
+        journal=journal, water=water,
+    )
 
 
 def _bit(text: str, progress) -> str:
@@ -96,7 +168,34 @@ def describe(s: dict) -> str:
     if s["project_minutes"]:
         top = sorted(s["project_minutes"].items(), key=lambda kv: -kv[1])[:2]
         parts.append("most time went to " + " and ".join(f"{name} ({describe_minutes(m)})" for name, m in top))
-    text = f"{label}, " + "; ".join(parts) + "." if parts else f"I don't have much recorded for {label.lower()} yet."
+
+    extra_bits: list[str] = []
+    if (s.get("coding_minutes") or 0) >= 5 and not s.get("project_minutes"):
+        extra_bits.append(f"you coded for {describe_minutes(float(s['coding_minutes']))}")
+    if s.get("breaks"):
+        b = int(s["breaks"])
+        extra_bits.append(f"took {b} break{'s' if b != 1 else ''}")
+    if s.get("meetings"):
+        m = int(s["meetings"])
+        extra_bits.append(f"had {m} meeting{'s' if m != 1 else ''}")
+    if s.get("interviews"):
+        iv = int(s["interviews"])
+        extra_bits.append(f"practiced {iv} interview{'s' if iv != 1 else ''}")
+    if s.get("tough_days"):
+        td = int(s["tough_days"])
+        extra_bits.append(f"pushed through {td} tough day{'s' if td != 1 else ''}")
+    if s.get("water"):
+        w = int(s["water"])
+        extra_bits.append(f"logged {w} glass{'es' if w != 1 else ''} of water")
+
+    if parts:
+        text = f"{label}, " + "; ".join(parts) + "."
+        if extra_bits:
+            text += " You also " + ", ".join(extra_bits) + "."
+    elif extra_bits:
+        text = f"{label}, you " + ", ".join(extra_bits) + "."
+    else:
+        text = f"I don't have much recorded for {label.lower()} yet."
     near = [_bit(t, p) for t, h, p in s["goals"] if h in ("week", "month")]
     career = [_bit(t, p) for t, h, p in s["goals"] if h == "long"]
     if near:
@@ -130,6 +229,21 @@ def report_lines(s: dict) -> list[str]:
     if s["project_minutes"]:
         top = sorted(s["project_minutes"].items(), key=lambda kv: -kv[1])[:5]
         lines.append("Time, for context: " + ", ".join(f"{name} {describe_minutes(m)}" for name, m in top))
+    stats = []
+    if (s.get("coding_minutes") or 0) >= 5:
+        stats.append(f"coding {describe_minutes(float(s['coding_minutes']))}")
+    if s.get("breaks"):
+        stats.append(f"{s['breaks']} break{'s' if s['breaks'] != 1 else ''}")
+    if s.get("meetings"):
+        stats.append(f"{s['meetings']} meeting{'s' if s['meetings'] != 1 else ''}")
+    if s.get("interviews"):
+        stats.append(f"{s['interviews']} interview{'s' if s['interviews'] != 1 else ''}")
+    if s.get("tough_days"):
+        stats.append(f"{s['tough_days']} tough day{'s' if s['tough_days'] != 1 else ''}")
+    if s.get("water"):
+        stats.append(f"{s['water']} water")
+    if stats:
+        lines.append("Highlights: " + ", ".join(stats))
     return lines or ["Not much recorded yet."]
 
 

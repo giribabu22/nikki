@@ -1017,7 +1017,16 @@ class MenuMixin:
         state = self.worker.state
         state.muted = not state.muted
         state.focus_until = None
-        wake_line = f"I'm back, {config.OWNER_NAME}." if config.OWNER_NAME and config.OWNER_NAME != "Boss" else "I'm back."
+        if not state.muted:
+            state.muted_by_meeting = False
+            self._muted_by_pose = False
+        if getattr(self, "_mute_action", None) is not None:
+            self._refresh_menu()
+        bus = getattr(self.worker, "bus", None)
+        if bus is not None:
+            bus.publish("mute_changed", muted=state.muted)
+        owner_name = settings.get_str("NIKKI_OWNER_NAME") or config.OWNER_NAME
+        wake_line = f"I'm back, {owner_name}." if owner_name and owner_name != "Boss" else "I'm back."
         threading.Thread(
             target=tts.say,
             args=("Muted, call my name to wake me." if state.muted else wake_line,),

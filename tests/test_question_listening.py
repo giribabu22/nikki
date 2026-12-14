@@ -168,3 +168,67 @@ def test_speech_bubble_shows_listening_state():
     host._speech._is_listening = True
     host._on_listening_ended_speech()
     host._speech.hide.assert_called_once()
+
+
+def test_question_asked_suppressed_during_meeting(bus_and_state, monkeypatch):
+    bus, state = bus_and_state
+    monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
+
+    worker = BrowserWorker(bus)
+    worker.state = state
+    worker.state.meeting = "Daily Standup"
+
+    bus.publish("question_asked", text="What did you think of that?")
+
+    assert worker._jobs.empty()
+    assert worker._question_pending is False
+
+
+def test_question_asked_respects_conversation_mode_off(bus_and_state):
+    bus, state = bus_and_state
+    worker = BrowserWorker(bus)
+    worker.state = state
+    worker.conversation_mode = False
+
+    bus.publish("question_asked", text="Want to hear a joke?")
+
+    assert worker._jobs.empty()
+    assert worker._question_pending is False
+
+
+def test_question_asked_suppressed_for_unprompted_idle_quip(bus_and_state, monkeypatch):
+    from nikki.ui.ui_speech import SpeechMixin
+
+    bus, state = bus_and_state
+    monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
+
+    worker = BrowserWorker(bus)
+    worker.state = state
+
+    class FakeBubble(SpeechMixin):
+        def __init__(self, w):
+            self.worker = w
+            self.mood = "curious"
+            self.status = "idle"
+            self._personality = MagicMock()
+            self._personality.traits.return_value = {}
+
+    class ImmediateThread:
+        def __init__(self, target=None, daemon=None):
+            self._target = target
+
+        def start(self):
+            if self._target:
+                self._target()
+
+    monkeypatch.setattr("nikki.ui.ui_speech.threading.Thread", ImmediateThread)
+    monkeypatch.setattr(
+        "nikki.ui.ui_speech.tts.perform",
+        lambda text, *_a, **_k: state.record_spoken(text),
+    )
+
+    host = FakeBubble(worker)
+    host._speak_unprompted("What are you working on?", mood="curious", reason="quip")
+
+    assert worker._jobs.empty()
+    assert worker._question_pending is False

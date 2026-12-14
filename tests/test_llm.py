@@ -300,8 +300,8 @@ def test_parse_structured_reply_markdown_fenced_json():
 
 def test_parse_structured_reply_json_but_no_speech_key_degrades():
     reply = llm._parse_structured_reply('{"emotion": "happy"}')
-    # JSON has valid emotion but no speech: keep emotion, raw as speech
-    assert reply == llm.LlmReply('{"emotion": "happy"}', "happy")
+    # JSON has valid emotion but no speech: keep emotion, never return raw JSON
+    assert reply == llm.LlmReply("", "happy")
 
 
 def test_parse_structured_reply_json_array_degrades():
@@ -529,3 +529,280 @@ def test_a_dropped_conversation_turn_surfaces_as_talked_about():
 
     context = llm.build_context(state)
     assert any(f"{marker} turn 0" in topic for topic in context["talked_about"])
+
+
+def test_complete_message_rejects_blank_content_and_falls_back(monkeypatch):
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
+    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
+    seen = []
+
+    def fake_at(endpoint, payload, timeout, action):
+        seen.append(endpoint.model)
+        if endpoint.model == "m1":
+            return {"content": "   \n  "}
+        return {"content": "Fallback answer"}
+
+    monkeypatch.setattr(llm, "_complete_message_at", fake_at)
+    assert llm.chat([{"role": "user", "content": "hi"}]) == "Fallback answer"
+    assert seen == ["m1", "m2"]
+
+
+def test_complete_message_accepts_blank_content_when_tool_calls_present(monkeypatch):
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    monkeypatch.setattr(llm, "_work_endpoints", lambda _a: [ep1])
+    tool_msg = {"content": "", "tool_calls": [{"id": "1", "function": {"name": "ping", "arguments": "{}"}}]}
+    monkeypatch.setattr(llm, "_complete_message_at", lambda *_a: tool_msg)
+    assert llm.chat_with_tools([{"role": "user", "content": "hi"}], []) == tool_msg
+
+
+def test_chat_fails_over_immediately_on_read_timeout(monkeypatch):
+    _clear_env(monkeypatch)
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
+    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
+    monkeypatch.setattr(llm.time, "sleep", lambda *_a: None)
+    calls = []
+
+    def timeout_then_fallback(*_a, json=None, **_kw):
+        model = (json or {}).get("model")
+        calls.append(model)
+        if model == "m1":
+            raise requests.ReadTimeout("slow first endpoint")
+        return _FakeResponse({"choices": [{"message": {"content": "from fallback"}}]})
+
+    monkeypatch.setattr(requests, "post", timeout_then_fallback)
+    assert llm.chat([{"role": "user", "content": "hi"}]) == "from fallback"
+    assert calls == ["m1", "m2"]
+
+
+def test_open_stream_fails_over_immediately_on_read_timeout(monkeypatch):
+    monkeypatch.setattr(llm.time, "sleep", lambda *_a: None)
+    calls = []
+
+    def always_timeout(*_a, json=None, **_kw):
+        calls.append((json or {}).get("model"))
+        raise requests.ReadTimeout("slow stream open")
+
+    monkeypatch.setattr(requests, "post", always_timeout)
+    ep = llm._Endpoint("https://cloud.example/v1", "m1", "sk-test", False)
+    assert llm._open_stream(ep, [{"role": "user", "content": "hi"}], 50, 0.7) is None
+    assert calls == ["m1"]
+
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
+    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
+    stream_calls = []
+
+    class _WorkingStream:
+        def raise_for_status(self):
+            return None
+
+        def iter_lines(self):
+            yield b'data: {"choices": [{"delta": {"content": "Hello from fallback"}}]}'
+            yield b"data: [DONE]"
+
+        def close(self):
+            pass
+
+    def post_stream(*_a, json=None, **_kw):
+        model = (json or {}).get("model")
+        stream_calls.append(model)
+        if model == "m1":
+            raise requests.ReadTimeout("slow local stream")
+        return _WorkingStream()
+
+    monkeypatch.setattr(requests, "post", post_stream)
+    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["Hello from fallback"]
+    assert stream_calls == ["m1", "m2"]
+
+
+def test_chat_stream_falls_back_on_error_before_first_token(monkeypatch):
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
+    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
+
+    class _FailingStream:
+        def iter_lines(self):
+            raise requests.ReadTimeout("stalled mid-open")
+            yield  # pragma: no cover
+
+        def close(self):
+            self.closed = True
+
+    class _WorkingStream:
+        def iter_lines(self):
+            yield b'data: {"choices": [{"delta": {"content": "Hello from fallback"}}]}'
+            yield b"data: [DONE]"
+
+        def close(self):
+            self.closed = True
+
+    streams = {"m1": _FailingStream(), "m2": _WorkingStream()}
+    monkeypatch.setattr(llm, "_open_stream", lambda ep, *_a: streams[ep.model])
+    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["Hello from fallback"]
+
+
+def test_chat_stream_does_not_fallback_after_yielding_tokens(monkeypatch):
+    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
+    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
+    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
+
+    class _PartialStream:
+        def iter_lines(self):
+            yield b'data: {"choices": [{"delta": {"content": "First chunk"}}]}'
+            raise requests.ConnectionError("dropped")
+
+        def close(self):
+            pass
+
+    opened = []
+
+    def fake_open(ep, *_a):
+        opened.append(ep.model)
+        return _PartialStream()
+
+    monkeypatch.setattr(llm, "_open_stream", fake_open)
+    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["First chunk"]
+    assert opened == ["m1"]
+
+
+def test_small_system_prompt_has_companion_no_trope_and_hinglish_rules():
+    prompt = llm._SMALL_SYSTEM_PROMPT.lower()
+    assert "how can i help you" in prompt
+    assert "hinglish" in prompt
+    assert "tired" in prompt or "down" in prompt
+    assert len(llm._SMALL_SYSTEM_PROMPT) < len(llm._SYSTEM_PROMPT)
+
+
+def test_unified_emotion_inference_and_normalization():
+    from nikki.ai import moods
+
+    assert llm._infer_emotion_from_text("Yay that is amazing!") == llm.infer_emotion("Yay that is amazing!")
+    assert llm._infer_emotion_from_text("I'm so sorry that happened.") == llm.infer_emotion("I'm so sorry that happened.")
+    for sample in ("Yay!", "I'm sorry", "What?", "Thank you!", "Ugh whatever", "Good night"):
+        inferred = llm.infer_emotion(sample)
+        assert inferred is None or inferred in moods.MOODS
+    assert llm.normalize_emotion("sad") in moods.MOODS
+    assert llm.normalize_emotion("empathetic") in moods.MOODS
+    assert llm.normalize_emotion("thoughtful") in moods.MOODS
+
+
+def test_parse_structured_reply_prose_lead_in_body_action_and_empty_speech():
+    reply = llm._parse_structured_reply(
+        'Sure! {"emotion": "empathetic", "speech": "I hear you.", "body_action": "Wave"}'
+    )
+    assert reply.speech == "I hear you."
+    assert reply.emotion in ("grateful", "nervous", "content")
+    assert reply.body_action == "wave"
+
+    empty_reply = llm._parse_structured_reply('{"emotion": "happy", "speech": "   "}')
+    assert empty_reply.speech == ""
+    assert empty_reply.emotion == "happy"
+
+
+def test_build_and_format_context_include_character_identity(monkeypatch):
+    _clear_env(monkeypatch)
+    ctx = llm.build_context(FakeState())
+    assert ctx["character_likes"]
+    assert ctx["character_dislikes"]
+    assert ctx["character_quirks"]
+    assert ctx["character_social_style"]
+    assert ctx["character_boundaries"]
+    formatted = llm._format_context(ctx)
+    assert "likes:" in formatted
+    assert "dislikes:" in formatted
+    assert "quirks:" in formatted
+    assert "style:" in formatted
+    assert "boundaries:" in formatted
+
+
+def test_build_context_populates_pending_reminders_episodes_milestones_and_first_chat(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta
+    from nikki.companion import daily
+    from nikki.companion.reminders import ReminderStore
+    from nikki.ai.episodic_memory import EpisodicMemoryStore
+    from nikki.ai.relationship_memory import RelationshipMemory
+    from nikki.mind.digests import DigestStore
+
+    _clear_env(monkeypatch)
+    now_dt = datetime(2026, 12, 14, 15, 30)  # after 11:00am
+    monkeypatch.setattr(daily, "DAILY_ANNOUNCER_FILE", tmp_path / "announcer.json")
+
+    class _FakeDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now_dt
+
+    monkeypatch.setattr(llm, "datetime", _FakeDateTime)
+
+    reminders = ReminderStore(path=tmp_path / "rem.json", fired_path=tmp_path / "fired.json")
+    reminders.add("submit tax form", timedelta(hours=2), now=now_dt)
+
+    episodic = EpisodicMemoryStore(path=tmp_path / "ep.json")
+    episodic.record("interview", "you practiced a python interview and scored 88 out of 100")
+    episodic.record("meeting", "standup: decided to ship Friday")
+    episodic.record("game_win", "played trivia and won")
+
+    rel = RelationshipMemory(path=tmp_path / "rel.json")
+    rel.mark("first_meeting")
+    rel.mark("first_win")
+
+    digests = DigestStore(tmp_path / "digests")
+    yday = (now_dt - timedelta(days=1)).date()
+    digests.save({
+        "day": yday.isoformat(),
+        "tough_day": True,
+        "plan": "finish auth bug",
+        "project_minutes": {"nikki": 95.0, "other": 10.0},
+        "app_minutes": {},
+        "accomplishments": ["fixed login"],
+    })
+
+    state = FakeState()
+    state.reminders = reminders
+    state.episodic_memory = episodic
+    state.relationship_memory = rel
+    state.digests = digests
+    state.daily_announcer = daily.DailyAnnouncer(path=tmp_path / "announcer.json")
+
+    ctx = llm.build_context(state)
+    assert ctx["pending_reminders"]
+    assert "submit tax form" in ctx["pending_reminders"][0]
+    assert any("python interview" in ep for ep in ctx["recent_episodes"])
+    assert any("standup" in ep for ep in ctx["recent_episodes"])
+    assert any("trivia" in ep for ep in ctx["recent_episodes"])
+    assert ctx["milestones_reached"] == ["first_meeting", "first_win"]
+    assert ctx["first_chat_today"] is True
+    assert ctx["yesterday_summary"] is not None
+    assert "heavy" in ctx["yesterday_summary"]
+    assert "finish auth bug" in ctx["yesterday_summary"]
+    assert "nikki" in ctx["yesterday_summary"]
+    assert "fixed login" in ctx["yesterday_summary"]
+
+    formatted = llm._format_context(ctx)
+    assert "pending reminders:" in formatted
+    assert "recent events together:" in formatted
+    assert "relationship milestones reached: first meeting, first win" in formatted
+    assert "yesterday:" in formatted
+    assert "first chat today:" in formatted
+
+    # peek must not consume; only mark_chatted_today flips first_chat_today to False
+    assert llm.build_context(state)["first_chat_today"] is True
+    daily.mark_chatted_today(state, now=now_dt)
+    assert llm.build_context(state)["first_chat_today"] is False
+
+
+def test_conversation_messages_folds_rolling_summary_into_system_prompt():
+    msgs = llm.conversation_messages(
+        "what next?",
+        {},
+        [
+            {"role": "system", "content": "Earlier conversation summary: discussed auth bug"},
+            {"role": "user", "content": "what next?"},
+        ],
+    )
+    assert msgs[0]["role"] == "system"
+    assert "Earlier conversation summary: discussed auth bug" in msgs[0]["content"]
+    assert len([m for m in msgs if m["role"] == "system"]) == 1
+    assert msgs[1:] == [{"role": "user", "content": "what next?"}]

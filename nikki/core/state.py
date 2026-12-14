@@ -23,7 +23,7 @@ from nikki.ai.agenda import Agenda, Availability
 from nikki.avatar.appearance import Appearance
 from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR
 from nikki.ai.conversation import ConversationContext
-from nikki.companion.daily import DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
+from nikki.companion.daily import SESSION_TRACKER_FILE, DailyAnnouncer, LaptopUptimeWatcher, SessionTracker
 from nikki.ai.daily_life import DailyLifeScheduler
 from nikki.ai.dialogue_quality import DialogueHistory
 from nikki.ai.emotion_engine import EmotionContext, EmotionEngine
@@ -107,7 +107,14 @@ class NikkiState:
         self.interview_pause_event = threading.Event()
         self.interview_typed_answers: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.routine = RoutineScheduler()
-        self.session = SessionTracker(interval_min=BREAK_INTERVAL_MIN * self.personality.helpful_break_interval_factor())
+        break_factor = self.personality.helpful_break_interval_factor()
+        self.session = SessionTracker(
+            interval_min=BREAK_INTERVAL_MIN * break_factor,
+            path=SESSION_TRACKER_FILE,
+            availability=self.availability,
+            factor=break_factor,
+            respect_work_prefs=True,
+        )
         self.daily_announcer = DailyAnnouncer()
         self.uptime_watcher = LaptopUptimeWatcher()
         self.bus: EventBus | None = None
@@ -115,6 +122,8 @@ class NikkiState:
         self.guard_mode = False
         self.focus_until: datetime | None = None
         self.level_meter = None
+        self._suppressed_questions: list[str] = []
+        self._suppressed_questions_lock = threading.Lock()
         self.conversation = ConversationContext(
             DATA_DIR / "conversation.jsonl",
             on_turn_dropped=lambda turn: self.episodic_memory.record("conversation", turn.text, importance=0.3),
@@ -143,14 +152,63 @@ class NikkiState:
             activity=self.daily_life.current_goal,
         )
 
-    def record_spoken(self, text: str, mood: str | None = None, priority: str | None = None) -> None:
+    @staticmethod
+    def _question_key(text: str) -> str:
+        return " ".join((text or "").split()).lower()
+
+    def suppress_question_for(self, text: str) -> None:
+        """Mark an unprompted/ambient utterance so record_spoken does not
+        emit question_asked and open the mic unprompted."""
+        key = self._question_key(text)
+        if not key:
+            return
+        lock = getattr(self, "_suppressed_questions_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._suppressed_questions_lock = lock
+        with lock:
+            buf = getattr(self, "_suppressed_questions", None)
+            if buf is None:
+                buf = []
+                self._suppressed_questions = buf
+            buf.append(key)
+            if len(buf) > 16:
+                del buf[:-16]
+
+    def _consume_suppressed_question(self, text: str) -> bool:
+        key = self._question_key(text)
+        if not key:
+            return False
+        lock = getattr(self, "_suppressed_questions_lock", None)
+        buf = getattr(self, "_suppressed_questions", None)
+        if not buf:
+            return False
+        if lock is None:
+            if key in buf:
+                buf.remove(key)
+                return True
+            return False
+        with lock:
+            if key in buf:
+                buf.remove(key)
+                return True
+            return False
+
+    def record_spoken(
+        self,
+        text: str,
+        mood: str | None = None,
+        priority: str | None = None,
+        allow_question: bool = True,
+    ) -> None:
         """tts said-listener, registered by bubble.py's BrowserWorker: every line
         Nikki speaks -- replies, ambient remarks, reminders -- joins the
         conversation history and goes out on the bus as nikki_said for the
         session journal."""
         self.conversation.add_spoken(text)
+        suppressed = self._consume_suppressed_question(text)
         if self.bus is not None:
             self.bus.publish("nikki_said", text=text, mood=mood, priority=priority)
             from nikki.interaction import follow_up
-            if follow_up.is_question_utterance(text, self):
+            if allow_question and not suppressed and follow_up.is_question_utterance(text, self):
                 self.bus.publish("question_asked", text=text, mood=mood, priority=priority)

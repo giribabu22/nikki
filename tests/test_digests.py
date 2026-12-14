@@ -65,3 +65,38 @@ def test_forget_today_and_all_and_journal_prune_leaves_digests(tmp_path):
     assert store.forget_today(now=NOON) == 1
     assert store.days() == [YESTERDAY]
     assert store.forget_all() == 1 and store.days() == []
+
+
+def test_tough_day_matches_user_expressed_social_cues(tmp_path):
+    import pytest
+
+    for cause in ("user_expressed_sad", "user_expressed_tired", "user_expressed_stressed", "user_expressed_frustrated"):
+        j = SessionJournal(directory=tmp_path / cause, now=NOON)
+        j.record("feeling", f"user sounded {cause}", {"mood": "nervous", "cause": cause}, now=NOON - 600)
+        digest = build_digest(j, DAY, now=NOON)
+        assert digest is not None and digest["tough_day"] is True
+
+
+def test_refresh_with_include_activity_false_gates_minutes_only(tmp_path):
+    j = _journal(tmp_path)
+    j.record("action", "plan", {"intent": "plan_today", "detail": "ship tests"}, now=NOON - 1200)
+    j.record("feeling", "user expressed tired", {"mood": "sleepy", "cause": "user_expressed_tired"}, now=NOON - 900)
+    j.record("event", "meeting started: standup", {}, now=NOON - 800)
+    j.record("action", "reminder done", {"intent": "reminder_done", "detail": "water"}, now=NOON - 700)
+    j.record("episode", "interview ended", {"event": "interview_ended", "topic": "dsa", "score": 80}, now=NOON - 600)
+
+    store = DigestStore(tmp_path / "digests")
+    store.add_accomplishment("finished triage", now=NOON)
+    store.refresh(j, now=NOON, include_activity=False)
+    digest = store.load(DAY)
+    assert digest is not None
+    assert digest["app_minutes"] == {}
+    assert digest["project_minutes"] == {}
+    assert digest["coding_minutes"] == 0.0
+    assert digest["plan"] == "ship tests"
+    assert digest["tough_day"] is True
+    assert digest["meetings"] == ["standup"]
+    assert digest["interviews"] == [{"topic": "dsa", "score": 80}]
+    assert digest["reminders_done"] == ["water"]
+    assert digest["exchanges"] == 1
+    assert digest["accomplishments"] == ["finished triage"]

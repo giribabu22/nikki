@@ -69,10 +69,10 @@ SINGLE_WORD_OPENERS: frozenset[str] = frozenset({
     "cool", "definitely", "absolutely", "certainly", "look", "listen",
     "so", "alright", "right", "actually", "honestly", "anyway", "anyways",
     "yeah", "yes", "yep", "hmm", "mm", "okay", "ok", "whoa", "nice",
-    "ah", "aha",
+    "ah", "aha", "arre", "haan", "yaar", "acha", "basically", "literally",
 })
 
-BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
+_HARD_BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
     re.compile(
         r"\b(?:let me know|feel free to ask|reach out) (?:if|when) "
         r"(?:you (?:need|have)|there(?:'s| is))\b.*[.!?]*$",
@@ -87,16 +87,21 @@ BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
         r"\b(?:is there )?anything else (?:i can|to) (?:help|assist|do)\b.*[.!?]*$",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(?:how about you|what about you|how about yourself)\b[?]*$", re.IGNORECASE),
-    re.compile(r"\b(?:what do you think|what are your thoughts|any thoughts)\b[?]*$", re.IGNORECASE),
-    re.compile(r"\bhow(?:'s| is) your day(?: going| been)?\b[?]*$", re.IGNORECASE),
     re.compile(
         r"\bi(?:'m| am) (?:always )?(?:right )?here (?:if|whenever) you need\b.*[.!?]*$",
         re.IGNORECASE,
     ),
-    re.compile(r"\b(?:always )?happy to help(?: you)?\b.*[.!?]*$", re.IGNORECASE),
+    re.compile(r"\b(?:always )?happy to (?:help|assist)(?: you)?\b.*[.!?]*$", re.IGNORECASE),
     re.compile(r"\bjust (?:let me know|say the word|give me a shout)\b.*[.!?]*$", re.IGNORECASE),
 )
+
+_QUESTION_CLOSER_PATTERNS: tuple[re.Pattern, ...] = (
+    re.compile(r"\b(?:how about you|what about you|how about yourself)\b[?]*$", re.IGNORECASE),
+    re.compile(r"\b(?:what do you think|what are your thoughts|any thoughts)\b[?]*$", re.IGNORECASE),
+    re.compile(r"\bhow(?:'s| is) your day(?: going| been)?\b[?]*$", re.IGNORECASE),
+)
+
+BOILERPLATE_CLOSER_PATTERNS: tuple[re.Pattern, ...] = _HARD_BOILERPLATE_CLOSER_PATTERNS + _QUESTION_CLOSER_PATTERNS
 
 _ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "st", "vs", "e.g", "i.e", "approx", "etc"})
 _STAGE_DIRECTION_RE = re.compile(r"\*[^*\n]{1,60}\*")
@@ -175,10 +180,15 @@ def _is_boilerplate_closer(sentence: str) -> bool:
     clean = _clean_text(sentence).strip()
     if not clean:
         return False
-    for pat in BOILERPLATE_CLOSER_PATTERNS:
-        if pat.search(clean):
-            return True
-    return False
+    return any(pat.search(clean) for pat in BOILERPLATE_CLOSER_PATTERNS)
+
+
+def _is_hard_boilerplate_closer(sentence: str) -> bool:
+    """Return True for customer-service/assistance tropes that should always be stripped."""
+    clean = _clean_text(sentence).strip()
+    if not clean:
+        return False
+    return any(pat.search(clean) for pat in _HARD_BOILERPLATE_CLOSER_PATTERNS)
 
 
 def _extract_tokens(text: str) -> list[str]:
@@ -231,6 +241,26 @@ class CommunicationQualityEvaluator:
         self._lock = threading.Lock()
         self._history: list[TurnRecord] = []
         self._said_at: dict[str, float] = {}
+        self._seeded_from_conv = False
+
+    def seed_from_conversation(self, conv, max_turns: int = 12) -> None:
+        """Seed recent user and assistant turns from ConversationContext once."""
+        if conv is None:
+            return
+        with self._lock:
+            if self._seeded_from_conv or self._history:
+                return
+            self._seeded_from_conv = True
+            raw_turns = getattr(conv, "turns", None)
+            if raw_turns is None:
+                raw_turns = getattr(conv, "_turns", None)
+            turns = list(raw_turns or [])[-max_turns:]
+        for turn in turns:
+            role = getattr(turn, "role", None)
+            text = getattr(turn, "text", None)
+            ts = getattr(turn, "ts", None)
+            if role in ("user", "assistant") and text:
+                self.record(text, role=role, now=ts if isinstance(ts, (int, float)) else None)
 
     def record(self, line: str, role: str = "assistant", now: float | None = None) -> None:
         """Record a line into quality history."""
@@ -318,7 +348,7 @@ class CommunicationQualityEvaluator:
                 refined_text=cleaned,
             )
 
-        turns = self._recent_assistant_turns(window_turns=6, now=now)
+        turns = self._recent_assistant_turns(window_turns=self.window_turns, now=now)
         if not turns:
             return EvaluationResult(score=0.0, is_repetitive=False, refined_text=cleaned)
 
@@ -344,7 +374,6 @@ class CommunicationQualityEvaluator:
                 rep_openers.append(candidate_opener)
             elif opener_count == 1:
                 score += 0.15
-                rep_openers.append(candidate_opener)
 
         if candidate_closer:
             recent_closers = [t.closer for t in turns if t.closer]
@@ -357,8 +386,8 @@ class CommunicationQualityEvaluator:
                 score += 0.35
                 issues.append("repeated_closer")
                 rep_closers.append(candidate_closer)
-            else:
-                score += 0.20
+            elif _is_hard_boilerplate_closer(candidate_closer):
+                score += 0.25
                 issues.append("boilerplate_closer")
                 rep_closers.append(candidate_closer)
 
@@ -398,6 +427,19 @@ class CommunicationQualityEvaluator:
             refined_text=cleaned,
         )
 
+    @staticmethod
+    def strip_opener(sentence: str, opener: str) -> str | None:
+        """Strip `opener` from `sentence`; returns remaining capitalized text or None."""
+        first_clean = _clean_text(sentence)
+        pattern = re.compile(r"^[\"']?" + re.escape(opener) + r"[,:;!\s]*", re.IGNORECASE)
+        m = pattern.match(first_clean)
+        if not m:
+            return sentence
+        remainder = first_clean[m.end():].strip()
+        if remainder:
+            return remainder[0].upper() + remainder[1:]
+        return None
+
     def evaluate_and_refine(
         self, candidate_text: str, auto_strip: bool = True, now: float | None = None
     ) -> tuple[str, EvaluationResult]:
@@ -414,19 +456,14 @@ class CommunicationQualityEvaluator:
         modified = False
 
         if eval_res.repeated_openers and sentences:
-            opener = eval_res.repeated_openers[0]
-            first_sent = sentences[0]
-            first_clean = _clean_text(first_sent)
-            pattern = re.compile(r"^[\"']?" + re.escape(opener) + r"[,:;!\s]*", re.IGNORECASE)
-            m = pattern.match(first_clean)
-            if m:
-                remainder = first_clean[m.end():].strip()
-                if remainder:
-                    sentences[0] = remainder[0].upper() + remainder[1:]
-                    modified = True
-                elif len(sentences) > 1:
+            stripped = self.strip_opener(sentences[0], eval_res.repeated_openers[0])
+            if stripped is None:
+                if len(sentences) > 1:
                     sentences.pop(0)
                     modified = True
+            elif stripped != sentences[0]:
+                sentences[0] = stripped
+                modified = True
 
         if eval_res.repeated_closers and len(sentences) > 1:
             last_sent = sentences[-1]
@@ -466,6 +503,24 @@ class CommunicationQualityEvaluator:
                 "(e.g. 'Let me know if you need anything!', 'Hope this helps!', 'What do you think?'). "
                 "End your thought naturally and decisively."
             )
+
+        turns = self._recent_assistant_turns(window_turns=window_turns, now=now)
+        ngram_counts: dict[tuple[str, ...], int] = {}
+        for t in turns:
+            for ng in t.trigrams:
+                if not all(w in _STOPWORDS for w in ng):
+                    ngram_counts[ng] = ngram_counts.get(ng, 0) + 1
+            for ng in t.bigrams:
+                if not all(w in _STOPWORDS for w in ng):
+                    ngram_counts[ng] = ngram_counts.get(ng, 0) + 1
+        repeated_ngrams = [
+            " ".join(ng)
+            for ng, cnt in sorted(ngram_counts.items(), key=lambda kv: (-len(kv[0]), -kv[1], kv[0]))
+            if cnt >= 2
+        ][:4]
+        if repeated_ngrams:
+            quoted_ng = ", ".join(f"'{ng}'" for ng in repeated_ngrams)
+            parts.append(f"Avoid reusing repeated phrasing like {quoted_ng}.")
 
         if not parts:
             openers = self.get_recent_openers(window_turns=3, now=now)

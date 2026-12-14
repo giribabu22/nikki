@@ -27,6 +27,13 @@ MIN_AVG_LOGPROB = -1.0
 GARBLED_AVG_LOGPROB = -1.8
 UNSURE_NO_SPEECH = 0.3
 
+_STRAY_NOISE_TOKENS = frozenset({
+    "uh", "uhh", "uhhh", "um", "umm", "ummm", "er", "err", "erm",
+    "hm", "hmm", "hmmm", "mm", "mmm", "mhm", "huh", "eh", "ah", "ahh",
+    "sh", "shh", "tsk", "oof", "ugh", "uhm",
+    "the", "and", "but", "it", "is", "you",
+})
+
 _OUTRO_RE = re.compile(
     r"^(?:please )?(?:like,? )?(?:comment,? )?(?:and )?subscribe(?: to (?:my|our|the) channel)?"
     r"|^thanks? (?:you )?for watching"
@@ -51,6 +58,31 @@ def _tokens(text: str) -> list[str]:
 
 def _norm(text: str) -> str:
     return " ".join(_tokens(text))
+
+
+def is_low_confidence(avg_logprob: float | None, threshold: float | None = None) -> bool:
+    """True when Whisper's average log-probability falls below the confidence threshold."""
+    if avg_logprob is None:
+        return False
+    limit = MIN_AVG_LOGPROB if threshold is None else threshold
+    return float(avg_logprob) < limit
+
+
+def is_stray_noise(text: str | None) -> bool:
+    """True for empty/punctuation-only transcripts or stray single-token noise/fillers."""
+    stripped = (text or "").strip()
+    if not stripped:
+        return True
+    tokens = _tokens(stripped)
+    if not tokens:
+        return True
+    if len(tokens) == 1:
+        tok = tokens[0]
+        if len(tok) == 1 and tok.isalpha():
+            return True
+        if tok in _STRAY_NOISE_TOKENS:
+            return True
+    return False
 
 
 def keep_segment(no_speech_prob: float, avg_logprob: float | None = None, compression_ratio: float | None = None) -> bool:

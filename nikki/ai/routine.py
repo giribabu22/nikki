@@ -155,7 +155,11 @@ ROUTINE_PLANS: dict[str, RoutinePlan] = {
         sleep_mode=False,
         helper_urgency=0.35,
         helper_thread="suggestion",
-        helper_thread_ctx={"question": "Want me to help wrap up today's tasks or prep tomorrow?"},
+        helper_thread_ctx={
+            "kind": "reschedule_offer",
+            "suggestion": "routine_evening",
+            "question": "Want me to help wrap up today's tasks or prep tomorrow?",
+        },
         steps=(
             SimulationStep("stretch", 2.0, "happy", caption="Evening unwind stretch"),
             SimulationStep("sim_dance", 3.0, "excited", caption="Joyful evening unwind dance"),

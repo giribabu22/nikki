@@ -33,6 +33,20 @@ _PEEK_LINES = ["Ooh, what's going on in {app}?", "Just peeking at {app}... don't
 _PROXIMITY_PX = 55
 _CURSOR_PLAY_PX = 140
 _REPLY_TONE_WEIGHT = 0.8
+_LLM_EMOTION_MAP = {
+    "sad": "nervous",
+    "concerned": "nervous",
+    "empathetic": "grateful",
+    "thoughtful": "curious",
+    "confused": "curious",
+    "surprised": "shocked",
+    "angry": "grumpy",
+    "neutral": "content",
+    "calm": "content",
+    "warm": "grateful",
+    "loving": "grateful",
+    "apologetic": "nervous",
+}
 _APOLOGY_WINDOW_S = 300.0
 APOLOGY_LINES = [
     "Sorry I was a bit grumpy there.",
@@ -125,7 +139,17 @@ class ReactionsMixin:
         be a dozen copies of `status != "idle" or dragging` so a future tier
         addition doesn't require re-auditing every call site. See
         state_machine.py for the tier table."""
-        current = state_machine.effective_tier(self.status, dragging=self._drag_offset is not None)
+        chasing = bool(getattr(self, "_chasing", False) or getattr(self, "_cursor_mode", None) == "chase")
+        petting = bool(
+            getattr(self, "_petting", False)
+            or (getattr(self, "_petted_this_press", False) and self._drag_offset is not None)
+        )
+        current = state_machine.effective_tier(
+            self.status,
+            dragging=self._drag_offset is not None,
+            chasing=chasing,
+            petting=petting,
+        )
         return state_machine.may_enter(current, state_machine.AMBIENT)
 
     def _publish_proximity(self) -> None:
@@ -374,61 +398,66 @@ class ReactionsMixin:
             signals, duration_factor=self.worker.state.user_controls.autonomous_duration_factor()
         )
         phase = routine.phase_for_hour(current_hour)
-        if new_goal is None:
-            # Even when continuing an existing goal at night, gently settle to sleep if idle
-            if (
-                phase == "night"
-                and getattr(self.worker.state.daily_life, "current_goal", None) == goals.SLEEP
-                and not getattr(self, "_night_sleeping", False)
-                and self._ambient_gate_open()
-                and self._forced_action is None
-                and getattr(self, "_sim_action", None) is None
-                and self.status == "idle"
-                and self._drag_offset is None
-            ):
-                self._run_routine_simulation("night", announce=False)
-            return
-        self._adopt_activity_mood(new_goal)
-        if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):
-            return
-        if new_goal == goals.SLEEP:
-            if not getattr(self, "_night_sleeping", False):
-                self._run_routine_simulation("night", announce=False)
-            return
-        if new_goal == goals.GET_ATTENTION:
-            self._try_start_follow()
-        elif new_goal == goals.DANCE:
-            if not self._sitting and self._admit_beat("dance", reactive=False):
-                now = time.monotonic()
-                self._dancing_until = now + 4.0
-                self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
-            elif self._sitting:
-                self._seated_nod()
-        elif new_goal == goals.PEEK_AT_WINDOW and self._chatter_allowed():
-            line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
-            app_name = context_module.display_name(getattr(self.worker.context, "current_app", None))
-            if line and app_name:
-                line = random.choice(_PEEK_LINES).format(app=app_name)
-            if line:
-                if hasattr(self, "_queue_ambient_cause"):
-                    self._queue_ambient_cause("curiosity", "I said that out of curiosity while exploring your screen.")
-                self._say_ambient(line)
-        elif new_goal in (goals.REST, goals.SUPPORT_FOCUS):
-            if sprites.SIT and not self._sitting:
-                self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
-        elif new_goal == goals.NAP:
-            if sprites.SLEEPY:
-                self._set_action("sleepy", sprites.SLEEPY)
-        elif new_goal == goals.PLAY and self._cursor_follow_enabled:
-            self._try_start_follow(forced_mode="chase")
-        elif new_goal == goals.STAY_NEAR_USER and self._cursor_follow_enabled:
-            self._try_start_follow(forced_mode="follow")
-        elif new_goal == goals.EXPLORE:
-            self._pending_goal_bias = "explore"
-            self._start_new_wander()
-        elif new_goal == goals.OBSERVE:
-            self._pending_goal_bias = "observe"
-            self._start_new_wander()
+
+        def _apply_goal_ui() -> None:
+            if new_goal is None:
+                # Even when continuing an existing goal at night, gently settle to sleep if idle
+                if (
+                    phase == "night"
+                    and getattr(self.worker.state.daily_life, "current_goal", None) == goals.SLEEP
+                    and not getattr(self, "_night_sleeping", False)
+                    and self._ambient_gate_open()
+                    and self._forced_action is None
+                    and getattr(self, "_sim_action", None) is None
+                    and self.status == "idle"
+                    and self._drag_offset is None
+                ):
+                    self._run_routine_simulation("night", announce=False)
+                return
+            self._adopt_activity_mood(new_goal)
+            if not (self.status == "idle" and self._drag_offset is None and not self._is_wandering and not self._falling):
+                return
+            if new_goal == goals.SLEEP:
+                if not getattr(self, "_night_sleeping", False):
+                    self._run_routine_simulation("night", announce=False)
+                return
+            if new_goal == goals.GET_ATTENTION:
+                self._try_start_follow()
+            elif new_goal == goals.DANCE:
+                if not self._sitting and self._admit_beat("dance", reactive=False):
+                    now_t = time.monotonic()
+                    self._dancing_until = now_t + 4.0
+                    self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
+                elif self._sitting:
+                    self._seated_nod()
+            elif new_goal == goals.PEEK_AT_WINDOW and self._chatter_allowed():
+                line = signature_behaviors.maybe_signature_line("curiosity", self._personality.traits())
+                app_name = context_module.display_name(getattr(self.worker.context, "current_app", None))
+                if line and app_name and app_name not in line:
+                    line = f"{line} Just peeking at {app_name}."
+                if line:
+                    if hasattr(self, "_queue_ambient_cause"):
+                        self._queue_ambient_cause("curiosity", "I said that out of curiosity while exploring your screen.")
+                    self._say_ambient(line)
+            elif new_goal in (goals.REST, goals.SUPPORT_FOCUS):
+                if sprites.SIT and not self._sitting:
+                    self._set_action("sit_down", sprites.SIT, on_done=self._settle_sitting)
+            elif new_goal == goals.NAP:
+                if sprites.SLEEPY:
+                    self._set_action("sleepy", sprites.SLEEPY)
+            elif new_goal == goals.PLAY and self._cursor_follow_enabled:
+                self._try_start_follow(forced_mode="chase")
+            elif new_goal == goals.STAY_NEAR_USER and self._cursor_follow_enabled:
+                self._try_start_follow(forced_mode="follow")
+            elif new_goal == goals.EXPLORE:
+                self._pending_goal_bias = "explore"
+                self._start_new_wander()
+            elif new_goal == goals.OBSERVE:
+                self._pending_goal_bias = "observe"
+                self._start_new_wander()
+
+        if not self._post_to_ui(_apply_goal_ui):
+            _apply_goal_ui()
 
     def _on_milestone_reached(self, milestone: str | None = None, **_ignored) -> None:
         """Character 2.0 Phase 5: a relationship milestone (nikki/
@@ -467,10 +496,23 @@ class ReactionsMixin:
         seen_recently = bool(app) and now - seen.get(app, float("-inf")) < _APP_NOVELTY_S
         if app:
             seen[app] = now
+        state = getattr(self, "worker", None)
+        state = getattr(state, "state", None) if state is not None else None
+        focus_mode = self.worker.context.focus_mode
+        availability = getattr(state, "availability", None)
+        situation = getattr(state, "situation", None)
+        last_ambient = getattr(self, "_last_ambient_speech_at", float("-inf"))
+        since_unprompted_s = time.monotonic() - last_ambient if last_ambient > 0 else 1e9
+        try:
+            from nikki.companion import session_watch
+
+            input_quiet_s = session_watch.idle_seconds()
+        except Exception:
+            input_quiet_s = None
         signals = character_brain.BrainSignals(
             status=self.status,
             dragging=self._drag_offset is not None,
-            focus_mode=self.worker.context.focus_mode,
+            focus_mode=focus_mode,
             app=app,
             affection_level=self.worker.state.affection.level,
             curiosity=self.worker.state.needs.get("curiosity"),
@@ -480,8 +522,15 @@ class ReactionsMixin:
             roll=random.random(),
             current_goal=self.worker.state.daily_life.current_goal,
             app_seen_recently=seen_recently,
+            in_meeting=bool(getattr(state, "meeting", None)),
+            muted=bool(getattr(state, "muted", False)),
+            input_quiet_s=input_quiet_s,
+            away=bool(getattr(availability, "away", False)),
+            idle=bool(getattr(availability, "idle", False)),
+            since_unprompted_s=since_unprompted_s,
+            chatter_ok=social_awareness.allows_chatter(focus_mode, datetime.now().hour),
+            deep_focus=getattr(situation, "focus_state", None) == "deep",
         )
-        state = getattr(self.worker, "state", None) if hasattr(self, "worker") else None
         arbiter = self._speech_arbiter() if hasattr(self, "_speech_arbiter") else None
 
         def _apply_decision(decision) -> None:
@@ -566,7 +615,15 @@ class ReactionsMixin:
         )
         if not already_claimed:
             text = daily.phase_checkin_message(self.worker.state, canon)
-            thread = (plan.helper_thread, dict(plan.helper_thread_ctx)) if plan.helper_thread else None
+            thread = None
+            if plan.helper_thread:
+                ctx = dict(plan.helper_thread_ctx or {})
+                if plan.helper_thread == threads.SUGGESTION:
+                    if not ctx.get("kind"):
+                        ctx["kind"] = "reschedule_offer" if canon == "evening" else f"routine_{canon}"
+                    if not ctx.get("suggestion"):
+                        ctx["suggestion"] = f"routine_{canon}"
+                thread = (plan.helper_thread, ctx)
             self.worker.state.agenda.propose(
                 "routine",
                 text,
@@ -576,17 +633,21 @@ class ReactionsMixin:
                 mood=plan.mood,
                 thread=thread,
             )
-        if canon != "night" and getattr(self, "_night_sleeping", False):
-            self._night_sleeping = False
-            if hasattr(self, "_wake_up"):
-                self._wake_up()
-        if (
-            self._ambient_gate_open()
-            and self.status == "idle"
-            and self._drag_offset is None
-            and self._forced_action is None
-        ):
-            self._run_routine_simulation(canon, announce=False)
+        def _apply_phase_ui() -> None:
+            if canon != "night" and getattr(self, "_night_sleeping", False):
+                self._night_sleeping = False
+                if hasattr(self, "_wake_up"):
+                    self._wake_up()
+            if (
+                self._ambient_gate_open()
+                and self.status == "idle"
+                and self._drag_offset is None
+                and self._forced_action is None
+            ):
+                self._run_routine_simulation(canon, announce=False)
+
+        if not self._post_to_ui(_apply_phase_ui):
+            _apply_phase_ui()
 
     def _run_routine_simulation(self, phase_or_tour: str, *, announce: bool = True) -> None:
         """Execute Nikki's time-of-day simulation choreography on the avatar."""
@@ -859,25 +920,30 @@ class ReactionsMixin:
         With the emotion engine it's a reaction caused by the conversation,
         decaying like any other -- and it can't stomp a stronger live one
         (the reply to "good night" stays sleepy even when tagged happy)."""
-        if not emotion or emotion not in moods.MOODS:
+        if not emotion:
             return
+        raw = str(emotion).strip().lower()
+        mood = raw if raw in moods.MOODS else _LLM_EMOTION_MAP.get(raw)
+        if not mood:
+            return
+        intensity_key = raw if raw in performance.EMOTION_SPECS else mood
         engine = self._emotion_engine()
         if engine is not None:
             landed = engine.express(
-                emotion,
-                performance.intensity_for(emotion) * _REPLY_TONE_WEIGHT,
+                mood,
+                performance.intensity_for(intensity_key) * _REPLY_TONE_WEIGHT,
                 cause="conversation",
-                reason=f"her reply felt {emotion}",
+                reason=f"her reply felt {raw}",
             )
-            if landed is not None and emotion in ("excited", "shocked", "proud"):
+            if landed is not None and mood in ("excited", "shocked", "proud"):
                 self._bounce_start = time.monotonic()
             return
         before = self.mood
-        self.mood = emotion
-        self.worker.state.mood = emotion
-        if emotion != before:
-            debug_log.log("mood", old=before, new=emotion, reason="llm_emotion")
-        if emotion in ("excited", "shocked", "proud"):
+        self.mood = mood
+        self.worker.state.mood = mood
+        if mood != before:
+            debug_log.log("mood", old=before, new=mood, reason="llm_emotion")
+        if mood in ("excited", "shocked", "proud"):
             self._bounce_start = time.monotonic()
 
     def request_quit(self, **_ignored) -> None:

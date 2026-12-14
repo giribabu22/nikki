@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from typing import Any, Generator
 
@@ -16,6 +17,7 @@ from nikki.ai import llm, local_brain, moods, reply_guard
 from nikki.ai.dialogue_quality import CommunicationQualityEvaluator
 from nikki.avatar import performance
 from nikki.core import debug_log
+from nikki.core.config import AMBIENT_SPEECH_GAP_S
 
 VALID_BODY_ACTIONS = frozenset({
     "jump",
@@ -26,6 +28,7 @@ VALID_BODY_ACTIONS = frozenset({
     "sad",
     "stretch",
     "bow",
+    "agree",
     "wave",
     "dance",
     "celebrate",
@@ -67,14 +70,21 @@ _global_evaluator: CommunicationQualityEvaluator | None = None
 def get_quality_evaluator(state: Any = None) -> CommunicationQualityEvaluator:
     """Retrieve or create the CommunicationQualityEvaluator for the current session."""
     global _global_evaluator
+    evaluator: CommunicationQualityEvaluator | None = None
     if state is not None:
         for attr in ("dialogue_quality", "quality_evaluator", "dialogue_history"):
-            evaluator = getattr(state, attr, None)
-            if isinstance(evaluator, CommunicationQualityEvaluator):
-                return evaluator
-    if _global_evaluator is None:
-        _global_evaluator = CommunicationQualityEvaluator()
-    return _global_evaluator
+            candidate = getattr(state, attr, None)
+            if isinstance(candidate, CommunicationQualityEvaluator):
+                evaluator = candidate
+                break
+    if evaluator is None:
+        if _global_evaluator is None:
+            _global_evaluator = CommunicationQualityEvaluator()
+        evaluator = _global_evaluator
+    conv = getattr(state, "conversation", None) if state is not None else None
+    if conv is not None and hasattr(evaluator, "seed_from_conversation"):
+        evaluator.seed_from_conversation(conv)
+    return evaluator
 
 
 _STAGE_ACTION_MAP = {
@@ -118,6 +128,47 @@ _STAGE_ACTION_MAP = {
 }
 
 
+def _strip_leaked_json_envelopes(text: str) -> str:
+    """Unwrap or strip leaked JSON reply envelopes regardless of key order."""
+    if "{" not in text:
+        return text
+    decoder = json.JSONDecoder()
+    out: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        brace = text.find("{", pos)
+        if brace == -1:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:brace])
+        try:
+            obj, end = decoder.raw_decode(text, brace)
+        except (json.JSONDecodeError, ValueError):
+            out.append("{")
+            pos = brace + 1
+            continue
+        if isinstance(obj, dict):
+            if "speech" in obj and isinstance(obj["speech"], str):
+                out.append(obj["speech"])
+                pos = end
+                continue
+            if any(k in obj for k in ("emotion", "body_action", "should_speak", "name", "arguments")):
+                pos = end
+                continue
+        out.append(text[brace:end])
+        pos = end
+    result = "".join(out)
+    # Regex fallback for slightly malformed envelopes where raw_decode failed
+    result = re.sub(
+        r'^\s*\{(?=[^}]*"(?:emotion|speech|body_action)"\s*:)[^{}]*"speech"\s*:\s*"((?:[^"\\]|\\.)*)"[^}]*\}\s*$',
+        lambda m: m.group(1).replace('\\"', '"').replace("\\n", " "),
+        result,
+    )
+    result = re.sub(r'^\s*\{\s*"(?:emotion|body_action|should_speak)"\s*:[^}]*\}\s*$', "", result)
+    return result
+
+
 def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
     """Sanitize conversational speech for natural listening and viewing.
 
@@ -132,16 +183,18 @@ def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
     clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
 
     extracted_action = None
-    stage_match = re.search(r"\*([a-zA-Z\s]{2,30})\*", clean)
-    if stage_match:
+    for stage_match in re.finditer(r"\*([a-zA-Z\s]{2,30})\*", clean):
         direction = stage_match.group(1).strip().lower()
         for word in direction.split():
             if word in _STAGE_ACTION_MAP:
                 extracted_action = _STAGE_ACTION_MAP[word]
                 break
-        clean = re.sub(r"\*[a-zA-Z\s]{2,30}\*\s*", "", clean).strip()
+        if extracted_action:
+            break
+    clean = re.sub(r"\*[a-zA-Z\s]{2,30}\*\s*", "", clean).strip()
 
     clean = re.sub(r"\*([^*]+)\*", r"\1", clean)
+    clean = re.sub(r"```(?:json)?\s*([\s\S]*?)```", r"\1", clean, flags=re.IGNORECASE)
     clean = re.sub(r"`([^`]+)`", r"\1", clean)
     clean = re.sub(r"^#+\s*", "", clean, flags=re.MULTILINE)
     clean = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", clean)
@@ -159,12 +212,7 @@ def clean_for_conversation_ux(text: str) -> tuple[str, str | None]:
         clean,
         flags=re.IGNORECASE,
     )
-    clean = re.sub(
-        r'\{\s*"name"\s*:\s*"[^"]+"\s*,\s*"arguments"\s*:\s*(?:\{[^}]*\}|"[^"]*")\s*\}',
-        "",
-        clean,
-    )
-    clean = re.sub(r'^\s*\{\s*"speech"\s*:\s*"([^"]+)"[^}]*\}\s*$', r"\1", clean)
+    clean = _strip_leaked_json_envelopes(clean)
 
     clean = re.sub(r"\s+", " ", clean).strip()
     return clean, extracted_action
@@ -312,6 +360,8 @@ def generate_conversational_response(
     and returns or streams structured output: {"emotion": ..., "speech": ..., "body_action": ...}.
     """
     evaluator = get_quality_evaluator(state)
+    if spoken_text and spoken_text.strip():
+        evaluator.record(spoken_text, role="user")
     full_context = _gather_full_context(state, spoken_text, context)
 
     if history is None:
@@ -325,6 +375,12 @@ def generate_conversational_response(
         return honest_offline_response(state)
 
     return _complete_conversational_response(state, spoken_text, full_context, history, evaluator)
+
+
+def _normalize_emotion(raw_emotion: str | None) -> str | None:
+    if hasattr(llm, "normalize_emotion"):
+        return llm.normalize_emotion(raw_emotion)
+    return raw_emotion if raw_emotion in moods.MOODS else None
 
 
 def _complete_conversational_response(
@@ -351,10 +407,11 @@ def _complete_conversational_response(
 
     clean_speech, extracted_action = clean_for_conversation_ux(speech)
     if not clean_speech:
-        clean_speech = speech
+        return honest_offline_response(state)
     clean_speech = reply_guard.clean(clean_speech) or clean_speech
 
-    emotion = parsed.emotion if parsed.emotion in moods.MOODS else getattr(state, "mood", None)
+    norm_emotion = _normalize_emotion(parsed.emotion)
+    emotion = norm_emotion or getattr(state, "mood", None)
     body_action = resolve_body_action(emotion, getattr(parsed, "body_action", None) or extracted_action)
 
     refined_speech, _ = evaluator.evaluate_and_refine(clean_speech, auto_strip=True)
@@ -391,21 +448,40 @@ def _stream_conversational_response(
     detected_emotion: str | None = None
     spoken_sentences: list[str] = []
     stream_active = False
+    guard = reply_guard.ReplyGuard()
 
     try:
         for sentence, emotion in generator:
             if emotion and detected_emotion is None:
-                detected_emotion = emotion
+                detected_emotion = _normalize_emotion(emotion)
 
             if sentence:
                 clean_sent, extracted_action = clean_for_conversation_ux(sentence)
                 if not clean_sent:
-                    clean_sent = sentence
-                stream_active = True
-                active_emotion = detected_emotion or getattr(state, "mood", None)
-                body = resolve_body_action(active_emotion, extracted_action)
-                spoken_sentences.append(clean_sent)
-                yield ConversationalChunk(speech=clean_sent, emotion=active_emotion, body_action=body)
+                    continue
+                for guarded_sent in guard.check(clean_sent):
+                    out_sent = guarded_sent
+                    eval_res = evaluator.evaluate(out_sent)
+                    if not spoken_sentences:
+                        if eval_res.repeated_openers:
+                            stripped = evaluator.strip_opener(out_sent, eval_res.repeated_openers[0])
+                            if stripped is None:
+                                continue
+                            out_sent = stripped
+                    elif eval_res.repeated_closers:
+                        continue
+                    stream_active = True
+                    active_emotion = detected_emotion or getattr(state, "mood", None)
+                    body = resolve_body_action(active_emotion, extracted_action)
+                    spoken_sentences.append(out_sent)
+                    yield ConversationalChunk(speech=out_sent, emotion=active_emotion, body_action=body)
+
+        for tail_sent in guard.finish():
+            active_emotion = detected_emotion or getattr(state, "mood", None)
+            body = resolve_body_action(active_emotion, None)
+            stream_active = True
+            spoken_sentences.append(tail_sent)
+            yield ConversationalChunk(speech=tail_sent, emotion=active_emotion, body_action=body)
 
         if not stream_active:
             offline = honest_offline_response(state)
@@ -451,6 +527,17 @@ def _recent_conversation(state: Any) -> str:
         return ""
 
 
+_PROACTIVE_OUTCOME = threading.local()
+
+
+def _clear_proactive_outcome() -> None:
+    _PROACTIVE_OUTCOME.value = None
+
+
+def _last_proactive_outcome() -> str | None:
+    return getattr(_PROACTIVE_OUTCOME, "value", None)
+
+
 def evaluate_proactive_opportunity(
     state: Any,
     event_type: str,
@@ -462,14 +549,37 @@ def evaluate_proactive_opportunity(
     If silence is chosen, returns None with zero disruption.
     If speaking, returns the dynamic natural contextual ProactiveSpeech object.
     """
-    if getattr(state, "muted", False):
+    _PROACTIVE_OUTCOME.value = None
+    ctx = context or {}
+    if getattr(state, "muted", False) or ctx.get("muted"):
         return None
 
-    ctx = context or {}
-    focus_mode = ctx.get("focus_mode") or getattr(state, "focus_mode", None)
-    if focus_mode in ("fullscreen", "dnd", "meeting"):
+    focus_mode = (
+        ctx.get("focus_mode")
+        or getattr(state, "focus_mode", None)
+        or getattr(getattr(state, "context", None), "focus_mode", None)
+    )
+    if focus_mode in ("fullscreen", "video", "dnd", "meeting"):
         return None
-    if ctx.get("in_meeting") or getattr(state, "in_meeting", False):
+    if ctx.get("in_meeting") or getattr(state, "in_meeting", False) or getattr(state, "meeting", None):
+        return None
+
+    availability = getattr(state, "availability", None)
+    if ctx.get("away") or (availability is not None and getattr(availability, "away", False)):
+        return None
+    if ctx.get("idle") or (availability is not None and getattr(availability, "idle", False)):
+        return None
+
+    situation = getattr(state, "situation", None)
+    deep_focus = bool(ctx.get("deep_focus") or getattr(situation, "focus_state", None) == "deep")
+    stuck = bool(ctx.get("stuck") or getattr(situation, "stuck", False) or event_type == "build_failure")
+    if deep_focus and not stuck:
+        return None
+    if focus_mode == "coding" and not stuck:
+        return None
+
+    input_quiet_s = ctx.get("input_quiet_s")
+    if input_quiet_s is not None and float(input_quiet_s) < 2.5:
         return None
 
     if llm.is_interactive_busy():
@@ -480,7 +590,7 @@ def evaluate_proactive_opportunity(
 
     now = time.time()
     last_spoken = getattr(state, "last_proactive_at", 0.0)
-    cooldown = float(ctx.get("cooldown_s", 60.0))
+    cooldown = float(ctx["cooldown_s"]) if "cooldown_s" in ctx else float(AMBIENT_SPEECH_GAP_S)
     if (now - last_spoken) < cooldown:
         return None
 
@@ -549,20 +659,25 @@ def evaluate_proactive_opportunity(
         speech = str(data.get("speech", "")).strip()
 
         if not should_speak or not speech:
+            _PROACTIVE_OUTCOME.value = "llm_silent"
             return None
         if reply_guard.is_out_of_character(speech):
             debug_log.log("intelligence", action="evaluate_proactive", status="out_of_character")
+            _PROACTIVE_OUTCOME.value = "llm_silent"
             return None
 
         raw_emotion = data.get("emotion")
-        emotion = raw_emotion if raw_emotion in moods.MOODS else mood
+        norm_emotion = _normalize_emotion(raw_emotion)
+        emotion = norm_emotion or mood
         body = resolve_body_action(emotion, data.get("body_action"))
 
         refined_speech, eval_res = evaluator.evaluate_and_refine(speech, auto_strip=True)
         if eval_res.is_repetitive and eval_res.score >= 0.65:
+            _PROACTIVE_OUTCOME.value = "llm_silent"
             return None
 
         if not refined_speech:
+            _PROACTIVE_OUTCOME.value = "llm_silent"
             return None
 
         evaluator.record(refined_speech, role="assistant")

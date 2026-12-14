@@ -76,7 +76,10 @@ def test_mark_writes_readable_json(memory, tmp_path):
 
 @pytest.fixture
 def app():
-    return QCoreApplication.instance() or QCoreApplication([])
+    # Do not instantiate a non-GUI QCoreApplication here: it blocks QApplication
+    # creation in later widget tests within the same pytest process, and
+    # EventBus dispatches same-thread Qt signals without a QCoreApplication.
+    return QCoreApplication.instance()
 
 
 def test_subscribe_to_wires_tap_to_first_meeting(memory, app):

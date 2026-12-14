@@ -95,6 +95,15 @@ _LLM_ENV = (
     "NIKKI_LLM_API_KEY", "NIKKI_LLM_BASE_URL", "NIKKI_LLM_MODEL", "NIKKI_LLM_ALLOW_HTTP",
     "NIKKI_LLM_BACKEND", "NIKKI_LOCAL_LLM_MODEL", "NIKKI_LOCAL_LLM_DEVICE", "NIKKI_LOCAL_LLM_PORT",
 )
+_RUNTIME_SETTINGS_ENV = (
+    "NIKKI_OWNER_NAME",
+    "NIKKI_HOME_LOCATION",
+    "NIKKI_MIC",
+    "NIKKI_AMBIENT_SPEECH_GAP_S",
+    "NIKKI_APP_AWARENESS",
+    "NIKKI_PASSIVE_MEMORY",
+    "NIKKI_DUCK_WHILE_LISTENING",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -104,10 +113,14 @@ def _offline(monkeypatch):
     dropped connection -- then fails the test, so a new leak is caught
     rather than silently degrading to an offline fallback. Tests that fake
     requests.post/get themselves are unaffected; their fake sits above this."""
+    import os
     import requests
 
     for name in _LLM_ENV + ("NIKKI_ACTIVITY_INSIGHTS",):
         monkeypatch.delenv(name, raising=False)
+    saved_runtime = {name: os.environ.get(name) for name in _RUNTIME_SETTINGS_ENV}
+    for name in _RUNTIME_SETTINGS_ENV:
+        os.environ.pop(name, None)
     attempts = []
 
     def _blocked(self, method, url, *args, **kwargs):
@@ -115,7 +128,14 @@ def _offline(monkeypatch):
         raise requests.ConnectionError(f"tests are offline: {method} {url}")
 
     monkeypatch.setattr(requests.Session, "request", _blocked)
-    yield
+    try:
+        yield
+    finally:
+        for name, prev in saved_runtime.items():
+            if prev is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = prev
     assert not attempts, f"test made real HTTP requests: {attempts}"
 
 

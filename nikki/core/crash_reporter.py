@@ -115,10 +115,15 @@ class CrashReporter:
 
     def capture(self, exc_type, exc_value, exc_tb, *, context: str = "main", endpoint: str | None = None) -> Path:
         report = self.build_report(exc_type, exc_value, exc_tb, context=context)
-        self._crash_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        out_path = self._crash_dir / f"crash-{stamp}.json"
-        save_json_atomic(out_path, report)
+        with self._lock:
+            self._crash_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            out_path = self._crash_dir / f"crash-{stamp}.json"
+            suffix = 1
+            while out_path.exists():
+                out_path = self._crash_dir / f"crash-{stamp}-{suffix}.json"
+                suffix += 1
+            save_json_atomic(out_path, report)
         app_log.get("crash").error("%s: %s (%s) -> %s", report["exc_type"], report["exc_message"], context, out_path.name)
 
         url = (CRASH_REPORT_URL if endpoint is None else endpoint).strip()

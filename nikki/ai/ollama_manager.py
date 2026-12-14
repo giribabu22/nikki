@@ -80,13 +80,37 @@ RECOMMENDED_MODELS = [
 ]
 
 
+def _mac_app_dirs() -> list[Path]:
+    return [Path("/Applications"), Path.home() / "Applications"]
+
+
+def _linux_install_dir() -> Path:
+    """Where Nikki unpacks Ollama on Linux: the user's own data folder, so
+    no root password is needed."""
+    return Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "Nikki" / "ollama"
+
+
+def _posix_candidates() -> list[Path]:
+    if sys.platform == "darwin":
+        apps = [d / "Ollama.app" / "Contents" / "Resources" / "ollama" for d in _mac_app_dirs()]
+        return apps + [Path("/opt/homebrew/bin/ollama"), Path("/usr/local/bin/ollama")]
+    if sys.platform.startswith("linux"):
+        return [_linux_install_dir() / "bin" / "ollama", Path("/usr/local/bin/ollama"), Path("/usr/bin/ollama")]
+    return []
+
+
 def find_ollama_executable() -> Path | None:
-    """Find ollama.exe or 'ollama app.exe' on the system."""
+    """Find ollama.exe or 'ollama app.exe' on Windows, or the ollama
+    program on macOS (Ollama.app, Homebrew) and Linux."""
     which_ollama = shutil.which("ollama")
     if which_ollama:
         p = Path(which_ollama)
         if p.is_file():
             return p
+
+    for candidate in _posix_candidates():
+        if candidate.is_file():
+            return candidate
 
     local_app_data = os.getenv("LOCALAPPDATA")
     if local_app_data:
@@ -177,15 +201,17 @@ def start_ollama(base_url: str = DEFAULT_OLLAMA_URL) -> tuple[bool, str]:
 
     try:
         app_exe = exe.parent / "ollama app.exe"
-        flags = 0
+        detach: dict = {}
         if sys.platform == "win32":
-            flags = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            detach["creationflags"] = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+        else:
+            detach.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
         env = server_env()
         if app_exe.is_file():
-            subprocess.Popen([str(app_exe)], creationflags=flags, env=env)
+            subprocess.Popen([str(app_exe)], env=env, **detach)
         else:
-            subprocess.Popen([str(exe), "serve"], creationflags=flags, env=env)
+            subprocess.Popen([str(exe), "serve"], env=env, **detach)
 
         for _ in range(12):
             time.sleep(0.5)
@@ -327,25 +353,55 @@ def pull_model(
 
 
 OLLAMA_SETUP_URL = "https://ollama.com/download/OllamaSetup.exe"
+OLLAMA_MAC_URL = "https://ollama.com/download/Ollama-darwin.zip"
+OLLAMA_LINUX_URL = "https://ollama.com/download/ollama-linux-{arch}.tar.zst"
+_LINUX_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 _SILENT_INSTALL_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
 _INSTALL_TIMEOUT_S = 900
 _INSTALL_FREE_BYTES = 5 * 1024**3
+
+
+def _unpack_tar_zst(archive: Path, dest: Path) -> None:
+    """Unpack Ollama's Linux release (a zstd tarball) in-process, so the
+    zstd tool doesn't have to be installed. The tar filter keeps every
+    file inside `dest`."""
+    import tarfile
+
+    import zstandard
+
+    dest.mkdir(parents=True, exist_ok=True)
+    with open(archive, "rb") as fh, zstandard.ZstdDecompressor().stream_reader(fh) as stream:
+        with tarfile.open(fileobj=stream, mode="r|") as tar:
+            tar.extractall(dest, filter="tar")
 
 
 def install_ollama(
     progress_cb: Callable[[int, str], None] | None = None,
     setup_url: str = OLLAMA_SETUP_URL,
 ) -> tuple[bool, str]:
-    """Download Ollama's Windows installer and run it silently for this user
-    (no admin prompt). Returns (installed, message); never raises."""
+    """Download Ollama and install it for this user, with no admin prompt:
+    Windows runs the installer silently, macOS unpacks Ollama.app into
+    ~/Applications, Linux unpacks the release into the user's data folder.
+    Returns (installed, message); never raises."""
     if is_installed():
         return True, "Ollama is already installed."
-    if sys.platform != "win32":
-        return False, "automatic install is Windows-only; get Ollama from https://ollama.com/download"
+    if sys.platform == "win32":
+        url, name = setup_url, "OllamaSetup.exe"
+    elif sys.platform == "darwin":
+        url, name = OLLAMA_MAC_URL, "Ollama-darwin.zip"
+    elif sys.platform.startswith("linux"):
+        import platform
+
+        arch = _LINUX_ARCH.get(platform.machine().lower())
+        if arch is None:
+            return False, f"there is no Ollama build for {platform.machine()}; see https://ollama.com/download"
+        url, name = OLLAMA_LINUX_URL.format(arch=arch), f"ollama-linux-{arch}.tar.zst"
+    else:
+        return False, "automatic install isn't available here; get Ollama from https://ollama.com/download"
     from nikki.core.config import DATA_DIR
     from nikki.core.fetch import DownloadError, download_file
 
-    target = DATA_DIR / "downloads" / "OllamaSetup.exe"
+    target = DATA_DIR / "downloads" / name
 
     def _progress(done: int, total: int) -> None:
         if progress_cb and total:
@@ -353,16 +409,27 @@ def install_ollama(
             progress_cb(pct, f"Downloading Ollama: {done >> 20} MB / {total >> 20} MB ({pct}%)")
 
     try:
-        download_file(setup_url, target, progress=_progress, extra_free_bytes=_INSTALL_FREE_BYTES)
+        download_file(url, target, progress=_progress, extra_free_bytes=_INSTALL_FREE_BYTES)
     except DownloadError as exc:
         return False, str(exc)
     try:
         if progress_cb:
             progress_cb(100, "Installing Ollama…")
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-        result = subprocess.run([str(target), *_SILENT_INSTALL_ARGS], timeout=_INSTALL_TIMEOUT_S, creationflags=flags)
-        if result.returncode != 0:
-            return False, f"the Ollama installer exited with code {result.returncode}"
+        if sys.platform == "win32":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            result = subprocess.run([str(target), *_SILENT_INSTALL_ARGS], timeout=_INSTALL_TIMEOUT_S, creationflags=flags)
+            if result.returncode != 0:
+                return False, f"the Ollama installer exited with code {result.returncode}"
+        elif sys.platform == "darwin":
+            dest = Path.home() / "Applications"
+            dest.mkdir(parents=True, exist_ok=True)
+            cmd = ["ditto", "-x", "-k", str(target), str(dest)]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_S)
+            if result.returncode != 0:
+                detail = (result.stderr or "").strip().splitlines()[-1:] or [f"code {result.returncode}"]
+                return False, f"unpacking Ollama failed ({detail[0]})"
+        else:
+            _unpack_tar_zst(target, _linux_install_dir())
     except subprocess.TimeoutExpired:
         return False, "the Ollama installer took too long"
     except Exception as exc:

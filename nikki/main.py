@@ -44,12 +44,15 @@ def _reexec_venv_if_needed() -> None:
                         pass
                     os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
         import tempfile
+        writable = os.environ.get("NIKKI_WRITABLE_ROOT", "")
+        local_app = os.environ.get("LOCALAPPDATA", "")
         for candidate in [
-            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Nikki", "packages"),
+            os.path.join(writable, "packages") if writable else "",
+            os.path.join(local_app, "Nikki", "packages") if local_app else "",
             os.path.join(os.path.expanduser("~"), ".nikki", "packages"),
             os.path.join(tempfile.gettempdir(), "Nikki", "packages"),
         ]:
-            if os.path.isdir(candidate):
+            if candidate and os.path.isdir(candidate):
                 if candidate not in sys.path:
                     sys.path.insert(0, candidate)
                 for sub in ("torch/lib", "ctranslate2", "onnxruntime/capi", "espeakng_loader", ""):
@@ -252,13 +255,6 @@ def _run_bootstrapper_if_needed() -> None:
     """If this is a slim/lightweight install and ML packages are missing,
     trigger the in-app bootstrap downloader dialog."""
     import importlib.util
-    if getattr(sys, "frozen", False):
-        if (
-            importlib.util.find_spec("faster_whisper") is not None
-            and importlib.util.find_spec("onnxruntime") is not None
-            and importlib.util.find_spec("sounddevice") is not None
-        ):
-            return
 
     bootstrap_script = None
     if getattr(sys, "frozen", False):
@@ -282,7 +278,7 @@ def _run_bootstrapper_if_needed() -> None:
         spec = importlib.util.spec_from_file_location("bootstrap_dependencies", bootstrap_script)
         bootstrap = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bootstrap)
-        if bootstrap.needs_bootstrap():
+        if bootstrap.needs_bootstrap() and not bootstrap.skipped():
             from nikki.ui.ui_model_downloader import _run_bootstrap_downloader
             _run_bootstrap_downloader(bootstrap)
     except Exception as exc:

@@ -69,7 +69,16 @@ def test_wanted_follows_backend_install_and_machine(monkeypatch, backend, instal
     monkeypatch.setenv("NIKKI_TTS_BACKEND", backend)
     monkeypatch.setattr(kv, "installed", lambda: installed)
     monkeypatch.setattr(kv.resources, "tiny_machine", lambda: tiny)
+    monkeypatch.setattr(kv.light_voice, "installed", lambda: True)
     assert kv.wanted() is expected
+
+
+def test_a_tiny_machine_without_a_built_in_voice_keeps_kokoro(monkeypatch):
+    monkeypatch.delenv("NIKKI_TTS_BACKEND", raising=False)
+    monkeypatch.setattr(kv, "installed", lambda: True)
+    monkeypatch.setattr(kv.resources, "tiny_machine", lambda: True)
+    monkeypatch.setattr(kv.light_voice, "installed", lambda: False)
+    assert kv.wanted() is True
 
 
 def test_variant_defaults_to_fp32_and_accepts_int8(monkeypatch):

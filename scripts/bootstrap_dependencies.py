@@ -7,7 +7,7 @@ Run automatically on first launch (or when deps are missing) to download:
   - transformers (optional, for local LLM brain)
   - omnivoice weights via huggingface_hub (voice synthesis)
 
-This script is standalone: it only uses stdlib + pip, so it can run
+This script is standalone: it only uses stdlib, packaging and pip, so it can run
 before any ML packages are present.
 """
 from __future__ import annotations
@@ -134,19 +134,45 @@ def _base_name(spec: str) -> str:
     return spec.split(">=")[0].split("==")[0].split("[")[0].strip().lower().replace("_", "-")
 
 
-def _wheel_platform() -> str:
-    import platform
+def _supported_tags() -> list[str]:
+    from packaging.tags import sys_tags
 
-    return "win_arm64" if platform.machine().lower() in ("arm64", "aarch64") else "win_amd64"
+    return [str(tag) for tag in sys_tags()]
 
 
-def _pick_wheel(files: list[dict], platform_tag: str) -> dict | None:
-    wheels = [f for f in files if f.get("packagetype") == "bdist_wheel"]
-    for want in (platform_tag, "none-any"):
-        for f in wheels:
-            if f["filename"].endswith(f"{want}.whl"):
-                return f
-    return None
+def _pick_wheel(files: list[dict], supported: list[str]) -> dict | None:
+    from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+
+    rank = {tag: i for i, tag in enumerate(supported)}
+    best: tuple[int, dict] | None = None
+    for f in files:
+        if f.get("packagetype") != "bdist_wheel":
+            continue
+        try:
+            tags = parse_wheel_filename(f["filename"])[3]
+        except InvalidWheelFilename:
+            continue
+        fits = [rank[str(tag)] for tag in tags if str(tag) in rank]
+        if fits and (best is None or min(fits) < best[0]):
+            best = (min(fits), f)
+    return best[1] if best else None
+
+
+def _use_packages_dir() -> None:
+    if AI_PACKAGES_DIR.is_dir() and str(AI_PACKAGES_DIR) not in sys.path:
+        sys.path.insert(0, str(AI_PACKAGES_DIR))
+
+
+def voice_library_ok() -> bool:
+    """Is espeak-ng's library for this operating system in place? A
+    download made for another one imports fine but cannot speak."""
+    _use_packages_dir()
+    try:
+        import espeakng_loader
+
+        return Path(espeakng_loader.get_library_path()).is_file()
+    except Exception:
+        return False
 
 
 def fetch_wheel(name: str, version: str, log=print, opener=None) -> bool:
@@ -158,9 +184,9 @@ def fetch_wheel(name: str, version: str, log=print, opener=None) -> bool:
     try:
         with opener(f"https://pypi.org/pypi/{name}/{version}/json") as resp:
             meta = json.load(resp)
-        wheel = _pick_wheel(meta.get("urls", []), _wheel_platform())
+        wheel = _pick_wheel(meta.get("urls", []), _supported_tags())
         if wheel is None:
-            log(f"[FAIL] No Windows download of {name} {version} was found.")
+            log(f"[FAIL] No download of {name} {version} fits this computer.")
             return False
         log(f"[*] Downloading {name} {version} ({wheel['size'] / 1e6:.1f} MB)...")
         digest = hashlib.sha256()
@@ -198,9 +224,18 @@ OPTIONAL_PACKAGES = [
 ]
 
 
+SKIPPED_NOTE = "skipped by user"
+
+
 def mark_skipped() -> None:
     """Record that the user chose to skip post-install AI downloads."""
-    _save_state(False, "skipped by user")
+    _save_state(False, SKIPPED_NOTE)
+
+
+def skipped() -> bool:
+    """Did the user skip the downloads? Startup then stops asking; the
+    Hub's install button still fetches them."""
+    return _load_state().get("notes") == SKIPPED_NOTE
 
 
 def _find_real_python() -> str | None:
@@ -439,12 +474,13 @@ def bootstrap(progress_cb=None) -> bool:
             except Exception:
                 pass
 
+    light = light_install()
+    voice_ok = not light or voice_library_ok()
     state = _load_state()
-    if state.get("done"):
+    if state.get("done") and voice_ok:
         log("[OK] AI dependencies already installed.", 100)
         return True
 
-    light = light_install()
     use_cuda = False if light else _cuda_available()
     optional_pkgs = OPTIONAL_LIGHT if light else OPTIONAL_PACKAGES
     if light:
@@ -457,7 +493,10 @@ def bootstrap(progress_cb=None) -> bool:
         core_pkgs = PACKAGES_CPU
         extra_index = None
 
-    core_missing = [p for p in core_pkgs if not _has_package(p)]
+    core_missing = [
+        p for p in core_pkgs
+        if not _has_package(p) or (not voice_ok and _base_name(p) == "espeakng-loader")
+    ]
     opt_missing = [p for p in optional_pkgs if not _has_package(p)]
 
     if not core_missing and not opt_missing:
@@ -501,6 +540,11 @@ def bootstrap(progress_cb=None) -> bool:
         log(f"[*] Installing optional package: {pkg}...", 80)
         _pip(["install", pkg], progress_cb=lambda line: log(line, 85))
 
+    if light and not voice_library_ok():
+        log("[FAIL] Her voice library for this computer did not install. Try again.", 0)
+        _save_state(False, "voice library missing")
+        return False
+
     _save_state(True)
     log("[OK] All AI components ready! Nikki's voice and speech recognition are now fully enabled.", 100)
     return True
@@ -508,27 +552,17 @@ def bootstrap(progress_cb=None) -> bool:
 
 def needs_bootstrap() -> bool:
     """Returns True if bootstrapping hasn't completed successfully yet."""
-    if AI_PACKAGES_DIR.is_dir() and str(AI_PACKAGES_DIR) not in sys.path:
-        sys.path.insert(0, str(AI_PACKAGES_DIR))
-    state = _load_state()
-    if not state.get("done"):
-        missing = []
-        for pkg in _key_imports():
-            try:
-                __import__(pkg)
-            except ImportError:
-                missing.append(pkg)
-        if not missing:
-            _save_state(True, "verified present")
-            return False
-        return True
-    missing = []
-    for pkg in _key_imports():
-        try:
-            __import__(pkg)
-        except ImportError:
-            missing.append(pkg)
-    return bool(missing)
+    import importlib.util
+
+    _use_packages_dir()
+    try:
+        present = all(importlib.util.find_spec(pkg) is not None for pkg in _key_imports())
+    except (ImportError, ValueError):
+        present = False
+    ready = present and (not light_install() or voice_library_ok())
+    if ready and not _load_state().get("done"):
+        _save_state(True, "verified present")
+    return not ready
 
 
 if __name__ == "__main__":

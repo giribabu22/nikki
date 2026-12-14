@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -346,6 +346,10 @@ class _BootstrapDialog(QDialog):
         super().__init__(parent)
         self._module = bootstrap_module
         self._pal = theme.current()
+        try:
+            self._voice_only = bool(bootstrap_module.light_install())
+        except Exception:
+            self._voice_only = False
 
         self.setWindowTitle("Nikki — Setting Up AI Components")
         self.resize(540, 480)
@@ -373,7 +377,9 @@ class _BootstrapDialog(QDialog):
         title = QLabel("<b>Setting Up AI Components</b>")
         title.setStyleSheet(f"font-size: 16px; color: {pal.text};")
         desc = QLabel(
-            "Nikki needs to download her AI engine packages (voice, speech recognition) "
+            "Nikki is downloading her voice (about 10 MB) once. This takes a few seconds."
+            if self._voice_only
+            else "Nikki needs to download her AI engine packages (voice, speech recognition) "
             "once. This takes a few minutes and requires about 2–3 GB of disk space."
         )
         desc.setWordWrap(True)
@@ -415,7 +421,7 @@ class _BootstrapDialog(QDialog):
         root.addWidget(self._status_lbl)
 
         btn_row = QHBoxLayout()
-        self._skip_btn = QPushButton("Skip (Use Cloud AI Only)")
+        self._skip_btn = QPushButton("Skip (No Voice)" if self._voice_only else "Skip (Use Cloud AI Only)")
         self._skip_btn.setStyleSheet(
             f"QPushButton {{ background: transparent; color: {pal.text_muted}; border: 1px solid {pal.border};"
             f" border-radius: 6px; padding: 8px 16px; font-size: 12px; }}"
@@ -423,7 +429,7 @@ class _BootstrapDialog(QDialog):
         )
         self._skip_btn.clicked.connect(self._on_skip)
 
-        self._dl_btn = QPushButton("⬇  Download Now (~2 GB)")
+        self._dl_btn = QPushButton("⬇  Download Now (~10 MB)" if self._voice_only else "⬇  Download Now (~2 GB)")
         self._dl_btn.setStyleSheet(
             f"QPushButton {{ background: {pal.accent}; color: {pal.on_accent}; border: none;"
             f" border-radius: 6px; padding: 8px 20px; font-size: 13px; font-weight: 600; }}"
@@ -483,6 +489,8 @@ class _BootstrapDialog(QDialog):
             self._dl_btn.setEnabled(True)
             self._dl_btn.clicked.disconnect()
             self._dl_btn.clicked.connect(self.accept)
+            if self._voice_only:
+                QTimer.singleShot(800, self.accept)
         else:
             self._dl_btn.setText("↺ Retry")
             self._dl_btn.setEnabled(True)
@@ -501,4 +509,6 @@ def _run_bootstrap_downloader(bootstrap_module) -> None:
     if app is None:
         app = QApplication(sys.argv)
     dlg = _BootstrapDialog(bootstrap_module)
+    if dlg._voice_only:
+        QTimer.singleShot(0, dlg._start)
     dlg.exec()

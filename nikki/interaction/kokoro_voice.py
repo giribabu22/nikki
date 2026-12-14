@@ -46,6 +46,7 @@ import numpy as np
 
 from nikki.core import language, resources
 from nikki.core.config import DATA_DIR
+from nikki.interaction import light_voice
 
 SAMPLE_RATE = 24000
 MAX_PHONEMES = 510
@@ -96,8 +97,9 @@ def installed() -> bool:
 def wanted() -> bool:
     """Should she speak with Kokoro? NIKKI_TTS_BACKEND=kokoro says yes,
     light/omnivoice say no; unset (auto) means yes wherever it's installed,
-    except on a tiny machine (under ~6 GB), where Windows' built-in voice
-    costs nothing and half a GB does."""
+    except on a tiny machine (under ~6 GB) that has Windows' built-in voice,
+    which costs nothing where half a GB does. Without that voice (macOS,
+    Linux) Kokoro stays on: a heavy voice beats silence."""
     backend = os.getenv("NIKKI_TTS_BACKEND", "").strip().lower()
     if backend in ("light", "omnivoice"):
         return False
@@ -105,7 +107,7 @@ def wanted() -> bool:
         return False
     if backend == "kokoro":
         return True
-    return not resources.tiny_machine()
+    return not (resources.tiny_machine() and light_voice.installed())
 
 
 def variant() -> str:

@@ -44,7 +44,7 @@ from typing import Callable, Iterable
 
 import numpy as np
 
-from nikki.core import resources
+from nikki.core import language, resources
 from nikki.core.config import DATA_DIR
 
 SAMPLE_RATE = 24000
@@ -415,7 +415,8 @@ class KokoroVoice:
                 pitch *= factor
         model_speed = min(max(float(speed) / pitch, _SPEED_RANGE[0]), _SPEED_RANGE[1])
         with self._lock:
-            phonemes = "".join(p for p in self._phonemize(text, style.lang) if p in self._vocab)
+            spoken_in = language.script_language(text) or style.lang
+            phonemes = "".join(p for p in self._phonemize(text, spoken_in) if p in self._vocab)
             parts: list[np.ndarray] = []
             batches = split_phonemes(phonemes)
             for index, batch in enumerate(batches):

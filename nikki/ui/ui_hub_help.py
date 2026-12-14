@@ -24,6 +24,9 @@ TRY_SAYING = (
 )
 
 NEW_IN_NIKKI = (
+    ("chat", "teal", "నమస్కారం నిక్కీ, ఎలా ఉన్నావు?",
+     "Talk in Telugu or Hindi too: she answers in your language. Choose what she listens for "
+     "under “Languages she understands” (AI Brain)."),
     ("tasks", "purple", "Open Notepad, then snap it to the right",
      "Several steps in one sentence, with “AI decides every request” on (AI Brain). "
      "She checks each step really worked and tries once more if not."),

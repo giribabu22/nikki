@@ -55,9 +55,13 @@ _TABLE = [
     _s("NIKKI_THINKING_SOUNDS", "bool", True, "Brain", "Short filler sound while a reply is being prepared"),
     _s("NIKKI_STT_BACKEND", "str", "whisper", "Voice", "Speech recognition backend", "senses"),
     _s("NIKKI_STT_MODEL", "str", "base.en", "Voice",
-       "Whisper model size (default base.en on the CPU, tiny.en on a low-memory PC, small.en on the GPU)", "senses"),
+       "Whisper model size (default base.en on the CPU, tiny.en on a low-memory PC, small.en on the GPU; "
+       "with other languages: small; large-v3-turbo writes Telugu best when it is the only language listed)", "senses"),
     _s("NIKKI_STT_DEVICE", "str", "cpu", "Voice",
-       "Where Whisper runs: cpu (no torch needed) or cuda (NVIDIA GPU, needs torch; falls back to cpu)", "senses"),
+       "Where Whisper runs: cpu or cuda (NVIDIA GPU; finds cuBLAS in the CUDA toolkit, NVIDIA's pip wheels or Ollama; "
+       "falls back to cpu)", "senses"),
+    _s("NIKKI_STT_LANGUAGE", "str", "en", "Voice",
+       "Languages she listens for: en, one code (te), several (en,te,hi: the first wins when unsure) or auto", "senses"),
     _s("NIKKI_STT_PROMPT", "str", "", "Voice", "Names and words that help speech recognition hear you right", "senses"),
     _s("NIKKI_MIC", "str", "", "Voice", "Microphone name or index", "senses"),
     _s("NIKKI_SPEAKER", "str", "", "Voice", "Speaker name or index for her voice; empty uses the Windows default"),

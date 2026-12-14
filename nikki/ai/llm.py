@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 import requests
 
 from nikki.ai import local_brain, moods, ollama_manager, reply_guard, router, smol_brain
-from nikki.core import debug_log, latency
+from nikki.core import debug_log, language, latency
 from nikki.ai.routine import bucket_for_hour, phase_for_hour
 
 _INTERACTIVE_LOCK = threading.Lock()
@@ -1153,7 +1153,7 @@ def conversation_messages(
         f"{_STRUCTURED_SYSTEM_PROMPT}\n\n"
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
-    )
+    ) + language.reply_note(spoken_text)
     if response_length_mode() == "short" and not _DETAIL_ASK_RE.search(spoken_text or ""):
         system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
     if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
@@ -1405,6 +1405,8 @@ def stream_complete_with_history(
     first sentence, so the voice, face and body can all start in it."""
     messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
     tokens = 300 if _DETAIL_ASK_RE.search(spoken_text or "") else conversation_max_tokens()
+    if language.script_language(spoken_text):
+        tokens *= 2
     generator = chat_stream(messages, max_tokens=tokens, temperature=0.8, json_reply=True)
     if generator is None:
         return

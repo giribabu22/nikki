@@ -16,6 +16,8 @@ import tempfile
 _TEST_DATA_DIR = tempfile.mkdtemp(prefix="nikki-test-data-")
 os.environ["NIKKI_DATA_DIR"] = _TEST_DATA_DIR
 os.environ["NIKKI_STT_BACKEND"] = "google"
+os.environ["NIKKI_STT_LANGUAGE"] = "en"
+os.environ["NIKKI_STT_DEVICE"] = "cpu"
 os.environ["NIKKI_EMBED_MODEL"] = "off"
 os.environ["NIKKI_AGENT_BROWSER"] = "local"
 os.environ.pop("NIKKI_AGENT_BROWSER_WS", None)

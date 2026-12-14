@@ -20,6 +20,7 @@ A real "thank you" said once still gets through -- only the loop is dropped.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 MAX_COMPRESSION_RATIO = 2.4
 MIN_AVG_LOGPROB = -1.0
@@ -35,13 +36,21 @@ _OUTRO_RE = re.compile(
     r"|^don'?t forget to (?:like|subscribe)"
     r"|^(?:www\.|https?:)"
 )
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-_NORMALIZE_RE = re.compile(r"[^a-z0-9' ]+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।॥])\s+")
 LOOP_REPEATS = 3
 
 
+def _tokens(text: str) -> list[str]:
+    """The words in `text`, lowercased, in any alphabet: Telugu and Hindi
+    letters (with their vowel signs) count as much as English ones."""
+    return "".join(
+        ch if ch.isalnum() or ch == "'" or unicodedata.category(ch).startswith("M") else " "
+        for ch in text.lower()
+    ).split()
+
+
 def _norm(text: str) -> str:
-    return " ".join(_NORMALIZE_RE.sub(" ", text.lower()).split())
+    return " ".join(_tokens(text))
 
 
 def keep_segment(no_speech_prob: float, avg_logprob: float | None = None, compression_ratio: float | None = None) -> bool:

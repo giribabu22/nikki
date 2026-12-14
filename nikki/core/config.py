@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from nikki.core import resources
+from nikki.core import language, resources
 
 
 def is_frozen() -> bool:
@@ -114,10 +114,22 @@ MIC_DEVICE = os.getenv("NIKKI_MIC", "").strip()
 
 STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower() or "whisper"
 STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", "").strip().lower() or "cpu"
+STT_LANGUAGE = os.getenv("NIKKI_STT_LANGUAGE", "").strip().lower() or "en"
+
+_MULTILINGUAL_STT = {
+    "distil-small.en": "small", "distil-medium.en": "medium",
+    "distil-large-v2": "large-v2", "distil-large-v3": "large-v3", "distil-large-v3.5": "large-v3",
+}
 
 
-def default_stt_model(device: str) -> str:
-    """The Whisper model to use when NIKKI_STT_MODEL isn't set."""
+def default_stt_model(device: str, stt_language: str = "en") -> str:
+    """The Whisper model to use when NIKKI_STT_MODEL isn't set. Listening
+    for more than English needs a multilingual model, and Hindi or Telugu
+    need at least "small": base writes Hindi in Urdu letters. small also
+    tells Telugu from Hindi better than large-v3-turbo, which writes Telugu
+    more accurately once told the language but needs ~1 GB more VRAM."""
+    if not language.english_only(language.listen_languages(stt_language)):
+        return "small"
     if resources.tiny_machine():
         return "tiny.en"
     if device == "cpu":
@@ -125,7 +137,21 @@ def default_stt_model(device: str) -> str:
     return resources.pick(low="base.en", balanced="small.en")
 
 
-STT_MODEL = os.getenv("NIKKI_STT_MODEL", "").strip() or default_stt_model(STT_DEVICE)
+def stt_model_for(model: str, stt_language: str) -> str:
+    """`model`, or its multilingual sibling when it only knows English and
+    other languages are wanted; tiny and base become small, as neither can
+    follow Hindi or Telugu."""
+    if language.english_only(language.listen_languages(stt_language)):
+        return model
+    if model in _MULTILINGUAL_STT:
+        return _MULTILINGUAL_STT[model]
+    sibling = model[:-3] if model.endswith(".en") else model
+    return "small" if sibling in ("tiny", "base") else sibling
+
+
+STT_MODEL = stt_model_for(
+    os.getenv("NIKKI_STT_MODEL", "").strip() or default_stt_model(STT_DEVICE, STT_LANGUAGE), STT_LANGUAGE
+)
 
 CAMERA_BACKEND = os.getenv("NIKKI_CAMERA_BACKEND", "").strip().lower()
 

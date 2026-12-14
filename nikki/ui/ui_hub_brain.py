@@ -269,6 +269,62 @@ def stt_mode_index() -> int:
     return 0
 
 
+_STT_LANGUAGES = (
+    ("en", "English"),
+    ("en,hi", "English and Hindi"),
+    ("en,te", "English and Telugu"),
+    ("en,te,hi", "English, Telugu and Hindi"),
+    ("auto", "Any language"),
+)
+
+
+def stt_language_index() -> int:
+    current = os.getenv("NIKKI_STT_LANGUAGE", "").strip().lower().replace(" ", "") or "en"
+    for i, (code, _label) in enumerate(_STT_LANGUAGES):
+        if code == current:
+            return i
+    return -1
+
+
+def stt_language_status() -> str:
+    from nikki.core import language
+    from nikki.interaction import stt
+
+    wanted = language.listen_languages(stt.STT_LANGUAGE)
+    if language.english_only(wanted):
+        return "English only"
+    heard = "any language" if wanted is None else ", ".join(language.name(code) for code in wanted)
+    return f"Listening for {heard} with Whisper {stt.STT_MODEL}; she answers in the language you use"
+
+
+def _stt_languages(win) -> Row:
+    row = _status_row("chat", "teal", "Languages she understands", stt_language_status())
+    win._stt_language_lbl = row.sub
+    win._stt_language_combo = QComboBox()
+    for _code, label in _STT_LANGUAGES:
+        win._stt_language_combo.addItem(label)
+    index = stt_language_index()
+    if index < 0:
+        win._stt_language_combo.addItem(os.getenv("NIKKI_STT_LANGUAGE", "").strip())
+        index = win._stt_language_combo.count() - 1
+    win._stt_language_combo.setCurrentIndex(index)
+
+    def _on_language(i: int) -> None:
+        if i < 0 or i >= len(_STT_LANGUAGES):
+            return
+        persist = getattr(win, "_persist_env_value", None)
+        if persist is not None:
+            persist("NIKKI_STT_LANGUAGE", _STT_LANGUAGES[i][0])
+        from nikki.interaction import stt
+
+        stt.reload_config()
+        row.sub.setText(stt_language_status())
+
+    win._stt_language_combo.currentIndexChanged.connect(_on_language)
+    row.trail(win._stt_language_combo)
+    return row
+
+
 def _voice(win, col: QVBoxLayout) -> None:
     col.addWidget(section("Speaking and listening"))
     voice = _status_row("speaker", "pink", "Nikki's voice", "Checking…")
@@ -307,7 +363,7 @@ def _voice(win, col: QVBoxLayout) -> None:
     stt_row.trail(win._stt_mode_combo)
     win._stt_download_btn = stt_row.trail(_button("Download"))
     win._stt_download_btn.clicked.connect(win._on_download_stt)
-    col.addLayout(group([voice, stt_row]))
+    col.addLayout(group([voice, stt_row, _stt_languages(win)]))
     win._tts_progress = _progress()
     win._stt_progress = _progress()
     col.addWidget(win._tts_progress)

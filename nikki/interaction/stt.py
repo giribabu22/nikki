@@ -20,14 +20,15 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import sysconfig
 import threading
 import time
 
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import debug_log, latency, permissions, windows_privacy
-from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_MODEL
+from nikki.core import debug_log, language, latency, permissions, windows_privacy
+from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
 from nikki.interaction import audio_duck, audio_lock, stt_filter, tts
 
 _MIN_ENERGY = 40.0
@@ -73,6 +74,34 @@ _whisper_failed: str | None = None
 _whisper_lock = threading.Lock()
 _preload_started = False
 last_transcribe_s: float | None = None
+_cuda_dirs_added = False
+_GOOGLE_LOCALES = {
+    "hi": "hi-IN", "te": "te-IN", "ta": "ta-IN", "kn": "kn-IN", "ml": "ml-IN", "bn": "bn-IN",
+    "gu": "gu-IN", "mr": "mr-IN", "pa": "pa-IN", "or": "or-IN", "ur": "ur-IN",
+}
+
+
+def _cuda_library_dirs() -> list[str]:
+    """Folders holding the CUDA 12 cuBLAS that CTranslate2 needs on the GPU
+    (with torch gone nothing puts one on the path): the CUDA toolkit,
+    NVIDIA's pip wheels, or the copy Ollama ships with."""
+    folders = [os.path.join(value, "bin") for key, value in os.environ.items() if key.upper().startswith("CUDA_PATH")]
+    folders.append(os.path.join(sysconfig.get_paths()["purelib"], "nvidia", "cublas", "bin"))
+    ollama = shutil.which("ollama")
+    roots = [os.path.dirname(ollama)] if ollama else []
+    roots.append(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama"))
+    folders += [os.path.join(root, "lib", "ollama", "cuda_v12") for root in roots]
+    return [f for f in dict.fromkeys(folders) if os.path.isfile(os.path.join(f, "cublas64_12.dll"))]
+
+
+def _add_cuda_library_dirs() -> None:
+    global _cuda_dirs_added
+    if _cuda_dirs_added or sys.platform != "win32":
+        return
+    _cuda_dirs_added = True
+    for folder in _cuda_library_dirs():
+        os.add_dll_directory(folder)
+        os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + folder
 
 
 def _has_nvidia_gpu() -> bool:
@@ -102,6 +131,7 @@ def _load_whisper():
                     import torch
                 except (ImportError, OSError):
                     pass
+                _add_cuda_library_dirs()
             from faster_whisper import WhisperModel
         except (ImportError, OSError) as exc:
             _whisper_failed = f"faster-whisper isn't installed ({exc})"
@@ -143,15 +173,18 @@ def warmup(blocking: bool = True, force_retry: bool = False) -> bool:
 
 
 def reload_config() -> None:
-    """Refresh STT_BACKEND / STT_MODEL / STT_DEVICE / STT_PROMPT from env and
-    clear the cached Whisper model so the next listen loads the new choice."""
-    global STT_BACKEND, STT_MODEL, STT_DEVICE, STT_PROMPT, _whisper_model, _whisper_failed, _preload_started
+    """Refresh STT_BACKEND / STT_MODEL / STT_DEVICE / STT_LANGUAGE /
+    STT_PROMPT from env and clear the cached Whisper model so the next
+    listen loads the new choice."""
+    global STT_BACKEND, STT_MODEL, STT_DEVICE, STT_LANGUAGE, STT_PROMPT, _whisper_model, _whisper_failed, _preload_started
     from nikki.core import config as cfg
 
     with _whisper_lock:
         STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
-        STT_MODEL = os.getenv("NIKKI_STT_MODEL", cfg.STT_MODEL).strip() or "base.en"
         STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", cfg.STT_DEVICE).strip().lower() or "cpu"
+        STT_LANGUAGE = os.getenv("NIKKI_STT_LANGUAGE", "").strip().lower() or "en"
+        chosen = os.getenv("NIKKI_STT_MODEL", "").strip() or cfg.default_stt_model(STT_DEVICE, STT_LANGUAGE)
+        STT_MODEL = cfg.STT_MODEL = cfg.stt_model_for(chosen, STT_LANGUAGE)
         STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
         _whisper_model = None
         _whisper_failed = None
@@ -177,14 +210,44 @@ def ready() -> bool:
     return False
 
 
+def _google_language() -> dict:
+    """Google Web Speech hears one language a request: the first one listed,
+    when it isn't English."""
+    wanted = language.listen_languages(STT_LANGUAGE)
+    if not wanted or wanted[0] == "en":
+        return {}
+    return {"language": _GOOGLE_LOCALES.get(wanted[0], wanted[0])}
+
+
+def _language_for(model, samples) -> str | None:
+    """The language to transcribe this phrase in: the one NIKKI_STT_LANGUAGE
+    names, or the likeliest of the ones it lists (the first when Whisper
+    can't tell them apart); None lets Whisper decide ("auto"). An
+    English-only model always gets "en"."""
+    wanted = language.listen_languages(STT_LANGUAGE)
+    if getattr(getattr(model, "model", None), "is_multilingual", None) is False:
+        return "en"
+    if wanted is None or len(wanted) == 1:
+        return wanted[0] if wanted else None
+    try:
+        _code, _probability, probabilities = model.detect_language(samples, vad_filter=True)
+    except Exception:
+        return wanted[0]
+    picked = language.choose(probabilities, wanted)
+    debug_log.log("stt", action="language", picked=picked)
+    return picked
+
+
 def _transcribe_whisper(audio: sr.AudioData, model) -> str:
     global last_confidence
     raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
     samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    kwargs: dict = {"language": "en", "vad_filter": True, "condition_on_previous_text": False}
-    if STT_PROMPT:
+    spoken = _language_for(model, samples)
+    kwargs: dict = {"language": spoken, "vad_filter": True, "condition_on_previous_text": False}
+    if STT_PROMPT and spoken == "en":
         kwargs["initial_prompt"] = STT_PROMPT
-    segments, _info = model.transcribe(samples, **kwargs)
+    segments, info = model.transcribe(samples, **kwargs)
+    spoken = spoken or getattr(info, "language", None)
     kept_parts: list[str] = []
     probs: list[float] = []
     for s in segments:
@@ -197,7 +260,7 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
             kept_parts.append(txt)
             if avg_lp is not None:
                 probs.append(float(avg_lp))
-    text = " ".join(kept_parts)
+    text = language.from_devanagari(" ".join(kept_parts), spoken or "")
     cleaned = stt_filter.clean_transcript(text)
     if cleaned != text:
         debug_log.log("stt", action="hallucination_dropped", heard=text[:120], kept=cleaned[:120])
@@ -224,7 +287,7 @@ def _transcribe(audio: sr.AudioData) -> str | None:
             return None
         return text
     try:
-        text = _recognizer.recognize_google(audio)
+        text = _recognizer.recognize_google(audio, **_google_language())
     except sr.UnknownValueError:
         last_status = "unclear"
         return None

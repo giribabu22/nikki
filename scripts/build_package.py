@@ -22,6 +22,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -61,6 +62,19 @@ def validate_packaging_files(root: Path = ROOT) -> list[str]:
             ET.parse(manifest)
         except ET.ParseError as exc:
             errors.append(f"Invalid XML in {manifest}: {exc}")
+    entitlements = root / "packaging" / "nikki.entitlements"
+    if not entitlements.is_file():
+        errors.append(f"Missing macOS entitlements: {entitlements}")
+    else:
+        try:
+            ET.parse(entitlements)
+        except ET.ParseError as exc:
+            errors.append(f"Invalid XML in {entitlements}: {exc}")
+    icns = root / "nikki" / "assets" / "nikki.icns"
+    if not icns.is_file():
+        errors.append(f"Missing macOS icon: {icns}")
+    elif icns.read_bytes()[:4] != b"icns":
+        errors.append(f"Invalid macOS .icns header in {icns}")
     for rel in ("main.py", "nikki/assets", ".env.example", "THIRD_PARTY_NOTICES.md", "LICENSE"):
         if not (root / rel).exists():
             errors.append(f"Missing required bundle input: {rel}")
@@ -343,8 +357,14 @@ def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
     wrapper.write_text("#!/usr/bin/env bash\nexec /opt/nikki/Nikki \"$@\"\n", encoding="utf-8")
     wrapper.chmod(0o755)
 
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        sized_src = root / "nikki" / "assets" / "logo" / f"nikki-{size}.png"
+        if sized_src.is_file():
+            sized_dir = stage / "usr" / "share" / "icons" / "hicolor" / f"{size}x{size}" / "apps"
+            sized_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(sized_src, sized_dir / "nikki.png")
     png_src = root / "nikki" / "assets" / "nikki.png"
-    if png_src.is_file():
+    if png_src.is_file() and not (icon_dir / "nikki.png").is_file():
         shutil.copy2(png_src, icon_dir / "nikki.png")
 
     (apps_dir / "nikki.desktop").write_text(
@@ -401,19 +421,37 @@ def build_dmg(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(app_bundle, stage / "Nikki.app", symlinks=True)
-    apps_link = stage / "Applications"
-    if not apps_link.exists():
-        apps_link.symlink_to("/Applications")
+    try:
+        ditto = shutil.which("ditto")
+        staged_app = stage / "Nikki.app"
+        if ditto:
+            rc = subprocess.call([ditto, str(app_bundle), str(staged_app)], cwd=str(root))
+            if rc != 0:
+                return rc
+        else:
+            shutil.copytree(app_bundle, staged_app, symlinks=True)
+        apps_link = stage / "Applications"
+        if not apps_link.exists():
+            apps_link.symlink_to("/Applications")
 
-    out_dmg = root / "dist" / f"Nikki_{version_str}{suffix}_macOS_{arch}.dmg"
-    if out_dmg.exists():
-        out_dmg.unlink()
-    print(f"Creating macOS DMG: {out_dmg}")
-    return subprocess.call(
-        [hdiutil, "create", "-volname", "Nikki", "-srcfolder", str(stage), "-ov", "-format", "UDZO", str(out_dmg)],
-        cwd=str(root),
-    )
+        out_dmg = root / "dist" / f"Nikki_{version_str}{suffix}_macOS_{arch}.dmg"
+        if out_dmg.exists():
+            out_dmg.unlink()
+        print(f"Creating macOS DMG: {out_dmg}")
+        rc = 1
+        for attempt in range(1, 4):
+            rc = subprocess.call(
+                [hdiutil, "create", "-volname", "Nikki", "-srcfolder", str(stage), "-ov", "-format", "UDZO", str(out_dmg)],
+                cwd=str(root),
+            )
+            if rc == 0:
+                break
+            if attempt < 3:
+                print(f"hdiutil create failed (attempt {attempt}/3, exit {rc}); retrying...", file=sys.stderr)
+                time.sleep(3)
+        return rc
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def find_iscc() -> str | None:
@@ -471,6 +509,31 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
     return res
 
 
+def _populate_msix_assets(assets_dir: Path, root: Path = ROOT) -> None:
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    targets = {
+        "StoreLogo.png": (50, root / "nikki" / "assets" / "logo" / "nikki-48.png"),
+        "Square44x44Logo.png": (44, root / "nikki" / "assets" / "logo" / "nikki-48.png"),
+        "Square150x150Logo.png": (150, root / "nikki" / "assets" / "logo" / "nikki-256.png"),
+    }
+    master = root / "nikki" / "assets" / "logo" / "nikki-logo-master.png"
+    src_img = master if master.is_file() else (root / "nikki" / "assets" / "nikki.png")
+    try:
+        from PIL import Image
+
+        if src_img.is_file():
+            with Image.open(src_img) as im:
+                rgba = im.convert("RGBA")
+                for name, (px, _fallback) in targets.items():
+                    rgba.resize((px, px), Image.Resampling.LANCZOS).save(assets_dir / name)
+            return
+    except Exception:
+        pass
+    for name, (_px, fallback) in targets.items():
+        if fallback.is_file():
+            shutil.copy2(fallback, assets_dir / name)
+
+
 def build_msix(root: Path = ROOT) -> int:
     dist_dir = root / "dist" / "Nikki_App"
     if not dist_dir.is_dir():
@@ -487,6 +550,7 @@ def build_msix(root: Path = ROOT) -> int:
     (stage / "Nikki").mkdir(parents=True, exist_ok=True)
     shutil.copytree(dist_dir, stage / "Nikki", dirs_exist_ok=True)
     shutil.copy2(root / "packaging" / "Package.appxmanifest", stage / "AppxManifest.xml")
+    _populate_msix_assets(stage / "Assets", root)
     out_msix = root / "dist" / "Nikki.msix"
     return subprocess.call([makeappx, "pack", "/o", "/d", str(stage), "/p", str(out_msix)], cwd=str(root))
 

@@ -36,7 +36,7 @@ from nikki.interaction import face_auth, tts
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
 from nikki.ai.context import activity_insights_enabled, app_awareness_enabled
-from nikki.ui import ui_setup
+from nikki.ui import ui_logo, ui_setup
 from nikki.ui.ui_shared import _COLORS, _make_dot_icon
 
 _FORCED_POSE_DURATION_S = (300.0, 600.0)
@@ -124,14 +124,12 @@ class MenuMixin:
         return menu
 
     def _build_menu_header(self, menu: QMenu) -> None:
-        from nikki.ui.ui_material import IconBadge
-
         box = QWidget()
         box.setObjectName("menuHeader")
         row = QHBoxLayout(box)
         row.setContentsMargins(14, 10, 14, 8)
         row.setSpacing(12)
-        row.addWidget(IconBadge("person", "purple", 36))
+        row.addWidget(ui_logo.LogoBadge(36))
         col = QVBoxLayout()
         col.setSpacing(0)
         title = QLabel("Nikki")
@@ -960,7 +958,7 @@ class MenuMixin:
         QTimer.singleShot(delay_ms, self._do_app_exit)
 
     def _build_tray(self) -> QSystemTrayIcon:
-        tray = QSystemTrayIcon(_make_dot_icon(_COLORS["idle"]), self)
+        tray = QSystemTrayIcon(ui_logo.tray_icon("idle"), self)
         tray.setContextMenu(self._menu)
         tray.setToolTip(self._tooltip_text())
         tray.activated.connect(self._on_tray_activated)

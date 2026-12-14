@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.core.model_downloader import ModelDownloader, ModelSpec
-from nikki.ui import theme
+from nikki.ui import theme, ui_logo
 
 
 def _status_color(status: str, pal: theme.Palette) -> str:
@@ -158,6 +158,7 @@ class ModelDownloaderDialog(QDialog):
         self._cards: dict[str, _ModelCard] = {}
 
         self.setWindowTitle("Nikki — Download Voice & Speech Models")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(520, 420)
         self.setMinimumWidth(420)
         self._apply_theme()
@@ -352,6 +353,7 @@ class _BootstrapDialog(QDialog):
             self._voice_only = False
 
         self.setWindowTitle("Nikki — Setting Up AI Components")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(540, 480)
         self.setMinimumWidth(440)
         self._build_ui()
@@ -508,6 +510,9 @@ def _run_bootstrap_downloader(bootstrap_module) -> None:
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
+    from nikki.ui import ui_logo
+
+    ui_logo.install(app)
     dlg = _BootstrapDialog(bootstrap_module)
     if dlg._voice_only:
         QTimer.singleShot(0, dlg._start)

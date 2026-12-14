@@ -9,7 +9,8 @@ from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from nikki.ui.ui_material import M, IconBadge
+from nikki.ui import ui_logo
+from nikki.ui.ui_material import M
 
 _current: Splash | None = None
 
@@ -36,7 +37,7 @@ class Splash(QWidget):
         col.setSpacing(18)
         head = QHBoxLayout()
         head.setSpacing(16)
-        head.addWidget(IconBadge("person", "purple", 56))
+        head.addWidget(ui_logo.LogoBadge(56))
         names = QVBoxLayout()
         names.setSpacing(2)
         title = QLabel("Nikki")
@@ -91,7 +92,7 @@ def _pump() -> None:
 
 def start(text: str = "Starting…") -> Splash | None:
     global _current
-    QApplication.instance() or QApplication([])
+    ui_logo.install(QApplication.instance() or QApplication([]))
     _current = Splash()
     _current.place()
     _current.status.setText(text)

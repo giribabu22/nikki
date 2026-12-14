@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from nikki.ui import ui_logo
 from nikki.ui.ui_material import M, IconBadge, glyph_icon
 from nikki.ui.ui_rows import SwitchRow, group
 
@@ -149,7 +150,7 @@ def build(win) -> QWidget:
     sl = QHBoxLayout(status)
     sl.setContentsMargins(20, 14, 16, 14)
     sl.setSpacing(14)
-    sl.addWidget(IconBadge("person", "purple", 44))
+    sl.addWidget(ui_logo.LogoBadge(44))
     texts = QVBoxLayout()
     texts.setSpacing(2)
     win._avatar_info_lbl = QLabel("Nikki is on your desktop")

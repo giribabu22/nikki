@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.core import permissions
-from nikki.ui import theme, ui_polish
+from nikki.ui import theme, ui_logo, ui_polish
 
 
 class WindowsPermissionsDialog(QDialog):
@@ -28,6 +28,7 @@ class WindowsPermissionsDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("What Nikki Can Access")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(540, 560)
         self.setMinimumSize(480, 480)
         self.setModal(True)
@@ -50,9 +51,13 @@ class WindowsPermissionsDialog(QDialog):
 
         header = QVBoxLayout()
         header.setSpacing(4)
-        title = QLabel("🛡️ What Nikki Can Access")
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title_row.addWidget(ui_logo.LogoBadge(32))
+        title = QLabel("What Nikki Can Access")
         title.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {pal.nikki};")
-        header.addWidget(title)
+        title_row.addWidget(title, 1)
+        header.addLayout(title_row)
 
         subtitle = QLabel(
             "Switch on what Nikki may use. Anything switched off, she won't touch. "

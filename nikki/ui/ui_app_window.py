@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from nikki.ai import ollama_manager, threads
 from nikki.companion import daily
 from nikki.core import config, keystore, permissions, resources, settings, windows_privacy
+from nikki.ui import ui_logo
 from nikki.interaction import stt, tts, voice_interrupt
 from nikki.perception import camera
 from nikki.ui import theme, ui_hub_help, ui_hub_shell, ui_onboarding, ui_polish
@@ -335,6 +336,7 @@ class NikkiAppWindow(QMainWindow):
         self._worker = worker or (bubble.worker if bubble else None)
 
         self.setWindowTitle("Nikki Hub")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(980, 740)
         self.setMinimumSize(860, 620)
 
@@ -400,10 +402,11 @@ class NikkiAppWindow(QMainWindow):
 
         header = QHBoxLayout()
         header.setSpacing(10)
+        header.addWidget(ui_logo.LogoBadge(36))
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title_lbl = QLabel("✨ Nikki Hub")
+        title_lbl = QLabel("Nikki Hub")
         title_lbl.setStyleSheet("font-size: 21px; font-weight: 800; color: #c4b5fd; letter-spacing: 0.5px;")
 
         status_sub_row = QHBoxLayout()

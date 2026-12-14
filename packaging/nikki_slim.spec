@@ -118,9 +118,9 @@ excludes = [
 ]
 
 UNUSED_QT_PATTERNS = [
-    "qt6webengine", "qtwebengineprocess", "qml/qtwebengine", "qtwebengine_locales", "qtwebengine_devtools",
-    "qt6webchannel", "qml/qtwebchannel", "qt6pdf", "qml/qtpdf", "qt6charts", "qml/qtcharts",
-    "qt6datavisualization", "qml/qtdatavisualization", "qt6graphs", "qml/qtgraphs", "qt63d", "qml/qt3d",
+    "qt6webengine", "qtwebengine", "qtwebengineprocess", "qml/qtwebengine", "qtwebengine_locales", "qtwebengine_devtools",
+    "qt6webchannel", "qtwebchannel", "qml/qtwebchannel", "qt6pdf", "qtpdf", "qml/qtpdf", "qt6charts", "qtcharts", "qml/qtcharts",
+    "qt6datavisualization", "qtdatavisualization", "qml/qtdatavisualization", "qt6graphs", "qtgraphs", "qml/qtgraphs", "qt63d", "qt3d", "qml/qt3d",
 ]
 
 UNWANTED_ASSET_PATTERNS = [

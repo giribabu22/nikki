@@ -36,7 +36,7 @@ from nikki.core import permissions, windows_privacy
 from nikki.core.config import DATA_DIR
 from nikki.core.env_file import update_env
 from nikki.core.save import save_json_atomic
-from nikki.ui import ui_setup
+from nikki.ui import ui_logo, ui_setup
 
 ONBOARDING_MARKER = DATA_DIR / "onboarding_done.json"
 OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"
@@ -190,6 +190,7 @@ class OnboardingWizard(QDialog):
                  open_windows_settings: Callable[[str], bool] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Welcome to Nikki — Getting Started")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(680, 600)
         self.setMinimumSize(600, 540)
         self.setStyleSheet(_STYLE)
@@ -256,14 +257,21 @@ class OnboardingWizard(QDialog):
         scroll.setWidget(page)
         return scroll
 
-    def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
+    def _page(self, title: str, subtitle: str, *, logo: bool = False) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 4, 4, 4)
         layout.setSpacing(12)
         t = QLabel(title)
         t.setStyleSheet("font-size: 20px; font-weight: 800; color: #c4b5fd;")
-        layout.addWidget(t)
+        if logo:
+            head = QHBoxLayout()
+            head.setSpacing(12)
+            head.addWidget(ui_logo.LogoBadge(40))
+            head.addWidget(t, 1)
+            layout.addLayout(head)
+        else:
+            layout.addWidget(t)
         s = QLabel(subtitle)
         s.setWordWrap(True)
         s.setStyleSheet("color: #cbd5e1; font-size: 13px;")
@@ -302,6 +310,7 @@ class OnboardingWizard(QDialog):
             "👋 Hi, I'm Nikki!",
             "I live on your desktop as a little companion. I can listen and talk back, set timers, play music, "
             "open apps, keep an eye on your PC and keep you company through the day.",
+            logo=True,
         )
         card, cl = self._card()
         head = QLabel("In the next two minutes we'll set up:")

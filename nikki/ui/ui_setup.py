@@ -30,7 +30,7 @@ from nikki.core import crash_reporter, keystore
 from nikki.core.config import DATA_DIR, PROJECT_ROOT, WRITABLE_ROOT
 from nikki.core.env_file import read_env, update_env
 from nikki.core.save import save_json_atomic
-from nikki.ui import theme, ui_polish
+from nikki.ui import theme, ui_logo, ui_polish
 
 SETUP_MARKER = DATA_DIR / "setup_done.json"
 ENV_PATH = WRITABLE_ROOT / ".env"
@@ -107,6 +107,7 @@ class SetupDialog(QDialog):
     def __init__(self, env_path: Path = ENV_PATH) -> None:
         super().__init__()
         self.setWindowTitle("Nikki Setup")
+        self.setWindowIcon(ui_logo.app_icon())
         self.resize(580, 640)
 
         pal = theme.current()
@@ -194,9 +195,7 @@ class SetupDialog(QDialog):
         header_layout.setContentsMargins(12, 8, 12, 8)
         header_layout.setSpacing(14)
 
-        icon_lbl = QLabel("🌸")
-        icon_lbl.setStyleSheet("font-size: 32px;")
-        header_layout.addWidget(icon_lbl)
+        header_layout.addWidget(ui_logo.LogoBadge(40))
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)

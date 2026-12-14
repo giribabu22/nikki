@@ -102,10 +102,17 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install macOS system dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install portaudio
       - name: Install Python dependencies
         run: |
-          python -m pip install --upgrade pip
+          PORTAUDIO_PREFIX="$(brew --prefix portaudio)"
+          export CFLAGS="-I${PORTAUDIO_PREFIX}/include"
+          export LDFLAGS="-L${PORTAUDIO_PREFIX}/lib"
+          export CPATH="${PORTAUDIO_PREFIX}/include${CPATH:+:$CPATH}"
+          export LIBRARY_PATH="${PORTAUDIO_PREFIX}/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+          python -m pip install --upgrade pip wheel setuptools
           pip install -r requirements.txt pyinstaller
       - name: Validate packaging
         run: python scripts/build_package.py --format check
@@ -130,6 +137,12 @@ jobs:
           echo "NIKKI_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
       - name: Build Nikki.app
         run: python scripts/build_package.py --format pyinstaller $SLIM_FLAG
+      - name: Verify Nikki.app signature
+        run: |
+          if [ -z "${NIKKI_CODESIGN_IDENTITY:-}" ]; then
+            codesign --force --deep --sign - dist/Nikki.app
+          fi
+          codesign --verify --deep --strict dist/Nikki.app
       - name: Check the first-run voice download
         timeout-minutes: 5
         run: NIKKI_WRITABLE_ROOT="$RUNNER_TEMP/nikki-smoke" dist/Nikki.app/Contents/MacOS/Nikki --bootstrap

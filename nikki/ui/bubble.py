@@ -1257,6 +1257,9 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._last_tap_time = 0.0
 
         self.setWindowTitle("Nikki Desktop Companion")
+        from nikki.ui import ui_logo
+
+        self.setWindowIcon(ui_logo.app_icon())
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self._apply_avatar_mode()
@@ -1450,8 +1453,9 @@ def run() -> None:
         pass
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
-    from nikki.ui import ui_material
+    from nikki.ui import ui_logo, ui_material
 
+    ui_logo.install(app)
     ui_material.install(app)
 
     bus = EventBus()

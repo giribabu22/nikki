@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from nikki.core import permissions, windows_privacy
+from nikki.ui import ui_logo
 from nikki.ui.ui_material import M, IconBadge, glyph_icon
 from nikki.ui.ui_polish import strip_emoji
 from nikki.ui.ui_rows import LinkRow, StatusCard, group, section
@@ -424,7 +425,7 @@ def apply_shell(win) -> None:
     brand_row = QHBoxLayout()
     brand_row.setContentsMargins(10, 0, 0, 0)
     brand_row.setSpacing(10)
-    brand_row.addWidget(IconBadge("person", "purple", 32))
+    brand_row.addWidget(ui_logo.LogoBadge(32))
     brand = QLabel("Nikki")
     brand.setObjectName("brand")
     brand_row.addWidget(brand, 1)

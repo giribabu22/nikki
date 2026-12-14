@@ -153,7 +153,20 @@ def _report_startup_crash(exc: BaseException) -> None:
             pass
 
 
+def _prefer_xwayland(env: dict | None = None, platform: str = sys.platform) -> None:
+    """Wayland does not let an app place its own windows or keep them on
+    top, and Nikki floats over the desktop. Where X11 runs alongside it
+    (XWayland), Qt uses X11; a QT_QPA_PLATFORM set by hand wins."""
+    env = os.environ if env is None else env
+    if not platform.startswith("linux") or env.get("QT_QPA_PLATFORM"):
+        return
+    on_wayland = bool(env.get("WAYLAND_DISPLAY")) or env.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+    if on_wayland and env.get("DISPLAY"):
+        env["QT_QPA_PLATFORM"] = "xcb"
+
+
 def _configure_qt_surface() -> None:
+    _prefer_xwayland()
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
     try:
         from PySide6.QtGui import QSurfaceFormat

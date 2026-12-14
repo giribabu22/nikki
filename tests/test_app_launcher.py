@@ -122,11 +122,6 @@ def test_find_does_not_force_rebuild_again_within_the_rate_limit(monkeypatch, tm
     assert app_launcher.find("discord") is None
 
 
-def test_open_app_returns_false_off_windows(monkeypatch):
-    monkeypatch.setattr(app_launcher.os, "name", "posix")
-    assert app_launcher.open_app("notepad") is False
-
-
 @ON_WINDOWS
 def test_open_app_returns_false_when_not_found(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "name", "nt")
@@ -145,11 +140,6 @@ def test_open_app_launches_the_resolved_shortcut(monkeypatch, tmp_path):
     monkeypatch.setattr(app_launcher.os, "startfile", lambda path: started.append(path))
     assert app_launcher.open_app("slack") is True
     assert started and "Slack.lnk" in started[0]
-
-
-def test_open_common_folder_returns_false_off_windows(monkeypatch):
-    monkeypatch.setattr(app_launcher.os, "name", "posix")
-    assert app_launcher.open_common_folder("downloads") is False
 
 
 @ON_WINDOWS
@@ -326,3 +316,112 @@ def test_discover_app_paths_reads_registry_and_prefers_start_menu(monkeypatch, t
     idx = app_launcher.refresh_index()
     assert idx["slack"] == start_menu / "Slack.lnk"
     assert idx["notion"] == exe_a
+
+
+def _as(monkeypatch, system: str) -> None:
+    monkeypatch.setattr(app_launcher, "_system", lambda: system)
+    monkeypatch.setattr(app_launcher, "_index", None)
+
+
+def _linux_apps(tmp_path):
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    (apps / "google-chrome.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Google Chrome\nExec=/usr/bin/google-chrome-stable %U\n"
+        "[Desktop Action new-window]\nName=New Window\nExec=/usr/bin/google-chrome-stable --new-window\n"
+    )
+    (apps / "org.gnome.TextEditor.desktop").write_text("[Desktop Entry]\nName=Text Editor\nExec=gnome-text-editor %U\n")
+    (apps / "secret.desktop").write_text("[Desktop Entry]\nName=Secret Tool\nNoDisplay=true\nExec=secret\n")
+    (apps / "site.desktop").write_text("[Desktop Entry]\nType=Link\nName=Some Site\nURL=https://example.com\n")
+    return apps
+
+
+def test_linux_finds_apps_by_their_desktop_entry(monkeypatch, tmp_path):
+    _as(monkeypatch, "linux")
+    apps = _linux_apps(tmp_path)
+    monkeypatch.setattr(app_launcher, "_linux_app_dirs", lambda: [apps])
+    assert app_launcher.resolve("chrome") == str(apps / "google-chrome.desktop")
+    assert app_launcher.resolve("notepad") == str(apps / "org.gnome.TextEditor.desktop")
+    assert app_launcher.resolve("secret tool") is None
+    assert app_launcher.resolve("some site") is None
+
+
+@pytest.mark.parametrize(
+    "which, expected",
+    [
+        ({"gio": "/usr/bin/gio"}, lambda d: ["gio", "launch", str(d)]),
+        ({"gtk-launch": "/usr/bin/gtk-launch"}, lambda d: ["gtk-launch", d.name]),
+        ({}, lambda d: ["/usr/bin/google-chrome-stable"]),
+    ],
+)
+def test_linux_opens_the_app_from_its_desktop_entry(monkeypatch, tmp_path, which, expected):
+    _as(monkeypatch, "linux")
+    apps = _linux_apps(tmp_path)
+    monkeypatch.setattr(app_launcher, "_linux_app_dirs", lambda: [apps])
+    monkeypatch.setattr(app_launcher.shutil, "which", lambda name: which.get(name))
+    started = []
+    monkeypatch.setattr(app_launcher.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw)))
+    assert app_launcher.open_app("chrome") is True
+    assert started[0][0] == expected(apps / "google-chrome.desktop")
+    assert started[0][1]["start_new_session"] is True
+
+
+def test_linux_does_not_open_an_unknown_app(monkeypatch, tmp_path):
+    _as(monkeypatch, "linux")
+    apps = _linux_apps(tmp_path)
+    monkeypatch.setattr(app_launcher, "_linux_app_dirs", lambda: [apps])
+    monkeypatch.setattr(app_launcher.subprocess, "Popen", lambda *a, **k: pytest.fail("nothing should start"))
+    assert app_launcher.open_app("totally unknown app") is False
+
+
+def test_mac_opens_apps_from_the_applications_folders(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    _as(monkeypatch, "mac")
+    (tmp_path / "Google Chrome.app").mkdir()
+    (tmp_path / "TextEdit.app").mkdir()
+    monkeypatch.setattr(app_launcher, "_MAC_APP_DIRS", [tmp_path])
+    ran = []
+    monkeypatch.setattr(app_launcher.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
+    assert app_launcher.open_app("chrome") is True
+    assert app_launcher.open_app("notepad") is True
+    assert ran == [["open", "-a", str(tmp_path / "Google Chrome.app")], ["open", "-a", str(tmp_path / "TextEdit.app")]]
+
+
+@pytest.mark.parametrize("returncode, expected", [(0, True), (1, False)])
+def test_mac_asks_launch_services_for_apps_it_did_not_index(monkeypatch, tmp_path, returncode, expected):
+    from types import SimpleNamespace
+
+    _as(monkeypatch, "mac")
+    monkeypatch.setattr(app_launcher, "_MAC_APP_DIRS", [tmp_path])
+    ran = []
+    monkeypatch.setattr(
+        app_launcher.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=returncode)
+    )
+    assert app_launcher.open_app("file explorer") is expected
+    assert ran == [["open", "-a", "finder"]]
+
+
+def test_linux_opens_the_desktops_own_downloads_folder(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    _as(monkeypatch, "linux")
+    downloads = tmp_path / "Téléchargements"
+    downloads.mkdir()
+    monkeypatch.setattr(app_launcher.Path, "home", staticmethod(lambda: tmp_path))
+    monkeypatch.setattr(app_launcher.shutil, "which", lambda name: "/usr/bin/xdg-user-dir" if name == "xdg-user-dir" else None)
+    monkeypatch.setattr(app_launcher.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=f"{downloads}\n"))
+    started = []
+    monkeypatch.setattr(app_launcher.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    assert app_launcher.open_common_folder("downloads") is True
+    assert started == [["xdg-open", str(downloads)]]
+
+
+def test_mac_opens_movies_when_asked_for_videos(monkeypatch, tmp_path):
+    _as(monkeypatch, "mac")
+    (tmp_path / "Movies").mkdir()
+    monkeypatch.setattr(app_launcher.Path, "home", staticmethod(lambda: tmp_path))
+    started = []
+    monkeypatch.setattr(app_launcher.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    assert app_launcher.open_common_folder("videos") is True
+    assert started == [["open", str(tmp_path / "Movies")]]

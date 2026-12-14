@@ -139,9 +139,10 @@ def is_filler(sentence: str) -> bool:
 
 
 class ReplyGuard:
-    def __init__(self, rng: random.Random | None = None) -> None:
+    def __init__(self, rng: random.Random | None = None, *, allow_claims: bool = False) -> None:
         self.blocked = False
         self._rng = rng or random
+        self._allow_claims = allow_claims
         self._spoke = False
         self._dropped_narration = False
         self._dropped_filler: str | None = None
@@ -154,7 +155,7 @@ class ReplyGuard:
         text = _JUNK_LINE.sub("", sentence).strip()
         if self.blocked or not text:
             return []
-        if is_action_claim(text):
+        if not self._allow_claims and is_action_claim(text):
             self.blocked = True
             debug_log.log("reply_guard", action="blocked_claim", sentence=text[:160])
             return [self._honest()]
@@ -186,8 +187,8 @@ class ReplyGuard:
         return []
 
 
-def clean(text: str, rng: random.Random | None = None) -> str:
-    guard = ReplyGuard(rng)
+def clean(text: str, rng: random.Random | None = None, *, allow_claims: bool = False) -> str:
+    guard = ReplyGuard(rng, allow_claims=allow_claims)
     lines: list[str] = []
     for sentence in _split_sentences(text):
         lines.extend(guard.check(sentence))

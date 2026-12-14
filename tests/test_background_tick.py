@@ -175,12 +175,12 @@ def test_greet_if_special_hands_the_line_to_say(monkeypatch, tmp_path):
 
 
 def test_the_real_state_survives_a_lightweight_tick_off_the_worker_thread(monkeypatch):
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
     from nikki.core.state import NikkiState
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     monkeypatch.setattr(special_days, "greet_if_special", lambda say=None: False)
     state = NikkiState()
     worker = bubble.BrowserWorker.__new__(bubble.BrowserWorker)

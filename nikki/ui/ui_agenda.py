@@ -75,7 +75,8 @@ class AgendaMixin:
         proposals = agenda.pending()
         if not proposals:
             return
-        delivery, held = character_brain.decide_next(self._agenda_signals(), proposals)
+        agent_sigs = self._agenda_signals()
+        delivery, held = character_brain.decide_next(agent_sigs, proposals)
         agenda.note_holds(held)
         if "mid_typing" in held.values():
             self._agenda_retry.start(_TYPING_RETRY_MS)
@@ -85,7 +86,7 @@ class AgendaMixin:
             return
         cause = speech_arbiter.agenda_cause(
             list(delivery.proposals),
-            time.time(),
+            agent_sigs.now,
             self.worker.state.availability.last_return_at,
         )
         verdict = self._speech_arbiter().evaluate(
@@ -95,7 +96,7 @@ class AgendaMixin:
                 source=delivery.proposals[0].source if delivery.proposals else "agenda",
                 cause=cause,
             ),
-            self._speech_signals(),
+            character_brain.to_speech_signals(agent_sigs),
         )
         debug_log.log("decision", event="agenda", reason=verdict.reason, detail=delivery.reason, text=delivery.text)
         agenda.delivered(delivery.proposals)

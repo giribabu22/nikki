@@ -412,9 +412,9 @@ _handoff_lock = threading.Lock()
 def handoff_allowed() -> bool:
     """Only with the default microphone: NIKKI_MIC may name a device the
     interrupt stream (system default) isn't."""
-    from nikki.core.config import MIC_DEVICE
+    from nikki.core import config
 
-    return not MIC_DEVICE
+    return not config.mic_device()
 
 
 def offer_handoff(source: HandoffSource | None) -> None:

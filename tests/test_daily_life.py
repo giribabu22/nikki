@@ -78,11 +78,11 @@ def test_check_logs_goal_change_to_debug_log():
 
 
 def test_subscribe_to_publishes_goal_changed_on_bus():
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     received = []
     bus.subscribe("goal_changed", lambda **payload: received.append(payload))

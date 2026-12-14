@@ -7,14 +7,14 @@ delivery. Same-thread publishes are delivered synchronously (direct Qt
 connection), which is all the roadmap's Phase 0 test calls for.
 """
 import pytest
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from nikki.core.bus import EventBus
 
 
 @pytest.fixture
 def app():
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture

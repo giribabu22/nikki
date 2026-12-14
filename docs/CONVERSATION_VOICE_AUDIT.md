@@ -53,18 +53,9 @@ claim is backed by the test suite (see "Tests" below).
   `tests/test_interrupt_resume.py`, `tests/test_thinking_sound.py` and
   `tests/test_conversation_voice_upgrade.py` cover each piece.
 
-## Not done, and open risks
+## Status & remaining notes
 
-- **Not run live.** Lip-sync feel, the 2.5 s thinking delay and the
-  cancellable listen with a real PyAudio stream need a live session.
-- **Voice barge-in default.** Uncommitted edits in the working tree (not
-  part of this pass) turn `NIKKI_VOICE_INTERRUPT` on by default and make it
-  more sensitive. Without a headset her own voice can trigger it, which is
-  why it was opt-in, and one existing test fails with that change.
-- **Proactive screen vision.** An uncommitted module in the working tree,
-  `nikki/perception/proactive_vision.py`, is on by default and sends a
-  full-screen screenshot to the cloud model every few minutes. It should be
-  opt-in (default off) before it is committed, like every other sensing
-  feature here.
-- **No real phoneme lip sync.** Michelle and CloneX have no mouth morph
-  targets, so on them the voice shows as head lift and glow, not lips.
+- **Not run live on real hardware.** Audio feel, microphone acoustics, and real camera capture in a full interactive session should still be checked via `docs/LIVE_SMOKE_CHECKLIST.md`.
+- **Voice barge-in default.** `NIKKI_VOICE_INTERRUPT` is `true` by default using echo-aware acoustic calibration (`voice_interrupt.py`), live-toggleable in Hub Settings without restarting.
+- **Proactive screen vision.** `nikki/perception/proactive_vision.py` is opt-in (`NIKKI_PROACTIVE_VISION=false` by default).
+- **Lip-sync & 3D faces.** Anime Nikki (`MiraBlend.qml`), CloneX (`ClonexBlend.qml`), and Robot (`RobotExpressiveBlend.qml`) drive mouth/jaw animation from `mouthLevel`; Michelle (`MichelleDesktopScene.qml`) has no face morphs or jaw bone and uses subtle vertical voice modulation + glow instead.

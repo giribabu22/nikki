@@ -206,7 +206,8 @@ class NikkiState:
         conversation history and goes out on the bus as nikki_said for the
         session journal."""
         self.conversation.add_spoken(text)
-        suppressed = self._consume_suppressed_question(text)
+        consume = getattr(self, "_consume_suppressed_question", None)
+        suppressed = consume(text) if callable(consume) else False
         if self.bus is not None:
             self.bus.publish("nikki_said", text=text, mood=mood, priority=priority)
             from nikki.interaction import follow_up

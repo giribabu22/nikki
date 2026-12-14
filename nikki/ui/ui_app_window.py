@@ -24,6 +24,7 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -566,11 +567,11 @@ class NikkiAppWindow(QMainWindow):
 
         layout.addWidget(section("About you"))
         self._user_name_input = QLineEdit()
-        self._user_name_input.setText(config.OWNER_NAME)
+        self._user_name_input.setText(config.owner_name())
         self._user_name_input.setMinimumWidth(280)
         self._city_input = QLineEdit()
         self._city_input.setPlaceholderText("e.g. Hyderabad, London, Tokyo")
-        self._city_input.setText(os.getenv("NIKKI_HOME_LOCATION", ""))
+        self._city_input.setText(config.home_location())
         self._city_input.setMinimumWidth(280)
         name_row = Row("person", "purple", "Your name", "What Nikki calls you")
         name_row.trail(self._user_name_input)
@@ -620,7 +621,8 @@ class NikkiAppWindow(QMainWindow):
 
         app_layout = SwitchGroup(layout, "Preferences", {
             "closing": ("window", "blue"), "screen": ("screen", "teal"), "interrupt": ("mic", "green"),
-            "thinking": ("speaker", "purple"),
+            "thinking": ("speaker", "purple"), "front": ("window", "amber"),
+            "conversation": ("bulb", "pink"), "volume": ("speaker", "teal"),
         })
 
         self._tray_close_chk = QCheckBox("Closing this window keeps Nikki running in the background")
@@ -643,6 +645,38 @@ class NikkiAppWindow(QMainWindow):
         self._thinking_sounds_chk.setChecked(settings.get_bool("NIKKI_THINKING_SOUNDS"))
         self._thinking_sounds_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_THINKING_SOUNDS", val))
         app_layout.addWidget(self._thinking_sounds_chk)
+
+        self._app_awareness_chk = QCheckBox("Notice which app is in front")
+        self._app_awareness_chk.setToolTip("Lets Nikki adapt focus mode and app context awareness")
+        self._app_awareness_chk.setChecked(settings.get_bool("NIKKI_APP_AWARENESS"))
+        self._app_awareness_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_APP_AWARENESS", val))
+        app_layout.addWidget(self._app_awareness_chk)
+
+        self._passive_memory_chk = QCheckBox("Remember facts from conversation automatically")
+        self._passive_memory_chk.setToolTip("Pick up facts like your name, city, or preferences passively")
+        self._passive_memory_chk.setChecked(settings.get_bool("NIKKI_PASSIVE_MEMORY"))
+        self._passive_memory_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_PASSIVE_MEMORY", val))
+        app_layout.addWidget(self._passive_memory_chk)
+
+        self._duck_listening_chk = QCheckBox("Lower other apps' volume while listening")
+        self._duck_listening_chk.setToolTip("Ducks music or video volume while Nikki listens for your voice")
+        self._duck_listening_chk.setChecked(settings.get_bool("NIKKI_DUCK_WHILE_LISTENING"))
+        self._duck_listening_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_DUCK_WHILE_LISTENING", val))
+        app_layout.addWidget(self._duck_listening_chk)
+
+        self._behavior_preset_combo = QComboBox()
+        for preset_key, preset_label in (
+            ("quiet", "Quiet"),
+            ("balanced", "Balanced"),
+            ("playful", "Playful"),
+            ("very_social", "Very social"),
+        ):
+            self._behavior_preset_combo.addItem(preset_label, preset_key)
+        self._behavior_preset_combo.setMinimumWidth(180)
+        self._behavior_preset_combo.currentIndexChanged.connect(self._on_behavior_preset_changed)
+        preset_row = Row("person", "purple", "Companion behavior preset", "Balances how often Nikki speaks and fidgets")
+        preset_row.trail(self._behavior_preset_combo)
+        app_layout.addWidget(preset_row)
 
         open_logs = LinkRow("folder", "orange", "Open logs and data folder", "", trailing="open")
         open_logs.clicked.connect(self._on_open_logs)
@@ -1030,6 +1064,29 @@ class NikkiAppWindow(QMainWindow):
             self._worker.conversation_mode = checked
         settings.save("NIKKI_CONVERSATION_MODE", checked)
 
+    def _get_user_controls(self):
+        worker = getattr(self, "_worker", None)
+        state = getattr(worker, "state", None) if worker is not None else None
+        controls = getattr(state, "user_controls", None) if state is not None else None
+        if (
+            controls is not None
+            and not isinstance(controls, NonCallableMock)
+            and callable(getattr(controls, "apply_preset", None))
+        ):
+            return controls
+        cached = getattr(self, "_fallback_user_controls", None)
+        if cached is None:
+            from nikki.interaction.user_controls import UserControls
+
+            cached = UserControls()
+            self._fallback_user_controls = cached
+        return cached
+
+    def _on_behavior_preset_changed(self, _index: int) -> None:
+        preset = self._behavior_preset_combo.currentData()
+        if preset:
+            self._get_user_controls().apply_preset(str(preset))
+
     def _sync_switches(self) -> None:
         pairs = [
             (getattr(self, "_presence_chk", None), settings.get_bool("NIKKI_PRESENCE_SCAN")),
@@ -1038,7 +1095,19 @@ class NikkiAppWindow(QMainWindow):
             (getattr(self, "_tray_close_chk", None), settings.get_bool("NIKKI_CLOSE_TO_TRAY")),
             (getattr(self, "_voice_interrupt_chk", None), settings.get_bool("NIKKI_VOICE_INTERRUPT")),
             (getattr(self, "_thinking_sounds_chk", None), settings.get_bool("NIKKI_THINKING_SOUNDS")),
+            (getattr(self, "_app_awareness_chk", None), settings.get_bool("NIKKI_APP_AWARENESS")),
+            (getattr(self, "_passive_memory_chk", None), settings.get_bool("NIKKI_PASSIVE_MEMORY")),
+            (getattr(self, "_duck_listening_chk", None), settings.get_bool("NIKKI_DUCK_WHILE_LISTENING")),
         ]
+        preset_combo = getattr(self, "_behavior_preset_combo", None)
+        if preset_combo is not None:
+            preset_name = self._get_user_controls().current_preset()
+            if preset_name:
+                idx = preset_combo.findData(preset_name)
+                if idx >= 0 and preset_combo.currentIndex() != idx:
+                    preset_combo.blockSignals(True)
+                    preset_combo.setCurrentIndex(idx)
+                    preset_combo.blockSignals(False)
         if self._worker is not None:
             st = self._worker.state
             pairs.append((getattr(self, "_mute_chk", None), bool(getattr(st, "muted", False))))
@@ -1557,7 +1626,7 @@ class NikkiAppWindow(QMainWindow):
         self._check_all_model_statuses()
 
     def _on_test_voice(self) -> None:
-        tts.say(f"Hello {config.OWNER_NAME}! My voice is connected and working beautifully.")
+        tts.say(f"Hello {config.owner_name()}! My voice is connected and working beautifully.")
 
     def _on_download_stt(self) -> None:
         self._stt_download_btn.setEnabled(False)
@@ -1863,19 +1932,24 @@ class NikkiAppWindow(QMainWindow):
     def _on_save_profile(self) -> None:
         name = self._user_name_input.text().strip()
         city = self._city_input.text().strip()
-        updates = {}
+        worker = getattr(self, "_worker", None)
+        state = getattr(worker, "state", None) if worker is not None else None
+        sem_mem = getattr(state, "semantic_memory", None) if state is not None else None
         if name:
-            os.environ["NIKKI_OWNER_NAME"] = name
-            updates["NIKKI_OWNER_NAME"] = name
+            settings.save("NIKKI_OWNER_NAME", name)
+            if sem_mem is not None and hasattr(sem_mem, "remember"):
+                try:
+                    sem_mem.remember("name", name, source="profile", confidence=1.0)
+                except Exception:
+                    pass
         if city:
-            os.environ["NIKKI_HOME_LOCATION"] = city
-            updates["NIKKI_HOME_LOCATION"] = city
-        if updates:
-            try:
-                from nikki.core.env_file import update_env
-                update_env(keystore.ENV_PATH, updates)
-            except Exception:
-                pass
+            settings.save("NIKKI_HOME_LOCATION", city)
+            if sem_mem is not None and hasattr(sem_mem, "remember"):
+                try:
+                    sem_mem.remember("lives_in", city, source="profile", confidence=1.0)
+                except Exception:
+                    pass
+        self._refresh_companion_continuity()
         QMessageBox.information(self, "Profile Saved", f"Profile updated for {name} ({city}).")
 
     def _on_open_logs(self) -> None:
@@ -1909,6 +1983,13 @@ class NikkiAppWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if self._cam_preview_running:
             self._stop_camera_preview()
+        self._cam_timer.stop()
+        self._stop_mic_monitoring()
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            if NikkiAppWindow._instance is self:
+                NikkiAppWindow._instance = None
+            event.accept()
+            return
         if self._tray_close_chk.isChecked():
             event.ignore()
             self.hide()

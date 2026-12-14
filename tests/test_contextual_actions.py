@@ -89,13 +89,21 @@ def test_planner_tool_definitions_instruct_context_resolution():
 
 
 def test_planner_stores_and_passes_browser_instance(chat_state):
-    """AIPlanner preserves and passes the browser instance to REGISTRY.dispatch."""
+    """AIPlanner preserves and passes the browser instance to REGISTRY dispatch paths."""
     fake_browser = MagicMock(name="FakeBrowser")
     planner = AIPlanner(chat_state, browser=fake_browser)
 
     assert planner.browser is fake_browser
 
-    with patch.object(REGISTRY, "dispatch", return_value=ActionResult(intent="test", ok=True)) as mock_dispatch:
+    with patch.object(planner, "_dispatch_matched", return_value=ActionResult(intent="PLAY_MUSIC", ok=True)) as mock_matched:
+        planner.execute_tool("play_music", {"query": "A. R. Rahman Jai Ho"})
+        mock_matched.assert_called_once()
+        assert mock_matched.call_args[0][0].name == "PLAY_MUSIC"
+
+    with (
+        patch.object(REGISTRY, "match", return_value=None),
+        patch.object(REGISTRY, "dispatch", return_value=ActionResult(intent="test", ok=True)) as mock_dispatch,
+    ):
         planner.execute_tool("play_music", {"query": "A. R. Rahman Jai Ho"})
         mock_dispatch.assert_called_once()
         assert mock_dispatch.call_args[1].get("browser") is fake_browser

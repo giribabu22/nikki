@@ -427,3 +427,38 @@ def test_a_multi_turn_chat_keeps_continuity(monkeypatch):
     final = [m["content"] for m in state.conversation.build_history()]
     assert len(final) == 10 and len(set(final)) == 10
     assert ("llm_emotion", {"emotion": "nervous"}) in state.bus.events
+
+
+@pytest.mark.parametrize("phrase", [
+    "I don't have time tonight",
+    "I remember it rained last week",
+    "let's focus on our chat",
+    "I love relaxing music",
+])
+def test_natural_chat_lines_not_hijacked_into_tool_planner(phrase):
+    assert commands._wants_action(phrase) is False
+    assert commands._is_conversation(phrase) is True
+
+
+def test_plan_with_tools_applies_reply_guard_with_steps_and_preserves_emotion(monkeypatch):
+    from types import SimpleNamespace
+    from nikki.ai import planner
+
+    state = _State()
+    state.mood = "grateful"
+    fake_result = SimpleNamespace(
+        ok=True,
+        steps=[SimpleNamespace(tool_name="set_reminder", ok=True)],
+        final_speech="I saved the reminder! As an AI assistant, let me know if you need anything else.",
+    )
+    monkeypatch.setattr(commands, "AIPlanner", lambda st, browser=None: SimpleNamespace(plan_and_run=lambda *a, **k: fake_result))
+
+    spoken = []
+    monkeypatch.setattr(tts, "perform", lambda text, emotion=None, body=None, **kw: spoken.append((text, emotion)))
+
+    assert commands._plan_with_tools(state, "remind me to stretch", []) is True
+    assert len(spoken) == 1
+    out_text, out_emotion = spoken[0]
+    assert "As an AI assistant" not in out_text
+    assert "let me know if you need anything else" not in out_text.lower()
+    assert out_emotion == "grateful"

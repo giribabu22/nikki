@@ -50,6 +50,8 @@ def _isolated_recognizer(monkeypatch):
     monkeypatch.setattr(stt, "last_status", None)
     monkeypatch.setattr(stt, "_device_index", None)
     monkeypatch.setattr(stt, "_device_resolved", False)
+    monkeypatch.setattr(stt, "_last_mic_spec", None)
+    monkeypatch.delenv("NIKKI_MIC", raising=False)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", stt._recognizer.energy_threshold)
     monkeypatch.setattr(stt, "_baseline_threshold", None)
     monkeypatch.setattr(stt, "STT_BACKEND", "google")

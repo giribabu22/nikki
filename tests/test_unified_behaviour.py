@@ -20,7 +20,8 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QPoint
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QApplication
 
 from nikki.core.orchestrator import Trace
 from nikki.automation import commands
@@ -113,7 +114,7 @@ class Harness:
 
 @pytest.fixture
 def make(monkeypatch):
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     for clip in ("IDLE", "WAVE", "CHEER", "THANK_YOU", "TEASE", "TURN", "STRETCH", "SLEEPY", "HAPPY", "SAD", "BOW", "SIT"):
         monkeypatch.setattr(sprites, clip, [f"{clip.lower()}0", f"{clip.lower()}1"])
     monkeypatch.setattr(commands.llm, "available", lambda: False)

@@ -24,7 +24,7 @@ _MODEL_TTL_S = 300.0
 _HISTORY_TURNS = 4
 
 _EXCLUDED_TOOLS = frozenset({"ask_user", "propose_later"})
-_REFERS_RE = re.compile(r"\b(?:that|this|these|those|him|his|her|hers|them|their|there|same)\b", re.IGNORECASE)
+_REFERS_RE = re.compile(r"\b(?:it|that|this|these|those|him|his|her|hers|them|their|there|same)\b", re.IGNORECASE)
 
 SYSTEM_PROMPT = (
     "You decide what Nikki, a Windows desktop assistant, should do with the user's message. "
@@ -82,6 +82,7 @@ class Decision:
 _lock = threading.Lock()
 _model_cache: tuple[float, str] = (0.0, "")
 _warming: set[str] = set()
+_warm_events: dict[str, threading.Event] = {}
 _recent: collections.deque = collections.deque(maxlen=40)
 
 
@@ -168,14 +169,16 @@ def _preferred_loaded(loaded: list[str]) -> bool:
     return any(_same(p, m) for p in GPU_PREFERRED for m in loaded)
 
 
-def warm(model: str | None = None) -> None:
+def warm(model: str | None = None) -> threading.Event | None:
     name = model or router_model()
     if not name:
-        return
+        return None
     with _lock:
         if name in _warming:
-            return
+            return _warm_events.get(name)
         _warming.add(name)
+        done_ev = threading.Event()
+        _warm_events[name] = done_ev
 
     def _run() -> None:
         try:
@@ -184,10 +187,12 @@ def warm(model: str | None = None) -> None:
         except Exception as exc:
             debug_log.log("ai_router", action="warm_failed", model=name, error=str(exc))
         finally:
+            done_ev.set()
             with _lock:
                 _warming.discard(name)
 
     threading.Thread(target=_run, name="ai-router-warm", daemon=True).start()
+    return done_ev
 
 
 def _messages(text: str, history: Optional[list[dict]]) -> list[dict]:
@@ -254,9 +259,12 @@ def decide(
     if not name:
         return None
     if require_loaded and chat_fn is _ollama_chat and not any(_same(name, m) for m in loaded_models()):
-        warm(name)
-        _note(text, "not_loaded", "", 0.0, name)
-        return None
+        done_ev = warm(name)
+        if done_ev is not None:
+            done_ev.wait(timeout=min(1.5, float(timeout)))
+        if not any(_same(name, m) for m in loaded_models()):
+            _note(text, "not_loaded", "", 0.0, name)
+            return None
     tools = route_tools()
     names = {t["function"]["name"] for t in tools}
     started = time.monotonic()

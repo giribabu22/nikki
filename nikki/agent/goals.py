@@ -36,16 +36,28 @@ _HYBRID_WEB_HINT_RE = re.compile(
 )
 
 _ACTION_RE = re.compile(
-    r"\b(remind|reminders?|timer|alarm|schedule|open|launch|start|play|pause|search|google|look ?up|find|"
-    r"weather|forecast|temperature|rain(ing)?|music|song|playlist|interview|practi[cs]e|remember|note|"
-    r"focus|disturb|cpu|ram|memory|battery|charge|power|disk|system|time|date|screenshot|lock|click|type|window|notepad|app|set|turn (on|off)|check|"
-    r"switch|close|minimize|restore|maximize|snap|move|arrange|tile|split|edge|(?:left|right) (?:side|half)|save|terminal|powershell|cmd|browser|tab|tabs|reload|refresh|navigate|zoom|"
-    r"volume|mute|unmute|read (?:a |the |this |my )?file|summar(?:ize|y)|git status|git diff|run (?:the )?tests|diagnose|"
-    r"show|list|later|tomorrow|tonight|minutes?|hours?|o'?clock|\d{1,2}(:\d\d)? ?(am|pm)|"
+    r"\b("
+    r"remind(?:er|ers)?|timer|alarm|schedule (?:a|an|my|the)|"
+    r"(?:what(?:'s| is) the |tell me the |check (?:the )?)?(?:weather|forecast|temperature)|"
+    r"(?:will it|is it going to|going to|is it) rain(?:ing)?|rain(?:ing)? (?:today|outside|tonight|in \w+)|"
+    r"(?:focus mode|do not disturb|dnd)|"
+    r"play(?:ing)?\s+(?!around\b|fair\b|cool\b|dumb\b|dead\b|along\b|it safe\b|a (?:role|part|big part)\b)\w+|"
+    r"(?:pause|stop|skip|mute|unmute|louder|quieter|volume)(?:\s+(?:the|my))?(?:\s+(?:music|song|track|audio|mic))?\b|"
+    r"search(?:\s+(?:for|the web|online|google))?|google|look ?up|find(?:\s+(?:me|out|a|an|the|some))?\b|"
+    r"(?:mock |practice )?interview|practi[cs]e\b.*\binterview|"
+    r"(?<!i )remember (?:that|to|my)\b|take a note|add (?:a )?note|note (?:that|down)|jot down|"
+    r"check (?:my |the )?(?:cpu|ram|memory|battery|disk|system|calendar|reminders?|tasks?|todos?|to-dos?|build|git)|"
+    r"(?:cpu|ram|battery|disk) (?:usage|status|health|percent|percentage)|system (?:status|report|health)|"
+    r"what time is it|what(?:'s| is) the (?:time|date)|"
+    r"screenshot|lock (?:the |my )?(?:pc|screen|laptop|computer)|"
+    r"turn (?:on|off)|"
+    r"(?:open|launch|start|close|minimize|restore|maximize|snap|tile|split|reload|refresh)\s+(?:the\s+|my\s+|a\s+)?(?:app|window|browser|tab|tabs|terminal|powershell|cmd)|"
+    r"read (?:a |the |this |my )?file|summar(?:ize|y)|git status|git diff|run (?:the )?tests|diagnose|"
     r"book (?:a|an|me|my|the|tickets?|flights?|hotels?|tables?|cabs?|rooms?|seats?)|"
     r"order (?:a|an|me|some|the|food|pizza|groceries)|buy|purchase|add to (?:my |the )?cart|checkout|cheapest|"
     r"prices?|compare|research|flights?|hotels?|fill (?:in |out )?(?:the |a |this )?form|sign up|website|online|"
-    r"rename|tidy|organize|downloads?|documents?|desktop)\b",
+    r"sort out\b|rename|tidy|organize"
+    r")\b",
     re.IGNORECASE,
 )
 

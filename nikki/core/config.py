@@ -78,7 +78,9 @@ def writable_root() -> Path:
 
 PROJECT_ROOT = bundle_root()
 WRITABLE_ROOT = writable_root()
-load_dotenv(WRITABLE_ROOT / ".env" if is_frozen() else None)
+_IN_PYTEST = not is_frozen() and ("pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST")))
+if not _IN_PYTEST:
+    load_dotenv(WRITABLE_ROOT / ".env" if is_frozen() else None)
 
 DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or WRITABLE_ROOT / "data")
 HISTORY_DIR = DATA_DIR / "history"
@@ -187,3 +189,60 @@ GAZE_TRACKING = os.getenv("NIKKI_GAZE_TRACKING", "false").strip().lower() == "tr
 AI_TOOLS = os.getenv("NIKKI_AI_TOOLS", "true").strip().lower() == "true"
 
 INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
+
+_INITIAL_OWNER_NAME = OWNER_NAME
+_INITIAL_HOME_LOCATION = HOME_LOCATION
+_INITIAL_MIC_DEVICE = MIC_DEVICE
+_INITIAL_BREAK_INTERVAL_MIN = BREAK_INTERVAL_MIN
+_INITIAL_AMBIENT_SPEECH_GAP_S = AMBIENT_SPEECH_GAP_S
+_INITIAL_AI_TOOLS = AI_TOOLS
+
+
+def owner_name() -> str:
+    if OWNER_NAME != _INITIAL_OWNER_NAME:
+        return OWNER_NAME
+    from nikki.core import settings
+
+    return settings.get_str("NIKKI_OWNER_NAME")
+
+
+def home_location() -> str:
+    if HOME_LOCATION != _INITIAL_HOME_LOCATION:
+        return HOME_LOCATION
+    from nikki.core import settings
+
+    return settings.get_str("NIKKI_HOME_LOCATION")
+
+
+def mic_device() -> str:
+    if MIC_DEVICE != _INITIAL_MIC_DEVICE:
+        return MIC_DEVICE
+    from nikki.core import settings
+
+    return settings.get_str("NIKKI_MIC")
+
+
+def break_interval_min() -> float:
+    if BREAK_INTERVAL_MIN != _INITIAL_BREAK_INTERVAL_MIN:
+        return BREAK_INTERVAL_MIN
+    from nikki.core import settings
+
+    val = settings.get_int("NIKKI_BREAK_INTERVAL_MIN")
+    return float(val if val is not None else 90)
+
+
+def ambient_speech_gap_s() -> float:
+    if AMBIENT_SPEECH_GAP_S != _INITIAL_AMBIENT_SPEECH_GAP_S:
+        return AMBIENT_SPEECH_GAP_S
+    from nikki.core import settings
+
+    val = settings.get_int("NIKKI_AMBIENT_SPEECH_GAP_S")
+    return float(val if val is not None else 150)
+
+
+def ai_tools() -> bool:
+    if AI_TOOLS != _INITIAL_AI_TOOLS:
+        return AI_TOOLS
+    from nikki.core import settings
+
+    return settings.get_bool("NIKKI_AI_TOOLS")

@@ -582,8 +582,8 @@ def build_context(state, query: str | None = None) -> dict:
     except Exception:
         pass
     if user_name is None:
-        from nikki.core.config import OWNER_NAME
-        user_name = OWNER_NAME
+        from nikki.core import config
+        user_name = config.owner_name()
 
     now = time.time()
     journal_recent: list[str] = []
@@ -1239,6 +1239,7 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     local brain, then the cloud): one retry on a transport failure, none on
     an HTTP error status or a malformed body, then on to the next."""
     endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _endpoints()
+    empty_fallback: dict | None = None
     for endpoint in endpoints:
         sent = payload
         if _is_smol(endpoint) and "messages" in payload:
@@ -1249,9 +1250,11 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
             content = message.get("content")
             if not has_tools and (not isinstance(content, str) or not content.strip()):
                 debug_log.log("llm", action=action, status="empty_content", model=endpoint.model)
+                if empty_fallback is None:
+                    empty_fallback = message
                 continue
             return message
-    return None
+    return empty_fallback
 
 
 def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> float:

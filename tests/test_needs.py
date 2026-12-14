@@ -182,11 +182,11 @@ def test_describe_needs_mentions_multiple(needs):
 def test_bus_subscription_drives_needs(tmp_path):
     """End-to-end: publishing Phase 0 events through the real EventBus must
     move the Needs vector the way the roadmap's event->delta table says."""
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     needs = Needs(path=tmp_path / "needs.json")
     needs.subscribe_to(bus)

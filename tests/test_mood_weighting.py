@@ -123,11 +123,11 @@ def test_startup_mood_valid_with_context(needs):
 
 
 def test_recent_events_tracks_music_state_playing():
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     events = RecentEvents()
     events.subscribe_to(bus)
@@ -137,11 +137,11 @@ def test_recent_events_tracks_music_state_playing():
 
 
 def test_recent_events_ignores_music_stopped():
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     events = RecentEvents()
     events.subscribe_to(bus)
@@ -150,11 +150,11 @@ def test_recent_events_ignores_music_stopped():
 
 
 def test_recent_events_ignores_old_dance_reaction_event():
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     events = RecentEvents()
     events.subscribe_to(bus)
@@ -163,11 +163,11 @@ def test_recent_events_ignores_old_dance_reaction_event():
 
 
 def test_recent_events_still_tracks_other_sensor_events():
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
     from nikki.core.bus import EventBus
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     bus = EventBus()
     events = RecentEvents()
     events.subscribe_to(bus)

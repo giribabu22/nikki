@@ -24,7 +24,10 @@ from __future__ import annotations
 import os
 import threading
 
+from nikki.core import config
 from nikki.core.config import HOME_LOCATION
+
+_INITIAL_HOME_LOCATION = HOME_LOCATION
 
 _POLL_MIN_DEFAULT = 30.0
 _UNSET = object()
@@ -82,6 +85,7 @@ class WeatherWatcher:
         fetch_fn=_fetch_condition,
     ) -> None:
         self._bus = bus
+        self._place_override = place
         self._place = HOME_LOCATION if place is None else place
         self._poll_s = (poll_min if poll_min is not None else poll_minutes()) * 60.0
         self._fetch_fn = fetch_fn
@@ -89,11 +93,20 @@ class WeatherWatcher:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _active_place(self) -> str:
+        if self._place_override is not None:
+            return self._place_override
+        if self._place != _INITIAL_HOME_LOCATION:
+            return self._place
+        if HOME_LOCATION != _INITIAL_HOME_LOCATION:
+            return HOME_LOCATION
+        return config.home_location()
+
     def subscribe_to(self, bus) -> None:
         self._bus = bus
 
     def start(self) -> None:
-        if self._thread is not None or not self._place:
+        if self._thread is not None or not self._active_place():
             return
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -106,9 +119,10 @@ class WeatherWatcher:
         self._thread = None
 
     def check(self) -> None:
-        if not self._place:
+        place = self._active_place()
+        if not place:
             return
-        text = self._fetch_fn(self._place)
+        text = self._fetch_fn(place)
         if text is None:
             return
         condition = classify_condition(text)

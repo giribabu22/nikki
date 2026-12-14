@@ -16,8 +16,7 @@ from typing import Any, Generator
 from nikki.ai import llm, local_brain, moods, reply_guard
 from nikki.ai.dialogue_quality import CommunicationQualityEvaluator
 from nikki.avatar import performance
-from nikki.core import debug_log
-from nikki.core.config import AMBIENT_SPEECH_GAP_S
+from nikki.core import config, debug_log
 
 VALID_BODY_ACTIONS = frozenset({
     "jump",
@@ -590,7 +589,7 @@ def evaluate_proactive_opportunity(
 
     now = time.time()
     last_spoken = getattr(state, "last_proactive_at", 0.0)
-    cooldown = float(ctx["cooldown_s"]) if "cooldown_s" in ctx else float(AMBIENT_SPEECH_GAP_S)
+    cooldown = float(ctx["cooldown_s"]) if "cooldown_s" in ctx else config.ambient_speech_gap_s()
     if (now - last_spoken) < cooldown:
         return None
 

@@ -27,9 +27,12 @@ import time
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import debug_log, language, latency, permissions, windows_privacy
+from nikki.core import config, debug_log, language, latency, permissions, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
 from nikki.interaction import audio_duck, audio_lock, stt_filter, tts
+
+_INITIAL_MIC_DEVICE = MIC_DEVICE
+_last_mic_spec: str | None = None
 
 _MIN_ENERGY = 40.0
 _MAX_ENERGY = 4000.0
@@ -330,7 +333,7 @@ def _transcribe(audio: sr.AudioData) -> str | None:
         last_confidence = None
         last_avg_logprob = None
         last_status = "network"
-        tts.say(f"{OWNER_NAME}, network error, check your wifi")
+        tts.say(f"{config.owner_name()}, network error, check your wifi")
         return None
     last_transcribe_s = time.monotonic() - started
     latency.record("stt", last_transcribe_s)
@@ -341,16 +344,24 @@ def _transcribe(audio: sr.AudioData) -> str | None:
     return text
 
 
+def _configured_mic_device() -> str:
+    if MIC_DEVICE != _INITIAL_MIC_DEVICE:
+        return MIC_DEVICE
+    return config.mic_device()
+
+
 def _resolve_device() -> int | None:
     """The PyAudio input device NIKKI_MIC names (an index, or part of a
-    device name, case-insensitive), or None for the system default. Looked
-    up once; an unmatched setting is reported and falls back to the
-    default rather than leaving Nikki deaf."""
-    global _device_index, _device_resolved
-    if _device_resolved:
+    device name, case-insensitive), or None for the system default. Re-resolves
+    whenever NIKKI_MIC changes; an unmatched setting falls back to default."""
+    global _device_index, _device_resolved, _last_mic_spec
+    mic_spec = _configured_mic_device()
+    if _device_resolved and _last_mic_spec == mic_spec:
         return _device_index
     _device_resolved = True
-    if not MIC_DEVICE:
+    _last_mic_spec = mic_spec
+    _device_index = None
+    if not mic_spec:
         return None
     try:
         import pyaudio
@@ -368,13 +379,13 @@ def _resolve_device() -> int | None:
     except Exception as exc:
         print(f"Nikki: couldn't list microphones ({type(exc).__name__}: {exc}) -- using the default", flush=True)
         return None
-    if MIC_DEVICE.isdigit() and int(MIC_DEVICE) in {i for i, _ in inputs}:
-        _device_index = int(MIC_DEVICE)
+    if mic_spec.isdigit() and int(mic_spec) in {i for i, _ in inputs}:
+        _device_index = int(mic_spec)
     else:
-        _device_index = next((i for i, name in inputs if MIC_DEVICE.lower() in name.lower()), None)
+        _device_index = next((i for i, name in inputs if mic_spec.lower() in name.lower()), None)
     if _device_index is None:
         names = ", ".join(sorted({name for _, name in inputs}))
-        print(f"Nikki: no microphone matches NIKKI_MIC={MIC_DEVICE!r} -- using the default. Microphones: {names}", flush=True)
+        print(f"Nikki: no microphone matches NIKKI_MIC={mic_spec!r} -- using the default. Microphones: {names}", flush=True)
     return _device_index
 
 

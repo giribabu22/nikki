@@ -104,14 +104,14 @@ def test_recording_from_several_threads_loses_nothing():
     assert len(trace.end().said) == 800
 
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from nikki.core.orchestrator import ScheduleCoordinator
 
 
 @pytest.fixture
 def qapp():
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 def test_schedule_fires_submit_tick_on_its_interval(qapp):

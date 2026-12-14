@@ -29,7 +29,6 @@ from typing import Any
 from nikki.ai import context as context_module
 from nikki.ai.agenda import compose
 from nikki.core import speech_arbiter, state_machine
-from nikki.core.config import AMBIENT_SPEECH_GAP_S
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +110,7 @@ def check_user_availability(
             input_quiet_s=signals.input_quiet_s,
             chatter_ok=signals.chatter_ok,
             deep_focus=signals.deep_focus,
-            ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+            ambient_gap_s=None,
             min_beat_gap_s=_MIN_BEAT_GAP_S,
             typing_pause_s=TYPING_PAUSE_S,
         )
@@ -394,7 +393,7 @@ def to_speech_signals(signals: AgentSignals) -> speech_arbiter.SpeechSignals:
         question_pending=signals.question_pending,
         input_quiet_s=signals.input_quiet_s,
         deep_focus=signals.deep_focus,
-        ambient_gap_s=AMBIENT_SPEECH_GAP_S,
+        ambient_gap_s=None,
         min_beat_gap_s=_MIN_BEAT_GAP_S,
         typing_pause_s=TYPING_PAUSE_S,
     )

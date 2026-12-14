@@ -21,7 +21,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
-from nikki.core.config import AMBIENT_SPEECH_GAP_S
+from nikki.core import config
 
 URGENT = 0.8
 IMPORTANT = 0.6
@@ -73,7 +73,7 @@ class SpeechSignals:
     question_pending: bool = False
     input_quiet_s: float | None = None
     deep_focus: bool = False
-    ambient_gap_s: float = AMBIENT_SPEECH_GAP_S
+    ambient_gap_s: float | None = None
     min_beat_gap_s: float = MIN_BEAT_GAP_S
     typing_pause_s: float = TYPING_PAUSE_S
 
@@ -140,9 +140,10 @@ def hold_reason(request: SpeechRequest, signals: SpeechSignals) -> tuple[str, st
         return "question_pending", "I held that question because I'm still waiting on an answer to my previous one."
     if request.urgency < IMPORTANT and not signals.chatter_ok:
         return "user_working", "I stayed quiet because you are busy working."
+    gap_s = config.ambient_speech_gap_s() if signals.ambient_gap_s is None else signals.ambient_gap_s
     if (
         request.urgency < IMPORTANT
-        and signals.since_unprompted_s < signals.ambient_gap_s * signals.speech_factor
+        and signals.since_unprompted_s < gap_s * signals.speech_factor
     ):
         return "chatter_gap", "I stayed quiet to keep space between unprompted remarks."
     return None
@@ -264,7 +265,7 @@ class SpeechArbiter:
                 return SpeechVerdict(False, "user_working", "I stayed quiet because you are busy working.")
             if signals.input_quiet_s is not None and signals.input_quiet_s < signals.typing_pause_s:
                 return SpeechVerdict(False, "mid_typing", "I waited because you were actively typing or clicking.")
-            if signals.since_unprompted_s < signals.ambient_gap_s:
+            if signals.since_unprompted_s < (config.ambient_speech_gap_s() if signals.ambient_gap_s is None else signals.ambient_gap_s):
                 return SpeechVerdict(False, "ambient_gap", "I stayed quiet because I just spoke unprompted a moment ago.")
             return SpeechVerdict(True, "ok", _format_allow_reason(request))
 
@@ -272,6 +273,6 @@ class SpeechArbiter:
             return SpeechVerdict(False, "meeting", "I stayed quiet because you are in a meeting.")
         if signals.muted:
             return SpeechVerdict(False, "muted", "I stayed quiet because I am muted.")
-        if signals.since_unprompted_s < signals.ambient_gap_s:
+        if signals.since_unprompted_s < (config.ambient_speech_gap_s() if signals.ambient_gap_s is None else signals.ambient_gap_s):
             return SpeechVerdict(False, "ambient_gap", "I stayed quiet because I just spoke unprompted a moment ago.")
         return SpeechVerdict(True, "ok", _format_allow_reason(request))

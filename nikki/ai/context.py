@@ -217,7 +217,13 @@ def project_roots() -> tuple[str, ...]:
         folders = [p for p in config.PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")]
     except OSError:
         folders = []
-    repos = [p for p in folders if (p / ".git").exists()]
+    repos = []
+    for p in folders:
+        try:
+            if (p / ".git").exists():
+                repos.append(p)
+        except OSError:
+            continue
     names.update(p.name for p in (repos or folders))
     saved = load_json(config.PROJECTS_FILE, [])
     if isinstance(saved, list):

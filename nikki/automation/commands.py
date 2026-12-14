@@ -19,7 +19,7 @@ from typing import Any
 from nikki.ai import character, history, llm, local_brain, smalltalk, social_cues, threads
 from nikki.automation import app_launcher, quiet
 from nikki.companion import daily, games, info, interview, jokes, reminders
-from nikki.core import debug_log, speech_arbiter
+from nikki.core import config, debug_log, speech_arbiter
 from nikki.interaction import stt, stt_filter, system_control, tts
 from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner, PlanStep
@@ -27,6 +27,21 @@ from nikki.agent import everyday
 from nikki.ai import request_router
 from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
+
+_INITIAL_AI_TOOLS = AI_TOOLS
+_INITIAL_OWNER_NAME = OWNER_NAME
+
+
+def _ai_tools_enabled() -> bool:
+    if AI_TOOLS != _INITIAL_AI_TOOLS:
+        return bool(AI_TOOLS)
+    return config.ai_tools()
+
+
+def _config_owner_name() -> str:
+    if OWNER_NAME != _INITIAL_OWNER_NAME:
+        return OWNER_NAME
+    return config.owner_name()
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
 from nikki.core.intents import ActionResult, REGISTRY, audit_intent, outcome_of, respond, Risk
@@ -872,7 +887,7 @@ def _user_name(state: NikkiState) -> str:
     semantic memory) wins over the NIKKI_OWNER_NAME default (M3)."""
     memory = getattr(state, "semantic_memory", None)
     names = memory.facts_for("name") if memory is not None else []
-    return names[-1] if names else OWNER_NAME
+    return names[-1] if names else _config_owner_name()
 
 
 def _ask(state: NikkiState, kind: str, question: str, context: dict | None = None) -> None:
@@ -1347,7 +1362,7 @@ def _answer_ai_question(spoken_text: str, text: str, thread, state: NikkiState) 
 
     if llm.available():
         prompt = spoken_text if history_msgs else (f"{plan_prompt}: {spoken_text}" if plan_prompt else spoken_text)
-        if AI_TOOLS and (source == "ai_planner" or bool(remaining_steps) or _wants_action(text)):
+        if _ai_tools_enabled() and (source == "ai_planner" or bool(remaining_steps) or _wants_action(text)):
             if _plan_with_tools(state, prompt, history_msgs, browser=browser):
                 if remaining_steps and not _attach_remaining_to_active(state, remaining_steps, plan_prompt=plan_prompt):
                     _resume_remaining_steps(state, remaining_steps, ctx)
@@ -1499,13 +1514,19 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True
     if outcome is None and thread.kind == threads.CONFIRM:
-        retries = int((thread.context or {}).get("_confirm_retries", 0))
+        retry_map = getattr(store, "_confirm_retries", None)
+        retry_key = thread.question
+        retries = int(retry_map.get(retry_key, 0)) if isinstance(retry_map, dict) else 0
         if not _looks_like_command(text) and retries < 1:
-            updated_ctx = dict(thread.context or {})
-            updated_ctx["_confirm_retries"] = retries + 1
+            if not isinstance(retry_map, dict):
+                retry_map = {}
+                setattr(store, "_confirm_retries", retry_map)
+            retry_map[retry_key] = retries + 1
             _say(state, thread.question, reason="I repeated the question because your answer was unclear.")
-            store.open(thread.kind, thread.question, updated_ctx)
+            store.open(thread.kind, thread.question, dict(thread.context or {}))
             return True
+        if isinstance(retry_map, dict):
+            retry_map.pop(retry_key, None)
         _clear_remaining_plan(thread)
     store.finish(thread, outcome or "ignored")
     return outcome is not None
@@ -1536,12 +1557,23 @@ def _plan_with_tools(
     spoke = False
     if result.final_speech:
         from nikki.ai import intelligence, reply_guard
+
         speech, stage_body = intelligence.clean_for_conversation_ux(result.final_speech)
-        if speech and not result.steps:
-            speech = reply_guard.clean(speech)
+        if speech:
+            cleaned = reply_guard.clean(speech, allow_claims=bool(result.steps))
+            speech = cleaned if (cleaned or not result.steps) else speech
         if speech:
             has_music = any(s.tool_name == "play_music" for s in result.steps)
-            emotion = "happy" if has_music else "content"
+            any_failed = any(getattr(s, "ok", True) is False for s in result.steps)
+            raw_emotion = getattr(result, "emotion", None)
+            emotion = intelligence._normalize_emotion(raw_emotion) if raw_emotion else None
+            if emotion is None:
+                if has_music:
+                    emotion = "happy"
+                elif any_failed:
+                    emotion = "concerned"
+                else:
+                    emotion = getattr(state, "mood", None) or "content"
             body = stage_body or ("dance" if has_music else None)
             traits = _traits(state)
             kw = {"traits": traits} if (traits is not None and _accepts_kw(tts.perform, "traits")) else {}
@@ -1924,7 +1956,7 @@ def _ai_reply(state: NikkiState, spoken_text: str, conv, tools: bool = True, bro
     what's asked, else just talking -- then let the reflector learn from
     the exchange. False if the model couldn't be reached."""
     history_msgs = conv.build_history() if conv is not None else []
-    use_tools = tools and AI_TOOLS and _wants_action(spoken_text.lower())
+    use_tools = tools and _ai_tools_enabled() and _wants_action(spoken_text.lower())
     with llm.interactive_turn():
         replied = (use_tools and _plan_with_tools(state, spoken_text, history_msgs, browser=browser)) or _stream_ai_reply(
             state, spoken_text, history_msgs
@@ -1993,7 +2025,8 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
             state.focus_until = None
             if bus is not None:
                 bus.publish("companion_request", mode="wake_up")
-            wake_line = f"I'm back, {OWNER_NAME}." if OWNER_NAME and OWNER_NAME != "Boss" else "I'm back."
+            owner = _config_owner_name()
+            wake_line = f"I'm back, {owner}." if owner and owner != "Boss" else "I'm back."
             _say(state, wake_line, "happy", reason="I woke back up because you called my name while I was muted.")
             _action_done(state, "unmute")
         elif source == "voice" and (stt.is_low_confidence() or stt_filter.is_stray_noise(spoken_text)):
@@ -2078,7 +2111,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
     if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
         return
 
-    if _is_contextual_action(text, conv) and llm.available() and AI_TOOLS:
+    if _is_contextual_action(text, conv) and llm.available() and _ai_tools_enabled():
         history_msgs = conv.build_history() if conv is not None else []
         with _trace_scope(state, f"I resolved and executed your contextual action for {speech_arbiter.quote_snippet(spoken_text)}.", source="llm_planner"):
             if _plan_with_tools(state, spoken_text, history_msgs, browser=browser):

@@ -54,7 +54,11 @@ from datetime import datetime, timedelta
 import psutil
 
 from nikki.companion import info, meetings
+from nikki.core import config
 from nikki.core.config import BREAK_INTERVAL_MIN, DATA_DIR, HOME_LOCATION, LONG_SESSION_HOURS
+
+_INITIAL_HOME_LOCATION = HOME_LOCATION
+_INITIAL_BREAK_INTERVAL_MIN = BREAK_INTERVAL_MIN
 from nikki.ai import session_journal
 from nikki.ai.needs import describe_needs
 from nikki.ai.routine import bucket_for_hour, care_prompt_for, normalize_phase
@@ -68,9 +72,10 @@ LONG_SESSION_FILE = DATA_DIR / "long_session.json"
 
 
 def _weather_line() -> str | None:
-    if not HOME_LOCATION:
+    place = HOME_LOCATION if HOME_LOCATION != _INITIAL_HOME_LOCATION else config.home_location()
+    if not place:
         return None
-    return info.weather_line(HOME_LOCATION)
+    return info.weather_line(place)
 
 
 def morning_briefing(state, now: datetime | None = None) -> str:
@@ -284,9 +289,9 @@ def phase_checkin_message(state, phase: str, now: datetime | None = None) -> str
             pass
     if not user_name:
         try:
-            from nikki.core.config import OWNER_NAME
-            if OWNER_NAME:
-                user_name = str(OWNER_NAME)
+            owner = config.owner_name()
+            if owner:
+                user_name = str(owner)
         except Exception:
             pass
 
@@ -387,6 +392,8 @@ class SessionTracker:
                     return max(1.0, float(prefs.break_every_min) * float(self._factor))
             except Exception:
                 pass
+            if BREAK_INTERVAL_MIN == _INITIAL_BREAK_INTERVAL_MIN:
+                return max(1.0, config.break_interval_min() * float(self._factor))
         return max(1.0, float(self._interval_min))
 
     def _load_ticks(self) -> int:

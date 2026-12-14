@@ -232,3 +232,24 @@ def test_question_asked_suppressed_for_unprompted_idle_quip(bus_and_state, monke
 
     assert worker._jobs.empty()
     assert worker._question_pending is False
+
+
+def test_question_asked_suppressed_in_fullscreen_video_or_away(bus_and_state, monkeypatch):
+    bus, state = bus_and_state
+    monkeypatch.setattr(follow_up, "enabled_by_default", lambda: True)
+
+    worker = BrowserWorker(bus)
+    worker.state = state
+    worker.context = MagicMock(focus_mode="fullscreen")
+    bus.publish("question_asked", text="Want to continue?")
+    assert worker._jobs.empty()
+    assert worker._question_pending is False
+
+    worker.context = MagicMock(focus_mode="video")
+    bus.publish("question_asked", text="Want to continue?")
+    assert worker._jobs.empty()
+
+    worker.context = MagicMock(focus_mode="normal")
+    state.availability.locked = True
+    bus.publish("question_asked", text="Want to continue?")
+    assert worker._jobs.empty()

@@ -586,7 +586,7 @@ class MenuMixin:
             ("OS notifications", notifications.enabled(), "NIKKI_NOTIFICATIONS (+ winrt-* packages + a one-time Windows consent prompt)"),
             ("Ask Nikki (AI fallback)", llm.available(), "NIKKI_LLM_BACKEND=local or hybrid (on-device), or NIKKI_LLM_API_KEY"),
             ("Face-auth gate", AUTH_REQUIRED, "NIKKI_AUTH_REQUIRED"),
-            ("Weather visuals / briefing weather", bool(HOME_LOCATION), "NIKKI_HOME_LOCATION"),
+            ("Weather visuals / briefing weather", bool(config.home_location() if hasattr(config, "home_location") else HOME_LOCATION), "NIKKI_HOME_LOCATION"),
             ("Downloads-folder reactions", dev_watch.downloads_watch_enabled(), "NIKKI_DOWNLOAD_WATCH"),
             ("Build-status reactions", bool(dev_watch.build_status_file()), "NIKKI_BUILD_STATUS_FILE"),
             (f"Working inside apps ({', '.join(sorted(ui_policy.allowed_apps())) or 'no apps allowed'})",

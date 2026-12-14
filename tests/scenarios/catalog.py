@@ -444,18 +444,21 @@ def build_scenarios() -> list[Scenario]:
     def _with_mock_apps(fn):
         def _chk(ctx):
             orig = (app_launcher.open_app, win32_windows.focus_app, win32_windows.close_app,
-                    ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control)
+                    ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
+                    apps.inspect_target)
             app_launcher.open_app = lambda name: name.lower() in ("notepad", "calculator", "paint")
             win32_windows.focus_app = lambda name: name.lower() in ("notepad", "calculator")
             win32_windows.close_app = lambda name: name.lower() == "notepad"
             ui_automation.list_controls = lambda w: type("R", (), {"ok": True, "message": "ok", "data": {"controls": ["OK", "Cancel", "Delete"]}})()
             ui_automation.click_control = lambda w, c, allow_destructive=False: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
             ui_automation.type_into_control = lambda w, c, t: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
+            apps.inspect_target = lambda w: {"process": f"{w.lower()}.exe", "title": w, "hwnd": 101} if str(w).lower() in ("notepad", "calculator") else None
             try:
                 return fn(ctx)
             finally:
                 (app_launcher.open_app, win32_windows.focus_app, win32_windows.close_app,
-                 ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control) = orig
+                 ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
+                 apps.inspect_target) = orig
         return _chk
 
     cases.extend([
@@ -535,7 +538,7 @@ def build_scenarios() -> list[Scenario]:
 
     def m_goal_mixed(ctx):
         g = goals.parse("download the invoice from https://shop.example.test and move it to Documents")
-        return g.domain == "general" and g.wants_action, g.domain
+        return g.domain == "hybrid" and g.wants_action, g.domain
 
     def m_kwarg_text_call(ctx):
         from nikki.agent.task_runner import parse_message

@@ -981,7 +981,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_weather_current(state, text, **_kw):
         remembered = cmd_mod._remembered_place(state)
-        place = remembered or config.HOME_LOCATION
+        place = remembered or config.home_location()
         if place:
             info.weather(place)
         else:
@@ -996,7 +996,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_time_at_home(state, text, **_kw):
         remembered = cmd_mod._remembered_place(state)
-        place = remembered or config.HOME_LOCATION
+        place = remembered or config.home_location()
         if place:
             info.time_in(place)
         else:
@@ -1005,7 +1005,7 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     def _handle_where_do_i_live(state, text, **_kw):
         remembered = cmd_mod._remembered_place(state)
-        place = remembered or config.HOME_LOCATION
+        place = remembered or config.home_location()
         if place:
             tts.say(f"You live in {place.title()}.")
         else:

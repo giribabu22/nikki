@@ -368,3 +368,10 @@ def test_asked_run_task_saves_tool_and_args_on_confirm_thread(monkeypatch, state
     assert ctx["pending_intent"] == "AGENT_TASK"
     assert ctx["tool"] == "run_task"
     assert ctx["args"] == {"goal": "Compare hotel prices in Goa", "kind": "interactive"}
+
+
+def test_refers_re_matches_it_and_includes_history():
+    hist = [{"role": "user", "content": "play jazz"}, {"role": "assistant", "content": "Playing jazz."}]
+    msgs = rr._messages("play it again", hist)
+    assert "never act on it" in msgs[1]["content"]
+    assert "User: play jazz" in msgs[1]["content"]

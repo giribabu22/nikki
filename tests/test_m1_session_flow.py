@@ -12,7 +12,7 @@ real commands.handle(), a real EventBus and tts's real said-listener hook
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from nikki.core.orchestrator import Trace
 from nikki.ai import threads
@@ -28,7 +28,7 @@ from nikki.ui import bubble
 
 @pytest.fixture
 def bus():
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     return EventBus()
 
 

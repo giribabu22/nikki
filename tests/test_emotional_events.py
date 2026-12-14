@@ -2,7 +2,7 @@
 event -> mood-bias engine. Pure/clock-injectable, no Qt bus needed except
 for the one subscribe_to wiring test."""
 import pytest
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from nikki.core import debug_log
 from nikki.core.bus import EventBus
@@ -75,7 +75,7 @@ def test_apply_event_logs_to_debug_log():
 
 @pytest.fixture
 def app():
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 def test_subscribe_to_wires_bus_events(app):

@@ -25,8 +25,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from nikki.ai import llm
-from nikki.core import profile as user_profile
+from nikki.core import config, profile as user_profile
 from nikki.core.config import DATA_DIR, OWNER_NAME
+
+_INITIAL_OWNER_NAME = OWNER_NAME
+
+
+def _owner_name() -> str:
+    if OWNER_NAME != _INITIAL_OWNER_NAME:
+        return OWNER_NAME
+    return config.owner_name()
 from nikki.core.save import load_json, save_json_atomic
 
 INTERVIEWS_FILE = DATA_DIR / "interviews.json"
@@ -1307,7 +1315,7 @@ def run_interview(
 
         _publish("interview_started", config=config, recall_hint=recall_hint, total=n)
 
-        opener = pick.choice(_OPENER_TEMPLATES).format(name=OWNER_NAME, what=describe_session(config), n=n)
+        opener = pick.choice(_OPENER_TEMPLATES).format(name=_owner_name(), what=describe_session(config), n=n)
         if recall_hint:
             opener = f"{recall_hint} {opener}"
         if len(store.sessions()) < 3:  # teach the voice commands until they're familiar
@@ -1514,7 +1522,7 @@ def run_interview(
         weak_areas = summary.get("weak_areas") or []
         suggestions = summary.get("suggestions") or []
         if score is None:
-            closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=OWNER_NAME, n=len(transcript))
+            closing = pick.choice(_CLOSING_UNSCORED_TEMPLATES).format(name=_owner_name(), n=len(transcript))
         else:
             closing = pick.choice(_CLOSING_SCORED_TEMPLATES).format(score=score)
             if strengths:

@@ -1,12 +1,12 @@
 """Tests for 3D props (Chair, Phone, Ball), CloneX natural actions, and new intent matching."""
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtWidgets import QApplication
 
 from nikki.automation import command_intents
 
 
 def _get_qml_engine():
-    app = QGuiApplication.instance() or QGuiApplication([])
+    app = QApplication.instance() or QApplication([])
     engine = QQmlEngine()
     return app, engine
 

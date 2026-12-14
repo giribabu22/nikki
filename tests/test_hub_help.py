@@ -109,8 +109,11 @@ _FILL = {"<app>": "notepad", "<name>": "nikki", "<words>": "earbuds", "<command>
 
 
 @pytest.mark.parametrize("title", _KEYWORD_SECTIONS)
-def test_new_help_phrases_reach_a_command_without_the_ai(title):
+def test_new_help_phrases_reach_a_command_without_the_ai(title, monkeypatch):
+    from nikki.ai import context as context_module
     from nikki.automation import route_preview
+
+    monkeypatch.setattr(context_module, "project_roots", lambda: ("nikki",))
 
     for line in dict(commands.HELP_SECTIONS)[title]:
         for alt in line.split(" / "):

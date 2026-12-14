@@ -175,3 +175,43 @@ def _never_lock_the_screen(monkeypatch):
     from nikki.interaction import system_control
 
     monkeypatch.setattr(system_control, "lock_screen", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_qt_windows():
+    """Stop timers and tear down NikkiAppWindow singletons between tests so
+    multi-file Qt suites never crash during Windows PySide6 teardown."""
+    yield
+    app_mod = sys.modules.get("nikki.ui.ui_app_window")
+    if app_mod is not None:
+        cls = getattr(app_mod, "NikkiAppWindow", None)
+        if cls is not None:
+            cls._instance = None
+    qt_mod = sys.modules.get("PySide6.QtWidgets")
+    if qt_mod is not None:
+        qapp_cls = getattr(qt_mod, "QApplication", None)
+        app = qapp_cls.instance() if qapp_cls is not None else None
+        if app is not None and hasattr(app, "topLevelWidgets"):
+            from PySide6.QtCore import QTimer
+
+            for widget in list(app.topLevelWidgets()):
+                if not hasattr(widget, "findChildren"):
+                    continue
+                try:
+                    timers = widget.findChildren(QTimer)
+                except (AttributeError, RuntimeError):
+                    timers = []
+                for timer in timers:
+                    try:
+                        timer.stop()
+                    except (AttributeError, RuntimeError):
+                        pass
+                try:
+                    widget.close()
+                    widget.deleteLater()
+                except (AttributeError, RuntimeError):
+                    pass
+            try:
+                app.processEvents()
+            except RuntimeError:
+                pass

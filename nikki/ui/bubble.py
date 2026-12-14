@@ -625,6 +625,12 @@ class BrowserWorker:
             return
         if bool(getattr(self.state, "meeting", None)):
             return
+        focus_mode = getattr(getattr(self, "context", None), "focus_mode", None) or getattr(self.state, "focus_mode", None)
+        if focus_mode in ("fullscreen", "video"):
+            return
+        availability = getattr(self.state, "availability", None)
+        if availability is not None and getattr(availability, "away", False):
+            return
         if getattr(self, "_current_command_typed", False):
             return
         suppressed = getattr(self, "_suppress_question_texts", None)

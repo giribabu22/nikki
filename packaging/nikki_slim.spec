@@ -6,6 +6,8 @@ onnxruntime. Not bundled, fetched after install by the in-app setup with no
 Python needed: the GPL voice front end (espeak-ng and its Python wrapper) as checked
 wheels from PyPI, and the voice, speech and memory model files."""
 
+import os
+import re
 import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files
@@ -183,6 +185,11 @@ else:
     _icon_path = ROOT / "nikki" / "assets" / "nikki.png"
 
 _exe_icon = str(_icon_path) if _icon_path.is_file() else None
+_app_version = re.search(
+    r'APP_VERSION = "([^"]+)"', (ROOT / "nikki" / "core" / "version.py").read_text(encoding="utf-8")
+).group(1)
+_sign_identity = os.environ.get("NIKKI_CODESIGN_IDENTITY") or None
+_entitlements = str(ROOT / "packaging" / "nikki.entitlements") if _sign_identity else None
 
 exe = EXE(
     pyz,
@@ -196,6 +203,8 @@ exe = EXE(
     upx=(sys.platform == "win32"),
     console=False,
     icon=_exe_icon,
+    codesign_identity=_sign_identity,
+    entitlements_file=_entitlements,
 )
 
 coll = COLLECT(
@@ -214,9 +223,11 @@ if sys.platform == "darwin":
         name="Nikki.app",
         icon=_exe_icon,
         bundle_identifier="com.nikki.companion",
+        version=_app_version,
         info_plist={
             "CFBundleDisplayName": "Nikki",
-            "CFBundleShortVersionString": "4.0.0",
+            "CFBundleShortVersionString": _app_version,
+            "CFBundleVersion": _app_version,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Nikki uses your microphone for voice commands and conversation.",
             "NSCameraUsageDescription": "Nikki uses your camera for optional face-gate and hand-gesture controls.",

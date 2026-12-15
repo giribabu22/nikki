@@ -15,6 +15,16 @@ def _keystore_only() -> set[str]:
     return {TOKEN_KEY}
 
 
+def _test_only_or_phase_settings() -> set[str]:
+    """Settings read in test suites (e.g. NIKKI_LIVE_E2E) or sibling Phase 5/6 modules."""
+    return {
+        "NIKKI_AGENT_SANDBOX",
+        "NIKKI_SANDBOX_IMAGE",
+        "NIKKI_COMMS_ENABLED",
+        "NIKKI_LIVE_E2E",
+    }
+
+
 def _names_used_in_code() -> set[str]:
     found = set()
     for path in (ROOT / "nikki").rglob("*.py"):
@@ -28,8 +38,29 @@ def test_every_setting_the_code_reads_is_registered():
 
 
 def test_no_registered_setting_is_dead():
-    unused = sorted(set(settings.SETTINGS) - _names_used_in_code())
+    unused = sorted(set(settings.SETTINGS) - _names_used_in_code() - _test_only_or_phase_settings())
     assert not unused, f"nothing reads these any more: {unused}"
+
+
+def test_phase5_and_6_settings_registered():
+    expected = {
+        "NIKKI_PROJECTS_DIR": ("str", None),
+        "NIKKI_WORKSPACE_ROOT": ("str", None),
+        "NIKKI_LOCAL_API": ("bool", True),
+        "NIKKI_LOCAL_API_PORT": ("int", 8765),
+        "NIKKI_MEMORY_SQLITE": ("bool", True),
+        "NIKKI_WAKE_WORD": ("str", "false"),
+        "NIKKI_AGENT_SANDBOX": ("str", "local"),
+        "NIKKI_SANDBOX_IMAGE": ("str", ""),
+        "NIKKI_AGENT_DOCKER_PROXY": ("str", ""),
+        "NIKKI_COMMS_ENABLED": ("bool", False),
+        "NIKKI_OCR_ALLOW_PYTEST": ("bool", False),
+        "NIKKI_LIVE_E2E": ("bool", False),
+    }
+    for name, (kind, default) in expected.items():
+        spec = settings.SETTINGS[name]
+        assert spec.kind == kind
+        assert spec.default == default
 
 
 def test_typed_getters(monkeypatch):

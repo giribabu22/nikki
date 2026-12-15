@@ -32,9 +32,12 @@ import os
 import re
 import threading
 import time
+import uuid
+from pathlib import Path
 
 from nikki.core import debug_log
 from nikki.core.config import DATA_DIR
+from nikki.core.db import Database, ensure_memory_schema, mark_migrated, resolve_store_db
 from nikki.ai.memory_record import MemoryRecord, is_stale
 from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
@@ -155,12 +158,123 @@ def _dedup_key(subject: str, predicate: str, value: str) -> tuple[str, str, str]
     return (subject, predicate, value.lower())
 
 
+def _embed_model_name() -> str:
+    from nikki.mind import embed, embed_model
+
+    if embed._custom is None:
+        return "hashed"
+    if embed._custom is embed_model.embed_text:
+        return "all-MiniLM-L6-v2"
+    return "custom"
+
+
+def _fact_vector_text(predicate: str, value: str) -> str:
+    return f"{predicate.replace('_', ' ')}: {value}"
+
+
+def _upsert_vector(conn, memory_id: str, text: str, ts: float) -> None:
+    try:
+        import numpy as np
+        from nikki.mind import embed
+
+        vec = np.asarray(embed.embed(text), dtype=np.float32)
+        if vec.ndim == 1 and vec.size > 0:
+            conn.execute(
+                "INSERT INTO memory_vectors (memory_id, model, dim, vec, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(memory_id) DO UPDATE SET model=excluded.model, dim=excluded.dim, "
+                "vec=excluded.vec, updated_at=excluded.updated_at",
+                (memory_id, _embed_model_name(), int(vec.size), vec.tobytes(), ts),
+            )
+    except Exception:
+        pass
+
+
+def _row_to_fact(row: dict, *, include_id: bool = False) -> dict:
+    fact = {
+        "subject": row["subject"],
+        "predicate": row["predicate"],
+        "value": row["value"],
+        "content": row["content"],
+        "source": row["source"],
+        "confidence": float(row["confidence"]),
+        "importance": float(row["importance"]),
+        "created_at": float(row["created_at"]),
+        "last_used_at": float(row["last_used_at"]) if row["last_used_at"] is not None else float(row["created_at"]),
+    }
+    if include_id:
+        fact["id"] = row["id"]
+    return fact
+
+
 class SemanticMemoryStore:
-    def __init__(self, path=SEMANTIC_MEMORY_FILE) -> None:
-        self._path = path
+    def __init__(self, path: Path | str | None = None, db: Database | None = None) -> None:
+        default_file = Path(SEMANTIC_MEMORY_FILE)
+        self._path = Path(path) if path is not None else default_file
         self._lock = threading.Lock()
-        self._facts: list[dict] = self._load()
-        self._index: dict[tuple[str, str, str], int] = self._build_index()
+        self._imported_legacy = False
+        use_default_db = path is None or self._path.resolve() == default_file.resolve()
+        self._db = resolve_store_db(db, use_default_db)
+        if self._db is not None:
+            ensure_memory_schema(self._db)
+            self._facts: list[dict] = []
+            self._index: dict[tuple[str, str, str], int] = {}
+        else:
+            self._facts = self._load()
+            self._index = self._build_index()
+
+    def _ensure_imported_locked(self) -> None:
+        if self._db is None or self._imported_legacy:
+            return
+        self._imported_legacy = True
+        if not self._path.exists():
+            return
+        entries = self._load()
+        if entries:
+            with self._db.transaction() as conn:
+                for entry in entries:
+                    subject = str(entry["subject"])
+                    predicate = str(entry["predicate"])
+                    value = str(entry["value"]).strip()
+                    if not value:
+                        continue
+                    value_norm = value.lower()
+                    existing = conn.execute(
+                        "SELECT id FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
+                        (subject, predicate, value_norm),
+                    ).fetchone()
+                    if existing is not None:
+                        continue
+                    record = MemoryRecord.from_dict(
+                        {**entry, "content": entry.get("content") or f"{subject} {predicate} {value}"}
+                    )
+                    mem_id = uuid.uuid4().hex
+                    conn.execute(
+                        "INSERT INTO memories "
+                        "(id, kind, subject, predicate, value, value_norm, content, status, confidence, "
+                        "importance, source, evidence, created_at, updated_at, last_used_at) "
+                        "VALUES (?, 'fact', ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, NULL, ?, ?, ?)",
+                        (
+                            mem_id,
+                            subject,
+                            predicate,
+                            value,
+                            value_norm,
+                            record.content,
+                            record.confidence,
+                            record.importance,
+                            record.source,
+                            record.created_at,
+                            record.last_used_at or record.created_at,
+                            record.last_used_at,
+                        ),
+                    )
+                    _upsert_vector(
+                        conn,
+                        mem_id,
+                        _fact_vector_text(predicate, value),
+                        float(record.last_used_at or record.created_at),
+                    )
+        mark_migrated(self._path)
 
     def _build_index(self) -> dict[tuple[str, str, str], int]:
         return {
@@ -200,6 +314,47 @@ class SemanticMemoryStore:
         value = value.strip()
         if not value:
             return False
+        ts = now if now is not None else time.time()
+        if self._db is not None:
+            with self._lock:
+                self._ensure_imported_locked()
+                value_norm = value.lower()
+                with self._db.transaction() as conn:
+                    existing = conn.execute(
+                        "SELECT id FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
+                        (subject, predicate, value_norm),
+                    ).fetchone()
+                    if existing is not None:
+                        conn.execute(
+                            "UPDATE memories SET last_used_at = ?, updated_at = ? WHERE id = ?",
+                            (ts, ts, existing["id"]),
+                        )
+                        return False
+                    mem_id = uuid.uuid4().hex
+                    content = f"{subject} {predicate} {value}"
+                    conn.execute(
+                        "INSERT INTO memories "
+                        "(id, kind, subject, predicate, value, value_norm, content, status, confidence, "
+                        "importance, source, evidence, created_at, updated_at, last_used_at) "
+                        "VALUES (?, 'fact', ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, NULL, ?, ?, ?)",
+                        (
+                            mem_id,
+                            subject,
+                            predicate,
+                            value,
+                            value_norm,
+                            content,
+                            confidence,
+                            importance,
+                            source,
+                            ts,
+                            ts,
+                            ts,
+                        ),
+                    )
+                    _upsert_vector(conn, mem_id, _fact_vector_text(predicate, value), ts)
+            debug_log.log("memory", action="semantic_remember", subject=subject, predicate=predicate, value=value)
+            return True
         with self._lock:
             key = _dedup_key(subject, predicate, value)
             idx = self._index.get(key)
@@ -210,7 +365,6 @@ class SemanticMemoryStore:
                 entry.update(record.to_dict())
                 self._save()
                 return False
-            ts = now if now is not None else time.time()
             record = MemoryRecord(
                 content=f"{subject} {predicate} {value}",
                 source=source,
@@ -228,7 +382,26 @@ class SemanticMemoryStore:
 
     def facts(self, subject: str = "user") -> list[dict]:
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query(
+                    "SELECT id, subject, predicate, value, content, source, confidence, importance, "
+                    "created_at, last_used_at FROM memories WHERE kind = 'fact' AND subject = ? ORDER BY rowid ASC",
+                    (subject,),
+                )
+                return [_row_to_fact(r) for r in rows]
             return [dict(f) for f in self._facts if f["subject"] == subject]
+
+    def all_facts(self) -> list[dict]:
+        with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query(
+                    "SELECT id, subject, predicate, value, content, source, confidence, importance, "
+                    "created_at, last_used_at FROM memories WHERE kind = 'fact' ORDER BY rowid ASC"
+                )
+                return [_row_to_fact(r, include_id=True) for r in rows]
+            return [dict(f) for f in self._facts]
 
     def facts_for(self, predicate: str, subject: str = "user") -> list[str]:
         return [f["value"] for f in self.facts(subject) if f["predicate"] == predicate]
@@ -237,6 +410,20 @@ class SemanticMemoryStore:
         """Removes matching fact(s); `value=None` clears every fact under
         `predicate`. Returns how many were removed."""
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with self._db.transaction() as conn:
+                    if value is None:
+                        cur = conn.execute(
+                            "DELETE FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ?",
+                            (subject, predicate),
+                        )
+                    else:
+                        cur = conn.execute(
+                            "DELETE FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
+                            (subject, predicate, value.lower()),
+                        )
+                    return int(cur.rowcount)
             before = len(self._facts)
             self._facts = [
                 f
@@ -255,6 +442,14 @@ class SemanticMemoryStore:
 
     def forget_all(self, subject: str = "user") -> int:
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with self._db.transaction() as conn:
+                    cur = conn.execute(
+                        "DELETE FROM memories WHERE kind = 'fact' AND subject = ?",
+                        (subject,),
+                    )
+                    return int(cur.rowcount)
             before = len(self._facts)
             self._facts = [f for f in self._facts if f["subject"] != subject]
             removed = before - len(self._facts)
@@ -270,6 +465,26 @@ class SemanticMemoryStore:
         if not new_value:
             return None
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with self._db.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT id, predicate, value FROM memories "
+                        "WHERE kind = 'fact' AND subject = ? ORDER BY rowid DESC LIMIT 1",
+                        (subject,),
+                    ).fetchone()
+                    if row is None:
+                        return None
+                    old = row["value"]
+                    predicate = row["predicate"]
+                    now = time.time()
+                    conn.execute(
+                        "UPDATE memories SET value = ?, value_norm = ?, content = ?, last_used_at = ?, updated_at = ? "
+                        "WHERE id = ?",
+                        (new_value, new_value.lower(), f"{subject} {predicate} {new_value}", now, now, row["id"]),
+                    )
+                    _upsert_vector(conn, row["id"], _fact_vector_text(predicate, new_value), now)
+                    return predicate, old
             for i in range(len(self._facts) - 1, -1, -1):
                 fact = self._facts[i]
                 if fact["subject"] == subject:
@@ -289,6 +504,21 @@ class SemanticMemoryStore:
         if not needle:
             return 0
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query(
+                    "SELECT id, predicate, value FROM memories WHERE kind = 'fact' AND subject = ?",
+                    (subject,),
+                )
+                ids = [
+                    r["id"]
+                    for r in rows
+                    if r["id"].lower() == needle or needle in f"{r['predicate']} {r['value']}".lower()
+                ]
+                if ids:
+                    with self._db.transaction() as conn:
+                        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in ids])
+                return len(ids)
             before = len(self._facts)
             self._facts = [
                 f for f in self._facts
@@ -310,6 +540,18 @@ class SemanticMemoryStore:
         description of what was removed, or None if there was nothing to
         forget."""
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with self._db.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT id, predicate, value FROM memories "
+                        "WHERE kind = 'fact' AND subject = ? ORDER BY rowid DESC LIMIT 1",
+                        (subject,),
+                    ).fetchone()
+                    if row is None:
+                        return None
+                    conn.execute("DELETE FROM memories WHERE id = ?", (row["id"],))
+                    return f"{row['predicate']} {row['value']}"
             for i in range(len(self._facts) - 1, -1, -1):
                 if self._facts[i]["subject"] == subject:
                     removed = self._facts.pop(i)
@@ -324,6 +566,21 @@ class SemanticMemoryStore:
         losing anything the user actually cares about (importance stays
         high for most directly-told facts; see is_stale())."""
         with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                rows = self._db.query(
+                    "SELECT id, content, source, confidence, importance, created_at, last_used_at "
+                    "FROM memories WHERE kind = 'fact'"
+                )
+                stale_ids = [
+                    r["id"]
+                    for r in rows
+                    if is_stale(MemoryRecord.from_dict(r), max_unused_s, now=now)
+                ]
+                if stale_ids:
+                    with self._db.transaction() as conn:
+                        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in stale_ids])
+                return len(stale_ids)
             before = len(self._facts)
             self._facts = [f for f in self._facts if not is_stale(MemoryRecord.from_dict(f), max_unused_s, now=now)]
             removed = before - len(self._facts)

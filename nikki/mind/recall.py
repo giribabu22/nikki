@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+import numpy as np
+
 from nikki.ai.session_journal import describe_minutes
 from nikki.mind import embed, embed_model
 
@@ -66,9 +68,133 @@ def describe_digest(digest: dict) -> str:
     return f"On {digest['day']} you " + "; ".join(parts) if parts else f"On {digest['day']} there is little recorded"
 
 
+def _state_db(state):
+    db = getattr(state, "db", None)
+    if db is not None:
+        return db
+    for attr in ("semantic_memory", "episodic_memory"):
+        store = getattr(state, attr, None)
+        store_db = getattr(store, "_db", None)
+        if store_db is not None:
+            return store_db
+    return None
+
+
+def _vector_model_name() -> str:
+    if embed._custom is None:
+        return "hashed"
+    if embed._custom is embed_model.embed_text:
+        return "all-MiniLM-L6-v2"
+    return "custom"
+
+
+def _memory_text(row: dict) -> str:
+    if row.get("kind") == "fact" and row.get("predicate"):
+        label = str(row["predicate"]).replace("_", " ")
+        return f"{label}: {row.get('value', '')}"
+    return str(row.get("content", ""))
+
+
+def _load_sqlite_vector_map(db, model: str, dim: int) -> dict[tuple[str, str], np.ndarray]:
+    try:
+        rows = db.query(
+            "SELECT m.kind, m.predicate, m.value, m.content, mv.vec "
+            "FROM memories m JOIN memory_vectors mv ON mv.memory_id = m.id "
+            "WHERE mv.model = ? AND mv.dim = ?",
+            (model, dim),
+        )
+    except Exception:
+        return {}
+    out: dict[tuple[str, str], np.ndarray] = {}
+    for row in rows:
+        blob = row.get("vec")
+        if not blob:
+            continue
+        vec = np.frombuffer(blob, dtype=np.float32)
+        if vec.size == dim:
+            out[(str(row.get("kind", "fact")), _memory_text(row))] = vec
+    return out
+
+
+def upsert_vector(db, memory_id: str, text: str, ts: float | None = None) -> bool:
+    """Persist an embedding vector for `memory_id` in SQLite `memory_vectors`."""
+    try:
+        vec = np.asarray(embed.embed(text), dtype=np.float32)
+        if vec.ndim != 1 or vec.size == 0:
+            return False
+        now = time.time() if ts is None else ts
+        with db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO memory_vectors (memory_id, model, dim, vec, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(memory_id) DO UPDATE SET model=excluded.model, dim=excluded.dim, "
+                "vec=excluded.vec, updated_at=excluded.updated_at",
+                (memory_id, _vector_model_name(), int(vec.size), vec.tobytes(), now),
+            )
+        return True
+    except Exception:
+        return False
+
+
+def search_vectors(
+    db,
+    query: str,
+    *,
+    limit: int = 6,
+    kind: str | None = None,
+    floor: float | None = None,
+    now: float | None = None,
+) -> list[Recollection]:
+    """Query SQLite `memories` + `memory_vectors` by cosine similarity with
+    in-memory `embed.relevance` fallback for unindexed or mismatched-model rows."""
+    if not (query or "").strip():
+        return []
+    now = time.time() if now is None else now
+    min_floor = embed.floor() if floor is None else float(floor)
+    model = _vector_model_name()
+    q_vec = np.asarray(embed.embed(query), dtype=np.float32)
+    q_dim = int(q_vec.size)
+    sql = (
+        "SELECT m.id, m.kind, m.predicate, m.value, m.content, m.importance, m.created_at, m.last_used_at, "
+        "mv.model AS vec_model, mv.dim AS vec_dim, mv.vec AS vec_blob "
+        "FROM memories m LEFT JOIN memory_vectors mv ON mv.memory_id = m.id"
+    )
+    params: tuple = ()
+    if kind is not None:
+        sql += " WHERE m.kind = ?"
+        params = (kind,)
+    rows = db.query(sql, params)
+    wanted = _keywords(query)
+    scored: list[Recollection] = []
+    for row in rows:
+        text = _memory_text(row)
+        if not text:
+            continue
+        sim = 0.0
+        blob = row.get("vec_blob")
+        if blob and row.get("vec_model") == model and int(row.get("vec_dim") or 0) == q_dim:
+            vec = np.frombuffer(blob, dtype=np.float32)
+            if vec.size == q_dim:
+                sim = float(np.dot(q_vec, vec))
+        if sim < min_floor and (not blob or row.get("vec_model") != model or embed._custom is None):
+            sim = max(sim, embed.relevance(query, text))
+        overlap = len(_keywords(text) & wanted) if wanted else 0
+        if not overlap and sim < min_floor:
+            continue
+        ts = float(row.get("last_used_at") or row.get("created_at") or 0.0)
+        importance = float(row.get("importance") if row.get("importance") is not None else 0.6)
+        age_days = max(0.0, (now - ts) / 86400.0) if ts else 365.0
+        weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)
+        kw_score = (overlap / len(wanted)) * weight if wanted else 0.0
+        score = max(kw_score, 0.6 * sim * weight)
+        scored.append(Recollection(text, str(row.get("kind") or "fact"), ts, round(score, 4)))
+    scored.sort(key=lambda r: (-r.score, -r.ts))
+    return scored[:limit]
+
+
 def _items(state, now: float) -> list[tuple[Recollection, float]]:
     """(unscored Recollection, importance) for everything recall can search."""
     items: list[tuple[Recollection, float]] = []
+    db = _state_db(state)
 
     memory = getattr(state, "semantic_memory", None)
     if memory is not None:
@@ -76,11 +202,41 @@ def _items(state, now: float) -> list[tuple[Recollection, float]]:
             label = f["predicate"].replace("_", " ")
             ts = f.get("last_used_at") or f.get("created_at") or 0.0
             items.append((Recollection(f"{label}: {f['value']}", "fact", ts), f.get("importance", 0.6)))
+    elif db is not None:
+        try:
+            for row in db.query(
+                "SELECT kind, predicate, value, content, importance, created_at, last_used_at "
+                "FROM memories ORDER BY rowid ASC"
+            ):
+                ts = float(row.get("last_used_at") or row.get("created_at") or 0.0)
+                items.append(
+                    (
+                        Recollection(_memory_text(row), str(row.get("kind") or "fact"), ts),
+                        float(row.get("importance") if row.get("importance") is not None else 0.6),
+                    )
+                )
+        except Exception:
+            pass
 
     episodic = getattr(state, "episodic_memory", None)
     if episodic is not None:
         for e in episodic.entries_since(90 * 86400, now):
             items.append((Recollection(str(e.get("content", "")), "episode", e.get("created_at", 0.0)), e.get("importance", 0.4)))
+    elif db is not None:
+        try:
+            cutoff = now - 90 * 86400
+            for row in db.query(
+                "SELECT content, importance, created_at FROM episodic_memories WHERE created_at >= ? ORDER BY rowid ASC",
+                (cutoff,),
+            ):
+                items.append(
+                    (
+                        Recollection(str(row.get("content", "")), "episode", float(row.get("created_at") or 0.0)),
+                        float(row.get("importance") if row.get("importance") is not None else 0.4),
+                    )
+                )
+        except Exception:
+            pass
 
     journal = getattr(state, "journal", None)
     if journal is not None:
@@ -132,12 +288,27 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
     if fuzzy:
         embed_model.ensure_background()
     floor = embed.floor()
+    q_vec: np.ndarray | None = None
+    sqlite_vecs: dict[tuple[str, str], np.ndarray] = {}
+    if fuzzy:
+        db = _state_db(state)
+        if db is not None:
+            q_vec = np.asarray(embed.embed(query), dtype=np.float32)
+            sqlite_vecs = _load_sqlite_vector_map(db, _vector_model_name(), int(q_vec.size))
     scored: list[Recollection] = []
     for rec, importance in _items(state, now):
         if stores is not None and rec.store not in stores:
             continue
         overlap = len(_keywords(rec.text) & wanted)
-        sim = embed.relevance(query, rec.text) if fuzzy else 0.0
+        sim = 0.0
+        if fuzzy:
+            cached_vec = sqlite_vecs.get((rec.store, rec.text)) if q_vec is not None else None
+            if cached_vec is not None and q_vec is not None:
+                sim = float(np.dot(q_vec, cached_vec))
+                if sim < floor and embed._custom is None:
+                    sim = max(sim, embed.relevance(query, rec.text))
+            else:
+                sim = embed.relevance(query, rec.text)
         if not overlap and sim < floor:
             continue
         age_days = max(0.0, (now - rec.ts) / 86400.0) if rec.ts else 365.0

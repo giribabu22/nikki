@@ -207,3 +207,43 @@ def test_planner_refusals_and_confirm_requests_are_audited(audited):
     assert [(r["actor"], r["risk"], r["outcome"]) for r in rows] == [
         ("ai_planner", "medium", "asked to confirm"), ("ai_planner", "high", "refused")
     ]
+
+
+def test_memory_and_workflow_schemas_migrate_cleanly(db):
+    from nikki.core.db import MEMORY_COMPONENT, WORKFLOWS_COMPONENT, ensure_memory_schema, ensure_workflow_schema
+
+    tables = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    expected = {"memories", "memory_vectors", "episodic_memories", "habits", "habit_events", "workflows", "workflow_runs"}
+    assert expected <= tables
+    assert db.version(MEMORY_COMPONENT) >= 1
+    assert db.version(WORKFLOWS_COMPONENT) >= 1
+    assert ensure_memory_schema(db) == db.version(MEMORY_COMPONENT)
+    assert ensure_workflow_schema(db) == db.version(WORKFLOWS_COMPONENT)
+
+
+def test_memory_vectors_and_workflow_runs_cascade_on_delete(db):
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO memories (id, kind, subject, predicate, value, value_norm, content, created_at, updated_at) "
+            "VALUES ('m1', 'fact', 'user', 'likes', 'tea', 'tea', 'user likes tea', 1.0, 1.0)"
+        )
+        conn.execute(
+            "INSERT INTO memory_vectors (memory_id, model, dim, vec, updated_at) "
+            "VALUES ('m1', 'hashed', 2, ?, 1.0)",
+            (b"\x00" * 8,),
+        )
+        conn.execute(
+            "INSERT INTO workflows (id, name, goal_template, steps_json, created_at, updated_at) "
+            "VALUES ('w1', 'wf1', 'do thing', '[]', 1.0, 1.0)"
+        )
+        conn.execute(
+            "INSERT INTO workflow_runs (id, workflow_id, status, started_at) VALUES ('r1', 'w1', 'completed', 1.0)"
+        )
+
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM memories WHERE id = 'm1'")
+        conn.execute("DELETE FROM workflows WHERE id = 'w1'")
+
+    assert db.query("SELECT * FROM memory_vectors WHERE memory_id = 'm1'") == []
+    assert db.query("SELECT * FROM workflow_runs WHERE workflow_id = 'w1'") == []
+

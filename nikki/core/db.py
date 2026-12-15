@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -11,6 +12,108 @@ _BOOT = """
 CREATE TABLE IF NOT EXISTS schema_versions (
   component TEXT PRIMARY KEY, version INTEGER NOT NULL, updated_at REAL NOT NULL);
 """
+
+MEMORY_COMPONENT = "memory"
+WORKFLOWS_COMPONENT = "workflows"
+
+MEMORY_MIGRATIONS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS memories (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL DEFAULT 'fact',
+      subject TEXT NOT NULL DEFAULT 'user',
+      predicate TEXT NOT NULL DEFAULT '',
+      value TEXT NOT NULL DEFAULT '',
+      value_norm TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'confirmed',
+      confidence REAL NOT NULL DEFAULT 1.0,
+      importance REAL NOT NULL DEFAULT 0.6,
+      source TEXT NOT NULL DEFAULT 'voice',
+      evidence TEXT,
+      created_at REAL NOT NULL,
+      updated_at REAL NOT NULL,
+      last_used_at REAL,
+      expires_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS ix_memories_kind ON memories(kind, updated_at);
+    CREATE INDEX IF NOT EXISTS ix_memories_subject_pred
+      ON memories(kind, subject, predicate, value_norm);
+
+    CREATE TABLE IF NOT EXISTS memory_vectors (
+      memory_id TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+      model TEXT NOT NULL,
+      dim INTEGER NOT NULL,
+      vec BLOB NOT NULL,
+      updated_at REAL NOT NULL DEFAULT 0.0
+    );
+
+    CREATE TABLE IF NOT EXISTS episodic_memories (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      content TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'bus_event',
+      confidence REAL NOT NULL DEFAULT 1.0,
+      importance REAL NOT NULL DEFAULT 0.4,
+      created_at REAL NOT NULL,
+      last_used_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS ix_episodic_created ON episodic_memories(created_at);
+    CREATE INDEX IF NOT EXISTS ix_episodic_kind ON episodic_memories(kind, created_at);
+
+    CREATE TABLE IF NOT EXISTS habits (
+      event TEXT NOT NULL,
+      value TEXT NOT NULL,
+      hour INTEGER NOT NULL,
+      occurrences INTEGER NOT NULL,
+      distinct_days INTEGER NOT NULL,
+      last_seen TEXT NOT NULL,
+      days TEXT NOT NULL DEFAULT 'any',
+      updated_at REAL NOT NULL,
+      PRIMARY KEY (event, value, hour)
+    );
+
+    CREATE TABLE IF NOT EXISTS habit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event TEXT NOT NULL,
+      value TEXT NOT NULL,
+      ts REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_habit_events_ts ON habit_events(ts);
+    """,
+)
+
+WORKFLOW_MIGRATIONS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS workflows (
+      id TEXT PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      goal_template TEXT NOT NULL,
+      steps_json TEXT NOT NULL,
+      trigger_phrase TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      success_count INTEGER NOT NULL DEFAULT 0,
+      failure_count INTEGER NOT NULL DEFAULT 0,
+      last_run_at REAL,
+      created_at REAL NOT NULL,
+      updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_workflows_enabled ON workflows(enabled, updated_at);
+
+    CREATE TABLE IF NOT EXISTS workflow_runs (
+      id TEXT PRIMARY KEY,
+      workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+      task_id TEXT,
+      status TEXT NOT NULL,
+      verdict TEXT,
+      detail TEXT,
+      started_at REAL NOT NULL,
+      completed_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS ix_workflow_runs_wf ON workflow_runs(workflow_id, started_at);
+    """,
+)
 
 
 def default_path() -> Path:
@@ -33,6 +136,8 @@ class Database:
         except sqlite3.DatabaseError:
             pass
         self.conn.executescript(_BOOT)
+        ensure_memory_schema(self)
+        ensure_workflow_schema(self)
 
     def close(self) -> None:
         with self.lock:
@@ -96,6 +201,40 @@ def _statements(script: str) -> list[str]:
     if rest:
         out.append(rest)
     return out
+
+
+def ensure_memory_schema(db: Database) -> int:
+    return db.ensure_schema(MEMORY_COMPONENT, MEMORY_MIGRATIONS)
+
+
+def ensure_workflow_schema(db: Database) -> int:
+    return db.ensure_schema(WORKFLOWS_COMPONENT, WORKFLOW_MIGRATIONS)
+
+
+def sqlite_memory_enabled() -> bool:
+    """True when SQLite-backed memory stores are enabled (default ON)."""
+    return os.getenv("NIKKI_MEMORY_SQLITE", "true").strip().lower() != "false"
+
+
+def resolve_store_db(db: Optional[Database], use_default_db: bool) -> Optional[Database]:
+    """Return `db` when given, else `shared()` when `use_default_db` and enabled."""
+    if db is not None:
+        return db
+    if not use_default_db or not sqlite_memory_enabled():
+        return None
+    try:
+        return shared()
+    except Exception:
+        return None
+
+
+def mark_migrated(path: Path) -> None:
+    """Best-effort rename of an imported legacy file so it is not re-imported."""
+    try:
+        if path.exists():
+            os.replace(path, path.with_name(path.name + ".migrated"))
+    except OSError:
+        pass
 
 
 _shared: Optional[Database] = None

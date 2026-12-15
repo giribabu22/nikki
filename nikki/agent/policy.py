@@ -4,9 +4,13 @@ module looks only at what the server says that ref is, the page it is on
 and the user's policy file."""
 from __future__ import annotations
 
+import math
+import os
 import re
+import shlex
 import urllib.parse
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from nikki.agent import net_guard
@@ -243,8 +247,281 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
     return _activation(element, page_url, policy, "Clicking")
 
 
-def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:
+_READ_DESKTOP_TOOLS = frozenset({"list_windows", "app_inspect", "app_snapshot", "app_screenshot"})
+_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"})
+_MOUSE_BUTTONS = frozenset({"left", "right", "middle"})
+_SENSITIVE_CHROME_STEMS = frozenset({
+    "consent", "logonui", "credentialuibroker", "lockapp", "taskmgr", "regedit",
+    "mmc", "secpol", "gpedit", "nikki", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi",
+})
+_SENSITIVE_CHROME_CLASSES = frozenset({"Shell_TrayWnd", "Progman", "WorkerW", "Credential Dialog Xaml Host"})
+_SENSITIVE_TITLE_RE = re.compile(
+    r"\b(user account control|windows security|credential|sign.?in|lock screen|"
+    r"task manager|registry editor|nikki|google chrome|microsoft edge|mozilla firefox|brave)\b",
+    re.IGNORECASE,
+)
+_SHELL_META_RE = re.compile(r"[;&|><`\r\n]|\$\(")
+_SHELL_FORBIDDEN_RE = re.compile(
+    r"(?:"
+    r"\brm\s+-[a-z]*[rf][a-z]*\b|"
+    r"\b(?:del|erase)\s+[^\r\n]*/[sq]\b|"
+    r"\b(?:rmdir|rd)\s+[^\r\n]*/s\b|"
+    r"\bremove-item\b[^\r\n]*(?:-recurse|-force)|"
+    r"\b(?:format|diskpart|bcdedit|bootrec|vssadmin|wbadmin)\b|"
+    r"\breg\s+(?:delete|add|import|save|restore)\b|\bregedit\b|"
+    r"\bnet\s+(?:user|localgroup|accounts|share)\b|"
+    r"\b(?:icacls|takeown|cacls|schtasks)\b|\bsc\s+(?:delete|config|stop)\b|"
+    r"\b(?:shutdown|restart-computer|stop-computer|logoff)\b|"
+    r"(?:-enc\b|-encodedcommand\b|\binvoke-expression\b|\biex\b)|"
+    r"\b(?:curl|wget|irm|invoke-webrequest)\b[^\r\n]*\|\s*(?:sh|bash|zsh|pwsh|powershell|cmd|iex)\b|"
+    r"\b(?:dd\s+if=|mkfs|fdisk|certutil\s+-urlcache|bitsadmin\s+/transfer)\b|"
+    r"\bchmod\s+-r\s+777\s+/|\bchown\s+-r\s+/|:\(\)\s*\{|"
+    r"\btaskkill\s+/f\s+/im\s+(?:lsass|csrss|svchost|wininit)\b|"
+    r"(?:^|[\s/\\])(?:\.env(?:\.|$)|\.ssh(?:[/\\]|$)|id_rsa\b|id_ed25519\b)"
+    r")",
+    re.IGNORECASE,
+)
+_SHELL_READ_SIMPLE = frozenset({
+    "ls", "dir", "pwd", "whoami", "hostname", "uname", "ver", "which", "where",
+    "get-location", "get-childitem", "gci", "test-path", "get-command",
+    "cat", "type", "head", "tail", "get-content", "grep", "rg", "select-string", "findstr", "echo",
+})
+_GIT_READ_SUBCMDS = frozenset({"status", "diff", "log", "show", "rev-parse", "ls-files"})
+_GIT_BRANCH_WRITE_FLAGS = frozenset({
+    "-d", "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--force", "--move",
+    "--copy", "--set-upstream-to", "--unset-upstream", "--edit-description",
+})
+
+
+def _valid_coord(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num) or num < 0:
+        return None
+    return num
+
+
+def _is_sensitive_chrome_text(text: str) -> bool:
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    norm = raw.lower().removesuffix(".exe").strip()
+    if norm in _SENSITIVE_CHROME_STEMS or norm in ("taskbar", "shell_traywnd", "uac"):
+        return True
+    return bool(_SENSITIVE_TITLE_RE.search(raw))
+
+
+def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], policy: Optional[AgentPolicy]) -> PolicyDecision:
+    args = action.args or {}
+    if action.tool == "mouse_drag":
+        coords = (_valid_coord(args.get("x1")), _valid_coord(args.get("y1")), _valid_coord(args.get("x2")), _valid_coord(args.get("y2")))
+        if any(c is None for c in coords):
+            return _never("Mouse drag requires valid non-negative x1, y1, x2, y2 coordinates.", "invalid_coords")
+    else:
+        x, y = _valid_coord(args.get("x")), _valid_coord(args.get("y"))
+        if x is None or y is None:
+            return _never("Mouse action requires valid non-negative x and y coordinates.", "invalid_coords")
+    if action.tool == "mouse_click" and "button" in args and args.get("button") is not None:
+        btn = str(args.get("button") or "").lower()
+        if btn not in _MOUSE_BUTTONS:
+            return _never(f"Unsupported mouse button '{btn}'.", "invalid_coords")
+    if action.tool == "mouse_scroll":
+        delta = args.get("delta")
+        if delta is None or isinstance(delta, bool):
+            return _never("Mouse scroll requires a numeric delta.", "invalid_coords")
+        try:
+            if not math.isfinite(float(delta)):
+                return _never("Mouse scroll requires a finite delta.", "invalid_coords")
+        except (TypeError, ValueError):
+            return _never("Mouse scroll requires a numeric delta.", "invalid_coords")
+
+    if element:
+        if element.get("pid") == os.getpid():
+            return _never("I never click inside Nikki's own window.", "blocked_window")
+        proc = str(element.get("process") or "").strip().lower().removesuffix(".exe")
+        if proc in _SENSITIVE_CHROME_STEMS:
+            return _never(f"Mouse input inside '{proc}' is not allowed.", "blocked_window")
+        cls = str(element.get("class_name") or "").strip()
+        if cls in _SENSITIVE_CHROME_CLASSES:
+            return _never("Mouse input on protected system chrome is not allowed.", "blocked_window")
+        title = str(element.get("title") or element.get("name") or "")
+        if _is_sensitive_chrome_text(title):
+            return _never("Mouse input on sensitive or browser chrome is not allowed.", "blocked_window")
+
+    if args.get("pid") == os.getpid():
+        return _never("I never click inside Nikki's own window.", "blocked_window")
+    proc_arg = str(args.get("process") or "").strip().lower().removesuffix(".exe")
+    if proc_arg in _SENSITIVE_CHROME_STEMS:
+        return _never(f"Mouse input inside '{proc_arg}' is not allowed.", "blocked_window")
+    for field_name in ("window", "title"):
+        val = str(args.get(field_name) or "").strip()
+        if _is_sensitive_chrome_text(val):
+            return _never(f"Mouse input targeting '{val}' is not allowed.", "blocked_window")
+
+    strict = policy.desktop_needs_approval if policy is not None else True
+    label = action.tool.replace("_", " ")
+    target_desc = str(args.get("window") or "screen").strip() or "screen"
+    if strict:
+        return _ask(ActionClass.INPUT, f"Perform {label} on {target_desc}?", action.tool)
+    return _allow(ActionClass.INPUT, f"Performing {label}.", action.tool)
+
+
+def _allowed_write_roots(policy: Optional[AgentPolicy]) -> list[Path]:
+    from nikki.agent import files
+
     folders = policy.allowed_folders if policy is not None else None
+    roots = list(files.allowed_roots(folders))
+    projects_dir = os.getenv("NIKKI_PROJECTS_DIR", "").strip()
+    if projects_dir:
+        for raw in projects_dir.split(os.pathsep):
+            entry = raw.strip()
+            if not entry:
+                continue
+            resolved = Path(entry).expanduser().resolve(strict=False)
+            if not files._is_unsafe_root(resolved) and resolved not in roots:
+                roots.append(resolved)
+    return roots
+
+
+def _file_write_decision(tool: str, args: Mapping[str, Any], policy: Optional[AgentPolicy]) -> PolicyDecision:
+    from nikki.agent import files
+    from nikki.agent.browser_session import EXECUTABLE_EXTS
+
+    raw_path = str(args.get("path") or "").strip()
+    if not raw_path:
+        return _never("Which file should I write?", "no_file")
+
+    raw_parts = [p.lower() for p in raw_path.replace("\\", "/").split("/") if p and p != "."]
+    if ".git" in raw_parts:
+        return _never("Modifying .git files is not allowed.", "forbidden_path")
+    raw_name = Path(raw_path).name.lower()
+    if raw_name == ".env" or raw_name.startswith(".env."):
+        return _never("Modifying .env files is not allowed.", "forbidden_path")
+
+    p = Path(raw_path).expanduser()
+    if not p.is_absolute():
+        p = files.home() / raw_path.replace("\\", "/").lstrip("/")
+    resolved = p.resolve(strict=False)
+
+    if any(part.lower() == ".git" for part in resolved.parts):
+        return _never("Modifying .git files is not allowed.", "forbidden_path")
+    res_name = resolved.name.lower()
+    if res_name == ".env" or res_name.startswith(".env."):
+        return _never("Modifying .env files is not allowed.", "forbidden_path")
+    if resolved.suffix.lower() in EXECUTABLE_EXTS:
+        return _never(f"'{resolved.name}' is an executable or script type, so I won't write it.", "blocked_file_type")
+    if files._is_unsafe_root(resolved):
+        return _never("Writing inside protected system folders is not allowed.", "outside_allowed_folders")
+
+    roots = _allowed_write_roots(policy)
+    if not any(files._inside(resolved, r) for r in roots):
+        return _never("That path is outside allowed folders.", "outside_allowed_folders")
+    if resolved.exists() and resolved.is_dir():
+        return _never(f"'{resolved.name}' is a folder, not a file.", "not_a_file")
+
+    if tool == "edit_file":
+        return _ask(ActionClass.CONSEQUENTIAL, f"Edit '{resolved.name}'?", "edit_file")
+    if bool(args.get("overwrite")) or resolved.exists():
+        return _ask(ActionClass.CONSEQUENTIAL, f"Overwrite '{resolved.name}'?", "write_file_overwrite")
+    return _allow(ActionClass.INPUT, f"Create '{resolved.name}'.", "write_file")
+
+
+def _classify_shell_tier(command: str) -> str:
+    cmd = str(command or "").strip()
+    if not cmd:
+        return "forbidden"
+    if _SHELL_FORBIDDEN_RE.search(cmd):
+        return "forbidden"
+    if _SHELL_META_RE.search(cmd):
+        return "system"
+    try:
+        tokens = shlex.split(cmd, posix=(os.name != "nt"))
+    except ValueError:
+        tokens = cmd.split()
+    if not tokens:
+        return "forbidden"
+    exe = Path(tokens[0]).name.lower().removesuffix(".exe")
+    rest = tokens[1:]
+    if exe in _SHELL_READ_SIMPLE:
+        return "read"
+    if exe == "git" and rest:
+        sub = rest[0].lower()
+        if sub in _GIT_READ_SUBCMDS:
+            return "read"
+        if sub == "branch" and not any(t in _GIT_BRANCH_WRITE_FLAGS or t.lower() in _GIT_BRANCH_WRITE_FLAGS for t in rest[1:]):
+            return "read"
+        if sub == "remote" and (not rest[1:] or rest[1:] == ["-v"] or rest[1:] == ["show"]):
+            return "read"
+    if exe in ("python", "python3", "node", "npm") and rest in (["--version"], ["-v"], ["-V"]):
+        return "read"
+    if exe == "pip" and rest and rest[0].lower() in ("list", "show", "--version"):
+        return "read"
+    if exe == "npm" and rest and rest[0].lower() in ("list", "ls", "view"):
+        return "read"
+    if exe == "pytest" and any(t in ("--collect-only", "--version", "-V") for t in rest) and "-c" not in rest:
+        return "read"
+    return "system"
+
+
+def _shell(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:
+    if action.tool != "shell_exec":
+        return _never(f"'{action.tool}' isn't a shell tool.", "unknown_tool")
+    args = action.args or {}
+    cmd = str(args.get("command") or "").strip()
+    if not cmd:
+        return _never("Which shell command should I run?", "no_command")
+
+    cwd = str(args.get("cwd") or "").strip()
+    if cwd:
+        resolved_cwd = Path(cwd).expanduser().resolve(strict=False)
+        cwd_parts = {p.lower() for p in resolved_cwd.parts}
+        unsafe_cwd = {"windows", "program files", "program files (x86)", "programdata", ".ssh", ".gnupg"}
+        if resolved_cwd == resolved_cwd.parent or (cwd_parts & unsafe_cwd):
+            return _never("Running shell commands in protected system directories is not allowed.", "forbidden_cwd")
+
+    if _SHELL_FORBIDDEN_RE.search(cmd):
+        return _never("That shell command is blocked for safety.", "forbidden_command")
+
+    tier = _classify_shell_tier(cmd)
+    try:
+        from nikki.agent.shell import classify_shell_command
+
+        ext_tier = str(classify_shell_command(cmd) or "").lower()
+        if ext_tier == "forbidden":
+            tier = "forbidden"
+        elif ext_tier == "read" and not _SHELL_META_RE.search(cmd):
+            tier = "read"
+        elif ext_tier in ("build_test", "system") and tier == "read":
+            tier = "system"
+    except ImportError:
+        pass
+
+    if tier == "forbidden":
+        return _never("That shell command is blocked for safety.", "forbidden_command")
+    if tier == "read":
+        return _allow(ActionClass.READ, f"Running read-only command '{cmd[:80]}'.", "shell_read")
+    preview = cmd[:100] + ("..." if len(cmd) > 100 else "")
+    return _ask(ActionClass.SYSTEM, f"Run shell command '{preview}'?", "shell_exec")
+
+
+def _files(action: AgentAction, policy: Optional[AgentPolicy] = None) -> PolicyDecision:
+    if action.tool in ("move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file", "write_file", "edit_file"):
+        return _windows(action, policy)
+    return _never(f"'{action.tool}' isn't a file tool.", "unknown_tool")
+
+
+def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element: Optional[Mapping[str, Any]] = None) -> PolicyDecision:
+    folders = policy.allowed_folders if policy is not None else None
+    if action.tool in ("write_file", "edit_file"):
+        return _file_write_decision(action.tool, action.args or {}, policy)
+    if action.tool == "shell_exec":
+        return _shell(action, policy)
+    if action.tool in _MOUSE_TOOLS:
+        return _mouse_decision(action, element, policy)
     if action.tool == "move_file":
         from nikki.agent import files
         from nikki.agent.browser_session import AgentError
@@ -276,7 +553,7 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None) -> Polic
             return _ask(ActionClass.DESTRUCTIVE, f"Send '{src.name}' to the Recycle Bin?", "recycle_file")
         except AgentError as exc:
             return _never(exc.message, exc.code)
-    if action.tool in ("list_windows", "app_inspect"):
+    if action.tool in _READ_DESKTOP_TOOLS:
         return _allow(ActionClass.READ, "Inspecting open windows." if action.tool == "list_windows" else "Inspecting window contents.", action.tool)
     if action.tool == "window_manage":
         args = action.args or {}
@@ -411,7 +688,11 @@ def classify(
     if action.adapter == "browser":
         return _browser(action, element, ctx, pol)
     if action.adapter == "windows":
-        return _windows(action, pol)
+        return _windows(action, pol, element)
+    if action.adapter == "files":
+        return _files(action, pol)
+    if action.adapter == "shell":
+        return _shell(action, pol)
     if action.adapter == "user_browser":
         return _user_browser(action, element, pol)
     return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")

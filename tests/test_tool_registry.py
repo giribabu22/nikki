@@ -142,3 +142,30 @@ def test_phase1_browser_and_windows_specs_registered():
         assert reg.get(name).permission == "win_control"
     assert reg.get("app_hotkey").risk == reg.MED and reg.get("app_send_keys").risk == reg.MED
     assert reg.get("window_manage").risk == reg.LOW
+
+
+def test_phase1_extended_specs_exposed_cleanly():
+    expected = {
+        "app_snapshot": (ActionClass.READ, "win_control"),
+        "app_screenshot": (ActionClass.READ, "win_control"),
+        "mouse_click": (ActionClass.INPUT, "win_control"),
+        "mouse_double_click": (ActionClass.INPUT, "win_control"),
+        "mouse_drag": (ActionClass.INPUT, "win_control"),
+        "mouse_scroll": (ActionClass.INPUT, "win_control"),
+        "write_file": (ActionClass.INPUT, "personal_info"),
+        "edit_file": (ActionClass.CONSEQUENTIAL, "personal_info"),
+        "shell_exec": (ActionClass.SYSTEM, "win_control"),
+    }
+    merged = reg.all_specs()
+    for name, (cls, perm) in expected.items():
+        spec = reg.get(name)
+        assert spec is not None, name
+        assert spec.action_class == cls
+        assert spec.permission == perm
+        assert spec.permission in reg.PERMISSIONS
+        assert reg.spec_for(name) == spec
+        assert name in merged
+    assert not reg.allowed("shell_exec", {"win_control": False})
+    assert reg.allowed("shell_exec", {"win_control": True})
+    assert not reg.allowed("write_file", {"personal_info": False})
+    assert reg.allowed("write_file", {"personal_info": True})

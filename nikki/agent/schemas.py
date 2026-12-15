@@ -67,10 +67,33 @@ class Verdict(str, Enum):
 
 @dataclass(frozen=True)
 class AgentAction:
-    adapter: Literal["browser", "windows"]
+    adapter: Literal["browser", "user_browser", "windows", "files", "shell", "apps"]
     tool: str
     args: Mapping[str, Any] = field(default_factory=dict)
     reason: str = ""
+
+
+@dataclass
+class PlanStep:
+    """One planned subgoal tracked during multi-step task execution."""
+
+    id: str
+    brief: str
+    adapter: Literal["browser", "user_browser", "windows", "files", "shell"]
+    status: Literal["pending", "in_progress", "done", "failed", "skipped"] = "pending"
+    attempts: int = 0
+    error: str = ""
+
+
+@dataclass
+class DesktopObservation:
+    """Structured observation snapshot of the foreground desktop window."""
+
+    foreground_app: str = ""
+    window_title: str = ""
+    controls_summary: str = ""
+    ocr_text: str = ""
+    screenshot_b64: str = ""
 
 
 @dataclass(frozen=True)

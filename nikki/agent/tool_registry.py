@@ -174,13 +174,35 @@ _MCP = _specs("mcp", [
 
 SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP}
 
+PHASE1_SPECS: dict[str, ToolSpec] = {
+    **_specs("windows", [
+        ("app_snapshot", R, "win_control", LOW),
+        ("app_screenshot", R, "win_control", LOW),
+        ("mouse_click", I, "win_control", MED),
+        ("mouse_double_click", I, "win_control", MED),
+        ("mouse_drag", I, "win_control", MED),
+        ("mouse_scroll", I, "win_control", MED),
+    ]),
+    **_specs("files", [
+        ("write_file", I, "personal_info", MED),
+        ("edit_file", C, "personal_info", MED),
+    ]),
+    **_specs("shell", [
+        ("shell_exec", S, "win_control", MED),
+    ]),
+}
+
+
+def all_specs() -> dict[str, ToolSpec]:
+    return {**PHASE1_SPECS, **SPECS}
+
 
 def get(name: str) -> Optional[ToolSpec]:
-    return SPECS.get(name)
+    return SPECS.get(name) or PHASE1_SPECS.get(name)
 
 
 def spec_for(name: str) -> ToolSpec:
-    return SPECS.get(name) or ToolSpec(name, "mcp", D, "none", MED)
+    return get(name) or ToolSpec(name, "mcp", D, "none", MED)
 
 
 def names(adapter: Optional[str] = None) -> list[str]:

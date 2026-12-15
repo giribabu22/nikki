@@ -513,3 +513,92 @@ def test_app_snapshot_and_app_screenshot(monkeypatch):
     with pytest.raises(AgentError) as exc_blk:
         apps.app_snapshot()
     assert exc_blk.value.code == "blocked"
+
+
+def test_package_install_dry_run_runner_and_validation(monkeypatch):
+    import subprocess
+    from nikki.agent.browser_session import AgentError
+
+    seen_cmds = []
+
+    def fake_runner(cmd, timeout_s=120.0):
+        seen_cmds.append((list(cmd), timeout_s))
+        if "failpkg" in cmd:
+            return 1, "", "package not found"
+        return 0, "Successfully installed pkg", ""
+
+    monkeypatch.setattr(apps, "_run_package_command", fake_runner)
+
+    # Dry run never invokes runner and returns planned command
+    dry = apps.package_install("pip", "pytest", dry_run=True)
+    assert dry["ok"] is True and dry["dry_run"] is True and dry["verified"] is True
+    assert dry["command"][-3:] == ["install", "--", "pytest"]
+    assert seen_cmds == []
+
+    # Allowlisted managers (pip, npm, winget) invoke mockable runner
+    ok_pip = apps.package_install("pip", "fastapi")
+    assert ok_pip["ok"] is True and ok_pip["exit_code"] == 0 and ok_pip["verified"] is True
+    assert seen_cmds[-1][0][-3:] == ["install", "--", "fastapi"]
+
+    ok_npm = apps.package_install("NPM", "@nestjs/core@10.0.0")
+    assert ok_npm["ok"] is True and ok_npm["manager"] == "npm" and ok_npm["verified"] is True
+    assert seen_cmds[-1][0] == ["npm", "install", "--no-audit", "--no-fund", "--", "@nestjs/core@10.0.0"]
+
+    ok_winget = apps.package_install("winget", "Git.Git")
+    assert ok_winget["ok"] is True and ok_winget["manager"] == "winget" and ok_winget["verified"] is True
+    assert seen_cmds[-1][0][:4] == ["winget", "install", "--id", "Git.Git"]
+
+    # Non-zero exit code reports failure cleanly
+    fail_res = apps.package_install("pip", "failpkg")
+    assert fail_res["ok"] is False and fail_res["exit_code"] == 1 and fail_res["verified"] is False
+    assert "package not found" in fail_res["stderr"]
+
+    # WindowsAdapter integration
+    out = WindowsAdapter().call(AgentAction("windows", "package_install", {"manager": "npm", "package": "zod", "dry_run": True}))
+    assert out.ok and out.data["dry_run"] is True
+
+    # Timeout & missing manager handling
+    monkeypatch.setattr(
+        apps,
+        "_run_package_command",
+        lambda cmd, timeout_s=120.0: (_ for _ in ()).throw(subprocess.TimeoutExpired(cmd, timeout_s)),
+    )
+    timed = apps.package_install("pip", "pytest")
+    assert timed["ok"] is False and timed["timed_out"] is True and timed["verified"] is False
+
+    monkeypatch.setattr(
+        apps,
+        "_run_package_command",
+        lambda cmd, timeout_s=120.0: (_ for _ in ()).throw(FileNotFoundError("winget")),
+    )
+    missing = apps.package_install("winget", "Git.Git")
+    assert missing["ok"] is False and missing["verified"] is False and "not installed" in missing["error"]
+
+    # Invalid manager
+    for bad_mgr in ("", "apt", "choco", "brew"):
+        with pytest.raises(AgentError) as exc_mgr:
+            apps.package_install(bad_mgr, "pytest")
+        assert exc_mgr.value.code == "invalid_manager"
+
+    # Unsafe / invalid package names (shell metacharacters, flags, URLs, traversal)
+    for bad_pkg in (
+        "",
+        "pytest; rm -rf /",
+        "pytest && whoami",
+        "$(calc)",
+        "`id`",
+        "--index-url",
+        "-e",
+        "/etc/passwd",
+        "../evil",
+        "./local",
+        "https://evil.test/pkg.whl",
+        "http://127.0.0.1/pkg.tgz",
+        "git+https://github.com/evil/repo",
+        "pkg name with spaces",
+        "@/broken",
+        "scope/",
+    ):
+        with pytest.raises(AgentError) as exc_pkg:
+            apps.package_install("pip", bad_pkg)
+        assert exc_pkg.value.code == "invalid_package", bad_pkg

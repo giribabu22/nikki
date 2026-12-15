@@ -141,6 +141,7 @@ _LOCAL = _specs("windows", [
     ("app_send_keys", I, "win_control", MED),
     ("clipboard_read", R, "personal_info", LOW),
     ("clipboard_write", I, "personal_info", LOW),
+    ("package_install", S, "win_control", HIGH),
 ])
 
 _USER_BROWSER = _specs("user_browser", [

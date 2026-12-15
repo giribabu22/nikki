@@ -571,6 +571,16 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         return _file_write_decision(action.tool, action.args or {}, policy)
     if action.tool == "shell_exec":
         return _shell(action, policy)
+    if action.tool == "package_install":
+        from nikki.agent import apps
+
+        args = action.args or {}
+        mgr, pkg, err = apps.validate_package_install(args.get("manager"), args.get("package"))
+        if err is not None or mgr is None or pkg is None:
+            code, msg = err or ("invalid_package", "Invalid package specification.")
+            return _never(msg, code)
+        dry_tag = " (dry run)" if bool(args.get("dry_run", False)) else ""
+        return _ask(ActionClass.SYSTEM, f"Install package '{pkg}' via {mgr}{dry_tag}?", "package_install")
     if action.tool in _MOUSE_TOOLS:
         return _mouse_decision(action, element, policy)
     if action.tool == "move_file":
@@ -755,6 +765,8 @@ def classify(
     if action.adapter == "browser":
         return _browser(action, element, ctx, pol)
     if action.adapter == "windows":
+        return _windows(action, pol, element)
+    if action.adapter == "apps" and action.tool == "package_install":
         return _windows(action, pol, element)
     if action.adapter == "files":
         return _files(action, pol)

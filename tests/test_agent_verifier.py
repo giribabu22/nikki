@@ -336,3 +336,15 @@ def test_phase2_browser_and_user_browser_verifications(v):
     assert v.step(uact("mybrowser_wait", text="Loaded"), ok(matched=True, waited_for="Loaded"), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(uact("mybrowser_wait", text="Loaded"), ok(matched=False), ActionClass.READ).verdict == Verdict.FAILED
     assert v.step(uact("mybrowser_press", key="Shift+Tab"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.VERIFIED
+
+
+@pytest.mark.parametrize("adapter", ["windows", "apps"])
+def test_package_install_verification(v, adapter):
+    act_pkg = AgentAction(adapter, "package_install", {"manager": "pip", "package": "pytest"})
+    assert v.step(act_pkg, ok(manager="pip", package="pytest", exit_code=0, timed_out=False, verified=True), ActionClass.SYSTEM).verdict == Verdict.VERIFIED
+    assert v.step(act_pkg, ok(manager="pip", package="pytest", dry_run=True, verified=True), ActionClass.SYSTEM).verdict == Verdict.VERIFIED
+    assert v.step(act_pkg, ok(manager="pip", package="pytest", exit_code=1, timed_out=False, verified=False, error="not found"), ActionClass.SYSTEM).verdict == Verdict.FAILED
+    assert v.step(act_pkg, ok(manager="pip", package="pytest", exit_code=0, timed_out=True, verified=False), ActionClass.SYSTEM).verdict == Verdict.FAILED
+    assert v.step(act_pkg, ok(manager="pip", package="pytest", exit_code=0, timed_out=False, verified=False), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
+    assert v.step(act_pkg, ok(manager="pip", package="pytest"), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
+    assert v.step(act_pkg, ToolOutcome(False, "fail", {}, "invalid_package"), ActionClass.SYSTEM).verdict == Verdict.FAILED

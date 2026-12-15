@@ -8,6 +8,8 @@ import io
 import math
 import os
 import re
+import subprocess
+import sys
 import time
 from typing import Any, Optional
 
@@ -929,3 +931,179 @@ def clipboard_write(text: str) -> dict:
     except Exception as exc:
         raise AgentError("clipboard_failed", f"Couldn't copy to the clipboard ({type(exc).__name__}).") from exc
     return {"length": len(body), "verified": back == body}
+
+
+ALLOWED_PACKAGE_MANAGERS = frozenset({"winget", "pip", "npm"})
+_PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9._/@:-]+$")
+_PACKAGE_URL_RE = re.compile(r"^(?:https?|ftp|ftps|file|git|ssh|smb|data|javascript):", re.IGNORECASE)
+_PACKAGE_OUTPUT_LIMIT = 4000
+_PACKAGE_TIMEOUT_S = 120.0
+
+
+def _cap_package_output(text: str, limit: int = _PACKAGE_OUTPUT_LIMIT) -> str:
+    body = str(text or "")
+    if len(body) <= limit:
+        return body
+    suffix = "\n...[truncated]"
+    return body[: max(0, limit - len(suffix))] + suffix
+
+
+def validate_package_install(
+    manager: Any,
+    package: Any,
+) -> tuple[Optional[str], Optional[str], Optional[tuple[str, str]]]:
+    """Validate package manager allowlist and strict safe package identifier."""
+    mgr = str(manager or "").strip().lower()
+    if mgr not in ALLOWED_PACKAGE_MANAGERS:
+        return None, None, (
+            "invalid_manager",
+            f"Unsupported package manager '{manager}'. Allowed: winget, pip, npm.",
+        )
+
+    pkg = str(package or "").strip()
+    if not pkg or len(pkg) > 200:
+        return None, None, ("invalid_package", "Package name must be a non-empty string up to 200 characters.")
+    if not _PACKAGE_NAME_RE.fullmatch(pkg):
+        return None, None, ("invalid_package", f"Unsafe or invalid package name '{pkg}'.")
+    if (
+        pkg.startswith(("-", "/", "."))
+        or pkg.endswith("/")
+        or pkg in ("@", ":")
+        or "@/" in pkg
+        or ".." in pkg
+        or "//" in pkg
+        or "://" in pkg
+        or _PACKAGE_URL_RE.match(pkg)
+    ):
+        return None, None, (
+            "invalid_package",
+            f"Package name '{pkg}' looks like a flag, path traversal, or URL, which is not allowed.",
+        )
+    return mgr, pkg, None
+
+
+def _run_package_command(cmd: list[str], timeout_s: float = _PACKAGE_TIMEOUT_S) -> tuple[int, str, str]:
+    """Execute a package manager command without shell interpolation (mockable test seam)."""
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    done = subprocess.run(
+        cmd,
+        shell=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout_s,
+        creationflags=flags,
+    )
+    return int(done.returncode), str(done.stdout or ""), str(done.stderr or "")
+
+
+def _package_command(manager: str, package: str) -> list[str]:
+    if manager == "winget":
+        return [
+            "winget",
+            "install",
+            "--id",
+            package,
+            "--exact",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ]
+    if manager == "pip":
+        return [sys.executable, "-m", "pip", "install", "--", package]
+    if manager == "npm":
+        return ["npm", "install", "--no-audit", "--no-fund", "--", package]
+    raise AgentError("invalid_manager", f"Unsupported package manager '{manager}'.")
+
+
+def package_install(manager: str, package: str, *, dry_run: bool = False) -> dict:
+    """Install a package via an allowlisted manager (winget/pip/npm) with strict validation."""
+    mgr, pkg, err = validate_package_install(manager, package)
+    if err is not None or mgr is None or pkg is None:
+        code, message = err or ("invalid_package", "Invalid package specification.")
+        raise AgentError(code, message)
+
+    cmd = _package_command(mgr, pkg)
+    if dry_run:
+        return {
+            "ok": True,
+            "manager": mgr,
+            "package": pkg,
+            "dry_run": True,
+            "command": cmd,
+            "exit_code": 0,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": False,
+            "verified": True,
+            "error": "",
+            "summary": f"Dry run: would run {' '.join(cmd)}",
+        }
+
+    try:
+        code, stdout, stderr = _run_package_command(cmd, timeout_s=_PACKAGE_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "ok": False,
+            "manager": mgr,
+            "package": pkg,
+            "dry_run": False,
+            "command": cmd,
+            "exit_code": -1,
+            "stdout": _cap_package_output(exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")),
+            "stderr": _cap_package_output(exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")),
+            "timed_out": True,
+            "verified": False,
+            "error": f"{mgr} install timed out after {int(_PACKAGE_TIMEOUT_S)}s.",
+            "summary": f"Timed out installing {pkg} via {mgr}.",
+        }
+    except FileNotFoundError:
+        return {
+            "ok": False,
+            "manager": mgr,
+            "package": pkg,
+            "dry_run": False,
+            "command": cmd,
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": False,
+            "verified": False,
+            "error": f"Package manager '{mgr}' is not installed or not on PATH.",
+            "summary": f"Package manager '{mgr}' was not found.",
+        }
+    except OSError as exc:
+        return {
+            "ok": False,
+            "manager": mgr,
+            "package": pkg,
+            "dry_run": False,
+            "command": cmd,
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": False,
+            "verified": False,
+            "error": f"Failed to run {mgr}: {exc}",
+            "summary": f"Failed to install {pkg} via {mgr}: {exc}",
+        }
+
+    ok = int(code) == 0
+    return {
+        "ok": ok,
+        "manager": mgr,
+        "package": pkg,
+        "dry_run": False,
+        "command": cmd,
+        "exit_code": int(code),
+        "stdout": _cap_package_output(stdout),
+        "stderr": _cap_package_output(stderr),
+        "timed_out": False,
+        "verified": ok,
+        "error": "" if ok else f"{mgr} install exited with code {int(code)}.",
+        "summary": (
+            f"Installed {pkg} via {mgr}."
+            if ok
+            else f"Failed to install {pkg} via {mgr} (exit code {int(code)})."
+        ),
+    }

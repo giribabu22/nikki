@@ -557,3 +557,38 @@ def test_phase2_user_browser_parity_policy():
     )
     assert is_ask(d_sel) and d_sel.action_class == ActionClass.INPUT and d_sel.category == "mybrowser_select"
     assert is_never(decide(AgentAction("user_browser", "mybrowser_tabs", {"action": "new", "url": "http://127.0.0.1/"})))
+
+
+def test_phase5_package_install_policy():
+    lenient = AgentPolicy(desktop_needs_approval=False)
+    for mgr, pkg in (
+        ("pip", "pytest"),
+        ("npm", "@nestjs/core"),
+        ("winget", "Git.Git"),
+        ("npm", "zod@3.23.8"),
+    ):
+        for pol in (DEFAULT, STRICT, lenient):
+            d = decide(AgentAction("windows", "package_install", {"manager": mgr, "package": pkg}), policy=pol)
+            assert is_ask(d) and d.action_class == ActionClass.SYSTEM and d.category == "package_install"
+
+    d_dry = decide(AgentAction("apps", "package_install", {"manager": "pip", "package": "pytest", "dry_run": True}), policy=lenient)
+    assert is_ask(d_dry) and d_dry.action_class == ActionClass.SYSTEM
+
+    for bad_mgr in ("", "apt", "choco", "powershell"):
+        d_bad_mgr = decide(AgentAction("windows", "package_install", {"manager": bad_mgr, "package": "pytest"}), policy=lenient)
+        assert is_never(d_bad_mgr) and d_bad_mgr.category == "invalid_manager"
+
+    for bad_pkg in (
+        "",
+        "pkg; rm -rf /",
+        "pkg && calc",
+        "$(whoami)",
+        "--pre",
+        "-U",
+        "https://evil.test/pkg.whl",
+        "http://evil.test/a.tgz",
+        "../evil",
+        "pkg with space",
+    ):
+        d_bad_pkg = decide(AgentAction("windows", "package_install", {"manager": "pip", "package": bad_pkg}), policy=lenient)
+        assert is_never(d_bad_pkg) and d_bad_pkg.category == "invalid_package", bad_pkg

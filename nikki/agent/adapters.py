@@ -264,6 +264,16 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         {"text": {"type": "string"}},
         ["text"],
     ),
+    "package_install": _fn(
+        "package_install",
+        "Install a package using an allowlisted package manager (winget, pip, npm); always asks for approval first.",
+        {
+            "manager": {"type": "string", "enum": ["winget", "pip", "npm"], "description": "Package manager"},
+            "package": {"type": "string", "description": "Exact package identifier or name"},
+            "dry_run": {"type": "boolean", "description": "Preview the command without installing"},
+        },
+        ["manager", "package"],
+    ),
 }
 
 FINISH_SCHEMA = _fn(
@@ -415,7 +425,7 @@ class WindowsAdapter:
             "app_snapshot", "app_screenshot",
             "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
             "clipboard_read", "clipboard_write",
-            "shell_exec",
+            "shell_exec", "package_install",
         ),
     ) -> None:
         self._client = client
@@ -691,6 +701,28 @@ class WindowsAdapter:
 
                 data = apps.clipboard_write(str(args.get("text") or ""))
                 return ToolOutcome(True, f"Copied {data['length']} character(s) to the clipboard.", data)
+            if action.tool == "package_install":
+                from nikki.agent import apps
+
+                data = apps.package_install(
+                    str(args.get("manager") or ""),
+                    str(args.get("package") or ""),
+                    dry_run=bool(args.get("dry_run", False)),
+                )
+                ok = bool(data.get("ok"))
+                err = None
+                if not ok:
+                    err = (
+                        "timeout"
+                        if data.get("timed_out")
+                        else (str(data.get("error") or "") or f"exit_code_{data.get('exit_code')}")
+                    )
+                msg = str(data.get("summary") or "").strip() or (
+                    f"Installed {data.get('package')} via {data.get('manager')}."
+                    if ok
+                    else str(data.get("error") or "Package install failed.")
+                )
+                return ToolOutcome(ok, msg, data, err)
         except AgentError as exc:
             return ToolOutcome(False, exc.message, {}, exc.code)
         return ToolOutcome(False, f"{action.tool} isn't available.", {}, "unknown_tool")

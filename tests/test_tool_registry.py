@@ -194,3 +194,18 @@ def test_phase2_browser_and_user_browser_specs_registered():
         spec = reg.get(name)
         assert spec is not None, name
         assert spec.action_class == cls and spec.permission == perm and spec.risk == risk
+
+
+def test_phase5_package_install_spec_and_schema():
+    from nikki.agent.adapters import LOCAL_SCHEMAS, WindowsAdapter
+
+    spec = reg.get("package_install")
+    assert spec is not None
+    assert spec.adapter == "windows"
+    assert spec.action_class == ActionClass.SYSTEM
+    assert spec.permission == "win_control"
+    assert spec.risk == reg.HIGH
+    assert not reg.allowed("package_install", {"win_control": False})
+    assert reg.allowed("package_install", {"win_control": True})
+    assert "package_install" in LOCAL_SCHEMAS
+    assert "package_install" in WindowsAdapter().local

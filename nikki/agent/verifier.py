@@ -295,7 +295,7 @@ class Verifier:
             "app_snapshot", "app_screenshot",
             "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
             "clipboard_read", "clipboard_write",
-            "shell_exec",
+            "shell_exec", "package_install",
         ):
             return self._local_adapter(action, outcome, decision_class)
         from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
@@ -335,6 +335,35 @@ class Verifier:
             return Verification(
                 Verdict.UNCERTAIN,
                 str(data.get("error") or data.get("evidence") or "command was not verified"),
+            )
+        if action.tool == "package_install":
+            if data.get("timed_out"):
+                return Verification(Verdict.FAILED, str(data.get("error") or "package install timed out"))
+            if data.get("dry_run"):
+                if data.get("verified") is True or data.get("ok") is True:
+                    return Verification(
+                        Verdict.VERIFIED,
+                        f"dry run preview for {data.get('manager') or ''} {data.get('package') or ''}".strip(),
+                    )
+                return Verification(Verdict.UNCERTAIN, "package install dry run was not confirmed")
+            exit_code = data.get("exit_code")
+            if isinstance(exit_code, bool) or exit_code is None:
+                if data.get("verified") is True:
+                    return Verification(Verdict.VERIFIED, f"installed {data.get('package') or 'package'}")
+                return Verification(Verdict.UNCERTAIN, "package install exit code missing")
+            if int(exit_code) != 0:
+                return Verification(
+                    Verdict.FAILED,
+                    str(data.get("error") or f"package install exited with code {exit_code}"),
+                )
+            if data.get("verified") is True:
+                return Verification(
+                    Verdict.VERIFIED,
+                    f"installed {data.get('package') or 'package'} via {data.get('manager') or 'manager'}",
+                )
+            return Verification(
+                Verdict.UNCERTAIN,
+                str(data.get("error") or data.get("evidence") or "package install was not verified"),
             )
         if action.tool in ("mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"):
             if data.get("verified") is True:

@@ -224,6 +224,17 @@ def match_status(text: str) -> bool:
     return _has_task() and bool(_STATUS.search(text))
 
 
+def match_file_tidy(text: str) -> dict | None:
+    from nikki.automation import file_goal
+
+    fg = file_goal.parse(text)
+    if fg is None:
+        return None
+    if fg.kind == "undo" and "file" not in (text or "").lower():
+        return None
+    return {"goal": fg.goal, "kind": fg.kind}
+
+
 def _reply(intent: str, ok: bool, text: str, *, action: bool = False) -> ActionResult:
     from nikki.interaction import tts
 
@@ -233,11 +244,33 @@ def _reply(intent: str, ok: bool, text: str, *, action: bool = False) -> ActionR
 
 def register(cmd_mod: Any) -> None:
     def _handle_task(state, text, match_info=None, **_kw):
+        from nikki.agent.skills import files_tidy
+
         info = match_info or match_task(text.lower().strip()) or {}
-        ok, speech = control.start(state, info.get("goal") or text, info.get("kind") or None)
+        goal = info.get("goal") or text
+        ok, speech = control.start(state, goal, info.get("kind") or None)
+        if not ok and control._perm_granted(control.FILES_PERMISSION) and files_tidy.can_handle(goal):
+            ok, speech, _data = files_tidy.run_goal(goal, check_permission=True)
         if ok:
-            cmd_mod._action_done(state, "agent_task", info.get("goal") or text)
+            cmd_mod._action_done(state, "agent_task", goal)
         return _reply("AGENT_TASK", ok, speech, action=ok)
+
+    def _handle_file_tidy(state, text, match_info=None, **_kw):
+        from nikki.agent.skills import files_tidy
+
+        info = match_info or match_file_tidy(text) or {}
+        goal = str(info.get("goal") or text or "").strip()
+        ok, speech, data = files_tidy.run_goal(goal, check_permission=True)
+        if ok:
+            cmd_mod._action_done(state, "file_tidy", goal)
+        return ActionResult(
+            intent="FILE_TIDY",
+            ok=ok,
+            speech=speech,
+            detail=goal,
+            is_action=ok,
+            data={**dict(data or {}), "for_model": speech},
+        )
 
     def _handle_stop(state, text, **_kw):
         ok, speech = control.stop()
@@ -315,3 +348,13 @@ def register(cmd_mod: Any) -> None:
                              risk=Risk.LOW, priority=93, category=cat, matcher=match_steer, handler=_handle_steer))
     REGISTRY.register(Intent(name="AGENT_TASK", description="Research, compare or do a task on the web in Nikki's own browser",
                              risk=Risk.LOW, priority=85, category=cat, matcher=match_task, handler=_handle_task))
+    REGISTRY.register(Intent(
+        name="FILE_TIDY",
+        description="Organize, move, or rename files in allowed folders",
+        risk=Risk.MEDIUM,
+        priority=68,
+        category="Files",
+        matcher=match_file_tidy,
+        handler=_handle_file_tidy,
+        confirm_prompt=lambda text, info: f"Should I {info.get('goal') or text}?",
+    ))

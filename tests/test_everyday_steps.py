@@ -141,8 +141,10 @@ def test_snap_after_open_waits_for_the_window(monkeypatch, state):
 
 
 def test_every_checked_intent_name_exists():
+    from nikki.automation import commands  # noqa: F401
+
     names = everyday.RETRY | everyday.REMINDER_INTENTS | set(everyday.LIST_INTENTS) | set(everyday.VOLUME_INTENTS)
-    names |= everyday.WINDOW_STEPS | {"OPEN_APP", "PLAY_MUSIC", "BOOK_SEARCH"}
+    names |= everyday.WINDOW_STEPS | {"OPEN_APP", "PLAY_MUSIC", "BOOK_SEARCH", "FILE_TIDY", "CLIPBOARD_COPY", "TERMINAL_EXECUTE"}
     assert sorted(n for n in names if REGISTRY.get(n) is None) == []
 
 
@@ -287,3 +289,166 @@ def test_files_tidy_by_date_and_batch_resilience_and_everyday_rescue(tmp_path, m
     )
     assert res.status == "rescued"
     assert (home / "Downloads" / "PNG" / "pic.png").exists()
+
+
+def test_file_tidy_intent_registered_and_executes_end_to_end(tmp_path, monkeypatch, state, checks):
+    from nikki.agent import control, files
+    from nikki.automation import commands  # noqa: F401
+    from nikki.core import permissions
+    from nikki.core.intents import Risk
+
+    intent = REGISTRY.get("FILE_TIDY")
+    assert intent is not None and intent.risk == Risk.MEDIUM
+    assert REGISTRY.match("tidy my downloads by date")[0].name == "FILE_TIDY"
+    assert REGISTRY.match("organize my downloads")[0].name == "MCP_ORGANIZE_DOWNLOADS"
+
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    (home / "Downloads" / "notes.txt").write_text("hello", encoding="utf-8")
+    monkeypatch.setattr(files, "home", lambda: home)
+    monkeypatch.setattr(files, "_undo_log_path", lambda: tmp_path / "file_undo.json")
+    monkeypatch.setattr(permissions, "is_granted", lambda perm: perm == control.FILES_PERMISSION)
+
+    # Non-voice source requires confirmation due to Risk.MEDIUM
+    from nikki.ai import threads
+
+    state.threads = threads.ThreadStore()
+    asked = everyday.dispatch_checked(state, "tidy my downloads", source="planner")
+    assert asked is not None and asked.status == "asked"
+    state.threads = threads.ThreadStore()
+
+    # Voice dispatch matches FILE_TIDY in REGISTRY and executes files_tidy end-to-end
+    res = everyday.dispatch_checked(state, "tidy my downloads", source="voice")
+    assert res is not None and res.intent == "FILE_TIDY" and res.status == "ok"
+    assert (home / "Downloads" / "TXT" / "notes.txt").exists()
+
+    # Direct step tuple ("FILE_TIDY", ...) in run_steps also executes and enforces permission
+    (home / "Downloads" / "doc.pdf").write_bytes(b"%PDF-1.4")
+    step_res = everyday.run_steps(state, [("FILE_TIDY", "tidy my downloads")])
+    assert len(step_res) == 1 and step_res[0].status == "ok"
+    assert (home / "Downloads" / "PDF" / "doc.pdf").exists()
+
+    monkeypatch.setattr(permissions, "is_granted", lambda _perm: False)
+    denied = everyday.run_steps(state, [("FILE_TIDY", "tidy my downloads")])
+    assert len(denied) == 1 and denied[0].status == "failed"
+
+
+def test_verify_app_close_checks_window_absence(monkeypatch, state, checks):
+    from nikki.perception import win32_windows
+
+    win = SimpleNamespace(hwnd=101, title="Notepad", process="notepad.exe", pid=10, class_name="Notepad", minimized=False)
+    monkeypatch.setattr(everyday, "_foreground_hwnd", lambda: 101)
+
+    # Window closed -> ok
+    calls = iter([[win], []])
+    monkeypatch.setattr(win32_windows, "find_windows", lambda _q: next(calls))
+    res = everyday.dispatch_checked(state, "close notepad", dispatch=lambda *a, **k: _result(detail="notepad"))
+    assert res.status == "ok"
+
+    # Window stayed open despite ok=True -> failed
+    monkeypatch.setattr(win32_windows, "find_windows", lambda _q: [win])
+    res_still_open = everyday.dispatch_checked(state, "close notepad", dispatch=lambda *a, **k: _result(detail="notepad"))
+    assert res_still_open.status == "failed"
+    assert "still open" in res_still_open.detail
+
+    # Generic window target checks foreground hwnd
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: None if hwnd == 101 else win)
+    assert everyday.verify("APP_CLOSE", {"foreground_hwnd": 101}, _result(detail="window"), state) == ("ok", "")
+    monkeypatch.setattr(win32_windows, "window_info", lambda _hwnd: win)
+    status, detail = everyday.verify("APP_CLOSE", {"foreground_hwnd": 101}, _result(detail="window"), state, wait_s=0.0)
+    assert status == "failed" and "still open" in detail
+
+    # Unobservable close -> unknown (never silently ok)
+    status_unk, _ = everyday.verify("APP_CLOSE", {}, _result(detail=""), state, wait_s=0.0)
+    assert status_unk == "unknown"
+
+
+def test_verify_window_snap_checks_geometry_and_retries(monkeypatch, state, checks):
+    from nikki.perception import win32_windows
+
+    win = SimpleNamespace(hwnd=202, title="Notepad", process="notepad.exe", pid=11, class_name="Notepad", minimized=False)
+    monkeypatch.setattr(everyday, "_work_area", lambda: (0, 0, 1920, 1040))
+    monkeypatch.setattr(win32_windows, "find_windows", lambda _q: [win])
+
+    # First attempt leaves window on right half; retry snaps it to left half
+    geoms = iter([
+        SimpleNamespace(rect=(0, 0, 1920, 1040), visible=True, minimized=False, maximized=True),
+        SimpleNamespace(rect=(960, 0, 1920, 1040), visible=True, minimized=False, maximized=False),
+        SimpleNamespace(rect=(960, 0, 1920, 1040), visible=True, minimized=False, maximized=False),
+        SimpleNamespace(rect=(0, 0, 960, 1040), visible=True, minimized=False, maximized=False),
+    ])
+    monkeypatch.setattr(win32_windows, "window_geometry", lambda _hwnd: next(geoms))
+    runs = []
+    res = everyday.dispatch_checked(
+        state,
+        "snap notepad to the left",
+        dispatch=lambda *a, **k: runs.append(1) or _result(detail="notepad:left"),
+    )
+    assert res.status == "retried" and len(runs) == 2
+
+    # Missing geometry -> unknown rather than silently ok
+    monkeypatch.setattr(win32_windows, "window_geometry", lambda _hwnd: None)
+    status_unk, _ = everyday.verify("WINDOW_SNAP", {}, _result(detail="notepad:left"), state)
+    assert status_unk == "unknown"
+
+
+def test_verify_clipboard_write_checks_contents(monkeypatch, state, checks):
+    import pyperclip
+
+    clip = {"val": "old"}
+    monkeypatch.setattr(pyperclip, "paste", lambda: clip["val"])
+
+    # Clipboard updated to expected phrase -> ok
+    def copy_ok(st, text, **k):
+        clip["val"] = "hello world"
+        return _result()
+
+    res_ok = everyday.dispatch_checked(state, "copy hello world to clipboard", dispatch=copy_ok)
+    assert res_ok.status == "ok"
+
+    # Handler returned ok=True without actually changing clipboard -> failed
+    res_fail = everyday.dispatch_checked(state, "copy goodbye to clipboard", dispatch=lambda *a, **k: _result())
+    assert res_fail.status == "failed"
+    assert "clipboard" in res_fail.detail
+
+    # Unreadable clipboard -> unknown
+    def broken_paste():
+        raise pyperclip.PyperclipException("no clipboard")
+
+    monkeypatch.setattr(pyperclip, "paste", broken_paste)
+    status_unk, _ = everyday.verify("CLIPBOARD_WRITE", {}, _result(detail="hello"), state)
+    assert status_unk == "unknown"
+
+
+def test_verify_terminal_execute_checks_terminal_and_output(monkeypatch, state, checks):
+    from nikki.automation import ui_automation
+    from nikki.perception import win32_windows
+
+    # No open terminal window -> failed even when handler returned ok=True
+    monkeypatch.setattr(win32_windows, "find_windows", lambda _q: [])
+    monkeypatch.setattr(win32_windows, "list_windows", lambda: [])
+    res_missing = everyday.dispatch_checked(state, "in terminal run pytest", dispatch=lambda *a, **k: _result(detail="pytest"))
+    assert res_missing.status == "failed"
+    assert "terminal" in res_missing.detail
+
+    # Open terminal with observable UIA buffer change -> ok
+    term_win = SimpleNamespace(hwnd=303, title="PowerShell", process="powershell.exe", pid=12, class_name="CASCADIA", minimized=False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [term_win] if q == "powershell" else [])
+    monkeypatch.setattr(ui_automation, "available", lambda: True)
+    outputs = iter([
+        SimpleNamespace(ok=True, data={"text": "PS> "}),
+        SimpleNamespace(ok=True, data={"text": "PS> pytest\n1 passed"}),
+    ])
+    monkeypatch.setattr(ui_automation, "inspect_window", lambda _w: next(outputs))
+    res_ok = everyday.dispatch_checked(state, "in terminal run pytest", dispatch=lambda *a, **k: _result(detail="pytest"))
+    assert res_ok.status == "ok"
+
+    # Open terminal without readable UIA output -> unknown (not silently ok)
+    monkeypatch.setattr(ui_automation, "available", lambda: False)
+    status_unk, _ = everyday.verify("TERMINAL_EXECUTE", {}, _result(detail="pytest"), state)
+    assert status_unk == "unknown"
+
+    # Explicit exit_code in result data
+    assert everyday.verify("TERMINAL_EXECUTE", {}, SimpleNamespace(ok=True, detail="pytest", data={"exit_code": 0}), state) == ("ok", "")
+    st_err, msg_err = everyday.verify("TERMINAL_EXECUTE", {}, SimpleNamespace(ok=True, detail="pytest", data={"exit_code": 2}), state)
+    assert st_err == "failed" and "2" in msg_err

@@ -14,6 +14,11 @@ MAX_OUTPUT_CHARS = 4000
 _DEFAULT_TIMEOUT_S = 30
 _MIN_TIMEOUT_S = 0.05
 _MAX_TIMEOUT_S = 300.0
+DEFAULT_SANDBOX_IMAGE = "nikki-sandbox:latest"
+SANDBOX_CONTAINER_NAME = "nikki-sandbox"
+SANDBOX_WORKDIR = "/workspace"
+_SANDBOX_MODES = frozenset({"local", "docker"})
+_SANDBOX_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$")
 
 _RISK_RANK = {
     "read": 0,
@@ -439,33 +444,102 @@ def _resolve_confined_cwd(cwd: str) -> tuple[Optional[Path], str]:
     return resolved, ""
 
 
-def shell_exec(command: str, *, cwd: str = "", timeout_s: int = _DEFAULT_TIMEOUT_S) -> dict:
+def shell_sandbox() -> str:
+    """Return the configured default shell execution sandbox ('local' or 'docker')."""
+    return "docker" if os.getenv("NIKKI_AGENT_SANDBOX", "").strip().lower() == "docker" else "local"
+
+
+def sandbox_image() -> tuple[Optional[str], str]:
+    """Return the validated Docker sandbox image name or an error message."""
+    raw = os.getenv("NIKKI_SANDBOX_IMAGE", "").strip()
+    if not raw:
+        return DEFAULT_SANDBOX_IMAGE, ""
+    if not _SANDBOX_IMAGE_RE.fullmatch(raw):
+        return None, f"Invalid NIKKI_SANDBOX_IMAGE value: {raw!r}."
+    return raw, ""
+
+
+def build_docker_command(
+    command: str,
+    cwd: Path,
+    *,
+    image: str = DEFAULT_SANDBOX_IMAGE,
+    container_name: str = SANDBOX_CONTAINER_NAME,
+    use_exec: bool = False,
+) -> list[str]:
+    """Build a hardened, shell=False Docker invocation for running a command in nikki-sandbox."""
+    env_flags = [
+        "-e", "CI=true",
+        "-e", "FORCE_COLOR=0",
+        "-e", "NO_COLOR=1",
+    ]
+    if use_exec:
+        return [
+            "docker",
+            "exec",
+            "-u", "10001:10001",
+            "-w", SANDBOX_WORKDIR,
+            *env_flags,
+            container_name,
+            "/bin/sh",
+            "-c",
+            str(command),
+        ]
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--label", f"nikki.service={container_name}",
+        "--user", "10001:10001",
+        "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges:true",
+        "--memory", "1024m",
+        "--cpus", "2",
+        "--pids-limit", "256",
+        "--add-host", "host.docker.internal:host-gateway",
+        "-w", SANDBOX_WORKDIR,
+        "-v", f"{cwd}:{SANDBOX_WORKDIR}",
+        *env_flags,
+        image,
+        "/bin/sh",
+        "-c",
+        str(command),
+    ]
+
+
+def _error_result(cwd: str, error: str, *, timed_out: bool = False, stdout: object = "", stderr: object = "") -> dict:
+    return {
+        "ok": False,
+        "exit_code": -1,
+        "stdout": _cap_output(stdout),
+        "stderr": _cap_output(stderr),
+        "cwd": cwd,
+        "timed_out": timed_out,
+        "verified": False,
+        "error": error,
+    }
+
+
+def shell_exec(
+    command: str,
+    *,
+    cwd: str = "",
+    timeout_s: int = _DEFAULT_TIMEOUT_S,
+    sandbox: Optional[str] = None,
+) -> dict:
     """Execute a shell command confined to allowed folders/project roots."""
     tier = classify_shell_command(command)
     if tier == "forbidden":
-        return {
-            "ok": False,
-            "exit_code": -1,
-            "stdout": "",
-            "stderr": "",
-            "cwd": str(cwd or ""),
-            "timed_out": False,
-            "verified": False,
-            "error": "Command is forbidden by safety policy.",
-        }
+        return _error_result(str(cwd or ""), "Command is forbidden by safety policy.")
+
+    mode = shell_sandbox() if sandbox is None or not str(sandbox).strip() else str(sandbox).strip().lower()
+    if mode not in _SANDBOX_MODES:
+        return _error_result(str(cwd or ""), f"Unsupported sandbox mode '{sandbox}'. Expected 'local' or 'docker'.")
 
     resolved_cwd, cwd_err = _resolve_confined_cwd(cwd)
     if resolved_cwd is None:
-        return {
-            "ok": False,
-            "exit_code": -1,
-            "stdout": "",
-            "stderr": "",
-            "cwd": str(cwd or ""),
-            "timed_out": False,
-            "verified": False,
-            "error": cwd_err,
-        }
+        return _error_result(str(cwd or ""), cwd_err)
 
     try:
         timeout = max(_MIN_TIMEOUT_S, min(_MAX_TIMEOUT_S, float(timeout_s)))
@@ -473,10 +547,20 @@ def shell_exec(command: str, *, cwd: str = "", timeout_s: int = _DEFAULT_TIMEOUT
         timeout = float(_DEFAULT_TIMEOUT_S)
 
     env = {**os.environ, "CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"}
+    if mode == "docker":
+        image, image_err = sandbox_image()
+        if image is None:
+            return _error_result(str(resolved_cwd), image_err)
+        target: object = build_docker_command(str(command), resolved_cwd, image=image)
+        use_shell = False
+    else:
+        target = str(command)
+        use_shell = True
+
     try:
         proc = subprocess.run(
-            str(command),
-            shell=True,
+            target,
+            shell=use_shell,
             cwd=str(resolved_cwd),
             capture_output=True,
             text=True,
@@ -486,27 +570,15 @@ def shell_exec(command: str, *, cwd: str = "", timeout_s: int = _DEFAULT_TIMEOUT
             env=env,
         )
     except subprocess.TimeoutExpired as exc:
-        return {
-            "ok": False,
-            "exit_code": -1,
-            "stdout": _cap_output(exc.stdout),
-            "stderr": _cap_output(exc.stderr),
-            "cwd": str(resolved_cwd),
-            "timed_out": True,
-            "verified": False,
-            "error": f"Command timed out after {timeout_s}s.",
-        }
+        return _error_result(
+            str(resolved_cwd),
+            f"Command timed out after {timeout_s}s.",
+            timed_out=True,
+            stdout=exc.stdout,
+            stderr=exc.stderr,
+        )
     except OSError as exc:
-        return {
-            "ok": False,
-            "exit_code": -1,
-            "stdout": "",
-            "stderr": "",
-            "cwd": str(resolved_cwd),
-            "timed_out": False,
-            "verified": False,
-            "error": f"Failed to execute command: {exc}",
-        }
+        return _error_result(str(resolved_cwd), f"Failed to execute command: {exc}")
 
     stdout = _cap_output(proc.stdout)
     stderr = _cap_output(proc.stderr)

@@ -40,10 +40,26 @@ def test_docker_state_reports_a_slow_daemon():
 
 def test_status_reads_both_json_shapes_and_marks_the_rest_stopped():
     lines = "\n".join(json.dumps(r) for r in [{"Service": "nikki-browser", "State": "running"}])
-    assert ds.status(FakeDocker(ps=lines)) == {"nikki-browser": "running", "nikki-search": "stopped"}
-    array = json.dumps([{"Service": "nikki-search", "State": "running"}, {"Service": "nikki-browser", "State": "exited"}])
-    assert ds.status(FakeDocker(ps=array)) == {"nikki-browser": "stopped", "nikki-search": "running"}
-    assert ds.status(FakeDocker(ps="")) == {"nikki-browser": "stopped", "nikki-search": "stopped"}
+    assert ds.status(FakeDocker(ps=lines)) == {
+        "nikki-browser": "running",
+        "nikki-search": "stopped",
+        "nikki-sandbox": "stopped",
+    }
+    array = json.dumps([
+        {"Service": "nikki-search", "State": "running"},
+        {"Service": "nikki-browser", "State": "exited"},
+        {"Service": "nikki-sandbox", "State": "running"},
+    ])
+    assert ds.status(FakeDocker(ps=array)) == {
+        "nikki-browser": "stopped",
+        "nikki-search": "running",
+        "nikki-sandbox": "running",
+    }
+    assert ds.status(FakeDocker(ps="")) == {
+        "nikki-browser": "stopped",
+        "nikki-search": "stopped",
+        "nikki-sandbox": "stopped",
+    }
 
 
 def test_start_and_stop_name_one_service_in_the_compose_file():
@@ -72,3 +88,46 @@ def test_compose_file_ships_with_both_services_bound_to_this_pc():
         assert f"{name}:" in text
     assert '"127.0.0.1:3100:3100"' in text and '"127.0.0.1:8080:8080"' in text
     assert "0.0.0.0:" not in text.replace("--host 0.0.0.0", "")
+
+
+def test_sandbox_lifecycle_helpers_and_alias():
+    fake = FakeDocker(ps=json.dumps([{"Service": "nikki-sandbox", "State": "running"}]))
+    assert ds.sandbox_status(fake) == "running"
+    assert "--profile" in fake.calls[-1] and "sandbox" in fake.calls[-1]
+
+    assert ds.sandbox_status(FakeDocker(ps="")) == "stopped"
+
+    assert ds.start_sandbox(fake) == (True, "Execution sandbox is running.")
+    assert fake.calls[-1][4:] == ["--profile", "sandbox", "up", "-d", "nikki-sandbox"]
+
+    assert ds.stop_sandbox(fake) == (True, "Execution sandbox stopped.")
+    assert fake.calls[-1][4:] == ["--profile", "sandbox", "stop", "nikki-sandbox"]
+
+    assert ds.start("sandbox", fake) == (True, "Execution sandbox is running.")
+    assert fake.calls[-1][4:] == ["--profile", "sandbox", "up", "-d", "nikki-sandbox"]
+
+    assert ds.stop("sandbox", fake) == (True, "Execution sandbox stopped.")
+    assert fake.calls[-1][4:] == ["--profile", "sandbox", "stop", "nikki-sandbox"]
+
+
+def test_sandbox_dockerfile_and_compose_hardening():
+    compose = ds.compose_file()
+    assert compose is not None
+    dockerfile = compose.parent / "sandbox.Dockerfile"
+    assert dockerfile.is_file()
+    df_text = dockerfile.read_text(encoding="utf-8")
+    assert "FROM python:3.11-slim" in df_text
+    assert "nodejs" in df_text and "npm" in df_text
+    assert "useradd" in df_text and "nikki" in df_text
+    assert "\nUSER nikki\n" in df_text
+    assert "\nUSER root" not in df_text
+
+    compose_text = compose.read_text(encoding="utf-8")
+    sandbox_section = compose_text.split("nikki-sandbox:", 1)[1].split("\nconfigs:", 1)[0]
+    assert "profiles:" in sandbox_section and "- sandbox" in sandbox_section
+    assert "cap_drop:" in sandbox_section and "- ALL" in sandbox_section
+    assert "no-new-privileges:true" in sandbox_section
+    assert "mem_limit:" in sandbox_section and "cpus:" in sandbox_section and "pids_limit:" in sandbox_section
+    assert 'user: "10001:10001"' in sandbox_section
+    assert "HTTP_PROXY:" in sandbox_section and "HTTPS_PROXY:" in sandbox_section
+    assert "host.docker.internal" in sandbox_section

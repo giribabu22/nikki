@@ -285,3 +285,98 @@ def test_dev_tools_vitest_and_unsafe_target(tmp_path, monkeypatch):
     bad = json.loads(dev_tools_server.run_project_tests("foo.spec.ts; rm -rf /", project_dir=str(vite_dir)))
     assert bad["ok"] is False
     assert "unsafe" in bad["summary"].lower()
+
+
+def test_shell_exec_docker_sandbox_invocation_and_caps(confined_env, monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append((cmd, kw))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout="X" * 5000,
+            stderr="Y" * 5000,
+        )
+
+    monkeypatch.setattr(shell.subprocess, "run", fake_run)
+    cwd = confined_env["nest_app"]
+    res = shell.shell_exec("pytest -q", cwd=str(cwd), timeout_s=15, sandbox="docker")
+
+    assert res["ok"] is True
+    assert res["exit_code"] == 0
+    assert res["verified"] is True
+    assert res["cwd"] == str(cwd.resolve())
+    assert len(res["stdout"]) <= shell.MAX_OUTPUT_CHARS
+    assert len(res["stderr"]) <= shell.MAX_OUTPUT_CHARS
+    assert "truncated" in res["stdout"]
+    assert "truncated" in res["stderr"]
+
+    assert len(seen) == 1
+    docker_cmd, kw = seen[0]
+    assert kw["shell"] is False
+    assert kw["timeout"] == 15.0
+    assert docker_cmd[:3] == ["docker", "run", "--rm"]
+    assert "--cap-drop" in docker_cmd and "ALL" in docker_cmd
+    assert "no-new-privileges:true" in docker_cmd
+    assert "--user" in docker_cmd and "10001:10001" in docker_cmd
+    assert f"{cwd.resolve()}:/workspace" in docker_cmd
+    assert shell.DEFAULT_SANDBOX_IMAGE in docker_cmd
+    assert docker_cmd[-3:] == ["/bin/sh", "-c", "pytest -q"]
+
+
+def test_shell_exec_docker_sandbox_env_overrides_and_validation(confined_env, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        shell.subprocess,
+        "run",
+        lambda cmd, **kw: (seen.append((cmd, kw)), subprocess.CompletedProcess(cmd, 0, "ok\n", ""))[1],
+    )
+    cwd = confined_env["nest_app"]
+
+    monkeypatch.setenv("NIKKI_AGENT_SANDBOX", "docker")
+    monkeypatch.setenv("NIKKI_SANDBOX_IMAGE", "custom/nikki-sandbox:v2")
+    res_env = shell.shell_exec("ls -la", cwd=str(cwd))
+    assert res_env["ok"] is True
+    assert isinstance(seen[-1][0], list) and "custom/nikki-sandbox:v2" in seen[-1][0]
+
+    # Explicit sandbox="local" overrides NIKKI_AGENT_SANDBOX=docker
+    res_local = shell.shell_exec("ls -la", cwd=str(cwd), sandbox="local")
+    assert res_local["ok"] is True
+    assert seen[-1][0] == "ls -la" and seen[-1][1]["shell"] is True
+
+    # Dangerous commands and invalid images or sandbox modes fail closed without subprocess.run
+    seen.clear()
+    forbidden = shell.shell_exec("rm -rf /", cwd=str(cwd), sandbox="docker")
+    assert forbidden["ok"] is False and "forbidden" in forbidden["error"].lower()
+
+    bad_mode = shell.shell_exec("ls -la", cwd=str(cwd), sandbox="podman")
+    assert bad_mode["ok"] is False and "unsupported sandbox" in bad_mode["error"].lower()
+
+    monkeypatch.setenv("NIKKI_SANDBOX_IMAGE", "--privileged evil")
+    bad_img = shell.shell_exec("ls -la", cwd=str(cwd), sandbox="docker")
+    assert bad_img["ok"] is False and "NIKKI_SANDBOX_IMAGE" in bad_img["error"]
+    assert seen == []
+
+
+def test_shell_exec_docker_timeout_and_exec_builder(confined_env, monkeypatch):
+    cwd = confined_env["nest_app"]
+    exec_cmd = shell.build_docker_command("npm test", cwd.resolve(), use_exec=True)
+    assert exec_cmd[:2] == ["docker", "exec"]
+    assert "nikki-sandbox" in exec_cmd
+    assert exec_cmd[-3:] == ["/bin/sh", "-c", "npm test"]
+
+    def fake_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"], output=b"out", stderr=b"err")
+
+    monkeypatch.setattr(shell.subprocess, "run", fake_timeout)
+    res = shell.shell_exec("pytest", cwd=str(cwd), timeout_s=3, sandbox="docker")
+    assert res["ok"] is False and res["timed_out"] is True
+    assert res["stdout"] == "out" and res["stderr"] == "err"
+
+    def fake_missing(*args, **kwargs):
+        raise FileNotFoundError("docker")
+
+    monkeypatch.setattr(shell.subprocess, "run", fake_missing)
+    missing = shell.shell_exec("pytest", cwd=str(cwd), sandbox="docker")
+    assert missing["ok"] is False and "Failed to execute" in missing["error"]

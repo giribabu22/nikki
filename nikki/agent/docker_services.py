@@ -11,7 +11,14 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
-SERVICES = {"nikki-browser": "Isolated browser", "nikki-search": "Search (SearXNG)"}
+SERVICES = {
+    "nikki-browser": "Isolated browser",
+    "nikki-search": "Search (SearXNG)",
+    "nikki-sandbox": "Execution sandbox",
+}
+SANDBOX_SERVICE = "nikki-sandbox"
+_SERVICE_ALIASES = {"sandbox": SANDBOX_SERVICE}
+_SERVICE_PROFILES = {SANDBOX_SERVICE: "sandbox"}
 SEARXNG_URL = "http://localhost:8080"
 _COMPOSE = Path("infrastructure") / "docker" / "docker-compose.yml"
 
@@ -75,9 +82,18 @@ def _compose(run: Runner, *args: str, timeout: float) -> tuple[int, str, str]:
 
 
 def status(run: Runner = run_command) -> dict[str, str]:
-    code, out, _err = _compose(run, "ps", "-a", "--format", "json", timeout=30)
+    code, out, _err = _compose(run, "--profile", "sandbox", "ps", "-a", "--format", "json", timeout=30)
     found = _parse_ps(out) if code == 0 else {}
     return {name: ("running" if found.get(name) == "running" else "stopped") for name in SERVICES}
+
+
+def _resolve_service(service: str) -> str:
+    return _SERVICE_ALIASES.get(service, service)
+
+
+def _profile_args(service: str) -> list[str]:
+    profile = _SERVICE_PROFILES.get(service)
+    return ["--profile", profile] if profile else []
 
 
 def _check(service: str) -> Optional[str]:
@@ -89,11 +105,12 @@ def _check(service: str) -> Optional[str]:
 
 
 def start(service: str, run: Runner = run_command) -> tuple[bool, str]:
+    service = _resolve_service(service)
     problem = _check(service)
     if problem:
         return False, problem
     try:
-        code, _out, err = _compose(run, "up", "-d", service, timeout=900)
+        code, _out, err = _compose(run, *_profile_args(service), "up", "-d", service, timeout=900)
     except subprocess.TimeoutExpired:
         return False, f"{SERVICES[service]} took too long to start; the first start downloads it."
     if code != 0:
@@ -103,17 +120,30 @@ def start(service: str, run: Runner = run_command) -> tuple[bool, str]:
 
 
 def stop(service: str, run: Runner = run_command) -> tuple[bool, str]:
+    service = _resolve_service(service)
     problem = _check(service)
     if problem:
         return False, problem
     try:
-        code, _out, err = _compose(run, "stop", service, timeout=120)
+        code, _out, err = _compose(run, *_profile_args(service), "stop", service, timeout=120)
     except subprocess.TimeoutExpired:
         return False, f"{SERVICES[service]} didn't stop in time."
     if code != 0:
         last = (err.strip().splitlines() or ["no details"])[-1]
         return False, f"{SERVICES[service]} didn't stop: {last[:200]}"
     return True, f"{SERVICES[service]} stopped."
+
+
+def sandbox_status(run: Runner = run_command) -> str:
+    return status(run).get(SANDBOX_SERVICE, "stopped")
+
+
+def start_sandbox(run: Runner = run_command) -> tuple[bool, str]:
+    return start(SANDBOX_SERVICE, run=run)
+
+
+def stop_sandbox(run: Runner = run_command) -> tuple[bool, str]:
+    return stop(SANDBOX_SERVICE, run=run)
 
 
 def browser_state_path() -> Path:

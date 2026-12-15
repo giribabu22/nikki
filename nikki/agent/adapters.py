@@ -133,8 +133,97 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     ),
     "app_send_keys": _fn(
         "app_send_keys", "Send keystrokes directly to an application window (asks first).",
-        {"window": {"type": "string"}, "text": {"type": "string"}},
+        {
+            "window": {"type": "string"},
+            "text": {"type": "string"},
+            "press_enter": {"type": "boolean", "description": "Press Enter after sending the text"},
+        },
         ["window", "text"],
+    ),
+    "app_snapshot": _fn(
+        "app_snapshot",
+        "Capture a snapshot of the foreground or named application window (controls, OCR text, and screenshot).",
+        {"window": {"type": "string", "description": "Optional window title or app name (defaults to active window)"}},
+    ),
+    "app_screenshot": _fn(
+        "app_screenshot",
+        "Capture a screenshot of the foreground or named application window.",
+        {"window": {"type": "string", "description": "Optional window title or app name (defaults to active window)"}},
+    ),
+    "mouse_click": _fn(
+        "mouse_click",
+        "Click at logical screen coordinates (optionally within a target window; asks first under strict policy).",
+        {
+            "x": {"type": "integer", "description": "Logical X coordinate"},
+            "y": {"type": "integer", "description": "Logical Y coordinate"},
+            "button": {"type": "string", "enum": ["left", "right", "middle"]},
+            "clicks": {"type": "integer", "description": "Number of clicks (default 1)"},
+            "window": {"type": "string", "description": "Optional target window title or app name"},
+        },
+        ["x", "y"],
+    ),
+    "mouse_double_click": _fn(
+        "mouse_double_click",
+        "Double-click at logical screen coordinates (optionally within a target window; asks first under strict policy).",
+        {
+            "x": {"type": "integer", "description": "Logical X coordinate"},
+            "y": {"type": "integer", "description": "Logical Y coordinate"},
+            "window": {"type": "string", "description": "Optional target window title or app name"},
+        },
+        ["x", "y"],
+    ),
+    "mouse_drag": _fn(
+        "mouse_drag",
+        "Drag the mouse from (x1, y1) to (x2, y2) in logical screen coordinates.",
+        {
+            "x1": {"type": "integer"},
+            "y1": {"type": "integer"},
+            "x2": {"type": "integer"},
+            "y2": {"type": "integer"},
+            "window": {"type": "string", "description": "Optional target window title or app name"},
+        },
+        ["x1", "y1", "x2", "y2"],
+    ),
+    "mouse_scroll": _fn(
+        "mouse_scroll",
+        "Scroll the mouse wheel at logical screen coordinates (positive = up, negative = down).",
+        {
+            "x": {"type": "integer"},
+            "y": {"type": "integer"},
+            "delta": {"type": "integer", "description": "Non-zero scroll amount"},
+            "window": {"type": "string", "description": "Optional target window title or app name"},
+        },
+        ["x", "y", "delta"],
+    ),
+    "write_file": _fn(
+        "write_file",
+        "Write text to a file inside allowed folders or configured project roots.",
+        {
+            "path": {"type": "string", "description": "File path (relative to home or absolute inside allowed roots)"},
+            "content": {"type": "string", "description": "Text content to write"},
+            "overwrite": {"type": "boolean", "description": "Replace existing file if it exists (asks first)"},
+        },
+        ["path", "content"],
+    ),
+    "edit_file": _fn(
+        "edit_file",
+        "Replace a unique exact text match in an existing file inside allowed folders or project roots (asks first).",
+        {
+            "path": {"type": "string", "description": "File path to edit"},
+            "old_text": {"type": "string", "description": "Exact text to find (must match once)"},
+            "new_text": {"type": "string", "description": "Replacement text"},
+        },
+        ["path", "old_text", "new_text"],
+    ),
+    "shell_exec": _fn(
+        "shell_exec",
+        "Run a shell command confined to allowed folders or project roots (read-only runs directly; mutating/build commands ask first).",
+        {
+            "command": {"type": "string", "description": "Shell command to run"},
+            "cwd": {"type": "string", "description": "Optional working directory inside allowed roots"},
+            "timeout_s": {"type": "integer", "description": "Timeout in seconds (default 30)"},
+        },
+        ["command"],
     ),
     "clipboard_read": _fn("clipboard_read", "Read the current text on the clipboard."),
     "clipboard_write": _fn(
@@ -150,6 +239,57 @@ FINISH_SCHEMA = _fn(
      "success": {"type": "boolean"}},
     ["summary", "success"],
 )
+
+
+def _cap_for_model(text: str, limit: int = 2000) -> str:
+    body = str(text or "")
+    if len(body) <= limit:
+        return body
+    suffix = "\n...[truncated]"
+    return body[: max(0, limit - len(suffix))] + suffix
+
+
+def _snapshot_for_model(data: dict[str, Any], window: str = "") -> str:
+    summary = str(data.get("summary") or "").strip()
+    if summary:
+        b64 = str(data.get("screenshot_b64") or data.get("image_b64") or "")
+        if (b64 and b64 in summary) or "data:image" in summary:
+            summary = ""
+    if not summary:
+        app_label = str(
+            data.get("app")
+            or data.get("foreground_app")
+            or data.get("window_title")
+            or data.get("window")
+            or window
+            or "Desktop"
+        )
+        parts = [f"App: {app_label}"]
+        controls_summary = str(data.get("controls_summary") or "").strip()
+        if controls_summary:
+            parts.append(f"Controls:\n{controls_summary}")
+        ocr_text = str(data.get("ocr_text") or "").strip()
+        if ocr_text:
+            parts.append(f"OCR text:\n{ocr_text[:600]}")
+        summary = "\n".join(parts)
+    return _cap_for_model(summary, 2000)
+
+
+def _shell_for_model(data: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if data.get("timed_out"):
+        parts.append(str(data.get("error") or "Command timed out."))
+    elif not data.get("ok"):
+        parts.append(str(data.get("error") or f"Command exited with code {data.get('exit_code')}."))
+    else:
+        parts.append(f"Command succeeded (exit code {data.get('exit_code', 0)}).")
+    stdout = str(data.get("stdout") or "").strip()
+    stderr = str(data.get("stderr") or "").strip()
+    if stdout:
+        parts.append("stdout:\n" + _cap_for_model(stdout, 1200))
+    if stderr:
+        parts.append("stderr:\n" + _cap_for_model(stderr, 600))
+    return _cap_for_model("\n".join(parts), 2000)
 
 
 def to_outcome(raw: Any) -> ToolOutcome:
@@ -232,9 +372,13 @@ class WindowsAdapter:
         tools: Iterable[str] = (),
         local: Iterable[str] = (
             "move_file", "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
+            "write_file", "edit_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
+            "app_snapshot", "app_screenshot",
+            "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
             "clipboard_read", "clipboard_write",
+            "shell_exec",
         ),
     ) -> None:
         self._client = client
@@ -288,6 +432,20 @@ class WindowsAdapter:
         }
         return fp, ToolOutcome(True, f"{title or target} ({proc})", fp)
 
+    def snapshot(self, window: str = "") -> ToolOutcome:
+        args = {"window": window} if window else {}
+        action = AgentAction(self.name, "app_snapshot", args)
+        if "app_snapshot" in self.local:
+            return self.call(action)
+        return self._local(action)
+
+    def screenshot(self, window: str = "") -> ToolOutcome:
+        args = {"window": window} if window else {}
+        action = AgentAction(self.name, "app_screenshot", args)
+        if "app_screenshot" in self.local:
+            return self.call(action)
+        return self._local(action)
+
     def _local(self, action: AgentAction) -> ToolOutcome:
         from nikki.agent import files
         from nikki.agent.browser_session import AgentError
@@ -317,9 +475,28 @@ class WindowsAdapter:
             if action.tool == "recycle_file":
                 data = files.recycle_file(str(args.get("path") or ""))
                 return ToolOutcome(True, f"Sent {data['file']} to the Recycle Bin.", data)
+            if action.tool == "write_file":
+                content = "" if args.get("content") is None else str(args.get("content"))
+                data = files.write_file(
+                    str(args.get("path") or ""),
+                    content,
+                    overwrite=bool(args.get("overwrite", False)),
+                )
+                verb = "Overwrote" if data.get("overwritten") else "Wrote"
+                return ToolOutcome(True, f"{verb} {data['file']} ({data.get('bytes', 0)} bytes).", data)
+            if action.tool == "edit_file":
+                new_text = "" if args.get("new_text") is None else str(args.get("new_text"))
+                data = files.edit_file(
+                    str(args.get("path") or ""),
+                    str(args.get("old_text") or ""),
+                    new_text,
+                )
+                return ToolOutcome(True, f"Edited {data['file']} ({data.get('replacements', 1)} replacement(s)).", data)
             if action.tool in (
                 "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
                 "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
+                "app_snapshot", "app_screenshot",
+                "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
             ):
                 from nikki.agent import apps
 
@@ -374,13 +551,98 @@ class WindowsAdapter:
                     keys = raw_keys if isinstance(raw_keys, list) else str(raw_keys or "")
                     data = apps.app_hotkey(str(args.get("window") or ""), keys)
                     summary = str(data.get("summary") or "").strip()
-                    msg = summary or f"Pressed hotkey in {data.get('window', args.get('window'))}."
+                    msg = summary or str(data.get("evidence") or "").strip() or f"Pressed hotkey in {data.get('window', args.get('window'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_send_keys":
-                    data = apps.app_send_keys(str(args.get("window") or ""), str(args.get("text") or ""))
+                    win = str(args.get("window") or "")
+                    txt = str(args.get("text") or "")
+                    if "press_enter" in inspect.signature(apps.app_send_keys).parameters:
+                        data = apps.app_send_keys(win, txt, press_enter=bool(args.get("press_enter", False)))
+                    else:
+                        data = apps.app_send_keys(win, txt)
                     summary = str(data.get("summary") or "").strip()
-                    msg = summary or f"Sent keys to {data.get('window', args.get('window'))}."
+                    msg = summary or str(data.get("evidence") or "").strip() or f"Sent keys to {data.get('window', win)}."
                     return ToolOutcome(True, msg, data)
+                if action.tool == "app_snapshot":
+                    win = str(args.get("window") or "")
+                    data = apps.app_snapshot(win)
+                    return ToolOutcome(True, _snapshot_for_model(data, win), data)
+                if action.tool == "app_screenshot":
+                    win = str(args.get("window") or "")
+                    data = apps.app_screenshot(win)
+                    b64 = str(data.get("screenshot_b64") or data.get("image_b64") or "")
+                    label = str(
+                        data.get("window_title")
+                        or data.get("app")
+                        or data.get("foreground_app")
+                        or data.get("window")
+                        or win
+                        or "screen"
+                    )
+                    if b64:
+                        size = data.get("bytes")
+                        msg = (
+                            f"Captured screenshot of {label} ({size} bytes)."
+                            if size is not None
+                            else f"Captured screenshot of {label}."
+                        )
+                    else:
+                        msg = f"Screenshot of {label} was empty."
+                    return ToolOutcome(True, msg, data)
+                if action.tool == "mouse_click":
+                    btn = "left" if args.get("button") is None else str(args.get("button"))
+                    clicks = 1 if args.get("clicks") is None else args.get("clicks")
+                    win = str(args.get("window") or "")
+                    data = apps.mouse_click(args.get("x"), args.get("y"), button=btn, clicks=clicks, window=win)
+                    where = f" in {data['window']}" if data.get("window") else ""
+                    return ToolOutcome(
+                        True,
+                        f"Clicked {data.get('button', btn)} button at ({data.get('x')}, {data.get('y')}){where}.",
+                        data,
+                    )
+                if action.tool == "mouse_double_click":
+                    win = str(args.get("window") or "")
+                    data = apps.mouse_click(args.get("x"), args.get("y"), button="left", clicks=2, window=win)
+                    where = f" in {data['window']}" if data.get("window") else ""
+                    return ToolOutcome(
+                        True,
+                        f"Double-clicked at ({data.get('x')}, {data.get('y')}){where}.",
+                        data,
+                    )
+                if action.tool == "mouse_drag":
+                    win = str(args.get("window") or "")
+                    data = apps.mouse_drag(args.get("x1"), args.get("y1"), args.get("x2"), args.get("y2"), window=win)
+                    where = f" in {data['window']}" if data.get("window") else ""
+                    return ToolOutcome(
+                        True,
+                        f"Dragged from ({data.get('x1')}, {data.get('y1')}) to ({data.get('x2')}, {data.get('y2')}){where}.",
+                        data,
+                    )
+                if action.tool == "mouse_scroll":
+                    win = str(args.get("window") or "")
+                    data = apps.mouse_scroll(args.get("x"), args.get("y"), args.get("delta"), window=win)
+                    where = f" in {data['window']}" if data.get("window") else ""
+                    return ToolOutcome(
+                        True,
+                        f"Scrolled {data.get('delta')} at ({data.get('x')}, {data.get('y')}){where}.",
+                        data,
+                    )
+            if action.tool == "shell_exec":
+                from nikki.agent import shell
+
+                cmd = str(args.get("command") or "")
+                cwd = str(args.get("cwd") or "")
+                timeout_s = 30 if args.get("timeout_s") is None else args.get("timeout_s")
+                data = shell.shell_exec(cmd, cwd=cwd, timeout_s=timeout_s)
+                ok = bool(data.get("ok"))
+                err = None
+                if not ok:
+                    err = (
+                        "timeout"
+                        if data.get("timed_out")
+                        else (str(data.get("error") or "") or f"exit_code_{data.get('exit_code')}")
+                    )
+                return ToolOutcome(ok, _shell_for_model(data), data, err)
             if action.tool == "clipboard_read":
                 from nikki.agent import apps
 

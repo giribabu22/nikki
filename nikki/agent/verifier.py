@@ -106,7 +106,9 @@ class Verifier:
             return Verification(Verdict.FAILED, outcome.error or "the action failed")
         if action.adapter == "windows":
             return self._windows(action, outcome, decision_class, before or {})
-        if action.adapter in ("files", "apps"):
+        if action.adapter in ("files", "apps", "shell"):
+            if action.tool == "move_file":
+                return self._windows(action, outcome, decision_class, before or {})
             return self._local_adapter(action, outcome, decision_class)
         if action.adapter == "user_browser" or action.tool.startswith("mybrowser_"):
             return self._user_browser(action, outcome, decision_class, page)
@@ -252,9 +254,13 @@ class Verifier:
             return Verification(Verdict.VERIFIED, f"moved to {dest}")
         if (outcome.data or {}).get("verified") is not None or action.tool in (
             "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
+            "write_file", "edit_file",
             "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
+            "app_snapshot", "app_screenshot",
+            "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
             "clipboard_read", "clipboard_write",
+            "shell_exec",
         ):
             return self._local_adapter(action, outcome, decision_class)
         from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
@@ -265,16 +271,87 @@ class Verifier:
 
     def _local_adapter(self, action: AgentAction, outcome: ToolOutcome, decision_class: ActionClass) -> Verification:
         data = outcome.data or {}
+        if action.tool in ("app_hotkey", "app_send_keys"):
+            if data.get("sent") is False:
+                return Verification(Verdict.FAILED, str(data.get("evidence") or "keys were not delivered"))
+            if data.get("verified") is True:
+                return Verification(
+                    Verdict.VERIFIED,
+                    str(data.get("evidence") or f"sent input to {data.get('window') or 'window'}"),
+                )
+            if data.get("verified") is False:
+                return Verification(
+                    Verdict.UNCERTAIN,
+                    str(data.get("evidence") or "input delivery could not be confirmed"),
+                )
+            if data.get("sent") is True:
+                return Verification(Verdict.VERIFIED, f"sent input to {data.get('window') or 'window'}")
+            return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "input delivery not confirmed"))
+        if action.tool == "shell_exec":
+            if data.get("timed_out"):
+                return Verification(Verdict.FAILED, str(data.get("error") or "shell command timed out"))
+            exit_code = data.get("exit_code")
+            if isinstance(exit_code, bool) or exit_code is None:
+                return Verification(Verdict.UNCERTAIN, "shell command exit code missing")
+            if int(exit_code) != 0:
+                return Verification(Verdict.FAILED, str(data.get("error") or f"command exited with code {exit_code}"))
+            if data.get("verified") is True:
+                return Verification(Verdict.VERIFIED, "command exited with code 0")
+            return Verification(
+                Verdict.UNCERTAIN,
+                str(data.get("error") or data.get("evidence") or "command was not verified"),
+            )
+        if action.tool in ("mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"):
+            if data.get("verified") is True:
+                if action.tool == "mouse_drag":
+                    return Verification(
+                        Verdict.VERIFIED,
+                        f"dragged from ({data.get('x1')}, {data.get('y1')}) to ({data.get('x2')}, {data.get('y2')})",
+                    )
+                if action.tool == "mouse_scroll":
+                    return Verification(
+                        Verdict.VERIFIED,
+                        f"scrolled {data.get('delta')} at ({data.get('x')}, {data.get('y')})",
+                    )
+                verb = "double-clicked" if action.tool == "mouse_double_click" else "clicked"
+                return Verification(Verdict.VERIFIED, f"{verb} at ({data.get('x')}, {data.get('y')})")
+            if data.get("verified") is False:
+                return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "mouse action was not confirmed"))
+            return Verification(Verdict.UNCERTAIN, "mouse action not confirmed")
+        if action.tool in ("write_file", "edit_file"):
+            if action.tool == "edit_file" and data.get("replacements") == 0:
+                return Verification(Verdict.FAILED, "no replacements were applied")
+            if data.get("verified") is True:
+                verb = "edited" if action.tool == "edit_file" else "wrote"
+                return Verification(Verdict.VERIFIED, f"{verb} {data.get('file') or data.get('path') or 'file'}")
+            if data.get("verified") is False:
+                return Verification(Verdict.FAILED, str(data.get("evidence") or "file change check failed"))
+            return Verification(Verdict.UNCERTAIN, "file change not confirmed")
+        if action.tool == "app_screenshot":
+            if data.get("verified") is False or (
+                ("screenshot_b64" in data or "image_b64" in data)
+                and not (data.get("screenshot_b64") or data.get("image_b64"))
+            ):
+                return Verification(Verdict.FAILED, str(data.get("evidence") or "empty screenshot"))
+            if data.get("screenshot_b64") or data.get("image_b64") or data.get("verified") is True:
+                return Verification(Verdict.VERIFIED, "captured window screenshot")
+            return Verification(Verdict.UNCERTAIN, "screenshot not confirmed")
+        if action.tool == "app_snapshot":
+            if data.get("verified") is False:
+                return Verification(
+                    Verdict.UNCERTAIN,
+                    str(data.get("evidence") or "window snapshot was not confirmed"),
+                )
+            if data.get("verified") is True or any(
+                data.get(k) not in (None, "", [])
+                for k in ("controls_summary", "controls", "ocr_text", "screenshot_b64", "image_b64", "summary", "foreground_app")
+            ):
+                return Verification(Verdict.VERIFIED, "captured window snapshot")
+            return Verification(Verdict.UNCERTAIN, "empty window snapshot")
         if data.get("verified") is True:
             return Verification(Verdict.VERIFIED, str(data.get("evidence") or "verified"))
         if data.get("verified") is False:
             return Verification(Verdict.FAILED, str(data.get("evidence") or "action was not confirmed"))
-        if action.tool in ("app_hotkey", "app_send_keys"):
-            if data.get("sent") is False:
-                return Verification(Verdict.FAILED, "keys were not delivered")
-            if data.get("sent") or data.get("window") or data.get("keys") or data.get("length") is not None:
-                return Verification(Verdict.VERIFIED, f"sent input to {data.get('window') or 'window'}")
-            return Verification(Verdict.UNCERTAIN, "input delivery not confirmed")
         if action.tool == "window_manage":
             target = data.get("window") or data.get("app") or data.get("focused")
             if target or data.get("action"):

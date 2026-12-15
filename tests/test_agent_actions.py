@@ -133,3 +133,192 @@ def test_safe_filename():
     assert safe_filename("../../evil.txt") == "evil.txt"
     assert safe_filename('a<b>:c?.pdf') == "a_b__c_.pdf"
     assert safe_filename("CON.txt").startswith("download_")
+
+
+def test_windows_adapter_schemas_include_wave2_tools_and_press_enter():
+    from nikki.agent.adapters import LOCAL_SCHEMAS, WindowsAdapter
+
+    send_keys_props = LOCAL_SCHEMAS["app_send_keys"]["function"]["parameters"]["properties"]
+    assert send_keys_props["press_enter"]["type"] == "boolean"
+
+    expected = {
+        "app_snapshot",
+        "app_screenshot",
+        "mouse_click",
+        "mouse_double_click",
+        "mouse_drag",
+        "mouse_scroll",
+        "write_file",
+        "edit_file",
+        "shell_exec",
+    }
+    adapter = WindowsAdapter()
+    schema_names = {s["function"]["name"] for s in adapter.tool_schemas()}
+    assert expected.issubset(LOCAL_SCHEMAS.keys())
+    assert expected.issubset(schema_names)
+    for tool_name in expected:
+        assert adapter.handles(tool_name)
+
+
+def test_windows_adapter_snapshot_screenshot_and_send_keys(monkeypatch):
+    from nikki.agent import apps
+    from nikki.agent.adapters import WindowsAdapter
+    from nikki.agent.schemas import AgentAction
+
+    huge_b64 = "A" * 1024
+    monkeypatch.setattr(
+        apps,
+        "app_snapshot",
+        lambda window="": {
+            "window": window or "Notepad",
+            "app": "Notepad",
+            "foreground_app": "notepad",
+            "window_title": "Notepad",
+            "controls_summary": "- Edit: Text Editor",
+            "ocr_text": "hello world",
+            "screenshot_b64": huge_b64,
+            "image_b64": huge_b64,
+            "summary": f"App: Notepad\nControls:\n- Edit: Text Editor\n{huge_b64}",
+            "verified": True,
+        },
+    )
+    monkeypatch.setattr(
+        apps,
+        "app_screenshot",
+        lambda window="": {
+            "window": window or "Notepad",
+            "app": "Notepad",
+            "foreground_app": "notepad",
+            "window_title": "Notepad",
+            "screenshot_b64": huge_b64,
+            "image_b64": huge_b64,
+            "bytes": 768,
+            "verified": True,
+        },
+    )
+    sent_calls = []
+    monkeypatch.setattr(
+        apps,
+        "app_send_keys",
+        lambda window, text, press_enter=False: sent_calls.append((window, text, press_enter))
+        or {"window": window, "length": len(text), "press_enter": press_enter, "verified": True, "evidence": "UI changed"},
+    )
+
+    adapter = WindowsAdapter()
+    snap = adapter.snapshot("Notepad")
+    assert snap.ok is True
+    assert snap.data["screenshot_b64"] == huge_b64
+    assert snap.data["controls_summary"] == "- Edit: Text Editor"
+    assert snap.data["ocr_text"] == "hello world"
+    assert snap.data["foreground_app"] == "notepad"
+    assert huge_b64 not in snap.for_model
+
+    shot = adapter.screenshot("Notepad")
+    assert shot.ok is True
+    assert shot.data["screenshot_b64"] == huge_b64
+    assert shot.data["foreground_app"] == "notepad"
+    assert huge_b64 not in shot.for_model
+    assert "768 bytes" in shot.for_model
+
+    sk = adapter.call(AgentAction("windows", "app_send_keys", {"window": "Notepad", "text": "secret-line", "press_enter": True}))
+    assert sk.ok is True
+    assert sent_calls == [("Notepad", "secret-line", True)]
+    assert "secret-line" not in sk.for_model
+
+
+def test_windows_adapter_mouse_dispatch(monkeypatch):
+    from nikki.agent import apps
+    from nikki.agent.adapters import WindowsAdapter
+    from nikki.agent.browser_session import AgentError
+    from nikki.agent.schemas import AgentAction
+
+    calls = []
+    monkeypatch.setattr(
+        apps,
+        "mouse_click",
+        lambda x, y, button="left", clicks=1, window="": calls.append(("click", x, y, button, clicks, window))
+        or {"x": x, "y": y, "native_x": 999, "native_y": 888, "hwnd": 123, "button": button, "clicks": clicks, "window": window, "verified": True},
+    )
+    monkeypatch.setattr(
+        apps,
+        "mouse_drag",
+        lambda x1, y1, x2, y2, window="": calls.append(("drag", x1, y1, x2, y2, window))
+        or {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "native_from": [1, 2], "native_to": [3, 4], "window": window, "verified": True},
+    )
+    monkeypatch.setattr(
+        apps,
+        "mouse_scroll",
+        lambda x, y, delta, window="": calls.append(("scroll", x, y, delta, window))
+        or {"x": x, "y": y, "native_x": 500, "native_y": 600, "delta": delta, "window": window, "verified": True},
+    )
+
+    adapter = WindowsAdapter()
+    out_click = adapter.call(AgentAction("windows", "mouse_click", {"x": 100, "y": 200, "button": "right", "window": "Notepad"}))
+    assert out_click.ok and "999" not in out_click.for_model and "123" not in out_click.for_model
+
+    out_dbl = adapter.call(AgentAction("windows", "mouse_double_click", {"x": 50, "y": 60, "window": "Notepad"}))
+    assert out_dbl.ok and calls[-1] == ("click", 50, 60, "left", 2, "Notepad")
+
+    out_drag = adapter.call(AgentAction("windows", "mouse_drag", {"x1": 10, "y1": 20, "x2": 30, "y2": 40}))
+    assert out_drag.ok and "native_from" not in out_drag.for_model
+
+    out_scroll = adapter.call(AgentAction("windows", "mouse_scroll", {"x": 10, "y": 20, "delta": -120}))
+    assert out_scroll.ok and "500" not in out_scroll.for_model
+
+    monkeypatch.setattr(apps, "mouse_click", lambda *a, **kw: (_ for _ in ()).throw(AgentError("invalid_coords", "Bad coords")))
+    bad = adapter.call(AgentAction("windows", "mouse_click", {"x": -1, "y": 10}))
+    assert not bad.ok and bad.error == "invalid_coords"
+
+
+def test_windows_adapter_file_write_edit_and_shell_exec(tmp_path, monkeypatch):
+    import sys
+    from nikki.agent import files, shell
+    from nikki.agent.adapters import WindowsAdapter
+    from nikki.agent.schemas import AgentAction
+
+    home = tmp_path / "home"
+    (home / "Documents").mkdir(parents=True)
+    proj = tmp_path / "projects" / "app"
+    proj.mkdir(parents=True)
+    monkeypatch.setattr(files, "home", lambda: home)
+    monkeypatch.setattr(files, "_undo_log_path", lambda: tmp_path / "file_undo.json")
+    monkeypatch.setenv("NIKKI_PROJECTS_DIR", str(tmp_path / "projects"))
+
+    adapter = WindowsAdapter()
+    written = adapter.call(AgentAction("windows", "write_file", {"path": "Documents/note.txt", "content": "SECRET_BODY_TOKEN\nline2"}))
+    assert written.ok and written.data["verified"] is True
+    assert "SECRET_BODY_TOKEN" not in written.for_model
+    assert written.data["undo_id"] not in written.for_model
+
+    blocked_ow = adapter.call(AgentAction("windows", "write_file", {"path": "Documents/note.txt", "content": "new"}))
+    assert not blocked_ow.ok and blocked_ow.error == "file_exists"
+
+    edited = adapter.call(AgentAction("windows", "edit_file", {"path": "Documents/note.txt", "old_text": "line2", "new_text": "line_two"}))
+    assert edited.ok and edited.data["verified"] is True
+    assert "line_two" in (home / "Documents" / "note.txt").read_text(encoding="utf-8")
+    assert "SECRET_BODY_TOKEN" not in edited.for_model
+
+    py = f'"{sys.executable}"'
+    sh_ok = adapter.call(AgentAction("windows", "shell_exec", {"command": f'{py} -c "print(123)"', "cwd": str(proj)}))
+    assert sh_ok.ok and sh_ok.data["exit_code"] == 0 and sh_ok.data["verified"] is True
+    assert "123" in sh_ok.for_model
+
+    sh_fail = adapter.call(AgentAction("windows", "shell_exec", {"command": f'{py} -c "import sys; sys.exit(4)"', "cwd": str(proj)}))
+    assert not sh_fail.ok and sh_fail.data["exit_code"] == 4
+
+    monkeypatch.setattr(
+        shell,
+        "shell_exec",
+        lambda command, cwd="", timeout_s=30: {
+            "ok": False,
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "cwd": cwd,
+            "timed_out": True,
+            "verified": False,
+            "error": "Command timed out after 1s.",
+        },
+    )
+    sh_to = adapter.call(AgentAction("windows", "shell_exec", {"command": "echo hi", "cwd": str(proj), "timeout_s": 1}))
+    assert not sh_to.ok and sh_to.data["timed_out"] is True and sh_to.error == "timeout"

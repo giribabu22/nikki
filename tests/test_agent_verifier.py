@@ -211,3 +211,97 @@ def test_browser_screenshot_verification(v):
     assert v.step(act("browser_screenshot"), ok(image_b64="AAAA", mime_type="image/jpeg"), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(act("browser_screenshot"), ok(image_b64=""), ActionClass.READ).verdict == Verdict.FAILED
     assert v.step(act("browser_screenshot"), ToolOutcome(False, "nope", {}, "screenshot_failed"), ActionClass.READ).verdict == Verdict.FAILED
+
+
+def test_app_hotkey_and_send_keys_honor_verified_flag(v):
+    def wact(tool, **args):
+        return AgentAction("windows", tool, args)
+
+    res_ok = v.step(
+        wact("app_hotkey", window="notepad", keys=["ctrl", "s"]),
+        ok(window="notepad", verified=True, evidence="Foreground window changed after input."),
+        ActionClass.CONSEQUENTIAL,
+    )
+    assert res_ok.verdict == Verdict.VERIFIED
+    assert "Foreground window" in res_ok.evidence
+
+    res_unverified = v.step(
+        wact("app_hotkey", window="notepad", keys=["ctrl", "c"]),
+        ok(window="notepad", verified=False, evidence="No observable UI state change."),
+        ActionClass.CONSEQUENTIAL,
+    )
+    assert res_unverified.verdict == Verdict.UNCERTAIN
+    assert "No observable UI state change" in res_unverified.evidence
+
+    res_keys_unverified = v.step(
+        wact("app_send_keys", window="notepad", text="hello"),
+        ok(window="notepad", length=5, verified=False, evidence="No observable UI state change."),
+        ActionClass.INPUT,
+    )
+    assert res_keys_unverified.verdict == Verdict.UNCERTAIN
+    assert "No observable UI state change" in res_keys_unverified.evidence
+
+    # Missing verified and missing sent=True must NOT blindly verify
+    assert v.step(
+        wact("app_hotkey", window="notepad", keys=["ctrl", "s"]),
+        ok(window="notepad", keys=["ctrl", "s"]),
+        ActionClass.CONSEQUENTIAL,
+    ).verdict == Verdict.UNCERTAIN
+    assert v.step(
+        wact("app_send_keys", window="notepad", text="hello"),
+        ok(window="notepad", length=5),
+        ActionClass.INPUT,
+    ).verdict == Verdict.UNCERTAIN
+
+
+def test_mouse_tools_verification(v):
+    def wact(tool, **args):
+        return AgentAction("windows", tool, args)
+
+    assert v.step(wact("mouse_click", x=10, y=20), ok(x=10, y=20, verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("mouse_double_click", x=10, y=20), ok(x=10, y=20, verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("mouse_drag", x1=1, y1=2, x2=3, y2=4), ok(x1=1, y1=2, x2=3, y2=4, verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("mouse_scroll", x=10, y=20, delta=-3), ok(x=10, y=20, delta=-3, verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+
+    assert v.step(wact("mouse_click", x=10, y=20), ok(verified=False, evidence="no change"), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(wact("mouse_drag", x1=1, y1=2, x2=3, y2=4), ok(), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(wact("mouse_scroll", x=10, y=20, delta=-3), ToolOutcome(False, "blocked", {}, "blocked"), ActionClass.INPUT).verdict == Verdict.FAILED
+
+
+@pytest.mark.parametrize("adapter", ["windows", "files"])
+def test_write_and_edit_file_verification(v, adapter):
+    w_act = AgentAction(adapter, "write_file", {"path": "Documents/a.txt", "content": "hi"})
+    assert v.step(w_act, ok(path="Documents/a.txt", file="a.txt", verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(w_act, ok(path="Documents/a.txt", file="a.txt", verified=False), ActionClass.INPUT).verdict == Verdict.FAILED
+    assert v.step(w_act, ok(path="Documents/a.txt", file="a.txt"), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+
+    e_act = AgentAction(adapter, "edit_file", {"path": "Documents/a.txt", "old_text": "a", "new_text": "b"})
+    assert v.step(e_act, ok(file="a.txt", replacements=1, verified=True), ActionClass.CONSEQUENTIAL).verdict == Verdict.VERIFIED
+    assert v.step(e_act, ok(file="a.txt", replacements=0, verified=True), ActionClass.CONSEQUENTIAL).verdict == Verdict.FAILED
+    assert v.step(e_act, ok(file="a.txt", verified=False), ActionClass.CONSEQUENTIAL).verdict == Verdict.FAILED
+
+
+@pytest.mark.parametrize("adapter", ["windows", "shell"])
+def test_shell_exec_verification(v, adapter):
+    s_act = AgentAction(adapter, "shell_exec", {"command": "pytest"})
+    assert v.step(s_act, ok(exit_code=0, timed_out=False, verified=True), ActionClass.SYSTEM).verdict == Verdict.VERIFIED
+    assert v.step(s_act, ok(exit_code=2, timed_out=False, verified=False, error="exit 2"), ActionClass.SYSTEM).verdict == Verdict.FAILED
+    assert v.step(s_act, ok(exit_code=0, timed_out=True, verified=False, error="timed out"), ActionClass.SYSTEM).verdict == Verdict.FAILED
+    assert v.step(s_act, ok(exit_code=0, timed_out=False, verified=False), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
+    assert v.step(s_act, ok(exit_code=0, timed_out=False), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
+    assert v.step(s_act, ok(timed_out=False, verified=True), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
+    assert v.step(s_act, ToolOutcome(False, "fail", {"exit_code": 1}, "exit_code_1"), ActionClass.SYSTEM).verdict == Verdict.FAILED
+
+
+def test_app_snapshot_and_screenshot_verification(v):
+    snap_act = AgentAction("windows", "app_snapshot", {"window": "Notepad"})
+    assert v.step(snap_act, ok(foreground_app="notepad", controls_summary="- Edit: Text", verified=True), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(snap_act, ok(controls_summary="- Edit: Text"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(snap_act, ok(verified=False, evidence="window disappeared"), ActionClass.READ).verdict == Verdict.UNCERTAIN
+    assert v.step(snap_act, ok(), ActionClass.READ).verdict == Verdict.UNCERTAIN
+
+    shot_act = AgentAction("windows", "app_screenshot", {"window": "Notepad"})
+    assert v.step(shot_act, ok(screenshot_b64="AAAA", verified=True), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(shot_act, ok(screenshot_b64="", verified=False), ActionClass.READ).verdict == Verdict.FAILED
+    assert v.step(shot_act, ok(screenshot_b64=""), ActionClass.READ).verdict == Verdict.FAILED
+    assert v.step(shot_act, ok(), ActionClass.READ).verdict == Verdict.UNCERTAIN

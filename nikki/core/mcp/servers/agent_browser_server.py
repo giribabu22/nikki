@@ -104,10 +104,15 @@ async def browser_read(max_chars: int = 3000) -> str:
 
 
 @server.tool()
-async def browser_screenshot(full_page: bool = False) -> str:
-    """Capture an in-memory JPEG screenshot of the current page for vision fallback."""
+async def browser_screenshot(full_page: bool = False, annotate: bool = False) -> str:
+    """Capture an in-memory JPEG screenshot of the current page (optionally with Set-of-Mark boxes)."""
+    call = (
+        (lambda: _browser.screenshot(full_page=full_page, annotate=True))
+        if annotate
+        else (lambda: _browser.screenshot(full_page=full_page))
+    )
     return await _call(
-        lambda: _browser.screenshot(full_page=full_page),
+        call,
         lambda d: d.get("for_model") or f"Captured screenshot of {_describe(d)}.",
     )
 
@@ -140,6 +145,35 @@ async def browser_click(ref: str, allow_submit: bool = False) -> str:
 
 
 @server.tool()
+async def browser_click_at(
+    x: int, y: int, button: str = "left", clicks: int = 1, allow_submit: bool = False
+) -> str:
+    """Click at viewport `(x, y)` coordinates when no DOM ref exists (e.g. canvas or cross-origin iframe)."""
+    return await _call(
+        lambda: _browser.click_at(x, y, button=button, clicks=clicks, allow_submit=allow_submit),
+        _changed,
+    )
+
+
+@server.tool()
+async def browser_double_click(ref: str, allow_submit: bool = False) -> str:
+    """Double-click element `ref` from the last snapshot."""
+    return await _call(lambda: _browser.double_click(ref, allow_submit), _changed)
+
+
+@server.tool()
+async def browser_right_click(ref: str, allow_submit: bool = False) -> str:
+    """Right-click element `ref` from the last snapshot."""
+    return await _call(lambda: _browser.right_click(ref, allow_submit), _changed)
+
+
+@server.tool()
+async def browser_drag(x1: int, y1: int, x2: int, y2: int) -> str:
+    """Drag the pointer from `(x1, y1)` to `(x2, y2)` in viewport coordinates."""
+    return await _call(lambda: _browser.drag(x1, y1, x2, y2), _changed)
+
+
+@server.tool()
 async def browser_fill(ref: str, text: str) -> str:
     """Type `text` into field `ref`, replacing what's there. Refuses password, card and code fields."""
     def describe(d: dict) -> str:
@@ -158,7 +192,7 @@ async def browser_select(ref: str, option: str) -> str:
 
 @server.tool()
 async def browser_press(key: str, ref: str = "", allow_submit: bool = False) -> str:
-    """Press one key (Enter, Tab, Escape, arrows, PageUp/PageDown, Space, Home, End), in field `ref` if given."""
+    """Press a key or safe modifier combo (e.g. Enter, Tab, Control+Enter, Shift+Tab), in field `ref` if given."""
     return await _call(lambda: _browser.press(key, ref, allow_submit), _changed)
 
 

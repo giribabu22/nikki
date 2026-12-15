@@ -169,3 +169,28 @@ def test_phase1_extended_specs_exposed_cleanly():
     assert reg.allowed("shell_exec", {"win_control": True})
     assert not reg.allowed("write_file", {"personal_info": False})
     assert reg.allowed("write_file", {"personal_info": True})
+
+
+def test_phase2_browser_and_user_browser_specs_registered():
+    browser_expected = {
+        "browser_click_at": (ActionClass.CONSEQUENTIAL, "browser_agent", reg.LOW),
+        "browser_double_click": (ActionClass.CONSEQUENTIAL, "browser_agent", reg.LOW),
+        "browser_right_click": (ActionClass.CONSEQUENTIAL, "browser_agent", reg.LOW),
+        "browser_drag": (ActionClass.INPUT, "browser_agent", reg.LOW),
+    }
+    for name, (cls, perm, risk) in browser_expected.items():
+        spec = reg.get(name)
+        assert spec is not None, name
+        assert spec.action_class == cls and spec.permission == perm and spec.risk == risk
+
+    ub_expected = {
+        "mybrowser_screenshot": (ActionClass.READ, "browser_tabs", reg.LOW),
+        "mybrowser_wait": (ActionClass.READ, "browser_tabs", reg.LOW),
+        "mybrowser_hover": (ActionClass.NAVIGATE, "browser_tabs", reg.LOW),
+        "mybrowser_scroll": (ActionClass.NAVIGATE, "browser_tabs", reg.LOW),
+        "mybrowser_select": (ActionClass.INPUT, "browser_tabs", reg.MED),
+    }
+    for name, (cls, perm, risk) in ub_expected.items():
+        spec = reg.get(name)
+        assert spec is not None, name
+        assert spec.action_class == cls and spec.permission == perm and spec.risk == risk

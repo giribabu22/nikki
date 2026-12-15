@@ -305,3 +305,34 @@ def test_app_snapshot_and_screenshot_verification(v):
     assert v.step(shot_act, ok(screenshot_b64="", verified=False), ActionClass.READ).verdict == Verdict.FAILED
     assert v.step(shot_act, ok(screenshot_b64=""), ActionClass.READ).verdict == Verdict.FAILED
     assert v.step(shot_act, ok(), ActionClass.READ).verdict == Verdict.UNCERTAIN
+
+
+def test_phase2_browser_and_user_browser_verifications(v):
+    good = {"url": "https://x.test/order/thank-you", "title": "Order", "headings": [], "alerts": []}
+    for tool, args in (
+        ("browser_click_at", {"x": 100, "y": 200}),
+        ("browser_double_click", {"ref": "e1"}),
+        ("browser_right_click", {"ref": "e1"}),
+    ):
+        assert v.step(act(tool, **args), ok(changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+        assert v.step(act(tool, **args), ok(changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+        assert v.step(act(tool, **args), ok(changed=True), ActionClass.CONSEQUENTIAL, good).verdict == Verdict.VERIFIED
+        assert v.step(act(tool, **args), ok(changed=True), ActionClass.CONSEQUENTIAL, None).verdict == Verdict.UNCERTAIN
+
+    assert v.step(act("browser_drag", x1=1, y1=2, x2=3, y2=4), ok(x1=1, y1=2, x2=3, y2=4, changed=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(act("browser_drag", x1=1, y1=2, x2=3, y2=4), ok(changed=False), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+
+    def uact(tool, **args):
+        return AgentAction("user_browser", tool, args)
+
+    assert v.step(uact("mybrowser_screenshot"), ok(image_b64="AAAA"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_screenshot"), ok(image_b64=""), ActionClass.READ).verdict == Verdict.FAILED
+    assert v.step(uact("mybrowser_select", ref="e12", option="Work"), ok(selected="Work", verified=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_select", ref="e12", option="Work"), ok(verified=False), ActionClass.INPUT).verdict == Verdict.FAILED
+    assert v.step(uact("mybrowser_scroll", direction="down"), ok(direction="down", changed=True), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_scroll", direction="down"), ok(direction="down", changed=False), ActionClass.NAVIGATE).verdict == Verdict.UNCERTAIN
+    assert v.step(uact("mybrowser_hover", ref="e6"), ok(changed=True), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_hover", ref="e6"), ok(changed=False), ActionClass.NAVIGATE).verdict == Verdict.UNCERTAIN
+    assert v.step(uact("mybrowser_wait", text="Loaded"), ok(matched=True, waited_for="Loaded"), ActionClass.READ).verdict == Verdict.VERIFIED
+    assert v.step(uact("mybrowser_wait", text="Loaded"), ok(matched=False), ActionClass.READ).verdict == Verdict.FAILED
+    assert v.step(uact("mybrowser_press", key="Shift+Tab"), ok(changed=False), ActionClass.INPUT).verdict == Verdict.VERIFIED

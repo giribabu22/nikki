@@ -499,3 +499,61 @@ def test_phase1_shell_exec_forbidden_cwd_and_lazy_shell_module(monkeypatch):
     monkeypatch.setitem(sys.modules, "nikki.agent.shell", fake_shell)
     assert is_ask(decide(AgentAction("shell", "shell_exec", {"command": "custom-tool"})))
     assert is_never(decide(AgentAction("shell", "shell_exec", {"command": "rm -rf /"})))
+
+
+def test_phase2_browser_parity_and_modifier_keys_policy():
+    d_at = decide(browser("browser_click_at", x=240, y=180))
+    assert is_auto(d_at) and d_at.action_class == ActionClass.INPUT
+    d_at_strict = decide(browser("browser_click_at", x=240, y=180), policy=STRICT)
+    assert is_ask(d_at_strict) and d_at_strict.category == "click_policy"
+
+    for bad in (
+        {"x": -1, "y": 10},
+        {"x": True, "y": 10},
+        {"x": 10001, "y": 10},
+        {"x": 10, "y": 10, "button": "side"},
+        {"x": 10, "y": 10, "clicks": 4},
+        {"x": 10, "y": 10, "clicks": True},
+    ):
+        assert is_never(decide(browser("browser_click_at", **bad)))
+
+    d_drag = decide(browser("browser_drag", x1=10, y1=20, x2=200, y2=300))
+    assert is_auto(d_drag) and d_drag.action_class == ActionClass.INPUT
+    assert is_ask(decide(browser("browser_drag", x1=10, y1=20, x2=200, y2=300), policy=STRICT))
+    assert is_never(decide(browser("browser_drag", x1=10, y1=20, x2=-5, y2=300)))
+
+    for tool in ("browser_double_click", "browser_right_click"):
+        assert is_never(decide(browser(tool, ref="e1"), None))
+        assert is_auto(decide(browser(tool, ref="e1"), PLAIN_LINK))
+        assert is_ask(decide(browser(tool, ref="e1"), PLAIN_LINK, policy=STRICT))
+        d_danger = decide(browser(tool, ref="e1"), PLACE_ORDER)
+        assert is_ask(d_danger) and d_danger.action_class == ActionClass.CONSEQUENTIAL
+
+    assert is_auto(decide(browser("browser_press", key="Shift+Tab")))
+    assert is_auto(decide(browser("browser_press", key="Control+a")))
+    assert is_auto(decide(browser("browser_press", key="Alt+ArrowLeft")))
+    assert is_ask(decide(browser("browser_press", key="Control+Enter")))
+    assert is_ask(decide(browser("browser_press", key="Control+Enter", ref="e1"), TEXT))
+    assert is_never(decide(browser("browser_press", key="Control+W")))
+    assert is_never(decide(browser("browser_press", key="Alt+F4")))
+
+
+def test_phase2_user_browser_parity_policy():
+    strict_desktop = AgentPolicy(desktop_needs_approval=True)
+    for tool in ("mybrowser_screenshot", "mybrowser_wait"):
+        d = decide(AgentAction("user_browser", tool, {}), policy=strict_desktop)
+        assert is_auto(d) and d.action_class == ActionClass.READ
+
+    for tool, args in (("mybrowser_hover", {"ref": "e1"}), ("mybrowser_scroll", {"direction": "down"})):
+        d = decide(AgentAction("user_browser", tool, args), policy=strict_desktop)
+        assert is_auto(d) and d.action_class == ActionClass.NAVIGATE
+
+    assert is_never(decide(AgentAction("user_browser", "mybrowser_select", {"ref": "e1", "option": "Work"}), None))
+    assert is_never(decide(AgentAction("user_browser", "mybrowser_select", {"ref": "e1", "option": "1234"}), PASSWORD))
+    d_sel = decide(
+        AgentAction("user_browser", "mybrowser_select", {"ref": "e1", "option": "India"}),
+        el(tag="select", role="combobox", name="Country"),
+        policy=DEFAULT,
+    )
+    assert is_ask(d_sel) and d_sel.action_class == ActionClass.INPUT and d_sel.category == "mybrowser_select"
+    assert is_never(decide(AgentAction("user_browser", "mybrowser_tabs", {"action": "new", "url": "http://127.0.0.1/"})))

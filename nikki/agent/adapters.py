@@ -31,12 +31,42 @@ BROWSER_SCHEMAS: dict[str, dict] = {
     "browser_snapshot": _fn("browser_snapshot", "List the page's buttons, links and fields as refs."),
     "browser_read": _fn("browser_read", "Read the page's main text."),
     "browser_click": _fn("browser_click", "Click an element.", {"ref": _REF}, ["ref"]),
+    "browser_click_at": _fn(
+        "browser_click_at",
+        "Click at viewport (x, y) coordinates when a target has no DOM ref (e.g. canvas or cross-origin iframe).",
+        {
+            "x": {"type": "integer", "description": "Viewport X coordinate"},
+            "y": {"type": "integer", "description": "Viewport Y coordinate"},
+            "button": {"type": "string", "enum": ["left", "right", "middle"]},
+            "clicks": {"type": "integer", "description": "Number of clicks (1-3, default 1)"},
+        },
+        ["x", "y"],
+    ),
+    "browser_double_click": _fn("browser_double_click", "Double-click an element.", {"ref": _REF}, ["ref"]),
+    "browser_right_click": _fn("browser_right_click", "Right-click an element.", {"ref": _REF}, ["ref"]),
+    "browser_drag": _fn(
+        "browser_drag",
+        "Drag from (x1, y1) to (x2, y2) in viewport coordinates.",
+        {
+            "x1": {"type": "integer"},
+            "y1": {"type": "integer"},
+            "x2": {"type": "integer"},
+            "y2": {"type": "integer"},
+        },
+        ["x1", "y1", "x2", "y2"],
+    ),
     "browser_fill": _fn("browser_fill", "Type into a text field.", {"ref": _REF, "text": {"type": "string"}}, ["ref", "text"]),
     "browser_select": _fn("browser_select", "Choose an option in a drop-down.", {"ref": _REF, "option": {"type": "string"}}, ["ref", "option"]),
     "browser_press": _fn(
-        "browser_press", "Press a key, optionally on an element.",
-        {"key": {"type": "string", "enum": ["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Space", "Home", "End"]},
-         "ref": _REF},
+        "browser_press",
+        "Press a key or safe modifier combo (e.g. Enter, Tab, Escape, Space, Control+Enter, Shift+Tab, Alt+ArrowLeft, Control+a), optionally on an element.",
+        {
+            "key": {
+                "type": "string",
+                "description": "Key or safe modifier combo such as Enter, Tab, Escape, ArrowDown, Space, Control+Enter, Shift+Tab, Alt+ArrowLeft, or Control+a.",
+            },
+            "ref": _REF,
+        },
         ["key"],
     ),
     "browser_back": _fn("browser_back", "Go back one page."),
@@ -60,7 +90,10 @@ BROWSER_SCHEMAS: dict[str, dict] = {
     ),
     "browser_screenshot": _fn(
         "browser_screenshot", "Capture a screenshot of the current browser page.",
-        {"full_page": {"type": "boolean"}},
+        {
+            "full_page": {"type": "boolean"},
+            "annotate": {"type": "boolean", "description": "Overlay numbered Set-of-Mark bounding boxes on interactive elements"},
+        },
     ),
 }
 
@@ -342,8 +375,12 @@ class BrowserAdapter:
     def snapshot(self) -> ToolOutcome:
         return self.call(AgentAction("browser", "browser_snapshot", {}))
 
-    def screenshot(self, full_page: bool = False) -> ToolOutcome:
-        args = {"full_page": True} if full_page else {}
+    def screenshot(self, full_page: bool = False, annotate: bool = False) -> ToolOutcome:
+        args: dict[str, Any] = {}
+        if full_page:
+            args["full_page"] = True
+        if annotate:
+            args["annotate"] = True
         return self.call(AgentAction("browser", "browser_screenshot", args))
 
     def context(self) -> dict:

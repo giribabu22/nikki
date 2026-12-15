@@ -25,6 +25,9 @@ _ERROR_TEXT = re.compile(
 )
 _NAV_TOOLS = frozenset({"browser_back", "browser_tabs", "browser_close", "mybrowser_back", "mybrowser_tabs"})
 _LOOK_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect", "mybrowser_snapshot"})
+_CLICK_TOOLS = frozenset({
+    "browser_click", "browser_click_at", "browser_double_click", "browser_right_click", "browser_press",
+})
 _NON_SUBMIT_KEYS = frozenset({"Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"})
 _BLOCKED = ("Not allowed:", "You said no:")
 _CHANGE_CLASSES = (
@@ -157,14 +160,21 @@ class Verifier:
             if data.get("matched") is False:
                 return Verification(Verdict.FAILED, "wait condition not met")
             return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
-        if decision_class == ActionClass.CONSEQUENTIAL and tool in ("browser_click", "browser_press"):
+        if tool == "browser_drag":
+            if data.get("changed"):
+                return Verification(
+                    Verdict.VERIFIED,
+                    f"dragged from ({data.get('x1')}, {data.get('y1')}) to ({data.get('x2')}, {data.get('y2')})",
+                )
+            return Verification(Verdict.UNCERTAIN, "nothing visible changed")
+        if decision_class == ActionClass.CONSEQUENTIAL and tool in _CLICK_TOOLS:
             good, bad = page_signals(page)
             if good and not bad:
                 return Verification(Verdict.VERIFIED, "the page confirms it: " + good[0])
             if bad:
                 return Verification(Verdict.UNCERTAIN, "the page shows a problem: " + bad[0])
             return Verification(Verdict.UNCERTAIN, "the page doesn't confirm it")
-        if tool in ("browser_click", "browser_press"):
+        if tool in _CLICK_TOOLS:
             if data.get("changed"):
                 return Verification(Verdict.VERIFIED, "the page changed")
             return Verification(Verdict.UNCERTAIN, "nothing visible changed")
@@ -180,6 +190,10 @@ class Verifier:
         tool, args, data = action.tool, action.args or {}, outcome.data or {}
         if tool in _LOOK_TOOLS:
             return Verification(Verdict.VERIFIED, "read your browser tab")
+        if tool == "mybrowser_screenshot":
+            if "image_b64" in data and not data.get("image_b64"):
+                return Verification(Verdict.FAILED, "empty screenshot")
+            return Verification(Verdict.VERIFIED, "captured screenshot")
         if tool == "mybrowser_navigate":
             final = str(data.get("url") or "")
             target = str(args.get("url") or "")
@@ -197,6 +211,25 @@ class Verifier:
             if data.get("verified") is False:
                 return Verification(Verdict.FAILED, "the field doesn't show what I entered")
             return Verification(Verdict.VERIFIED, "typed into your browser")
+        if tool == "mybrowser_select":
+            if data.get("verified") is False:
+                return Verification(Verdict.FAILED, "the field doesn't show what I selected")
+            if data.get("verified") is True or data.get("selected"):
+                return Verification(Verdict.VERIFIED, f"selected {data.get('selected') or 'option'}")
+            return Verification(Verdict.UNCERTAIN, "selection not confirmed")
+        if tool == "mybrowser_scroll":
+            if data.get("changed") is False:
+                return Verification(Verdict.UNCERTAIN, "the page didn't scroll")
+            direction = data.get("direction") or args.get("direction") or "page"
+            return Verification(Verdict.VERIFIED, f"scrolled {direction}")
+        if tool == "mybrowser_hover":
+            if data.get("changed") is False:
+                return Verification(Verdict.UNCERTAIN, "nothing visible changed")
+            return Verification(Verdict.VERIFIED, "hovered over element")
+        if tool == "mybrowser_wait":
+            if data.get("matched") is False:
+                return Verification(Verdict.FAILED, "wait condition not met")
+            return Verification(Verdict.VERIFIED, f"ready ({data.get('waited_for') or 'page'})")
         if decision_class == ActionClass.CONSEQUENTIAL and tool in ("mybrowser_click", "mybrowser_press"):
             good, bad = page_signals(page or data)
             if good and not bad:
@@ -207,8 +240,10 @@ class Verifier:
         if tool in ("mybrowser_click", "mybrowser_press"):
             if data.get("changed") or data.get("url_changed"):
                 return Verification(Verdict.VERIFIED, "the page changed")
-            if tool == "mybrowser_press" and args.get("key") in _NON_SUBMIT_KEYS:
-                return Verification(Verdict.VERIFIED, f"pressed {args.get('key')}")
+            if tool == "mybrowser_press":
+                key = str(args.get("key") or "")
+                if key in _NON_SUBMIT_KEYS or (key and key not in ("Enter", "Space", "Control+Enter", "Shift+Enter")):
+                    return Verification(Verdict.VERIFIED, f"pressed {key}")
             return Verification(Verdict.UNCERTAIN, "nothing visible changed")
         return Verification(Verdict.UNCERTAIN, "no check for this step")
 

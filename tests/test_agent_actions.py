@@ -322,3 +322,41 @@ def test_windows_adapter_file_write_edit_and_shell_exec(tmp_path, monkeypatch):
     )
     sh_to = adapter.call(AgentAction("windows", "shell_exec", {"command": "echo hi", "cwd": str(proj), "timeout_s": 1}))
     assert not sh_to.ok and sh_to.data["timed_out"] is True and sh_to.error == "timeout"
+
+
+def test_browser_adapter_exposes_phase2_schemas_and_annotate_screenshot():
+    from nikki.agent.adapters import BROWSER_SCHEMAS, BrowserAdapter
+    from nikki.agent.schemas import AgentAction
+
+    class FakeLink:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, tool, args, timeout_s=45.0):
+            self.calls.append((tool, dict(args)))
+            return {"ok": True, "for_model": f"{tool} ok", "url": "https://example.test", "changed": True}
+
+    link = FakeLink()
+    adapter = BrowserAdapter(link)
+    offered = {s["function"]["name"] for s in adapter.tool_schemas()}
+    assert {"browser_click_at", "browser_double_click", "browser_right_click", "browser_drag"} <= offered
+    assert {"browser_click_at", "browser_double_click", "browser_right_click", "browser_drag"} <= set(BROWSER_SCHEMAS)
+
+    press_prop = BROWSER_SCHEMAS["browser_press"]["function"]["parameters"]["properties"]["key"]
+    assert "enum" not in press_prop
+    assert "Control+Enter" in press_prop["description"] and "Shift+Tab" in press_prop["description"]
+
+    shot_props = BROWSER_SCHEMAS["browser_screenshot"]["function"]["parameters"]["properties"]
+    assert shot_props["annotate"]["type"] == "boolean"
+
+    shot = adapter.screenshot(annotate=True)
+    assert shot.ok and link.calls[-1] == ("browser_screenshot", {"annotate": True})
+
+    assert adapter.call(AgentAction("browser", "browser_click_at", {"x": 120, "y": 240})).ok
+    assert link.calls[-1] == ("browser_click_at", {"x": 120, "y": 240})
+    assert adapter.call(AgentAction("browser", "browser_double_click", {"ref": "e1"})).ok
+    assert link.calls[-1] == ("browser_double_click", {"ref": "e1"})
+    assert adapter.call(AgentAction("browser", "browser_right_click", {"ref": "e2"})).ok
+    assert link.calls[-1] == ("browser_right_click", {"ref": "e2"})
+    assert adapter.call(AgentAction("browser", "browser_drag", {"x1": 10, "y1": 20, "x2": 50, "y2": 60})).ok
+    assert link.calls[-1] == ("browser_drag", {"x1": 10, "y1": 20, "x2": 50, "y2": 60})

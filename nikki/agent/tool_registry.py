@@ -107,6 +107,10 @@ _BROWSER = _specs("browser", [
     ("browser_select", I, "browser_agent", LOW),
     ("browser_upload", I, "browser_agent", LOW),
     ("browser_click", C, "browser_agent", LOW),
+    ("browser_click_at", C, "browser_agent", LOW),
+    ("browser_double_click", C, "browser_agent", LOW),
+    ("browser_right_click", C, "browser_agent", LOW),
+    ("browser_drag", I, "browser_agent", LOW),
     ("browser_press", C, "browser_agent", LOW),
     ("browser_download", C, "browser_agent", LOW),
     ("browser_close", N, "browser_agent", LOW),
@@ -141,11 +145,16 @@ _LOCAL = _specs("windows", [
 
 _USER_BROWSER = _specs("user_browser", [
     ("mybrowser_snapshot", R, "browser_tabs", LOW),
+    ("mybrowser_screenshot", R, "browser_tabs", LOW),
     ("mybrowser_tabs", N, "browser_tabs", LOW),
     ("mybrowser_back", N, "browser_tabs", LOW),
     ("mybrowser_navigate", N, "browser_tabs", MED),
+    ("mybrowser_scroll", N, "browser_tabs", LOW),
+    ("mybrowser_hover", N, "browser_tabs", LOW),
+    ("mybrowser_wait", R, "browser_tabs", LOW),
     ("mybrowser_press", I, "browser_tabs", MED),
     ("mybrowser_type", I, "browser_tabs", MED),
+    ("mybrowser_select", I, "browser_tabs", MED),
     ("mybrowser_click", C, "browser_tabs", MED),
 ])
 

@@ -21,8 +21,11 @@ from nikki.agent.policy_file import load as load_policy
 from nikki.agent.schemas import COMMITTING, ActionClass, AgentAction, PolicyDecision
 
 READ_TOOLS = frozenset({"browser_snapshot", "browser_read", "browser_status", "browser_inspect", "browser_screenshot"})
-ELEMENT_TOOLS = frozenset({"browser_click", "browser_fill", "browser_select", "browser_download", "browser_upload"})
-SUBMIT_TOOLS = frozenset({"browser_click", "browser_press"})
+ELEMENT_TOOLS = frozenset({
+    "browser_click", "browser_double_click", "browser_right_click",
+    "browser_fill", "browser_select", "browser_download", "browser_upload",
+})
+SUBMIT_TOOLS = frozenset({"browser_click", "browser_click_at", "browser_double_click", "browser_right_click", "browser_press"})
 _FORBIDDEN_HREF_SCHEMES = frozenset({"file", "data", "chrome", "edge", "view-source", "blob", "filesystem", "ms-settings"})
 _SETTINGS_PATH = re.compile(r"/(account|accounts|settings|security|profile|billing|password|privacy|preferences)\b", re.IGNORECASE)
 _SETTINGS_WORDS = re.compile(
@@ -158,6 +161,8 @@ def _cross_origin(origin: str, ctx: PolicyContext) -> bool:
 
 
 def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: PolicyContext, policy: AgentPolicy) -> PolicyDecision:
+    from nikki.agent.browser_session import is_allowed_key
+
     tool, args = action.tool, action.args or {}
 
     if tool in READ_TOOLS:
@@ -187,18 +192,60 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
             return _allow(ActionClass.NAVIGATE, "Switching tabs.")
         return _never(f"'{act}' isn't a tab action I know.", "unknown_tool")
 
+    if tool == "browser_click_at":
+        x, y = _valid_coord(args.get("x")), _valid_coord(args.get("y"))
+        if x is None or y is None or x > 10_000 or y > 10_000:
+            return _never("Browser click requires valid x and y coordinates between 0 and 10000.", "invalid_coords")
+        if "button" in args and args.get("button") is not None:
+            btn = str(args.get("button") or "").strip().lower()
+            if btn not in _MOUSE_BUTTONS:
+                return _never(f"Unsupported mouse button '{btn}'.", "invalid_coords")
+        if "clicks" in args and args.get("clicks") is not None:
+            clicks = args.get("clicks")
+            if isinstance(clicks, bool) or not isinstance(clicks, int) or not 1 <= clicks <= 3:
+                return _never("Click count must be 1, 2, or 3.", "invalid_coords")
+        site = _site(net_guard.origin(ctx.page_url))
+        if policy.click_needs_approval:
+            return _ask(
+                ActionClass.INPUT,
+                f"You asked me to check before every click (({int(round(x))}, {int(round(y))}) on {site}).",
+                "click_policy",
+            )
+        return _allow(ActionClass.INPUT, f"Clicking at ({int(round(x))}, {int(round(y))}).")
+
+    if tool == "browser_drag":
+        coords = (
+            _valid_coord(args.get("x1")),
+            _valid_coord(args.get("y1")),
+            _valid_coord(args.get("x2")),
+            _valid_coord(args.get("y2")),
+        )
+        if any(c is None or c > 10_000 for c in coords):
+            return _never("Browser drag requires valid x1, y1, x2, y2 coordinates between 0 and 10000.", "invalid_coords")
+        x1, y1, x2, y2 = (int(round(c)) for c in coords if c is not None)
+        site = _site(net_guard.origin(ctx.page_url))
+        if policy.click_needs_approval:
+            return _ask(
+                ActionClass.INPUT,
+                f"You asked me to check before dragging ({x1}, {y1}) -> ({x2}, {y2}) on {site}.",
+                "click_policy",
+            )
+        return _allow(ActionClass.INPUT, f"Dragging from ({x1}, {y1}) to ({x2}, {y2}).")
+
     if tool == "browser_press":
-        key = str(args.get("key") or "")
-        if key not in ("Enter", "Space"):
+        key = str(args.get("key") or "").strip()
+        if not is_allowed_key(key):
+            return _never(f"I only press safe keys in the browser, not '{key}'.", "key_not_allowed")
+        if key not in ("Enter", "Space", "Control+Enter", "Shift+Enter"):
             return _allow(ActionClass.INPUT, f"Pressing {key}.")
         if not args.get("ref"):
             return _ask(ActionClass.CONSEQUENTIAL, f"Pressing {key} without knowing what has focus could submit a form.", "enter_unknown_focus")
         if not element:
             return _never("I need a fresh look at that element first.", "element_unknown")
         page_url = _page_url(element, ctx)
-        if key == "Enter" and not element.get("search_form") and (element.get("form_action") or element.get("submit")):
+        if key in ("Enter", "Control+Enter", "Shift+Enter") and not element.get("search_form") and (element.get("form_action") or element.get("submit")):
             site = _site(net_guard.origin(page_url))
-            return _ask(ActionClass.CONSEQUENTIAL, f"Pressing Enter in {_label(element)} submits the form on {site}.", "enter_in_form")
+            return _ask(ActionClass.CONSEQUENTIAL, f"Pressing {key} in {_label(element)} submits the form on {site}.", "enter_in_form")
         if is_clickable(dict(element)) or element.get("submit"):
             return _activation(element, page_url, policy, f"Pressing {key} on")
         return _allow(ActionClass.INPUT, f"Pressing {key}.")
@@ -244,6 +291,10 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
             return _ask(ActionClass.CONSEQUENTIAL, f"Download from {site}, a site you didn't name.", "cross_origin")
         return _allow(ActionClass.CONSEQUENTIAL, f"Downloading into NikkiDownloads from {site}.", "download")
 
+    if tool == "browser_double_click":
+        return _activation(element, page_url, policy, "Double-clicking")
+    if tool == "browser_right_click":
+        return _activation(element, page_url, policy, "Right-clicking")
     return _activation(element, page_url, policy, "Clicking")
 
 
@@ -640,9 +691,20 @@ def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], pol
 
     args = action.args or {}
     tool = action.tool
-    if tool == "mybrowser_snapshot" or (tool == "mybrowser_tabs" and args.get("action") != "select"):
+    if tool in ("mybrowser_snapshot", "mybrowser_screenshot", "mybrowser_wait") or (
+        tool == "mybrowser_tabs" and str(args.get("action") or "list").lower() == "list"
+    ):
         return _allow(ActionClass.READ, "Looking at your browser.", tool)
-    if tool in ("mybrowser_back", "mybrowser_tabs"):
+    if tool == "mybrowser_tabs":
+        act = str(args.get("action") or "list").lower()
+        if act == "new" and args.get("url"):
+            blocked = _url_decision(str(args["url"]), policy)
+            if blocked is not None:
+                return blocked
+        if act in ("select", "new", "close"):
+            return _allow(ActionClass.NAVIGATE, "Moving around your browser.", tool)
+        return _never(f"'{act}' isn't a tab action I know.", "unknown_tool")
+    if tool in ("mybrowser_back", "mybrowser_scroll", "mybrowser_hover"):
         return _allow(ActionClass.NAVIGATE, "Moving around your browser.", tool)
     if tool == "mybrowser_navigate":
         url = str(args.get("url") or "")
@@ -656,12 +718,12 @@ def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], pol
         key = str(args.get("key") or "")
         if key not in ALLOWED_KEYS:
             return _never(f"I only press simple keys in your browser, not '{key}'.", "key_not_allowed")
-        if key == "Enter":
-            return _ask(ActionClass.CONSEQUENTIAL, "Press Enter in your browser? It may submit a form.", "mybrowser_enter")
+        if key in ("Enter", "Control+Enter", "Shift+Enter"):
+            return _ask(ActionClass.CONSEQUENTIAL, f"Press {key} in your browser? It may submit a form.", "mybrowser_enter")
         if policy.desktop_needs_approval:
             return _ask(ActionClass.INPUT, f"Press {key} in your browser?", "mybrowser_press")
         return _allow(ActionClass.INPUT, f"Pressing {key}.", "mybrowser_press")
-    if tool in ("mybrowser_click", "mybrowser_type"):
+    if tool in ("mybrowser_click", "mybrowser_type", "mybrowser_select"):
         if not element:
             return _never("I couldn't see that element in your browser.", "no_element")
         label = _label(element)
@@ -670,6 +732,11 @@ def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], pol
                 return _never("I never type into password, card or code fields in your browser.", "secret_field")
             text = mask_value(args.get("text"), label)
             return _ask(ActionClass.INPUT, f"Type '{text}' into {label} in your browser?", "mybrowser_type")
+        if tool == "mybrowser_select":
+            if _SECRET_WORDS.search(str(element.get("name") or "")):
+                return _never("I never change security, card or code fields in your browser.", "secret_field")
+            option = mask_value(args.get("option"), label)
+            return _ask(ActionClass.INPUT, f"Choose '{option}' in {label} in your browser?", "mybrowser_select")
         if danger_reasons(dict(element)):
             return _ask(ActionClass.CONSEQUENTIAL, f"Click {label} in your browser? It may submit, send, buy or delete something.",
                         "mybrowser_click_risky")

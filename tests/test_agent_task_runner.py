@@ -1005,3 +1005,63 @@ def test_uia_to_coordinate_fallback_guides_and_routes_mouse_click(env):
     assert ("mouse_click", {"x": 420, "y": 310, "window": "CustomApp"}) in desktop.calls
     assert ("mouse_click", {"x": 100, "y": 100, "window": "Chrome"}) not in desktop.calls
     assert any(s["summary"].startswith("Not allowed:") for s in view["steps"])
+
+
+def test_som_annotated_screenshot_and_browser_click_at_fallback(env, monkeypatch):
+    import base64
+    from nikki.ai import llm
+
+    img_bytes = b"fake-jpeg-bytes"
+    b64 = base64.b64encode(img_bytes).decode("ascii")
+    shot_kwargs = []
+
+    class CanvasSoMBrowser(FakeBrowser):
+        def snapshot(self):
+            return ToolOutcome(True, "Interactive canvas", {"url": f"{SHOP}/canvas", "title": "Canvas", "refs": []})
+
+        def screenshot(self, full_page=False, annotate=False):
+            shot_kwargs.append({"full_page": full_page, "annotate": annotate})
+            return ToolOutcome(
+                True,
+                f"Captured annotated screenshot of Canvas (1 boxes) — {self.url}.",
+                {
+                    "image_b64": b64,
+                    "mime_type": "image/jpeg",
+                    "url": self.url,
+                    "boxes": [{"id": 1, "x": 300, "y": 220, "w": 80, "h": 40, "tag": "canvas"}],
+                },
+            )
+
+        def call(self, action):
+            out = super().call(action)
+            if action.tool in ("browser_click_at", "browser_press") and out.ok:
+                return ToolOutcome(True, out.for_model, {**out.data, "changed": True})
+            return out
+
+    seen_prompts = []
+
+    def fake_complete(endpoint, payload, timeout, action):
+        seen_prompts.append(payload["messages"][1]["content"][0]["text"])
+        return {"content": "Box #1 is the Play canvas button around (340, 240)."}
+
+    monkeypatch.setattr(llm, "_cloud_available", lambda: True)
+    monkeypatch.setattr(llm, "_config", lambda: ("https://api.example/v1", "gpt-4o", "sk-test"))
+    monkeypatch.setattr(llm, "_vision_models", lambda: ["gpt-4o"])
+    monkeypatch.setattr(llm, "_complete_message_at", fake_complete)
+
+    env.browser.__class__ = CanvasSoMBrowser
+    script = Script(
+        call("browser_open", url=f"{SHOP}/canvas"),
+        call("browser_click_at", x=340, y=240),
+        call("browser_press", key="Shift+Tab"),
+        finish("Clicked canvas target via browser_click_at."),
+    )
+    view = run(env.make(script))
+    assert view["status"] == "completed"
+    assert view["verdict"] == "verified"
+    assert shot_kwargs and all(kw == {"full_page": False, "annotate": True} for kw in shot_kwargs)
+    assert seen_prompts and "Set-of-Mark boxes: #1 <canvas> center=(340, 240)" in seen_prompts[0]
+    step2_prompt = script.messages[1][1]["content"]
+    assert "browser_click_at(x=340, y=240)" in step2_prompt
+    assert ("browser_click_at", {"x": 340, "y": 240}) in env.browser.calls
+    assert ("browser_press", {"key": "Shift+Tab"}) in env.browser.calls

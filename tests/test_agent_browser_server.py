@@ -314,6 +314,50 @@ def test_agent_browser_server_exposes_screenshot_and_save_state(monkeypatch):
     assert save_out["ok"] and save_out["saved"] is True
 
 
+def test_agent_browser_server_exposes_phase2_tools(monkeypatch):
+    import asyncio
+    from nikki.core.mcp.servers import agent_browser_server as srv
+
+    async def fake_click_at(x, y, button="left", clicks=1, allow_submit=False):
+        return {"url": "https://example.test", "title": "Ex", "changed": True, "x": x, "y": y, "button": button, "clicks": clicks}
+
+    async def fake_dbl(ref, allow_submit=False):
+        return {"url": "https://example.test", "title": "Ex", "changed": True, "element": "Target"}
+
+    async def fake_rclk(ref, allow_submit=False):
+        return {"url": "https://example.test", "title": "Ex", "changed": True, "element": "Target"}
+
+    async def fake_drag(x1, y1, x2, y2):
+        return {"url": "https://example.test", "title": "Ex", "changed": True, "x1": x1, "y1": y1, "x2": x2, "y2": y2}
+
+    async def fake_shot(full_page=False, annotate=False):
+        return {
+            "ok": True,
+            "for_model": "Captured annotated screenshot of Ex (1 boxes) — https://example.test/.",
+            "image_b64": "AAAA",
+            "mime_type": "image/jpeg",
+            "boxes": [{"id": 1, "x": 10, "y": 20, "w": 30, "h": 40, "tag": "button"}] if annotate else [],
+        }
+
+    monkeypatch.setattr(srv._browser, "click_at", fake_click_at)
+    monkeypatch.setattr(srv._browser, "double_click", fake_dbl)
+    monkeypatch.setattr(srv._browser, "right_click", fake_rclk)
+    monkeypatch.setattr(srv._browser, "drag", fake_drag)
+    monkeypatch.setattr(srv._browser, "screenshot", fake_shot)
+
+    c_out = json.loads(asyncio.run(srv.browser_click_at(120, 240, button="right", clicks=1)))
+    d_out = json.loads(asyncio.run(srv.browser_double_click("e1")))
+    r_out = json.loads(asyncio.run(srv.browser_right_click("e1")))
+    g_out = json.loads(asyncio.run(srv.browser_drag(10, 20, 100, 120)))
+    s_out = json.loads(asyncio.run(srv.browser_screenshot(annotate=True)))
+
+    assert c_out["ok"] and c_out["x"] == 120 and c_out["y"] == 240 and "The page changed" in c_out["for_model"]
+    assert d_out["ok"] and d_out["element"] == "Target"
+    assert r_out["ok"] and r_out["element"] == "Target"
+    assert g_out["ok"] and g_out["x2"] == 100 and g_out["y2"] == 120
+    assert s_out["ok"] and len(s_out["boxes"]) == 1
+
+
 def test_click_at_double_click_right_click_and_drag(h):
     async def run():
         page = await h.browser.ensure()

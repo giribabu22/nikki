@@ -1,21 +1,62 @@
-"""Configuration definitions for local MCP servers in Nikki."""
+"""Configuration definitions for local and remote MCP servers in Nikki."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from nikki.core import debug_log, settings
 from nikki.core.config import DATA_DIR
+
+VALID_TRANSPORTS = frozenset({"stdio", "sse", "http"})
+_LOOPBACK_HOSTS = frozenset({"localhost", "localhost.localdomain", "ip6-localhost"})
+
+
+def is_loopback_host(host: str) -> bool:
+    """Return True if host is localhost or a loopback IP address."""
+    cleaned = (host or "").strip().lower()
+    if not cleaned:
+        return False
+    if cleaned in _LOOPBACK_HOSTS or cleaned.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(cleaned.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_remote_mcp_url(url: str, *, allow_insecure_http: bool = False) -> Tuple[bool, str]:
+    """Validate a remote MCP server URL, enforcing HTTPS unless loopback or explicitly opted in."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False, "A non-empty remote MCP URL is required."
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except Exception:
+        return False, f"Malformed remote MCP URL: '{raw}'"
+    scheme = (parsed.scheme or "").strip().lower()
+    if scheme not in ("https", "http"):
+        return False, f"Unsupported remote MCP URL scheme '{scheme}': only https/http allowed."
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return False, "Remote MCP URL has no valid hostname."
+    if scheme == "http" and not is_loopback_host(host) and not allow_insecure_http:
+        return (
+            False,
+            f"Remote MCP server URL '{raw}' must use https:// (http:// is allowed only for loopback hosts or with allow_insecure_http=True).",
+        )
+    return True, "Allowed"
 
 
 @dataclass
 class MCPServerConfig:
     name: str
-    command: str
+    command: str = ""
     args: List[str] = field(default_factory=list)
     env: Optional[Dict[str, str]] = None
     enabled: bool = True
@@ -23,6 +64,24 @@ class MCPServerConfig:
     restart_limit: int = 3
     categories: List[str] = field(default_factory=list)
     keywords: List[str] = field(default_factory=list)
+    transport: str = "stdio"
+    url: str = ""
+    headers: Optional[Dict[str, str]] = None
+    allow_insecure_http: bool = False
+
+    def __post_init__(self) -> None:
+        self.transport = str(self.transport or "stdio").strip().lower()
+        if self.transport not in VALID_TRANSPORTS:
+            raise ValueError(
+                f"Unsupported MCP transport '{self.transport}'. Expected one of: stdio, sse, http."
+            )
+        if self.headers is not None:
+            self.headers = {str(k): str(v) for k, v in dict(self.headers).items()}
+        if self.transport in ("sse", "http"):
+            self.url = str(self.url or "").strip()
+            ok, reason = validate_remote_mcp_url(self.url, allow_insecure_http=self.allow_insecure_http)
+            if not ok:
+                raise ValueError(reason)
 
 
 def _str_list(value) -> List[str]:
@@ -49,32 +108,59 @@ def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str
         for name, spec in servers_dict.items():
             if not isinstance(spec, dict):
                 continue
-            cmd = spec.get("command", "")
-            if not cmd:
-                continue
-            resolved_to_self = False
-            if cmd in ("python", "python.exe", "py"):
-                cmd = sys.executable
-                resolved_to_self = True
+            raw_transport = spec.get("transport")
+            if raw_transport is None:
+                transport = "http" if spec.get("url") and not spec.get("command") else "stdio"
+            else:
+                transport = str(raw_transport).strip().lower()
+
+            cmd = str(spec.get("command") or "")
             args = list(spec.get("args") or [])
-            if frozen and resolved_to_self and len(args) >= 2 and args[0] == "-m" and args[1].startswith("nikki."):
-                args = ["--mcp-server", args[1], *args[2:]]
+            url = str(spec.get("url") or "").strip()
+            raw_headers = spec.get("headers")
+            headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else None
+            allow_insecure_http = bool(spec.get("allow_insecure_http", False))
+
+            if transport == "stdio":
+                if not cmd:
+                    continue
+                resolved_to_self = False
+                if cmd in ("python", "python.exe", "py"):
+                    cmd = sys.executable
+                    resolved_to_self = True
+                if frozen and resolved_to_self and len(args) >= 2 and args[0] == "-m" and args[1].startswith("nikki."):
+                    args = ["--mcp-server", args[1], *args[2:]]
+            elif transport in ("sse", "http"):
+                if not url:
+                    continue
+            else:
+                debug_log.log("mcp", action="load_external_server_invalid", server=name, error=f"Unsupported transport '{transport}'")
+                continue
+
             env = spec.get("env")
             enabled = bool(spec.get("enabled", True))
             timeout = float(spec.get("startup_timeout_s", 25.0))
             restart_lim = int(spec.get("restart_limit", 3))
 
-            configs[name] = MCPServerConfig(
-                name=name,
-                command=cmd,
-                args=args,
-                env=env,
-                enabled=enabled,
-                startup_timeout_s=timeout,
-                restart_limit=restart_lim,
-                categories=_str_list(spec.get("categories")),
-                keywords=_str_list(spec.get("keywords")),
-            )
+            try:
+                configs[name] = MCPServerConfig(
+                    name=name,
+                    command=cmd,
+                    args=args,
+                    env=env,
+                    enabled=enabled,
+                    startup_timeout_s=timeout,
+                    restart_limit=restart_lim,
+                    categories=_str_list(spec.get("categories")),
+                    keywords=_str_list(spec.get("keywords")),
+                    transport=transport,
+                    url=url,
+                    headers=headers,
+                    allow_insecure_http=allow_insecure_http,
+                )
+            except ValueError as exc:
+                debug_log.log("mcp", action="load_external_server_invalid", server=name, error=str(exc))
+                continue
     except Exception as exc:
         debug_log.log("mcp", action="load_external_servers_error", error=str(exc))
     return configs

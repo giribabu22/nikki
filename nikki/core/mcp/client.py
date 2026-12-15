@@ -4,16 +4,31 @@ from __future__ import annotations
 import asyncio
 import atexit
 import threading
-from typing import Any, Dict, List, Optional
+import time
+from contextlib import AsyncExitStack
+from typing import Any, Dict, List, Optional, Union
+
+from mcp import ClientSession
 
 from nikki.core import debug_log
-from nikki.core.mcp.connection_manager import ConnectionManager
+from nikki.core.mcp.connection_manager import (
+    _BACKOFF_S,
+    _DOWN_COOLDOWN_S,
+    ConnectionManager,
+    ServerUnavailable,
+)
 from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
-from nikki.core.mcp.server_config import MCPServerConfig, get_default_server_configs
+from nikki.core.mcp.server_config import (
+    MCPServerConfig,
+    get_default_server_configs,
+    validate_remote_mcp_url,
+)
 from nikki.core.mcp.tool_executor import ToolExecutor
 from nikki.core.mcp.tool_registry import ToolRegistry
 
 _SYNC_CALL_TIMEOUT_MARGIN_S = 35.0
+
+
 def idle_seconds() -> float:
     from nikki.core import settings
 
@@ -24,6 +39,224 @@ def idle_seconds() -> float:
 _DEV_TOOL_NAMES = frozenset({"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"})
 
 
+class RemoteConnectionManager:
+    """Manages active SSE or StreamableHTTP connections to remote MCP servers."""
+
+    def __init__(self, config_obj: MCPServerConfig, clock=time.monotonic) -> None:
+        self.config = config_obj
+        self._session: Optional[ClientSession] = None
+        self._exit_stack: Optional[AsyncExitStack] = None
+        self._lock: Optional[asyncio.Lock] = None
+        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._is_connected = False
+        self._failures = 0
+        self._next_attempt_at = 0.0
+        self._down_until = 0.0
+        self._clock = clock
+        self._in_flight = 0
+        self._last_used = clock()
+
+    @property
+    def status(self) -> str:
+        if self.is_connected:
+            return "connected"
+        if self._down_until > self._clock():
+            return "down"
+        return "idle"
+
+    @property
+    def is_connected(self) -> bool:
+        return self._is_connected and self._session is not None
+
+    def _record_failure(self) -> None:
+        self._failures += 1
+        now = self._clock()
+        if self._failures >= max(1, self.config.restart_limit):
+            self._down_until = now + _DOWN_COOLDOWN_S
+            debug_log.log("mcp", action="server_down", server=self.config.name, failures=self._failures)
+        self._next_attempt_at = now + _BACKOFF_S[min(self._failures, len(_BACKOFF_S)) - 1]
+
+    def _record_success(self) -> None:
+        self._failures = 0
+        self._next_attempt_at = 0.0
+        self._down_until = 0.0
+
+    def _get_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if self._lock is None or self._lock_loop is not loop:
+            self._lock = asyncio.Lock()
+            self._lock_loop = loop
+        return self._lock
+
+    async def _open_streams(self, stack: AsyncExitStack):
+        if self.config.transport == "sse":
+            from mcp.client.sse import sse_client
+
+            return await stack.enter_async_context(
+                sse_client(
+                    self.config.url,
+                    headers=self.config.headers,
+                    timeout=self.config.startup_timeout_s,
+                )
+            )
+        if self.config.transport == "http":
+            from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+            http_client = None
+            if self.config.headers:
+                http_client = await stack.enter_async_context(
+                    create_mcp_http_client(headers=self.config.headers)
+                )
+            return await stack.enter_async_context(
+                streamable_http_client(self.config.url, http_client=http_client)
+            )
+        raise ValueError(f"Unsupported remote MCP transport '{self.config.transport}'.")
+
+    async def connect(self) -> ClientSession:
+        """Connect to the remote MCP server via SSE or HTTP, returning an initialized ClientSession."""
+        async with self._get_lock():
+            if self.is_connected and self._session is not None:
+                return self._session
+
+            ok, reason = validate_remote_mcp_url(
+                self.config.url, allow_insecure_http=self.config.allow_insecure_http
+            )
+            if not ok:
+                raise ValueError(reason)
+
+            now = self._clock()
+            if self._down_until > now:
+                raise ServerUnavailable(
+                    f"The {self.config.name} remote server failed {self._failures} times in a row; "
+                    f"trying again in {self._down_until - now:.0f} seconds."
+                )
+            wait_s = self._next_attempt_at - now
+            if wait_s > 0:
+                await asyncio.sleep(wait_s)
+
+            stack = AsyncExitStack()
+            try:
+                debug_log.log(
+                    "mcp",
+                    action="connect_remote",
+                    transport=self.config.transport,
+                    url=self.config.url,
+                    server=self.config.name,
+                )
+                streams = await self._open_streams(stack)
+                read_stream, write_stream = streams[0], streams[1]
+                session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+                await asyncio.wait_for(session.initialize(), timeout=self.config.startup_timeout_s)
+
+                self._session = session
+                self._exit_stack = stack
+                self._is_connected = True
+                debug_log.log("mcp", status="initialized", server=self.config.name, transport=self.config.transport)
+                return session
+            except Exception as exc:
+                debug_log.log("mcp", error=str(exc), server=self.config.name, transport=self.config.transport)
+                self._record_failure()
+                try:
+                    await stack.aclose()
+                except Exception:
+                    pass
+                self._session = None
+                self._exit_stack = None
+                self._is_connected = False
+                raise
+
+    async def close_if_idle(self, idle_s: float) -> bool:
+        if not self.is_connected or self._in_flight or self._clock() - self._last_used < idle_s:
+            return False
+        await self.disconnect()
+        debug_log.log("mcp", action="idle_stop", server=self.config.name, idle_s=idle_s)
+        return True
+
+    async def _reset_connection(self) -> None:
+        if self._exit_stack:
+            try:
+                await self._exit_stack.aclose()
+            except Exception:
+                pass
+        self._session = None
+        self._exit_stack = None
+        self._is_connected = False
+
+    async def list_tools(self) -> List[Any]:
+        session = await self.connect()
+        self._last_used = self._clock()
+        try:
+            result = await session.list_tools()
+        except Exception:
+            self._record_failure()
+            async with self._get_lock():
+                await self._reset_connection()
+            raise
+        self._record_success()
+        return result.tools
+
+    async def call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
+        self._in_flight += 1
+        try:
+            return await self._call_tool(name, arguments)
+        finally:
+            self._in_flight -= 1
+            self._last_used = self._clock()
+
+    async def _call_tool(self, name: str, arguments: Dict[str, Any]) -> str:
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            session = await self.connect()
+            try:
+                response = await session.call_tool(name, arguments)
+                output_parts: list[str] = []
+                for item in response.content:
+                    text = getattr(item, "text", None)
+                    if text:
+                        output_parts.append(text)
+                self._record_success()
+                return "\n".join(output_parts) if output_parts else "Done (no output)."
+            except Exception as exc:
+                last_exc = exc
+                self._record_failure()
+                debug_log.log(
+                    "mcp",
+                    action="call_reconnect",
+                    server=self.config.name,
+                    tool=name,
+                    attempt=attempt,
+                    error=str(exc),
+                )
+                async with self._get_lock():
+                    await self._reset_connection()
+                if attempt == 0:
+                    continue
+                raise
+        assert last_exc is not None
+        raise last_exc
+
+    async def disconnect(self) -> None:
+        async with self._get_lock():
+            if self._exit_stack:
+                try:
+                    await self._exit_stack.aclose()
+                except Exception as exc:
+                    debug_log.log("mcp", action="disconnect_error", error=str(exc), server=self.config.name)
+                finally:
+                    self._session = None
+                    self._exit_stack = None
+                    self._is_connected = False
+
+
+ConnectionLike = Union[ConnectionManager, RemoteConnectionManager]
+
+
+def _create_connection(config: MCPServerConfig) -> ConnectionLike:
+    if config.transport in ("sse", "http"):
+        return RemoteConnectionManager(config)
+    return ConnectionManager(config)
+
+
 class MCPClient:
     """Unified client orchestrating discovery and execution across multiple MCP servers."""
 
@@ -32,8 +265,8 @@ class MCPClient:
 
     def __init__(self, server_configs: Optional[Dict[str, MCPServerConfig]] = None) -> None:
         self.configs = server_configs or get_default_server_configs()
-        self.connections: Dict[str, ConnectionManager] = {
-            name: ConnectionManager(cfg) for name, cfg in self.configs.items() if cfg.enabled
+        self.connections: Dict[str, ConnectionLike] = {
+            name: _create_connection(cfg) for name, cfg in self.configs.items() if cfg.enabled
         }
         self.tool_to_server: Dict[str, str] = {}
         self.registry = ToolRegistry()
@@ -100,7 +333,7 @@ class MCPClient:
     def register_server(self, config: MCPServerConfig) -> None:
         """Dynamically add and configure a new MCP server."""
         self.configs[config.name] = config
-        conn = ConnectionManager(config)
+        conn = _create_connection(config)
         self.connections[config.name] = conn
         self._executors[config.name] = ToolExecutor(conn, self.confirmation)
 

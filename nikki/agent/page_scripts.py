@@ -434,3 +434,94 @@ MEDIA_JS = r"""
           length: m.duration, muted: m.muted || m.volume === 0};
 }
 """
+
+ELEMENT_AT_POINT_JS = r"""
+([x, y]) => {
+  let el = document.elementFromPoint(x, y);
+  while (el && el.shadowRoot && el.shadowRoot.elementFromPoint) {
+    const inner = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el) break;
+    el = inner;
+  }
+  if (!el) return null;
+  return {tag: el.tagName.toLowerCase(), type: (el.type || '').toLowerCase()};
+}
+"""
+
+SOM_BOXES_JS = r"""
+(fullPage) => {
+  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,' +
+    '[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],' +
+    '[role=option],[role=combobox],[role=textbox],[role=switch],[contenteditable=""],[contenteditable=true],' +
+    '[tabindex]:not([tabindex="-1"])';
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+  const docEl = document.documentElement || document.body;
+  const sw = Math.max((docEl && docEl.scrollWidth) || 0, vw);
+  const sh = Math.max((docEl && docEl.scrollHeight) || 0, vh);
+  const sx = window.scrollX || 0;
+  const sy = window.scrollY || 0;
+  const boxes = [];
+  const MAX_BOXES = 60;
+  const MAX_NODES = 20000;
+  const MAX_DEPTH = 5;
+  let visited = 0;
+  const seenRoots = new Set();
+
+  const isVisible = (el, win) => {
+    const s = win.getComputedStyle(el);
+    if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) < 0.05) return false;
+    if (el.closest && el.closest('[aria-hidden=true]')) return false;
+    return true;
+  };
+
+  const scan = (root, ox, oy, depth) => {
+    if (!root || depth > MAX_DEPTH || visited >= MAX_NODES || boxes.length >= MAX_BOXES || seenRoots.has(root)) return;
+    seenRoots.add(root);
+    const doc = root.nodeType === 9 ? root : (root.ownerDocument || document);
+    const win = doc.defaultView || window;
+    const start = root.nodeType === 9 ? (root.body || root.documentElement) : root;
+    if (!start) return;
+    const walker = doc.createTreeWalker(start, NodeFilter.SHOW_ELEMENT);
+    for (let el = walker.currentNode; el && visited < MAX_NODES && boxes.length < MAX_BOXES; el = walker.nextNode()) {
+      visited += 1;
+      if (el.nodeType !== 1) continue;
+      if (el.matches && el.matches(SEL) && isVisible(el, win)) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 4 && r.height >= 4) {
+          const x = Math.round(r.left + ox + (fullPage ? sx : 0));
+          const y = Math.round(r.top + oy + (fullPage ? sy : 0));
+          const w = Math.round(r.width);
+          const h = Math.round(r.height);
+          const maxW = fullPage ? sw : vw;
+          const maxH = fullPage ? sh : vh;
+          if (x + w > 0 && y + h > 0 && x < maxW && y < maxH) {
+            boxes.push({
+              id: boxes.length + 1,
+              x: Math.max(0, x),
+              y: Math.max(0, y),
+              w,
+              h,
+              tag: el.tagName.toLowerCase(),
+            });
+          }
+        }
+      }
+      if (el.shadowRoot && isVisible(el, win)) {
+        scan(el.shadowRoot, ox, oy, depth + 1);
+      }
+      if (el.tagName === 'IFRAME' && isVisible(el, win)) {
+        try {
+          const fdoc = el.contentDocument;
+          if (fdoc && fdoc.documentElement) {
+            const fr = el.getBoundingClientRect();
+            scan(fdoc, ox + fr.left, oy + fr.top, depth + 1);
+          }
+        } catch (_e) {}
+      }
+    }
+  };
+  scan(document, 0, 0, 0);
+  return {vw, vh, sw, sh, boxes};
+}
+"""

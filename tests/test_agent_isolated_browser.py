@@ -215,3 +215,114 @@ def test_docker_mode_persists_and_reloads_storage_state(monkeypatch, tmp_path):
     assert ds.has_browser_state() is True
     assert ds.clear_browser_state() is True
     assert ds.has_browser_state() is False
+
+
+def test_docker_mode_wires_egress_proxy_and_blocks_private_targets(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    seen_connect = []
+    seen_opts = []
+
+    class FakePage:
+        main_frame = object()
+        url = "https://example.test/"
+
+        def is_closed(self):
+            return False
+
+        def on(self, *_a):
+            pass
+
+        async def title(self):
+            return "Example"
+
+        async def evaluate(self, *_a):
+            return None
+
+    class FakeContext:
+        def __init__(self, opts):
+            self.opts = opts
+            self.pages = [FakePage()]
+
+        def on(self, *_a):
+            pass
+
+        async def add_init_script(self, *_a):
+            pass
+
+        async def route(self, *_a):
+            pass
+
+        async def close(self):
+            pass
+
+    class FakeRemote:
+        def on(self, *_a):
+            pass
+
+        async def new_context(self, **opts):
+            seen_opts.append(opts)
+            return FakeContext(opts)
+
+        async def close(self):
+            pass
+
+    class FakeChromium:
+        async def connect(self, endpoint, **kwargs):
+            seen_connect.append((endpoint, kwargs))
+            return FakeRemote()
+
+    class FakePW:
+        chromium = FakeChromium()
+
+        async def stop(self):
+            pass
+
+    class FakeCM:
+        async def start(self):
+            return FakePW()
+
+    monkeypatch.setitem(sys.modules, "playwright.async_api", SimpleNamespace(async_playwright=lambda: FakeCM()))
+
+    async def scenario():
+        b = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+        await b.ensure()
+        assert b._proxy is not None and b._proxy.port > 0
+        expected_proxy = f"http://127.0.0.1:{b._proxy.port}"
+        assert seen_connect[-1][1]["expose_network"] == f"127.0.0.1:{b._proxy.port}"
+        assert seen_opts[-1]["proxy"] == {"server": expected_proxy, "bypass": "<-loopback>"}
+
+        reader, writer = await asyncio.open_connection("127.0.0.1", b._proxy.port)
+        writer.write(b"CONNECT 127.0.0.1:8080 HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n")
+        await writer.drain()
+        reply = await reader.read(200)
+        writer.close()
+        assert reply.startswith(b"HTTP/1.1 403")
+        assert b.last_blocked
+
+        await b.close()
+        assert b._proxy is None
+
+    asyncio.run(scenario())
+
+
+def test_docker_mode_invalid_proxy_fails_closed(monkeypatch, tmp_path):
+    monkeypatch.setenv("NIKKI_AGENT_DOCKER_PROXY", "ftp://not-http-proxy:21")
+    b = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+    with pytest.raises(bs.AgentError) as err:
+        asyncio.run(b.ensure())
+    assert err.value.code == "invalid_proxy"
+
+
+def test_docker_compose_includes_opt_in_novnc_profile_bound_to_loopback():
+    from nikki.agent import docker_services as ds
+
+    path = ds.compose_file()
+    assert path is not None
+    text = path.read_text(encoding="utf-8")
+    assert "nikki-novnc:" in text
+    assert "- novnc" in text
+    assert '"127.0.0.1:6080:8080"' in text
+    assert "host.docker.internal:host-gateway" in text
+    assert "0.0.0.0:" not in text.replace("--host 0.0.0.0", "")

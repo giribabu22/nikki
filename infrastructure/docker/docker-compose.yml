@@ -9,6 +9,10 @@ services:
     user: pwuser
     working_dir: /home/pwuser
     command: ["/bin/sh", "-c", "npx -y playwright@1.65.2 run-server --port 3100 --host 0.0.0.0"]
+    environment:
+      DISPLAY: "${NIKKI_NOVNC_DISPLAY:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:3100:3100"
     shm_size: 1gb
@@ -19,8 +23,34 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    volumes:
+      - nikki_x11:/tmp/.X11-unix
     tmpfs:
       - /tmp:size=512m
+
+  # Opt-in noVNC sidecar for human login/CAPTCHA takeover in nikki-browser:
+  # docker compose -f infrastructure/docker/docker-compose.yml --profile novnc up -d
+  nikki-novnc:
+    image: theasp/novnc:latest
+    container_name: nikki-novnc
+    profiles:
+      - novnc
+    init: true
+    restart: unless-stopped
+    environment:
+      DISPLAY_WIDTH: "1440"
+      DISPLAY_HEIGHT: "900"
+      RUN_XTERM: "no"
+      RUN_FLUXBOX: "yes"
+    ports:
+      - "127.0.0.1:6080:8080"
+    volumes:
+      - nikki_x11:/tmp/.X11-unix
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
 
   nikki-search:
     image: searxng/searxng:2026.12.6-410179429
@@ -73,3 +103,6 @@ configs:
           disabled: false
         - name: mojeek
           disabled: false
+
+volumes:
+  nikki_x11:

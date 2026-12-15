@@ -203,3 +203,77 @@ def test_context_and_snapshot_populate_page_metadata():
     assert clicked.data["url_changed"] is True
     assert clicked.data["changed"] is True
     assert adapter.context()["title"] == "Sent Mail"
+
+
+def test_parity_tools_map_cleanly_to_playwright_mcp():
+    snap_with_select = SNAPSHOT + '\n  - combobox "Label" [ref=e12]'
+
+    class ParityLink(FakeLink):
+        def call(self, tool, arguments, timeout_s=60.0):
+            self.calls.append((tool, dict(arguments)))
+            if tool == "browser_take_screenshot":
+                return {
+                    "ok": True,
+                    "for_model": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                    "image_b64": "/9j/4AAQSkZJRg==",
+                    "mime_type": "image/jpeg",
+                }
+            return super().call(tool, arguments, timeout_s)
+
+    link = ParityLink(snap_with_select)
+    adapter = ub.UserBrowserAdapter(link)
+    offered = {s["function"]["name"] for s in adapter.tool_schemas()}
+    assert {
+        "mybrowser_scroll", "mybrowser_select", "mybrowser_hover",
+        "mybrowser_wait", "mybrowser_screenshot", "mybrowser_tabs",
+    }.issubset(offered)
+
+    adapter.snapshot()
+
+    sel = adapter.call(AgentAction("user_browser", "mybrowser_select", {"ref": "e12", "option": "Work"}))
+    assert sel.ok and sel.data["selected"] == "Work" and sel.data["verified"] is True
+    assert link.calls[-1] == ("browser_select_option", {"target": "e12", "element": 'combobox "Label"', "values": ["Work"]})
+
+    hov = adapter.call(AgentAction("user_browser", "mybrowser_hover", {"ref": "e6"}))
+    assert hov.ok
+    assert link.calls[-1] == ("browser_hover", {"target": "e6", "element": 'button "Search"'})
+
+    scr_down = adapter.call(AgentAction("user_browser", "mybrowser_scroll", {"direction": "down", "amount": 500}))
+    assert scr_down.ok and scr_down.data["direction"] == "down"
+    assert link.calls[-1] == ("browser_press_key", {"key": "PageDown"})
+
+    scr_top = adapter.call(AgentAction("user_browser", "mybrowser_scroll", {"direction": "top"}))
+    assert scr_top.ok and link.calls[-1] == ("browser_press_key", {"key": "Home"})
+
+    bad_scr = adapter.call(AgentAction("user_browser", "mybrowser_scroll", {"direction": "left"}))
+    assert not bad_scr.ok and bad_scr.error == "bad_direction"
+
+    wait_txt = adapter.call(AgentAction("user_browser", "mybrowser_wait", {"text": "Loaded"}))
+    assert wait_txt.ok and wait_txt.data["waited_for"] == "Loaded"
+    assert link.calls[-1] == ("browser_wait_for", {"text": "Loaded"})
+
+    wait_time = adapter.call(AgentAction("user_browser", "mybrowser_wait", {"timeout_ms": 1500}))
+    assert wait_time.ok and link.calls[-1] == ("browser_wait_for", {"time": 1.5})
+
+    shot = adapter.screenshot(full_page=True)
+    assert shot.ok and shot.data["image_b64"] == "/9j/4AAQSkZJRg=="
+    assert "data:image" not in shot.for_model and "/9j/" not in shot.for_model
+    assert link.calls[-1] == ("browser_take_screenshot", {"type": "jpeg", "fullPage": True})
+
+    tab_new = adapter.call(AgentAction("user_browser", "mybrowser_tabs", {"action": "new", "url": "https://example.org"}))
+    assert tab_new.ok
+    assert ("browser_tabs", {"action": "new"}) in link.calls
+    assert link.calls[-1] == ("browser_navigate", {"url": "https://example.org"})
+
+    tab_close = adapter.call(AgentAction("user_browser", "mybrowser_tabs", {"action": "close", "index": 1}))
+    assert tab_close.ok
+    assert link.calls[-1] == ("browser_tabs", {"action": "close", "index": 1})
+
+    blocked_tab = adapter.call(AgentAction("user_browser", "mybrowser_tabs", {"action": "new", "url": "http://127.0.0.1/"}))
+    assert not blocked_tab.ok and blocked_tab.error == "blocked_url"
+
+    ok_combo = adapter.call(AgentAction("user_browser", "mybrowser_press", {"key": "Shift+Tab"}))
+    assert ok_combo.ok and link.calls[-1] == ("browser_press_key", {"key": "Shift+Tab"})
+
+    bad_combo = adapter.call(AgentAction("user_browser", "mybrowser_press", {"key": "Control+W"}))
+    assert not bad_combo.ok and bad_combo.error == "key_not_allowed"

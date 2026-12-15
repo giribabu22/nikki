@@ -312,3 +312,137 @@ def test_agent_browser_server_exposes_screenshot_and_save_state(monkeypatch):
     assert shot_out["ok"] and shot_out["image_b64"] == "AAAA" and shot_out["mime_type"] == "image/jpeg"
     assert "AAAA" not in shot_out["for_model"]
     assert save_out["ok"] and save_out["saved"] is True
+
+
+def test_click_at_double_click_right_click_and_drag(h):
+    async def run():
+        page = await h.browser.ensure()
+        await page.route("https://coords.example.test/**", lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                "<!doctype html><html><head><title>Coords</title></head>"
+                "<body style='margin:0;padding:0;'>"
+                "<button id='dbl' style='position:absolute;left:20px;top:20px;width:120px;height:40px;' "
+                "ondblclick=\"this.textContent='DblClicked'\" "
+                "oncontextmenu=\"event.preventDefault();this.textContent='RightClicked'\">TargetBtn</button>"
+                "<div id='pad' style='position:absolute;left:20px;top:80px;width:240px;height:80px;background:#eee;'>"
+                "Pad</div>"
+                "<input id='picker' type='file' style='position:absolute;left:20px;top:180px;width:140px;height:30px;'>"
+                "<div id='log'></div>"
+                "<script>"
+                "const pad = document.getElementById('pad');"
+                "const log = document.getElementById('log');"
+                "let dragging = false;"
+                "pad.addEventListener('mousedown', (e) => { dragging = true; log.dataset.start = e.clientX + ',' + e.clientY; });"
+                "window.addEventListener('mouseup', (e) => { if (dragging) { dragging = false; log.textContent = 'drag:' + log.dataset.start + '->' + e.clientX + ',' + e.clientY; } });"
+                "pad.addEventListener('click', (e) => { if (!log.textContent.startsWith('drag:')) log.textContent = 'click:' + e.clientX + ',' + e.clientY; });"
+                "</script></body></html>"
+            ),
+        ))
+        await h.browser.open("https://coords.example.test/index.html")
+        snap = await h.browser.snapshot()
+        btn_ref = next(r["ref"] for r in snap["refs"] if r["name"] == "TargetBtn")
+
+        dbl = await h.browser.double_click(btn_ref)
+        rclk = await h.browser.right_click(btn_ref)
+        cat = await h.browser.click_at(100, 120)
+        drg = await h.browser.drag(40, 110, 200, 120)
+        text = await page.locator("#log").inner_text()
+        return dbl, rclk, cat, drg, text
+
+    dbl, rclk, cat, drg, text = h.run(run())
+    assert dbl["changed"] is True and dbl["title"] == "Coords" and "coords.example.test" in dbl["url"]
+    assert rclk["changed"] is True and rclk["element"] == "DblClicked"
+    assert cat["x"] == 100 and cat["y"] == 120 and cat["button"] == "left" and cat["clicks"] == 1
+    assert drg["x1"] == 40 and drg["y1"] == 110 and drg["x2"] == 200 and drg["y2"] == 120
+    assert text.startswith("drag:40,110->200,120")
+
+    with pytest.raises(AgentError) as bad_coord:
+        h.run(h.browser.click_at(-5, 10))
+    assert bad_coord.value.code == "invalid_coords"
+
+    with pytest.raises(AgentError) as bad_btn:
+        h.run(h.browser.click_at(10, 10, button="side"))
+    assert bad_btn.value.code == "invalid_button"
+
+    with pytest.raises(AgentError) as bad_drag:
+        h.run(h.browser.drag(10, 10, 99999, 10))
+    assert bad_drag.value.code == "invalid_coords"
+
+    with pytest.raises(AgentError) as file_guard:
+        h.run(h.browser.click_at(60, 195))
+    assert file_guard.value.code == "use_upload"
+
+
+def test_press_allows_safe_modifier_combos_and_blocks_chrome_shortcuts(h):
+    from nikki.agent.browser_session import is_allowed_key
+
+    assert is_allowed_key("Control+Enter")
+    assert is_allowed_key("Shift+Tab")
+    assert is_allowed_key("Alt+ArrowLeft")
+    assert is_allowed_key("Control+a")
+    assert not is_allowed_key("Control+W")
+    assert not is_allowed_key("Control+t")
+    assert not is_allowed_key("Control+Shift+I")
+    assert not is_allowed_key("Alt+F4")
+    assert not is_allowed_key("Meta+l")
+    assert not is_allowed_key("F12")
+
+    async def run():
+        page = await h.browser.ensure()
+        await page.route("https://keys.example.test/**", lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=(
+                "<!doctype html><html><head><title>Keys</title></head><body>"
+                "<input id='a' value='hello world'>"
+                "<button id='b'>Next</button>"
+                "<div id='out'></div>"
+                "<script>"
+                "document.getElementById('a').addEventListener('keydown', (e) => {"
+                "  if (e.ctrlKey && e.key === 'Enter') document.getElementById('out').textContent = 'ctrl-enter';"
+                "});"
+                "</script></body></html>"
+            ),
+        ))
+        await h.browser.open("https://keys.example.test/index.html")
+        snap = await h.browser.snapshot()
+        inp = next(r["ref"] for r in snap["refs"] if r["tag"] == "input")
+        await h.browser.press("Control+a", inp)
+        await h.browser.press("Control+Enter", inp)
+        out_txt = await page.locator("#out").inner_text()
+        tabbed = await h.browser.press("Shift+Tab")
+        return out_txt, tabbed
+
+    out_txt, tabbed = h.run(run())
+    assert out_txt == "ctrl-enter"
+    assert tabbed["key"] == "Shift+Tab"
+
+    for bad_key in ("Control+W", "Control+t", "Control+Shift+I", "Alt+F4", "F12"):
+        with pytest.raises(AgentError) as err:
+            h.run(h.browser.press(bad_key))
+        assert err.value.code == "bad_key"
+
+
+def test_screenshot_annotate_draws_set_of_mark_boxes(h):
+    import base64
+    import io
+    from PIL import Image
+
+    h.run(h.browser.open(f"{BASE}/index.html"))
+    plain = h.run(h.browser.screenshot(annotate=False))
+    annotated = h.run(h.browser.screenshot(annotate=True))
+
+    assert "boxes" not in plain
+    assert isinstance(annotated["boxes"], list) and len(annotated["boxes"]) >= 1
+    first = annotated["boxes"][0]
+    assert set(first.keys()) == {"id", "x", "y", "w", "h", "tag"}
+    assert first["id"] == 1 and first["w"] > 0 and first["h"] > 0
+    assert "boxes" in annotated["for_model"]
+
+    raw_plain = base64.b64decode(plain["image_b64"])
+    raw_ann = base64.b64decode(annotated["image_b64"])
+    assert raw_ann != raw_plain
+    img = Image.open(io.BytesIO(raw_ann))
+    assert img.format == "JPEG" and img.width > 0 and img.height > 0

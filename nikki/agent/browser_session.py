@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
+import math
 import os
 import re
 import sys
@@ -54,7 +56,37 @@ _MAX_FILL_CHARS = 4000
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _MAX_SCREENSHOT_BYTES = 1_500_000
 _UNSET = object()
-ALLOWED_KEYS = frozenset({"Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Space", "Home", "End"})
+BASE_ALLOWED_KEYS = frozenset({
+    "Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight",
+    "PageDown", "PageUp", "Space", "Home", "End", "Backspace", "Delete",
+})
+ALLOWED_MODIFIERS = frozenset({"Control", "Shift", "Alt"})
+ALLOWED_KEY_COMBOS = frozenset({
+    "Shift+Tab", "Shift+Enter",
+    "Shift+ArrowDown", "Shift+ArrowUp", "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+Home", "Shift+End",
+    "Control+Enter", "Control+a", "Control+c", "Control+v", "Control+x", "Control+z", "Control+y",
+    "Control+ArrowLeft", "Control+ArrowRight", "Control+Home", "Control+End",
+    "Control+Backspace", "Control+Delete",
+    "Control+Shift+z", "Control+Shift+ArrowLeft", "Control+Shift+ArrowRight",
+    "Control+Shift+Home", "Control+Shift+End",
+    "Alt+ArrowLeft", "Alt+ArrowRight",
+})
+ALLOWED_KEYS = BASE_ALLOWED_KEYS | ALLOWED_KEY_COMBOS
+
+
+def is_allowed_key(key: str) -> bool:
+    k = str(key or "").strip()
+    if not k:
+        return False
+    if "+" not in k:
+        return k in BASE_ALLOWED_KEYS
+    parts = k.split("+")
+    mods, target = parts[:-1], parts[-1]
+    if not mods or not target or len(set(mods)) != len(mods):
+        return False
+    if any(m not in ALLOWED_MODIFIERS for m in mods):
+        return False
+    return k in ALLOWED_KEY_COMBOS
 EXECUTABLE_EXTS = frozenset({
     ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".ps1", ".psm1", ".vbs", ".vbe",
     ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".dll", ".lnk", ".reg", ".cpl", ".msc", ".pif", ".sys",
@@ -254,13 +286,41 @@ class AgentBrowser:
         await self._launch()
         return self._active
 
+    def _docker_proxy_config(self) -> Optional[dict[str, str]]:
+        raw = os.getenv("NIKKI_AGENT_DOCKER_PROXY", "").strip()
+        if not raw:
+            return None
+        try:
+            parts = urllib.parse.urlsplit(raw)
+        except ValueError as exc:
+            raise AgentError("invalid_proxy", "The Docker egress proxy URL is invalid.") from exc
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise AgentError("invalid_proxy", "The Docker egress proxy must be an http(s) URL.")
+        return {"server": raw, "bypass": "<-loopback>"}
+
     async def _launch(self) -> None:
         from playwright.async_api import async_playwright
 
         if self.where_mode == "docker":
+            proxy_cfg = self._docker_proxy_config()
+            if proxy_cfg is None:
+                self._proxy = EgressProxy(on_block=self._on_block, resolve_dns=self.resolve_dns)
+                try:
+                    await self._proxy.start()
+                except Exception as exc:
+                    await self._stop_playwright()
+                    raise AgentError("proxy_unavailable", "Couldn't start the egress proxy for the isolated browser.") from exc
+                expose_network: Optional[str] = f"127.0.0.1:{self._proxy.port}"
+                proxy_settings = {"server": self._proxy.url, "bypass": "<-loopback>"}
+            else:
+                expose_network = None
+                proxy_settings = proxy_cfg
             self._pw = await async_playwright().start()
             try:
-                self._remote = await self._pw.chromium.connect(self.ws_endpoint, timeout=8000)
+                connect_kwargs: dict[str, Any] = {"timeout": 8000}
+                if expose_network:
+                    connect_kwargs["expose_network"] = expose_network
+                self._remote = await self._pw.chromium.connect(self.ws_endpoint, **connect_kwargs)
             except Exception as exc:
                 await self._stop_playwright()
                 raise isolated_connect_error(exc) from exc
@@ -269,12 +329,17 @@ class AgentBrowser:
             ctx_opts: dict[str, Any] = {
                 "accept_downloads": True,
                 "viewport": {"width": 1440, "height": 900},
+                "proxy": proxy_settings,
             }
             if self._has_valid_storage_state():
                 ctx_opts["storage_state"] = str(self.storage_state_path)
-            self.context = await self._remote.new_context(**ctx_opts)
-            await self.context.route("**/*", self._guard_route)
-            await self._after_open()
+            try:
+                self.context = await self._remote.new_context(**ctx_opts)
+                await self.context.route("**/*", self._guard_route)
+                await self._after_open()
+            except Exception:
+                await self._stop_playwright()
+                raise
             return
         self._proxy = EgressProxy(on_block=self._on_block, resolve_dns=self.resolve_dns)
         await self._proxy.start()
@@ -689,7 +754,18 @@ class AgentBrowser:
         url_changed = page is not before_page or page.url != before_url
         return {**where, "url_changed": url_changed, "changed": url_changed or after_sig != before_sig}
 
-    async def click(self, ref: str, allow_submit: bool = False) -> dict:
+    def _validate_coord(self, value: Any, name: str = "coordinate") -> int:
+        if value is None or isinstance(value, bool):
+            raise AgentError("invalid_coords", f"{name} must be a valid non-negative number.")
+        try:
+            num = float(value)
+        except (TypeError, ValueError) as exc:
+            raise AgentError("invalid_coords", f"{name} must be a valid non-negative number.") from exc
+        if not math.isfinite(num) or num < 0 or num > 10_000:
+            raise AgentError("invalid_coords", f"{name} must be between 0 and 10000.")
+        return int(round(num))
+
+    async def _prepare_ref_click(self, ref: str) -> tuple[Any, dict]:
         element, _item = self._ref(ref)
         fp = await self.inspect(ref)
         if not fp.get("visible"):
@@ -698,12 +774,26 @@ class AgentBrowser:
             raise AgentError("disabled", f"'{fp.get('name') or ref}' is disabled.")
         if fp.get("type") == "file":
             raise AgentError("use_upload", "That's a file picker; it needs an upload, not a click.")
+        return element, fp
+
+    async def _run_ref_click(
+        self,
+        ref: str,
+        *,
+        allow_submit: bool = False,
+        button: str = "left",
+        clicks: int = 1,
+    ) -> dict:
+        element, fp = await self._prepare_ref_click(ref)
         page = self.page()
         before_url, before_sig = page.url, await self._signature(page)
         self.last_blocked = ""
         await self._guard(page, True, _SUBMIT_WINDOW_MS if allow_submit else 0)
         try:
-            await element.click(timeout=_ACTION_TIMEOUT_MS)
+            if clicks == 2 and button == "left":
+                await element.dblclick(timeout=_ACTION_TIMEOUT_MS)
+            else:
+                await element.click(button=button, click_count=clicks, timeout=_ACTION_TIMEOUT_MS)
         except Exception as exc:
             await self._guard(page, False)
             if self._gone:
@@ -711,6 +801,83 @@ class AgentBrowser:
             raise AgentError("click_failed", f"Couldn't click '{fp.get('name') or ref}' ({type(exc).__name__}).") from exc
         data = await self._after(page, before_url, before_sig)
         data["element"] = fp.get("name", "")
+        return await self._end_action(data)
+
+    async def click(self, ref: str, allow_submit: bool = False) -> dict:
+        return await self._run_ref_click(ref, allow_submit=allow_submit)
+
+    async def double_click(self, ref: str, allow_submit: bool = False) -> dict:
+        return await self._run_ref_click(ref, allow_submit=allow_submit, clicks=2)
+
+    async def right_click(self, ref: str, allow_submit: bool = False) -> dict:
+        return await self._run_ref_click(ref, allow_submit=allow_submit, button="right")
+
+    async def click_at(
+        self,
+        x: int,
+        y: int,
+        *,
+        button: str = "left",
+        clicks: int = 1,
+        allow_submit: bool = False,
+    ) -> dict:
+        cx = self._validate_coord(x, "x")
+        cy = self._validate_coord(y, "y")
+        btn = str(button or "left").strip().lower()
+        if btn not in ("left", "right", "middle"):
+            raise AgentError("invalid_button", f"Mouse button must be left, right or middle, not '{button}'.")
+        if isinstance(clicks, bool) or not isinstance(clicks, int) or not 1 <= clicks <= 3:
+            raise AgentError("invalid_clicks", "Click count must be 1, 2, or 3.")
+        page = await self.ensure()
+        try:
+            at_point = await page.evaluate(page_scripts.ELEMENT_AT_POINT_JS, [cx, cy])
+        except Exception:
+            at_point = None
+        if isinstance(at_point, dict) and at_point.get("type") == "file":
+            raise AgentError("use_upload", "That's a file picker; it needs an upload, not a click.")
+        before_url, before_sig = page.url, await self._signature(page)
+        self.last_blocked = ""
+        await self._guard(page, True, _SUBMIT_WINDOW_MS if allow_submit else 0)
+        try:
+            await page.mouse.click(cx, cy, button=btn, click_count=clicks)
+        except Exception as exc:
+            await self._guard(page, False)
+            if self._gone or page.is_closed():
+                raise BrowserGone() from exc
+            raise AgentError("click_failed", f"Couldn't click at ({cx}, {cy}) ({type(exc).__name__}).") from exc
+        data = await self._after(page, before_url, before_sig)
+        data.update({"x": cx, "y": cy, "button": btn, "clicks": clicks})
+        return await self._end_action(data)
+
+    async def drag(self, x1: int, y1: int, x2: int, y2: int) -> dict:
+        sx1 = self._validate_coord(x1, "x1")
+        sy1 = self._validate_coord(y1, "y1")
+        sx2 = self._validate_coord(x2, "x2")
+        sy2 = self._validate_coord(y2, "y2")
+        page = await self.ensure()
+        before_url, before_sig = page.url, await self._signature(page)
+        self.last_blocked = ""
+        await self._guard(page, True, 0)
+        pressed = False
+        try:
+            await page.mouse.move(sx1, sy1)
+            await page.mouse.down()
+            pressed = True
+            await page.mouse.move(sx2, sy2, steps=10)
+            await page.mouse.up()
+            pressed = False
+        except Exception as exc:
+            if pressed:
+                try:
+                    await page.mouse.up()
+                except Exception:
+                    pass
+            await self._guard(page, False)
+            if self._gone or page.is_closed():
+                raise BrowserGone() from exc
+            raise AgentError("drag_failed", f"Couldn't drag from ({sx1}, {sy1}) to ({sx2}, {sy2}) ({type(exc).__name__}).") from exc
+        data = await self._after(page, before_url, before_sig)
+        data.update({"x1": sx1, "y1": sy1, "x2": sx2, "y2": sy2})
         return await self._end_action(data)
 
     async def fill(self, ref: str, text: str) -> dict:
@@ -762,7 +929,7 @@ class AgentBrowser:
 
     async def press(self, key: str, ref: str = "", allow_submit: bool = False) -> dict:
         k = str(key or "").strip()
-        if k not in ALLOWED_KEYS:
+        if not is_allowed_key(k):
             raise AgentError("bad_key", f"I can only press {', '.join(sorted(ALLOWED_KEYS))}.")
         page = await self.ensure()
         if ref:
@@ -949,9 +1116,65 @@ class AgentBrowser:
         return {**where, "text": data.get("text", ""), "truncated": bool(data.get("truncated")),
                 "hidden": int(data.get("hidden") or 0)}
 
-    async def screenshot(self, full_page: bool = False) -> dict:
+    def _annotate_screenshot(self, raw: bytes, som: Any, *, full_page: bool = False) -> tuple[bytes, list[dict]]:
+        from PIL import Image, ImageDraw, ImageFont
+
+        info = som if isinstance(som, dict) else {}
+        raw_boxes = list(info.get("boxes") or [])
+        boxes: list[dict] = []
+        for idx, b in enumerate(raw_boxes, start=1):
+            if not isinstance(b, dict):
+                continue
+            boxes.append({
+                "id": int(b.get("id") or idx),
+                "x": int(b.get("x") or 0),
+                "y": int(b.get("y") or 0),
+                "w": max(1, int(b.get("w") or 1)),
+                "h": max(1, int(b.get("h") or 1)),
+                "tag": str(b.get("tag") or ""),
+            })
+        if not boxes:
+            return raw, boxes
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        draw = ImageDraw.Draw(img)
+        font = ImageFont.load_default()
+        ref_w = float(info.get("sw") or info.get("vw") or img.width) if full_page else float(info.get("vw") or img.width)
+        ref_h = float(info.get("sh") or info.get("vh") or img.height) if full_page else float(info.get("vh") or img.height)
+        sx = img.width / max(1.0, ref_w)
+        sy = img.height / max(1.0, ref_h)
+        palette = ("#ef4444", "#2563eb", "#059669", "#d97706", "#7c3aed")
+        for b in boxes:
+            color = palette[(b["id"] - 1) % len(palette)]
+            x0 = max(0, min(img.width - 2, int(round(b["x"] * sx))))
+            y0 = max(0, min(img.height - 2, int(round(b["y"] * sy))))
+            x1 = max(x0 + 1, min(img.width - 1, int(round((b["x"] + b["w"]) * sx))))
+            y1 = max(y0 + 1, min(img.height - 1, int(round((b["y"] + b["h"]) * sy))))
+            draw.rectangle([x0, y0, x1, y1], outline=color, width=2)
+            label = str(b["id"])
+            tb = draw.textbbox((0, 0), label, font=font)
+            tw = (tb[2] - tb[0]) + 6
+            th = (tb[3] - tb[1]) + 4
+            lx = max(0, min(img.width - tw, x0))
+            ly = max(0, y0 - th if y0 >= th else y0)
+            draw.rectangle([lx, ly, lx + tw, ly + th], fill=color)
+            draw.text((lx + 3, ly + 1), label, fill="#ffffff", font=font)
+        for quality in (75, 60):
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=quality)
+            out = buf.getvalue()
+            if len(out) <= _MAX_SCREENSHOT_BYTES or quality == 60:
+                return out, boxes
+        return raw, boxes
+
+    async def screenshot(self, full_page: bool = False, annotate: bool = False) -> dict:
         page = await self.ensure()
         self.last_blocked = ""
+        som_data: Any = None
+        if annotate:
+            try:
+                som_data = await page.evaluate(page_scripts.SOM_BOXES_JS, bool(full_page))
+            except Exception:
+                som_data = None
         try:
             raw = await page.screenshot(
                 type="jpeg", quality=75, full_page=bool(full_page), timeout=_ACTION_TIMEOUT_MS
@@ -960,24 +1183,33 @@ class AgentBrowser:
                 raw = await page.screenshot(
                     type="jpeg", quality=60, full_page=False, timeout=_ACTION_TIMEOUT_MS
                 )
+                full_page = False
         except Exception as exc:
             if self._gone or page.is_closed():
                 raise BrowserGone() from exc
             raise AgentError("screenshot_failed", f"Couldn't capture the page ({type(exc).__name__}).") from exc
+        boxes: Optional[list[dict]] = None
+        if annotate:
+            raw, boxes = self._annotate_screenshot(raw, som_data, full_page=bool(full_page))
         if len(raw) > _MAX_SCREENSHOT_BYTES:
             raise AgentError("screenshot_too_large", "The page screenshot was too large to inspect.")
         where = await self.where()
         title = where.get("title") or "(no title)"
-        for_model = f"Captured screenshot of {title} — {where.get('url', '')}."
-        payload = await self._end_action({
+        if annotate:
+            for_model = f"Captured annotated screenshot of {title} ({len(boxes or [])} boxes) — {where.get('url', '')}."
+        else:
+            for_model = f"Captured screenshot of {title} — {where.get('url', '')}."
+        extra: dict[str, Any] = {
             **where,
             "ok": True,
             "for_model": for_model,
             "image_b64": base64.b64encode(raw).decode("ascii"),
             "mime_type": "image/jpeg",
             "bytes": len(raw),
-        })
-        return payload
+        }
+        if annotate:
+            extra["boxes"] = boxes or []
+        return await self._end_action(extra)
 
     async def search(self, query: str) -> dict:
         from urllib.parse import quote_plus

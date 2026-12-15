@@ -219,6 +219,50 @@ def _tokenize(segment: str) -> list[str]:
         return segment.split()
 
 
+_PYTEST_COLLECT_SAFE_FLAGS = frozenset({
+    "--collect-only", "--co", "--quiet", "--verbose", "--no-header", "--no-summary",
+    "--noconftest", "--pyargs", "--strict-markers", "--strict-config",
+})
+_PYTEST_COLLECT_VALUE_FLAGS = frozenset({
+    "-k", "-m", "-r", "--ignore", "--ignore-glob", "--deselect", "--tb", "--color",
+})
+
+
+def _is_pytest_collect_only(lower_args: list[str]) -> bool:
+    """Return True if pytest args only collect tests without running or modifying state."""
+    has_collect_only = False
+    i = 0
+    n = len(lower_args)
+    while i < n:
+        arg = lower_args[i]
+        if arg in ("--collect-only", "--co"):
+            has_collect_only = True
+            i += 1
+            continue
+        if arg in _PYTEST_COLLECT_SAFE_FLAGS:
+            i += 1
+            continue
+        if arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 and set(arg[1:]) <= {"q", "v"}:
+            i += 1
+            continue
+        flag_name, sep, _ = arg.partition("=")
+        if flag_name in _PYTEST_COLLECT_VALUE_FLAGS:
+            if sep:
+                i += 1
+                continue
+            if i + 1 >= n:
+                return False
+            i += 2
+            continue
+        if (arg.startswith("-k") or arg.startswith("-m") or arg.startswith("-r")) and len(arg) > 2:
+            i += 1
+            continue
+        if arg.startswith("-"):
+            return False
+        i += 1
+    return has_collect_only
+
+
 def _classify_segment(segment: str) -> str:
     if _has_unquoted_subshell_or_redirect(segment):
         return "system"
@@ -264,12 +308,17 @@ def _classify_segment(segment: str) -> str:
         if lower_args in (["--version"], ["-v"], ["-V"]):
             return "read"
         if len(lower_args) >= 2 and lower_args[0] == "-m" and lower_args[1] in _PYTHON_BUILD_TEST_MODULES:
+            if lower_args[1] == "pytest" and _is_pytest_collect_only(lower_args[2:]):
+                return "read"
             return "build_test"
         return "system"
 
-    if cmd_stem in ("node", "npm", "npx", "pnpm", "yarn", "tsc", "pytest", "ruff"):
+    if cmd_stem in ("node", "npm", "npx", "pnpm", "yarn", "tsc", "pytest", "py.test", "ruff"):
         if lower_args in (["--version"], ["-v"]):
             return "read"
+
+    if cmd_stem in ("pytest", "py.test") and _is_pytest_collect_only(lower_args):
+        return "read"
 
     if cmd_stem in _DIRECT_BUILD_TEST_TOOLS:
         return "build_test"

@@ -81,6 +81,7 @@ PHRASES: dict[str, list[str]] = {
     "EPISODIC_SUMMARY": ["what have we done"],
     "EVENING_RECAP": ["evening recap"],
     "FACE_LEARN": ["learn my face"],
+    "FILE_TIDY": ["tidy my downloads"],
     "FOCUS_MODE": ["focus mode for 30 minutes", "do not disturb"],
     "FORGET_ABOUT": ["forget everything about python"],
     "FORGET_ALL_MEMORY": ["clear all memory"],

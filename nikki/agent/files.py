@@ -1,10 +1,12 @@
-"""The agent's one file action: move a file it downloaded out of
-NikkiDownloads into one of the user's ordinary folders. Nothing is ever
-overwritten, and nothing outside those folders is touched."""
+"""Safe file operations for Nikki's agent: moving downloads, managing files
+inside allowed folders, and scoped write/edit operations inside allowed
+folders and configured project roots with undo support."""
 from __future__ import annotations
 
+import base64
 import ctypes
 import json
+import os
 import shutil
 import sys
 import threading
@@ -132,9 +134,24 @@ def undo_history() -> list[dict]:
         return list(_load_undo())
 
 
-def _is_unsafe_root(path: Path) -> bool:
+_HARD_NEVER_FOLDERS = frozenset({"windows", "program files", "program files (x86)", "programdata", ".ssh", ".gnupg"})
+
+
+def _is_unsafe_root(path: Path, *, allow_temp_appdata: bool = False) -> bool:
     if path == path.parent:
         return True
+    if allow_temp_appdata:
+        parts = {p.lower() for p in path.parts}
+        if parts & _HARD_NEVER_FOLDERS:
+            return True
+        # Still block AppData except Temp (pytest tmp_path on Windows lives under AppData/Local/Temp).
+        lowered = [p.lower() for p in path.parts]
+        if "appdata" in lowered:
+            idx = lowered.index("appdata")
+            tail = lowered[idx + 1 : idx + 3]
+            if tail != ["local", "temp"]:
+                return True
+        return False
     try:
         rel_parts = {p.lower() for p in path.relative_to(home()).parts}
         return bool(rel_parts & _NEVER_FOLDERS)
@@ -163,6 +180,120 @@ def allowed_roots(folders: Optional[Iterable[str]] = None) -> list[Path]:
         if not _is_unsafe_root(resolved):
             roots.append(resolved)
     return roots
+
+
+def project_roots() -> list[Path]:
+    """Configured project roots (NIKKI_PROJECTS_DIR / ~/Projects and workspace root)."""
+    candidates: list[tuple[Path, bool]] = []
+    env_projects = os.getenv("NIKKI_PROJECTS_DIR", "").strip()
+    if env_projects:
+        for chunk in env_projects.split(os.pathsep):
+            raw = chunk.strip()
+            if raw:
+                candidates.append((Path(raw).expanduser(), True))
+    else:
+        candidates.append((home() / "Projects", False))
+
+    env_workspace = os.getenv("NIKKI_WORKSPACE_ROOT", "").strip()
+    if env_workspace:
+        candidates.append((Path(env_workspace).expanduser(), True))
+    else:
+        try:
+            from nikki.core import config
+
+            if getattr(config, "PROJECT_ROOT", None):
+                candidates.append((Path(config.PROJECT_ROOT), True))
+        except Exception:
+            pass
+
+    roots: list[Path] = []
+    seen: set[Path] = set()
+    for candidate, explicit in candidates:
+        resolved = candidate.resolve(strict=False)
+        if resolved in seen:
+            continue
+        if _is_unsafe_root(resolved, allow_temp_appdata=explicit):
+            continue
+        seen.add(resolved)
+        roots.append(resolved)
+    return roots
+
+
+def editable_roots(folders: Optional[Iterable[str]] = None) -> list[Path]:
+    """Combined allowed folders and configured project roots for write/edit/shell."""
+    combined: list[Path] = []
+    seen: set[Path] = set()
+    for root in [*allowed_roots(folders), *project_roots()]:
+        if root not in seen:
+            seen.add(root)
+            combined.append(root)
+    return combined
+
+
+def _check_blocked_path(raw_path: Path, resolved: Path, matched_root: Path) -> None:
+    if any(part.lower() == ".git" for part in (*raw_path.parts, *resolved.parts)):
+        raise AgentError("protected_path", "I never modify files inside .git.")
+    try:
+        rel_parts = resolved.relative_to(matched_root).parts
+    except ValueError:
+        rel_parts = (resolved.name,)
+    if raw_path.name.lower().startswith(".env") or any(part.lower().startswith(".env") for part in rel_parts):
+        raise AgentError("secret_file", f"'{resolved.name}' looks like an environment or secrets file, so I won't modify it.")
+    if raw_path.suffix.lower() in EXECUTABLE_EXTS or resolved.suffix.lower() in EXECUTABLE_EXTS:
+        raise AgentError("blocked_file_type", f"'{resolved.name}' is a program or script, so I won't touch it.")
+
+
+def _resolve_editable(
+    raw_path: str,
+    *,
+    must_exist: bool,
+    folders: Optional[Iterable[str]] = None,
+) -> Path:
+    text = str(raw_path or "").strip()
+    if not text:
+        raise AgentError("no_file", "Which file should I use?")
+    p = Path(text).expanduser()
+    if not p.is_absolute():
+        p = home() / text.replace("\\", "/").strip("/")
+    roots = editable_roots(folders)
+
+    if p.is_symlink():
+        try:
+            link_target = p.readlink()
+            target_path = link_target if link_target.is_absolute() else (p.parent / link_target)
+            target_resolved = target_path.resolve(strict=False)
+        except OSError as exc:
+            raise AgentError("outside_allowed_folders", f"Symlink '{p.name}' cannot be resolved safely.") from exc
+        if not any(_inside(target_resolved, r) for r in roots):
+            raise AgentError("outside_allowed_folders", f"Symlink '{p.name}' escapes allowed folders or project roots.")
+
+    try:
+        resolved = p.resolve(strict=must_exist)
+    except (OSError, RuntimeError) as exc:
+        raise AgentError("no_file", f"I can't find '{text}'.") from exc
+
+    matched_root = next((r for r in roots if _inside(resolved, r)), None)
+    if matched_root is None:
+        names = ", ".join(r.name for r in roots) or "allowed folders"
+        raise AgentError("outside_allowed_folders", f"I can only touch files inside {names}.")
+
+    _check_blocked_path(p, resolved, matched_root)
+
+    if must_exist and not resolved.is_file():
+        raise AgentError("not_a_file", f"'{resolved.name}' isn't a file.")
+    if not must_exist and resolved.exists() and resolved.is_dir():
+        raise AgentError("not_a_file", f"'{resolved.name}' is a folder, not a file.")
+    return resolved
+
+
+def _read_text_exact(path: Path) -> str:
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+
+def _write_text_exact(path: Path, content: str) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(content)
 
 
 def _resolve_in_allowed(
@@ -298,6 +429,79 @@ def recycle_file(path: str, *, folders: Optional[Iterable[str]] = None) -> dict:
     return {"source": str(src), "file": src.name, "recycled": True, "undo_id": undo_id, "verified": not src.exists()}
 
 
+def write_file(
+    path: str,
+    content: str,
+    *,
+    overwrite: bool = False,
+    folders: Optional[Iterable[str]] = None,
+) -> dict:
+    target = _resolve_editable(path, must_exist=False, folders=folders)
+    text_content = "" if content is None else str(content)
+    existed = target.exists()
+    undo_fields: dict[str, Any] = {"path": str(target), "existed": existed}
+    if existed:
+        if not overwrite:
+            raise AgentError("file_exists", f"'{target.name}' already exists; pass overwrite=True to replace it.")
+        prior_bytes = target.read_bytes()
+        try:
+            undo_fields["prior_content"] = prior_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            undo_fields["prior_b64"] = base64.b64encode(prior_bytes).decode("ascii")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _write_text_exact(target, text_content)
+    undo_id = _record_undo("write", **undo_fields)
+    verified = target.is_file() and _read_text_exact(target) == text_content
+    return {
+        "path": str(target),
+        "file": target.name,
+        "created": not existed,
+        "overwritten": existed,
+        "bytes": len(text_content.encode("utf-8")),
+        "undo_id": undo_id,
+        "verified": verified,
+    }
+
+
+def edit_file(
+    path: str,
+    old_text: str,
+    new_text: str,
+    *,
+    folders: Optional[Iterable[str]] = None,
+) -> dict:
+    target = _resolve_editable(path, must_exist=True, folders=folders)
+    if not old_text:
+        raise AgentError("invalid_edit", "old_text must not be empty.")
+    try:
+        current = _read_text_exact(target)
+    except UnicodeDecodeError as exc:
+        raise AgentError("not_text_file", f"'{target.name}' isn't a UTF-8 text file.") from exc
+
+    occurrences = current.count(old_text)
+    if occurrences == 0:
+        raise AgentError("text_not_found", f"Could not find old_text in '{target.name}'.")
+    if occurrences > 1:
+        raise AgentError(
+            "ambiguous_edit",
+            f"Found {occurrences} matches for old_text in '{target.name}'; provide more context.",
+        )
+
+    updated = current.replace(old_text, new_text, 1)
+    _write_text_exact(target, updated)
+    undo_id = _record_undo("edit", path=str(target), existed=True, prior_content=current)
+    verified = target.is_file() and _read_text_exact(target) == updated
+    return {
+        "path": str(target),
+        "file": target.name,
+        "replacements": 1,
+        "bytes": len(updated.encode("utf-8")),
+        "undo_id": undo_id,
+        "verified": verified,
+    }
+
+
 def undo_last() -> tuple[bool, str]:
     with _UNDO_LOCK:
         entries = _load_undo()
@@ -326,4 +530,21 @@ def undo_last() -> tuple[bool, str]:
     if kind == "recycle":
         src = Path(str(entry.get("source") or ""))
         return True, f"'{src.name}' was sent to the Recycle Bin — restore it from the Recycle Bin."
+    if kind in ("write", "edit"):
+        target = Path(str(entry.get("path") or ""))
+        if not str(entry.get("path") or "").strip():
+            return False, "Couldn't undo: missing file path."
+        if entry.get("existed"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if "prior_b64" in entry:
+                target.write_bytes(base64.b64decode(str(entry["prior_b64"])))
+            else:
+                _write_text_exact(target, str(entry.get("prior_content") or ""))
+            return True, f"Restored '{target.name}' to its previous contents."
+        if not target.exists():
+            return False, f"Couldn't undo: '{target.name}' is already gone."
+        if target.is_dir():
+            return False, f"Couldn't undo: '{target.name}' is a folder."
+        target.unlink()
+        return True, f"Removed created file '{target.name}'."
     return False, "I don't know how to undo that change."

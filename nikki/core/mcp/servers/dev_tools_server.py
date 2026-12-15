@@ -3,12 +3,14 @@ Exposes safe, curated development tools: git status, test execution, error diagn
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List
+from typing import Any, List
 
 from mcp.server.mcpserver import MCPServer
 
@@ -97,25 +99,281 @@ def get_git_diff_summary(limit_files: int = 5, repo_path: str = "") -> str:
         return f"Error reading git diff: {str(exc)}"
 
 
-@server.tool()
-def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
-    """Run pytest test suite or specific test file, reporting results and any failures."""
-    root = _get_project_root()
-    if getattr(sys, "frozen", False):
-        py_exe = shutil.which("python") or shutil.which("python3")
-        if not py_exe:
-            return "Cannot run tests from the standalone app: no external Python interpreter found on PATH."
-    else:
-        py_exe = sys.executable
+_MAX_OUTPUT_CHARS = 4000
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_UNSAFE_TARGET_RE = re.compile(r"[;&|`$><\r\n\x00]")
 
-    cmd = [py_exe, "-m", "pytest"]
-    if test_target.strip():
-        clean_target = test_target.strip().replace(";", "").replace("&", "")
-        cmd.append(clean_target)
-    else:
-        cmd.append("tests/")
 
-    cmd.extend(["-q", "--disable-warnings"])
+def _cap_text(text: str) -> str:
+    if len(text) <= _MAX_OUTPUT_CHARS:
+        return text
+    suffix = "\n...[truncated]"
+    return text[: _MAX_OUTPUT_CHARS - len(suffix)] + suffix
+
+
+def _find_package_root(start: Path) -> Path | None:
+    cur = start if start.is_dir() else start.parent
+    for candidate in (cur, *cur.parents):
+        if (candidate / "package.json").is_file():
+            return candidate
+    return None
+
+
+def _resolve_test_root(test_target: str, project_dir: str) -> tuple[Path | None, str]:
+    if project_dir.strip():
+        root = Path(project_dir.strip()).expanduser().resolve(strict=False)
+        if not root.is_dir():
+            return None, f"Project directory does not exist: {project_dir}"
+        return root, ""
+    target = test_target.strip()
+    if target and not target.endswith(".py"):
+        target_path = Path(target).expanduser()
+        if target_path.exists():
+            pkg_root = _find_package_root(target_path.resolve(strict=False))
+            if pkg_root is not None:
+                return pkg_root, ""
+    return _get_project_root(), ""
+
+
+def _read_package_json(root: Path) -> dict[str, Any]:
+    pkg_file = root / "package.json"
+    try:
+        data = json.loads(pkg_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _parse_pytest_output(output: str, exit_code: int) -> tuple[list[str], str]:
+    passed_match = re.search(r"(\d+)\s+passed", output)
+    failed_match = re.search(r"(\d+)\s+failed", output)
+    passed_count = int(passed_match.group(1)) if passed_match else 0
+    failed_count = int(failed_match.group(1)) if failed_match else 0
+    if exit_code == 0:
+        return [], f"All tests passed! ({passed_count} passed successfully)."
+
+    failures: List[str] = []
+    for line in output.splitlines():
+        if line.startswith("FAILED "):
+            failures.append(line.replace("FAILED ", "").strip())
+        elif line.startswith("ERROR "):
+            failures.append(line.replace("ERROR ", "").strip())
+    fail_summary = ", ".join(failures[:3]) if failures else "see output"
+    return failures, (
+        f"Tests failed: {failed_count} failed, {passed_count} passed. "
+        f"Failing targets: {fail_summary}."
+    )
+
+
+def _parse_js_test_output(output: str, exit_code: int, runner: str) -> tuple[list[str], str]:
+    clean = _ANSI_RE.sub("", output)
+    passed_count = 0
+    failed_count = 0
+
+    tests_line_match = re.search(r"^\s*Tests\s*:?\s*(.+)$", clean, re.MULTILINE)
+    if tests_line_match:
+        line = tests_line_match.group(1)
+        m_fail = re.search(r"(\d+)\s+failed", line)
+        m_pass = re.search(r"(\d+)\s+passed", line)
+        if m_fail:
+            failed_count = int(m_fail.group(1))
+        if m_pass:
+            passed_count = int(m_pass.group(1))
+
+    failures: List[str] = []
+    for line in clean.splitlines():
+        stripped = line.strip()
+        m_fail_file = re.match(r"^FAIL\s+(.+)$", stripped)
+        m_jest_case = re.match(r"^●\s+(.+)$", stripped)
+        m_vitest_case = re.match(r"^[×✕]\s+(.+?)(?:\s+\d+\s*m?s)?$", stripped)
+        if m_jest_case:
+            failures.append(m_jest_case.group(1).strip())
+        elif m_vitest_case:
+            failures.append(m_vitest_case.group(1).strip())
+        elif m_fail_file:
+            failures.append(m_fail_file.group(1).strip())
+
+    # Deduplicate preserving order
+    failures = list(dict.fromkeys(failures))
+
+    if exit_code == 0:
+        return [], f"All {runner} tests passed! ({passed_count} passed successfully)."
+
+    if failed_count == 0 and failures:
+        failed_count = len(failures)
+    fail_summary = ", ".join(failures[:3]) if failures else "see output"
+    return failures, (
+        f"Tests failed ({runner}): {failed_count} failed, {passed_count} passed. "
+        f"Failing targets: {fail_summary}."
+    )
+
+
+def _parse_build_output(output: str, exit_code: int) -> tuple[list[str], str]:
+    clean = _ANSI_RE.sub("", output)
+    if exit_code == 0:
+        return [], "Build succeeded."
+    errors: List[str] = []
+    for line in clean.splitlines():
+        stripped = line.strip()
+        if re.search(r"\berror\s+TS\d+:", stripped) or stripped.startswith("ERROR ") or stripped.startswith("Error:"):
+            errors.append(stripped)
+    if not errors:
+        errors = [l.strip() for l in clean.splitlines() if l.strip()][:3]
+    summary = f"Build failed (exit code {exit_code})."
+    if errors:
+        summary += f" Errors: {'; '.join(errors[:2])}"
+    return errors[:10], summary
+
+
+def run_project_tests_structured(
+    test_target: str = "",
+    timeout_s: int = 60,
+    project_dir: str = "",
+    mode: str = "test",
+) -> dict[str, Any]:
+    """Run pytest or Node/NestJS (npm/jest/vitest/build) checks and return a structured result."""
+    clean_mode = (mode or "test").strip().lower()
+    if clean_mode not in ("test", "build"):
+        return {
+            "ok": False,
+            "runner": "unknown",
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "failed_tests": [],
+            "summary": f"Unsupported mode '{mode}'. Use 'test' or 'build'.",
+        }
+
+    raw_target = str(test_target or "").strip()
+    if raw_target and _UNSAFE_TARGET_RE.search(raw_target):
+        return {
+            "ok": False,
+            "runner": "unknown",
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "failed_tests": [],
+            "summary": "Invalid test_target: contains unsafe shell characters.",
+        }
+
+    root, root_err = _resolve_test_root(raw_target, project_dir)
+    if root is None:
+        return {
+            "ok": False,
+            "runner": "unknown",
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "failed_tests": [],
+            "summary": root_err,
+        }
+
+    is_node_project = (root / "package.json").is_file() and not raw_target.endswith(".py")
+    if is_node_project:
+        pkg = _read_package_json(root)
+        scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+        deps = {
+            **(pkg.get("dependencies") if isinstance(pkg.get("dependencies"), dict) else {}),
+            **(pkg.get("devDependencies") if isinstance(pkg.get("devDependencies"), dict) else {}),
+        }
+        npm_exe = shutil.which("npm") or ("npm.cmd" if sys.platform == "win32" else "npm")
+        npx_exe = shutil.which("npx") or ("npx.cmd" if sys.platform == "win32" else "npx")
+
+        if clean_mode == "build":
+            build_script = str(scripts.get("build") or "").strip()
+            if build_script:
+                runner = "npm-build"
+                cmd = [npm_exe, "run", "build"]
+            elif (root / "tsconfig.json").is_file() or "typescript" in deps or "@nestjs/cli" in deps:
+                runner = "tsc"
+                cmd = [npx_exe, "tsc", "--noEmit"]
+            else:
+                return {
+                    "ok": False,
+                    "runner": "npm-build",
+                    "exit_code": -1,
+                    "stdout": "",
+                    "stderr": "",
+                    "failed_tests": [],
+                    "summary": "No build script or TypeScript configuration found in package.json project.",
+                }
+        else:
+            test_script = str(scripts.get("test") or "").strip()
+            has_test_script = bool(test_script) and "no test specified" not in test_script.lower()
+            is_vitest = "vitest" in deps or "vitest" in test_script.lower()
+            is_jest = "jest" in deps or "@nestjs/testing" in deps or "jest" in test_script.lower()
+
+            if raw_target:
+                if is_vitest:
+                    runner = "vitest"
+                    cmd = [npx_exe, "vitest", "run", raw_target]
+                elif is_jest:
+                    runner = "jest"
+                    cmd = [npx_exe, "jest", raw_target]
+                elif has_test_script:
+                    runner = "npm"
+                    cmd = [npm_exe, "test", "--", raw_target]
+                else:
+                    runner = "jest"
+                    cmd = [npx_exe, "jest", raw_target]
+            else:
+                if has_test_script:
+                    if is_vitest:
+                        runner = "vitest"
+                        cmd = [npx_exe, "vitest", "run"] if test_script.lower() == "vitest" else [npm_exe, "test"]
+                    elif is_jest:
+                        runner = "jest"
+                        cmd = [npm_exe, "test"]
+                    else:
+                        runner = "npm"
+                        cmd = [npm_exe, "test"]
+                elif is_vitest:
+                    runner = "vitest"
+                    cmd = [npx_exe, "vitest", "run"]
+                elif is_jest:
+                    runner = "jest"
+                    cmd = [npx_exe, "jest"]
+                else:
+                    return {
+                        "ok": False,
+                        "runner": "npm",
+                        "exit_code": -1,
+                        "stdout": "",
+                        "stderr": "",
+                        "failed_tests": [],
+                        "summary": "No test script or Jest/Vitest runner found in package.json.",
+                    }
+    else:
+        if clean_mode == "build":
+            return {
+                "ok": False,
+                "runner": "pytest",
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "",
+                "failed_tests": [],
+                "summary": "Build mode is only supported for package.json projects.",
+            }
+        if getattr(sys, "frozen", False):
+            py_exe = shutil.which("python") or shutil.which("python3")
+            if not py_exe:
+                return {
+                    "ok": False,
+                    "runner": "pytest",
+                    "exit_code": -1,
+                    "stdout": "",
+                    "stderr": "",
+                    "failed_tests": [],
+                    "summary": "Cannot run tests from the standalone app: no external Python interpreter found on PATH.",
+                }
+        else:
+            py_exe = sys.executable
+
+        runner = "pytest"
+        cmd = [py_exe, "-m", "pytest", raw_target or "tests/", "-q", "--disable-warnings"]
+
+    clamped_timeout = max(5, min(180, int(timeout_s)))
+    env = {**os.environ, "CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"}
 
     try:
         proc = subprocess.run(
@@ -123,33 +381,69 @@ def run_project_tests(test_target: str = "", timeout_s: int = 60) -> str:
             cwd=str(root),
             capture_output=True,
             text=True,
-            timeout=max(5, min(180, int(timeout_s))),
+            encoding="utf-8",
+            errors="replace",
+            timeout=clamped_timeout,
+            env=env,
         )
-        output = proc.stdout + "\n" + proc.stderr
+        stdout = proc.stdout or ""
+        stderr = proc.stderr or ""
+        exit_code = int(proc.returncode)
+        combined = stdout + "\n" + stderr
 
-        passed_match = re.search(r"(\d+)\s+passed", output)
-        failed_match = re.search(r"(\d+)\s+failed", output)
+        if runner == "pytest":
+            failed_tests, summary = _parse_pytest_output(combined, exit_code)
+        elif runner in ("npm-build", "tsc"):
+            failed_tests, summary = _parse_build_output(combined, exit_code)
+        else:
+            failed_tests, summary = _parse_js_test_output(combined, exit_code, runner)
 
-        passed_count = int(passed_match.group(1)) if passed_match else 0
-        failed_count = int(failed_match.group(1)) if failed_match else 0
-
-        if proc.returncode == 0:
-            return f"All tests passed! ({passed_count} passed successfully)."
-
-        failures: List[str] = []
-        for line in output.splitlines():
-            if line.startswith("FAILED "):
-                failures.append(line.replace("FAILED ", "").strip())
-
-        fail_summary = ", ".join(failures[:3])
-        return (
-            f"Tests failed: {failed_count} failed, {passed_count} passed. "
-            f"Failing targets: {fail_summary}."
-        )
-    except subprocess.TimeoutExpired:
-        return f"Test run timed out after {timeout_s} seconds."
+        return {
+            "ok": exit_code == 0,
+            "runner": runner,
+            "exit_code": exit_code,
+            "stdout": _cap_text(stdout),
+            "stderr": _cap_text(stderr),
+            "failed_tests": failed_tests,
+            "summary": summary,
+        }
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "ok": False,
+            "runner": runner,
+            "exit_code": -1,
+            "stdout": _cap_text(exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")),
+            "stderr": _cap_text(exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")),
+            "failed_tests": [],
+            "summary": f"Test run timed out after {timeout_s} seconds.",
+        }
     except Exception as exc:
-        return f"Error executing tests: {str(exc)}"
+        return {
+            "ok": False,
+            "runner": runner,
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "failed_tests": [],
+            "summary": f"Error executing tests: {exc}",
+        }
+
+
+@server.tool()
+def run_project_tests(
+    test_target: str = "",
+    timeout_s: int = 60,
+    project_dir: str = "",
+    mode: str = "test",
+) -> str:
+    """Run pytest or package.json (NestJS/Node/Jest/Vitest) tests or build, returning structured JSON."""
+    result = run_project_tests_structured(
+        test_target=test_target,
+        timeout_s=timeout_s,
+        project_dir=project_dir,
+        mode=mode,
+    )
+    return json.dumps(result, ensure_ascii=False)
 
 
 @server.tool()

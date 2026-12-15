@@ -18,6 +18,7 @@ LOW, MED, HIGH = Risk.LOW, Risk.MEDIUM, Risk.HIGH
 
 PERMISSIONS = frozenset({
     "none", "win_control", "browser_tabs", "browser_agent", "personal_info",
+    "files_read", "files_write", "comms_send",
     "mic_access", "camera_access", "screen_inspection",
 })
 
@@ -180,6 +181,16 @@ _MCP = _specs("mcp", [
     ("get_open_browser_tabs", R, "browser_tabs", LOW),
     ("fetch_webpage_summary", R, "browser_tabs", LOW),
     ("open_url_in_browser", N, "browser_tabs", MED),
+    ("read_docx", R, "files_read", LOW),
+    ("fill_docx", I, "files_write", MED),
+    ("read_xlsx", R, "files_read", LOW),
+    ("write_xlsx", I, "files_write", MED),
+    ("read_pdf", R, "files_read", LOW),
+    ("email_list", R, "personal_info", LOW),
+    ("email_read", R, "personal_info", LOW),
+    ("email_draft", I, "personal_info", LOW),
+    ("email_send", D, "comms_send", HIGH),
+    ("calendar_create_event", D, "comms_send", HIGH),
 ])
 
 SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP}

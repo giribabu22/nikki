@@ -246,7 +246,7 @@ def test_app_inspect_uses_ocr_fallback_when_text_sparse(monkeypatch):
 
 def test_window_manage_hotkey_and_send_keys(monkeypatch):
     from nikki.agent.browser_session import AgentError
-    from nikki.automation import window_controller
+    from nikki.automation import ui_automation, window_controller
     from nikki.core import permissions
     from nikki.interaction import system_control
     from nikki.perception import win32_windows
@@ -260,11 +260,21 @@ def test_window_manage_hotkey_and_send_keys(monkeypatch):
     managed = apps.window_manage("Calculator", "snap", side="right")
     assert managed["verified"] and managed["side"] == "right"
 
+    # Without any observable UI delta, verified must be False with explanatory evidence.
     hotkeys = []
     monkeypatch.setattr(system_control, "send_hotkey", lambda t, k: hotkeys.append((t, k)) or True)
-    hk = apps.app_hotkey("Calculator", "ctrl+c")
-    assert hk["verified"] and hotkeys == [("Calculator", ["ctrl", "c"])]
+    hk_unchanged = apps.app_hotkey("Calculator", "ctrl+c")
+    assert hk_unchanged["verified"] is False
+    assert "no observable" in hk_unchanged["evidence"].lower()
+    assert hotkeys == [("Calculator", ["ctrl", "c"])]
 
+    # When UIA text changes after sending keys, verified becomes True.
+    texts = iter(["0", "50"])
+    monkeypatch.setattr(
+        ui_automation,
+        "inspect_window",
+        lambda w: SimpleNamespace(ok=True, data={"window": "Calculator", "text": next(texts), "controls": [], "tabs": []}),
+    )
     typed = []
     monkeypatch.setattr(
         system_control,
@@ -272,10 +282,234 @@ def test_window_manage_hotkey_and_send_keys(monkeypatch):
         lambda t, txt, press_enter=False: typed.append((t, txt, press_enter)) or True,
     )
     sk = apps.app_send_keys("Calculator", "42+8", press_enter=True)
-    assert sk["verified"] and typed == [("Calculator", "42+8", True)]
+    assert sk["verified"] is True and sk["press_enter"] is True
+    assert typed == [("Calculator", "42+8", True)]
 
     browser_win = WindowInfo(33, "Chrome", "chrome.exe", 111, "Chrome_WidgetWin_1", False)
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [browser_win])
     with pytest.raises(AgentError) as exc:
         apps.app_hotkey("Chrome", ["ctrl", "l"])
     assert exc.value.code == "browser"
+
+
+def test_app_hotkey_and_send_keys_verification_edges(monkeypatch):
+    import pyperclip
+    from nikki.automation import ui_automation
+    from nikki.core import permissions
+    from nikki.interaction import system_control
+    from nikki.perception import win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(permissions, "is_granted", lambda p: True)
+    win = WindowInfo(101, "Untitled - Notepad", "notepad.exe", 888, "Notepad", False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [win])
+    monkeypatch.setattr(ui_automation, "inspect_window", lambda w: SimpleNamespace(ok=False, data={}))
+
+    # 1. Merely focusing the target window without changing content/title must NOT falsely verify.
+    fg_calls = iter([(55, "Other"), (101, "Untitled - Notepad")])
+    monkeypatch.setattr(apps, "_foreground_window_info", lambda: next(fg_calls))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: win)
+    monkeypatch.setattr(system_control, "send_keys_to_target", lambda t, txt, press_enter=False: True)
+    res_focus_only = apps.app_send_keys("Notepad", "abc")
+    assert res_focus_only["verified"] is False
+    assert "no observable" in res_focus_only["evidence"].lower()
+
+    # 2. Title change (e.g. dirty marker added) verifies send_keys.
+    titles = iter([win, WindowInfo(101, "*Untitled - Notepad", "notepad.exe", 888, "Notepad", False)])
+    monkeypatch.setattr(apps, "_foreground_window_info", lambda: (101, "Untitled - Notepad"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: next(titles))
+    res_title = apps.app_send_keys("Notepad", "abc")
+    assert res_title["verified"] is True
+    assert "title" in res_title["evidence"].lower()
+
+    # 3. Window closing after Ctrl+W verifies app_hotkey.
+    present = iter([win, None])
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: next(present))
+    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k: True)
+    res_closed = apps.app_hotkey("Notepad", "ctrl+w")
+    assert res_closed["verified"] is True
+    assert "closed" in res_closed["evidence"].lower()
+
+    # 4. Clipboard change verifies Ctrl+C.
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: win)
+    clips = iter(["old", "copied text"])
+    monkeypatch.setattr(pyperclip, "paste", lambda: next(clips))
+    res_copy = apps.app_hotkey("Notepad", ["ctrl", "c"])
+    assert res_copy["verified"] is True
+    assert "clipboard" in res_copy["evidence"].lower()
+
+    # 5. New dialog / foreground switch (not target hwnd) verifies hotkey.
+    fg_dialog = iter([(101, "Untitled - Notepad"), (202, "Save As")])
+    monkeypatch.setattr(apps, "_foreground_window_info", lambda: next(fg_dialog))
+    res_dialog = apps.app_hotkey("Notepad", "ctrl+s")
+    assert res_dialog["verified"] is True
+    assert "foreground" in res_dialog["evidence"].lower()
+
+
+def test_mouse_primitives_dpi_validation_and_guardrails(monkeypatch):
+    import os
+    from nikki.agent.browser_session import AgentError
+    from nikki.core import permissions
+    from nikki.perception import dpi, win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setattr(permissions, "is_granted", lambda p: True)
+    calls = []
+    fake_pag = SimpleNamespace(
+        size=lambda: (1920, 1080),
+        click=lambda **kw: calls.append(("click", kw)),
+        moveTo=lambda x, y: calls.append(("moveTo", (x, y))),
+        dragTo=lambda x, y, duration=0.2, button="left": calls.append(("dragTo", (x, y, button))),
+        scroll=lambda delta, x=None, y=None: calls.append(("scroll", (delta, x, y))),
+    )
+    monkeypatch.setattr(apps, "_pyautogui", lambda: fake_pag)
+
+    notepad_win = WindowInfo(101, "Notes - Notepad", "notepad.exe", 777, "Notepad", False)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [notepad_win] if q == "Notepad" else [])
+    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (101, "Notes - Notepad"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: notepad_win if hwnd == 101 else None)
+    monkeypatch.setattr(dpi, "screen_specs", lambda: [(0.0, 0.0, 1536.0, 864.0, 1.25)])
+
+    # DPI mapping: (800, 400) @ 1.25 -> native (1000, 500)
+    clicked = apps.mouse_click(800, 400, button="right", clicks=2, window="Notepad")
+    assert clicked["verified"] is True
+    assert clicked["native_x"] == 1000 and clicked["native_y"] == 500
+    assert calls[-1] == ("click", {"x": 1000, "y": 500, "clicks": 2, "button": "right"})
+
+    dragged = apps.mouse_drag(100, 100, 200, 200, window="Notepad")
+    assert dragged["verified"] is True
+    assert dragged["native_from"] == [125, 125] and dragged["native_to"] == [250, 250]
+    assert calls[-2:] == [("moveTo", (125, 125)), ("dragTo", (250, 250, "left"))]
+
+    scrolled = apps.mouse_scroll(400, 200, -3, window="Notepad")
+    assert scrolled["verified"] is True and scrolled["delta"] == -3
+    assert calls[-1] == ("scroll", (-3, 500, 250))
+
+    # Validation checks
+    for bad_x, bad_y in ((-1, 10), (1600, 400), (True, 10), (float("nan"), 10)):
+        with pytest.raises(AgentError) as exc:
+            apps.mouse_click(bad_x, bad_y)
+        assert exc.value.code == "invalid_coords"
+
+    with pytest.raises(AgentError) as exc_btn:
+        apps.mouse_click(100, 100, button="extra")
+    assert exc_btn.value.code == "invalid_button"
+
+    with pytest.raises(AgentError) as exc_clicks:
+        apps.mouse_click(100, 100, clicks=0)
+    assert exc_clicks.value.code == "invalid_clicks"
+
+    with pytest.raises(AgentError) as exc_delta:
+        apps.mouse_scroll(100, 100, 0)
+    assert exc_delta.value.code == "invalid_delta"
+
+    # Guardrail: refuse Nikki's own HWND
+    own_win = WindowInfo(900, "Nikki", "python.exe", os.getpid(), "Qt", False)
+    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (900, "Nikki"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: own_win if hwnd == 900 else notepad_win)
+    before_calls = len(calls)
+    with pytest.raises(AgentError) as exc_own:
+        apps.mouse_click(100, 100, window="Notepad")
+    assert exc_own.value.code == "blocked"
+    assert len(calls) == before_calls
+
+    # Guardrail: refuse BLOCKED_PROCESSES (consent/lockapp)
+    uac_win = WindowInfo(901, "User Account Control", "consent.exe", 444, "Credential Dialog", False)
+    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (901, "User Account Control"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: uac_win)
+    with pytest.raises(AgentError) as exc_uac:
+        apps.mouse_scroll(100, 100, 5)
+    assert exc_uac.value.code == "blocked"
+
+    # Guardrail: refuse taskbar / protected shell chrome even under explorer.exe
+    taskbar_win = WindowInfo(902, "Taskbar", "explorer.exe", 333, "Shell_TrayWnd", False)
+    monkeypatch.setattr(win32_windows, "window_at_point", lambda x, y: (902, "Taskbar"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: taskbar_win)
+    with pytest.raises(AgentError) as exc_shell:
+        apps.mouse_click(100, 100)
+    assert exc_shell.value.code == "blocked"
+
+    # Guardrail: refuse drag if endpoint lands in blocked/browser window
+    chrome_win = WindowInfo(903, "Chrome", "chrome.exe", 555, "Chrome_WidgetWin_1", False)
+    monkeypatch.setattr(
+        win32_windows,
+        "window_at_point",
+        lambda x, y: (101, "Notes - Notepad") if x < 200 else (903, "Chrome"),
+    )
+    monkeypatch.setattr(
+        win32_windows,
+        "window_info",
+        lambda hwnd: notepad_win if hwnd == 101 else chrome_win,
+    )
+    with pytest.raises(AgentError) as exc_drag:
+        apps.mouse_drag(100, 100, 300, 300)
+    assert exc_drag.value.code == "browser"
+
+
+def test_app_snapshot_and_app_screenshot(monkeypatch):
+    import base64
+    from nikki.agent.browser_session import AgentError
+    from nikki.automation import ui_automation
+    from nikki.core import permissions
+    from nikki.perception import win32_windows
+    from nikki.perception.win32_windows import WindowInfo
+
+    monkeypatch.setenv("USERNAME", "durgauser")
+    monkeypatch.setattr(permissions, "is_granted", lambda p: True)
+
+    explorer_win = WindowInfo(51, "Taxes 2026 - File Explorer", "explorer.exe", 777, "CabinetWClass", False)
+    notepad_win = WindowInfo(52, "*secret note - Notepad", "notepad.exe", 778, "Notepad", False)
+    monkeypatch.setattr(apps, "_foreground_window_info", lambda: (51, explorer_win.title))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: explorer_win if hwnd == 51 else notepad_win)
+    monkeypatch.setattr(win32_windows, "find_windows", lambda q: [notepad_win] if "note" in q.lower() else [explorer_win])
+    monkeypatch.setattr(apps, "_capture_screenshot_jpeg", lambda win=None: b"fake-jpeg-bytes")
+
+    crumb = "FileExplorerExtensions.BreadcrumbBarItemControl"
+    monkeypatch.setattr(
+        ui_automation,
+        "list_controls",
+        lambda target: SimpleNamespace(
+            ok=True,
+            data={
+                "window": "Taxes 2026 - File Explorer",
+                "process": "explorer.exe",
+                "controls": [
+                    {"name": "durgauser", "control_type": "SplitButton", "class_name": crumb},
+                    {"name": "Copy", "control_type": "Button", "automation_id": "CopyBtn"},
+                    {"name": "Search Taxes 2026", "control_type": "Edit", "automation_id": "SearchBox"},
+                ],
+            },
+        ),
+    )
+
+    snap = apps.app_snapshot()
+    expected_b64 = base64.b64encode(b"fake-jpeg-bytes").decode("ascii")
+    assert snap["verified"] is True
+    assert snap["foreground_app"] == "explorer"
+    assert snap["screenshot_b64"] == expected_b64
+    assert snap["image_b64"] == expected_b64
+    assert snap["count"] == 2
+    assert "durgauser" not in snap["summary"] and "Taxes" not in snap["summary"]
+    assert "durgauser" not in snap["controls_summary"] and "Taxes" not in snap["controls_summary"]
+    assert "Button: Copy" in snap["controls_summary"]
+
+    # Notepad title & tab redaction in app_screenshot and app_snapshot
+    shot = apps.app_screenshot("Notepad")
+    assert shot["verified"] is True
+    assert shot["foreground_app"] == "notepad"
+    assert shot["window_title"] == "Notepad"
+    assert "secret" not in shot["window_title"]
+    assert shot["screenshot_b64"] == expected_b64
+
+    # Empty screenshot yields verified=False
+    monkeypatch.setattr(apps, "_capture_screenshot_jpeg", lambda win=None: b"")
+    empty_shot = apps.app_screenshot("Notepad")
+    assert empty_shot["verified"] is False and empty_shot["screenshot_b64"] == ""
+
+    # Blocked process is refused even on read-only snapshot/screenshot
+    blocked_win = WindowInfo(99, "LockApp", "lockapp.exe", 444, "Lock", False)
+    monkeypatch.setattr(apps, "_foreground_window_info", lambda: (99, "LockApp"))
+    monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: blocked_win)
+    with pytest.raises(AgentError) as exc_blk:
+        apps.app_snapshot()
+    assert exc_blk.value.code == "blocked"

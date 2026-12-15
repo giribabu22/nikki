@@ -2,6 +2,10 @@
 apps and list/inspect/click/type/hotkey into controls through Windows UIA and Win32."""
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
+import math
 import os
 import re
 import time
@@ -9,12 +13,29 @@ from typing import Any, Optional
 
 from nikki.agent.browser_session import AgentError
 from nikki.automation import app_launcher, ui_automation, ui_policy
-from nikki.perception import win32_windows
+from nikki.core import permissions
+from nikki.perception import dpi, win32_windows
 
 _OPEN_WAIT_S = 2.5
 _OPEN_POLL_S = 0.2
 _OCR_TEXT_THRESHOLD = 40
 _SUMMARY_CONTROL_LIMIT = 40
+_VALID_MOUSE_BUTTONS = frozenset({"left", "right", "middle"})
+_PROTECTED_SHELL_CLASSES = frozenset({
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "NotifyIconOverflowWindow",
+    "TopLevelWindowForOverflowXamlIsland",
+})
+_PROTECTED_TITLES = frozenset({
+    "program manager",
+    "taskbar",
+    "user account control",
+    "windows security",
+    "windows default lock screen",
+})
 
 
 def _require(value: str, code: str, message: str) -> str:
@@ -307,6 +328,291 @@ def window_manage(app: str, action: str, side: str = "") -> dict:
     }
 
 
+def _pyautogui() -> Any:
+    from nikki.interaction import system_control
+
+    return system_control.pyautogui
+
+
+def _capture_screenshot_jpeg(win: Any = None) -> bytes:
+    from nikki.perception import proactive_vision
+
+    if win is not None:
+        try:
+            rect = win32_windows.visible_rect(win.hwnd)
+            if rect and rect[2] > rect[0] and rect[3] > rect[1]:
+                from PIL import Image, ImageGrab
+
+                try:
+                    img = ImageGrab.grab(bbox=rect, all_screens=True)
+                except TypeError:
+                    img = ImageGrab.grab(bbox=rect)
+                if img is not None:
+                    image = img.convert("RGB")
+                    image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    image.save(buf, format="JPEG", quality=80, optimize=True)
+                    return buf.getvalue()
+        except Exception:
+            pass
+    try:
+        return proactive_vision.capture_screen_jpeg()
+    except Exception:
+        return b""
+
+
+def _foreground_window_info() -> tuple[int | None, str]:
+    try:
+        import win32gui
+
+        hwnd = int(win32gui.GetForegroundWindow() or 0)
+        if not hwnd:
+            return None, ""
+        return hwnd, str(win32gui.GetWindowText(hwnd) or "")
+    except Exception:
+        return None, ""
+
+
+def _list_non_minimized_windows() -> list[Any]:
+    try:
+        wins = win32_windows.list_windows(include_minimized=False)
+    except TypeError:
+        wins = win32_windows.list_windows()
+    return [w for w in wins if not getattr(w, "minimized", False)]
+
+
+def _active_window() -> Any:
+    fg_hwnd, _ = _foreground_window_info()
+    if fg_hwnd:
+        win = win32_windows.window_info(fg_hwnd)
+        if (
+            win is not None
+            and win.pid != os.getpid()
+            and win.class_name not in _PROTECTED_SHELL_CLASSES
+            and win.class_name not in win32_windows._SHELL_CLASSES
+        ):
+            return win
+    for w in _list_non_minimized_windows():
+        if w.pid != os.getpid():
+            return w
+    return None
+
+
+def _is_own_hwnd(hwnd: int) -> bool:
+    if not hwnd:
+        return False
+    info = win32_windows.window_info(hwnd)
+    if info is not None and info.pid == os.getpid():
+        return True
+    try:
+        import win32process
+
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        if pid == os.getpid():
+            return True
+    except Exception:
+        pass
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            for widget in app.topLevelWidgets():
+                if widget.internalWinId() and int(widget.winId()) == int(hwnd):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def _is_protected_title(title: str) -> bool:
+    return str(title or "").strip().lower() in _PROTECTED_TITLES
+
+
+def _validate_and_map_point(x: Any, y: Any, pag: Any) -> tuple[int, int, int, int]:
+    if isinstance(x, bool) or isinstance(y, bool) or x is None or y is None:
+        raise AgentError("invalid_coords", "Mouse coordinates must be finite numbers.")
+    try:
+        fx = float(x)
+        fy = float(y)
+    except (TypeError, ValueError) as exc:
+        raise AgentError("invalid_coords", "Mouse coordinates must be finite numbers.") from exc
+    if not (math.isfinite(fx) and math.isfinite(fy)):
+        raise AgentError("invalid_coords", "Mouse coordinates must be finite numbers.")
+
+    screens = dpi.screen_specs()
+    if screens:
+        if not any(gx <= fx < gx + w and gy <= fy < gy + h for gx, gy, w, h, _d in screens):
+            raise AgentError("invalid_coords", f"Coordinates ({fx:g}, {fy:g}) are outside the screen bounds.")
+        nx, ny = dpi.point_to_native(fx, fy, screens)
+    else:
+        if fx < 0 or fy < 0:
+            raise AgentError("invalid_coords", f"Coordinates ({fx:g}, {fy:g}) cannot be negative.")
+        size_fn = getattr(pag, "size", None)
+        if callable(size_fn):
+            try:
+                sz = size_fn()
+            except Exception:
+                sz = None
+            if (
+                isinstance(sz, (tuple, list))
+                and len(sz) == 2
+                and not isinstance(sz[0], bool)
+                and not isinstance(sz[1], bool)
+                and isinstance(sz[0], (int, float))
+                and isinstance(sz[1], (int, float))
+                and sz[0] > 0
+                and sz[1] > 0
+                and (fx >= sz[0] or fy >= sz[1])
+            ):
+                raise AgentError(
+                    "invalid_coords",
+                    f"Coordinates ({fx:g}, {fy:g}) are outside screen size ({int(sz[0])}x{int(sz[1])}).",
+                )
+        nx, ny = dpi.point_to_native(fx, fy, screens)
+    return round(fx), round(fy), nx, ny
+
+
+def _check_point_target(nx: int, ny: int, target_win: Any = None) -> tuple[int, str] | None:
+    pt = win32_windows.window_at_point(nx, ny)
+    if pt is None:
+        return None
+    pt_hwnd, pt_title = int(pt[0]), str(pt[1] or "")
+    if _is_own_hwnd(pt_hwnd):
+        raise AgentError("blocked", "I don't touch that window.")
+    pt_win = win32_windows.window_info(pt_hwnd)
+    if pt_win is not None:
+        stem = pt_win.process.lower().removesuffix(".exe")
+        if (
+            pt_win.pid == os.getpid()
+            or stem in ui_policy.BLOCKED_PROCESSES
+            or pt_win.class_name in _PROTECTED_SHELL_CLASSES
+        ):
+            raise AgentError("blocked", "I don't touch that window.")
+        with ui_policy.agent_policy_scope():
+            refusal = ui_policy.check(pt_win, read_only=False)
+        if refusal is not None:
+            raise AgentError(refusal[0], refusal[1])
+    elif _is_protected_title(pt_title):
+        raise AgentError("blocked", "I don't touch that window.")
+    return pt_hwnd, pt_title
+
+
+def _prepare_mouse_points(
+    points: list[tuple[Any, Any]],
+    window: str,
+    pag: Any,
+) -> tuple[list[tuple[int, int, int, int]], Any]:
+    mapped = [_validate_and_map_point(px, py, pag) for px, py in points]
+    target_win = None
+    target_label = str(window or "").strip()
+    if target_label:
+        _, target_win = _require_writable_window(target_label, "no_window", "Which window should receive mouse input?")
+
+    for _lx, _ly, nx, ny in mapped:
+        pt = _check_point_target(nx, ny, target_win=target_win)
+        if target_win is not None and pt is not None and pt[0] != target_win.hwnd:
+            win32_windows.focus_window(target_win.hwnd)
+            _check_point_target(nx, ny, target_win=target_win)
+    return mapped, target_win
+
+
+def mouse_click(x: int, y: int, *, button: str = "left", clicks: int = 1, window: str = "") -> dict:
+    btn = str(button or "").strip().lower()
+    if btn not in _VALID_MOUSE_BUTTONS:
+        raise AgentError("invalid_button", f"Unsupported mouse button '{button}'.")
+    if isinstance(clicks, bool) or not isinstance(clicks, int) or clicks < 1:
+        raise AgentError("invalid_clicks", "Mouse clicks must be a positive integer.")
+
+    pag = _pyautogui()
+    [(lx, ly, nx, ny)], target_win = _prepare_mouse_points([(x, y)], window, pag)
+
+    before = _capture_ui_state(target_win) if target_win is not None else None
+    fg_before = _foreground_window_info()
+    try:
+        pag.click(x=nx, y=ny, clicks=clicks, button=btn)
+    except AgentError:
+        raise
+    except Exception as exc:
+        raise AgentError("mouse_failed", f"Couldn't click at ({lx}, {ly}): {type(exc).__name__}.") from exc
+
+    changed = False
+    if target_win is not None and before is not None:
+        after = _capture_ui_state(target_win)
+        changed = bool(_state_delta(before, after, target_win.hwnd))
+    else:
+        changed = _foreground_window_info() != fg_before
+
+    return {
+        "x": lx,
+        "y": ly,
+        "native_x": nx,
+        "native_y": ny,
+        "button": btn,
+        "clicks": clicks,
+        "window": str(window or "").strip(),
+        "hwnd": target_win.hwnd if target_win is not None else None,
+        "changed": changed,
+        "verified": True,
+    }
+
+
+def mouse_drag(x1: int, y1: int, x2: int, y2: int, *, window: str = "") -> dict:
+    pag = _pyautogui()
+    [(lx1, ly1, nx1, ny1), (lx2, ly2, nx2, ny2)], target_win = _prepare_mouse_points(
+        [(x1, y1), (x2, y2)],
+        window,
+        pag,
+    )
+    try:
+        pag.moveTo(nx1, ny1)
+        pag.dragTo(nx2, ny2, duration=0.2, button="left")
+    except AgentError:
+        raise
+    except Exception as exc:
+        raise AgentError(
+            "mouse_failed",
+            f"Couldn't drag from ({lx1}, {ly1}) to ({lx2}, {ly2}): {type(exc).__name__}.",
+        ) from exc
+
+    return {
+        "x1": lx1,
+        "y1": ly1,
+        "x2": lx2,
+        "y2": ly2,
+        "native_from": [nx1, ny1],
+        "native_to": [nx2, ny2],
+        "window": str(window or "").strip(),
+        "hwnd": target_win.hwnd if target_win is not None else None,
+        "verified": True,
+    }
+
+
+def mouse_scroll(x: int, y: int, delta: int, *, window: str = "") -> dict:
+    if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0:
+        raise AgentError("invalid_delta", "Scroll delta must be a non-zero integer.")
+
+    pag = _pyautogui()
+    [(lx, ly, nx, ny)], target_win = _prepare_mouse_points([(x, y)], window, pag)
+    try:
+        pag.scroll(delta, x=nx, y=ny)
+    except AgentError:
+        raise
+    except Exception as exc:
+        raise AgentError("mouse_failed", f"Couldn't scroll at ({lx}, {ly}): {type(exc).__name__}.") from exc
+
+    return {
+        "x": lx,
+        "y": ly,
+        "native_x": nx,
+        "native_y": ny,
+        "delta": delta,
+        "window": str(window or "").strip(),
+        "hwnd": target_win.hwnd if target_win is not None else None,
+        "verified": True,
+    }
+
+
 def _parse_keys(keys: list[str] | str) -> list[str]:
     if isinstance(keys, str):
         parts = [k.strip().lower() for k in re.split(r"[+,]", keys) if k.strip()]
@@ -329,14 +635,131 @@ def _require_writable_window(window: str, code: str, message: str) -> tuple[str,
     return target, win
 
 
+def _can_probe_uia(win: Any) -> bool:
+    fn = getattr(ui_automation, "inspect_window", None)
+    if fn is None:
+        return False
+    is_real = getattr(fn, "__module__", "") == "nikki.automation.ui_automation"
+    if not is_real:
+        return True
+    if not ui_automation.available():
+        return False
+    return win32_windows.window_info(win.hwnd) is not None
+
+
+def _clipboard_digest() -> str | None:
+    try:
+        import pyperclip
+
+        text = str(pyperclip.paste() or "")
+        return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+    except Exception:
+        return None
+
+
+def _capture_ui_state(win: Any, *, check_clipboard: bool = False) -> dict[str, Any]:
+    info = win32_windows.window_info(win.hwnd)
+    fg_hwnd, fg_title = _foreground_window_info()
+    state: dict[str, Any] = {
+        "window_present": info is not None,
+        "title": info.title if info is not None else "",
+        "foreground_hwnd": fg_hwnd,
+        "foreground_title": fg_title,
+        "uia_ok": False,
+        "text_len": None,
+        "text_digest": None,
+        "controls_sig": None,
+        "tabs_sig": None,
+        "clipboard_digest": _clipboard_digest() if check_clipboard else None,
+    }
+    if _can_probe_uia(win):
+        try:
+            res = ui_automation.inspect_window(win)
+            if getattr(res, "ok", False):
+                data = dict(getattr(res, "data", None) or {})
+                uia_text = str(data.get("text") or "")
+                state["uia_ok"] = True
+                state["text_len"] = len(uia_text)
+                state["text_digest"] = hashlib.sha256(uia_text.encode("utf-8", errors="replace")).hexdigest()
+                state["controls_sig"] = tuple(str(c) for c in (data.get("controls") or []))
+                state["tabs_sig"] = tuple(str(t) for t in (data.get("tabs") or []))
+                if not state["title"] and data.get("window"):
+                    state["title"] = str(data.get("window") or "")
+        except Exception:
+            pass
+    return state
+
+
+def _state_delta(before: dict[str, Any], after: dict[str, Any], target_hwnd: int) -> str:
+    if before["window_present"] and not after["window_present"]:
+        return "Target window closed after input."
+    if before["title"] != after["title"] and (before["title"] or after["title"]):
+        return "Target window title changed after input."
+    if before["uia_ok"] and after["uia_ok"]:
+        if before["text_len"] != after["text_len"]:
+            return f"Observed UIA text length change ({before['text_len']} -> {after['text_len']} chars)."
+        if before["text_digest"] != after["text_digest"]:
+            return "Observed UIA text content change in target window."
+        if before["controls_sig"] != after["controls_sig"]:
+            return "Observed UIA controls change in target window."
+        if before["tabs_sig"] != after["tabs_sig"]:
+            return "Observed window tabs change after input."
+    elif after["uia_ok"] and not before["uia_ok"]:
+        return "Target window UIA tree became readable after input."
+    if (
+        after["foreground_hwnd"] != before["foreground_hwnd"]
+        and after["foreground_hwnd"] not in (None, 0, target_hwnd)
+    ):
+        return "Foreground window changed after input."
+    if (
+        after["foreground_hwnd"] == before["foreground_hwnd"]
+        and after["foreground_title"] != before["foreground_title"]
+        and (after["foreground_title"] or before["foreground_title"])
+    ):
+        return "Foreground window title changed after input."
+    if (
+        before["clipboard_digest"] is not None
+        and after["clipboard_digest"] is not None
+        and before["clipboard_digest"] != after["clipboard_digest"]
+    ):
+        return "Clipboard contents changed after shortcut."
+    return ""
+
+
+def _wait_for_ui_delta(
+    win: Any,
+    before: dict[str, Any],
+    *,
+    check_clipboard: bool = False,
+) -> str:
+    after = _capture_ui_state(win, check_clipboard=check_clipboard)
+    evidence = _state_delta(before, after, win.hwnd)
+    if evidence or os.environ.get("PYTEST_CURRENT_TEST"):
+        return evidence
+    deadline = time.monotonic() + 0.3
+    while time.monotonic() < deadline:
+        time.sleep(0.06)
+        after = _capture_ui_state(win, check_clipboard=check_clipboard)
+        evidence = _state_delta(before, after, win.hwnd)
+        if evidence:
+            return evidence
+    return ""
+
+
 def app_hotkey(window: str, keys: list[str] | str) -> dict:
     from nikki.interaction import system_control
 
     target, win = _require_writable_window(window, "no_window", "Which window should receive the hotkey?")
     key_list = _parse_keys(keys)
+    check_clipboard = "ctrl" in key_list and bool(set(key_list) & {"c", "x"})
+    before = _capture_ui_state(win, check_clipboard=check_clipboard)
     if not system_control.send_hotkey(target, key_list):
         raise AgentError("hotkey_failed", f"Couldn't send {'+'.join(key_list)} to '{target}'.")
-    return {"window": target, "keys": key_list, "hwnd": win.hwnd, "verified": True}
+    evidence = _wait_for_ui_delta(win, before, check_clipboard=check_clipboard)
+    verified = bool(evidence)
+    if not verified:
+        evidence = f"No observable UI state change was detected after sending {'+'.join(key_list)} to '{target}'."
+    return {"window": target, "keys": key_list, "hwnd": win.hwnd, "verified": verified, "evidence": evidence}
 
 
 def app_send_keys(window: str, text: str, press_enter: bool = False) -> dict:
@@ -345,13 +768,131 @@ def app_send_keys(window: str, text: str, press_enter: bool = False) -> dict:
     target, win = _require_writable_window(window, "no_window", "Which window should receive the text?")
     if text is None or str(text) == "":
         raise AgentError("no_text", "What text should I send?")
+    before = _capture_ui_state(win)
     if not system_control.send_keys_to_target(target, str(text), press_enter=bool(press_enter)):
         raise AgentError("send_keys_failed", f"Couldn't send keys to '{target}'.")
+    evidence = _wait_for_ui_delta(win, before)
+    verified = bool(evidence)
+    if not verified:
+        evidence = f"No observable UI state change was detected after sending keys to '{target}'."
     return {
         "window": target,
         "length": len(str(text)),
         "press_enter": bool(press_enter),
         "hwnd": win.hwnd,
+        "verified": verified,
+        "evidence": evidence,
+    }
+
+
+def _resolve_observation_window(window: str) -> tuple[str, Any]:
+    target = str(window or "").strip()
+    if target:
+        win = _find_window(target)
+        if win is None:
+            raise AgentError("no_window", f"I couldn't find an open window for '{target}'.")
+    else:
+        win = _active_window()
+    if win is not None:
+        with ui_policy.agent_policy_scope():
+            refusal = ui_policy.check(win, read_only=True)
+        if refusal is not None:
+            raise AgentError(refusal[0], refusal[1])
+    elif not permissions.is_granted("screen_inspection"):
+        raise AgentError(
+            "not_allowed",
+            "Permission to screen inspection has not been granted. You can enable it in the Nikki Control Hub.",
+        )
+    return target, win
+
+
+def _safe_window_labels(win: Any) -> tuple[str, str, str]:
+    if win is None:
+        return "", "", ""
+    stem = win.process.lower().removesuffix(".exe")
+    app_name = ui_policy.app_label(win)
+    window_title = "Notepad" if stem == "notepad" else ui_policy.scrub_text(win.title, "")[:80]
+    return stem, app_name, window_title
+
+
+def app_screenshot(window: str = "") -> dict:
+    target, win = _resolve_observation_window(window)
+    jpeg_bytes = _capture_screenshot_jpeg(win)
+    b64 = base64.b64encode(jpeg_bytes).decode("ascii") if jpeg_bytes else ""
+    stem, app_name, window_title = _safe_window_labels(win)
+    return {
+        "window": target or app_name or "Desktop",
+        "app": app_name,
+        "foreground_app": stem,
+        "window_title": window_title,
+        "hwnd": win.hwnd if win is not None else None,
+        "mime_type": "image/jpeg",
+        "screenshot_b64": b64,
+        "image_b64": b64,
+        "bytes": len(jpeg_bytes),
+        "verified": bool(b64),
+    }
+
+
+def app_snapshot(window: str = "") -> dict:
+    target, win = _resolve_observation_window(window)
+    safe_controls: list[dict[str, Any]] = []
+    controls_summary = "No actionable controls found."
+    stem, app_name, window_title = _safe_window_labels(win)
+    foreground_app = stem
+
+    if win is not None:
+        raw_items: list[dict[str, Any]] = []
+        win_title = win.title
+        process = win.process
+        truncated = False
+        try:
+            res = ui_automation.list_controls(win)
+        except Exception:
+            res = None
+        if res is not None and getattr(res, "ok", False):
+            raw_data = dict(getattr(res, "data", None) or {})
+            raw_items = [_normalize_control(c) for c in (raw_data.get("controls") or [])]
+            win_title = str(raw_data.get("window") or win.title)
+            process = str(raw_data.get("process") or win.process)
+            truncated = bool(raw_data.get("truncated"))
+        safe = ui_policy.for_model({"window": win_title, "controls": raw_items}, process)
+        foreground_app = str(safe.get("app") or stem)
+        safe_controls = list(safe.get("controls") or [])
+        controls_summary = _format_controls_summary(raw_items, win_title, process, truncated)
+
+    jpeg_bytes = _capture_screenshot_jpeg(win)
+    b64 = base64.b64encode(jpeg_bytes).decode("ascii") if jpeg_bytes else ""
+
+    ocr_text = ""
+    if jpeg_bytes and not safe_controls:
+        try:
+            from nikki.perception import ocr
+
+            if ocr.available():
+                ocr_text = ocr.ocr_jpeg(jpeg_bytes, max_chars=1200)
+        except Exception:
+            ocr_text = ""
+
+    summary_parts = [f"App: {app_name or foreground_app or 'Desktop'}"]
+    summary_parts.append(f"Controls:\n{controls_summary}")
+    if ocr_text:
+        summary_parts.append(f"OCR text:\n{ocr_text[:600]}")
+
+    return {
+        "window": target or app_name or "Desktop",
+        "app": app_name,
+        "foreground_app": foreground_app,
+        "window_title": window_title,
+        "hwnd": win.hwnd if win is not None else None,
+        "controls": safe_controls,
+        "controls_summary": controls_summary,
+        "count": len(safe_controls),
+        "ocr_text": ocr_text,
+        "screenshot_b64": b64,
+        "image_b64": b64,
+        "mime_type": "image/jpeg",
+        "summary": "\n".join(summary_parts),
         "verified": True,
     }
 

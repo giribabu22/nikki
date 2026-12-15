@@ -17,7 +17,6 @@ focus, while you type).
 """
 from __future__ import annotations
 
-import io
 import os
 import threading
 import time
@@ -26,6 +25,9 @@ from PIL import Image, ImageGrab
 
 from nikki.ai import llm
 from nikki.core import debug_log, permissions
+from nikki.perception import capture
+
+_ORIG_IMAGEGRAB_GRAB = ImageGrab.grab
 
 _ENV = "NIKKI_PROACTIVE_VISION"
 _COOLDOWN_S = 300.0
@@ -74,21 +76,12 @@ def _work_window_rect() -> tuple[int, int, int, int] | None:
 
 def _grab() -> Image.Image | None:
     rect = _work_window_rect()
-    try:
-        if rect is not None:
-            return ImageGrab.grab(bbox=rect, all_screens=True)
-        return ImageGrab.grab()
-    except Exception as exc:
-        debug_log.log("vision", action="capture", error=type(exc).__name__)
-        return None
+    prefer_pil = ImageGrab.grab is not _ORIG_IMAGEGRAB_GRAB
+    return capture.capture_image(rect=rect, image_grab=ImageGrab, prefer_pil=prefer_pil)
 
 
 def _jpeg(image: Image.Image, quality: int = 80) -> bytes:
-    image = image.convert("RGB")
-    image.thumbnail(_MAX_DIM, Image.Resampling.LANCZOS)
-    buf = io.BytesIO()
-    image.save(buf, format="JPEG", quality=quality, optimize=True)
-    return buf.getvalue()
+    return capture.encode_jpeg(image, max_dim=_MAX_DIM[0], quality=quality)
 
 
 def capture_screen_jpeg() -> bytes:
@@ -222,7 +215,11 @@ class ProactiveVisionMonitor:
         if not permissions.is_granted("screen_inspection"):
             return None
         now = time.monotonic() if now is None else now
-        if now - self._last_remark_at < self._cooldown_s or not llm.available():
+        if now - self._last_remark_at < self._cooldown_s:
+            return None
+        has_vision = bool(llm.vision_available())
+        has_text = bool(llm.available())
+        if not has_vision and not has_text:
             return None
         image = _grab()
         if image is None:
@@ -232,9 +229,45 @@ class ProactiveVisionMonitor:
         self._last_hash = current
         if not changed:
             return None
-        remark = llm.query_vision(_jpeg(image, quality=70), prompt=_PROACTIVE_PROMPT, timeout=15.0)
+
+        remark: str | None = None
+        if has_vision:
+            try:
+                remark = llm.query_vision(_jpeg(image, quality=70), prompt=_PROACTIVE_PROMPT, timeout=15.0)
+            except Exception as exc:
+                debug_log.log("vision", action="proactive_query_vision_failed", error=type(exc).__name__)
+                remark = None
+
+        if not remark and has_text:
+            from nikki.perception import ocr as local_ocr
+
+            ocr_text = ""
+            if local_ocr.available():
+                try:
+                    ocr_text = local_ocr.ocr_image(image, max_chars=1200)
+                except Exception as exc:
+                    debug_log.log("vision", action="proactive_ocr_failed", error=type(exc).__name__)
+            if ocr_text and ocr_text.strip():
+                messages = [
+                    {"role": "system", "content": (
+                        "You are Nikki, a helpful desktop companion. " + llm.IDENTITY
+                        + "If there is an obvious error, a failed build, or something you can clearly help with, "
+                        "say so in one short, friendly sentence. Otherwise answer exactly NO_ACTION."
+                    )},
+                    {"role": "user", "content": (
+                        f"On-screen OCR text from the active window:\n```\n{ocr_text[:1000].strip()}\n```\n"
+                        + _PROACTIVE_PROMPT
+                    )},
+                ]
+                try:
+                    remark = llm.chat(messages, max_tokens=100, temperature=0.4, timeout=15.0)
+                except Exception as exc:
+                    debug_log.log("vision", action="proactive_chat_fallback_failed", error=type(exc).__name__)
+                    remark = None
+
         if not remark or "NO_ACTION" in remark:
             return None
+        remark = remark.strip()
         self._last_remark_at = now
         if self.bus is not None:
             self.bus.publish("proactive_vision_insight", text=remark)

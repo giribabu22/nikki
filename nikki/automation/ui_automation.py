@@ -78,6 +78,7 @@ ACTIONABLE_TYPES = frozenset({
 })
 _TEXT_TARGETS = ("Document", "Edit")
 _CLICK_PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse")
+_ELEMENT_PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "Value", "Text")
 _WINDOW_CHROME = frozenset({"close", "minimize", "maximize", "minimise", "maximise", "restore"})
 _SCROLLBAR_PARTS = frozenset({"line up", "line down", "line left", "line right", "page up", "page down",
                               "page left", "page right", "column left", "column right"})
@@ -94,6 +95,25 @@ class ControlInfo:
     is_password: bool
     depth: int
     class_name: str = ""
+
+
+@dataclass(frozen=True)
+class UIElementNode:
+    """Structured UI element descriptor with screen bounding rectangle and patterns."""
+
+    name: str
+    control_type: str
+    automation_id: str
+    rect: tuple[int, int, int, int] | None
+    enabled: bool
+    patterns: tuple[str, ...] = ()
+
+    @property
+    def center(self) -> tuple[int, int] | None:
+        if self.rect is None:
+            return None
+        left, top, right, bottom = self.rect
+        return ((left + right) // 2, (top + bottom) // 2)
 
 
 @dataclass
@@ -280,6 +300,44 @@ def _pattern(control: Any, name: str) -> Any:
         return control.GetPattern(getattr(_uia().PatternId, f"{name}Pattern"))
     except Exception:
         return None
+
+
+def _bounding_rect(control: Any) -> tuple[int, int, int, int] | None:
+    try:
+        rect = getattr(control, "BoundingRectangle", None)
+        if rect is None:
+            return None
+        if isinstance(rect, (tuple, list)) and len(rect) == 4:
+            left, top, right, bottom = (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]))
+        else:
+            left = int(rect.left)
+            top = int(rect.top)
+            right = int(rect.right)
+            bottom = int(rect.bottom)
+        if right <= left or bottom <= top:
+            return None
+        return (left, top, right, bottom)
+    except Exception:
+        return None
+
+
+def _supported_patterns(control: Any) -> tuple[str, ...]:
+    found: list[str] = []
+    for pname in _ELEMENT_PATTERNS:
+        if _pattern(control, pname) is not None:
+            found.append(pname)
+    return tuple(found)
+
+
+def _to_element_node(node: _Node) -> UIElementNode:
+    return UIElementNode(
+        name=node.info.name,
+        control_type=node.info.control_type,
+        automation_id=node.info.automation_id,
+        rect=_bounding_rect(node.control),
+        enabled=node.info.enabled,
+        patterns=_supported_patterns(node.control),
+    )
 
 
 def _norm(text: str) -> str:
@@ -487,10 +545,11 @@ def list_controls(window: str | int | WindowInfo, limit: int = _LIST_LIMIT) -> U
         nodes = [n for n in _walk(win) if n.info.control_type in ACTIONABLE_TYPES
                  and _norm(n.info.name) not in _SCROLLBAR_PARTS]
         shown = [asdict(n.info) for n in nodes[:limit]]
+        elements = [asdict(_to_element_node(n)) for n in nodes[:limit]]
         return UIResult(True, f"I can see {len(nodes)} controls in {_short(win.title)}.",
                         verified=True,
                         data={"window": win.title, "process": win.process, "controls": shown,
-                              "truncated": len(nodes) > limit})
+                              "elements": elements, "truncated": len(nodes) > limit})
 
     return _with_window(window, READ_TIMEOUT_S, "list_controls", run, read_only=True)
 
@@ -529,6 +588,13 @@ def inspect_window(window: str | int | WindowInfo, limit: int = 15) -> UIResult:
             for n in nodes
             if n.info.control_type in ("Button", "MenuItem", "ComboBox", "Hyperlink") and n.info.name
         ][:limit]
+        element_nodes = [
+            n for n in nodes
+            if n.info.control_type in ACTIONABLE_TYPES
+            and _norm(n.info.name) not in _SCROLLBAR_PARTS
+            and (n.info.name or n.info.control_type in _TEXT_TARGETS)
+        ][:limit]
+        elements = [asdict(_to_element_node(n)) for n in element_nodes]
 
         return UIResult(
             True,
@@ -540,6 +606,7 @@ def inspect_window(window: str | int | WindowInfo, limit: int = 15) -> UIResult:
                 "tabs": tabs,
                 "text": text[:_MAX_READ_CHARS],
                 "controls": controls,
+                "elements": elements,
             },
         )
 
@@ -555,7 +622,8 @@ def find_control(window: str | int | WindowInfo, name: str, control_type: str | 
         if node is None:
             return _not_found(name, candidates, win)
         return UIResult(True, f"Found {node.info.name}.", verified=True,
-                        data={"window": win.title, "control": asdict(node.info)})
+                        data={"window": win.title, "control": asdict(node.info),
+                              "element": asdict(_to_element_node(node))})
 
     return _with_window(window, READ_TIMEOUT_S, "find_control", run, read_only=True)
 

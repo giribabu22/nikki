@@ -187,6 +187,7 @@ def _monitor(monkeypatch, remark="Your build just failed on the lint step."):
     images = {"img": Image.new("RGB", (64, 64), "white")}
     monkeypatch.setattr(pv, "_grab", lambda: images["img"])
     monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "vision_available", lambda: True)
     asked = []
     monkeypatch.setattr(llm, "query_vision", lambda jpeg, prompt, **k: asked.append(prompt) or remark)
     return pv.ProactiveVisionMonitor(bus, cooldown_s=300.0), published, asked, images
@@ -218,3 +219,69 @@ def test_its_remarks_go_through_the_ambient_arbiter():
     )
     ReactionsMixin._on_vision_insight(pet, text="Looks like a merge conflict.")
     assert calls == [("cause", "vision"), ("ambient", "Looks like a merge conflict.", "curious")]
+
+
+def test_proactive_monitor_falls_back_to_local_ocr_and_text_llm(monkeypatch):
+    from nikki.perception import ocr
+
+    published = []
+    bus = SimpleNamespace(publish=lambda name, **p: published.append((name, p)))
+    monkeypatch.setattr(pv, "_grab", lambda: Image.new("RGB", (64, 64), "white"))
+    monkeypatch.setattr(llm, "vision_available", lambda: False)
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(
+        llm,
+        "query_vision",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("query_vision must not run when vision_available is False")),
+    )
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_image", lambda img, max_chars=1200: "TypeError: cannot read properties of undefined")
+
+    chat_calls = []
+
+    def fake_chat(messages, **kwargs):
+        chat_calls.append(messages)
+        return "Looks like a TypeError in your app."
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+
+    monitor = pv.ProactiveVisionMonitor(bus, cooldown_s=300.0)
+    remark = monitor.check_once(now=1000.0)
+    assert remark == "Looks like a TypeError in your app."
+    assert len(chat_calls) == 1
+    assert "TypeError: cannot read properties of undefined" in chat_calls[0][-1]["content"]
+    assert published == [("proactive_vision_insight", {"text": "Looks like a TypeError in your app."})]
+
+
+def test_proactive_monitor_falls_back_when_loopback_vision_returns_none(monkeypatch):
+    from nikki.perception import ocr
+
+    published = []
+    bus = SimpleNamespace(publish=lambda name, **p: published.append((name, p)))
+    monkeypatch.setattr(pv, "_grab", lambda: Image.new("RGB", (64, 64), "white"))
+    # Loopback Ollama can make vision_available() True even when the active model is text-only and query_vision() returns None
+    monkeypatch.setattr(llm, "vision_available", lambda: True)
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "query_vision", lambda *a, **k: None)
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "ocr_image", lambda img, max_chars=1200: "SyntaxError: invalid syntax")
+    monkeypatch.setattr(llm, "chat", lambda messages, **k: "There's a SyntaxError on screen.")
+
+    monitor = pv.ProactiveVisionMonitor(bus, cooldown_s=300.0)
+    assert monitor.check_once(now=1000.0) == "There's a SyntaxError on screen."
+    assert published == [("proactive_vision_insight", {"text": "There's a SyntaxError on screen."})]
+
+
+def test_proactive_monitor_quiet_when_no_ocr_text_and_no_vision(monkeypatch):
+    from nikki.perception import ocr
+
+    monkeypatch.setattr(pv, "_grab", lambda: Image.new("RGB", (64, 64), "white"))
+    monkeypatch.setattr(llm, "vision_available", lambda: False)
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(ocr, "available", lambda: False)
+    chat_calls = []
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: chat_calls.append(1) or "should not run")
+
+    monitor = pv.ProactiveVisionMonitor(bus=None, cooldown_s=300.0)
+    assert monitor.check_once(now=1000.0) is None
+    assert chat_calls == []

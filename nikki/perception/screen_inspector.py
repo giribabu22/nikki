@@ -17,8 +17,10 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from nikki.automation import ui_automation, ui_policy
+from nikki.automation.ui_automation import UIElementNode
 from nikki.core import debug_log
 from nikki.perception import win32_windows
 from nikki.perception.win32_windows import WindowInfo
@@ -72,8 +74,53 @@ class ScreenInspection:
     terminal_info: tuple[str, str] | None = None
     browser_tabs: list[str] = field(default_factory=list)
     controls: list[str] = field(default_factory=list)
+    elements: list[UIElementNode] = field(default_factory=list)
     detected_errors: list[str] = field(default_factory=list)
     ocr_text: str = ""
+
+    def find_element(self, name: str, control_type: str | None = None) -> UIElementNode | None:
+        """Resolve a structured UI element node by name (and optional control_type)."""
+        query = (name or "").strip().lower()
+        if not query:
+            return None
+        want_type = (control_type or "").strip().lower().removesuffix("control")
+        exact: list[UIElementNode] = []
+        partial: list[UIElementNode] = []
+        for el in self.elements:
+            if want_type and el.control_type.lower() != want_type:
+                continue
+            label = (el.name or "").strip().lower()
+            if label == query:
+                exact.append(el)
+            elif query in label:
+                partial.append(el)
+        for pool in (exact, partial):
+            if not pool:
+                continue
+            with_rect = [el for el in pool if el.rect is not None]
+            return with_rect[0] if with_rect else pool[0]
+        return None
+
+    def to_model_elements(self) -> list[dict[str, Any]]:
+        """Scrubbed structured elements safe to pass to an AI model."""
+        out: list[dict[str, Any]] = []
+        for el in self.elements:
+            safe_name = ui_policy.visible_name(
+                {"name": el.name, "control_type": el.control_type},
+                self.active_title,
+                self.active_process,
+            )
+            if safe_name is None:
+                continue
+            out.append({
+                "name": safe_name,
+                "control_type": el.control_type,
+                "automation_id": el.automation_id,
+                "rect": list(el.rect) if el.rect is not None else None,
+                "enabled": el.enabled,
+                "patterns": list(el.patterns),
+            })
+        return out
 
     def to_prompt(self, user_question: str) -> str:
         """Structured text prompt for local or cloud LLMs."""
@@ -100,6 +147,10 @@ class ScreenInspection:
             parts.append(f'- Other Open Windows: {"; ".join(win_list)}')
         if self.controls:
             parts.append(f'- Visible Controls: {", ".join(self.controls[:10])}')
+        elif self.elements:
+            el_labels = [f"{el.control_type}: {el.name}" for el in self.elements[:10] if el.name]
+            if el_labels:
+                parts.append(f'- Visible Controls: {", ".join(el_labels)}')
         if self.detected_errors:
             parts.append(f'- Potential Errors Detected on Screen: {"; ".join(self.detected_errors)}')
         parts.append(
@@ -192,6 +243,7 @@ def inspect_screen() -> ScreenInspection:
     active_text = ""
     active_tabs: list[str] = []
     controls: list[str] = []
+    elements: list[UIElementNode] = []
     terminal_info: tuple[str, str] | None = None
     browser_tabs: list[str] = []
     all_text_for_errors = [active_title]
@@ -203,6 +255,26 @@ def inspect_screen() -> ScreenInspection:
                 active_tabs = res.data.get("tabs", [])
                 active_text = res.data.get("text", "")
                 controls = res.data.get("controls", [])
+                for raw_el in res.data.get("elements", []) or []:
+                    if isinstance(raw_el, UIElementNode):
+                        elements.append(raw_el)
+                    elif isinstance(raw_el, dict):
+                        raw_rect = raw_el.get("rect")
+                        rect = (
+                            (int(raw_rect[0]), int(raw_rect[1]), int(raw_rect[2]), int(raw_rect[3]))
+                            if isinstance(raw_rect, (list, tuple)) and len(raw_rect) == 4
+                            else None
+                        )
+                        elements.append(
+                            UIElementNode(
+                                name=str(raw_el.get("name") or ""),
+                                control_type=str(raw_el.get("control_type") or ""),
+                                automation_id=str(raw_el.get("automation_id") or ""),
+                                rect=rect,
+                                enabled=bool(raw_el.get("enabled", True)),
+                                patterns=tuple(str(p) for p in (raw_el.get("patterns") or ())),
+                            )
+                        )
                 if active_text:
                     all_text_for_errors.append(active_text)
         except Exception as exc:
@@ -267,5 +339,6 @@ def inspect_screen() -> ScreenInspection:
         terminal_info=terminal_info,
         browser_tabs=browser_tabs,
         controls=controls,
+        elements=elements,
         detected_errors=detected_errors,
     )

@@ -177,3 +177,87 @@ def test_analyze_screen_falls_back_to_summary_if_llm_chat_fails(monkeypatch):
     result = pv.analyze_screen("What is on my screen?")
     assert "Notepad" in result
     assert "notes.txt" in result
+
+
+def test_screen_inspection_structured_elements_and_redaction(monkeypatch):
+    from nikki.automation import ui_automation as ui
+    from nikki.perception.screen_inspector import UIElementNode
+
+    class FakeControl:
+        def __init__(self, kind, name, rect=None, automation_id="", enabled=True, patterns=None):
+            self.ControlTypeName = f"{kind}Control"
+            self.Name = name
+            self.AutomationId = automation_id
+            self.IsEnabled = enabled
+            self.IsPassword = False
+            self.ClassName = ""
+            self.BoundingRectangle = rect
+            self._patterns = patterns or {}
+
+        def GetPattern(self, pid):
+            return self._patterns.get(pid)
+
+    class FakeUIA:
+        class PatternId:
+            InvokePattern = "Invoke"
+            TogglePattern = "Toggle"
+            SelectionItemPattern = "SelectionItem"
+            ExpandCollapsePattern = "ExpandCollapse"
+            ValuePattern = "Value"
+            TextPattern = "Text"
+
+        def __init__(self, controls):
+            self._controls = controls
+
+        def UIAutomationInitializerInThread(self):
+            import contextlib
+            return contextlib.nullcontext()
+
+        def ControlFromHandle(self, hwnd):
+            return object()
+
+        def WalkControl(self, root, includeTop=False, maxDepth=30):
+            for c in self._controls:
+                yield c, 1
+
+    monkeypatch.setenv("USERNAME", "SecretUser99")
+    win = WindowInfo(
+        hwnd=202,
+        title="*SecretNote.txt - Notepad",
+        process="notepad.exe",
+        pid=4242,
+        class_name="Notepad",
+        minimized=False,
+    )
+    fake_controls = [
+        FakeControl("TabItem", "SecretNote.txt", rect=(10, 5, 110, 35)),
+        FakeControl(
+            "Button",
+            "Save for SecretUser99",
+            rect=(200, 40, 280, 72),
+            automation_id="btnSave",
+            patterns={"Invoke": object()},
+        ),
+    ]
+    monkeypatch.setattr(ui, "_uia", lambda: FakeUIA(fake_controls))
+    monkeypatch.setattr(ui, "available", lambda: True)
+    monkeypatch.setattr(screen_inspector.win32_windows, "window_info", lambda hwnd: win)
+    monkeypatch.setattr(screen_inspector.win32_windows, "list_windows", lambda include_minimized=False: [win])
+    monkeypatch.setattr(screen_inspector, "get_foreground_window", lambda: win)
+
+    insp = screen_inspector.inspect_screen()
+    assert len(insp.elements) == 2
+    assert isinstance(insp.elements[1], UIElementNode)
+    save_el = insp.find_element("Save for SecretUser99", control_type="Button")
+    assert save_el is not None
+    assert save_el.rect == (200, 40, 280, 72)
+    assert save_el.center == (240, 56)
+    assert save_el.automation_id == "btnSave"
+    assert save_el.patterns == ("Invoke",)
+
+    scrubbed = insp.to_model_elements()
+    assert scrubbed[0]["name"] == "(a tab)"
+    assert "SecretUser99" not in scrubbed[1]["name"]
+    assert "(user)" in scrubbed[1]["name"]
+    assert scrubbed[1]["rect"] == [200, 40, 280, 72]
+

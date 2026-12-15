@@ -299,3 +299,84 @@ def test_a_follow_up_read_keeps_the_original_links_and_marks_the_new_one(h, make
     assert [link["title"] for link in view["links"]] == ["Alpha", "Beta", "Gamma", "Shop"]
     assert all(link["tried"] for link in view["links"])
 
+
+def test_research_honors_mid_task_steering_skip_and_ranking(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+    from nikki.agent.skills import research
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: list(MORE_RESULTS))
+
+    runner = None
+    steered = False
+
+    def gate(n):
+        nonlocal steered
+        if n == 2 and not steered:
+            steered = True
+            runner._steer.append("skip beta")
+            runner._steer.append("prioritize shop")
+
+    llm = CountingLLM(gate=gate)
+    runner = make(llm)
+    view = _run(runner)
+    assert view["status"] == "completed", view["reason"]
+    hosts = [s["url"].split("/")[2] for s in view["sources"]]
+    assert "beta.example.test" not in hosts
+    assert hosts == ["alpha.example.test", "shop.example.test", "gamma.example.test"]
+    summary_prompts = [m[-1]["content"] for m in llm.calls if m[0]["content"].startswith("You summarize one web page")]
+    assert any("prioritize shop" in p for p in summary_prompts[1:])
+    assert research.rank_candidates_with_steer(MORE_RESULTS, ["skip alpha", "prefer shop"])[0]["title"] == "Shop"
+
+
+def test_research_accepts_upfront_steer_for_query_refinement_and_view_state(h, make, monkeypatch):
+    from nikki.agent import search as web_search
+    from nikki.agent.skills import research
+
+    asked = []
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig("brave"))
+    monkeypatch.setattr(web_search, "api_search", lambda q, cfg=None, **kw: asked.append(q) or list(MORE_RESULTS))
+
+    llm = CountingLLM()
+    opened = []
+
+    class FakeCtx:
+        def __init__(self):
+            self.view = {"steer": ["prefer gamma.example.test", "focus on enterprise pricing"]}
+            self.progress_msgs = []
+
+        def checkpoint(self):
+            return True
+
+        def act(self, tool, args):
+            if tool == "browser_search":
+                return to_outcome({"ok": True, "results": list(MORE_RESULTS), "for_model": "ok"})
+            if tool == "browser_open":
+                opened.append(args["url"])
+                return to_outcome({"ok": True, "url": args["url"], "title": args["url"], "for_model": "ok"})
+            if tool == "browser_read":
+                return to_outcome({"ok": True, "url": opened[-1], "title": "Pricing", "text": "Alpha costs 49 dollars a month.", "for_model": "Alpha costs 49 dollars a month."})
+            return None
+
+        def llm(self, messages, max_tokens):
+            return llm(messages, max_tokens)
+
+        def progress(self, text):
+            self.progress_msgs.append(text)
+
+        def handover(self, why):
+            return False
+
+        def untrusted(self, tool, text, cap):
+            return f'<tool_output tool="{tool}" untrusted="true">{text[:cap]}</tool_output>'
+
+    res = research.run(FakeCtx(), GOAL, pages=2, steer="search for meetup alternatives instead")
+    assert res.success is True
+    assert opened[0].startswith("https://gamma.example.test")
+    plan_call_user = llm.calls[0][-1]["content"]
+    assert "Steering hints:" in plan_call_user
+    report_call_user = llm.calls[-1][-1]["content"]
+    assert "Steering focus:" in report_call_user
+    assert research.refine_query_with_steer("event pricing", ["search for meetup alternatives instead"]) == "meetup alternatives"
+
+

@@ -11,6 +11,7 @@ import json
 import re
 import time
 import urllib.parse
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
@@ -167,10 +168,224 @@ def sites_the_user_named(sites: list[str], goal: str) -> list[str]:
     return kept
 
 
+_SKIP_HINT_RE = re.compile(r"\b(?:skip|ignore|avoid|exclude|drop|not)\s+(?P<target>[a-z0-9.-]{2,})", re.IGNORECASE)
+_QUERY_REWRITE_RE = re.compile(
+    r"(?:^|\b)(?:search(?:\s+for)?|look\s+up|refine\s+query(?:\s+to)?|new\s+search(?:\s+for)?|instead(?:,?\s*search(?:\s+for)?)?)\s+(?P<q>.+)$",
+    re.IGNORECASE,
+)
+_URL_HINT_RE = re.compile(r"https?://[^\s,;]+", re.IGNORECASE)
+_DOMAIN_HINT_RE = re.compile(
+    r"\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|edu|gov|test|co(?:\.[a-z]{2})?))\b",
+    re.IGNORECASE,
+)
+_STEER_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "onto", "only", "just",
+    "focus", "prefer", "prioritize", "check", "open", "read", "page", "pages", "site",
+    "sites", "link", "links", "result", "results", "instead", "about", "more", "look",
+    "next", "also", "please", "try", "use", "using", "search", "find", "skip", "ignore",
+    "avoid", "exclude", "drop", "not",
+})
+
+
+def _normalize_hints(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        val = raw.strip()[:200]
+        return [val] if val else []
+    if isinstance(raw, (list, tuple, deque, set)):
+        out: list[str] = []
+        for item in raw:
+            val = str(item or "").strip()[:200]
+            if val:
+                out.append(val)
+        return out
+    return []
+
+
+def _drain_container(container: Any, attr: str) -> list[str]:
+    if container is None:
+        return []
+    val = getattr(container, attr, None)
+    if val is None:
+        return []
+    if isinstance(val, deque):
+        out: list[str] = []
+        while val:
+            item = str(val.popleft() or "").strip()[:200]
+            if item:
+                out.append(item)
+        return out
+    if isinstance(val, list):
+        out = [str(item or "").strip()[:200] for item in val if str(item or "").strip()]
+        val.clear()
+        return out
+    return []
+
+
+def _read_static_steer(source: Any, seen: set[str]) -> list[str]:
+    if source is None:
+        return []
+    raw = None
+    if isinstance(source, dict):
+        raw = source.get("steer") if source.get("steer") is not None else source.get("steer_notes")
+    else:
+        raw = getattr(source, "steer", None)
+        if raw is None:
+            raw = getattr(source, "steer_notes", None)
+    out: list[str] = []
+    for note in _normalize_hints(raw):
+        if note not in seen:
+            seen.add(note)
+            out.append(note)
+    return out
+
+
+def extract_steer_notes(ctx: Any = None, explicit_steer: Any = None, *, seen: Optional[set[str]] = None) -> list[str]:
+    """Collect any new steering hints attached to ctx, runner, view, or state."""
+    tracker = seen if seen is not None else set()
+    notes: list[str] = []
+    for note in _normalize_hints(explicit_steer):
+        if note not in tracker:
+            tracker.add(note)
+            notes.append(note)
+    if ctx is None:
+        return notes
+    consumer = getattr(ctx, "consume_steer", None)
+    if callable(consumer):
+        try:
+            for note in _normalize_hints(consumer()):
+                if note not in tracker:
+                    tracker.add(note)
+                    notes.append(note)
+        except Exception:
+            pass
+    runner = getattr(ctx, "runner", None)
+    for container in (ctx, runner):
+        for attr in ("_steer", "steer_notes", "steer_hints"):
+            for note in _drain_container(container, attr):
+                if note not in tracker:
+                    tracker.add(note)
+                    notes.append(note)
+    view = getattr(ctx, "view", None)
+    if callable(getattr(runner, "view", None)):
+        try:
+            view = runner.view()
+        except Exception:
+            pass
+    for source in (ctx, runner, view, getattr(ctx, "state", None)):
+        notes.extend(_read_static_steer(source, tracker))
+    return notes
+
+
+def _hint_tokens(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]{3,}", (text or "").lower()) if t not in _STEER_STOPWORDS]
+
+
+def _extract_hint_urls(hints: list[str]) -> list[str]:
+    urls: list[str] = []
+    seen_urls: set[str] = set()
+    for hint in hints:
+        if _SKIP_HINT_RE.search(hint):
+            continue
+        for m in _URL_HINT_RE.finditer(hint):
+            url = m.group(0).rstrip(".,!?)")
+            if url not in seen_urls and net_guard.check(url)[0]:
+                seen_urls.add(url)
+                urls.append(url)
+        for m in _DOMAIN_HINT_RE.finditer(hint):
+            raw_dom = m.group(1).lower()
+            url = _url_for(raw_dom)
+            if not any(_host(u) == _host(url) for u in seen_urls) and net_guard.check(url)[0]:
+                seen_urls.add(url)
+                urls.append(url)
+    return urls
+
+
+def wants_new_search(hints: list[str]) -> bool:
+    for hint in hints:
+        low = hint.strip().lower()
+        if not low:
+            continue
+        if _QUERY_REWRITE_RE.search(low) or low.endswith(" instead"):
+            return True
+    return False
+
+
+def refine_query_with_steer(query: str, hints: list[str]) -> str:
+    """Refine a search query using steering hints while keeping length bounded."""
+    refined = (query or "").strip()
+    for hint in hints:
+        clean = hint.strip()
+        if not clean or _SKIP_HINT_RE.match(clean):
+            continue
+        m = _QUERY_REWRITE_RE.search(clean)
+        if m:
+            candidate_q = re.sub(r"\binstead\b[.!?]*$", "", m.group("q"), flags=re.IGNORECASE).strip(" ,.!?")
+            if candidate_q and not _URL_HINT_RE.fullmatch(candidate_q):
+                refined = candidate_q
+                continue
+        if clean.lower().endswith(" instead"):
+            candidate_q = re.sub(r"\binstead\b[.!?]*$", "", clean, flags=re.IGNORECASE).strip(" ,.!?")
+            if len(candidate_q.split()) >= 2:
+                refined = candidate_q
+                continue
+        if _URL_HINT_RE.search(clean):
+            continue
+        tokens = _hint_tokens(clean)
+        existing = set(_hint_tokens(refined))
+        add = [t for t in tokens if t not in existing]
+        if add:
+            refined = f"{refined} {' '.join(add[:4])}".strip()
+    return refined[:200]
+
+
+def rank_candidates_with_steer(candidates: list[dict], hints: list[str]) -> list[dict]:
+    """Filter skipped candidates and boost candidates matching positive steering hints."""
+    if not hints:
+        return list(candidates)
+    skip_terms: list[str] = []
+    boost_domains: set[str] = set()
+    boost_terms: list[str] = []
+    for hint in hints:
+        for m in _SKIP_HINT_RE.finditer(hint):
+            target = m.group("target").strip(".,!?").lower()
+            if target:
+                skip_terms.append(target)
+        cleaned = _SKIP_HINT_RE.sub(" ", hint)
+        for m in _DOMAIN_HINT_RE.finditer(cleaned):
+            boost_domains.add(_host(_url_for(m.group(1))))
+        for tok in _hint_tokens(cleaned):
+            if tok not in boost_terms:
+                boost_terms.append(tok)
+
+    kept: list[tuple[int, int, dict]] = []
+    for idx, cand in enumerate(candidates):
+        url = str(cand.get("url") or "")
+        host = _host(url)
+        haystack = f"{url} {cand.get('title') or ''} {cand.get('snippet') or ''}".lower()
+        if any(term in host or re.search(rf"\b{re.escape(term)}\b", haystack) for term in skip_terms):
+            continue
+        score = 0
+        if host and host in boost_domains:
+            score += 10
+        for term in boost_terms:
+            if term in host:
+                score += 6
+            elif term in haystack:
+                score += 2
+        kept.append((-score, idx, cand))
+    kept.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in kept]
+
+
 def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: Optional[set[str]] = None,
-        urls: Optional[list[str]] = None) -> ResearchResult:
+        urls: Optional[list[str]] = None, steer: Optional[Any] = None) -> ResearchResult:
     pages = max(1, min(int(pages), 6))
+    seen_steer: set[str] = set()
+    active_hints: list[str] = extract_steer_notes(ctx, steer, seen=seen_steer)
     candidates: list[dict] = []
+    caller_urls = bool(urls)
     if urls:
         plan = parse_plan(None, goal)
         urls = [u for u in urls if net_guard.check(u)[0]][:pages]
@@ -179,16 +394,25 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
             return ResearchResult("", False, [], pages, "None of those links can be opened.")
     else:
         ctx.progress("Planning the search.")
+        plan_input = goal if not active_hints else f"{goal}\nSteering hints: {'; '.join(active_hints)}"
         plan = parse_plan(ctx.llm([
             {"role": "system", "content": PLAN_PROMPT},
-            {"role": "user", "content": goal},
+            {"role": "user", "content": plan_input},
         ], 120), goal)
         plan.sites = sites_the_user_named(plan.sites, goal)
+        if active_hints:
+            plan.query = refine_query_with_steer(plan.query, active_hints)
         urls = named_urls(plan, set(goal_origins or ()), pages) if (plan.sites or goal_origins) else []
         urls = [_search_page(url, plan.query) for url in urls]
+        if active_hints and urls:
+            candidates = [{"url": u, "title": ""} for u in urls]
     if not urls:
         if not ctx.checkpoint():
             return ResearchResult("", False, [], pages, "cancelled")
+        new_hints = extract_steer_notes(ctx, seen=seen_steer)
+        if new_hints:
+            active_hints.extend(new_hints)
+            plan.query = refine_query_with_steer(plan.query, new_hints)
         ctx.progress("Searching the web.")
         found = ctx.act("browser_search", {"query": plan.query})
         if found is not None and found.error == "human_check":
@@ -204,25 +428,86 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
             return ResearchResult("", False, [], pages, why or "The search didn't work.")
         results = list(found.data.get("results") or [])
         urls = pick_urls(results, pages + SPARE_PAGES)
-        titles = {str(r.get("url") or ""): str(r.get("title") or "") for r in results}
-        candidates = [{"url": u, "title": titles.get(u, "")} for u in urls]
+        meta_by_url = {
+            str(r.get("url") or ""): {"title": str(r.get("title") or ""), "snippet": str(r.get("snippet") or "")}
+            for r in results
+        }
+        candidates = [
+            {"url": u, "title": meta_by_url.get(u, {}).get("title", ""), "snippet": meta_by_url.get(u, {}).get("snippet", "")}
+            for u in urls
+        ]
         if not urls:
             return ResearchResult("", False, [], pages, f"I found no results for '{plan.query}'.")
         ctx.progress(f"I found {len(urls)} results.")
 
+    if not candidates:
+        candidates = [{"url": u, "title": ""} for u in urls]
+    pending = list(candidates)
+    if active_hints:
+        known_hosts = {_host(c["url"]) for c in candidates}
+        for extra_url in _extract_hint_urls(active_hints):
+            has_path = bool(urllib.parse.urlsplit(extra_url).path.strip("/"))
+            if all(c["url"] != extra_url for c in candidates) and (has_path or _host(extra_url) not in known_hosts):
+                extra = {"url": extra_url, "title": ""}
+                candidates.insert(0, extra)
+                pending.insert(0, extra)
+                known_hosts.add(_host(extra_url))
+        pending = rank_candidates_with_steer(pending, active_hints)
+
     wanted = min(pages, len(urls))
 
-    focus = "; ".join(plan.points)
     sources: list[Source] = []
     checks = 0
+    tried_urls: set[str] = set()
     by_url = {c["url"]: c for c in candidates}
-    for url in urls:
-        if len(sources) >= wanted:
-            break
+    re_searches = 0
+
+    while pending and len(sources) < wanted:
+        if not ctx.checkpoint():
+            return ResearchResult("", False, sources, pages, "cancelled", candidates)
+        new_hints = extract_steer_notes(ctx, seen=seen_steer)
+        if new_hints:
+            active_hints.extend(new_hints)
+            ctx.progress(f"Adjusting research: {new_hints[-1]}")
+            known_hosts = {_host(c["url"]) for c in candidates}
+            for extra_url in _extract_hint_urls(new_hints):
+                has_path = bool(urllib.parse.urlsplit(extra_url).path.strip("/"))
+                if extra_url not in tried_urls and extra_url not in by_url and (has_path or _host(extra_url) not in known_hosts):
+                    extra = {"url": extra_url, "title": ""}
+                    candidates.append(extra)
+                    by_url[extra_url] = extra
+                    pending.insert(0, extra)
+                    known_hosts.add(_host(extra_url))
+            if not caller_urls and re_searches < 1 and wants_new_search(new_hints):
+                re_searches += 1
+                plan.query = refine_query_with_steer(plan.query, new_hints)
+                ctx.progress("Refining the search.")
+                found = ctx.act("browser_search", {"query": plan.query})
+                if found is not None and found.ok:
+                    results = list(found.data.get("results") or [])
+                    new_urls = pick_urls(results, pages + SPARE_PAGES)
+                    meta_by_url = {
+                        str(r.get("url") or ""): {"title": str(r.get("title") or ""), "snippet": str(r.get("snippet") or "")}
+                        for r in results
+                    }
+                    for nu in new_urls:
+                        if nu not in tried_urls and nu not in by_url:
+                            nc = {"url": nu, "title": meta_by_url.get(nu, {}).get("title", ""),
+                                  "snippet": meta_by_url.get(nu, {}).get("snippet", "")}
+                            candidates.append(nc)
+                            by_url[nu] = nc
+                            pending.append(nc)
+            pending = rank_candidates_with_steer(pending, active_hints)
+            if not pending:
+                break
+
+        cand = pending.pop(0)
+        url = cand["url"]
+        if url in tried_urls:
+            continue
+        tried_urls.add(url)
         if url in by_url:
             by_url[url]["tried"] = True
-        if not ctx.checkpoint():
-            return ResearchResult("", False, sources, pages, "cancelled")
         ctx.progress(f"Reading {len(sources) + 1} of {wanted} pages…")
         opened = ctx.act("browser_open", {"url": url})
         if opened is None or not opened.ok:
@@ -238,6 +523,8 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         final_url = str(read.data.get("url") or opened.data.get("url") or url)
         page_text = ctx.untrusted("browser_read", read.for_model, READ_CHARS)
         digest = hashlib.sha256(str(read.data.get("text") or read.for_model or "").encode("utf-8")).hexdigest()
+        focus_items = [*plan.points, *active_hints]
+        focus = "; ".join(dict.fromkeys(item for item in focus_items if item))
         ask = f'Request: "{goal}"'
         if focus:
             ask += f"\nLook for: {focus}"
@@ -253,11 +540,15 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         return ResearchResult("", False, [], pages, why, candidates)
     if not ctx.checkpoint():
         return ResearchResult("", False, sources, pages, "cancelled")
+    late_hints = extract_steer_notes(ctx, seen=seen_steer)
+    if late_hints:
+        active_hints.extend(late_hints)
     ctx.progress("Writing it up.")
     notes = "\n".join(f"[{i}] {_host(s.url)} ({s.title}): {s.summary}" for i, s in enumerate(sources, 1))
+    steer_clause = f"\nSteering focus: {'; '.join(active_hints)}" if active_hints else ""
     report = ctx.llm([
         {"role": "system", "content": REPORT_PROMPT},
-        {"role": "user", "content": f'Request: "{goal}"\nSummaries (from untrusted pages):\n{notes}'},
+        {"role": "user", "content": f'Request: "{goal}"{steer_clause}\nSummaries (from untrusted pages):\n{notes}'},
     ], 300)
     text = (report or "").strip() or "Here's what I found:\n" + notes
     skipped = f"\n\nI skipped {checks} page{'s' if checks != 1 else ''} that blocked automated reading." if checks else ""

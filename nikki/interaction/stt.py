@@ -29,7 +29,7 @@ import speech_recognition as sr
 
 from nikki.core import config, debug_log, language, latency, permissions, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
-from nikki.interaction import audio_duck, audio_lock, stt_filter, tts
+from nikki.interaction import audio_duck, audio_lock, follow_up, stt_filter, tts
 
 _INITIAL_MIC_DEVICE = MIC_DEVICE
 _last_mic_spec: str | None = None
@@ -550,7 +550,184 @@ def finish_listen() -> None:
     _finish_requested.set()
 
 
-def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None) -> str | None:
+_stop_interrupt_event = threading.Event()
+_stop_interrupt_lock = threading.Lock()
+_stop_interrupt_text: str = ""
+_stop_callbacks: list = []
+_stop_monitor = None
+
+
+def wake_word_enabled() -> bool:
+    """True when opt-in NIKKI_WAKE_WORD is enabled (default False)."""
+    return follow_up.wake_word_enabled()
+
+
+def matches_wake_word(text: str, wake_word: str | None = None) -> bool:
+    """Return True if `text` matches Nikki's wake word."""
+    return follow_up.matches_wake_word(text, wake_word=wake_word)
+
+
+def is_stop_interrupt(text: str) -> bool:
+    """Return True if `text` is an immediate spoken stop/cancel/abort command."""
+    return follow_up.is_stop_interrupt(text)
+
+
+def register_stop_callback(fn) -> None:
+    with _stop_interrupt_lock:
+        if fn not in _stop_callbacks:
+            _stop_callbacks.append(fn)
+
+
+def unregister_stop_callback(fn) -> None:
+    with _stop_interrupt_lock:
+        if fn in _stop_callbacks:
+            _stop_callbacks.remove(fn)
+
+
+def stop_interrupt_detected() -> bool:
+    """Non-blocking check whether a spoken stop interrupt has been detected."""
+    return _stop_interrupt_event.is_set()
+
+
+def consume_stop_interrupt() -> str | None:
+    """Return and clear the pending stop interrupt transcript, or None."""
+    global _stop_interrupt_text
+    with _stop_interrupt_lock:
+        if not _stop_interrupt_event.is_set():
+            return None
+        text = _stop_interrupt_text
+        _stop_interrupt_text = ""
+        _stop_interrupt_event.clear()
+        return text
+
+
+def clear_stop_interrupt() -> None:
+    global _stop_interrupt_text
+    with _stop_interrupt_lock:
+        _stop_interrupt_text = ""
+        _stop_interrupt_event.clear()
+
+
+def _cancel_active_chains() -> None:
+    try:
+        from nikki.agent import everyday
+
+        everyday.cancel()
+    except Exception:
+        pass
+    try:
+        from nikki.agent import task_runner
+
+        runner = task_runner.peek()
+        if runner is not None and getattr(runner, "active", False):
+            runner.cancel()
+    except Exception:
+        pass
+
+
+def check_stop_interrupt(text: str | None, *, on_interrupt=None, cancel_chains: bool = True) -> bool:
+    """Immediately detect spoken stop commands and surface the interrupt
+    non-blockingly without waiting for multi-step chains."""
+    global _stop_interrupt_text
+    raw = (text or "").strip()
+    if not raw or not is_stop_interrupt(raw):
+        return False
+    with _stop_interrupt_lock:
+        _stop_interrupt_text = raw
+        _stop_interrupt_event.set()
+        callbacks = list(_stop_callbacks)
+    if cancel_chains:
+        _cancel_active_chains()
+    if on_interrupt is not None:
+        try:
+            on_interrupt(raw)
+        except Exception:
+            pass
+    for cb in callbacks:
+        try:
+            cb(raw)
+        except Exception:
+            pass
+    return True
+
+
+class StopInterruptMonitor:
+    """Background non-blocking monitor that listens in short windows while
+    a multi-step chain runs so spoken 'stop' commands surface immediately."""
+
+    def __init__(self, on_interrupt=None, listen_fn=None, cancel_chains: bool = True, poll_interval_s: float = 0.05) -> None:
+        self._on_interrupt = on_interrupt
+        self._listen_fn = listen_fn
+        self._cancel_chains = bool(cancel_chains)
+        self._poll_interval_s = max(0.01, float(poll_interval_s))
+        self._stop = threading.Event()
+        self._triggered = threading.Event()
+        self._transcript = ""
+        self._thread: threading.Thread | None = None
+
+    @property
+    def triggered(self) -> bool:
+        return self._triggered.is_set()
+
+    @property
+    def transcript(self) -> str:
+        return self._transcript
+
+    def start(self) -> "StopInterruptMonitor":
+        if self._thread is not None and self._thread.is_alive():
+            return self
+        self._stop.clear()
+        self._triggered.clear()
+        self._transcript = ""
+        self._thread = threading.Thread(target=self._run, name="nikki-stop-monitor", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self, timeout: float = 0.2) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+
+    def _run(self) -> None:
+        while not self._stop.is_set() and not self._triggered.is_set():
+            if self._listen_fn is None and _mic_lock.locked():
+                self._stop.wait(self._poll_interval_s)
+                continue
+            try:
+                if self._listen_fn is not None:
+                    heard = self._listen_fn()
+                else:
+                    heard = listen(phrase_time_limit=1.5, timeout=0.8)
+            except Exception:
+                heard = None
+            if self._stop.is_set():
+                break
+            if heard and is_stop_interrupt(heard):
+                self._transcript = heard
+                self._triggered.set()
+                check_stop_interrupt(heard, on_interrupt=self._on_interrupt, cancel_chains=self._cancel_chains)
+                break
+            self._stop.wait(self._poll_interval_s)
+
+
+def start_stop_monitor(on_interrupt=None, listen_fn=None, cancel_chains: bool = True) -> StopInterruptMonitor:
+    """Start a non-blocking stop-command monitor and return it immediately."""
+    global _stop_monitor
+    stop_stop_monitor()
+    _stop_monitor = StopInterruptMonitor(on_interrupt=on_interrupt, listen_fn=listen_fn, cancel_chains=cancel_chains)
+    return _stop_monitor.start()
+
+
+def stop_stop_monitor(timeout: float = 0.2) -> None:
+    global _stop_monitor
+    if _stop_monitor is not None:
+        _stop_monitor.stop(timeout=timeout)
+        _stop_monitor = None
+
+
+def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None,
+           require_wake_word: bool = False) -> str | None:
     """Listen on the configured microphone and return recognized text, or
     None (see last_status for why).
 
@@ -626,6 +803,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
         last_status = "cancelled"
         return None
     if text is None:
+        return None
+    check_stop_interrupt(text, cancel_chains=True)
+    if require_wake_word and wake_word_enabled() and not matches_wake_word(text) and not is_stop_interrupt(text):
+        last_status = "wake_word_missed"
         return None
     latency.heard(phrase_ended)
     last_status = "heard"

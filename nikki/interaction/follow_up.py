@@ -22,6 +22,10 @@ import re
 from typing import Any
 
 ENV = "NIKKI_CONVERSATION_MODE"
+WAKE_WORD_ENV = "NIKKI_WAKE_WORD"
+DEFAULT_WAKE_WORDS = ("nikki", "niki")
+_FALSE_ENV_VALUES = frozenset({"", "false", "0", "no", "off"})
+_TRUE_ENV_VALUES = frozenset({"true", "1", "yes", "on"})
 FOLLOW_UP_WAIT_S = 6.0
 QUESTION_ANSWER_WAIT_S = 7.5
 MAX_FOLLOW_UPS = 10
@@ -126,6 +130,78 @@ def is_question_utterance(text: str, state: Any = None) -> bool:
 
 def enabled_by_default() -> bool:
     return os.getenv(ENV, "true").strip().lower() != "false"
+
+
+def wake_word_enabled() -> bool:
+    """Opt-in wake-word gate (NIKKI_WAKE_WORD, default 'false')."""
+    return os.getenv(WAKE_WORD_ENV, "false").strip().lower() not in _FALSE_ENV_VALUES
+
+
+def configured_wake_words() -> tuple[str, ...]:
+    raw = os.getenv(WAKE_WORD_ENV, "false").strip().lower()
+    if raw in _FALSE_ENV_VALUES or raw in _TRUE_ENV_VALUES:
+        return DEFAULT_WAKE_WORDS
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    return tuple(parts) if parts else DEFAULT_WAKE_WORDS
+
+
+def matches_wake_word(text: str, wake_word: str | None = None) -> bool:
+    """Return True if `text` addresses Nikki (or the configured wake word)."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    norm = " ".join(re.sub(r"[^\w\s']", " ", raw.lower()).split())
+    if not norm:
+        return False
+    if wake_word is not None and wake_word.strip():
+        candidates = tuple(p.strip().lower() for p in wake_word.split(",") if p.strip())
+    else:
+        candidates = configured_wake_words()
+    for phrase in candidates:
+        if re.search(rf"(?:^|\b)(?:(?:hey|ok|okay)\s+)?{re.escape(phrase)}\b", norm):
+            return True
+    return False
+
+
+def strip_wake_word(text: str, wake_word: str | None = None) -> str:
+    """Remove a leading wake word phrase from `text` if present."""
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    if wake_word is not None and wake_word.strip():
+        candidates = tuple(p.strip() for p in wake_word.split(",") if p.strip())
+    else:
+        candidates = configured_wake_words()
+    for phrase in candidates:
+        stripped = re.sub(
+            rf"^(?:(?:hey|ok|okay)\s+)?{re.escape(phrase)}(?:[\s,!?.:;-]+|$)",
+            "",
+            raw,
+            count=1,
+            flags=re.IGNORECASE,
+        ).strip()
+        if stripped != raw:
+            return stripped
+    return raw
+
+
+_STOP_INTERRUPT_RE = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:(?:nikki|niki)\s+)?(?:please\s+)?"
+    r"(?:stop(?:\s+(?:it|that|this|now|right now|please|all|everything|the task|this task|task|working|talking|speaking|listening))?"
+    r"|cancel(?:\s+(?:it|that|this|the task|this task|task|all|everything))?"
+    r"|abort(?:\s+(?:it|that|this|the task|task|all|everything))?"
+    r"|halt|shut up)"
+    r"(?:\s+(?:please|now|right now|nikki|niki))*$",
+    re.IGNORECASE,
+)
+
+
+def is_stop_interrupt(text: str) -> bool:
+    """Detect an immediate spoken stop/cancel/abort command."""
+    norm = " ".join(re.sub(r"[^\w\s']", " ", (text or "").lower()).split())
+    if not norm:
+        return False
+    return bool(_STOP_INTERRUPT_RE.match(norm))
 
 
 def _clean(text: str) -> str:

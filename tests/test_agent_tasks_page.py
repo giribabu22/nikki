@@ -497,3 +497,284 @@ def test_limits_are_editable_and_reach_the_runner(env, monkeypatch):
     assert "Saved" in page.limits_note.text()
     assert any("5 pages" in lbl.text() for lbl in page.limit_labels)
 
+
+@pytest.mark.parametrize("task_type", ["research", "files", "apps"])
+def test_steer_enabled_for_research_files_and_apps_tasks(env, task_type):
+    page = env.page
+    view = {
+        "task_id": f"t-{task_type}",
+        "goal": f"handle {task_type}",
+        "status": "running",
+        "reason": "",
+        "steps": [],
+        "step_count": 0,
+        "budget": 10,
+        "verdict": None,
+        "summary": "",
+        "pending_approval": None,
+        "task_type": task_type,
+        "sources": [],
+        "links": [],
+    }
+    env.holder["runner"] = SimpleNamespace(
+        task_id=view["task_id"],
+        active=True,
+        task_type=task_type,
+        view=lambda: dict(view),
+        add_listener=lambda fn: None,
+        cancel=lambda: True,
+        join=lambda t=None: True,
+    )
+    page.refresh()
+    assert page.steer_edit.isEnabled() and page.steer_btn.isEnabled()
+    page.steer_edit.setText("focus on pricing")
+    page.steer_btn.click()
+    assert ("steer", "focus on pricing") in env.control.calls
+    assert page.steer_edit.text() == ""
+
+
+def test_research_steer_fallback_attaches_to_runner_when_control_rejects_research(env):
+    from collections import deque
+
+    page = env.page
+    view = {
+        "task_id": "t-res-fb",
+        "goal": "compare laptops",
+        "status": "running",
+        "reason": "",
+        "steps": [],
+        "step_count": 0,
+        "budget": 10,
+        "verdict": None,
+        "summary": "",
+        "pending_approval": None,
+        "task_type": "research",
+        "sources": [],
+        "links": [],
+    }
+    runner = SimpleNamespace(
+        task_id="t-res-fb",
+        active=True,
+        task_type="research",
+        _steer=deque(maxlen=3),
+        _pause=threading.Event(),
+        pending_approval=None,
+        view=lambda: dict(view),
+        add_listener=lambda fn: None,
+        cancel=lambda: True,
+        join=lambda t=None: True,
+    )
+    env.holder["runner"] = runner
+    env.control.steer = lambda text: (False, "can't steer research")
+    page.refresh()
+    assert page.steer_edit.isEnabled()
+    page.steer_edit.setText("prefer gamma")
+    page.steer_btn.click()
+    assert list(runner._steer) == ["prefer gamma"]
+    assert page.steer_edit.text() == ""
+
+
+def test_collapsible_live_preview_thumbnail_updates_safely(env):
+    import base64
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage
+    from nikki.core.bus import EventBus
+
+    bus = EventBus()
+    page = AgentTasksPage(
+        runner_getter=lambda: env.holder["runner"],
+        store_getter=lambda: env.store,
+        policy_path=env.policy_path,
+        control=env.control,
+        search_path=env.search_path,
+        brave_key_store=(lambda: "", lambda v: True),
+        bus=bus,
+    )
+    try:
+        assert page.preview_container.isHidden()
+        assert not page.preview_toggle_btn.isChecked()
+        page.preview_toggle_btn.click()
+        assert not page.preview_container.isHidden()
+        assert page.preview_toggle_btn.isChecked()
+
+        img = QImage(32, 24, QImage.Format_RGB32)
+        img.fill(0xFF3B82F6)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        img.save(buf, "PNG")
+        b64 = base64.b64encode(bytes(buf.data())).decode("ascii")
+
+        bus.publish("observation", screenshot_b64=b64, url="https://example.test/live")
+        _pump(0.1)
+        assert not page.preview_label.pixmap().isNull()
+        assert "example.test/live" in page.preview_meta_label.text()
+
+        # Malformed frame must not crash or discard the valid thumbnail
+        bus.publish("task_frame", frame="not-valid-base64!!!")
+        _pump(0.1)
+        assert not page.preview_label.pixmap().isNull()
+
+        page.preview_toggle_btn.click()
+        assert page.preview_container.isHidden()
+    finally:
+        page._timer.stop()
+        page.deleteLater()
+
+
+def test_unified_live_step_feed_renders_everyday_and_planner_steps(env):
+    from nikki.core.bus import EventBus
+
+    bus = EventBus()
+    page = AgentTasksPage(
+        runner_getter=lambda: env.holder["runner"],
+        store_getter=lambda: env.store,
+        policy_path=env.policy_path,
+        control=env.control,
+        search_path=env.search_path,
+        brave_key_store=(lambda: "", lambda v: True),
+        bus=bus,
+    )
+    try:
+        bus.publish("everyday_steps", type="started", steps=["open notepad", "snap left"])
+        bus.publish("everyday_steps", type="step", index=0, total=2, command="open notepad")
+        bus.publish("planner_step", index=1, summary="check calendar", ok=True)
+        _pump(0.1)
+        items = [page.steps_list.item(i).text() for i in range(page.steps_list.count())]
+        assert any("[everyday]" in it and "open notepad" in it for it in items)
+        assert any("[planner]" in it and "check calendar" in it for it in items)
+        assert page.status_label.text() == "Working"
+
+        bus.publish("everyday_steps", type="finished", results=["ok", "ok"])
+        _pump(0.1)
+        items = [page.steps_list.item(i).text() for i in range(page.steps_list.count())]
+        assert items[0].startswith("✓ [everyday]")
+    finally:
+        page._timer.stop()
+        page.deleteLater()
+
+
+def test_task_chip_steer_for_research_and_unified_bus_feed(env):
+    from nikki.core.bus import EventBus
+    from nikki.ui.ui_task_chip import TaskChip
+
+    bus = EventBus()
+    view = {
+        "task_id": "t-chip-res",
+        "goal": "compare laptops",
+        "status": "running",
+        "reason": "",
+        "steps": [],
+        "step_count": 1,
+        "budget": 3,
+        "verdict": None,
+        "summary": "",
+        "pending_approval": None,
+        "task_type": "research",
+        "sources": [],
+        "links": [],
+    }
+    runner = SimpleNamespace(
+        task_id="t-chip-res",
+        active=True,
+        task_type="research",
+        view=lambda: dict(view),
+        add_listener=lambda fn: None,
+    )
+    chip = TaskChip(runner, control=env.control, bus=bus)
+    try:
+        assert chip.steer_edit.isEnabled() and chip.steer_btn.isEnabled()
+        chip.steer_edit.setText("check battery life")
+        chip.steer_btn.click()
+        assert ("steer", "check battery life") in env.control.calls
+        assert chip.steer_edit.text() == ""
+
+        # Switch runner idle and verify unified everyday_steps feed on TaskChip
+        runner.task_id = None
+        runner.active = False
+        chip.refresh()
+        bus.publish("everyday_steps", type="started", steps=["open spotify", "play music"])
+        bus.publish("everyday_steps", type="step", index=1, total=2, command="play music")
+        _pump(0.1)
+        assert "Step 2 of 2: play music" in chip.label.text()
+    finally:
+        chip.close()
+        chip.deleteLater()
+
+
+def test_wake_word_opt_in_and_non_blocking_stop_interrupt(monkeypatch):
+    import speech_recognition as sr
+    from nikki.agent import everyday
+    from nikki.interaction import follow_up, stt
+
+    monkeypatch.delenv("NIKKI_WAKE_WORD", raising=False)
+    assert follow_up.wake_word_enabled() is False
+    assert stt.wake_word_enabled() is False
+
+    monkeypatch.setenv("NIKKI_WAKE_WORD", "true")
+    assert follow_up.wake_word_enabled() is True
+    assert stt.matches_wake_word("Hey Nikki, check my schedule") is True
+    assert stt.matches_wake_word("random background speech") is False
+
+    assert follow_up.is_stop_interrupt("stop") is True
+    assert follow_up.is_stop_interrupt("Hey Nikki, stop everything!") is True
+    assert follow_up.is_stop_interrupt("where is the bus stop") is False
+
+    class _DummyMic:
+        stream = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # stt.listen with require_wake_word=True drops chatter without wake word,
+    # but lets spoken stop commands through immediately
+    monkeypatch.setattr(stt, "STT_BACKEND", "google")
+    monkeypatch.setattr(stt, "_microphone", lambda: _DummyMic())
+    monkeypatch.setattr(stt._recognizer, "listen", lambda *a, **kw: sr.AudioData(b"\x01\x00" * 100, 16000, 2))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **kw: "open notepad")
+    assert stt.listen(require_wake_word=True) is None
+    assert stt.last_status == "wake_word_missed"
+
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **kw: "stop")
+    stt.clear_stop_interrupt()
+    assert stt.listen(require_wake_word=True) == "stop"
+    assert stt.stop_interrupt_detected() is True
+    assert stt.consume_stop_interrupt() == "stop"
+
+    # Non-blocking StopInterruptMonitor cancels a running multi-step everyday chain
+    step_started = threading.Event()
+    release_step = threading.Event()
+    ran = []
+
+    def fake_dispatch_checked(state, cmd, **_kw):
+        ran.append(cmd)
+        if cmd == "step one":
+            step_started.set()
+            release_step.wait(2.0)
+        return everyday.StepResult("TEST", cmd, "ok")
+
+    monkeypatch.setattr(everyday, "dispatch_checked", fake_dispatch_checked)
+    heard_seq = iter(["hello there", "stop now"])
+    caught = []
+
+    def _listen_for_stop():
+        step_started.wait(1.0)
+        return next(heard_seq, None)
+
+    mon = stt.start_stop_monitor(
+        on_interrupt=lambda txt: (caught.append(txt), release_step.set()),
+        listen_fn=_listen_for_stop,
+    )
+    try:
+        results = everyday.run_steps(None, [("TEST", "step one"), ("TEST", "step two")])
+        assert [r.command for r in results] == ["step one"]
+        assert ran == ["step one"]
+        assert mon.triggered is True
+        assert caught == ["stop now"]
+    finally:
+        release_step.set()
+        stt.stop_stop_monitor()
+
+

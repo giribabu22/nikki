@@ -7,13 +7,17 @@ It never starts the agent browser or the task runner by itself: it shows
 the runner only once a task has created it."""
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import threading
 import time
+import weakref
 from datetime import datetime
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -145,8 +149,53 @@ def _spawn(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="nikki-docker", daemon=True).start()
 
 
+def _extract_frame(payload: Any) -> tuple[Any, str]:
+    if not isinstance(payload, dict):
+        return None, ""
+    meta = str(
+        payload.get("url") or payload.get("window_title") or payload.get("title") or payload.get("brief") or ""
+    ).strip()
+    for key in ("screenshot_b64", "image_b64", "thumbnail_b64", "frame_b64", "frame", "thumbnail", "screenshot"):
+        val = payload.get(key)
+        if isinstance(val, (str, bytes, bytearray)) and val:
+            return val, meta
+        if isinstance(val, dict):
+            inner, inner_meta = _extract_frame(val)
+            if inner:
+                return inner, inner_meta or meta
+    for nested_key in ("observation", "data"):
+        nested = payload.get(nested_key)
+        if isinstance(nested, dict):
+            inner, inner_meta = _extract_frame(nested)
+            if inner:
+                return inner, inner_meta or meta
+    return None, meta
+
+
+def _decode_preview_image(raw_frame: Any) -> Optional[QImage]:
+    if isinstance(raw_frame, (bytes, bytearray)):
+        raw_bytes = bytes(raw_frame)
+    elif isinstance(raw_frame, str):
+        text = raw_frame.strip()
+        if not text:
+            return None
+        if text.startswith("data:") and "," in text:
+            text = text.split(",", 1)[1].strip()
+        try:
+            raw_bytes = base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+    else:
+        return None
+    if not raw_bytes:
+        return None
+    image = QImage.fromData(raw_bytes)
+    return None if image.isNull() else image
+
+
 class AgentTasksPage(QWidget):
     _event = Signal(object)
+    _bus_event = Signal(str, object)
     _docker_done = Signal(object)
 
     def __init__(
@@ -163,6 +212,7 @@ class AgentTasksPage(QWidget):
         docker: Any = None,
         spawn: Optional[Callable[[Callable[[], None]], None]] = None,
         state_getter: Optional[Callable[[], Any]] = None,
+        bus: Any = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -180,6 +230,12 @@ class AgentTasksPage(QWidget):
         self._spawn = spawn or _spawn
         self._docker_busy = False
         self._state_getter = state_getter or (lambda: None)
+        self._explicit_bus = bus
+        self._listening_bus: Any = None
+        self._bus_callbacks: list[tuple[str, Any]] = []
+        self._feed_steps: list[dict] = []
+        self._feed_status: str = ""
+        self._feed_goal: str = ""
         self._links: list[dict] = []
         if control is None:
             from nikki.agent import control as control_mod
@@ -190,6 +246,7 @@ class AgentTasksPage(QWidget):
         self._history_rows: list[dict] = []
         self._build()
         self._event.connect(self._on_event)
+        self._bus_event.connect(self._on_bus_event)
         self._docker_done.connect(self._show_docker)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
@@ -238,9 +295,33 @@ class AgentTasksPage(QWidget):
         self.steps_list = QListWidget()
         self.steps_list.setMinimumHeight(120)
         now_layout.addWidget(self.steps_list)
+        preview_header = QHBoxLayout()
+        self.preview_toggle_btn = QPushButton("▸ Live preview")
+        self.preview_toggle_btn.setCheckable(True)
+        self.preview_toggle_btn.setChecked(False)
+        self.preview_toggle_btn.clicked.connect(self.toggle_preview)
+        self.preview_meta_label = QLabel("No frame yet")
+        self.preview_meta_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        preview_header.addWidget(self.preview_toggle_btn)
+        preview_header.addWidget(self.preview_meta_label, 1)
+        now_layout.addLayout(preview_header)
+        self.preview_container = QWidget()
+        preview_layout = QVBoxLayout(self.preview_container)
+        preview_layout.setContentsMargins(0, 4, 0, 4)
+        self.preview_label = QLabel("No live preview frame yet.")
+        self.preview_label.setAlignment(Qt.AlignCenter)
+        self.preview_label.setMinimumHeight(140)
+        self.preview_label.setMaximumHeight(220)
+        self.preview_label.setStyleSheet(
+            "background: #0f172a; border: 1px solid #334155; border-radius: 6px; color: #94a3b8;"
+        )
+        preview_layout.addWidget(self.preview_label)
+        self._preview_expanded = False
+        self.preview_container.setVisible(False)
+        now_layout.addWidget(self.preview_container)
         steer_row = QHBoxLayout()
         self.steer_edit = QLineEdit()
-        self.steer_edit.setPlaceholderText("Tell the task what to do next, e.g. 'click the reviews tab'")
+        self.steer_edit.setPlaceholderText("Tell the task what to do next, e.g. 'click the reviews tab' or 'focus on pricing'")
         self.steer_edit.returnPressed.connect(self.send_steer)
         self.steer_btn = QPushButton("Send")
         self.steer_btn.clicked.connect(self.send_steer)
@@ -602,11 +683,51 @@ class AgentTasksPage(QWidget):
         if self._do(lambda: self._control.research_next(self._state(), goal, "after")):
             self.task_edit.clear()
 
+    def toggle_preview(self, checked: Optional[bool] = None) -> None:
+        expanded = (not self._preview_expanded) if checked is None else bool(checked)
+        self._preview_expanded = expanded
+        self.preview_toggle_btn.blockSignals(True)
+        self.preview_toggle_btn.setChecked(expanded)
+        self.preview_toggle_btn.blockSignals(False)
+        self.preview_container.setVisible(expanded)
+        self.preview_toggle_btn.setText("▾ Live preview" if expanded else "▸ Live preview")
+
+    def update_preview_frame(self, raw_frame: Any, meta: str = "") -> bool:
+        image = _decode_preview_image(raw_frame)
+        if image is None:
+            return False
+        pixmap = QPixmap.fromImage(image).scaled(360, 200, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if pixmap.isNull():
+            return False
+        self.preview_label.setPixmap(pixmap)
+        self.preview_meta_label.setText(meta[:80] if meta else f"Updated {time.strftime('%H:%M:%S')}")
+        return True
+
     def send_steer(self) -> None:
         text = self.steer_edit.text().strip()
         if not text:
             return
-        if self._do(lambda: self._control.steer(text)):
+        ok = self._do(lambda: self._control.steer(text))
+        if not ok:
+            runner = self._runner_getter()
+            if runner is not None and getattr(runner, "active", False) and getattr(runner, "task_type", "") == "research":
+                if hasattr(runner, "_steer"):
+                    runner._steer.append(text[:200])
+                notes = getattr(runner, "steer_notes", None)
+                if isinstance(notes, list):
+                    notes.append(text[:200])
+                else:
+                    try:
+                        runner.steer_notes = [text[:200]]
+                    except Exception:
+                        pass
+                if getattr(runner, "_pause", None) is not None and runner._pause.is_set() and not getattr(runner, "pending_approval", None):
+                    runner.resume()
+                self.action_label.setText("Okay, I'll factor that into the research.")
+                self.steer_edit.clear()
+                self.refresh()
+                return
+        if ok:
             self.steer_edit.clear()
 
     def open_selected_link(self) -> None:
@@ -685,13 +806,147 @@ class AgentTasksPage(QWidget):
         runner.add_listener(self._event.emit)
         self._listening_to = runner
 
+    def _disconnect_bus(self) -> None:
+        bus = self._listening_bus
+        if bus is not None and hasattr(bus, "unsubscribe"):
+            for ev_name, cb in self._bus_callbacks:
+                try:
+                    bus.unsubscribe(ev_name, cb)
+                except Exception:
+                    pass
+        self._bus_callbacks = []
+        self._listening_bus = None
+
+    def _connect_bus(self) -> None:
+        bus = self._explicit_bus
+        if bus is None:
+            state = self._state()
+            bus = getattr(state, "bus", None) if state is not None else None
+        if bus is None or bus is self._listening_bus or not hasattr(bus, "subscribe"):
+            return
+        self._disconnect_bus()
+        page_ref = weakref.ref(self)
+        callbacks: list[tuple[str, Any]] = []
+        for ev_name in ("everyday_steps", "planner_step", "agent_task", "observation", "task_frame"):
+            def _cb(_n=ev_name, **payload) -> None:
+                page = page_ref()
+                if page is not None:
+                    try:
+                        page._bus_event.emit(_n, payload)
+                    except RuntimeError:
+                        pass
+
+            bus.subscribe(ev_name, _cb)
+            callbacks.append((ev_name, _cb))
+        self._bus_callbacks = callbacks
+        self._listening_bus = bus
+
+    def _ingest_bus_feed(self, name: str, payload: Any) -> None:
+        if not isinstance(payload, dict):
+            return
+        if name == "everyday_steps":
+            ev_type = payload.get("type")
+            if ev_type == "started":
+                steps = list(payload.get("steps") or [])
+                self._feed_status = "running"
+                self._feed_goal = " · ".join(str(s) for s in steps[:2])
+                self._feed_steps = [
+                    {"source": "everyday", "index": i + 1, "summary": str(cmd), "verdict": None, "active": i == 0}
+                    for i, cmd in enumerate(steps)
+                ]
+            elif ev_type == "step":
+                idx = int(payload.get("index", 0))
+                cmd = str(payload.get("command") or "")
+                self._feed_status = "running"
+                while len(self._feed_steps) <= idx:
+                    self._feed_steps.append(
+                        {"source": "everyday", "index": len(self._feed_steps) + 1, "summary": "", "verdict": None, "active": False}
+                    )
+                for i, entry in enumerate(self._feed_steps):
+                    if entry.get("source") == "everyday":
+                        if i < idx and entry.get("verdict") is None:
+                            entry["verdict"] = "verified"
+                        entry["active"] = (i == idx)
+                self._feed_steps[idx]["summary"] = cmd
+                self._feed_steps[idx]["active"] = True
+            elif ev_type == "finished":
+                results = list(payload.get("results") or [])
+                self._feed_status = "completed"
+                everyday_entries = [e for e in self._feed_steps if e.get("source") == "everyday"]
+                for i, status in enumerate(results):
+                    if i < len(everyday_entries):
+                        everyday_entries[i]["verdict"] = (
+                            "failed" if status == "failed" else ("uncertain" if status == "asked" else "verified")
+                        )
+                        everyday_entries[i]["active"] = False
+            return
+
+        if name == "planner_step":
+            if payload.get("reset"):
+                self._feed_steps = [s for s in self._feed_steps if s.get("source") != "planner"]
+            summary = str(payload.get("summary") or payload.get("command") or payload.get("tool") or "").strip()
+            if not summary:
+                return
+            verdict = payload.get("verdict")
+            if verdict is None and "ok" in payload:
+                verdict = "verified" if payload.get("ok") else "failed"
+            planner_entries = [s for s in self._feed_steps if s.get("source") == "planner"]
+            idx = int(payload.get("index") or (len(planner_entries) + 1))
+            entry = next((s for s in planner_entries if s.get("index") == idx), None)
+            if entry is None:
+                self._feed_steps.append(
+                    {"source": "planner", "index": idx, "summary": summary, "verdict": verdict, "active": verdict is None}
+                )
+            else:
+                entry["summary"] = summary
+                entry["verdict"] = verdict
+                entry["active"] = verdict is None
+            if len(self._feed_steps) > 30:
+                self._feed_steps = self._feed_steps[-30:]
+            self._feed_status = str(payload.get("status") or ("completed" if payload.get("finished") else "running"))
+            if payload.get("goal"):
+                self._feed_goal = str(payload.get("goal"))
+            return
+
+        if name == "agent_task":
+            runner = self._runner_getter()
+            runner_tid = getattr(runner, "task_id", None) if runner is not None else None
+            if runner_tid and payload.get("task_id") == runner_tid:
+                return
+            ev_type = payload.get("type")
+            if ev_type == "step":
+                summary = str(payload.get("summary") or payload.get("tool") or "").strip()
+                if not summary:
+                    return
+                idx = int(payload.get("index") or (len(self._feed_steps) + 1))
+                self._feed_steps.append(
+                    {"source": "agent", "index": idx, "summary": summary, "verdict": payload.get("verdict"), "active": False}
+                )
+                if len(self._feed_steps) > 30:
+                    self._feed_steps = self._feed_steps[-30:]
+                self._feed_status = "running"
+            elif ev_type == "finished":
+                self._feed_status = str(payload.get("status") or "completed")
+
     @Slot(object)
     def _on_event(self, event: dict) -> None:
+        frame, meta = _extract_frame(event)
+        if frame:
+            self.update_preview_frame(frame, meta)
+        self.refresh()
+
+    @Slot(str, object)
+    def _on_bus_event(self, name: str, payload: Any) -> None:
+        frame, meta = _extract_frame(payload)
+        if frame:
+            self.update_preview_frame(frame, meta)
+        self._ingest_bus_feed(name, payload)
         self.refresh()
 
     def refresh(self) -> None:
         runner = self._runner_getter()
         self._listen(runner)
+        self._connect_bus()
         view = runner.view() if runner is not None and getattr(runner, "task_id", None) else None
         self._render_now(view)
         self._render_links(view)
@@ -740,11 +995,17 @@ class AgentTasksPage(QWidget):
             self.verify_label.setText(f"⚠️ Entry {bad} was changed or an entry before it was removed.")
 
     def _render_now(self, view: Optional[dict]) -> None:
-        status = view["status"] if view else None
+        if view:
+            frame, meta = _extract_frame(view)
+            if frame:
+                self.update_preview_frame(frame, meta)
+        status = view["status"] if view else (self._feed_status if self._feed_status == "running" else None)
         self.status_label.setText(STATUS_TEXT.get(status, status or ""))
         if view:
             t_type = view.get("task_type")
             goal_text = f"[{t_type}] {view['goal']}" if t_type and t_type != "generic" else view["goal"]
+        elif self._feed_status == "running" and self._feed_goal:
+            goal_text = self._feed_goal
         else:
             goal_text = "No task is running."
         self.goal_label.setText(goal_text)
@@ -761,12 +1022,16 @@ class AgentTasksPage(QWidget):
             if str(step.get("summary", "")).startswith(("Not allowed", "You said no")):
                 mark = "⛔"
             QListWidgetItem(f"{mark} {step['index']}. {step['summary']}", self.steps_list)
-        active = status in _ACTIVE
+        for fstep in self._feed_steps:
+            mark = STEP_MARK.get(fstep.get("verdict"), "▶" if fstep.get("active") else "•")
+            src = fstep.get("source") or "feed"
+            QListWidgetItem(f"{mark} [{src}] {fstep['index']}. {fstep['summary']}", self.steps_list)
+        active = (view["status"] if view else None) in _ACTIVE
         self.pause_btn.setEnabled(active and status != "paused")
         self.take_btn.setEnabled(active)
         self.resume_btn.setEnabled(status == "paused")
         self.stop_btn.setEnabled(active)
-        can_steer = active and (view or {}).get("task_type") != "research"
+        can_steer = active
         self.steer_edit.setEnabled(can_steer)
         self.steer_btn.setEnabled(can_steer)
         self.back_btn.setEnabled(can_steer or bool((view or {}).get("links")))

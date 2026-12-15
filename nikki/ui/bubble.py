@@ -1437,6 +1437,44 @@ def _warm_up_speech() -> None:
         tts._ensure_worker()
 
 
+def _wire_bus_to_local_api(worker, server) -> None:
+    bus = getattr(worker, "bus", None)
+    app = getattr(server, "app", None)
+    ensure = getattr(getattr(app, "state", None), "ensure_listeners", None)
+    if bus is not None and callable(ensure):
+        bus.subscribe("agent_task", lambda **_kw: ensure())
+
+
+def start_local_api(worker=None):
+    """Start the loopback API server for standalone bubble.run(), or wire bus if already running."""
+    try:
+        from nikki.api.app import get_local_api_server, start_local_api as _start_api
+
+        existing = get_local_api_server()
+        if existing is not None:
+            _wire_bus_to_local_api(worker, existing)
+            return None
+        srv = _start_api()
+        if srv is not None:
+            _wire_bus_to_local_api(worker, srv)
+            print(f"Nikki: local API listening on http://{srv.host}:{srv.port}", flush=True)
+        return srv
+    except Exception as exc:
+        print(f"Nikki: local API unavailable ({exc})", flush=True)
+        return None
+
+
+def stop_local_api(server) -> None:
+    if server is None:
+        return
+    try:
+        from nikki.api.app import stop_local_api as _stop_api
+
+        _stop_api(server)
+    except Exception:
+        pass
+
+
 def run() -> None:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
     try:
@@ -1521,5 +1559,10 @@ def run() -> None:
 
     worker.orchestrator.schedule.start()
 
+    api_server = start_local_api(worker)
+    app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
-    app.exec()
+    try:
+        app.exec()
+    finally:
+        stop_local_api(api_server)

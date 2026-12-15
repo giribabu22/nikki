@@ -185,6 +185,31 @@ def _configure_qt_surface() -> None:
         pass
 
 
+def _start_local_api():
+    """Start the loopback HTTP/WebSocket control API if enabled, failing gracefully."""
+    try:
+        from nikki.api.app import start_local_api
+
+        srv = start_local_api()
+        if srv is not None:
+            print(f"Nikki: local API listening on http://{srv.host}:{srv.port}", flush=True)
+        return srv
+    except Exception as exc:
+        print(f"Nikki: local API unavailable ({exc})", flush=True)
+        return None
+
+
+def _stop_local_api(server) -> None:
+    if server is None:
+        return
+    try:
+        from nikki.api.app import stop_local_api
+
+        stop_local_api(server)
+    except Exception:
+        pass
+
+
 def main() -> None:
     headless_rc = _dispatch_headless_subprocess()
     if headless_rc is not None:
@@ -229,13 +254,17 @@ def main() -> None:
             pass
 
         ui_splash.step("Getting Nikki ready…", 55)
+        api_server = _start_local_api()
         from nikki.ui.bubble import run
 
-        run()
         try:
-            local_brain.stop()
-        except Exception:
-            pass
+            run()
+        finally:
+            _stop_local_api(api_server)
+            try:
+                local_brain.stop()
+            except Exception:
+                pass
     except SystemExit:
         raise
     except Exception as exc:

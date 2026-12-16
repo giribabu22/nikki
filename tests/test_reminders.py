@@ -1,7 +1,14 @@
 """Tests for nikki/companion/reminders.py -- duration parsing and reminder storage."""
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
+import pytest
+
+from nikki.ai.planner import tool_result_content
+from nikki.automation import commands
 from nikki.companion import reminders
+from nikki.core import audit
+from nikki.core.intents import REGISTRY
 
 
 def test_parse_duration_digits():
@@ -250,3 +257,111 @@ def test_absolute_and_relative_reminders_share_one_list(tmp_path):
     assert [p["what"] for p in store.pending(now=now)] == ["stretch", "call Rahul"]
     assert store.cancel("rahul") == ["call Rahul"]
     assert [p["what"] for p in store.pending(now=now)] == ["stretch"]
+
+
+@pytest.fixture
+def unparsed(monkeypatch, tmp_path):
+    said = []
+    rows = []
+    monkeypatch.setattr(commands.tts, "say", lambda text, **_k: said.append(text))
+    monkeypatch.setattr(audit, "record", lambda kind, name, **fields: rows.append((kind, name, fields.get("outcome"))))
+    events = []
+    state = SimpleNamespace(
+        bus=SimpleNamespace(publish=lambda name, **payload: events.append((name, payload))),
+        reminders=reminders.ReminderStore(path=tmp_path / "r.json", fired_path=tmp_path / "f.json"),
+    )
+    return SimpleNamespace(state=state, said=said, rows=rows, events=events, file=tmp_path / "r.json")
+
+
+@pytest.mark.parametrize(
+    "intent, text, reason",
+    [
+        ("REMIND_ONESHOT", "remind me", "No reminder was set"),
+        ("REMIND_RECURRING", "remind me every", "No reminder was set"),
+        ("REMIND_APP", "remind me when i open", "No reminder was set"),
+        ("TIMER_SET", "set a timer for ages", "No timer was set"),
+    ],
+)
+def test_a_request_nikki_cannot_parse_reports_failure_and_saves_nothing(unparsed, intent, text, reason):
+    res = REGISTRY.get(intent).handler(unparsed.state, text)
+
+    assert res.ok is False
+    assert res.detail == ""
+    assert res.data["for_model"].startswith(reason)
+    assert unparsed.said and unparsed.said[0].startswith(("Say it like", "For how long?"))
+    assert unparsed.state.reminders.pending(datetime.now()) == []
+    assert not unparsed.file.exists()
+    assert [name for name, _ in unparsed.events if name == "action_done"] == []
+
+
+@pytest.mark.parametrize(
+    "text, intent",
+    [("remind me", "REMIND_ONESHOT"), ("remind me every", "REMIND_RECURRING"), ("remind me when i open", "REMIND_APP")],
+)
+def test_the_audit_row_reads_failed_when_nothing_was_set(unparsed, text, intent):
+    res = REGISTRY.dispatch(unparsed.state, text, source="voice")
+
+    assert res.ok is False
+    assert ("intent", intent, "failed") in unparsed.rows
+
+
+def test_the_planner_tells_the_model_that_nothing_was_set(unparsed):
+    res = REGISTRY.get("REMIND_ONESHOT").handler(unparsed.state, "remind me")
+
+    content = tool_result_content(res)
+
+    assert content["ok"] is False
+    assert content["result"] == "No reminder was set: I couldn't tell what to remind about."
+
+
+def test_a_parsed_relative_reminder_still_reports_success(unparsed):
+    res = REGISTRY.get("REMIND_ONESHOT").handler(unparsed.state, "remind me in 10 minutes to stretch")
+
+    assert res.ok is True
+    assert [p["what"] for p in unparsed.state.reminders.pending(datetime.now())] == ["stretch"]
+
+
+def test_a_parsed_timer_reports_success_and_missing_duration_fails(unparsed):
+    ok_res = REGISTRY.get("TIMER_SET").handler(unparsed.state, "set a timer for 5 minutes")
+    assert ok_res.ok is True
+    assert len(unparsed.state.reminders.pending(datetime.now())) == 1
+
+    bad_res = REGISTRY.get("TIMER_SET").handler(unparsed.state, "set a timer")
+    assert bad_res.ok is False
+    assert bad_res.data["for_model"].startswith("No timer was set")
+
+
+@pytest.mark.parametrize(
+    "intent, text, reason",
+    [
+        ("SNOOZE_REMINDER", "snooze", "No reminder was snoozed"),
+        ("CANCEL_REMINDER", "cancel my reminder", "No reminder was cancelled"),
+        ("CANCEL_REMINDER", "cancel my reminder about nonexistent", "No reminder was cancelled"),
+    ],
+)
+def test_snooze_and_cancel_report_failure_when_nothing_changed(unparsed, intent, text, reason):
+    res = REGISTRY.dispatch(unparsed.state, text, source="voice")
+
+    assert res is not None
+    assert res.ok is False
+    assert res.data["for_model"].startswith(reason)
+    assert ("intent", intent, "failed") in unparsed.rows
+    assert [name for name, _ in unparsed.events if name == "action_done"] == []
+
+
+def test_dispatch_exception_reports_failure_and_audits_error(unparsed, monkeypatch):
+    def _boom(*_a, **_k):
+        raise RuntimeError("store exploded")
+
+    monkeypatch.setattr(unparsed.state.reminders, "add", _boom)
+    res = REGISTRY.dispatch(unparsed.state, "set a timer for 5 minutes", source="voice")
+
+    assert res is not None
+    assert res.ok is False
+    assert ("intent", "TIMER_SET", "error") in unparsed.rows
+    assert unparsed.state.reminders.pending(datetime.now()) == []
+
+
+def test_unsupported_command_returns_none_not_success(unparsed):
+    assert REGISTRY.dispatch(unparsed.state, "xyzzy unsupported action", source="voice") is None
+    assert unparsed.rows == []

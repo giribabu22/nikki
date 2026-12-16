@@ -879,33 +879,36 @@ def register_all_intents(cmd_mod: Any) -> None:
         handler=_handle_mcp_diagnose_error,
     ))
 
+    def _nothing_set(intent: str, reason: str) -> ActionResult:
+        return ActionResult(intent=intent, ok=False, detail="", is_action=False, data={"for_model": reason})
+
     def _handle_remind_recurring(state, text, **_kw):
         parsed = reminders.parse_recurring_reminder(text)
         if parsed is None:
             tts.say("Say it like 'remind me every day to stretch'.")
-        else:
-            what, interval = parsed
-            state.reminders.add_recurring(what, interval)
-            tts.say(f"Got it, I'll remind you to {what} on repeat.")
-            cmd_mod._action_done(state, "set_reminder", f"{what} (repeating)")
-        return ActionResult(intent="set_reminder", detail=f"{what} (repeating)" if parsed else "", is_action=False)
+            return _nothing_set("set_reminder", "No reminder was set: I couldn't tell what to repeat or how often.")
+        what, interval = parsed
+        state.reminders.add_recurring(what, interval)
+        tts.say(f"Got it, I'll remind you to {what} on repeat.")
+        cmd_mod._action_done(state, "set_reminder", f"{what} (repeating)")
+        return ActionResult(intent="set_reminder", detail=f"{what} (repeating)", is_action=False)
 
     def _handle_remind_app(state, text, **_kw):
         parsed = reminders.parse_app_reminder(text)
         if parsed is None:
             tts.say("Say it like 'remind me when I open vs code to commit'.")
-        else:
-            what, app = parsed
-            state.reminders.add_app_trigger(what, app)
-            tts.say(f"Got it, next time you open {app} I'll remind you to {what}.")
-            cmd_mod._action_done(state, "set_reminder", f"{what} (when {app} opens)")
-        return ActionResult(intent="set_reminder", detail=f"{what} (when {app} opens)" if parsed else "", is_action=False)
+            return _nothing_set("set_reminder", "No reminder was set: I couldn't tell which app or what to remind about.")
+        what, app = parsed
+        state.reminders.add_app_trigger(what, app)
+        tts.say(f"Got it, next time you open {app} I'll remind you to {what}.")
+        cmd_mod._action_done(state, "set_reminder", f"{what} (when {app} opens)")
+        return ActionResult(intent="set_reminder", detail=f"{what} (when {app} opens)", is_action=False)
 
     def _handle_remind_oneshot(state, text, **_kw):
         parsed = reminders.parse_request(text)
         if parsed is None:
             tts.say("Say it like 'remind me in 10 minutes to stretch'.")
-            return ActionResult(intent="set_reminder", detail="", is_action=False)
+            return _nothing_set("set_reminder", "No reminder was set: I couldn't tell what to remind about.")
         what, when = parsed
         return cmd_mod._set_or_ask_reminder(state, what, when)
 
@@ -913,7 +916,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         due_in = reminders.parse_duration(text)
         if due_in is None:
             tts.say("For how long? Say it like 'set a timer for 10 minutes'.")
-            return ActionResult(intent="set_timer", detail="", is_action=False)
+            return _nothing_set("set_timer", "No timer was set: I couldn't tell how long.")
         state.reminders.add("your timer is up", due_in)
         minutes = max(1, round(due_in.total_seconds() / 60)) if due_in.total_seconds() >= 60 else 0
         spoken = f"{minutes} minute{'s' if minutes != 1 else ''}" if minutes else f"{int(due_in.total_seconds())} seconds"
@@ -925,12 +928,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         minutes = reminders.parse_duration(text)
         minutes_f = (minutes.total_seconds() / 60) if minutes else 10.0
         what = state.reminders.snooze_last(minutes_f)
-        if what:
-            tts.say(f"Alright, I'll remind you about {what} again in {int(minutes_f)} minutes.")
-            cmd_mod._action_done(state, "snooze_reminder", what)
-        else:
+        if not what:
             tts.say("I don't have a recent reminder to snooze.")
-        return ActionResult(intent="snooze_reminder", detail=what or "", is_action=False)
+            return _nothing_set("snooze_reminder", "No reminder was snoozed: I don't have a recent reminder to snooze.")
+        tts.say(f"Alright, I'll remind you about {what} again in {int(minutes_f)} minutes.")
+        cmd_mod._action_done(state, "snooze_reminder", what)
+        return ActionResult(intent="snooze_reminder", detail=what, is_action=False)
 
     def _handle_cancel_reminder(state, text, **_kw):
         t_l = text.lower()
@@ -938,7 +941,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         subject = text[t_l.find(marker) + len(marker) :].strip(" .,") if marker else ""
         if not subject:
             tts.say("Say it like 'cancel my reminder about stretching'.")
-            return ActionResult(intent="cancel_reminder")
+            return _nothing_set("cancel_reminder", "No reminder was cancelled: tell me which reminder to cancel.")
         if hasattr(state.reminders, "cancel_items"):
             cancelled_rows = state.reminders.cancel_items(subject)
             removed = [str(r["what"]) for r in cancelled_rows]
@@ -948,12 +951,12 @@ def register_all_intents(cmd_mod: Any) -> None:
                 agenda_store.remove_reminders(cancelled_ids)
         else:
             removed = state.reminders.cancel(subject)
-        if removed:
-            tts.say(f"Cancelled {len(removed)} reminder{'s' if len(removed) != 1 else ''}: {', '.join(removed)}.")
-            cmd_mod._action_done(state, "cancel_reminder", ", ".join(removed))
-        else:
+        if not removed:
             tts.say(f"I couldn't find a pending reminder matching '{subject}'.")
-        return ActionResult(intent="cancel_reminder", detail=", ".join(removed) if removed else "", is_action=False)
+            return _nothing_set("cancel_reminder", f"No reminder was cancelled: no pending reminder matched '{subject}'.")
+        tts.say(f"Cancelled {len(removed)} reminder{'s' if len(removed) != 1 else ''}: {', '.join(removed)}.")
+        cmd_mod._action_done(state, "cancel_reminder", ", ".join(removed))
+        return ActionResult(intent="cancel_reminder", detail=", ".join(removed), is_action=False)
 
     def _handle_list_reminders(state, text, **_kw):
         now_dt = datetime.now()

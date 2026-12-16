@@ -290,7 +290,8 @@ def available() -> bool:
 
 
 def vision_available() -> bool:
-    """True when a cloud API key is configured to process screen images."""
+    """True when NIKKI_LLM_BASE_URL can take screen images: a cloud key, or a
+    loopback server such as Ollama."""
     return _cloud_available()
 
 
@@ -1203,10 +1204,11 @@ def query_vision(
     system_prompt: str | None = None,
     max_tokens: int = 200,
 ) -> str | None:
-    """Ask the cloud model about a picture (`prompt` plus the image, after
-    the last few turns of `history`). Cloud only: the on-device brain can't
-    see. Tries NIKKI_VISION_MODEL's models (else the chat models) in order.
-    None when there's no key, no picture, or no model answered."""
+    """Ask the NIKKI_LLM_BASE_URL endpoint about a picture (`prompt` plus the
+    image, after the last few turns of `history`): the cloud, or a loopback
+    server such as Ollama; never the LiteRT brain, which takes text only.
+    Tries NIKKI_VISION_MODEL's models (else the chat models) in order.
+    None when no endpoint is configured, no picture, or no model answered."""
     if not image_bytes or not _cloud_available():
         return None
     import base64

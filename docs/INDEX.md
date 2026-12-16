@@ -13,6 +13,7 @@ What changed and when is in [CHANGELOG.md](CHANGELOG.md).
 | [NIKKI_UI_AUTOMATION_PLAN.md](NIKKI_UI_AUTOMATION_PLAN.md) | M9: seeing and using controls inside apps (UI Automation) |
 | [NIKKI_BROWSER_AGENT_PLAN.md](NIKKI_BROWSER_AGENT_PLAN.md) | Browser agent: audit of the existing MCP/planner/security stack and the change list T1–T22 |
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) |
+| [NIKKI_LOCAL_AI_AUDIT_2026-12-16.md](NIKKI_LOCAL_AI_AUDIT_2026-12-16.md) | Local AI audit: feature inventory, hardware, Project Brain, memory, model and training plan, backlog B0–B4 |
 
 ## Reference
 

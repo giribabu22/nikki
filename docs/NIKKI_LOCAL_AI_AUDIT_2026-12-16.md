@@ -48,7 +48,7 @@
 ### 1.1 Entry points and processes
 
 | Process | Entry | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Launcher | `main.py` (re-execs into `.venv`, starts the crash supervisor) → `nikki/main.py:main` | `--local-brain-server`, `--mcp-server`, `--bootstrap` flags skip supervision (`main.py:33`) |
 | Crash supervisor | `nikki/core/supervisor.py` | wraps the app process |
 | On-device brain | `python -m nikki.ai.local_llm_server` (child, started by `nikki/ai/local_brain.py:169-206`) | LiteRT-LM, OpenAI-style `/v1/chat/completions` on port 9379 |
@@ -59,7 +59,7 @@
 ### 1.2 Code size
 
 | Package | Files | Lines | Role |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `ui` | 49 | 21,973 | PySide6 Hub, bubble, menus, onboarding, dashboards |
 | `agent` | 36 | 16,412 | computer-use agent: task runner, browser, files, shell, policy, approvals |
 | `ai` | 43 | 15,094 | LLM access, routing, persona, emotion, conversation, memory stores |
@@ -98,27 +98,27 @@ The orchestrator is being adopted strangler-fig style (`nikki/core/orchestrator.
 ### 1.4 Model integration as configured on this machine
 
 | Role | Code default | This machine (`.env`) | Evidence |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Backend mode | `cloud` | `local` | `nikki/ai/local_brain.py:48-53`, `nikki/core/settings.py:34` |
 | Chat (local lead) | `gemma4-e2b` on LiteRT, GPU | same | `local_brain.py:29`; `~/.litert-lm/models/gemma4-e2b/model.litertlm` exists |
 | Chat fallback | SmolLM2 360M via Ollama | installed | `nikki/ai/smol_brain.py` |
-| "Cloud" slot | `api.openai.com`, `gpt-4o-mini` | `http://127.0.0.1:11434/v1`, `gemma3:4b` (Ollama, so it is local) | `nikki/ai/llm.py:178-179, 302-309` |
+| "Cloud" slot | `api.openai.com`, `gpt-4o-mini` | `http://127.0.0.1:11434/v1`, `gemma3:4b` (Ollama, so it is local) | `nikki/ai/llm.py:178-179, 303-310` |
 | Request router | `qwen2.5:7b` if ≥ 5.5 GB VRAM free | forced `qwen2.5:7b-instruct` | `nikki/ai/request_router.py:20-22, 137-149` |
-| Vision | chat models | `meta-llama/llama-3.2-11b-vision-instruct:free` **sent to the Ollama URL** | `llm.py:1179-1232` (see F-3) |
+| Vision | chat models | `meta-llama/llama-3.2-11b-vision-instruct:free` **sent to the Ollama URL** | `llm.py:1180-1234` (see F-3) |
 | Embeddings | MiniLM-L6 ONNX (CPU), loaded lazily | cached in the HF hub | `nikki/mind/embed_model.py:24-30, 125-146` |
 | Context window | 2,048 tokens (low profile) or 4,096 (balanced/high) | 4,096 | `nikki/ai/local_llm_server.py:49`, `nikki/core/resources.py:88-95` |
 
 ### 1.5 Architectural findings
 
 | # | Finding | Evidence | Severity |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | F-1 | Three Gemma builds are installed, and the proposal's model is not the one in use. | `ollama list` (`gemma3:4b`); `~/.litert-lm/models/{gemma4-e2b,gemma4-e4b}` | Info |
 | F-2 | `gemma3:4b` reports `completion, vision` capabilities and **no `tools`**; `qwen2.5:7b-instruct` reports `completion, tools`. | `ollama show` | High for the "one Gemma brain" plan |
-| F-3 | Screen vision posts a cloud model id to the Ollama base URL, so it cannot resolve locally. Its docstring says "Cloud only", but `_cloud_available()` already accepts loopback. `gemma3:4b` can see, so this is a **configuration fix**. Not verified live. | `llm.py:302-309, 1206-1228`; `.env` `NIKKI_VISION_MODEL` | Medium |
+| F-3 | Screen vision posts a cloud model id to the Ollama base URL, so it cannot resolve locally. `_cloud_available()` already accepts loopback, and `gemma3:4b` can see, so this is a **configuration fix**. Not verified live. The "Cloud only" docstring was corrected in B0.3. | `llm.py:303-310, 1197-1234`; `.env` `NIKKI_VISION_MODEL` | Medium |
 | F-4 | Two inference runtimes are in use (LiteRT-LM and Ollama). Adapter deployment is simplest on Ollama (GGUF). | `local_llm_server.py:185-191`; `request_router.py:17` | Medium (complexity) |
 | F-5 | `core` is not a pure base layer: `core/state.py:21-54` composes every store (ai, mind, companion, avatar). Most other `core → *` imports are lazy, inside functions. | AST import scan (§3) | Low; do not refactor now |
 | F-6 | Stored memory vectors are all `hashed` (512-dim) because MiniLM loads lazily on first recall. Recall re-scores rows whose vectors don't match the current model on the fly (`recall.py:174-179`), so results stay correct, but nothing backfills the stored vectors. | `nikki.db`: `memory_vectors` 20 × (`hashed`, 512); `semantic_memory.py:175-189` | Low |
-| F-7 | `docs/PHASE_3_COMPLETION_2026-12-15.md` is stale. Its Gap 1 says memory consolidation into SQLite was deferred, but `memories`, `episodic_memories`, `habits` and `workflows` tables exist and the JSON files are renamed `*.migrated`. Its Gap 3 is fixed: `proactive_vision.py:112,220` call `vision_available()`. | `data/nikki.db`; `data/*.migrated` | Low (docs) |
+| F-7 | `docs/PHASE_3_COMPLETION_2026-12-15.md` is stale. Its Gap 1 says memory consolidation into SQLite was deferred, but `memories`, `episodic_memories`, `habits` and `workflows` tables exist and the JSON files are renamed `*.migrated`. Its Gap 3 is fixed: `proactive_vision.py:112,220` call `vision_available()`. Corrected in B0.3. | `data/nikki.db`; `data/*.migrated` | Low (docs) |
 | F-8 | Nikki has no way to answer questions about her own source code. `ABOUT_NIKKI` is a persona answer (`command_intents.py:2642-2656`). `dev_tools_server.py` covers git status/diff, test runs, terminal-error diagnosis and opening a file, but no code search. | grep for code-search terms: none | Gap |
 
 ---
@@ -128,7 +128,7 @@ The orchestrator is being adopted strangler-fig style (`nikki/core/orchestrator.
 The status values are *Implemented*, *Partial*, *Planned*, *Broken*, *Not implemented* and *Unverified*. "Used live" means the app ran today: `data/journal/2026-12-16.jsonl` has 25 user lines and 137 Nikki lines, and `local_brain.log` shows Gemma ready.
 
 | Capability | Status | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | Desktop UI (Hub, bubble, menus, onboarding) | Implemented, used live | `nikki/ui/` (49 modules); Hub pages `ui_hub_*.py` |
 | Character and personality | Implemented | `ai/character.py`, `personality.py`, `emotion_engine.py`, `moods.py`, `needs.py`; `docs/CHARACTER.md` |
 | Conversation management | Implemented, used live | `ai/conversation.py`, `threads.py`, `interaction/follow_up.py`, `ai/reply_guard.py`, persona `llm.py:187-260` |
@@ -156,6 +156,8 @@ A 726-test subsystem run covered interview, memory, recall, embeddings, llm, rou
 - `tests/test_interview.py:436` asserts the import-time constant `interview.OWNER_NAME`. The code now reads `config.owner_name()` at run time (`interview.py:34-37`), which falls back to "Boss" once the test clears the env.
 
 The full suite (over 10 minutes) and `tests/test_every_intent.py` were not run in this audit.
+
+**Update (B0.2, same day):** `tests/conftest.py` now clears `NIKKI_ROUTER_MODEL` for every test, and the interview test patches `config.owner_name`. All 726 pass with the real `.env` present.
 
 ---
 
@@ -203,7 +205,7 @@ The Project Brain's impact analysis (§6) turns exactly this scan into an answer
 The proposal's layers map onto **existing packages**. Only two things are new: `nikki/knowledge/` (the Project Brain) and a top-level `training/` that ships separately.
 
 | Proposal layer | Lives in (existing unless marked NEW) |
-|---|---|
+| --- | --- |
 | Desktop Experience | `nikki/ui`, `nikki/avatar`, `nikki/core/settings.py` |
 | Companion Orchestrator | `nikki/core/orchestrator.py` (continue the strangler-fig migration), `automation/commands.py`, `ai/request_router.py` |
 | Intelligence / Model runtime | `ai/llm.py`, `ai/router.py` (add roles `vision` and `code`), `local_brain.py`, `local_llm_server.py`, `smol_brain.py`, `ollama_manager.py` |
@@ -250,7 +252,7 @@ flowchart TB
 ### 4.1 Technology decisions
 
 | Layer | Proposal | Decision | Why |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Desktop | keep | Keep PySide6 6.8.1 | works; 22k lines of UI |
 | AI backend | Python + FastAPI | **Extend `nikki/api`** | it already exists, loopback-only with auth |
 | Initial LLM | Gemma 3 4B | **Benchmark first** (B1.2) | F-1, F-2, VRAM (§10) |
@@ -284,7 +286,7 @@ flowchart TB
 ### 6.1 Pipeline
 
 | Stage | Module (proposed) | What it does |
-|---|---|---|
+| --- | --- | --- |
 | Scan | `knowledge/scanner.py` | Lists files with `git ls-files -s`, which gives blob SHAs for free incremental updates. Hashes dirty files with `git hash-object`. Allowlist: `*.py, *.md, *.qml, *.toml, *.yml, .env.example`. Hard denylist: `data/`, `.env`, `.env.*` (except `.env.example`), `.browser_profile*`, `*.qad`, binaries, images. |
 | Parse | `knowledge/py_symbols.py` | `ast`: modules, classes, functions, methods, signatures, docstrings, line spans, imports, and name-based call references. |
 | Chunk | `knowledge/chunks.py` | One chunk per symbol (functions over 80 lines are split), one module-header chunk (docstring + imports), one chunk per Markdown heading section, and whole QML files. |
@@ -325,7 +327,7 @@ These are deterministic, fast and cannot hallucinate:
 ### 7.1 The four memory types mapped onto existing stores
 
 | Memory | Existing store | Persistence | Metadata already present |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Working | `ai/conversation.py` (`ConversationContext`), `ai/threads.py`, orchestrator `Trace` | in-process; history in `data/history/` | turn trace with reasons |
 | Episodic | `ai/episodic_memory.py` → `episodic_memories`; `ai/session_journal.py` → `data/journal/*.jsonl` (14 days); `mind/digests.py`; `ai/relationship_memory.py` | SQLite + JSONL | source, confidence, importance, created and last-used |
 | Semantic | `ai/semantic_memory.py` → `memories` (kinds fact/decision/lesson) + `memory_vectors`; `mind/beliefs.py`; `core/profile.py`; habits in `ai/memory.py` | SQLite + JSON | **source, evidence, confidence, importance, status, created/updated/last_used, expires_at** (`core/db.py:21-38`) |
@@ -336,7 +338,7 @@ The proposal's metadata list is already covered by the schema: source, timestamp
 ### 7.2 Gaps and steps
 
 | Gap | Step |
-|---|---|
+| --- | --- |
 | No visual way to inspect or correct memory: the Hub "Memory" section is only a toggle and a model download (`ui_hub_brain.py:237-248`) | B3.1: a "What Nikki remembers" Hub page over the existing `/v1/memory` routes and stores: list, search, edit, confirm, delete |
 | Approval semantics for passively extracted facts (`NIKKI_PASSIVE_MEMORY`) are **unverified**: is the status `proposed` or `confirmed`? | B3.3: verify first; if passive facts land as `confirmed`, store them as `proposed` and confirm them in the inspector |
 | Stored vectors stay `hashed` after MiniLM loads (F-6) | B3.2: re-embed rows whose `model` differs, in the background, when the embedder changes |
@@ -361,7 +363,7 @@ The proposal's metadata list is already covered by the schema: source, timestamp
 ### 9.1 What exists today
 
 | Source | Size | Usable for training? |
-|---|---|---|
+| --- | --- | --- |
 | `tests/fixtures/ai_routing_cases.jsonl` | 217 lines | **No.** It is the routing eval and the prompt was tuned on it. It must stay held out. |
 | `tests/fixtures/routing_cases.jsonl` | 73 lines | **No** (eval) |
 | `data/routing_review.tsv` | 167 rows | Raw utterances with the *current* route, not ground truth. Candidates only, after review. |
@@ -392,7 +394,7 @@ The proposal's metadata list is already covered by the schema: source, timestamp
 ### 10.1 Measured on 2026-12-16
 
 | Item | Value | Source |
-|---|---|---|
+| --- | --- | --- |
 | GPU | NVIDIA GeForce RTX 4060 Laptop GPU, **8,188 MiB**, compute 8.9 (Ada, bf16), 60 W cap, driver 581.86, CUDA 13.0 | `nvidia-smi` |
 | VRAM at audit time | 4,806 MiB used / 3,152 MiB free; `qwen2.5:7b-instruct` loaded (4.7 GB, 100% GPU, 4,096 ctx) | `nvidia-smi`, `ollama ps` |
 | RAM | **31.7 GB** total, 7.6 GB free at audit time | WMI |
@@ -406,7 +408,7 @@ The proposal's metadata list is already covered by the schema: source, timestamp
 The VRAM figures below are planning estimates. Spike B4.3 must measure them before anything is committed to.
 
 | Workload | Feasible here? | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Inference: `gemma4-e2b` chat + `qwen2.5:7b` router + Whisper small on GPU | Yes, tight | about 450 MB spare (measured 2026-12-14) |
 | Inference: add `gemma3:4b` for vision on demand | Probably, with eviction | Ollama may evict or offload; measure in B1.1 |
 | QLoRA, 1–3B model, seq ≤ 1,024 | Yes | only with Nikki's GPU models unloaded |
@@ -430,8 +432,8 @@ Fine-tuned weights for **LiteRT** (`.litertlm`) need a separate conversion path 
 ## 11. Risk register
 
 | ID | Risk | Likelihood | Impact | Mitigation |
-|---|---|---|---|---|
-| R-1 | `.env.frtlkaqt.tmp` (owner name, projects path, 47 settings; all key, token and password fields empty) and `debug.log` are tracked and pushed (HEAD `965fd8cf` on `origin/main`). Earlier notes describe the repo as public; this could not be verified because `gh` is not installed. | Happened | Medium (privacy) | Untrack both, add `.env.*.tmp` and `/debug.log` to `.gitignore`. A history rewrite is not needed while no secret is present. |
+| --- | --- | --- | --- | --- |
+| R-1 | `.env.frtlkaqt.tmp` (owner name, projects path, 47 settings; all key, token and password fields empty) and `debug.log` are tracked and pushed (HEAD `965fd8cf` on `origin/main`). Earlier notes describe the repo as public; this could not be verified because `gh` is not installed. | Happened | Medium (privacy) | Untrack both, add `.env.*.tmp` and `/debug.log` to `.gitignore`. A history rewrite is not needed while no secret is present. **Done in B0.1**; `env_file.update_env` also no longer leaves the temp copy behind when a save fails. |
 | R-2 | Switching to Gemma 3 4B as the single brain breaks tool routing (no Ollama tool capability) or overflows VRAM | High if done blindly | High | B1.2 benchmark; keep the router until a measured replacement exists |
 | R-3 | VRAM contention between chat, router, vision and Whisper causes evictions and cold-load latency | Medium | Medium | VRAM budget table; vision on demand; consider a smaller router via B4.4 |
 | R-4 | Project Brain indexes secrets or personal data | Low with the denylist | High | git-tracked files only + hard denylist + unit test; index stays local |
@@ -440,7 +442,7 @@ Fine-tuned weights for **LiteRT** (`.litertlm`) need a separate conversion path 
 | R-7 | Training data leaks the eval set, inflating results | Medium | High | leakage check against fixtures; frozen held-out split |
 | R-8 | Training environment bloats or breaks the app venv | Medium | Medium | separate venv/WSL2; the app never imports `training/` |
 | R-9 | A concurrent tool edits the tree during changes | Happened before | Medium | commit only your own hunks; verify in an isolated checkout |
-| R-10 | Test isolation leaks the user's `.env` into tests (4 failures today) | Happened | Low | autouse fixture clearing `NIKKI_*` overrides (B0.2) |
+| R-10 | Test isolation leaks the user's `.env` into tests (4 failures today) | Happened | Low | autouse fixture clearing `NIKKI_*` overrides. **Done in B0.2** |
 | R-11 | Two inference runtimes double maintenance | Ongoing | Low–Medium | consolidate after the benchmark |
 | R-12 | Laptop thermals and the 60 W cap make training slow and noisy | High | Low | short spikes; train overnight on mains power |
 
@@ -476,7 +478,7 @@ Fine-tuned weights for **LiteRT** (`.litertlm`) need a separate conversion path 
 Complexity: **S** is up to half a day, **M** is 1–3 days, **L** is more than 3 days.
 
 | ID | Item | Depends on | Size | Acceptance criteria |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **B0.1** | Untrack `.env.frtlkaqt.tmp` and `debug.log`; ignore `.env.*.tmp` and `/debug.log` | — (needs the owner's OK: pushed repo) | S | `git ls-files` lists neither; the patterns are in `.gitignore` |
 | **B0.2** | Test isolation for `.env` overrides; fix the stale interview test to assert `_owner_name()` | — | S | 726-test subsystem set fully green with the real `.env` present |
 | **B0.3** | Correct stale docs: Phase 3 gaps 1 and 3, `query_vision` docstring "Cloud only" | — | S | docs match the code |
@@ -506,3 +508,5 @@ Complexity: **S** is up to half a day, **M** is 1–3 days, **L** is more than 3
 3. B2.1–B2.6, the Project Brain, which is the proposal's top priority and needs no training.
 4. B3.1–B3.3.
 5. B4.x, only once the data gate in §9.4 is met.
+
+**Progress:** B0.1, B0.2 and B0.3 were done on 2026-12-16, one commit each.

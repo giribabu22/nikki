@@ -194,14 +194,14 @@ broker.add_presenter(_dialog_presenter(broker))
 ## Documented Gaps for Phase 4+ Follow-Up
 
 ### Gap 1: Memory Consolidation into SQLite (Gap Analysis B2)
-- **Status:** Deferred — `NIKKI_MEMORY_SQLITE=true` setting exists but migration of `SemanticMemoryStore`, `EpisodicMemoryStore`, `MemoryStore` habits, `NotesStore` into `data/nikki.db` not yet built.
-- **Impact:** Medium — AI/mind stores remain in ~30 JSON/JSONL files outside SQLite.
+- **Status (updated 2026-12-16):** Mostly done. `SemanticMemoryStore`, `EpisodicMemoryStore` and the `MemoryStore` habits live in `data/nikki.db` (`core/db.py` `MEMORY_MIGRATIONS`); their old JSON files are renamed `*.migrated` on import. `NotesStore` still writes `data/notes.json`.
+- **Impact:** Low — notes, reminders, the journal and the `mind/` stores stay in JSON/JSONL files; `mind/recall.py` reads them all.
 
 ### Gap 2: Workflows Table + Replay (Gap Analysis B5)
-- **Status:** Deferred — No `workflows` table or `workflow_runner` for saving/replaying verified multi-step sequences.
+- **Status (updated 2026-12-16):** Store built, not wired. The `workflows` and `workflow_runs` tables (`core/db.py` `WORKFLOW_MIGRATIONS`) and `agent/workflow_store.py` (save, match, replay, record runs) exist; no app code calls them yet.
 
 ### Gap 3: Proactive Vision Monitor Fix (Gap Analysis §3.1.4)
-- **Status:** Partial — `ProactiveVisionMonitor.check_once` checks `llm.available()` instead of `llm.vision_available()`.
+- **Status (updated 2026-12-16):** Fixed. `perception/proactive_vision.py` checks `llm.vision_available()` before asking for a picture.
 
 ### Gap 4: Docker EgressProxy for Sandbox (Phase 2 Gap)
 - **Status:** Known limitation — Browser container SSRF protection works; sandbox container expects fixed proxy at `host.docker.internal:8899` but none runs.

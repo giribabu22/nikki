@@ -133,7 +133,7 @@ def _import_voice_stack() -> bool:
         return True
 
 from nikki.avatar import performance
-from nikki.core import app_log, debug_log, latency, resources
+from nikki.core import app_log, debug_log, latency, resources, settings
 from nikki.interaction import audio_lock, kokoro_voice, light_voice, voice_delivery, voice_interrupt
 from nikki.core.config import DATA_DIR
 
@@ -430,6 +430,51 @@ def is_busy() -> bool:
     """True while any say() is in flight -- queued, being synthesized, or
     playing."""
     return _in_flight > 0
+
+
+SILENT_SETTING = "NIKKI_SILENT_MODE"
+_SILENT_JOIN_S = 6.0
+_SILENT_MAX_CHARS = 600
+_silent_lock = threading.Lock()
+_silent_line = ""
+_silent_at = float("-inf")
+
+
+def silent() -> bool:
+    return settings.get_bool(SILENT_SETTING)
+
+
+def set_silent(on: bool) -> bool:
+    on = bool(on)
+    settings.save(SILENT_SETTING, on)
+    if on:
+        _player.stop()
+    return on
+
+
+def _show_silently(cleaned: str, mood: str | None, priority: str | None, record_as: str | None) -> None:
+    global last_said, last_said_at, last_finished_at, _silent_line, _silent_at
+    if record_as == "" or not cleaned:
+        return
+    now = time.monotonic()
+    with _silent_lock:
+        joined = cleaned
+        if now - _silent_at < _SILENT_JOIN_S and _silent_line and _silent_line == last_said:
+            joined = _silent_line if _silent_line.endswith(cleaned) else f"{_silent_line} {cleaned}"
+        if len(joined) > _SILENT_MAX_CHARS:
+            joined = cleaned
+        _silent_line, _silent_at = joined, now
+        last_said, last_said_at, last_finished_at = joined, now, now
+    _notify_said(cleaned if record_as is None else record_as, mood, priority)
+    latency.playing()
+
+
+def _show_said_silently(done) -> None:
+    said = getattr(done, "said", None)
+    if said is not None:
+        done.said = None
+        shown, recorded, mood, priority = said
+        _show_silently(shown, mood, priority, recorded)
 
 current_performance: "performance.NikkiPerformance | None" = None
 playback_started_at: float | None = None
@@ -767,6 +812,10 @@ def _worker() -> None:
         if item is None:
             return
         text, speed, gain, mood, body, priority, intensity, done = item
+        if silent():
+            _show_said_silently(done)
+            done.set()
+            continue
         if model is None:
             try:
                 model = _load_model()
@@ -953,6 +1002,9 @@ def _play_loop(
                 if getattr(done, "said", None) is None or done.said[1] != "":
                     _note_dropped(text)
                 continue
+            if silent():
+                _show_said_silently(done)
+                continue
             if listener_factory is not None:
                 if voice_interrupt.enabled():
                     if interrupt_listener is None:
@@ -1052,6 +1104,9 @@ def say(
     global last_said, _in_flight
     if _interrupted.is_set():
         debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))
+        return None
+    if silent():
+        _show_silently(_clean_for_speech(text), mood, priority, record_as)
         return None
     if not voice_available():
         print(f"Nikki: TTS unavailable ({_OMNIVOICE_MISSING}) -- skipping speech", flush=True)

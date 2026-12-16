@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from nikki.ai import character, history, llm, local_brain, smalltalk, social_cues, threads
-from nikki.automation import app_launcher, quiet
+from nikki.automation import app_launcher, quiet, silent_mode
 from nikki.companion import daily, games, info, interview, jokes, reminders
 from nikki.core import config, debug_log, speech_arbiter
 from nikki.interaction import stt, stt_filter, system_control, tts
@@ -2181,6 +2181,9 @@ def handle(
     _record_user_turn(spoken_text, state)
     conv = getattr(state, "conversation", None)
 
+    if _handle_silent_mode(state, text):
+        return
+
     wants_quiet, quiet_for = quiet.quiet_request(text)
     if _MUTE_RE.match(text) or wants_quiet:
         global _last_muted_reminder
@@ -2287,6 +2290,34 @@ def handle(
                 return
 
     _report_offline(state, spoken_text)
+
+
+SILENT_ON_LINE = "Silent mode on. I'll keep doing what you ask and answer in text. Say \"speak again\" to hear me."
+SILENT_ALREADY_LINE = "I'm already in silent mode. Say \"speak again\" to hear me."
+SILENT_OFF_LINE = "Okay, I'm talking again."
+SILENT_NOT_ON_LINE = "Silent mode is already off."
+
+
+def _handle_silent_mode(state: NikkiState, text: str) -> bool:
+    request = silent_mode.silent_request(text)
+    if request is None:
+        return False
+    was_silent = tts.silent()
+    if request == "off" and not was_silent and " mode" not in f" {text}":
+        return False
+    turn_on = request == "on"
+    if turn_on != was_silent:
+        tts.set_silent(turn_on)
+        bus = getattr(state, "bus", None)
+        if bus is not None:
+            bus.publish("silent_mode_changed", on=turn_on)
+        _action_done(state, "silent_mode", "on" if turn_on else "off")
+    if turn_on:
+        line = SILENT_ALREADY_LINE if was_silent else SILENT_ON_LINE
+    else:
+        line = SILENT_OFF_LINE if was_silent else SILENT_NOT_ON_LINE
+    _say(state, line, reason="I changed silent mode because you asked me to.")
+    return True
 
 
 _MUTED_REMINDER = "I'm on mute right now -- say \"unmute\" or my name and I'm back."

@@ -104,6 +104,9 @@ TRY_SAYING = (
 )
 
 NEW_IN_NIKKI = (
+    ("speaker", "orange", "Silent mode",
+     "She keeps listening and doing what you ask, but answers in text instead of out loud. "
+     "Say “speak again” to hear her. Also in the right-click menu and Settings."),
     ("chat", "teal", "నమస్కారం నిక్కీ, ఎలా ఉన్నావు?",
      "Talk in Telugu or Hindi too: she answers in your language. Choose what she listens for "
      "under “Languages she understands” (AI Brain)."),

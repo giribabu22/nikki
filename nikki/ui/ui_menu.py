@@ -160,6 +160,8 @@ class MenuMixin:
 
     def _refresh_menu(self) -> None:
         self._mute_action.setText("Unmute" if self.worker.state.muted else "Mute")
+        if getattr(self, "_silent_action", None) is not None:
+            self._silent_action.setChecked(tts.silent())
         if getattr(self, "_menu_status", None) is not None:
             self._menu_status.setText(self._menu_status_text())
         if getattr(self, "_avatar_visible_action", None) is not None:
@@ -221,6 +223,9 @@ class MenuMixin:
         self._conversation_action = settings_menu.addAction("Keep listening after I answer", self._toggle_conversation_mode)
         self._conversation_action.setCheckable(True)
         self._conversation_action.setChecked(getattr(self.worker, "conversation_mode", False))
+        self._silent_action = settings_menu.addAction("Silent mode (reply in text, never speak)", self._toggle_silent_mode)
+        self._silent_action.setCheckable(True)
+        self._silent_action.setChecked(tts.silent())
         self._follow_action = settings_menu.addAction("Follow cursor", self._toggle_cursor_follow)
         self._follow_action.setCheckable(True)
         self._follow_action.setChecked(self._cursor_follow_enabled)
@@ -598,6 +603,8 @@ class MenuMixin:
         conversation = getattr(self.worker, "conversation_mode", False)
         lines.append(f"{'ON ' if conversation else 'OFF'} -- Keep listening after I answer "
                      "(menu toggle; NIKKI_CONVERSATION_MODE sets the default)")
+        lines.append(f"{'ON ' if tts.silent() else 'OFF'} -- Silent mode, replies in text only "
+                     '(say "silent mode" / "speak again", or NIKKI_SILENT_MODE)')
         hotkey = getattr(self, "_talk_hotkey", None)
         hotkey_status = hotkey.status if hotkey is not None else "off"
         lines.append(f"{'ON ' if hotkey_status.startswith('on') else 'OFF'} -- Talk hotkey ({hotkey_status}; "
@@ -1095,6 +1102,23 @@ class MenuMixin:
         if not self._cursor_follow_enabled and self._following:
             self._cursor_mode = None
             self._finish_follow()
+
+    def _toggle_silent_mode(self) -> None:
+        self.set_silent_mode(self._silent_action.isChecked())
+
+    def set_silent_mode(self, on: bool) -> None:
+        on = bool(on)
+        action = getattr(self, "_silent_action", None)
+        if action is not None and action.isChecked() != on:
+            action.setChecked(on)
+        if on == tts.silent():
+            return
+        tts.set_silent(on)
+        bus = getattr(self.worker, "bus", None)
+        if bus is not None:
+            bus.publish("silent_mode_changed", on=on)
+        line = "Silent mode on. I'll answer in text." if on else "Okay, I'm talking again."
+        threading.Thread(target=tts.say, args=(line,), daemon=True).start()
 
     def _toggle_conversation_mode(self) -> None:
         self.set_conversation_mode(self._conversation_action.isChecked())

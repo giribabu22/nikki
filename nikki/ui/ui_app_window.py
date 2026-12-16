@@ -336,6 +336,7 @@ class NikkiAppWindow(QMainWindow):
     cameras_found = Signal(list)
     companion_status_changed = Signal()
     mute_state_changed = Signal(bool)
+    silent_mode_state_changed = Signal(bool)
     thread_state_changed = Signal(object)
     voice_interrupted = Signal(str)
     screen_visibility_changed = Signal(object)
@@ -663,8 +664,14 @@ class NikkiAppWindow(QMainWindow):
         app_layout = SwitchGroup(layout, "Preferences", {
             "closing": ("window", "blue"), "screen": ("screen", "teal"), "interrupt": ("mic", "green"),
             "thinking": ("speaker", "purple"), "front": ("window", "amber"),
-            "conversation": ("bulb", "pink"), "volume": ("speaker", "teal"),
+            "conversation": ("bulb", "pink"), "volume": ("speaker", "teal"), "silent": ("speaker", "amber"),
         })
+
+        self._silent_mode_chk = QCheckBox("Silent mode: do what I say, but reply in text instead of speaking")
+        self._silent_mode_chk.setToolTip('She still listens and acts; say "silent mode" or "speak again" to switch by voice')
+        self._silent_mode_chk.setChecked(settings.get_bool("NIKKI_SILENT_MODE"))
+        self._silent_mode_chk.toggled.connect(self._on_toggle_silent_mode)
+        app_layout.addWidget(self._silent_mode_chk)
 
         self._tray_close_chk = QCheckBox("Closing this window keeps Nikki running in the background")
         self._tray_close_chk.setChecked(settings.get_bool("NIKKI_CLOSE_TO_TRAY"))
@@ -908,6 +915,7 @@ class NikkiAppWindow(QMainWindow):
         self.ollama_service_started.connect(self._on_ollama_service_started)
         self.companion_status_changed.connect(self._refresh_companion_status)
         self.mute_state_changed.connect(self._on_external_mute_changed)
+        self.silent_mode_state_changed.connect(self._on_external_mute_changed)
         self.thread_state_changed.connect(self._on_thread_state_changed)
         self.voice_interrupted.connect(self._on_voice_interrupted_ui)
         self.screen_visibility_changed.connect(self._on_screen_visibility_changed)
@@ -948,6 +956,7 @@ class NikkiAppWindow(QMainWindow):
             "emotion_update": lambda **_kw: self.companion_status_changed.emit(),
             "llm_emotion": lambda **_kw: self.companion_status_changed.emit(),
             "mute_changed": lambda muted=False, **_: self.mute_state_changed.emit(bool(muted)),
+            "silent_mode_changed": lambda on=False, **_: self.silent_mode_state_changed.emit(bool(on)),
             "thread_opened": lambda **kw: self.thread_state_changed.emit({"event": "opened", **kw}),
             "thread_closed": lambda **kw: self.thread_state_changed.emit({"event": "closed", **kw}),
             "user_interrupted": lambda source="tap", **_: self.voice_interrupted.emit(str(source or "tap")),
@@ -1267,6 +1276,12 @@ class NikkiAppWindow(QMainWindow):
         lbl.setText(f"Mood: {mood.capitalize()} · {status_label}")
         self._refresh_voice_status()
 
+    def _on_toggle_silent_mode(self, enabled: bool) -> None:
+        if bool(enabled) == tts.silent():
+            return
+        tts.set_silent(enabled)
+        self._publish_bus("silent_mode_changed", on=bool(enabled))
+
     def _on_toggle_voice_interrupt(self, enabled: bool) -> None:
         self._persist_env_toggle("NIKKI_VOICE_INTERRUPT", enabled)
         tts.sync_voice_interrupt()
@@ -1513,6 +1528,7 @@ class NikkiAppWindow(QMainWindow):
             (getattr(self, "_proactive_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
             (getattr(self, "_proactive_vision_chk", None), settings.get_bool("NIKKI_PROACTIVE_VISION")),
             (getattr(self, "_tray_close_chk", None), settings.get_bool("NIKKI_CLOSE_TO_TRAY")),
+            (getattr(self, "_silent_mode_chk", None), settings.get_bool("NIKKI_SILENT_MODE")),
             (getattr(self, "_voice_interrupt_chk", None), settings.get_bool("NIKKI_VOICE_INTERRUPT")),
             (getattr(self, "_thinking_sounds_chk", None), settings.get_bool("NIKKI_THINKING_SOUNDS")),
             (getattr(self, "_app_awareness_chk", None), settings.get_bool("NIKKI_APP_AWARENESS")),

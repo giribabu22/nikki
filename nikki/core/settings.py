@@ -72,6 +72,8 @@ _TABLE = [
        "Kokoro model file: fp32 (faster on CPU, ~0.5 GB RAM) or int8 (smaller download, slower)"),
     _s("NIKKI_VOICE_UNLOAD_MINUTES", "float", None, "Voice",
        "Idle minutes before the voice model is unloaded; 0 = never (default by performance profile)"),
+    _s("NIKKI_SILENT_MODE", "bool", False, "Voice",
+       "Silent mode: she still hears and does what you ask, but replies in text only and never speaks"),
     _s("NIKKI_VOICE_INTERRUPT", "bool", True, "Voice", "Speak over her to interrupt (listens while she talks)", "senses"),
     _s("NIKKI_DUCK_WHILE_LISTENING", "bool", True, "Voice", "Lower other apps' volume while she listens"),
     _s("NIKKI_CONVERSATION_MODE", "bool", True, "Voice", "Keep listening for a follow-up after she answers", "senses"),

@@ -7,7 +7,7 @@ from nikki.ai import request_router
 from nikki.automation import commands
 from nikki.automation.route_preview import preview
 
-NOT_ACTIONS = frozenset({"chat", "did_you_mean", "mute"})
+NOT_ACTIONS = frozenset({"chat", "did_you_mean", "mute", "silent_mode"})
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ def old_outcome(text: str) -> str:
     route = preview(text, ai=True)
     if route.stage == "intent":
         return route.detail or "chat"
-    if route.stage in ("did_you_mean", "mute"):
+    if route.stage in ("did_you_mean", "mute", "silent_mode"):
         return route.stage
     return "chat"
 

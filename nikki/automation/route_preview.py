@@ -4,7 +4,7 @@ commands.handle() tries things in, for measuring routing quality.
 Nothing is spoken, recorded or dispatched. It mirrors the stages of
 handle() that depend only on the text and on whether an AI brain is up:
 
-    mute -> conversation shortcut (AI only) -> intent registry
+    silent mode -> mute -> conversation shortcut (AI only) -> intent registry
          -> did-you-mean -> AI planner / small talk
 
 Stages that need live state (open threads, a cut-off line to resume, being
@@ -30,6 +30,9 @@ class Route(NamedTuple):
 
 def preview(text: str, ai: bool = True) -> Route:
     lowered = text.lower().strip()
+    silent = commands.silent_mode.silent_request(lowered)
+    if silent is not None:
+        return Route("silent_mode", silent.upper())
     if commands._MUTE_RE.match(lowered) or commands.quiet.quiet_request(lowered)[0]:
         return Route("mute", "MUTE")
     if ai and commands._is_conversation(lowered):

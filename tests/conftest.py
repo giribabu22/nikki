@@ -153,6 +153,7 @@ def _no_ai_tool_planner(monkeypatch):
 def _no_ai_first_router(monkeypatch):
     monkeypatch.setenv("NIKKI_AI_FIRST", "false")
     monkeypatch.setenv("NIKKI_ACTION_CHECKS", "false")
+    monkeypatch.delenv("NIKKI_ROUTER_MODEL", raising=False)
 
 
 @pytest.fixture(autouse=True)

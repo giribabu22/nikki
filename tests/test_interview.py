@@ -429,11 +429,12 @@ def test_run_interview_without_bus_is_unaffected(tmp_path, monkeypatch):
 
 def test_opener_is_personalized_with_owner_name(tmp_path, monkeypatch):
     _clear_env(monkeypatch)
+    monkeypatch.setattr(interview.config, "owner_name", lambda: "Asha")
     store = interview.InterviewStore(tmp_path / "interviews.json")
     config = interview.InterviewConfig(topic="python", duration_min=5)
     said = []
     interview.run_interview(config, Scripted([]), said.append, store, rng=random.Random(8))
-    assert interview.OWNER_NAME in said[0]
+    assert "Asha" in said[0]
 
 
 def test_opener_and_closing_vary_across_sessions(tmp_path, monkeypatch):

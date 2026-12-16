@@ -992,6 +992,72 @@ def _answer_reminder_ack(spoken_text: str, text: str, thread, state: NikkiState)
     return None
 
 
+_REMINDER_TIME_QUESTION = "What time should I remind you?"
+_LONE_CLOCK_RE = re.compile(r"\b\d{1,2}(?::\d{2})?\b")
+
+
+def _reminder_phrase(what: str) -> str:
+    return what if re.match(r"(?:about|that)\b", what, re.IGNORECASE) else f"to {what}"
+
+
+def _ask_reminder_time(state: NikkiState, what: str, question: str, day=None, suggested: datetime | None = None) -> ActionResult:
+    context = {"what": what}
+    if day is not None:
+        context["day"] = day.isoformat()
+    if suggested is not None:
+        context["suggested"] = suggested.isoformat()
+    _ask(state, threads.REMINDER_TIME, question, context)
+    return ActionResult(intent="ASK_USER", ok=True, detail=what)
+
+
+def _set_or_ask_reminder(state: NikkiState, what: str, when) -> ActionResult:
+    if when is None:
+        return _ask_reminder_time(state, what, "When should I remind you?")
+    if when.status == reminders.EXACT:
+        if when.delta is not None:
+            state.reminders.add(what, when.delta)
+        else:
+            state.reminders.add_at(what, when.due_at)
+        tts.say(f"Okay, {when.spoken} I'll remind you {_reminder_phrase(what)}.")
+        _action_done(state, "set_reminder", what)
+        return ActionResult(intent="set_reminder", detail=what, is_action=False)
+    if when.status == reminders.CONFIRM:
+        return _ask_reminder_time(state, what, f"Should I remind you {when.spoken}?", when.day, when.due_at)
+    if when.status == reminders.PAST:
+        passed = f"{when.spoken[:1].upper()}{when.spoken[1:]} has already passed."
+        return _ask_reminder_time(state, what, f"{passed} {_REMINDER_TIME_QUESTION}")
+    if when.status == reminders.INVALID:
+        return _ask_reminder_time(state, what, f"I couldn't work out that time. {_REMINDER_TIME_QUESTION}", when.day)
+    return _ask_reminder_time(state, what, _REMINDER_TIME_QUESTION, when.day)
+
+
+def _answer_reminder_time(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    what = thread.context.get("what", "")
+    answer = spoken_text.strip(" .,!?")
+    now = datetime.now()
+    if not what or reminders.parse_request(answer, now) is not None:
+        return None
+    day = datetime.fromisoformat(thread.context["day"]).date() if thread.context.get("day") else None
+    when = reminders.parse_when(answer, now, day=day)
+    lone = _LONE_CLOCK_RE.search(answer) if when is None and len(answer.split()) <= 3 else None
+    if lone is not None:
+        when = reminders.parse_when(f"at {lone.group(0)}", now, day=day)
+    suggested = thread.context.get("suggested")
+    if when is None and suggested:
+        yes = threads.parse_yes_no(text)
+        if yes is False:
+            _ask_reminder_time(state, what, _REMINDER_TIME_QUESTION, day)
+            return "no"
+        if yes is True:
+            due = datetime.fromisoformat(suggested)
+            status = reminders.EXACT if due > now else reminders.PAST
+            when = reminders.When(status, due_at=due, day=due.date(), spoken=reminders.describe(due, now))
+    if when is None:
+        return None
+    result = _set_or_ask_reminder(state, what, when)
+    return "answered" if result.intent == "set_reminder" else "asked"
+
+
 def _answer_meeting_checkin(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     if _looks_like_command(text):
         return None
@@ -1478,6 +1544,7 @@ _THREAD_ANSWERS = {
     threads.BREAK_OFFER: _answer_break_offer,
     threads.PLAN_TODAY: _answer_plan_today,
     threads.REMINDER_ACK: _answer_reminder_ack,
+    threads.REMINDER_TIME: _answer_reminder_time,
     threads.MEETING_CHECKIN: _answer_meeting_checkin,
     threads.PRACTICE_OFFER: _answer_practice_offer,
     threads.NOTE_CAPTURE: _answer_note_capture,

@@ -40,6 +40,7 @@ TODO_CAPTURE = "todo_capture"
 CONFIRM_SITUATION = "confirm_situation"
 TASK_STRIKE = "task_strike"
 SUGGESTION = "suggestion"
+REMINDER_TIME = "reminder_time"
 
 THREAD_KINDS: dict[str, tuple[str, float]] = {
     WEATHER_PLACE: ("place", 120.0),
@@ -55,6 +56,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     CONFIRM_SITUATION: ("yes_no", 600.0),
     TASK_STRIKE: ("free", 4 * 3600.0),
     SUGGESTION: ("yes_no", 15 * 60.0),
+    REMINDER_TIME: ("time", 300.0),
 }
 
 

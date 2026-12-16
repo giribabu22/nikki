@@ -216,3 +216,37 @@ def test_fired_log_prunes_old_entries(tmp_path):
 
     log = store._load_fired()
     assert [e["what"] for e in log] == ["fresh"]
+
+
+def test_parse_reminder_stays_relative_only_for_older_callers():
+    assert reminders.parse_reminder("remind me at 5 pm to call mom") is None
+    assert reminders.parse_reminder("remind me tomorrow to call mom") is None
+
+
+def test_parse_request_keeps_relative_reminders_unchanged():
+    now = datetime(2026, 8, 1, 12, 0, 0)
+    what, when = reminders.parse_request("remind me in 10 minutes to stretch", now)
+    assert what == "stretch"
+    assert when.delta == timedelta(minutes=10)
+    assert when.due_at == now + timedelta(minutes=10)
+
+
+def test_absolute_reminder_survives_a_restart(tmp_path):
+    path = tmp_path / "r.json"
+    due_at = datetime(2026, 8, 2, 9, 0, 0)
+    reminders.ReminderStore(path=path, fired_path=tmp_path / "f.json").add_at("call Rahul", due_at)
+
+    reopened = reminders.ReminderStore(path=path, fired_path=tmp_path / "f.json")
+    assert reopened.pending(now=datetime(2026, 8, 1, 18, 0, 0)) == [{"what": "call Rahul", "due": due_at}]
+    assert reopened.due(now=due_at) == ["call Rahul"]
+
+
+def test_absolute_and_relative_reminders_share_one_list(tmp_path):
+    store = reminders.ReminderStore(path=tmp_path / "r.json", fired_path=tmp_path / "f.json")
+    now = datetime(2026, 8, 1, 12, 0, 0)
+    store.add("stretch", timedelta(minutes=10), now=now)
+    store.add_at("call Rahul", datetime(2026, 8, 2, 9, 0, 0))
+
+    assert [p["what"] for p in store.pending(now=now)] == ["stretch", "call Rahul"]
+    assert store.cancel("rahul") == ["call Rahul"]
+    assert [p["what"] for p in store.pending(now=now)] == ["stretch"]

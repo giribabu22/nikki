@@ -1,6 +1,7 @@
-"""Voice reminders/timers: "remind me in 10 minutes to stretch." Parsing the
-relative time is separated from storage/firing so it's independently
-testable, same split as nikki/companion/games.py.
+"""Voice reminders/timers: "remind me in 10 minutes to stretch", "remind me
+tomorrow at 9 AM to call Rahul." Parsing the time is separated from
+storage/firing so it's independently testable, same split as
+nikki/companion/games.py.
 
 Reminders persist to data/reminders.json (same "plain JSON file, best-effort
 save" pattern as affection.py/meetings.py) so a restart doesn't lose one set
@@ -30,11 +31,13 @@ from __future__ import annotations
 import re
 import threading
 import uuid
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 
 from nikki.ai import threads
 from nikki.core.config import DATA_DIR
 from nikki.core.save import load_json, save_json_atomic
+from nikki.mind import tasks
 
 REMINDERS_FILE = DATA_DIR / "reminders.json"
 REMINDERS_FIRED_FILE = DATA_DIR / "reminders_fired.json"
@@ -156,6 +159,250 @@ def parse_app_reminder(text: str) -> tuple[str, str] | None:
     return what, app
 
 
+EXACT = "exact"
+CONFIRM = "confirm"
+NEEDS_TIME = "needs_time"
+PAST = "past"
+INVALID = "invalid"
+
+DAYPART_HOURS = {"morning": 9, "afternoon": 14, "evening": 18, "night": 20}
+_DAYPART_WINDOWS = {"morning": (4, 11), "afternoon": (12, 17), "evening": (16, 23), "night": (18, 23)}
+_DAY_NAMES = tuple(name.capitalize() for name in tasks._WEEKDAYS)
+_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July",
+                "August", "September", "October", "November", "December")
+
+_PARTS = "morning|afternoon|evening|night"
+_DAY_RE = re.compile(
+    rf"\b(?:on\s+)?(?P<prefix>(?:this|next|coming)\s+)?"
+    rf"(?P<day>today|tomorrow|{'|'.join(tasks._WEEKDAYS)}|\d{{4}}-\d{{2}}-\d{{2}})(?!['’]s)"
+    rf"(?:\s+(?P<part>{_PARTS}))?\b"
+)
+_PART_RE = re.compile(rf"\b(?:(?P<lead>in\s+the|this|at)\s+(?P<part>{_PARTS})|(?P<tonight>tonight))\b")
+_CLOCK_RE = re.compile(
+    r"\b(?P<at>at\s+)?(?:"
+    r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<mer>[ap])\.?\s?m\b\.?"
+    r"|(?P<hh>\d{1,2}):(?P<mm>\d{2})\b"
+    r"|(?P<noon>noon|midday)\b"
+    r")"
+    r"|\b(?P<at2>at\s+)(?P<hb>\d{1,2})(?:\s*o'?clock)?\b"
+    r"(?!\s*(?:%|percent|minutes?|mins?|hours?|hrs?|seconds?|secs?)\b|[:.]\d)"
+    r"|\b(?P<ho>\d{1,2})\s*o'?clock\b"
+)
+_RELATIVE_MARKER_RE = re.compile(r"\b(?:in|after)\s+(?:\d+|[a-z-]+)\s*(?:second|minute|hour|sec|min|hr)s?\b")
+_LEADING_FILLER_RE = re.compile(r"^(?:to|and)\s+", re.IGNORECASE)
+_TRAILING_FILLER_RE = re.compile(r"\s+(?:to|and|at|on|by|for|in|this|next|before|until)$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class When:
+    status: str
+    due_at: datetime | None = None
+    day: date | None = None
+    spoken: str = ""
+    delta: timedelta | None = None
+
+
+def clock_text(moment: datetime) -> str:
+    hour = moment.hour % 12 or 12
+    suffix = "AM" if moment.hour < 12 else "PM"
+    return f"{hour}:{moment.minute:02d} {suffix}" if moment.minute else f"{hour} {suffix}"
+
+
+def describe(moment: datetime, now: datetime) -> str:
+    days = (moment.date() - now.date()).days
+    clock = clock_text(moment)
+    if days == 0:
+        return f"today at {clock}"
+    if days == 1:
+        return f"tomorrow at {clock}"
+    weekday = _DAY_NAMES[moment.weekday()]
+    if 1 < days < 7:
+        return f"on {weekday} at {clock}"
+    return f"on {weekday}, {_MONTH_NAMES[moment.month - 1]} {moment.day} at {clock}"
+
+
+def _rank_day(match: re.Match) -> int:
+    if match.group("day") in ("today", "tomorrow"):
+        return 2
+    return 1 if match.group("prefix") or match.group(0).startswith("on") else 0
+
+
+def _rank_clock(match: re.Match) -> int:
+    return 1 if match.group("at") or match.group("at2") else 0
+
+
+def _best(matches: list[re.Match], rank) -> re.Match | None:
+    if not matches:
+        return None
+    top = max(rank(m) for m in matches)
+    return next(m for m in matches if rank(m) == top)
+
+
+def _clock_value(match: re.Match) -> tuple[int, int, bool] | None:
+    if match.group("noon"):
+        return 12, 0, True
+    if match.group("mer"):
+        hour, minute = int(match.group("h")), int(match.group("m") or 0)
+        if not 1 <= hour <= 12 or minute > 59:
+            return None
+        return hour % 12 + (12 if match.group("mer") == "p" else 0), minute, True
+    raw = match.group("hh") or match.group("hb") or match.group("ho")
+    hour, minute = int(raw), int(match.group("mm") or 0)
+    if hour > 23 or minute > 59:
+        return None
+    return hour, minute, hour == 0 or hour > 12 or (len(raw) == 2 and raw.startswith("0"))
+
+
+def _hour_in_part(hour: int, part: str) -> int | None:
+    low, high = _DAYPART_WINDOWS[part]
+    for candidate in (hour % 12, hour % 12 + 12):
+        if low <= candidate <= high:
+            return candidate
+    return None
+
+
+def _likely_hour(hour: int) -> int:
+    return hour + 12 if 1 <= hour <= 6 else hour
+
+
+def _at(day: date, hour: int, minute: int) -> datetime:
+    return datetime.combine(day, time(hour, minute))
+
+
+def _exact(due: datetime, now: datetime) -> When:
+    return When(EXACT, due_at=due, day=due.date(), spoken=describe(due, now))
+
+
+def _resolve(now: datetime, day: date | None, part: str | None, clock: tuple[int, int, bool] | None) -> When:
+    today = now.date()
+    if day is not None and day < today:
+        return When(INVALID)
+    if clock is not None:
+        hour, minute, exact = clock
+        if not exact and part:
+            fitted = _hour_in_part(hour, part)
+            if fitted is None:
+                return When(INVALID, day=day)
+            hour, exact = fitted, True
+        if exact:
+            if day is None:
+                due = _at(today, hour, minute)
+                return _exact(due if due > now else due + timedelta(days=1), now)
+            due = _at(day, hour, minute)
+            return _exact(due, now) if due > now else When(PAST, due_at=due, day=day, spoken=describe(due, now))
+        if day is None or day == today:
+            for candidate in (hour % 12, hour % 12 + 12):
+                due = _at(today, candidate, minute)
+                if due > now:
+                    return _exact(due, now)
+            if day == today:
+                due = _at(today, _likely_hour(hour), minute)
+                return When(PAST, due_at=due, day=day, spoken=describe(due, now))
+            day = today + timedelta(days=1)
+        due = _at(day, _likely_hour(hour), minute)
+        if due <= now:
+            return When(PAST, due_at=due, day=day, spoken=describe(due, now))
+        return When(CONFIRM, due_at=due, day=day, spoken=describe(due, now))
+    if part:
+        due = _at(day or today, DAYPART_HOURS[part], 0)
+        if due <= now:
+            if day is not None:
+                return When(NEEDS_TIME, day=day)
+            due += timedelta(days=1)
+        return When(CONFIRM, due_at=due, day=due.date(), spoken=describe(due, now))
+    return When(NEEDS_TIME, day=day)
+
+
+def _scan(text: str, now: datetime, day: date | None = None) -> tuple[When, list[tuple[int, int]]] | None:
+    lowered = text.lower()
+    spans: list[tuple[int, int]] = []
+    part = None
+    explicit_day = None
+    day_match = _best(list(_DAY_RE.finditer(lowered)), _rank_day)
+    if day_match is not None:
+        spans.append(day_match.span())
+        part = day_match.group("part")
+        explicit_day = tasks.parse_due(day_match.group("day"), now.date())
+        if explicit_day is None:
+            return When(INVALID, day=day), spans
+    part_match = None if part else _PART_RE.search(lowered)
+    if part_match is not None:
+        spans.append(part_match.span())
+        if part_match.group("tonight"):
+            part, explicit_day = "night", explicit_day or now.date()
+        else:
+            part = part_match.group("part")
+            if part_match.group("lead") == "this":
+                explicit_day = explicit_day or now.date()
+    clock = None
+    clock_match = _best(list(_CLOCK_RE.finditer(lowered)), _rank_clock)
+    if clock_match is not None:
+        spans.append(clock_match.span())
+        clock = _clock_value(clock_match)
+        if clock is None:
+            return When(INVALID, day=explicit_day or day), spans
+    if not spans:
+        return None
+    return _resolve(now, explicit_day or day, part, clock), spans
+
+
+def _prefers_relative(text: str, scanned) -> bool:
+    return parse_duration(text) is not None and (scanned is None or _RELATIVE_MARKER_RE.search(text.lower()) is not None)
+
+
+def _relative(delta: timedelta, now: datetime) -> When:
+    due = now + delta
+    return When(EXACT, due_at=due, day=due.date(), spoken=describe(due, now), delta=delta)
+
+
+def parse_when(text: str | None, now: datetime | None = None, day: date | None = None) -> When | None:
+    if not text:
+        return None
+    now = now or datetime.now()
+    scanned = _scan(text, now, day)
+    if _prefers_relative(text, scanned):
+        return _relative(parse_duration(text), now)
+    return scanned[0] if scanned else None
+
+
+def _clean_what(text: str, spans: list[tuple[int, int]]) -> str:
+    kept, cursor = [], 0
+    for start, end in sorted(spans):
+        kept.append(text[cursor:start])
+        cursor = max(cursor, end)
+    kept.append(text[cursor:])
+    what = re.sub(r"\s+", " ", " ".join(kept)).strip(" .,!?")
+    previous = None
+    while what != previous:
+        previous = what
+        what = _TRAILING_FILLER_RE.sub("", _LEADING_FILLER_RE.sub("", what)).strip(" .,!?")
+    return what
+
+
+def parse_request(text: str, now: datetime | None = None) -> tuple[str, When | None] | None:
+    lowered = text.lower()
+    idx = lowered.find("remind me")
+    if idx == -1:
+        return None
+    now = now or datetime.now()
+    rest = text[idx + len("remind me") :].strip()
+    scanned = _scan(rest, now)
+    if _prefers_relative(rest, scanned):
+        legacy = parse_reminder(text)
+        if legacy is None:
+            return None
+        what, delta = legacy
+        return what, _relative(delta, now)
+    if scanned is None:
+        if not re.match(r"(?:to|that|about)\s", rest, re.IGNORECASE):
+            return None
+        what = _clean_what(rest, [])
+        return (what, None) if what else None
+    when, spans = scanned
+    what = _clean_what(rest, spans)
+    return (what, when) if what else None
+
+
 REMINDER_URGENCY = 0.9
 _REMINDER_TTL_S = 12 * 3600.0
 
@@ -207,6 +454,14 @@ class ReminderStore:
         with self._lock:
             reminders = self._load()
             reminders.append({"id": entry_id, "what": what, "due": (now + due_in).isoformat()})
+            self._save(reminders)
+        return entry_id
+
+    def add_at(self, what: str, due_at: datetime) -> str:
+        entry_id = uuid.uuid4().hex
+        with self._lock:
+            reminders = self._load()
+            reminders.append({"id": entry_id, "what": what, "due": due_at.isoformat()})
             self._save(reminders)
         return entry_id
 

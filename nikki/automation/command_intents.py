@@ -902,15 +902,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="set_reminder", detail=f"{what} (when {app} opens)" if parsed else "", is_action=False)
 
     def _handle_remind_oneshot(state, text, **_kw):
-        parsed = reminders.parse_reminder(text)
+        parsed = reminders.parse_request(text)
         if parsed is None:
             tts.say("Say it like 'remind me in 10 minutes to stretch'.")
-        else:
-            what, due_in = parsed
-            state.reminders.add(what, due_in)
-            tts.say(f"Got it, I'll remind you to {what}.")
-            cmd_mod._action_done(state, "set_reminder", what)
-        return ActionResult(intent="set_reminder", detail=what if parsed else "", is_action=False)
+            return ActionResult(intent="set_reminder", detail="", is_action=False)
+        what, when = parsed
+        return cmd_mod._set_or_ask_reminder(state, what, when)
 
     def _handle_timer_set(state, text, **_kw):
         due_in = reminders.parse_duration(text)

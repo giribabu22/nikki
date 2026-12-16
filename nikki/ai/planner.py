@@ -43,9 +43,18 @@ TOOL_DEFINITIONS = [
                     "text": {
                         "type": "string",
                         "description": (
-                            "The reminder text and time, e.g. "
-                            "'interview prep at 9:15am' or 'stretch in 30 "
-                            "minutes'"
+                            "What to remind the user about, e.g. 'call Rahul "
+                            "about AccessHub'. Older callers may include the "
+                            "time here instead, e.g. 'stretch in 30 minutes'"
+                        ),
+                    },
+                    "when": {
+                        "type": "string",
+                        "description": (
+                            "Optional. When, in the user's own words, e.g. "
+                            "'tomorrow at 9 am', 'at 5 pm', 'next monday at "
+                            "9:15am', 'in 30 minutes', 'tomorrow'. Never "
+                            "invent a clock time the user did not say"
                         ),
                     },
                 },
@@ -1359,8 +1368,16 @@ class AIPlanner:
     def _map_tool_to_command(self, tool_name: str, args: dict[str, Any]) -> str:
         """Transforms structured tool arguments into an intent command string."""
         if tool_name == "set_reminder":
-            text = args.get("text", "")
-            return f"remind me to {text}" if not text.lower().startswith("remind") else text
+            text = str(args.get("text") or "").strip()
+            when = str(args.get("when") or "").strip()
+            if when and when.lower() in text.lower():
+                when = ""
+            if text.lower().startswith("remind"):
+                return f"{text} {when}".strip()
+            if when:
+                joiner = "" if re.match(r"(?:to|about|that)\b", text, re.IGNORECASE) else "to "
+                return f"remind me {when} {joiner}{text}"
+            return f"remind me to {text}"
         elif tool_name == "list_reminders":
             return "my reminders"
         elif tool_name == "open_app":

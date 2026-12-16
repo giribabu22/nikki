@@ -14,6 +14,7 @@ What changed and when is in [CHANGELOG.md](CHANGELOG.md).
 | [NIKKI_BROWSER_AGENT_PLAN.md](NIKKI_BROWSER_AGENT_PLAN.md) | Browser agent: audit of the existing MCP/planner/security stack and the change list T1–T22 |
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) |
 | [NIKKI_LOCAL_AI_AUDIT_2026-12-16.md](NIKKI_LOCAL_AI_AUDIT_2026-12-16.md) | Local AI audit: feature inventory, hardware, Project Brain, memory, model and training plan, backlog B0–B4 |
+| [nikki-phase-1-audit/README.md](nikki-phase-1-audit/README.md) | Phase 1 audit (18 capabilities, scenarios A/B/C) and the R1–R15 roadmap; recovered on 2026-12-16, see its RECOVERY_NOTE.md |
 | [NIKKI_FREEFALL_AUDIT_2026-12-16.md](NIKKI_FREEFALL_AUDIT_2026-12-16.md) | Freefall (MIT voice-and-screen agent) studied for Nikki: what to take, what not, gaps F1–F10, phase-wise task list (Phases 0–10) |
 
 ## Reference

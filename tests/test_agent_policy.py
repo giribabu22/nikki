@@ -622,3 +622,20 @@ def test_overlay_tools_policy_and_validation():
     for tool, args in invalid_calls:
         d_bad = decide(AgentAction("overlay", tool, args), policy=DEFAULT)
         assert is_never(d_bad), (tool, args, d_bad)
+
+
+@pytest.mark.parametrize("cmd", [
+    "Get-ChildItem env:",
+    "gci env:",
+    "dir env:",
+    "ls env:",
+    "cat env:NIKKI_LLM_API_KEY",
+    "echo $env:NIKKI_LLM_API_KEY",
+    "echo %NIKKI_LLM_API_KEY%",
+    "set",
+    "printenv",
+    "env",
+])
+def test_shell_env_inspection_requires_approval(cmd):
+    d = decide(AgentAction("shell", "shell_exec", {"command": cmd}))
+    assert is_ask(d) and d.action_class == ActionClass.SYSTEM

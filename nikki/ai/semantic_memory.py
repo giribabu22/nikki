@@ -39,6 +39,26 @@ from nikki.core import debug_log
 from nikki.core.config import DATA_DIR
 from nikki.core.db import Database, ensure_memory_schema, mark_migrated, resolve_store_db
 from nikki.ai.memory_record import MemoryRecord, is_stale
+from nikki.ai.memory_reconcile import (
+    EXPLICIT_SOURCES,
+    RETRACT,
+    USE_FAMILY,
+    Changes,
+    Resolution,
+    canon,
+    classify_memory,
+    describe_day,
+    describe_when,
+    detect_category,
+    is_active,
+    plan_delete,
+    plan_expire,
+    plan_learn,
+    plan_resolve,
+    relevant_predicates,
+    shape,
+    slot_category,
+)
 from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
 SEMANTIC_MEMORY_FILE = DATA_DIR / "semantic_memory.json"
@@ -52,9 +72,63 @@ _VERB_PREDICATES = (
     (("learned that", "learned", "found out that"), "lesson"),
     (("dislike", "hate", "can't stand", "don't like"), "dislikes"),
     (("like", "love", "enjoy"), "likes"),
-    (("work with", "work on", "use", "working with", "working on"), "works_with"),
+    (("work with", "work on", "use", "using", "working with", "working on"), "works_with"),
     (("prefer",), "prefers"),
 )
+_LEADING_CUES = re.compile(
+    r"^(?:(?:actually|correction|no wait|sorry|now|from now on|these days|nowadays|going forward|instead|also|in addition|besides|always)\b[,:]?\s*)+",
+    re.I,
+)
+_LEAD_TASK_TEMP = re.compile(
+    r"^(?P<temp>for (?:this|the) (?:particular |current |one )?(?:task|run)|this time(?: only)?)\b[,:]?\s*",
+    re.I,
+)
+_PREFERRED_RE = re.compile(r"^(?:my\s+)?preferred\s+(?P<cat>[\w ]{1,30}?)\s+(?:is|are)\s+(?P<val>.+)$", re.I)
+_SELF_PREFIX = re.compile(r"^(?:i'm|i am|we're|we are)\s+(?=using\b|working with\b|working on\b)", re.I)
+_SWITCH = re.compile(
+    r"^(?:(?:we|i|they)\s+)?(?:have |'ve )?(?:switched|moved|changed|migrated|upgraded|updated|downgraded)"
+    r"(?:\s+(?:over|the\s+\w+|my\s+\w+|our\s+\w+))?(?: from (?P<old>.+?))? to (?P<new>.+)$",
+    re.I,
+)
+_RETRACT_PHRASE = re.compile(
+    r"^(?:(?:no longer|stopped|quit)\s+(?P<v1>use|using|like|liking|prefer|preferring|work with|working with|drink|"
+    r"drinking|eat|eating|play|playing|watch|watching|listen to|listening to)\s+(?P<w1>.+?)(?:\s+any ?more)?"
+    r"|(?:don't|do not)\s+(?P<v2>use|like|prefer|work with|drink|eat|play|watch|listen to)\s+(?P<w2>.+?)\s+any ?more)$",
+    re.I,
+)
+_BASE_VERB = {
+    "using": "use", "liking": "like", "preferring": "prefer", "working with": "work with", "drinking": "drink",
+    "eating": "eat", "playing": "play", "watching": "watch", "listening to": "listen to",
+}
+_COLUMNS = (
+    "id", "kind", "subject", "predicate", "value", "value_norm", "content", "status", "confidence", "importance",
+    "source", "evidence", "created_at", "updated_at", "last_used_at", "expires_at", "slot", "scope",
+    "superseded_by", "superseded_at", "change_reason", "conflicts_with",
+)
+_UPDATABLE = frozenset(_COLUMNS) - {"id", "kind", "subject", "created_at"}
+_FACT_COLUMNS = (
+    "id, subject, predicate, value, content, source, confidence, importance, evidence, created_at, updated_at, last_used_at, "
+    "status, slot, scope, expires_at, conflicts_with"
+)
+_PLAN_COLUMNS = (
+    "id, subject, predicate, value, value_norm, status, confidence, importance, source, evidence, "
+    "created_at, updated_at, slot, expires_at, superseded_by, conflicts_with"
+)
+_VERBS = {
+    "likes": "like",
+    "dislikes": "dislike",
+    "works_with": "work with",
+    "prefers": "prefer",
+    "note": "told me about",
+    "no_longer": "no longer",
+    "name": "go by",
+    "lives_in": "live in",
+    "works_at": "work at",
+    "job": "work as",
+    "from": "are from",
+}
+_CORRECTION_LEAD = re.compile(r"^(?:no,? )?(?:that's wrong|that is wrong|correction)\b")
+_STANDING = frozenset({"prefers", "dislikes", "works_with", "decision", "likes", "note"})
 
 
 def parse_remember_command(text: str) -> tuple[str, str] | None:
@@ -75,12 +149,40 @@ def parse_remember_command(text: str) -> tuple[str, str] | None:
     rest = text[idx + len(marker) :].strip(" .!?")
     if not rest or rest.lower() == "i":
         return None
+    rest = _LEADING_CUES.sub("", rest)
+    lead_temp = ""
+    m_temp = _LEAD_TASK_TEMP.match(rest)
+    if m_temp:
+        lead_temp = m_temp.group("temp").strip()
+        rest = rest[m_temp.end():].strip()
+    if rest.lower().startswith("i "):
+        rest = rest[2:]
+    rest = _SELF_PREFIX.sub("", rest).strip()
+    if not rest:
+        return None
+    retract = _RETRACT_PHRASE.match(rest)
+    if retract:
+        verb = (retract.group("v1") or retract.group("v2")).lower()
+        return RETRACT, f"{_BASE_VERB.get(verb, verb)} {(retract.group('w1') or retract.group('w2')).strip()}"
+    switch = _SWITCH.match(rest)
+    if switch:
+        new = switch.group("new").strip()
+        val = f"{new} instead of {switch.group('old').strip()}" if switch.group("old") else new
+        return "prefers", f"{val} {lead_temp}".strip() if lead_temp else val
+    pref = _PREFERRED_RE.match(rest)
+    if pref:
+        cat = pref.group("cat").strip().lower()
+        val = pref.group("val").strip()
+        if detect_category(val) != cat:
+            val = f"{val} as my {cat}"
+        return "prefers", f"{val} {lead_temp}".strip() if lead_temp else val
     rest_l = rest.lower()
     for keywords, predicate in _VERB_PREDICATES:
         for kw in keywords:
             if rest_l.startswith(kw + " "):
-                return predicate, rest[len(kw) + 1 :].strip()
-    return "note", rest
+                val = rest[len(kw) + 1 :].strip()
+                return predicate, f"{val} {lead_temp}".strip() if lead_temp else val
+    return "note", f"{rest} {lead_temp}".strip() if lead_temp else rest
 
 
 def passive_memory_enabled() -> bool:
@@ -135,7 +237,7 @@ def extract_passive_facts(text: str) -> list[tuple[str, str]]:
     so "remember that I work at Google" isn't double-counted against the
     passive "i work at" pattern -- a bare "remember" elsewhere in the
     sentence (e.g. "do you remember what I do?") doesn't suppress it."""
-    if "remember that" in text.lower():
+    if "remember that" in text.lower() or _CORRECTION_LEAD.match(text.strip().lower()):
         return []
     found: list[tuple[str, str]] = []
     for pattern, predicate in _PASSIVE_PATTERNS:
@@ -152,10 +254,6 @@ def extract_passive_facts(text: str) -> list[tuple[str, str]]:
             if value:
                 found.append((predicate, value))
     return found
-
-
-def _dedup_key(subject: str, predicate: str, value: str) -> tuple[str, str, str]:
-    return (subject, predicate, value.lower())
 
 
 def _embed_model_name() -> str:
@@ -189,21 +287,138 @@ def _upsert_vector(conn, memory_id: str, text: str, ts: float) -> None:
         pass
 
 
-def _row_to_fact(row: dict, *, include_id: bool = False) -> dict:
+def _row_to_fact(row: dict, history: bool = False) -> dict:
+    created = float(row.get("created_at") or 0.0)
     fact = {
+        "id": row.get("id"),
         "subject": row["subject"],
         "predicate": row["predicate"],
         "value": row["value"],
-        "content": row["content"],
-        "source": row["source"],
-        "confidence": float(row["confidence"]),
-        "importance": float(row["importance"]),
-        "created_at": float(row["created_at"]),
-        "last_used_at": float(row["last_used_at"]) if row["last_used_at"] is not None else float(row["created_at"]),
+        "content": row.get("content") or f"{row['subject']} {row['predicate']} {row['value']}",
+        "source": row.get("source") or "voice",
+        "confidence": float(row["confidence"]) if row.get("confidence") is not None else 1.0,
+        "importance": float(row["importance"]) if row.get("importance") is not None else 0.6,
+        "evidence": row.get("evidence"),
+        "created_at": created,
+        "updated_at": float(row["updated_at"]) if row.get("updated_at") is not None else created,
+        "last_used_at": float(row["last_used_at"]) if row.get("last_used_at") is not None else created,
+        "status": row.get("status") or "confirmed",
+        "slot": row.get("slot") or "",
+        "scope": row.get("scope") or "",
+        "expires_at": float(row["expires_at"]) if row.get("expires_at") is not None else None,
+        "conflicts_with": row.get("conflicts_with"),
     }
-    if include_id:
-        fact["id"] = row["id"]
+    if history:
+        fact["superseded_by"] = row.get("superseded_by")
+        fact["superseded_at"] = float(row["superseded_at"]) if row.get("superseded_at") is not None else None
+        fact["change_reason"] = row.get("change_reason")
+    fact["category"] = classify_memory({**row, **fact})
     return fact
+
+
+def _normalized(entry: dict) -> dict:
+    row = dict(entry)
+    value = str(row.get("value", "")).strip()
+    found = shape(str(row["predicate"]), value)
+    created = float(row.get("created_at") or time.time())
+    row["value"] = value
+    row.setdefault("id", uuid.uuid4().hex)
+    row.setdefault("kind", "fact")
+    row.setdefault("value_norm", value.lower())
+    row.setdefault("content", f"{row['subject']} {row['predicate']} {value}")
+    row.setdefault("source", "voice")
+    row.setdefault("confidence", 1.0)
+    row.setdefault("importance", 0.5)
+    row.setdefault("created_at", created)
+    row.setdefault("last_used_at", created)
+    row.setdefault("updated_at", row.get("last_used_at") or created)
+    row.setdefault("status", "confirmed")
+    row.setdefault("evidence", None)
+    row.setdefault("expires_at", None)
+    if row.get("slot") is None or (not row["slot"] and found.slot):
+        row["slot"] = found.slot
+        if not row.get("scope"):
+            row["scope"] = found.scope
+    if row.get("scope") is None:
+        row["scope"] = found.scope
+    for key in ("superseded_by", "superseded_at", "change_reason", "conflicts_with"):
+        row.setdefault(key, None)
+    return row
+
+
+def _apply_db(conn, changes: Changes) -> None:
+    if changes.insert is not None:
+        row = changes.insert
+        conn.execute(
+            f"INSERT INTO memories ({', '.join(_COLUMNS)}) VALUES ({', '.join('?' * len(_COLUMNS))})",
+            tuple(row.get(c) for c in _COLUMNS),
+        )
+        _upsert_vector(conn, row["id"], _fact_vector_text(row["predicate"], row["value"]), float(row["created_at"]))
+    for row_id, fields in changes.updates.items():
+        names = [k for k in fields if k in _UPDATABLE]
+        if names:
+            conn.execute(
+                f"UPDATE memories SET {', '.join(f'{k} = ?' for k in names)} WHERE id = ?",
+                (*(fields[k] for k in names), row_id),
+            )
+    if changes.deletes:
+        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in changes.deletes])
+
+
+def fact_label(fact: dict) -> str:
+    label = str(fact["predicate"]).replace("_", " ")
+    category = slot_category(fact.get("slot"))
+    return f"{label} ({category.replace('_', ' ')})" if category else label
+
+
+def _guessed(fact: dict) -> bool:
+    status = fact.get("status") or "confirmed"
+    return status == "proposed" or (status == "disputed" and fact.get("source", "voice") not in EXPLICIT_SOURCES)
+
+
+def fact_line(fact: dict, by_id: dict | None = None, now: float | None = None) -> str:
+    line = f"{fact_label(fact)}: {fact['value']}"
+    notes = []
+    status = fact.get("status") or "confirmed"
+    if _guessed(fact):
+        notes.append("inferred, not confirmed")
+    if status == "disputed":
+        older = (by_id or {}).get(fact.get("conflicts_with"))
+        notes.append(f"not settled, they also said {older['value']}" if older else "not settled")
+    if fact.get("expires_at"):
+        notes.append(f"temporary, until {describe_when(fact['expires_at'], now)}")
+    return f"{line} ({'; '.join(notes)})" if notes else line
+
+
+def history_line(entry: dict, labelled: bool = True) -> str:
+    when = describe_day(entry.get("ended_at"))
+    reason = entry.get("change_reason") or ""
+    newer = entry.get("replaced_by")
+    if not entry.get("superseded_by"):
+        tail = f"temporary, ended {when}"
+    elif reason == "correction":
+        tail = f"wrong, corrected to {newer} {when}" if newer else f"wrong, corrected {when}"
+    elif reason == "retracted":
+        tail = f"no longer true since {when}"
+    elif reason in ("user_kept_older", "less_reliable"):
+        tail = f"not accepted, kept {newer}" if newer else "not accepted"
+    else:
+        tail = f"earlier, changed to {newer} {when}" if newer else f"earlier, until {when}"
+    label = fact_label(entry) if labelled else str(entry["predicate"]).replace("_", " ")
+    return f"{label}: {entry['value']} ({tail})"
+
+
+def _phrases(facts: list[dict], by_id: dict) -> str:
+    groups: dict[str, list[str]] = {}
+    for f in facts:
+        value = f["value"]
+        if f.get("status") == "disputed":
+            older = by_id.get(f.get("conflicts_with"))
+            value = f"{value} (or is it still {older['value']}?)" if older else value
+        if f.get("expires_at"):
+            value = f"{value} for now"
+        groups.setdefault(f["predicate"], []).append(value)
+    return "; ".join(f"you {_VERBS.get(p, p)} {', '.join(values)}" for p, values in groups.items())
 
 
 class SemanticMemoryStore:
@@ -217,70 +432,53 @@ class SemanticMemoryStore:
         if self._db is not None:
             ensure_memory_schema(self._db)
             self._facts: list[dict] = []
-            self._index: dict[tuple[str, str, str], int] = {}
         else:
-            self._facts = self._load()
-            self._index = self._build_index()
+            self._facts = [_normalized(e) for e in self._load()]
 
     def _ensure_imported_locked(self) -> None:
         if self._db is None or self._imported_legacy:
             return
-        self._imported_legacy = True
-        if not self._path.exists():
-            return
-        entries = self._load()
-        if entries:
+        if self._path.exists():
+            entries = [_normalized(e) for e in self._load()]
+            if entries:
+                with self._db.transaction() as conn:
+                    for entry in entries:
+                        if not entry["value"]:
+                            continue
+                        existing = conn.execute(
+                            "SELECT id FROM memories WHERE kind = 'fact' AND (id = ? OR (? AND superseded_by IS NULL "
+                            "AND subject = ? AND predicate = ? AND value_norm = ?))",
+                            (
+                                entry["id"], entry.get("superseded_by") is None, entry["subject"],
+                                entry["predicate"], entry["value"].lower(),
+                            ),
+                        ).fetchone()
+                        if existing is not None:
+                            continue
+                        record = MemoryRecord.from_dict(entry)
+                        row = {
+                            **entry,
+                            "kind": "fact",
+                            "value_norm": entry["value"].lower(),
+                            "content": record.content,
+                            "importance": record.importance,
+                            "updated_at": record.last_used_at or record.created_at,
+                            "last_used_at": record.last_used_at,
+                        }
+                        _apply_db(conn, Changes(insert=row))
+            mark_migrated(self._path)
+        pending = self._db.query(
+            "SELECT id, predicate, value, slot FROM memories WHERE kind = 'fact' AND (slot IS NULL OR slot = '')"
+        )
+        reslotted = []
+        for row in pending:
+            found = shape(str(row["predicate"]), str(row["value"]))
+            if row.get("slot") is None or found.slot:
+                reslotted.append((found.slot, found.scope, row["id"]))
+        if reslotted:
             with self._db.transaction() as conn:
-                for entry in entries:
-                    subject = str(entry["subject"])
-                    predicate = str(entry["predicate"])
-                    value = str(entry["value"]).strip()
-                    if not value:
-                        continue
-                    value_norm = value.lower()
-                    existing = conn.execute(
-                        "SELECT id FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
-                        (subject, predicate, value_norm),
-                    ).fetchone()
-                    if existing is not None:
-                        continue
-                    record = MemoryRecord.from_dict(
-                        {**entry, "content": entry.get("content") or f"{subject} {predicate} {value}"}
-                    )
-                    mem_id = uuid.uuid4().hex
-                    conn.execute(
-                        "INSERT INTO memories "
-                        "(id, kind, subject, predicate, value, value_norm, content, status, confidence, "
-                        "importance, source, evidence, created_at, updated_at, last_used_at) "
-                        "VALUES (?, 'fact', ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, NULL, ?, ?, ?)",
-                        (
-                            mem_id,
-                            subject,
-                            predicate,
-                            value,
-                            value_norm,
-                            record.content,
-                            record.confidence,
-                            record.importance,
-                            record.source,
-                            record.created_at,
-                            record.last_used_at or record.created_at,
-                            record.last_used_at,
-                        ),
-                    )
-                    _upsert_vector(
-                        conn,
-                        mem_id,
-                        _fact_vector_text(predicate, value),
-                        float(record.last_used_at or record.created_at),
-                    )
-        mark_migrated(self._path)
-
-    def _build_index(self) -> dict[tuple[str, str, str], int]:
-        return {
-            _dedup_key(f["subject"], f["predicate"], f["value"]): i
-            for i, f in enumerate(self._facts)
-        }
+                conn.executemany("UPDATE memories SET slot = ?, scope = ? WHERE id = ?", reslotted)
+        self._imported_legacy = True
 
     def _load(self) -> list[dict]:
         data = load_jsonl(self._path, [])
@@ -293,11 +491,104 @@ class SemanticMemoryStore:
             facts.append(entry)
         return facts
 
-    def _save(self) -> None:
+    def _save(self, rows: list[dict] | None = None) -> None:
         """Full rewrite -- only for operations that touch/remove existing
-        facts (duplicate-touch, forget*). A genuinely new fact appends
-        instead; see remember()."""
-        save_jsonl_atomic(self._path, self._facts)
+        facts. A genuinely new fact appends instead; see remember()."""
+        save_jsonl_atomic(self._path, self._facts if rows is None else rows)
+
+    def _apply_json(self, changes: Changes) -> None:
+        next_facts = [dict(f) for f in self._facts]
+        if changes.deletes:
+            next_facts = [f for f in next_facts if f["id"] not in changes.deletes]
+        if changes.updates:
+            by_id = {f["id"]: f for f in next_facts}
+            for row_id, fields in changes.updates.items():
+                if row_id in by_id:
+                    by_id[row_id].update(fields)
+        if changes.insert is not None:
+            next_facts.append(dict(changes.insert))
+        if changes.rewrites:
+            self._save(next_facts)
+        elif changes.insert is not None:
+            append_jsonl(self._path, changes.insert)
+        self._facts = next_facts
+
+    def _db_rows(self, conn, subject: str | None) -> list[dict]:
+        if subject is None:
+            cursor = conn.execute("SELECT * FROM memories WHERE kind = 'fact' ORDER BY rowid ASC")
+        else:
+            cursor = conn.execute(
+                "SELECT * FROM memories WHERE kind = 'fact' AND subject = ? ORDER BY rowid ASC", (subject,)
+            )
+        return [dict(r) for r in cursor.fetchall()]
+
+    def _mutate(self, subject: str | None, plan, predicates: frozenset[str] | None = None):
+        with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                with self._db.transaction() as conn:
+                    if predicates is None:
+                        rows = self._db_rows(conn, subject)
+                    else:
+                        marks = ", ".join("?" * len(predicates))
+                        rows = [
+                            dict(r)
+                            for r in conn.execute(
+                                f"SELECT {_PLAN_COLUMNS} FROM memories WHERE kind = 'fact' AND subject = ? "
+                                f"AND superseded_by IS NULL AND predicate IN ({marks}) ORDER BY rowid ASC",
+                                (subject, *sorted(predicates)),
+                            ).fetchall()
+                        ]
+                    result, changes = plan(rows)
+                    _apply_db(conn, changes)
+                return result
+            rows = [
+                f for f in self._facts
+                if (subject is None or f["subject"] == subject)
+                and (predicates is None or (f["predicate"] in predicates and not f.get("superseded_by")))
+            ]
+            result, changes = plan(rows)
+            self._apply_json(changes)
+            return result
+
+    def _rows(self, subject: str | None) -> list[dict]:
+        with self._lock:
+            if self._db is not None:
+                self._ensure_imported_locked()
+                if subject is None:
+                    return self._db.query("SELECT * FROM memories WHERE kind = 'fact' ORDER BY rowid ASC")
+                return self._db.query(
+                    "SELECT * FROM memories WHERE kind = 'fact' AND subject = ? ORDER BY rowid ASC", (subject,)
+                )
+            return [dict(f) for f in self._facts if subject is None or f["subject"] == subject]
+
+    def learn(
+        self,
+        predicate: str,
+        value: str,
+        subject: str = "user",
+        source: str = "voice",
+        confidence: float = 1.0,
+        importance: float = 0.6,
+        now: float | None = None,
+        said: str | None = None,
+        correction: bool = False,
+    ) -> Resolution:
+        ts = now if now is not None else time.time()
+        resolution = self._mutate(
+            subject,
+            lambda rows: plan_learn(
+                rows, predicate, value, subject=subject, source=source, confidence=confidence,
+                importance=importance, said=said, correction=correction, now=ts,
+            ),
+            relevant_predicates(predicate),
+        )
+        if resolution.outcome != "blank" and resolution.outcome != "duplicate":
+            debug_log.log(
+                "memory", action="semantic_remember", subject=subject, predicate=predicate,
+                value=resolution.value, outcome=resolution.outcome,
+            )
+        return resolution
 
     def remember(
         self,
@@ -308,194 +599,164 @@ class SemanticMemoryStore:
         confidence: float = 1.0,
         importance: float = 0.6,
         now: float | None = None,
+        said: str | None = None,
     ) -> bool:
         """Adds a new fact, or refreshes (touches) an identical existing one
         instead of duplicating it. Returns True for a genuinely new fact."""
-        value = value.strip()
-        if not value:
-            return False
-        ts = now if now is not None else time.time()
-        if self._db is not None:
-            with self._lock:
-                self._ensure_imported_locked()
-                value_norm = value.lower()
-                with self._db.transaction() as conn:
-                    existing = conn.execute(
-                        "SELECT id FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
-                        (subject, predicate, value_norm),
-                    ).fetchone()
-                    if existing is not None:
-                        conn.execute(
-                            "UPDATE memories SET last_used_at = ?, updated_at = ? WHERE id = ?",
-                            (ts, ts, existing["id"]),
-                        )
-                        return False
-                    mem_id = uuid.uuid4().hex
-                    content = f"{subject} {predicate} {value}"
-                    conn.execute(
-                        "INSERT INTO memories "
-                        "(id, kind, subject, predicate, value, value_norm, content, status, confidence, "
-                        "importance, source, evidence, created_at, updated_at, last_used_at) "
-                        "VALUES (?, 'fact', ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, NULL, ?, ?, ?)",
-                        (
-                            mem_id,
-                            subject,
-                            predicate,
-                            value,
-                            value_norm,
-                            content,
-                            confidence,
-                            importance,
-                            source,
-                            ts,
-                            ts,
-                            ts,
-                        ),
-                    )
-                    _upsert_vector(conn, mem_id, _fact_vector_text(predicate, value), ts)
-            debug_log.log("memory", action="semantic_remember", subject=subject, predicate=predicate, value=value)
-            return True
-        with self._lock:
-            key = _dedup_key(subject, predicate, value)
-            idx = self._index.get(key)
-            if idx is not None:
-                entry = self._facts[idx]
-                record = MemoryRecord.from_dict(entry)
-                record.touch(now)
-                entry.update(record.to_dict())
-                self._save()
-                return False
-            record = MemoryRecord(
-                content=f"{subject} {predicate} {value}",
-                source=source,
-                confidence=confidence,
-                importance=importance,
-                created_at=ts,
-                last_used_at=ts,
-            )
-            entry = {"subject": subject, "predicate": predicate, "value": value, **record.to_dict()}
-            self._index[key] = len(self._facts)
-            self._facts.append(entry)
-            append_jsonl(self._path, entry)
-        debug_log.log("memory", action="semantic_remember", subject=subject, predicate=predicate, value=value)
-        return True
+        return self.learn(predicate, value, subject, source, confidence, importance, now, said).stored
 
-    def facts(self, subject: str = "user") -> list[dict]:
+    def correct(self, predicate: str, value: str, subject: str = "user", said: str | None = None) -> Resolution:
+        return self.learn(predicate, value, subject, source="correction", said=said, correction=True)
+
+    def resolve_conflict(self, fact_id: str, choice: str, subject: str = "user") -> tuple[str, str] | None:
+        return self._mutate(subject, lambda rows: plan_resolve(rows, fact_id, choice))
+
+    def end_latest_preference(
+        self, subject: str = "user", now: float | None = None, within_s: float = 86400.0
+    ) -> tuple[str, tuple[str, ...]] | None:
+        ts = time.time() if now is None else now
+
+        def plan(rows):
+            standing = [
+                r for r in rows
+                if r.get("predicate") in _STANDING and is_active(r, ts) and r.get("expires_at") is None
+                and (r.get("predicate") != "note" or "@" in str(r.get("slot") or ""))
+                and float(r.get("created_at") or 0.0) >= ts - within_s
+            ]
+            if not standing:
+                return None, Changes()
+            target = max(standing, key=lambda r: float(r.get("created_at") or 0.0))
+            changes = plan_expire(rows, target["id"], ts)
+            restored = tuple(
+                r["value"] for r in rows if r["id"] in changes.updates and r["id"] != target["id"]
+            )
+            return (str(target["value"]), restored), changes
+
+        return self._mutate(subject, plan)
+
+    def facts(self, subject: str = "user", predicates: frozenset[str] | None = None) -> list[dict]:
+        now = time.time()
         with self._lock:
             if self._db is not None:
                 self._ensure_imported_locked()
+                wanted = sorted(predicates) if predicates is not None else []
+                only = f"AND predicate IN ({', '.join('?' * len(wanted))}) " if wanted else ""
+                if predicates is not None and not wanted:
+                    return []
                 rows = self._db.query(
-                    "SELECT id, subject, predicate, value, content, source, confidence, importance, "
-                    "created_at, last_used_at FROM memories WHERE kind = 'fact' AND subject = ? ORDER BY rowid ASC",
-                    (subject,),
+                    f"SELECT {_FACT_COLUMNS} FROM memories WHERE kind = 'fact' AND subject = ? {only}"
+                    "AND superseded_by IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY rowid ASC",
+                    (subject, *wanted, now),
                 )
                 return [_row_to_fact(r) for r in rows]
-            return [dict(f) for f in self._facts if f["subject"] == subject]
+            return [
+                {**f, "category": classify_memory(f, now)}
+                for f in self._facts
+                if f["subject"] == subject and is_active(f, now) and (predicates is None or f["predicate"] in predicates)
+            ]
 
     def all_facts(self) -> list[dict]:
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                rows = self._db.query(
-                    "SELECT id, subject, predicate, value, content, source, confidence, importance, "
-                    "created_at, last_used_at FROM memories WHERE kind = 'fact' ORDER BY rowid ASC"
-                )
-                return [_row_to_fact(r, include_id=True) for r in rows]
-            return [dict(f) for f in self._facts]
+        now = time.time()
+        return [{**_row_to_fact(r, history=True), "active": is_active(r, now)} for r in self._rows(None)]
+
+    def history(self, subject: str = "user", predicate: str | None = None) -> list[dict]:
+        now = time.time()
+        rows = self._rows(subject)
+        by_id = {r["id"]: r for r in rows}
+        out = []
+        for row in rows:
+            if is_active(row, now) or (predicate is not None and row["predicate"] != predicate):
+                continue
+            entry = _row_to_fact(row, history=True)
+            newer = by_id.get(row.get("superseded_by"))
+            entry["replaced_by"] = newer["value"] if newer else None
+            entry["new_status"] = (newer.get("status") or "confirmed") if newer else "expired"
+            entry["ended_at"] = entry["superseded_at"] or entry["expires_at"]
+            entry["conflict_id"] = entry.get("conflicts_with") or (
+                newer["id"]
+                if newer and entry.get("change_reason") in ("user_confirmed_change", "user_kept_older", "contradicted")
+                else None
+            )
+            out.append(entry)
+        out.sort(key=lambda e: e["ended_at"] or 0.0)
+        return out
+
+    def current(
+        self, predicate: str, category: str = "", scope: str = "", subject: str = "user", *, include_temporary: bool = True
+    ) -> str | None:
+        wanted = canon(scope) if scope else ""
+        best, best_rank = None, None
+        for i, f in enumerate(self.facts(subject)):
+            if not include_temporary and f.get("expires_at"):
+                continue
+            same_pred = f["predicate"] == predicate
+            temp_override = (
+                include_temporary
+                and predicate == "prefers"
+                and f["predicate"] in USE_FAMILY
+                and bool(f.get("expires_at"))
+            )
+            if not (same_pred or temp_override):
+                continue
+            if category and slot_category(f.get("slot")) != category:
+                continue
+            own = f.get("scope") or ""
+            fit = 2 if wanted and own == wanted else (1 if not own else 0)
+            if fit == 0:
+                continue
+            trust = 3 if f.get("expires_at") else {"confirmed": 2, "disputed": 1}.get(f.get("status"), 0)
+            rank = (fit, trust, i)
+            if best_rank is None or rank > best_rank:
+                best, best_rank = f, rank
+        return best["value"] if best is not None else None
 
     def facts_for(self, predicate: str, subject: str = "user") -> list[str]:
         return [f["value"] for f in self.facts(subject) if f["predicate"] == predicate]
 
     def forget(self, predicate: str, value: str | None = None, subject: str = "user") -> int:
-        """Removes matching fact(s); `value=None` clears every fact under
-        `predicate`. Returns how many were removed."""
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                with self._db.transaction() as conn:
-                    if value is None:
-                        cur = conn.execute(
-                            "DELETE FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ?",
-                            (subject, predicate),
-                        )
-                    else:
-                        cur = conn.execute(
-                            "DELETE FROM memories WHERE kind = 'fact' AND subject = ? AND predicate = ? AND value_norm = ?",
-                            (subject, predicate, value.lower()),
-                        )
-                    return int(cur.rowcount)
-            before = len(self._facts)
-            self._facts = [
-                f
-                for f in self._facts
-                if not (
-                    f["subject"] == subject
-                    and f["predicate"] == predicate
-                    and (value is None or f["value"].lower() == value.lower())
-                )
+        """Removes matching fact(s), their history included; `value=None`
+        clears every fact under `predicate`. Returns how many were removed."""
+        wanted = value.lower().strip() if value is not None else None
+
+        def plan(rows):
+            ids = [
+                r["id"] for r in rows
+                if r["predicate"] == predicate and (wanted is None or str(r["value"]).lower().strip() == wanted)
             ]
-            removed = before - len(self._facts)
-            if removed:
-                self._index = self._build_index()
-                self._save()
-        return removed
+            changes = plan_delete(rows, ids)
+            return len(changes.deletes), changes
+
+        return self._mutate(subject, plan)
 
     def forget_all(self, subject: str = "user") -> int:
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                with self._db.transaction() as conn:
-                    cur = conn.execute(
-                        "DELETE FROM memories WHERE kind = 'fact' AND subject = ?",
-                        (subject,),
-                    )
-                    return int(cur.rowcount)
-            before = len(self._facts)
-            self._facts = [f for f in self._facts if f["subject"] != subject]
-            removed = before - len(self._facts)
-            if removed:
-                self._index = self._build_index()
-                self._save()
-        return removed
+        def plan(rows):
+            return len(rows), Changes(deletes={r["id"] for r in rows})
+
+        return self._mutate(subject, plan)
 
     def correct_last(self, new_value: str, subject: str = "user") -> tuple[str, str] | None:
         """Replace the value of the most recently added fact ("that's wrong,
-        it's X"), keeping its predicate. Returns (predicate, old value)."""
+        it's X"), keeping its predicate; the wrong value stays as history.
+        Returns (predicate, old value)."""
         new_value = new_value.strip()
         if not new_value:
             return None
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                with self._db.transaction() as conn:
-                    row = conn.execute(
-                        "SELECT id, predicate, value FROM memories "
-                        "WHERE kind = 'fact' AND subject = ? ORDER BY rowid DESC LIMIT 1",
-                        (subject,),
-                    ).fetchone()
-                    if row is None:
-                        return None
-                    old = row["value"]
-                    predicate = row["predicate"]
-                    now = time.time()
-                    conn.execute(
-                        "UPDATE memories SET value = ?, value_norm = ?, content = ?, last_used_at = ?, updated_at = ? "
-                        "WHERE id = ?",
-                        (new_value, new_value.lower(), f"{subject} {predicate} {new_value}", now, now, row["id"]),
-                    )
-                    _upsert_vector(conn, row["id"], _fact_vector_text(predicate, new_value), now)
-                    return predicate, old
-            for i in range(len(self._facts) - 1, -1, -1):
-                fact = self._facts[i]
-                if fact["subject"] == subject:
-                    old = fact["value"]
-                    fact["value"] = new_value
-                    fact["content"] = f"{subject} {fact['predicate']} {new_value}"
-                    fact["last_used_at"] = time.time()
-                    self._index = self._build_index()
-                    self._save()
-                    return fact["predicate"], old
-        return None
+
+        def plan(rows):
+            now = time.time()
+            live = [r for r in rows if is_active(r, now)]
+            if not live:
+                return None, Changes()
+            target = live[-1]
+            resolution, changes = plan_learn(
+                rows, target["predicate"], new_value, subject=subject, source="voice",
+                correction=True, target_id=target["id"], now=now,
+            )
+            if resolution.outcome == "blank":
+                return None, Changes()
+            return (target["predicate"], target["value"]), changes
+
+        return self._mutate(subject, plan)
 
     def forget_matching(self, term: str, subject: str = "user") -> int:
         """Removes every fact whose predicate or value mentions `term`
@@ -503,91 +764,52 @@ class SemanticMemoryStore:
         needle = term.strip().lower()
         if not needle:
             return 0
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                rows = self._db.query(
-                    "SELECT id, predicate, value FROM memories WHERE kind = 'fact' AND subject = ?",
-                    (subject,),
-                )
-                ids = [
-                    r["id"]
-                    for r in rows
-                    if r["id"].lower() == needle or needle in f"{r['predicate']} {r['value']}".lower()
-                ]
-                if ids:
-                    with self._db.transaction() as conn:
-                        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in ids])
-                return len(ids)
-            before = len(self._facts)
-            self._facts = [
-                f for f in self._facts
-                if not (f["subject"] == subject and needle in f"{f['predicate']} {f['value']}".lower())
+
+        def plan(rows):
+            ids = [
+                r["id"] for r in rows
+                if str(r["id"]).lower() == needle or needle in f"{r['predicate']} {r['value']}".lower()
             ]
-            removed = before - len(self._facts)
-            if removed:
-                self._index = self._build_index()
-                self._save()
-        return removed
+            changes = plan_delete(rows, ids)
+            return len(changes.deletes), changes
+
+        return self._mutate(subject, plan)
 
     def forget_last(self, subject: str = "user") -> str | None:
         """Removes the most recently added fact for `subject` -- "forget
-        this" (Section 21 of the plan): a quick undo right after telling
-        Nikki something (or after passive extraction picked something up)
-        without needing to name the exact predicate/value. Facts are
-        append-only in remember(), so the last matching entry in list order
-        is the most recently added one. Returns a short "predicate value"
-        description of what was removed, or None if there was nothing to
+        this": a quick undo right after telling Nikki something. Returns a
+        short "predicate value" description, or None if there was nothing to
         forget."""
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                with self._db.transaction() as conn:
-                    row = conn.execute(
-                        "SELECT id, predicate, value FROM memories "
-                        "WHERE kind = 'fact' AND subject = ? ORDER BY rowid DESC LIMIT 1",
-                        (subject,),
-                    ).fetchone()
-                    if row is None:
-                        return None
-                    conn.execute("DELETE FROM memories WHERE id = ?", (row["id"],))
-                    return f"{row['predicate']} {row['value']}"
-            for i in range(len(self._facts) - 1, -1, -1):
-                if self._facts[i]["subject"] == subject:
-                    removed = self._facts.pop(i)
-                    self._index = self._build_index()
-                    self._save()
-                    return f"{removed['predicate']} {removed['value']}"
-        return None
+
+        def plan(rows):
+            if not rows:
+                return None, Changes()
+            last = rows[-1]
+            return f"{last['predicate']} {last['value']}", plan_delete(rows, [last["id"]])
+
+        return self._mutate(subject, plan)
 
     def prune_stale(self, max_unused_s: float = _DEFAULT_MAX_UNUSED_S, now: float | None = None) -> int:
         """Retention policy: drops low-importance facts nobody's referenced
         in `max_unused_s` -- "avoid storing every event forever" without
         losing anything the user actually cares about (importance stays
         high for most directly-told facts; see is_stale())."""
-        with self._lock:
-            if self._db is not None:
-                self._ensure_imported_locked()
-                rows = self._db.query(
-                    "SELECT id, content, source, confidence, importance, created_at, last_used_at "
-                    "FROM memories WHERE kind = 'fact'"
-                )
-                stale_ids = [
-                    r["id"]
-                    for r in rows
-                    if is_stale(MemoryRecord.from_dict(r), max_unused_s, now=now)
-                ]
-                if stale_ids:
-                    with self._db.transaction() as conn:
-                        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in stale_ids])
-                return len(stale_ids)
-            before = len(self._facts)
-            self._facts = [f for f in self._facts if not is_stale(MemoryRecord.from_dict(f), max_unused_s, now=now)]
-            removed = before - len(self._facts)
-            if removed:
-                self._index = self._build_index()
-                self._save()
-        return removed
+
+        def plan(rows):
+            ids = {r["id"] for r in rows}
+            stale = {
+                r["id"]
+                for r in rows
+                if (not r.get("superseded_by") or r["superseded_by"] not in ids)
+                and is_stale(MemoryRecord.from_dict(r), max_unused_s, now=now)
+            }
+            changes = Changes(deletes=stale)
+            for r in rows:
+                if r["id"] not in stale and r.get("conflicts_with") in stale:
+                    changes.update(r["id"], conflicts_with=None, status="confirmed")
+            return len(stale), changes
+
+        return self._mutate(None, plan)
 
     def describe(self, subject: str = "user") -> str:
         """A short spoken summary of known facts, or an honest "nothing yet"
@@ -595,18 +817,13 @@ class SemanticMemoryStore:
         facts = self.facts(subject)
         if not facts:
             return "I don't have anything remembered about you yet."
-        by_predicate: dict[str, list[str]] = {}
-        for f in facts:
-            by_predicate.setdefault(f["predicate"], []).append(f["value"])
-        phrases = []
-        for predicate, values in by_predicate.items():
-            verb_map = {
-                "likes": "like",
-                "dislikes": "dislike",
-                "works_with": "work with",
-                "prefers": "prefer",
-                "note": "told me about",
-            }
-            verb = verb_map.get(predicate, predicate)
-            phrases.append(f"you {verb} {', '.join(values)}")
-        return "Here's what I remember: " + "; ".join(phrases) + "."
+        by_id = {f["id"]: f for f in facts}
+        told = [f for f in facts if not _guessed(f)]
+        guessed = [f for f in facts if _guessed(f)]
+        parts = []
+        if told:
+            parts.append("Here's what I remember: " + _phrases(told, by_id) + ".")
+        if guessed:
+            lead = "I've also picked up, but you haven't confirmed: " if told else "I've picked up, but you haven't confirmed: "
+            parts.append(lead + _phrases(guessed, by_id) + ".")
+        return " ".join(parts)

@@ -173,11 +173,22 @@ class Agenda:
         """Drop what was just said. (The speech itself is counted by
         note_unprompted, from the one path that speaks it.)"""
         pids = {p.pid for p in proposals}
+        if not pids:
+            return
         with self._lock:
             self._pending = [p for p in self._pending if p.pid not in pids]
             self._held_once -= pids
             self.stats["delivered"] += 1
             self.stats["merged"] += len(pids) - 1
+
+    def drop_proposals(self, proposals) -> None:
+        """Drop stale or invalidated proposals without counting them as delivered."""
+        pids = {p.pid for p in proposals}
+        if not pids:
+            return
+        with self._lock:
+            self._pending = [p for p in self._pending if p.pid not in pids]
+            self._held_once -= pids
 
     def note_unprompted(self, now: float | None = None) -> None:
         """One unprompted line was spoken (a delivery, or an in-the-moment

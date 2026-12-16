@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional
 
 from nikki.core.mcp.connection_manager import ConnectionManager
 from nikki.core.mcp.server_config import MCPServerConfig
+from nikki.core.redact import redact_text
 
 SERVER_MODULE = "nikki.core.mcp.servers.agent_browser_server"
 
@@ -74,7 +75,7 @@ class AgentServerLink:
             fut.cancel()
             return {"ok": False, "error": "timeout", "for_model": f"{tool} took longer than {timeout_s:.0f} seconds."}
         except Exception as exc:
-            return {"ok": False, "error": "server_error", "for_model": f"The browser helper failed: {exc}"}
+            return {"ok": False, "error": "server_error", "for_model": f"The browser helper failed: {redact_text(str(exc))}"}
         try:
             data = json.loads(raw)
         except (TypeError, ValueError):

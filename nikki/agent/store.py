@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional
 from nikki.core import audit
 from nikki.core.db import Database
 from nikki.core.db import shared as shared_database
+from nikki.core.redact import redact_text
 
 SCHEMA_VERSION = 1
 COMPONENT = "agent"
@@ -146,7 +147,7 @@ class AgentStore:
                 vals.append(canonical(value))
             elif key == "result_summary":
                 cols.append("result_summary = ?")
-                vals.append(_clip(value, 2000))
+                vals.append(_clip(redact_text(str(value)) if value is not None else value, 2000))
             else:
                 cols.append(f"{key} = ?")
                 vals.append(value)
@@ -227,6 +228,22 @@ class AgentStore:
             )
         return event_id
 
+    def reserve_event(self, event_id: str, guarded: bool) -> list[str]:
+        """Claim before invoking a tool. Interrupted executions remain reserved on restart."""
+        with self.database.transaction() as conn:
+            row = conn.execute("SELECT * FROM agent_action_events WHERE id = ?", (event_id,)).fetchone()
+            if not row or row["status"] != "started":
+                raise ValueError("Action event is missing or already claimed")
+            prior = [item["id"] for item in conn.execute(
+                "SELECT id FROM agent_action_events WHERE task_id=? AND adapter=? AND arguments_hash=? "
+                "AND id != ? AND status IN ('executing','done','failed','requires_verification',"
+                "'partially_succeeded','timed_out') ORDER BY seq",
+                (row["task_id"], row["adapter"], row["arguments_hash"], event_id),
+            )]
+            if not guarded or not prior:
+                conn.execute("UPDATE agent_action_events SET status='executing' WHERE id=?", (event_id,))
+            return prior
+
     def finish_event(
         self,
         event_id: str,
@@ -235,11 +252,13 @@ class AgentStore:
         result_summary: Optional[str] = None,
         error: Optional[str] = None,
     ) -> None:
+        safe_summary = redact_text(result_summary) if result_summary is not None else None
+        safe_error = redact_text(error) if error is not None else None
         with self._lock:
             self._db.execute(
                 "UPDATE agent_action_events SET status = ?, verdict = ?, result_summary = ?, error_message = ?,"
                 " completed_at = ? WHERE id = ?",
-                (status, verdict, _clip(result_summary), _clip(error), self._now(), event_id),
+                (status, verdict, _clip(safe_summary), _clip(safe_error), self._now(), event_id),
             )
             row = self._db.execute(
                 "SELECT task_id, adapter, tool_name, arguments_hash, action_class FROM agent_action_events WHERE id = ?",
@@ -253,7 +272,7 @@ class AgentStore:
                 risk=row["action_class"],
                 args={"adapter": row["adapter"], "args_hash": row["arguments_hash"][:16]},
                 outcome=verdict or status,
-                detail=_clip(error, 300),
+                detail=_clip(safe_error, 300),
                 task_id=row["task_id"],
             )
 

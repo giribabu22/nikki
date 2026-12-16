@@ -1,5 +1,6 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -327,6 +328,63 @@ def test_a_new_reminder_request_is_not_taken_as_the_answer(env):
     commands.handle("remind me to buy milk at 5 pm", None, env.state)
 
     assert [(r["what"], r["due"]) for r in _rows(env)] == [("buy milk", "2026-12-16T17:00:00")]
+
+
+@pytest.mark.parametrize("phrase, due", [
+    ("on December 25th, 2026 at 5 PM", datetime(2026, 12, 25, 17)),
+    ("25 Dec 2026 at 17:30", datetime(2026, 12, 25, 17, 30)),
+    ("at midnight on January 1", datetime(2027, 1, 1)),
+    ("day after tomorrow at noon", datetime(2026, 12, 18, 12)),
+    ("on 29th February 2028 at 09:30", datetime(2028, 2, 29, 9, 30)),
+])
+def test_calendar_request_preserves_task(phrase, due):
+    what, when = reminders.parse_request(f"remind me {phrase} to call Rahul", WED_4PM)
+    assert (what, when.status, when.due_at) == ("call Rahul", EXACT, due)
+
+
+@pytest.mark.parametrize("phrase", ["February 30, 2027", "Dec 10 2026", "29 Feb 2027"])
+def test_invalid_calendar_date_does_not_fall_back_to_clock(env, phrase):
+    commands.handle(f"remind me to call Rahul on {phrase} at 5 pm", None, env.state)
+    assert _rows(env) == []
+    assert env.state.threads.active().kind == threads.REMINDER_TIME
+
+
+def test_named_date_follow_up(env):
+    commands.handle("remind me to call Rahul on December 25", None, env.state)
+    assert _rows(env) == []
+    commands.handle("at 09:30", None, env.state)
+    assert [(r["what"], r["due"]) for r in _rows(env)] == [("call Rahul", "2026-12-25T09:30:00")]
+
+
+def test_aware_clock_and_utc_date_boundary():
+    india = timezone(timedelta(hours=5, minutes=30))
+    now = WED_4PM.replace(tzinfo=india)
+    assert reminders.parse_when("tomorrow at noon", now).due_at == datetime(2026, 12, 17, 12, tzinfo=india)
+    what, when = reminders.parse_request("remind me on Dec 25 at 23:00 UTC to call Rahul", now)
+    assert what == "call Rahul"
+    assert when.due_at.isoformat() == "2026-12-26T04:30:00+05:30"
+
+
+def test_explicit_offsets_and_ambiguous_zones():
+    now = WED_4PM.replace(tzinfo=timezone.utc)
+    assert reminders.parse_when("tomorrow at 09:00 UTC+05:30", now).due_at.hour == 3
+    assert reminders.parse_when("at 5 PM GMT-4", now).due_at.hour == 21
+    assert reminders.parse_when("at 5 PM IST", now).status == INVALID
+    assert reminders.parse_when("at 5 PM UTC+05:60", now).status == INVALID
+
+
+def test_dst_transition_times(tmp_path):
+    try:
+        eastern = ZoneInfo("America/New_York")
+    except ZoneInfoNotFoundError:
+        pytest.skip("No system timezone database")
+    now = datetime(2027, 3, 14, 1, 30, tzinfo=eastern)
+    assert reminders.parse_when("today at 2:30 AM", now).status == INVALID
+    assert reminders.parse_when("November 7 at 1:30 AM", now).status == INVALID
+    assert reminders.parse_when("in an hour", now).due_at.isoformat() == "2027-03-14T03:30:00-04:00"
+    store = ReminderStore(path=tmp_path / "r.json", fired_path=tmp_path / "f.json")
+    store.add("call Rahul", timedelta(hours=1), now=now)
+    assert store.pending(now=now)[0]["due"].isoformat() == "2027-03-14T03:30:00-04:00"
 
 
 def test_an_explicit_date_and_time_creates_one_reminder_straight_away(env):

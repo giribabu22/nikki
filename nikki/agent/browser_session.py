@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from nikki.agent import net_guard, page_scripts
+from nikki.core.lifecycle import State, lifecycle
 from nikki.agent.danger import danger_reasons
 from nikki.agent.egress_proxy import EgressProxy
+from nikki.core.child_env import child_env
 
 _BUNDLED = ("chromium", "bundled", "playwright")
 _NAV_TIMEOUT_MS = 20_000
@@ -283,6 +285,12 @@ class AgentBrowser:
         return BrowserGone()
 
     async def ensure(self):
+        if self.started:
+            return await self._ensure_session()
+        with lifecycle.operation("agent_browser", State.INITIALIZING, State.RUNNING):
+            return await self._ensure_session()
+
+    async def _ensure_session(self):
         if self.context is not None and self._gone:
             reported = self._gone_reported
             await self._reset()
@@ -412,10 +420,13 @@ class AgentBrowser:
             await asyncio.to_thread(
                 browser_install.ensure_chromium, getattr(self._pw.chromium, "executable_path", None)
             )
+        opts["env"] = child_env(nikki_settings=False)
         return await self._pw.chromium.launch_persistent_context(**opts)
 
     def _mark_gone(self) -> None:
         self._gone = True
+        if self.context is not None:
+            lifecycle.set("agent_browser", State.FAILED)
         self.epoch += 1
 
     def _watch(self, page) -> None:
@@ -520,7 +531,8 @@ class AgentBrowser:
         self._gone = False
 
     async def close(self) -> None:
-        await self._reset()
+        with lifecycle.operation("agent_browser", State.STOPPING, State.STOPPED):
+            await self._reset()
 
     def page(self):
         if self.context is not None and self._gone:

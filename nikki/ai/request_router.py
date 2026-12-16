@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 import requests
 
 from nikki.core import debug_log, settings
+from nikki.core.child_env import child_env
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 BUDGET_S = 3.0
@@ -124,6 +125,7 @@ def gpu_free_mb() -> int:
         out = subprocess.run(
             [exe, "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=3, creationflags=flags,
+            env=child_env(nikki_settings=False),
         ).stdout
         return max(int(line.strip()) for line in out.splitlines() if line.strip())
     except Exception:
@@ -320,6 +322,9 @@ _ALWAYS_FAST_INTENTS = frozenset({
     "AGENT_GO_BACK",
     "AGENT_STEER",
     "AGENT_NEXT_TASK",
+    "PREFERENCE_STATEMENT",
+    "RECALL_PREFERENCE",
+    "EXPLAIN_PREFERENCE",
 })
 
 

@@ -24,6 +24,8 @@ from pathlib import Path
 import requests
 
 from nikki.core import debug_log, resources
+from nikki.core.lifecycle import State, lifecycle
+from nikki.core.child_env import child_env
 from nikki.core.config import DATA_DIR
 
 _DEFAULT_MODEL = "gemma4-e2b"
@@ -102,13 +104,17 @@ def mark_unhealthy() -> None:
     routing to it until the next health check says otherwise."""
     if _ready.is_set():
         _ready.clear()
+        lifecycle.set("local_model", State.DEGRADED)
         debug_log.log("local_brain", action="health", status="not_ready")
     _recheck.set()
 
 
 def _watch() -> None:
     while True:
+        revision = lifecycle.get("local_model")
         healthy = _healthy()
+        if revision.state not in (State.STOPPING, State.STOPPED) and healthy != _ready.is_set():
+            lifecycle.set("local_model", State.RUNNING if healthy else State.DEGRADED, expected=revision.revision)
         if healthy != _ready.is_set():
             (_ready.set if healthy else _ready.clear)()
             debug_log.log("local_brain", action="health", status="ready" if healthy else "not_ready")
@@ -175,12 +181,20 @@ def start() -> bool:
     with _lock:
         if _process is not None and _process.poll() is None:
             return True
+    with lifecycle.operation("local_model", State.INITIALIZING, State.INITIALIZING):
+        return _start_server()
+
+
+def _start_server():
+    global _process, _log_handle
     if _healthy():
+        lifecycle.set("local_model", State.RUNNING)
         print(f"Nikki: using the local brain already running on {base_url()}", flush=True)
         _ensure_watcher()
         return True
     problem = _missing_requirement()
     if problem:
+        lifecycle.set("local_model", State.FAILED)
         print(f"Nikki: local brain not started -- {problem}", flush=True)
         debug_log.log("local_brain", action="start", status="unavailable")
         return False
@@ -199,7 +213,13 @@ def start() -> bool:
         _rotate_log()
         _log_handle = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
         _log_handle.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} starting: {' '.join(cmd[1:])}\n")
-        _process = subprocess.Popen(cmd, stdout=_log_handle, stderr=subprocess.STDOUT, creationflags=flags)
+        _process = subprocess.Popen(
+            cmd,
+            stdout=_log_handle,
+            stderr=subprocess.STDOUT,
+            creationflags=flags,
+            env=child_env(nikki_settings=True),
+        )
     print(f"Nikki: loading the local brain ({model_id()} on {_device()}) in the background...", flush=True)
     debug_log.log("local_brain", action="start", status="started", model=model_id(), device=_device())
     _ensure_watcher()
@@ -217,6 +237,11 @@ def _rotate_log() -> None:
 def stop() -> None:
     """Stop the server this process started (one it merely reused is left
     alone). Called at exit; the server also exits on its own if Nikki dies."""
+    with lifecycle.operation("local_model", State.STOPPING, State.STOPPED):
+        _stop_server()
+
+
+def _stop_server():
     global _process, _log_handle
     with _lock:
         process, _process = _process, None

@@ -10,6 +10,7 @@ _load_model/_load_or_bootstrap_voice are monkeypatched so no real model
 loads; model.generate and _player.play/_player.wait are monkeypatched per-test to
 simulate the failure being exercised.
 """
+import queue
 import threading
 import time
 
@@ -35,8 +36,14 @@ def _fast_worker_setup(monkeypatch):
     monkeypatch.setattr(tts, "_load_model", lambda: _FakeModel())
     monkeypatch.setattr(tts, "_load_or_bootstrap_voice", lambda model: object())
     monkeypatch.setattr(tts, "_worker_thread", None)
+    # Do not leave a test worker consuming another test's queued speech.
+    work = queue.Queue()
+    monkeypatch.setattr(tts, "_queue", work)
     yield
-    tts._worker_thread = None
+    if tts._worker_thread is not None:
+        work.put(None)
+        tts._worker_thread.join(timeout=5)
+        assert not tts._worker_thread.is_alive()
 
 
 def _enqueue_and_wait(text="hi", timeout=5.0):
@@ -47,6 +54,7 @@ def _enqueue_and_wait(text="hi", timeout=5.0):
     done = threading.Event()
     tts._queue.put((text, 1.0, 1.0, None, None, None, 1.0, done))
     worker = threading.Thread(target=tts._worker, daemon=True)
+    tts._worker_thread = worker
     worker.start()
     finished = done.wait(timeout=timeout)
     return worker, finished

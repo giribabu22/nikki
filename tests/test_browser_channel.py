@@ -71,9 +71,15 @@ def test_launches_the_installed_edge_with_its_own_profile(monkeypatch):
     _install(monkeypatch, chromium)
     b = browser.Browser()
     assert b.channel == "msedge"
-    assert chromium.calls == [
-        {"user_data_dir": str(browser.profile_dir("msedge")), "headless": False, "viewport": None, "channel": "msedge"}
-    ]
+    assert len(chromium.calls) == 1
+    call = chromium.calls[0]
+    assert {k: v for k, v in call.items() if k != "env"} == {
+        "user_data_dir": str(browser.profile_dir("msedge")),
+        "headless": False,
+        "viewport": None,
+        "channel": "msedge",
+    }
+    assert isinstance(call.get("env"), dict)
 
 
 def test_falls_back_to_playwrights_chromium_when_edge_will_not_start(monkeypatch):

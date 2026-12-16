@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nikki.core import config
+from nikki.core.child_env import child_env
 from nikki.core.save import load_json, save_json_atomic
 
 _GIT_TIMEOUT_S = 4.0
@@ -133,6 +134,7 @@ def _git(root: str, *args: str) -> str | None:
         done = subprocess.run(
             [exe, "-C", root, *args], capture_output=True, text=True, timeout=_GIT_TIMEOUT_S,
             creationflags=flags, encoding="utf-8", errors="replace",
+            env=child_env(nikki_settings=False),
         )
     except (OSError, subprocess.SubprocessError):
         return None

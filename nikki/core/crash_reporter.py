@@ -22,6 +22,7 @@ from pathlib import Path
 import requests
 
 from nikki.core import app_log, config, version
+from nikki.core.redact import redact_text
 from nikki.core.save import load_json, save_json_atomic
 
 CRASH_PREFS_FILE = config.DATA_DIR / "crash_reports.json"
@@ -39,7 +40,7 @@ def sanitize_text(text: str) -> str:
     """Scrub OS usernames and API tokens from tracebacks/messages."""
     cleaned = _USER_PATH_RE.sub(r"\1<user>", str(text or ""))
     cleaned = _SECRET_RE.sub("<redacted>", cleaned)
-    return cleaned
+    return redact_text(cleaned)
 
 
 class CrashReporter:

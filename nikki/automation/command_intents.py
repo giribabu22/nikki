@@ -6,10 +6,11 @@ from __future__ import annotations
 import random
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from nikki.ai import history as transcript, llm, social_cues, talk_report, threads
+from nikki.ai import memory_reconcile, preferences
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions, web_goal
 from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
@@ -888,7 +889,12 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("Say it like 'remind me every day to stretch'.")
             return _nothing_set("set_reminder", "No reminder was set: I couldn't tell what to repeat or how often.")
         what, interval = parsed
-        state.reminders.add_recurring(what, interval)
+        options = {"calendar": False} if interval.days and not reminders.is_calendar_repeat(text) else {}
+        rid = state.reminders.add_recurring(what, interval, request_id=_kw.get("request_id"), **options)
+        if _kw.get("request_id"):
+            previous = cmd_mod._saved_reminder_result(state.reminders.get(rid), "set_reminder")
+            if previous is not None:
+                return previous
         tts.say(f"Got it, I'll remind you to {what} on repeat.")
         cmd_mod._action_done(state, "set_reminder", f"{what} (repeating)")
         return ActionResult(intent="set_reminder", detail=f"{what} (repeating)", is_action=False)
@@ -899,7 +905,11 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("Say it like 'remind me when I open vs code to commit'.")
             return _nothing_set("set_reminder", "No reminder was set: I couldn't tell which app or what to remind about.")
         what, app = parsed
-        state.reminders.add_app_trigger(what, app)
+        rid = state.reminders.add_app_trigger(what, app, request_id=_kw.get("request_id"))
+        if _kw.get("request_id"):
+            previous = cmd_mod._saved_reminder_result(state.reminders.get(rid), "set_reminder")
+            if previous is not None:
+                return previous
         tts.say(f"Got it, next time you open {app} I'll remind you to {what}.")
         cmd_mod._action_done(state, "set_reminder", f"{what} (when {app} opens)")
         return ActionResult(intent="set_reminder", detail=f"{what} (when {app} opens)", is_action=False)
@@ -910,14 +920,21 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("Say it like 'remind me in 10 minutes to stretch'.")
             return _nothing_set("set_reminder", "No reminder was set: I couldn't tell what to remind about.")
         what, when = parsed
-        return cmd_mod._set_or_ask_reminder(state, what, when)
+        return cmd_mod._set_or_ask_reminder(state, what, when, request_id=_kw.get("request_id"))
 
     def _handle_timer_set(state, text, **_kw):
         due_in = reminders.parse_duration(text)
         if due_in is None:
             tts.say("For how long? Say it like 'set a timer for 10 minutes'.")
             return _nothing_set("set_timer", "No timer was set: I couldn't tell how long.")
-        state.reminders.add("your timer is up", due_in)
+        rid = state.reminders.add("your timer is up", due_in, request_id=_kw.get("request_id"))
+        if _kw.get("request_id"):
+            row = state.reminders.get(rid)
+            previous = cmd_mod._saved_reminder_result(row, "set_timer")
+            if previous is not None:
+                return previous
+            if row and row.get("due_at") is not None:
+                due_in = timedelta(seconds=max(0, round(row["due_at"] - datetime.now().timestamp())))
         minutes = max(1, round(due_in.total_seconds() / 60)) if due_in.total_seconds() >= 60 else 0
         spoken = f"{minutes} minute{'s' if minutes != 1 else ''}" if minutes else f"{int(due_in.total_seconds())} seconds"
         tts.say(f"Timer set for {spoken}.")
@@ -1654,19 +1671,26 @@ def register_all_intents(cmd_mod: Any) -> None:
         re.IGNORECASE,
     )
 
+    def _browser_for(state, text: str) -> str:
+        try:
+            found = preferences.for_state(state, text)
+        except Exception:
+            return "chrome"
+        return preferences.browser_app(found.value("browser")) or "chrome"
+
     def _match_desktop_browser_tab(text: str) -> dict[str, Any] | None:
         m = _DESKTOP_TAB_RE.match(text.strip())
         if not m:
             return None
         tab = (m.group("tab") or m.group("tab2") or "").strip()
-        b = (m.group("b1") or "chrome").strip()
+        b = (m.group("b1") or "").strip()
         return {"tab": tab, "b1": b} if tab else None
 
     def _match_desktop_browser_new_tab(text: str) -> dict[str, Any] | None:
         m = _DESKTOP_NEW_TAB_RE.match(text.strip())
         if not m:
             return None
-        b = (m.group("b") or "chrome").strip() if m.group("b") else "chrome"
+        b = (m.group("b") or "").strip()
         url = (m.group("url") or "").strip()
         return {"b": b, "url": url}
 
@@ -1674,7 +1698,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         m = _DESKTOP_CLOSE_TAB_RE.match(text.strip())
         if not m:
             return None
-        b = (m.group("b") or "chrome").strip() if m.group("b") else "chrome"
+        b = (m.group("b") or "").strip()
         return {"b": b}
 
     def _match_desktop_browser_refresh(text: str) -> bool:
@@ -1685,7 +1709,7 @@ def register_all_intents(cmd_mod: Any) -> None:
             return denied
         m = match_info or _match_desktop_browser_tab(text) or {}
         tab = m.get("tab") or m.get("tab2") or ""
-        b = m.get("b1") or "chrome"
+        b = m.get("b1") or _browser_for(state, text)
         from nikki.automation import window_controller
         ok, msg = window_controller.switch_browser_tab(tab, browser_app=b)
         tts.say(msg)
@@ -1697,7 +1721,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_NEW_TAB", "Browser tab access is disabled."):
             return denied
         m = match_info or _match_desktop_browser_new_tab(text) or {}
-        b = m.get("b") or "chrome"
+        b = m.get("b") or _browser_for(state, text)
         url = m.get("url") or ""
         from nikki.automation import window_controller
         ok, msg = window_controller.new_browser_tab(url=url, browser_app=b)
@@ -1710,7 +1734,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_CLOSE_TAB", "Browser tab access is disabled."):
             return denied
         m = match_info or _match_desktop_browser_close_tab(text) or {}
-        b = m.get("b") or "chrome"
+        b = m.get("b") or _browser_for(state, text)
         from nikki.automation import window_controller
         ok, msg = window_controller.close_browser_tab(browser_app=b)
         tts.say(msg)
@@ -1722,7 +1746,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_REFRESH", "Browser tab access is disabled."):
             return denied
         from nikki.automation import window_controller
-        ok, msg = window_controller.refresh_browser()
+        named = re.search(r"\b(chrome|edge)\b", text.lower())
+        ok, msg = window_controller.refresh_browser(browser_app=named.group(1) if named else _browser_for(state, text))
         tts.say(msg)
         if ok:
             cmd_mod._action_done(state, "refresh_browser", "page")
@@ -1732,14 +1757,14 @@ def register_all_intents(cmd_mod: Any) -> None:
         m = _DESKTOP_LIST_TABS_RE.match(text.strip())
         if not m:
             return None
-        b = (m.group("b") or m.group("b2") or "chrome").strip()
+        b = (m.group("b") or m.group("b2") or "").strip()
         return {"b": b}
 
     def _handle_desktop_browser_list_tabs(state, text, match_info=None, **_kw):
         if denied := _deny_if_missing("browser_tabs", "DESKTOP_BROWSER_LIST_TABS", "Browser tab access is disabled."):
             return denied
         m = match_info or _match_desktop_browser_list_tabs(text) or {}
-        b = m.get("b") or "chrome"
+        b = m.get("b") or _browser_for(state, text)
         from nikki.automation import window_controller
         ok, tabs, msg = window_controller.list_browser_tabs(browser_app=b)
         tts.say(msg)
@@ -2156,6 +2181,25 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="MEETING_COLLECT", description="Collect meeting details from browser", risk=Risk.LOW, priority=65, category="Companion", matcher=lambda t: "collect" in t and "meeting" in t, handler=_handle_meeting_collect))
     REGISTRY.register(Intent(name="JOKE", description="Tell a random joke", risk=Risk.LOW, priority=60, category="Companion", matcher=["joke"], handler=_handle_joke))
 
+    def _ask_memory_conflict(state, memory, resolution) -> None:
+        old_value = resolution.previous[0]
+        older = next((f for f in memory.facts() if f.get("id") == resolution.conflict_id), None)
+        old_predicate = older["predicate"] if older else resolution.predicate
+        new_value = resolution.value
+        if resolution.predicate == "note":
+            new_value = memory_reconcile.shape("note", resolution.value).core or resolution.value
+        cmd_mod._ask(
+            state,
+            threads.MEMORY_CONFLICT,
+            f"Earlier you told me {_FACT_PHRASES.get(old_predicate, '{}').format(old_value)}. "
+            f"Is it {new_value} now, or both?",
+            {
+                "fact_id": resolution.fact_id,
+                "old_key": memory_reconcile.key_term(old_predicate, old_value),
+                "new_key": memory_reconcile.key_term(resolution.predicate, resolution.value),
+            },
+        )
+
     def _handle_remember(state, text, **_kw):
         from nikki.core import permissions
         if not permissions.is_granted("personal_info"):
@@ -2167,11 +2211,33 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("Remember what, exactly? Try \"remember that I like...\".")
             return ActionResult(intent="remember_fact")
         predicate, value = parsed
-        state.semantic_memory.remember(predicate, value)
-        told = text[t_l.find("remember that") + len("remember that") :]
-        for fact_predicate, fact_value in extract_passive_facts(told):
-            state.semantic_memory.remember(fact_predicate, fact_value)
-        tts.say("Got it, I'll remember that.")
+        memory = state.semantic_memory
+        learn = getattr(memory, "learn", None)
+        try:
+            resolution = learn(predicate, value, said=text) if callable(learn) else None
+            if resolution is None:
+                memory.remember(predicate, value)
+            told = text[t_l.find("remember that") + len("remember that") :]
+            outcomes = [resolution]
+            for fact_predicate, fact_value in extract_passive_facts(told):
+                if callable(learn):
+                    outcomes.append(learn(fact_predicate, fact_value))
+                else:
+                    memory.remember(fact_predicate, fact_value)
+        except Exception:
+            tts.say("I couldn't save that memory right now.")
+            return ActionResult(intent="remember_fact", ok=False)
+        ranked = sorted((r for r in outcomes if r is not None), key=lambda r: r.predicate == "note")
+        resolution = next((r for r in ranked if r.outcome == "ambiguous"), None) or next(
+            (r for r in ranked if r.outcome not in ("added", "duplicate", "blank", "kept_existing")), resolution
+        )
+        if resolution is not None and resolution.outcome == "blank":
+            tts.say("Remember what, exactly? Try \"remember that I like...\".")
+            return ActionResult(intent="remember_fact")
+        if resolution is not None and resolution.outcome == "ambiguous":
+            _ask_memory_conflict(state, memory, resolution)
+        else:
+            tts.say(_remember_reply(resolution))
         cmd_mod._action_done(state, "remember_fact", f"{predicate} {value}")
         return ActionResult(intent="remember_fact", detail=f"{predicate} {value}", is_action=False)
 
@@ -2261,7 +2327,223 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(state.episodic_memory.recent_summary(days=2.0))
         return ActionResult(intent="EPISODIC_SUMMARY")
 
+    _FACT_PHRASES = {"prefers": "you prefer {}", "decision": "the decision was {}", "works_with": "you work with {}"}
+
+    def _remember_reply(resolution) -> str:
+        if resolution is None or resolution.outcome in ("added", "kept_existing"):
+            return "Got it, I'll remember that."
+        if resolution.outcome == "blank":
+            return "Remember what, exactly? Try \"remember that I like...\"."
+        if resolution.outcome == "duplicate":
+            return "Got it, I already knew that."
+        if resolution.outcome == "temporary":
+            until = memory_reconcile.describe_when(resolution.expires_at)
+            return f"Got it, {resolution.value} until {until}. After that I'll go back to what you usually use."
+        if resolution.outcome == "retracted":
+            return f"Got it, you no longer {resolution.value}. I'll keep the old one as history."
+        value, earlier = resolution.value, resolution.previous
+        if resolution.predicate == "note":
+            value = memory_reconcile.shape("note", value).core or value
+            earlier = tuple(memory_reconcile.shape("note", v).core or v for v in earlier)
+        previous = ", ".join(earlier)
+        if resolution.reason == "correction":
+            return f"Got it, I've corrected {previous} to {value}."
+        return f"Got it, {value} from now on. I'll keep {previous} as history."
+
     REGISTRY.register(Intent(name="REMEMBER_FACT", description="Explicitly store a fact about yourself", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["remember that"], handler=_handle_remember))
+
+    _RECALL_PREF_RE = re.compile(
+        r"^(?:(?:so|and|nikki|hey nikki|ok|okay)[, ]+)*(?:"
+        r"(?:which|what)\s+(?:(?P<cat>[a-z][\w -]{1,30}?)\s+)?(?:do|did|should|would)\s+i\s+"
+        r"(?:usually\s+|normally\s+|currently\s+|generally\s+|really\s+)?"
+        r"(?:prefer|like to use|use|want|go with|work with)"
+        r"|what\s+(?:are\s+)?my\s+preferences"
+        r"|what(?:'s| is| are)\s+my\s+(?P<fav>favou?rite\s+)?(?:preferred\s+|default\s+|usual\s+|go-to\s+)?"
+        r"(?P<cat2>[a-z][\w -]{1,30}?)(?:\s+preferences?)?"
+        r"|what\s+do\s+i\s+prefer"
+        r")(?:\s+(?:for|in|on|with)\s+(?:the\s+)?(?P<proj>[\w.#+' -]{2,40}?)(?:\s+project)?)?"
+        r"(?:\s+(?:now|these days|again|right now|today))?\s*[?.!]*$",
+        re.IGNORECASE,
+    )
+    _EXPLAIN_PREF_RE = re.compile(
+        r"^(?:(?:so|but|and|nikki|hey nikki|ok|okay)[, ]+)*why\s+(?:did|do|are|were|would|have)\s+you\s+"
+        r"(?:chose|choose|choosing|chosen|pick|picked|picking|use|used|using|go with|going with|went with|gone with|"
+        r"suggest|suggested|suggesting|recommend|recommended|recommending|open|opened|opening)\s+"
+        r"(?P<term>[\w.#+' -]{2,40}?)(?:\s+(?:for|in|on|with)\s+(?:the\s+)?(?P<proj>[\w.#+' -]{2,40}?))?"
+        r"(?:\s+(?:here|there|again|this time|now|instead))?\s*[?.!]*$"
+        r"|^(?:which|what)\s+(?:of my\s+)?preferences?\s+(?:did|are|were|have)\s+you\s+"
+        r"(?:use|used|using|apply|applied|applying|follow|followed|following)\b.*$",
+        re.IGNORECASE,
+    )
+    _PRONOUN_TERMS = frozenset({"that", "this", "it", "them", "those", "these"})
+
+    def _match_recall_preference(text: str) -> dict[str, Any] | None:
+        m = _RECALL_PREF_RE.match(text.strip())
+        if not m:
+            return None
+        word = (m.group("cat") or m.group("cat2") or "").strip()
+        favorite = bool(m.group("fav"))
+        if word and favorite:
+            return {"cats": preferences.categories_for(word) or (memory_reconcile.norm(word),),
+                    "proj": (m.group("proj") or "").strip()}
+        cats = preferences.categories_for(word) if word else ()
+        if word and not cats:
+            return None
+        return {"cats": cats, "proj": (m.group("proj") or "").strip()}
+
+    def _match_explain_preference(text: str) -> dict[str, Any] | None:
+        m = _EXPLAIN_PREF_RE.match(text.strip())
+        if not m:
+            return None
+        return {"term": (m.groupdict().get("term") or "").strip(), "proj": (m.groupdict().get("proj") or "").strip()}
+
+    def _handle_recall_preference(state, text, match_info=None, **_kw):
+        info = _match_recall_preference(text) or match_info or {}
+        memory = getattr(state, "semantic_memory", None)
+        try:
+            facts = memory.facts() if memory is not None else []
+        except Exception:
+            tts.say("I couldn't read your preferences right now.")
+            return ActionResult(intent="RECALL_PREFERENCE", ok=False)
+        found = preferences.answer(facts, info.get("cats") or (), info.get("proj") or "")
+        if found.dispute is not None:
+            fact_id, old_value, new_value = found.dispute
+            cmd_mod._ask(
+                state,
+                threads.MEMORY_CONFLICT,
+                found.text,
+                {
+                    "fact_id": fact_id,
+                    "old_key": memory_reconcile.key_term("prefers", old_value),
+                    "new_key": memory_reconcile.key_term("prefers", new_value),
+                },
+            )
+        else:
+            tts.say(found.text)
+        return ActionResult(intent="RECALL_PREFERENCE", detail=found.text, is_action=False)
+
+    def _handle_explain_preference(state, text, match_info=None, **_kw):
+        info = _match_explain_preference(text) or match_info or {}
+        term = info.get("term") or ""
+        last = getattr(state, "last_preferences", None)
+        if not term or term.lower() in _PRONOUN_TERMS:
+            line = preferences.describe_applied(last) or "I didn't use any of your remembered preferences for that."
+            tts.say(line)
+            return ActionResult(intent="EXPLAIN_PREFERENCE", detail=line, is_action=False)
+        memory = getattr(state, "semantic_memory", None)
+        try:
+            facts = memory.facts() if memory is not None else []
+            history = memory.history() if callable(getattr(memory, "history", None)) else []
+        except Exception:
+            tts.say("I couldn't read your preferences right now.")
+            return ActionResult(intent="EXPLAIN_PREFERENCE", ok=False)
+        line = preferences.explain(term, facts, last=last, history=history) or (
+            f"{term} didn't come from a preference you gave me. It was my default, or something in your request."
+        )
+        tts.say(line)
+        return ActionResult(intent="EXPLAIN_PREFERENCE", detail=line, is_action=False)
+
+    def _current_project(state, text: str) -> str:
+        memory = getattr(state, "semantic_memory", None)
+        known = set(preferences.project_names(state))
+        try:
+            known |= {f["scope"] for f in memory.facts() if f.get("scope")} if memory is not None else set()
+        except Exception:
+            pass
+        conv = getattr(state, "conversation", None)
+        recent = conv.recent_user_text(8) if conv is not None and hasattr(conv, "recent_user_text") else []
+        for said in reversed([t for t in recent if t.strip() != text.strip()]):
+            name = preferences.detect_project(said, known)
+            if name:
+                shown = re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", said, re.I)
+                return shown.group(0) if shown else name
+        last = getattr(state, "last_preferences", None)
+        return getattr(last, "project", "") or ""
+
+    def _preference_reply(statement, resolution) -> str:
+        core = statement.core
+        if resolution.outcome == "temporary":
+            until = memory_reconcile.describe_when(resolution.expires_at)
+            if statement.predicate == "dislikes":
+                return f"Okay, no {core} until {until}. After that I'll go back to your usual way."
+            return f"Okay, {resolution.value} until {until}. After that I'll go back to your usual one."
+        if resolution.outcome not in ("added", "kept_existing"):
+            return _remember_reply(resolution)
+        where = f" for {statement.project}" if statement.project else ""
+        if statement.predicate == "dislikes":
+            return f"Got it, I'll avoid {core}{where}."
+        if core.lower().startswith("asking before "):
+            return f"Got it, I'll always ask before {core[len('asking before '):]}."
+        return f"Got it, {core}{where} from now on."
+
+    def _handle_preference_statement(state, text, **_kw):
+        from nikki.core import permissions
+
+        statement = preferences.parse_statement(text)
+        if statement is None:
+            tts.say("Tell me the preference like: I prefer short explanations.")
+            return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+        if statement.kind == "relax_approval":
+            tts.say(
+                "I'll keep asking before I act, because that's a safety setting rather than a preference. "
+                "You can change it in the Hub under Tasks, Safety."
+            )
+            return ActionResult(intent="PREFERENCE_STATEMENT", detail="approval unchanged", is_action=False)
+        if not permissions.is_granted("personal_info"):
+            tts.say("I don't have permission to remember your preferences. You can grant access in the Nikki Hub.")
+            return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+        memory = state.semantic_memory
+        try:
+            if statement.kind == "demote":
+                ended = memory.end_latest_preference() if callable(getattr(memory, "end_latest_preference", None)) else None
+                if not ended:
+                    tts.say("I don't have a recent preference to limit to that task.")
+                    return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+                value, restored = ended
+                shown = memory_reconcile.shape("prefers", value).core or value
+                line = f"Okay, {shown} was only for that task, so I've stopped using it."
+                if restored:
+                    back = ", ".join(memory_reconcile.shape("prefers", v).core or v for v in restored)
+                    line += f" Back to {back}."
+                tts.say(line)
+                cmd_mod._action_done(state, "end_preference", value)
+                return ActionResult(intent="PREFERENCE_STATEMENT", detail=f"ended {value}", is_action=False)
+            if statement.kind == "retract":
+                using = [
+                    f for f in memory.facts()
+                    if f["predicate"] in memory_reconcile.USE_FAMILY
+                    and memory_reconcile.mentions(memory_reconcile.shape(f["predicate"], f["value"]).core, statement.core)
+                ]
+                if not using:
+                    tts.say(f"I wasn't using {statement.core} as one of your preferences.")
+                    return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+                memory.learn(statement.predicate, statement.value, said=text)
+                tts.say(f"Okay, I'll stop using {statement.core}. I'll keep it as history.")
+                cmd_mod._action_done(state, "retract_preference", statement.core)
+                return ActionResult(intent="PREFERENCE_STATEMENT", detail=f"retracted {statement.core}", is_action=False)
+            if statement.kind == "this_project":
+                project = _current_project(state, text)
+                if not project:
+                    tts.say("Which project should that apply to? Say it like: for AccessHub, use MongoDB.")
+                    return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+                statement = statement.with_project(project)
+            resolution = memory.learn(statement.predicate, statement.value, said=text)
+        except Exception:
+            tts.say("I couldn't save that preference right now.")
+            return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+        if resolution.outcome == "blank":
+            tts.say("Tell me the preference like: I prefer short explanations.")
+            return ActionResult(intent="PREFERENCE_STATEMENT", ok=False)
+        if resolution.outcome == "ambiguous":
+            _ask_memory_conflict(state, memory, resolution)
+        else:
+            tts.say(_preference_reply(statement, resolution))
+        cmd_mod._action_done(state, "remember_preference", f"{statement.predicate} {statement.value}")
+        return ActionResult(intent="PREFERENCE_STATEMENT", detail=f"{statement.predicate} {statement.value}", is_action=False)
+
+    REGISTRY.register(Intent(name="PREFERENCE_STATEMENT", description="Tell Nikki a preference to follow", risk=Risk.MEDIUM, priority=74, category="Memory", matcher=lambda t: preferences.parse_statement(t) is not None, handler=_handle_preference_statement))
+    REGISTRY.register(Intent(name="RECALL_PREFERENCE", description="Ask which option you prefer", risk=Risk.LOW, priority=68, category="Memory", matcher=_match_recall_preference, handler=_handle_recall_preference))
+    REGISTRY.register(Intent(name="EXPLAIN_PREFERENCE", description="Ask why Nikki chose something", risk=Risk.LOW, priority=68, category="Memory", matcher=_match_explain_preference, handler=_handle_explain_preference))
     def _handle_what_did_i_do(state, text, **_kw):
         from datetime import timedelta
 
@@ -2318,7 +2600,30 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_correct_last(state, text, match_info=None, **_kw):
         said = re.search(r"(?:it's|it is|i meant|wrong|correction)[,:]?\s+(?:it's |it is |i meant )?(?P<v>.+)$", text, re.I)
         value = re.sub(r"[^\w' .,-]+", "", said.group("v") if said else "").strip(" .")[:80]
-        fixed = state.semantic_memory.correct_last(value) if value else None
+        memory = state.semantic_memory
+        stated = extract_passive_facts(value) if value else []
+        parsed = parse_remember_command(f"remember that {value}") if value else None
+        if not stated and parsed is not None:
+            if parsed[0] != "note" or memory_reconcile.shape("note", parsed[1]).slot:
+                stated = [parsed]
+        if stated and callable(getattr(memory, "correct", None)):
+            fact_predicate, fact_value = stated[0]
+            try:
+                resolution = memory.correct(fact_predicate, fact_value, said=text)
+            except Exception:
+                tts.say("I couldn't save that memory correction right now.")
+                return ActionResult(intent="CORRECT_LAST_FACT", ok=False)
+            label = fact_predicate.replace("_", " ")
+            if resolution.previous:
+                tts.say(f"Fixed. I had {label} {resolution.previous[0]}; now it's {resolution.value}.")
+            else:
+                tts.say(f"I didn't have that before, so I've noted it: {label} {resolution.value}.")
+            return ActionResult(intent="CORRECT_LAST_FACT")
+        try:
+            fixed = memory.correct_last(value) if value else None
+        except Exception:
+            tts.say("I couldn't save that memory correction right now.")
+            return ActionResult(intent="CORRECT_LAST_FACT", ok=False)
         if fixed is None:
             tts.say("I don't have anything recent to correct.")
         else:

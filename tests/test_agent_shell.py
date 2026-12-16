@@ -380,3 +380,18 @@ def test_shell_exec_docker_timeout_and_exec_builder(confined_env, monkeypatch):
     monkeypatch.setattr(shell.subprocess, "run", fake_missing)
     missing = shell.shell_exec("pytest", cwd=str(cwd), sandbox="docker")
     assert missing["ok"] is False and "Failed to execute" in missing["error"]
+
+
+@pytest.mark.parametrize("cmd", [
+    "Get-ChildItem env:",
+    "gci env:",
+    "dir env:",
+    "ls env:",
+    "cat env:NIKKI_LLM_API_KEY",
+    "echo $env:NIKKI_LLM_API_KEY",
+    "echo %NIKKI_LLM_API_KEY%",
+    "set",
+    "printenv",
+])
+def test_classify_shell_command_env_inspection_is_system(cmd):
+    assert shell.classify_shell_command(cmd) == "system"

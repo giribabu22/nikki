@@ -17,6 +17,7 @@ from typing import Any, Iterable, Optional
 
 from nikki.agent import net_guard
 from nikki.agent.schemas import AgentAction, ToolOutcome
+from nikki.core.child_env import child_env
 
 PACKAGE = "@playwright/mcp@0.0.86"
 _ITEM = re.compile(r"^\s*-\s+(?P<body>.+)$")
@@ -96,7 +97,13 @@ def node_ok() -> tuple[bool, str]:
     if node is None:
         return False, "Node.js 20 or newer isn't installed."
     try:
-        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        out = subprocess.run(
+            [node, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=child_env(nikki_settings=False),
+        ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False, "Node.js didn't answer."
     try:

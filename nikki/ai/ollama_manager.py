@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import requests
 
 from nikki.core import resources
+from nikki.core.child_env import child_env
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_API_URL = "http://127.0.0.1:11434/v1"
@@ -542,7 +543,7 @@ def tools_model_ceiling() -> int:
 
 
 def server_env(base: dict | None = None) -> dict:
-    env = dict(os.environ if base is None else base)
+    env = child_env(nikki_settings=False, environ=base)
     env.setdefault("OLLAMA_NUM_PARALLEL", "1")
     if low_memory():
         env.setdefault("OLLAMA_MAX_LOADED_MODELS", "1")

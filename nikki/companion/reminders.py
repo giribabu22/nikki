@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -37,7 +38,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, time as dt_time, timedelta
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -66,8 +67,8 @@ _UNIT_SECONDS = {
 
 _DURATION_RE = re.compile(r"(\d+|[a-z-]+)\s*(second|minute|hour|sec|min|hr)s?\b")
 
-_EVERY_RE = re.compile(r"\bevery\s+(\d+|[a-z-]+)?\s*(day|hour|minute|min)s?\b")
-_EVERY_UNIT_SECONDS = {"day": 86400, "hour": 3600, "minute": 60, "min": 60}
+_EVERY_RE = re.compile(r"\bevery\s+(\d+|[a-z-]+)?\s*(week|day|hour|minute|min)s?\b")
+_EVERY_UNIT_SECONDS = {"week": 604800, "day": 86400, "hour": 3600, "minute": 60, "min": 60}
 
 
 def parse_duration(text: str | None) -> timedelta | None:
@@ -114,6 +115,11 @@ def parse_reminder(text: str) -> tuple[str, timedelta] | None:
     return what, duration
 
 
+def is_calendar_repeat(text: str) -> bool:
+    match = _EVERY_RE.search(text.lower())
+    return bool(match and match.group(2) in ("day", "week"))
+
+
 def parse_recurring_reminder(text: str) -> tuple[str, timedelta] | None:
     """Pulls (what, interval) out of "remind me every day/hour/30 minutes to
     X", handling both word orders like parse_reminder does. Returns None if
@@ -128,7 +134,7 @@ def parse_recurring_reminder(text: str) -> tuple[str, timedelta] | None:
         return None
     amount_str, unit = match.group(1), match.group(2)
     amount = 1 if amount_str is None else (_NUMBER_WORDS.get(amount_str) or (int(amount_str) if amount_str.isdigit() else None))
-    if amount is None:
+    if not amount:
         return None
     interval = timedelta(seconds=amount * _EVERY_UNIT_SECONDS[unit])
     what = rest[: match.start()] + rest[match.end() :]
@@ -180,9 +186,19 @@ _MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July",
                 "August", "September", "October", "November", "December")
 
 _PARTS = "morning|afternoon|evening|night"
+_MONTHS = {key.lower(): i for i, name in enumerate(_MONTH_NAMES, 1) for key in (name, name[:3])}
+_MONTHS["sept"] = 9
+_MONTH = "|".join(_MONTHS)
+_ORDINAL = r"\d{1,2}(?:st|nd|rd|th)?"
+_CALENDAR = (
+    rf"(?:(?P<month>{_MONTH})\.?\s+(?P<number>{_ORDINAL})"
+    rf"|(?P<first>{_ORDINAL})\s+(?:of\s+)?(?P<last>{_MONTH})\.?)"
+    r"(?:,?\s+(?P<year>\d{4}))?"
+)
 _DAY_RE = re.compile(
     rf"\b(?:on\s+)?(?P<prefix>(?:this|next|coming)\s+)?"
-    rf"(?P<day>today|tomorrow|{'|'.join(tasks._WEEKDAYS)}|\d{{4}}-\d{{2}}-\d{{2}})(?!['’]s)"
+    rf"(?P<day>today|(?:the )?day after tomorrow|tomorrow|{'|'.join(tasks._WEEKDAYS)}|"
+    rf"\d{{4}}-\d{{2}}-\d{{2}}|{_CALENDAR})(?!['’]s)"
     rf"(?:\s+(?P<part>{_PARTS}))?\b"
 )
 _PART_RE = re.compile(rf"\b(?:(?P<lead>in\s+the|this|at)\s+(?P<part>{_PARTS})|(?P<tonight>tonight))\b")
@@ -191,10 +207,15 @@ _CLOCK_RE = re.compile(
     r"(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<mer>[ap])\.?\s?m\b\.?"
     r"|(?P<hh>\d{1,2}):(?P<mm>\d{2})\b"
     r"|(?P<noon>noon|midday)\b"
+    r"|(?P<midnight>midnight)\b"
     r")"
     r"|\b(?P<at2>at\s+)(?P<hb>\d{1,2})(?:\s*o'?clock)?\b"
     r"(?!\s*(?:%|percent|minutes?|mins?|hours?|hrs?|seconds?|secs?)\b|[:.]\d)"
     r"|\b(?P<ho>\d{1,2})\s*o'?clock\b"
+)
+_ZONE_RE = re.compile(
+    r"\s+(?P<zone>utc|gmt|ist|[ecmp][sd]t|cet|cest|bst)\b"
+    r"(?:\s*(?P<sign>[+-])(?P<hours>\d{1,2})(?::?(?P<minutes>\d{2}))?)?"
 )
 _RELATIVE_MARKER_RE = re.compile(r"\b(?:in|after)\s+(?:\d+|[a-z-]+)\s*(?:second|minute|hour|sec|min|hr)s?\b")
 _LEADING_FILLER_RE = re.compile(r"^(?:to|and)\s+", re.IGNORECASE)
@@ -208,6 +229,7 @@ class When:
     day: date | None = None
     spoken: str = ""
     delta: timedelta | None = None
+    fixed_instant: datetime | None = None
 
 
 def clock_text(moment: datetime) -> str:
@@ -229,7 +251,29 @@ def describe(moment: datetime, now: datetime) -> str:
     return f"on {weekday}, {_MONTH_NAMES[moment.month - 1]} {moment.day} at {clock}"
 
 
+def _calendar_day(match: re.Match, today: date) -> date | None:
+    if match.group("day").endswith("day after tomorrow"):
+        return today + timedelta(days=2)
+    month = match.group("month") or match.group("last")
+    if not month:
+        return tasks.parse_due(match.group("day"), today)
+    number = int(re.sub(r"(st|nd|rd|th)$", "", match.group("number") or match.group("first")))
+    year = match.group("year")
+    # Include the next leap day even across a non-leap century.
+    years = [int(year)] if year else range(today.year, today.year + 9)
+    for candidate in years:
+        try:
+            result = date(candidate, _MONTHS[month], number)
+        except ValueError:
+            continue
+        if year or result >= today:
+            return result
+    return None
+
+
 def _rank_day(match: re.Match) -> int:
+    if match.group("number") or match.group("first") or match.group("day")[0].isdigit():
+        return 3
     if match.group("day") in ("today", "tomorrow"):
         return 2
     return 1 if match.group("prefix") or match.group(0).startswith("on") else 0
@@ -247,6 +291,8 @@ def _best(matches: list[re.Match], rank) -> re.Match | None:
 
 
 def _clock_value(match: re.Match) -> tuple[int, int, bool] | None:
+    if match.group("midnight"):
+        return 0, 0, True
     if match.group("noon"):
         return 12, 0, True
     if match.group("mer"):
@@ -324,42 +370,74 @@ def _resolve(now: datetime, day: date | None, part: str | None, clock: tuple[int
 def _scan(text: str, now: datetime, day: date | None = None) -> tuple[When, list[tuple[int, int]]] | None:
     lowered = text.lower()
     spans: list[tuple[int, int]] = []
+    clock_match = _best(list(_CLOCK_RE.finditer(lowered)), _rank_clock)
+    zone = None
+    if clock_match is not None:
+        spans.append(clock_match.span())
+        zone = _ZONE_RE.match(lowered, clock_match.end())
+    reference = now
+    if zone:
+        spans.append(zone.span())
+        hours, minutes = int(zone["hours"] or 0), int(zone["minutes"] or 0)
+        if zone["zone"] not in ("utc", "gmt") or hours > 23 or minutes > 59:
+            return When(INVALID), spans
+        offset = timedelta(hours=hours, minutes=minutes)
+        reference = now.astimezone(timezone(-offset if zone["sign"] == "-" else offset))
     part = None
     explicit_day = None
     day_match = _best(list(_DAY_RE.finditer(lowered)), _rank_day)
     if day_match is not None:
         spans.append(day_match.span())
         part = day_match.group("part")
-        explicit_day = tasks.parse_due(day_match.group("day"), now.date())
+        explicit_day = _calendar_day(day_match, reference.date())
         if explicit_day is None:
             return When(INVALID, day=day), spans
     part_match = None if part else _PART_RE.search(lowered)
     if part_match is not None:
         spans.append(part_match.span())
         if part_match.group("tonight"):
-            part, explicit_day = "night", explicit_day or now.date()
+            part, explicit_day = "night", explicit_day or reference.date()
         else:
             part = part_match.group("part")
             if part_match.group("lead") == "this":
-                explicit_day = explicit_day or now.date()
+                explicit_day = explicit_day or reference.date()
     clock = None
-    clock_match = _best(list(_CLOCK_RE.finditer(lowered)), _rank_clock)
     if clock_match is not None:
-        spans.append(clock_match.span())
         clock = _clock_value(clock_match)
         if clock is None:
             return When(INVALID, day=explicit_day or day), spans
     if not spans:
         return None
-    return _resolve(now, explicit_day or day, part, clock), spans
+    # Resolve wall time in the requested zone before converting back to the caller's clock.
+    result = _resolve(reference.replace(tzinfo=None), explicit_day or day, part, clock)
+    if result.due_at is None:
+        return result, spans
+    due = result.due_at.replace(tzinfo=reference.tzinfo)
+    # Different fold timestamps indicate a skipped or repeated local clock reading.
+    try:
+        if due.timestamp() != due.replace(fold=1).timestamp():
+            return When(INVALID, day=result.day), spans
+        fixed = due if zone else None
+        if zone:
+            due = due.astimezone(now.tzinfo)
+            if now.tzinfo is None:
+                due = due.replace(tzinfo=None)
+    except (OverflowError, ValueError, OSError):
+        return When(INVALID), spans
+    return When(result.status, due_at=due, day=due.date(), spoken=describe(due, now), fixed_instant=fixed), spans
 
 
 def _prefers_relative(text: str, scanned) -> bool:
     return parse_duration(text) is not None and (scanned is None or _RELATIVE_MARKER_RE.search(text.lower()) is not None)
 
 
+def _after_duration(now: datetime, delta: timedelta) -> datetime:
+    # A duration measures elapsed time even when the local clock changes.
+    return datetime.fromtimestamp(now.timestamp() + delta.total_seconds(), now.tzinfo)
+
+
 def _relative(delta: timedelta, now: datetime) -> When:
-    due = now + delta
+    due = _after_duration(now, delta)
     return When(EXACT, due_at=due, day=due.date(), spoken=describe(due, now), delta=delta)
 
 
@@ -487,6 +565,24 @@ DEFAULT_RETRY_BACKOFF_S = 60.0
 MAX_RETRY_BACKOFF_S = 900.0
 
 
+@dataclass(frozen=True)
+class DeliveryClaim:
+    owner: str
+    kind: str
+    # One utterance may contain several reminders. Fence each by its snooze generation.
+    members: tuple[tuple[str, str, int], ...]  # reminder ID, attempt ID, generation
+
+
+# Never turn a possibly heard utterance into a retry or a missed announcement.
+_UNCLAIMED = """
+    SELECT * FROM reminders AS r WHERE r.status = ? AND NOT EXISTS (
+        SELECT 1 FROM reminder_delivery_attempts AS a
+        WHERE a.reminder_id = r.id AND a.generation = r.snooze_count
+        AND a.status IN ('claimed', 'playing', 'succeeded', 'uncertain')
+    ) ORDER BY coalesce(r.due_at, r.created_at) ASC
+"""
+
+
 class InvalidTransitionError(ValueError):
     """Raised when a reminder lifecycle transition is not allowed."""
 
@@ -510,6 +606,7 @@ class RecoveryReport:
     to_deliver: list[dict[str, Any]] = field(default_factory=list)
     missed: list[dict[str, Any]] = field(default_factory=list)
     awaiting_ack: list[dict[str, Any]] = field(default_factory=list)
+    uncertain: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _norm_text(text: str) -> str:
@@ -527,7 +624,7 @@ def _dedupe_key(
 ) -> str:
     norm_what = _norm_text(what)
     if parent_id is not None and due_ts is not None:
-        return f"occ:{parent_id}:{round(due_ts)}"
+        return f"occ:{parent_id}:{due_ts}"
     if kind == "recurring":
         return f"recurring:{norm_what}:{round(float(repeat_seconds or 0.0), 3)}"
     if kind == "app":
@@ -564,6 +661,116 @@ def _dt_from_ts_like(ts: float, reference_local: str | None) -> datetime:
     return datetime.fromtimestamp(ts)
 
 
+_LOG = logging.getLogger(__name__)
+_RUNTIME = uuid.uuid4().hex
+
+
+def _clock_origin():
+    return (time.time_ns() - time.monotonic_ns()) / 1e9
+
+
+def _sync_clock(conn):
+    """Rebase running timers once per wall-clock jump across store connections.
+
+    Absolute deadlines and historical activation/claim times stay fixed. After
+    process restart only persisted Unix timestamps are portable.
+    """
+    origin = _clock_origin()
+    prior = conn.execute("SELECT runtime, origin FROM reminder_clock").fetchone()
+    if prior and prior["runtime"] == _RUNTIME:
+        shift = origin - prior["origin"]
+        if abs(shift) < 1:
+            return
+        _LOG.warning("reminder_clock_jump", extra={"shift_seconds": shift})
+        conn.execute("UPDATE reminder_delivery_attempts SET lease_shift = lease_shift + ? "
+                     "WHERE status IN ('claimed','playing')", (shift,))
+        conn.execute("UPDATE reminders SET retry_anchor = coalesce(retry_anchor, "
+                     "max(coalesce(due_marked_at, 0), coalesce(last_attempt_at, 0))) + ?, "
+                     "grace_shift = grace_shift + ? WHERE status IN ('due','missed')", (shift, shift))
+        for row in conn.execute("SELECT id, due_at FROM reminders WHERE status = 'snoozed' "
+                                "OR (status = 'pending' AND elapsed = 1)").fetchall():
+            due = row["due_at"] + shift
+            local = datetime.fromtimestamp(due).astimezone()
+            conn.execute("UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ? WHERE id = ?",
+                         (due, local.isoformat(), _tz_offset_seconds(local), row["id"]))
+    conn.execute("INSERT OR REPLACE INTO reminder_clock VALUES (1, ?, ?)", (_RUNTIME, origin))
+
+
+def _resolve_wall(wall, now):
+    """Resolve only a unique local instant using the target date's zone rules."""
+    try:
+        candidate = wall.replace(tzinfo=now.tzinfo, fold=0)
+        stamp = candidate.timestamp()
+        if stamp != candidate.replace(fold=1).timestamp():
+            return None
+        if datetime.fromtimestamp(stamp, now.tzinfo).replace(tzinfo=None) != wall:
+            return None
+        return candidate if candidate.tzinfo else candidate.astimezone()
+    except (OverflowError, ValueError, OSError, KeyError):
+        return None
+
+
+def _calendar_slot(wall, days, now, rid):
+    # Never normalize a gap to another hour or choose a fold arbitrarily.
+    for _ in range(3):
+        due = _resolve_wall(wall, now)
+        if due is not None:
+            return due
+        _LOG.warning("reminder_invalid_wall_time", extra={"reminder_id": rid, "wall_time": wall.isoformat()})
+        if not days:
+            break
+        wall += timedelta(days=days)
+    return None
+
+
+def _refresh_calendar(conn, now):
+    _sync_clock(conn)
+    for row in conn.execute("SELECT * FROM reminders WHERE status = 'pending' "
+                            "AND calendar_wall IS NOT NULL").fetchall():
+        wall = _safe_parse(row["calendar_wall"])
+        if row["last_error"] == "invalid_calendar_time" and not row["calendar_days"]:
+            due = _resolve_wall(wall, now) if wall else None
+        else:
+            due = _calendar_slot(wall, row["calendar_days"], now, row["id"]) if wall else None
+        if due is None:
+            # Keep the original wall for re-evaluation on the next zone change.
+            conn.execute("UPDATE reminders SET last_error = 'invalid_calendar_time' "
+                         "WHERE id = ? AND last_error IS NOT 'invalid_calendar_time'", (row["id"],))
+        elif due.timestamp() != row["due_at"] or row["last_error"] == "invalid_calendar_time":
+            conn.execute("UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, "
+                         "calendar_wall = ?, last_error = NULL WHERE id = ?",
+                         (due.timestamp(), due.isoformat(), _tz_offset_seconds(due),
+                          due.replace(tzinfo=None).isoformat(), row["id"]))
+
+
+def _advance_recurring(conn, entry, now):
+    """Coalesce delayed ticks to the latest valid slot, including on restart."""
+    stamp = now.timestamp()
+    days = entry["calendar_days"]
+    last = entry["due_at"]
+    if days:
+        wall = datetime.fromisoformat(entry["calendar_wall"])
+        step = timedelta(days=days)
+        count = max(0, (now.date() - wall.date()).days // days)
+        for index in range(max(0, count - 2), count + 2):
+            due = _calendar_slot(wall + index * step, days, now, entry["id"])
+            if due is None:
+                raise ValueError("Cannot resolve recurring reminder timezone")
+            if due.timestamp() > stamp:
+                break
+            last = due.timestamp()
+    else:
+        interval = entry["repeat_seconds"]
+        last += int((stamp - last) // interval) * interval
+        due = datetime.fromtimestamp(last + interval, now.tzinfo)
+    entry["local_due"] = datetime.fromtimestamp(last, now.tzinfo).isoformat()
+    conn.execute("UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, "
+                 "calendar_wall = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+                 (due.timestamp(), due.isoformat(), _tz_offset_seconds(due),
+                  due.replace(tzinfo=None).isoformat() if days else None, stamp, entry["id"]))
+    return last
+
+
 class ReminderStore:
     """Durable reminder store backed by SQLite (data/nikki.db) with JSON
     migration and legacy JSON fallback when an isolated non-default JSON path
@@ -585,10 +792,11 @@ class ReminderStore:
                 use_default_db = self._path.resolve() == default_file.resolve()
             except OSError:
                 use_default_db = str(self._path) == str(default_file)
-        self._db = resolve_store_db(db, use_default_db)
+        self._db = resolve_store_db(db, use_default_db, require_sqlite_if_enabled=True)
+        self._delivery_owner = uuid.uuid4().hex
         self._migrated_json = False
         if self._db is not None:
-            ensure_reminder_schema(self._db)
+            self._timers = ensure_reminder_schema(self._db) >= 4
             self._ensure_migrated()
 
     def _ensure_migrated(self) -> MigrationResult | None:
@@ -639,8 +847,12 @@ class ReminderStore:
         parent_id: str | None = None,
         source: str = "user",
         session_id: str | None = None,
+        request_id: str | None = None,
+        duration_s: float | None = None,
         dedupe_key: str | None = None,
         due_marked_at: float | None = None,
+        calendar_wall: str | None = None,
+        calendar_days: int | None = None,
     ) -> str:
         assert self._db is not None
         clean_what = what.strip()
@@ -658,39 +870,71 @@ class ReminderStore:
             app_trigger=app_trigger,
             parent_id=parent_id,
         )
+        if calendar_wall:
+            key = f"calendar:{key}" if calendar_days else f"wall:{_norm_text(clean_what)}:{calendar_wall}"
+        # A relative retry can calculate a different deadline. Identify the original
+        # instruction by its duration, and keep its binding even after completion.
+        if request_id is not None:
+            if not isinstance(request_id, str) or not request_id.strip():
+                raise ValueError("A reminder request ID must be a nonempty string.")
+            payload = [kind, _norm_text(clean_what), duration_s, due_ts if duration_s is None else None,
+                       repeat_seconds, app_trigger]
+            legacy_fingerprint = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+            if calendar_wall:
+                payload[3] = ["calendar", calendar_days or calendar_wall]
+            fingerprint = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
         with self._db.transaction() as conn:
+            if self._timers:
+                _sync_clock(conn)
+            if request_id is not None:
+                prior = conn.execute(
+                    "SELECT fingerprint, reminder_id FROM reminder_requests WHERE request_id = ?", (request_id,)
+                ).fetchone()
+                if prior is not None:
+                    if prior["fingerprint"] not in (fingerprint, legacy_fingerprint):
+                        raise ValueError("Reminder request ID already used for a different instruction.")
+                    return str(prior["reminder_id"])
             existing = conn.execute(
                 "SELECT id FROM reminders WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') LIMIT 1",
                 (key,),
             ).fetchone()
             if existing is not None:
-                return str(existing["id"])
-            conn.execute(
-                "INSERT INTO reminders ("
-                "id, what, kind, status, due_at, original_due_at, local_due, tz_offset_s, "
-                "repeat_seconds, app_trigger, parent_id, dedupe_key, source, session_id, "
-                "created_at, updated_at, due_marked_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    entry_id,
-                    clean_what,
-                    kind,
-                    status,
-                    due_ts,
-                    due_ts,
-                    local_due,
-                    tz_offset_s,
-                    repeat_seconds,
-                    app_trigger,
-                    parent_id,
-                    key,
-                    source,
-                    session_id,
-                    now_ts,
-                    now_ts,
-                    due_marked_at,
-                ),
-            )
+                entry_id = str(existing["id"])
+            else:
+                conn.execute(
+                    "INSERT INTO reminders ("
+                    "id, what, kind, status, due_at, original_due_at, local_due, tz_offset_s, "
+                    "repeat_seconds, app_trigger, parent_id, dedupe_key, source, session_id, "
+                    "created_at, updated_at, due_marked_at"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        entry_id,
+                        clean_what,
+                        kind,
+                        status,
+                        due_ts,
+                        due_ts,
+                        local_due,
+                        tz_offset_s,
+                        repeat_seconds,
+                        app_trigger,
+                        parent_id,
+                        key,
+                        source,
+                        session_id,
+                        now_ts,
+                        now_ts,
+                        due_marked_at,
+                    ),
+                )
+                if self._timers:
+                    conn.execute("UPDATE reminders SET calendar_wall = ?, calendar_days = ?, elapsed = ? WHERE id = ?",
+                                 (calendar_wall, calendar_days, int(duration_s is not None and not calendar_days), entry_id))
+            if request_id is not None:
+                conn.execute(
+                    "INSERT INTO reminder_requests (request_id, fingerprint, reminder_id) VALUES (?, ?, ?)",
+                    (request_id, fingerprint, entry_id),
+                )
         return entry_id
 
     def add(
@@ -701,10 +945,11 @@ class ReminderStore:
         *,
         source: str = "user",
         session_id: str | None = None,
+        request_id: str | None = None,
     ) -> str:
         """Adds a one-shot reminder. Returns its id."""
         now = now or datetime.now()
-        due_dt = now + due_in
+        due_dt = _after_duration(now, due_in)
         entry_id = uuid.uuid4().hex
         if self._db is not None:
             return self._insert_sql(
@@ -716,6 +961,8 @@ class ReminderStore:
                 now_dt=now,
                 source=source,
                 session_id=session_id,
+                request_id=request_id,
+                duration_s=due_in.total_seconds(),
             )
         with self._lock:
             reminders = self._load()
@@ -731,19 +978,27 @@ class ReminderStore:
         *,
         source: str = "user",
         session_id: str | None = None,
+        request_id: str | None = None,
     ) -> str:
         now = now or datetime.now()
         entry_id = uuid.uuid4().hex
         if self._db is not None:
+            wall = due_at.isoformat() if due_at.tzinfo is None else None
+            if wall:
+                due_at = _resolve_wall(due_at, now)
+                if due_at is None:
+                    raise ValueError("Ambiguous or nonexistent reminder time")
             return self._insert_sql(
                 entry_id=entry_id,
                 what=what,
                 kind="once",
                 status=STATUS_PENDING,
                 due_dt=due_at,
+                calendar_wall=wall,
                 now_dt=now,
                 source=source,
                 session_id=session_id,
+                request_id=request_id,
             )
         with self._lock:
             reminders = self._load()
@@ -759,12 +1014,20 @@ class ReminderStore:
         *,
         source: str = "user",
         session_id: str | None = None,
+        request_id: str | None = None,
+        calendar: bool = True,
     ) -> str:
         """A reminder that reschedules itself by `interval` every time it
         fires, instead of being dropped once due() pops it."""
         now = now or datetime.now()
-        due_dt = now + interval
         entry_id = uuid.uuid4().hex
+        if interval <= timedelta(0):
+            raise ValueError("Recurring interval must be positive")
+        days = interval.days if calendar and interval == timedelta(days=interval.days) else None
+        due_dt = (_calendar_slot(now.replace(tzinfo=None) + interval, days, now, entry_id)
+                  if days else _after_duration(now, interval))
+        if due_dt is None:
+            raise ValueError("Cannot resolve recurring reminder time")
         if self._db is not None:
             return self._insert_sql(
                 entry_id=entry_id,
@@ -774,8 +1037,12 @@ class ReminderStore:
                 due_dt=due_dt,
                 now_dt=now,
                 repeat_seconds=interval.total_seconds(),
+                calendar_days=days,
+                calendar_wall=due_dt.replace(tzinfo=None).isoformat() if days else None,
                 source=source,
                 session_id=session_id,
+                request_id=request_id,
+                duration_s=interval.total_seconds(),
             )
         with self._lock:
             reminders = self._load()
@@ -798,6 +1065,7 @@ class ReminderStore:
         *,
         source: str = "user",
         session_id: str | None = None,
+        request_id: str | None = None,
     ) -> str:
         """A reminder that fires the next time `app` is the focused window
         (see check_app_trigger), rather than at a specific time."""
@@ -815,6 +1083,7 @@ class ReminderStore:
                 app_trigger=app_clean,
                 source=source,
                 session_id=session_id,
+                request_id=request_id,
             )
         with self._lock:
             reminders = self._load()
@@ -838,16 +1107,18 @@ class ReminderStore:
         now_ts: float,
         *,
         status: str = STATUS_DUE,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         occ_id = uuid.uuid4().hex
         occ_dt = _dt_from_ts_like(occ_due_ts, parent.get("local_due"))
         occ_key = _dedupe_key("once", parent["what"], due_ts=occ_due_ts, parent_id=parent["id"])
+        # Caller holds BEGIN IMMEDIATE. Original slots survive snoozes and terminal
+        # transitions, unlike the mutable active dedupe key.
         existing = conn.execute(
-            "SELECT * FROM reminders WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') LIMIT 1",
-            (occ_key,),
+            "SELECT 1 FROM reminders WHERE parent_id = ? AND original_due_at = ? LIMIT 1",
+            (parent["id"], occ_due_ts),
         ).fetchone()
         if existing is not None:
-            return dict(existing)
+            return None
         due_marked_at = now_ts if status == STATUS_DUE else None
         missed_at = now_ts if status == STATUS_MISSED else None
         conn.execute(
@@ -876,6 +1147,25 @@ class ReminderStore:
         row = conn.execute("SELECT * FROM reminders WHERE id = ?", (occ_id,)).fetchone()
         return dict(row)
 
+    def poll_due(self, now=None, *, maintenance=False):
+        """Keep idle seconds read-only. Recheck zone rules on maintenance ticks."""
+        now = now or datetime.now()
+        if self._db is None:
+            return self.due_items(now)
+        zone = (now.tzinfo, now.astimezone().utcoffset() if now.tzinfo is None else now.utcoffset(), time.tzname)
+        if not maintenance and zone == getattr(self, "_poll_zone", None):
+            row = self._db.one(
+                "SELECT origin, EXISTS(SELECT 1 FROM reminders WHERE status IN ('pending','snoozed') "
+                "AND due_at <= ? AND (kind != 'app' OR status = 'snoozed') "
+                "AND last_error IS NOT 'invalid_calendar_time') AS ready FROM reminder_clock",
+                (now.timestamp(),),
+            )
+            if row and not row["ready"] and abs(_clock_origin() - row["origin"]) < 1:
+                return []
+        result = self.due_items(now)
+        self._poll_zone = zone
+        return result
+
     def due_items(self, now: datetime | None = None) -> list[dict[str, Any]]:
         """Transitions every time-based reminder whose time has come to `due`
         (or advances a recurring reminder and spawns a `due` occurrence) and
@@ -886,30 +1176,22 @@ class ReminderStore:
         now_ts = _dt_to_ts(now)
         fired_rows: list[dict[str, Any]] = []
         with self._db.transaction() as conn:
+            _refresh_calendar(conn, now)
             rows = conn.execute(
                 "SELECT * FROM reminders "
                 "WHERE (kind IN ('once', 'recurring') OR (kind = 'app' AND status = 'snoozed')) "
                 "AND status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at <= ? "
+                "AND last_error IS NOT 'invalid_calendar_time' "
                 "ORDER BY due_at ASC, created_at ASC",
                 (now_ts,),
             ).fetchall()
             for r in rows:
                 entry = dict(r)
                 if entry["kind"] == "recurring":
-                    repeat_s = float(entry["repeat_seconds"])
-                    last_slot = float(entry["due_at"])
-                    next_due = last_slot + repeat_s
-                    while next_due <= now_ts:
-                        last_slot = next_due
-                        next_due += repeat_s
-                    next_dt = _dt_from_ts_like(next_due, entry.get("local_due"))
-                    conn.execute(
-                        "UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, updated_at = ? "
-                        "WHERE id = ? AND status = 'pending'",
-                        (next_due, next_dt.isoformat(), _tz_offset_seconds(next_dt), now_ts, entry["id"]),
-                    )
+                    last_slot = _advance_recurring(conn, entry, now)
                     occ = self._spawn_recurring_occurrence(conn, entry, last_slot, now_ts, status=STATUS_DUE)
-                    fired_rows.append(occ)
+                    if occ is not None:
+                        fired_rows.append(occ)
                 else:
                     cur = conn.execute(
                         "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
@@ -938,15 +1220,14 @@ class ReminderStore:
                     due_at = datetime.fromisoformat(entry["due"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if due_at > now:
+                if due_at.timestamp() > now.timestamp():
                     remaining.append(entry)
                     continue
                 fired.append(entry)
                 repeat_seconds = entry.get("repeat_seconds")
                 if isinstance(repeat_seconds, (int, float)) and repeat_seconds > 0:
-                    next_due = due_at
-                    while next_due <= now:
-                        next_due += timedelta(seconds=repeat_seconds)
+                    count = int((now.timestamp() - due_at.timestamp()) // repeat_seconds) + 1
+                    next_due = datetime.fromtimestamp(due_at.timestamp() + count * repeat_seconds, now.tzinfo)
                     remaining.append({**entry, "due": next_due.isoformat()})
             if fired:
                 self._save(remaining)
@@ -964,6 +1245,7 @@ class ReminderStore:
         now_ts = _dt_to_ts(now)
         matched: list[dict[str, Any]] = []
         with self._db.transaction() as conn:
+            _sync_clock(conn)
             rows = conn.execute(
                 "SELECT * FROM reminders WHERE kind = 'app' AND status = 'pending' ORDER BY created_at ASC"
             ).fetchall()
@@ -971,9 +1253,10 @@ class ReminderStore:
                 target = (r["app_trigger"] or "").strip().lower()
                 if target and target in app_l:
                     cur = conn.execute(
-                        "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
+                        "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ?, "
+                        "triggered_at = ?, due_at = ?, original_due_at = ?, local_due = ?, tz_offset_s = ? "
                         "WHERE id = ? AND status = 'pending'",
-                        (now_ts, now_ts, r["id"]),
+                        (now_ts, now_ts, now_ts, now_ts, now_ts, now.isoformat(), _tz_offset_seconds(now), r["id"]),
                     )
                     if cur.rowcount == 1:
                         updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (r["id"],)).fetchone()
@@ -1003,6 +1286,147 @@ class ReminderStore:
                 self._log_fired(entry["what"], datetime.now())
             return [entry["what"] for entry in fired]
 
+    def claim_delivery(self, ids, *, kind="normal", now=None) -> DeliveryClaim | None:
+        """Reserve a whole spoken line or none of it, across SQLite connections."""
+        if self._db is None or kind not in ("normal", "missed"):
+            return None
+        stamp = (now or datetime.now()).timestamp()
+        expected = STATUS_DUE if kind == "normal" else STATUS_MISSED
+        members = []
+        with self._db.transaction() as conn:
+            _sync_clock(conn)
+            for rid in dict.fromkeys(ids):
+                row = conn.execute(
+                    "SELECT snooze_count FROM reminders WHERE id = ? AND status = ?",
+                    (rid, expected),
+                ).fetchone()
+                if row is None:
+                    return None
+                generation = row["snooze_count"]
+                if conn.execute(
+                    "SELECT 1 FROM reminder_delivery_attempts WHERE reminder_id = ? AND generation = ? "
+                    "AND status IN ('claimed','playing','succeeded','uncertain') LIMIT 1",
+                    (rid, generation),
+                ).fetchone():
+                    return None
+                members.append((rid, uuid.uuid4().hex, generation))
+            if not members:
+                return None
+            conn.executemany(
+                "INSERT INTO reminder_delivery_attempts "
+                "(id, reminder_id, generation, delivery_type, status, owner_id, claimed_at, lease_expires_at) "
+                "VALUES (?, ?, ?, ?, 'claimed', ?, ?, ?)",
+                [(aid, rid, gen, kind, self._delivery_owner, stamp, stamp + 300) for rid, aid, gen in members],
+            )
+        return DeliveryClaim(self._delivery_owner, kind, tuple(members))
+
+    def _owned_attempt(self, conn, claim, member):
+        rid, aid, generation = member
+        if claim.owner != self._delivery_owner:
+            return None
+        return conn.execute(
+            "SELECT r.*, a.status AS attempt_status, a.lease_expires_at + a.lease_shift AS lease_expires_at FROM reminders r "
+            "JOIN reminder_delivery_attempts a ON a.reminder_id = r.id AND a.generation = r.snooze_count "
+            "WHERE r.id = ? AND a.id = ? AND a.owner_id = ? AND a.generation = ? AND a.delivery_type = ? "
+            "AND r.status = ? AND a.status IN ('claimed', 'playing')",
+            (rid, aid, claim.owner, generation, claim.kind, STATUS_DUE if claim.kind == "normal" else STATUS_MISSED),
+        ).fetchone()
+
+    def start_playback(self, claim: DeliveryClaim, *, now=None) -> bool:
+        """Commit the playback boundary before audio or silent display can begin."""
+        stamp = (now or datetime.now()).timestamp()
+        with self._db.transaction() as conn:
+            _sync_clock(conn)
+            for member in claim.members:
+                row = self._owned_attempt(conn, claim, member)
+                if row is None or row["attempt_status"] != "claimed" or row["lease_expires_at"] <= stamp:
+                    return False
+            conn.executemany(
+                "UPDATE reminder_delivery_attempts SET status = 'playing', started_at = ? WHERE id = ?",
+                [(stamp, aid) for _, aid, _ in claim.members],
+            )
+        return True
+
+    def finish_delivery(self, claim: DeliveryClaim, outcome: str, *, error=None, now=None) -> int:
+        """Record the attempt and lifecycle together. Stale callbacks are no-ops."""
+        if outcome not in ("succeeded", "failed", "uncertain"):
+            raise ValueError("Invalid delivery outcome")
+        stamp = (now or datetime.now()).timestamp()
+        changed = 0
+        with self._db.transaction() as conn:
+            _sync_clock(conn)
+            for member in claim.members:
+                rid, aid, _ = member
+                row = self._owned_attempt(conn, claim, member)
+                if row is None:
+                    continue
+                conn.execute(
+                    "UPDATE reminder_delivery_attempts SET status = ?, finished_at = ?, error_code = ? WHERE id = ?",
+                    (outcome, stamp, None if outcome == "succeeded" else outcome, aid),
+                )
+                if claim.kind == "normal" and outcome == "succeeded":
+                    self._apply_transition(conn, dict(row), STATUS_DELIVERED, now_ts=stamp)
+                elif outcome != "succeeded":
+                    conn.execute(
+                        "UPDATE reminders SET attempts = attempts + 1, last_attempt_at = ?, last_error = ?, "
+                        "retry_anchor = ?, updated_at = ? WHERE id = ?", (stamp, error or outcome, stamp, stamp, rid),
+                    )
+                changed += 1
+        return changed
+
+    @staticmethod
+    def _invalidate_delivery(conn, rid, stamp):
+        conn.execute(
+            "UPDATE reminder_delivery_attempts SET status = 'cancelled', finished_at = ? "
+            "WHERE reminder_id = ? AND status IN ('claimed','playing')", (stamp, rid),
+        )
+
+    @staticmethod
+    def _expire_attempts(conn, stamp):
+        # Only an expired pre-output reservation is safe to retry. Once the
+        # playback boundary was crossed, even a missing callback proves nothing.
+        return conn.execute(
+            "UPDATE reminder_delivery_attempts SET "
+            "status = CASE status WHEN 'claimed' THEN 'failed' ELSE 'uncertain' END, "
+            "error_code = CASE status WHEN 'claimed' THEN 'claim_expired' ELSE 'playback_unconfirmed' END, "
+            "finished_at = ? WHERE status IN ('claimed','playing') AND lease_expires_at + lease_shift <= ?",
+            (stamp, stamp),
+        ).rowcount
+
+    @staticmethod
+    def _pending_missed(conn, stamp):
+        # A missed row survives both a lost agenda proposal and successful
+        # summary playback. Only the latter has a durable delivery receipt.
+        rows = conn.execute(_UNCLAIMED, (STATUS_MISSED,))
+        return [dict(row) for row in rows if row["last_attempt_at"] is None
+                or row["last_attempt_at"] < (row["missed_at"] or 0)
+                or stamp - (row["retry_anchor"] or row["last_attempt_at"]) >= DEFAULT_RETRY_BACKOFF_S]
+
+    @staticmethod
+    def _review_rows(conn):
+        rows = conn.execute(
+            "SELECT r.*, a.status AS delivery_outcome FROM reminders r "
+            "LEFT JOIN reminder_delivery_attempts a ON a.reminder_id = r.id AND a.generation = r.snooze_count "
+            "AND a.status IN ('uncertain','succeeded') "
+            "WHERE r.status = 'delivered' OR (r.status = 'missed' AND a.status = 'succeeded') "
+            "OR (r.status IN ('due','missed') AND a.status = 'uncertain') "
+            "ORDER BY coalesce(a.finished_at, r.delivered_at, r.updated_at), r.id"
+        )
+        return [dict(row) for row in rows]
+
+    def recovery_tick(self, now=None) -> RecoveryReport:
+        """Revisit leases still live at startup and missed proposals lost before playback."""
+        if self._db is None:
+            return RecoveryReport()
+        stamp = (now or datetime.now()).timestamp()
+        with self._db.transaction() as conn:
+            _sync_clock(conn)
+            expired = self._expire_attempts(conn, stamp)
+            return RecoveryReport(
+                missed=self._pending_missed(conn, stamp),
+                uncertain=[r for r in self._review_rows(conn) if r["delivery_outcome"] == "uncertain"] if expired else [],
+            )
+
     def sweep_due(
         self,
         now: datetime | None = None,
@@ -1023,13 +1447,12 @@ class ReminderStore:
         to_retry: list[dict[str, Any]] = []
         newly_missed: list[dict[str, Any]] = []
         with self._db.transaction() as conn:
-            rows = conn.execute(
-                "SELECT * FROM reminders WHERE status = 'due' ORDER BY coalesce(due_at, created_at) ASC"
-            ).fetchall()
+            _sync_clock(conn)
+            rows = conn.execute(_UNCLAIMED, (STATUS_DUE,)).fetchall()
             for r in rows:
                 entry = dict(r)
                 due_at = entry.get("due_at")
-                if due_at is not None and (now_ts - float(due_at)) > missed_grace_s:
+                if due_at is not None and (now_ts - float(due_at) - entry["grace_shift"]) > missed_grace_s:
                     updated = self._apply_transition(
                         conn,
                         entry,
@@ -1041,19 +1464,13 @@ class ReminderStore:
                 attempts = int(entry.get("attempts") or 0)
                 last_attempt = entry.get("last_attempt_at")
                 marked_at = float(entry.get("due_marked_at") or entry.get("created_at") or 0.0)
-                eligible = False
-                if last_attempt is not None:
-                    delay = min(retry_backoff_s * (2 ** max(0, attempts - 1)), MAX_RETRY_BACKOFF_S)
-                    basis = max(float(last_attempt), marked_at)
-                    eligible = (now_ts - basis) >= delay
-                else:
-                    basis = float(entry.get("due_marked_at") or entry.get("created_at") or now_ts)
-                    eligible = (now_ts - basis) >= retry_backoff_s
-                if eligible:
+                delay = min(retry_backoff_s * 2 ** min(30, max(0, attempts - 1)), MAX_RETRY_BACKOFF_S)
+                basis = entry["retry_anchor"] or max(float(last_attempt or 0), marked_at)
+                if now_ts - basis >= delay:
                     cur = conn.execute(
-                        "UPDATE reminders SET due_marked_at = ?, updated_at = ? "
+                        "UPDATE reminders SET due_marked_at = ?, retry_anchor = ?, updated_at = ? "
                         "WHERE id = ? AND status = 'due'",
-                        (now_ts, now_ts, entry["id"]),
+                        (now_ts, now_ts, now_ts, entry["id"]),
                     )
                     if cur.rowcount == 1:
                         updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
@@ -1112,21 +1529,28 @@ class ReminderStore:
             if due_at is None:
                 raise ValueError("Snooze transition requires due_at.")
             due_ts = _dt_to_ts(due_at)
+            if due_ts <= now_ts:
+                raise ValueError("Snooze deadline must be in the future.")
             new_key = _dedupe_key("once", row["what"], due_ts=due_ts)
-            dup = conn.execute(
-                "SELECT id FROM reminders "
-                "WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') AND id != ?",
+            collision = conn.execute(
+                "SELECT 1 FROM reminders WHERE dedupe_key = ? "
+                "AND status IN ('pending', 'due', 'snoozed', 'missed') AND id != ?",
                 (new_key, reminder_id),
-            ).fetchall()
-            for d in dup:
-                conn.execute(
-                    "UPDATE reminders SET status = 'cancelled', cancelled_at = ?, updated_at = ?, "
-                    "last_error = 'merged_by_snooze' WHERE id = ? AND status IN ('pending', 'due', 'snoozed', 'missed')",
-                    (now_ts, now_ts, d["id"]),
-                )
+            ).fetchone()
+            if collision:
+                new_key = f"snooze:{reminder_id}:{due_ts}"
             sets.extend([
                 "snoozed_at = ?",
-                "snooze_count = snooze_count + 1",
+                "snooze_count = snooze_count + 1",  # Delivery generation, initially zero.
+                "attempts = 0",
+                "grace_shift = 0",
+                "retry_anchor = NULL",
+                "calendar_wall = NULL",
+                "elapsed = 1",
+                "last_attempt_at = NULL",
+                "last_error = NULL",
+                "due_marked_at = NULL",
+                "missed_at = NULL",
                 "due_at = ?",
                 "local_due = ?",
                 "tz_offset_s = ?",
@@ -1151,6 +1575,8 @@ class ReminderStore:
             raise InvalidTransitionError(
                 f"Concurrent state change on reminder {reminder_id} from {current!r}"
             )
+        if target_status in (STATUS_CANCELLED, STATUS_SNOOZED, STATUS_ACKNOWLEDGED):
+            self._invalidate_delivery(conn, reminder_id, now_ts)
         updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
         return dict(updated)
 
@@ -1172,6 +1598,7 @@ class ReminderStore:
         now = now or datetime.now()
         now_ts = _dt_to_ts(now)
         with self._db.transaction() as conn:
+            _sync_clock(conn)
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Reminder not found: {reminder_id}")
@@ -1198,6 +1625,7 @@ class ReminderStore:
         now = now or datetime.now()
         now_ts = _dt_to_ts(now)
         with self._db.transaction() as conn:
+            _sync_clock(conn)
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Reminder not found: {reminder_id}")
@@ -1206,9 +1634,10 @@ class ReminderStore:
                     f"Cannot record delivery failure for reminder {reminder_id} in status {row['status']!r}"
                 )
             conn.execute(
-                "UPDATE reminders SET attempts = attempts + 1, last_attempt_at = ?, last_error = ?, updated_at = ? "
+                "UPDATE reminders SET attempts = attempts + 1, last_attempt_at = ?, last_error = ?, "
+                "retry_anchor = ?, updated_at = ? "
                 "WHERE id = ? AND status = 'due'",
-                (now_ts, str(error), now_ts, reminder_id),
+                (now_ts, str(error), now_ts, now_ts, reminder_id),
             )
             updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
             return dict(updated)
@@ -1218,7 +1647,7 @@ class ReminderStore:
 
     def snooze(self, reminder_id: str, minutes: float, now: datetime | None = None) -> dict[str, Any]:
         now = now or datetime.now()
-        new_due = now + timedelta(minutes=minutes)
+        new_due = _after_duration(now, timedelta(minutes=minutes))
         return self.transition(reminder_id, STATUS_SNOOZED, now=now, due_at=new_due)
 
     def cancel_by_id(self, reminder_id: str, now: datetime | None = None) -> dict[str, Any]:
@@ -1231,16 +1660,19 @@ class ReminderStore:
         if self._db is not None:
             now_ts = _dt_to_ts(now)
             rows = self._db.query(
-                "SELECT what, due_at, local_due FROM reminders "
-                "WHERE status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at > ? "
+                "SELECT what, due_at, calendar_wall FROM reminders "
+                "WHERE status IN ('pending', 'snoozed') AND due_at IS NOT NULL "
+                "AND (calendar_wall IS NOT NULL OR due_at > ?) "
                 "ORDER BY due_at ASC, created_at ASC",
                 (now_ts,),
             )
             out = []
             for r in rows:
-                due_dt = _ts_to_dt(r["due_at"], r.get("local_due"))
-                if due_dt is not None:
-                    out.append({"what": r["what"], "due": due_dt})
+                wall = _safe_parse(r["calendar_wall"])
+                due_dt = _resolve_wall(wall, now) if wall else datetime.fromtimestamp(r["due_at"], now.tzinfo)
+                if due_dt is not None and due_dt.timestamp() > now_ts:
+                    out.append({"what": r["what"], "due": datetime.fromtimestamp(due_dt.timestamp(), now.tzinfo)})
+            out.sort(key=lambda item: item["due"].timestamp())
             return out
         out = []
         for entry in self._load():
@@ -1251,9 +1683,9 @@ class ReminderStore:
                 due_at = datetime.fromisoformat(due)
             except (TypeError, ValueError):
                 continue
-            if due_at > now:
+            if due_at.timestamp() > now.timestamp():
                 out.append({"what": entry.get("what", ""), "due": due_at})
-        out.sort(key=lambda e: e["due"])
+        out.sort(key=lambda e: e["due"].timestamp())
         return out
 
     def list_active(self, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -1271,12 +1703,14 @@ class ReminderStore:
         now = now or datetime.now()
         if self._db is not None:
             now_ts = _dt_to_ts(now)
-            new_due = now + timedelta(minutes=minutes)
+            new_due = _after_duration(now, timedelta(minutes=minutes))
             with self._db.transaction() as conn:
+                _sync_clock(conn)
                 row = conn.execute(
                     "SELECT * FROM reminders "
                     "WHERE status IN ('delivered', 'due', 'missed') "
-                    "ORDER BY coalesce(delivered_at, due_marked_at, missed_at, updated_at) DESC LIMIT 1"
+                    "ORDER BY coalesce(CASE WHEN status = 'delivered' THEN delivered_at "
+                    "WHEN status = 'due' THEN due_marked_at ELSE missed_at END, updated_at) DESC LIMIT 1"
                 ).fetchone()
                 if row is None:
                     return None
@@ -1295,7 +1729,7 @@ class ReminderStore:
             what = fired_log[-1]["what"]
             reminders = self._load()
             reminders.append(
-                {"id": uuid.uuid4().hex, "what": what, "due": (now + timedelta(minutes=minutes)).isoformat()}
+                {"id": uuid.uuid4().hex, "what": what, "due": (_after_duration(now, timedelta(minutes=minutes))).isoformat()}
             )
             self._save(reminders)
         return what
@@ -1325,6 +1759,7 @@ class ReminderStore:
                             (now_ts, now_ts, r["id"], r["status"]),
                         )
                         if cur.rowcount == 1:
+                            self._invalidate_delivery(conn, r["id"], now_ts)
                             updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (r["id"],)).fetchone()
                             cancelled.append(dict(updated) if updated is not None else dict(r))
                 return cancelled
@@ -1366,8 +1801,8 @@ class ReminderStore:
         today = today or datetime.now()
         day = today.date()
         if self._db is not None:
-            start = datetime.combine(day, dt_time.min).timestamp()
-            end = datetime.combine(day + timedelta(days=1), dt_time.min).timestamp()
+            start = datetime.combine(day, dt_time.min, today.tzinfo).timestamp()
+            end = datetime.combine(day + timedelta(days=1), dt_time.min, today.tzinfo).timestamp()
             rows = self._db.query(
                 "SELECT what FROM reminders "
                 "WHERE delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ? "
@@ -1615,29 +2050,23 @@ class ReminderStore:
         now = now or datetime.now()
         now_ts = _dt_to_ts(now)
         to_deliver: list[dict[str, Any]] = []
-        missed: list[dict[str, Any]] = []
-        awaiting_ack: list[dict[str, Any]] = []
-
         with self._db.transaction() as conn:
+            _refresh_calendar(conn, now)
+            self._expire_attempts(conn, now_ts)
             # 1. Interrupted `due` reminders
-            due_rows = conn.execute(
-                "SELECT * FROM reminders WHERE status = 'due' ORDER BY coalesce(due_at, created_at) ASC"
-            ).fetchall()
+            due_rows = conn.execute(_UNCLAIMED, (STATUS_DUE,)).fetchall()
             for r in due_rows:
                 entry = dict(r)
                 due_at = entry.get("due_at")
-                if due_at is not None and (now_ts - float(due_at)) > missed_grace_s:
+                if due_at is not None and (now_ts - float(due_at) - entry["grace_shift"]) > missed_grace_s:
                     conn.execute(
                         "UPDATE reminders SET status = 'missed', missed_at = ?, updated_at = ? "
                         "WHERE id = ? AND status = 'due'",
                         (now_ts, now_ts, entry["id"]),
                     )
-                    updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
-                    if updated is not None:
-                        missed.append(dict(updated))
                 else:
                     conn.execute(
-                        "UPDATE reminders SET due_marked_at = ?, updated_at = ? "
+                        "UPDATE reminders SET due_marked_at = ?, retry_anchor = NULL, updated_at = ? "
                         "WHERE id = ? AND status = 'due'",
                         (now_ts, now_ts, entry["id"]),
                     )
@@ -1649,24 +2078,14 @@ class ReminderStore:
                 "SELECT * FROM reminders "
                 "WHERE (kind IN ('once', 'recurring') OR (kind = 'app' AND status = 'snoozed')) "
                 "AND status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at <= ? "
+                "AND last_error IS NOT 'invalid_calendar_time' "
                 "ORDER BY due_at ASC, created_at ASC",
                 (now_ts,),
             ).fetchall()
             for r in overdue_rows:
                 entry = dict(r)
                 if entry["kind"] == "recurring":
-                    repeat_s = float(entry["repeat_seconds"])
-                    last_slot = float(entry["due_at"])
-                    next_due = last_slot + repeat_s
-                    while next_due <= now_ts:
-                        last_slot = next_due
-                        next_due += repeat_s
-                    next_dt = _dt_from_ts_like(next_due, entry.get("local_due"))
-                    conn.execute(
-                        "UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, updated_at = ? "
-                        "WHERE id = ? AND status = 'pending'",
-                        (next_due, next_dt.isoformat(), _tz_offset_seconds(next_dt), now_ts, entry["id"]),
-                    )
+                    last_slot = _advance_recurring(conn, entry, now)
                     is_missed = (now_ts - last_slot) > missed_grace_s
                     occ = self._spawn_recurring_occurrence(
                         conn,
@@ -1675,22 +2094,18 @@ class ReminderStore:
                         now_ts,
                         status=STATUS_MISSED if is_missed else STATUS_DUE,
                     )
-                    if is_missed:
-                        missed.append(occ)
-                    else:
+                    if occ is None:
+                        continue
+                    if not is_missed:
                         to_deliver.append(occ)
                 else:
                     is_missed = (now_ts - float(entry["due_at"])) > missed_grace_s
                     if is_missed:
-                        cur = conn.execute(
+                        conn.execute(
                             "UPDATE reminders SET status = 'missed', missed_at = ?, updated_at = ? "
                             "WHERE id = ? AND status IN ('pending', 'snoozed')",
                             (now_ts, now_ts, entry["id"]),
                         )
-                        if cur.rowcount == 1:
-                            updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
-                            if updated is not None:
-                                missed.append(dict(updated))
                     else:
                         cur = conn.execute(
                             "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
@@ -1702,13 +2117,14 @@ class ReminderStore:
                             if updated is not None:
                                 to_deliver.append(dict(updated))
 
-            # 3. Delivered reminders awaiting acknowledgement
-            ack_rows = conn.execute(
-                "SELECT * FROM reminders WHERE status = 'delivered' ORDER BY delivered_at ASC"
-            ).fetchall()
-            awaiting_ack = [dict(r) for r in ack_rows]
+            missed = self._pending_missed(conn, now_ts)
+            review = self._review_rows(conn)
 
-        return RecoveryReport(to_deliver=to_deliver, missed=missed, awaiting_ack=awaiting_ack)
+        return RecoveryReport(
+            to_deliver=to_deliver, missed=missed,
+            awaiting_ack=[r for r in review if r["delivery_outcome"] != "uncertain"],
+            uncertain=[r for r in review if r["delivery_outcome"] == "uncertain"],
+        )
 
 
 def _safe_parse(value) -> datetime | None:

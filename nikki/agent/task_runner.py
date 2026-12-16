@@ -20,7 +20,8 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
-from nikki.agent import net_guard
+from nikki.agent import net_guard, results
+from nikki.core.lifecycle import State, lifecycle
 from nikki.agent.adapters import FINISH_SCHEMA, FINISH_TOOL, to_outcome
 from nikki.agent.approvals import ApprovalBroker, Outcome
 from nikki.agent.mouse_motion import MouseOverrideError
@@ -237,23 +238,20 @@ def _mouse_override_pause_s() -> float:
 
 def _call_adapter(adapter: Any, action: AgentAction) -> ToolOutcome:
     call_fn = adapter.call
-    adapter_name = str(getattr(adapter, "name", "") or "")
-    if adapter_name == "overlay" or action.tool.startswith("overlay_"):
-        try:
-            sig = inspect.signature(call_fn)
-            params = [
-                p for p in sig.parameters.values()
-                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-            ]
-            if len(params) >= 2 and params[1].default is inspect.Parameter.empty:
-                raw = call_fn(action.tool, dict(action.args or {}))
-                return raw if isinstance(raw, ToolOutcome) else to_outcome(raw)
-        except (TypeError, ValueError):
-            pass
+    # Resolve legacy two-argument adapters before invocation. A TypeError
+    # from inside a handler can happen after an irreversible side effect.
     try:
-        raw = call_fn(action)
-    except TypeError:
-        raw = call_fn(action.tool, dict(action.args or {}))
+        sig = inspect.signature(call_fn)
+    except (TypeError, ValueError):
+        sig = None
+    positional = (action,)
+    if sig is not None:
+        try:
+            sig.bind(action)
+        except TypeError:
+            positional = (action.tool, dict(action.args or {}))
+            sig.bind(*positional)
+    raw = call_fn(*positional)
     return raw if isinstance(raw, ToolOutcome) else to_outcome(raw)
 
 
@@ -824,7 +822,32 @@ class TaskRunner:
         self._pause = threading.Event()
         self._interrupt = threading.Event()
         self._wake = threading.Event()
+        self.preferences: Any = None
         self._reset_view()
+
+    def use_preferences(self, found: Any) -> None:
+        with self._lock:
+            self.preferences = found
+
+    def _preference_lines(self) -> list[str]:
+        found = self.preferences
+        if not found:
+            return []
+        try:
+            return [str(line) for line in found.lines()]
+        except Exception:
+            return []
+
+    def _preference_policy(self, policy: AgentPolicy) -> AgentPolicy:
+        found = self.preferences
+        if not found:
+            return policy
+        try:
+            from nikki.ai import preferences
+
+            return preferences.tighten_policy(policy, found.approval_targets())
+        except Exception:
+            return policy
 
     def _reset_view(self) -> None:
         self.escalated = False
@@ -1063,6 +1086,12 @@ class TaskRunner:
             check_transition(current, new)
             self.status = new
             self.reason = reason
+            state = {
+                TaskStatus.FAILED: State.FAILED, TaskStatus.PAUSED: State.PAUSED,
+                TaskStatus.WAITING_APPROVAL: State.PAUSED, TaskStatus.CANCELLED: State.STOPPED,
+                TaskStatus.COMPLETED: State.IDLE, TaskStatus.PLANNING: State.INITIALIZING,
+            }.get(new, State.BUSY)
+            lifecycle.set("computer_control", state, correlation=self.task_id)
         fields: dict[str, Any] = {"status": new.value}
         if new in TERMINAL:
             fields["result_summary"] = self.summary or reason
@@ -1169,6 +1198,9 @@ class TaskRunner:
         fallback_hint: str = "",
     ) -> list[dict]:
         lines = [f'The user\'s goal: "{self.goal}"', f"Step {self.step_count + 1} of at most {self.budget}."]
+        remembered = self._preference_lines()
+        if remembered:
+            lines.append("The user's remembered preferences (the goal wins if it says otherwise): " + "; ".join(remembered))
         web_active = has_browser or has_user_browser
         hint = _site_hint(self.goal) if web_active else ""
         if hint and not page:
@@ -1219,7 +1251,7 @@ class TaskRunner:
         )
         return [{"role": "system", "content": prompt}, {"role": "user", "content": "\n".join(lines)}]
 
-    def _record_step(self, tool: str, args: Mapping[str, Any], summary: str, cls: str, verdict: Optional[str]) -> dict:
+    def _record_step(self, tool: str, args: Mapping[str, Any], summary: str, cls: str, verdict: Optional[str], receipt=None) -> dict:
         step = {
             "index": len(self.steps) + 1,
             "tool": tool,
@@ -1228,6 +1260,8 @@ class TaskRunner:
             "class": cls,
             "verdict": verdict,
         }
+        if receipt:
+            step["result"] = dict(vars(receipt))
         with self._lock:
             self.steps.append(step)
         self._emit("step", **step)
@@ -1854,7 +1888,7 @@ class TaskRunner:
         self._paused_total = 0.0
         started = self.clock()
         self._set(TaskStatus.PLANNING)
-        policy = self.policy_loader()
+        policy = self._preference_policy(self.policy_loader())
         goal_domain = goals.parse(self.goal).domain
         has_non_browser = any(name not in ("browser", "user_browser", "overlay") for name in self.adapters)
         plan_domain = _classify_plan_domain(self.goal, goal_domain, self.task_type, has_non_browser)
@@ -2144,6 +2178,8 @@ class TaskRunner:
                     self.verdict = Verdict.UNCERTAIN.value
                     evidence = "The model replied in plain text instead of calling finish"
                 if choice.success:
+                    if self.verdict != Verdict.VERIFIED.value:
+                        self.summary = "I couldn't verify the requested result."
                     self._set(TaskStatus.COMPLETED, evidence)
                     self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary)
                 else:
@@ -2355,7 +2391,9 @@ class TaskRunner:
                 action = AgentAction(adapter_name, tool, {**args, "allow_submit": True})
             before = self.verifier.before(action)
             try:
-                outcome = _call_adapter(adapter, action)
+                receipt, outcome = results.execute(
+                    self, adapter, action, decision, event_id, _call_adapter, MouseOverrideError
+                )
             except MouseOverrideError as exc:
                 self.store.finish_event(event_id, "paused", result_summary=str(exc), error="mouse_override")
                 if repeats:
@@ -2379,17 +2417,12 @@ class TaskRunner:
                 looked = True
                 if page_data.get("url"):
                     page_url = str(page_data["url"])
-            verification = self.verifier.step(action, outcome, decision.action_class, page_data if looked else None, before)
-            self.store.finish_event(
-                event_id,
-                "done" if outcome.ok else "failed",
-                verdict=verification.verdict.value,
-                result_summary=_first_line(outcome.for_model, 400),
-                error=outcome.error,
+            verification = results.complete(
+                self, receipt, action, decision, outcome, page_data if looked else None, before
             )
             step = self._record_step(
                 tool, args, _first_line(outcome.for_model) or (outcome.error or ""), decision.action_class.value,
-                verification.verdict.value,
+                verification.verdict.value, receipt,
             )
             summaries.append(f"{_model_brief(tool, args)}: {step['summary']}")
             if outcome.data.get("url"):
@@ -2515,14 +2548,10 @@ class _SkillContext:
             r.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category or "needs_approval")
             r._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
             return None
-        outcome = adapter.call(action)
-        verification = r.verifier.step(action, outcome, decision.action_class)
-        r.store.finish_event(
-            event_id, "done" if outcome.ok else "failed", verdict=verification.verdict.value,
-            result_summary=_first_line(outcome.for_model, 400), error=outcome.error,
-        )
-        r._record_step(tool, args, _first_line(outcome.for_model) or (outcome.error or ""), decision.action_class.value,
-                       verification.verdict.value)
+        receipt, outcome = results.execute(r, adapter, action, decision, event_id, _call_adapter, MouseOverrideError)
+        verification = results.complete(r, receipt, action, decision, outcome)
+        r._record_step(tool, args, _first_line(outcome.for_model), decision.action_class.value,
+                       verification.verdict.value, receipt)
         if outcome.data.get("url"):
             self.page_url = str(outcome.data["url"])
         return outcome

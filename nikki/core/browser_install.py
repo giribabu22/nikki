@@ -10,6 +10,8 @@ import threading
 from pathlib import Path
 
 from nikki.core import debug_log
+from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
 
 _INSTALL_TIMEOUT_S = 1200
 _lock = threading.Lock()
@@ -26,9 +28,11 @@ def _driver_env() -> dict:
     try:
         from playwright._impl._driver import get_driver_env
 
-        return get_driver_env()
+        raw = get_driver_env()
+        pw_extra = {k: v for k, v in raw.items() if str(k).upper().startswith("PW_")}
+        return child_env(nikki_settings=False, extra=pw_extra, environ=raw)
     except Exception:
-        return dict(os.environ)
+        return child_env(nikki_settings=False)
 
 
 def chromium_ready(executable_path: str | os.PathLike | None) -> bool:
@@ -52,10 +56,11 @@ def install_chromium(run=subprocess.run) -> tuple[bool, str]:
         except subprocess.TimeoutExpired:
             return False, "the Chromium download took too long"
         except Exception as exc:
-            return False, f"{type(exc).__name__}: {exc}"
+            return False, f"{type(exc).__name__}: {redact_text(str(exc))}"
         if result.returncode != 0:
             tail = (result.stderr or result.stdout or "").strip().splitlines()[-1:]
-            return False, f"Playwright install exited with code {result.returncode} {' '.join(tail)}".strip()
+            detail = redact_text(" ".join(tail))
+            return False, f"Playwright install exited with code {result.returncode} {detail}".strip()
         debug_log.log("browser_install", action="chromium", status="installed")
         return True, "Chromium installed"
 

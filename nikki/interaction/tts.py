@@ -254,11 +254,12 @@ class _Player:
                             pass
             raise first_exc
 
-    def wait(self) -> None:
+    def wait(self) -> bool | None:
         if self._stream is None:
             return
-        self._done.wait(self._duration_s + self._GRACE_S)
+        finished = self._done.wait(self._duration_s + self._GRACE_S)
         self._close()
+        return finished
 
     def stop(self) -> None:
         self._halt.set()
@@ -416,6 +417,7 @@ OUTCOME_PLAYED = "played"
 OUTCOME_SILENT = "silent"
 OUTCOME_INTERRUPTED = "interrupted"
 OUTCOME_FAILED = "failed"
+OUTCOME_UNCERTAIN = "uncertain"
 OUTCOME_UNAVAILABLE = "unavailable"
 OUTCOME_EMPTY = "empty"
 
@@ -472,6 +474,7 @@ class _Done(threading.Event):
         self.said = said
         self.enqueued_epoch = enqueued_epoch
         self.outcome: SpeechOutcome | None = None
+        self.before_playback = None
 
     def set(self) -> None:
         global _in_flight
@@ -522,6 +525,19 @@ def _show_silently(cleaned: str, mood: str | None, priority: str | None, record_
         last_said, last_said_at, last_finished_at = joined, now, now
     _notify_said(cleaned if record_as is None else record_as, mood, priority)
     latency.playing()
+
+
+def _allow_output(done) -> bool:
+    guard = getattr(done, "before_playback", None)
+    if guard is None:
+        return True
+    try:
+        if guard():
+            return True
+    except Exception as exc:
+        debug_log.log("tts", action="playback_guard_failed", error=type(exc).__name__)
+    _set_done_outcome(done, OUTCOME_FAILED, "playback_not_authorized")
+    return False
 
 
 def _show_said_silently(done) -> None:
@@ -870,9 +886,14 @@ def _worker() -> None:
             return
         text, speed, gain, mood, body, priority, intensity, done = item
         if silent():
-            _show_said_silently(done)
-            _set_done_outcome(done, OUTCOME_SILENT)
-            done.set()
+            try:
+                if _allow_output(done):
+                    _show_said_silently(done)
+                    _set_done_outcome(done, OUTCOME_SILENT)
+            except Exception:
+                _set_done_outcome(done, OUTCOME_UNCERTAIN, "silent_display_error")
+            finally:
+                done.set()
             continue
         if model is None:
             try:
@@ -1057,6 +1078,7 @@ def _play_loop(
     global _active_interrupt_listener, _current_recordable
     while True:
         text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
+        output_started = False
         try:
             if _interrupted.is_set() or _was_stopped_since(done):
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
@@ -1065,8 +1087,10 @@ def _play_loop(
                 _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
                 continue
             if silent():
-                _show_said_silently(done)
-                _set_done_outcome(done, OUTCOME_SILENT)
+                if _allow_output(done):
+                    output_started = True
+                    _show_said_silently(done)
+                    _set_done_outcome(done, OUTCOME_SILENT)
                 continue
             if listener_factory is not None:
                 if voice_interrupt.enabled():
@@ -1104,12 +1128,21 @@ def _play_loop(
                     _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
                     continue
                 _apply_speaker_from_env()
+                if not _allow_output(done):
+                    continue
+                if _interrupted.is_set() or _was_stopped_since(done):
+                    _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
+                    continue
                 _player.play(samples, _SAMPLE_RATE)
+                output_started = True
                 playback_started_at = time.monotonic()
                 output_latency_s = _stream_latency()
                 latency.playing(playback_started_at)
                 _announce_said(done)
-                _player.wait()
+                finished = _player.wait()
+                if finished is False and getattr(done, "before_playback", None) is not None:
+                    _set_done_outcome(done, OUTCOME_UNCERTAIN, "playback_timeout")
+                    continue
                 player_halted = bool(getattr(_player, "halted", None) and _player.halted())
                 if (
                     _interrupted.is_set()
@@ -1124,8 +1157,10 @@ def _play_loop(
                 debug_log.log("tts", action="playback", status="error", error=type(exc).__name__, detail=str(exc)[:120])
                 app_log.get("tts").warning("audio playback failed (%s: %s)", type(exc).__name__, exc)
                 print(f"Nikki: audio playback failed ({type(exc).__name__}: {exc}) -- speaker unavailable?", flush=True)
-                _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
-                _announce_said(done)
+                result = OUTCOME_UNCERTAIN if output_started else OUTCOME_FAILED
+                _set_done_outcome(done, result, f"{type(exc).__name__}: {exc}")
+                if getattr(done, "before_playback", None) is None:
+                    _announce_said(done)
             finally:
                 _active_interrupt_listener = None
                 if active_listener is not None:
@@ -1134,7 +1169,8 @@ def _play_loop(
                     active_listener.stop()
         except Exception as exc:
             debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
-            _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
+            result = OUTCOME_UNCERTAIN if output_started else OUTCOME_FAILED
+            _set_done_outcome(done, result, f"{type(exc).__name__}: {exc}")
         finally:
             _current_recordable = True
             playback_started_at = None
@@ -1159,6 +1195,7 @@ def say(
     intensity: float = 1.0,
     record_as: str | None = None,
     wait: bool = True,
+    before_playback=None,
 ) -> threading.Event | None:
     """Speaks `text` through Nikki's one saved voice. Blocks until the line
     has played, unless `wait=False`: then it returns as soon as the line is
@@ -1191,13 +1228,16 @@ def say(
             return None
         enqueued_epoch = _interrupt_epoch
     if silent():
+        if before_playback is not None and not before_playback():
+            _set_thread_outcome(OUTCOME_FAILED, "playback_not_authorized")
+            return None
         _show_silently(_clean_for_speech(text), mood, priority, record_as)
         _set_thread_outcome(OUTCOME_SILENT)
         return None
     if not voice_available():
         print(f"Nikki: TTS unavailable ({_OMNIVOICE_MISSING}) -- skipping speech", flush=True)
         cleaned = _clean_for_speech(text)
-        if cleaned:
+        if cleaned and before_playback is None:
             last_said = cleaned
             if record_as != "":
                 _notify_said(cleaned if record_as is None else record_as, mood, priority)
@@ -1215,6 +1255,7 @@ def say(
         said=(cleaned, cleaned if record_as is None else record_as, mood, priority),
         enqueued_epoch=enqueued_epoch,
     )
+    done.before_playback = before_playback
     with _in_flight_lock:
         _in_flight += 1
     _queue.put((cleaned, speed, gain, mood, body, priority, intensity, done))
@@ -1234,6 +1275,7 @@ def perform(
     intensity: float | None = None,
     traits: dict[str, float] | None = None,
     wait: bool = True,
+    before_playback=None,
 ) -> threading.Event | None:
     """Speak `text` as ONE full performance in `emotion` -- the Nikki
     Performance Controller's single-call form, and the one place the
@@ -1251,6 +1293,8 @@ def perform(
     directly for precisely that reason: a mood alone must not imply a
     body action."""
     extra = {} if wait else {"wait": False}
+    if before_playback is not None:
+        extra["before_playback"] = before_playback
     if emotion is None:
         return say(text, traits=traits, **extra)
     return say(

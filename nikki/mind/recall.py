@@ -23,6 +23,7 @@ from nikki.mind import embed, embed_model
 
 _JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
+_HISTORY_WEIGHT = 0.2
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ def _load_sqlite_vector_map(db, model: str, dim: int) -> dict[tuple[str, str], n
         rows = db.query(
             "SELECT m.kind, m.predicate, m.value, m.content, mv.vec "
             "FROM memories m JOIN memory_vectors mv ON mv.memory_id = m.id "
-            "WHERE mv.model = ? AND mv.dim = ?",
+            "WHERE mv.model = ? AND mv.dim = ? AND m.superseded_by IS NULL",
             (model, dim),
         )
     except Exception:
@@ -154,21 +155,25 @@ def search_vectors(
     q_vec = np.asarray(embed.embed(query), dtype=np.float32)
     q_dim = int(q_vec.size)
     sql = (
-        "SELECT m.id, m.kind, m.predicate, m.value, m.content, m.importance, m.created_at, m.last_used_at, "
+        "SELECT m.id, m.kind, m.predicate, m.value, m.content, m.status, m.importance, m.created_at, m.last_used_at, "
         "mv.model AS vec_model, mv.dim AS vec_dim, mv.vec AS vec_blob "
-        "FROM memories m LEFT JOIN memory_vectors mv ON mv.memory_id = m.id"
+        "FROM memories m LEFT JOIN memory_vectors mv ON mv.memory_id = m.id "
+        "WHERE m.superseded_by IS NULL AND (m.expires_at IS NULL OR m.expires_at > ?) "
+        "AND m.status != 'proposed'"
     )
-    params: tuple = ()
+    params: tuple = (now,)
     if kind is not None:
-        sql += " WHERE m.kind = ?"
-        params = (kind,)
+        sql += " AND m.kind = ?"
+        params = (now, kind)
     rows = db.query(sql, params)
     wanted = _keywords(query)
     scored: list[Recollection] = []
+    seen_texts: set[tuple[str, str]] = set()
     for row in rows:
         text = _memory_text(row)
         if not text:
             continue
+        status = row.get("status") or "confirmed"
         sim = 0.0
         blob = row.get("vec_blob")
         if blob and row.get("vec_model") == model and int(row.get("vec_dim") or 0) == q_dim:
@@ -180,39 +185,81 @@ def search_vectors(
         overlap = len(_keywords(text) & wanted) if wanted else 0
         if not overlap and sim < min_floor:
             continue
+        if status == "disputed":
+            text = f"{text} (not settled)"
+        rec_kind = str(row.get("kind") or "fact")
+        if (rec_kind, text) in seen_texts:
+            continue
+        seen_texts.add((rec_kind, text))
         ts = float(row.get("last_used_at") or row.get("created_at") or 0.0)
         importance = float(row.get("importance") if row.get("importance") is not None else 0.6)
+        if status == "disputed":
+            importance *= 0.5
         age_days = max(0.0, (now - ts) / 86400.0) if ts else 365.0
         weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)
         kw_score = (overlap / len(wanted)) * weight if wanted else 0.0
         score = max(kw_score, 0.6 * sim * weight)
-        scored.append(Recollection(text, str(row.get("kind") or "fact"), ts, round(score, 4)))
+        scored.append(Recollection(text, rec_kind, ts, round(score, 4)))
     scored.sort(key=lambda r: (-r.score, -r.ts))
     return scored[:limit]
 
 
-def _items(state, now: float) -> list[tuple[Recollection, float]]:
+def _is_historical_query(query: str) -> bool:
+    from nikki.ai import llm
+
+    return bool(llm._HISTORY_RE.search(query.lower()))
+
+
+def _items(state, now: float, *, historical: bool = False) -> list[tuple[Recollection, float]]:
     """(unscored Recollection, importance) for everything recall can search."""
     items: list[tuple[Recollection, float]] = []
     db = _state_db(state)
 
     memory = getattr(state, "semantic_memory", None)
     if memory is not None:
-        for f in memory.facts():
+        facts = memory.facts()
+        by_id = {f["id"]: f for f in facts if f.get("id")}
+        for f in facts:
             label = f["predicate"].replace("_", " ")
             ts = f.get("last_used_at") or f.get("created_at") or 0.0
-            items.append((Recollection(f"{label}: {f['value']}", "fact", ts), f.get("importance", 0.6)))
+            status = f.get("status") or "confirmed"
+            imp = float(f.get("importance", 0.6))
+            text = f"{label}: {f['value']}"
+            if status == "disputed":
+                older = by_id.get(f.get("conflicts_with"))
+                text += f" (not settled, also {older['value']})" if older else " (not settled)"
+                imp *= 0.5
+            elif status == "proposed":
+                text += " (inferred, not confirmed)"
+                imp *= 0.4
+            items.append((Recollection(text, "fact", ts), imp))
+        history = getattr(memory, "history", None)
+        if callable(history):
+            from nikki.ai.semantic_memory import history_line
+
+            hist_factor = 1.1 if historical else _HISTORY_WEIGHT
+            for h in history():
+                ts = h.get("ended_at") or h.get("created_at") or 0.0
+                weight = hist_factor * float(h.get("importance", 0.6))
+                items.append((Recollection(history_line(h, labelled=False), "fact", ts), weight))
     elif db is not None:
         try:
             for row in db.query(
-                "SELECT kind, predicate, value, content, importance, created_at, last_used_at "
-                "FROM memories ORDER BY rowid ASC"
+                "SELECT kind, predicate, value, content, status, importance, created_at, last_used_at "
+                "FROM memories WHERE superseded_by IS NULL AND (expires_at IS NULL OR expires_at > ?) "
+                "AND status != 'proposed' ORDER BY rowid ASC",
+                (now,),
             ):
                 ts = float(row.get("last_used_at") or row.get("created_at") or 0.0)
+                text = _memory_text(row)
+                imp = float(row.get("importance") if row.get("importance") is not None else 0.6)
+                if (row.get("status") or "confirmed") == "disputed":
+                    text += " (not settled)"
+                    imp *= 0.5
                 items.append(
                     (
-                        Recollection(_memory_text(row), str(row.get("kind") or "fact"), ts),
-                        float(row.get("importance") if row.get("importance") is not None else 0.6),
+                        Recollection(text, str(row.get("kind") or "fact"), ts),
+                        imp,
                     )
                 )
         except Exception:
@@ -296,9 +343,13 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
             q_vec = np.asarray(embed.embed(query), dtype=np.float32)
             sqlite_vecs = _load_sqlite_vector_map(db, _vector_model_name(), int(q_vec.size))
     scored: list[Recollection] = []
-    for rec, importance in _items(state, now):
+    seen_items: set[tuple[str, str]] = set()
+    for rec, importance in _items(state, now, historical=_is_historical_query(query)):
         if stores is not None and rec.store not in stores:
             continue
+        if (rec.store, rec.text) in seen_items:
+            continue
+        seen_items.add((rec.store, rec.text))
         overlap = len(_keywords(rec.text) & wanted)
         sim = 0.0
         if fuzzy:

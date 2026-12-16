@@ -10,6 +10,7 @@ import time
 from typing import Any, Optional
 
 from nikki.core.db import Database, shared
+from nikki.core.redact import is_secret_name, redact_text
 
 COMPONENT = "audit"
 _KEY_NAME = "audit_hmac_key"
@@ -57,9 +58,18 @@ def load_key() -> bytes:
 
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
-        return {k: ("[redacted]" if _SECRET_KEYS.search(str(k)) else redact(v)) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
+        return {
+            k: ("[redacted]" if (_SECRET_KEYS.search(str(k)) or is_secret_name(str(k))) else redact(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
         return [redact(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(redact(v) for v in value)
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, BaseException):
+        return redact_text(str(value))
     return value
 
 
@@ -105,7 +115,7 @@ class AuditLog:
             "risk": risk,
             "args": _clip(json.dumps(redact(args), ensure_ascii=False, default=str), 2000) if args is not None else None,
             "outcome": _clip(outcome, 200),
-            "detail": _clip(detail, 1000),
+            "detail": _clip(redact_text(detail), 1000) if detail is not None else None,
             "task_id": task_id,
         }
         with self._lock, self.db.transaction() as conn:

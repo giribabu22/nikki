@@ -10,6 +10,7 @@ from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
 from nikki.core.mcp.security.permission_manager import PermissionManager
 from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 from nikki.core.mcp.security.sanitizer import OutputSanitizer
+from nikki.core.redact import redact_text
 
 _OPERATION_TIMEOUTS: Dict[str, float] = {
     "get_wifi_details": 4.0,
@@ -109,9 +110,10 @@ class ToolExecutor:
             _audit(tool_name, arguments, risk_mode, "timeout", None, confirmed)
             return f"Operation '{tool_name}' timed out after {timeout_s:.0f} seconds."
         except Exception as e:
-            debug_log.log("mcp", action="exec_failed", tool=tool_name, error=str(e))
-            _audit(tool_name, arguments, risk_mode, "error", str(e), confirmed)
-            return f"Error executing '{tool_name}': {str(e)}"
+            err_msg = redact_text(str(e))
+            debug_log.log("mcp", action="exec_failed", tool=tool_name, error=err_msg)
+            _audit(tool_name, arguments, risk_mode, "error", err_msg, confirmed)
+            return f"Error executing '{tool_name}': {err_msg}"
 
         sanitized = OutputSanitizer.sanitize(tool_name, raw_result)
         _audit(tool_name, arguments, risk_mode, "ok", None, confirmed)

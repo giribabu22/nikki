@@ -878,7 +878,14 @@ def _remembered_place(state: NikkiState) -> str | None:
     lives_in fact) -- so "what's the weather" doesn't ask a question she
     already knows the answer to."""
     memory = getattr(state, "semantic_memory", None)
-    places = memory.facts_for("lives_in") if memory is not None else []
+    if memory is None:
+        return None
+    current = getattr(memory, "current", None)
+    if callable(current):
+        found = current("lives_in")
+        if found:
+            return found
+    places = memory.facts_for("lives_in")
     return places[-1] if places else None
 
 
@@ -886,8 +893,16 @@ def _user_name(state: NikkiState) -> str:
     """What to call the user: the name they told Nikki ("my name is ...",
     semantic memory) wins over the NIKKI_OWNER_NAME default (M3)."""
     memory = getattr(state, "semantic_memory", None)
-    names = memory.facts_for("name") if memory is not None else []
-    return names[-1] if names else _config_owner_name()
+    if memory is not None:
+        current = getattr(memory, "current", None)
+        if callable(current):
+            found = current("name")
+            if found:
+                return found
+        names = memory.facts_for("name")
+        if names:
+            return names[-1]
+    return _config_owner_name()
 
 
 def _ask(state: NikkiState, kind: str, question: str, context: dict | None = None) -> None:
@@ -1023,8 +1038,11 @@ def _reminder_phrase(what: str) -> str:
     return what if re.match(r"(?:about|that)\b", what, re.IGNORECASE) else f"to {what}"
 
 
-def _ask_reminder_time(state: NikkiState, what: str, question: str, day=None, suggested: datetime | None = None) -> ActionResult:
+def _ask_reminder_time(state: NikkiState, what: str, question: str, day=None, suggested: datetime | None = None,
+                       *, request_id: str | None = None) -> ActionResult:
     context = {"what": what}
+    if request_id is not None:
+        context["request_id"] = request_id
     if day is not None:
         context["day"] = day.isoformat()
     if suggested is not None:
@@ -1033,25 +1051,51 @@ def _ask_reminder_time(state: NikkiState, what: str, question: str, day=None, su
     return ActionResult(intent="ASK_USER", ok=True, detail=what)
 
 
-def _set_or_ask_reminder(state: NikkiState, what: str, when) -> ActionResult:
+def _saved_reminder_result(row, intent):
+    """Report the durable result of a keyed request, including a replay after cancellation."""
+    if not row or "status" not in row:  # Explicit legacy JSON mode
+        return None
+    status = row["status"]
+    if status == reminders.STATUS_PENDING:
+        return None
+    message = f"That request was already processed. Its reminder is {status}."
+    tts.say(message)
+    return ActionResult(intent=intent, ok=False, data={"for_model": message})
+
+
+def _set_or_ask_reminder(state: NikkiState, what: str, when, *, request_id: str | None = None) -> ActionResult:
+    def ask(question, day=None, suggested=None):
+        return _ask_reminder_time(state, what, question, day, suggested, request_id=request_id)
+
     if when is None:
-        return _ask_reminder_time(state, what, "When should I remind you?")
+        return ask("When should I remind you?")
     if when.status == reminders.EXACT:
+        options = {"request_id": request_id} if request_id is not None else {}
         if when.delta is not None:
-            state.reminders.add(what, when.delta)
+            rid = state.reminders.add(what, when.delta, **options)
         else:
-            state.reminders.add_at(what, when.due_at)
-        tts.say(f"Okay, {when.spoken} I'll remind you {_reminder_phrase(what)}.")
+            due = when.fixed_instant or when.due_at
+            rid = state.reminders.add_at(what, due, **options)
+        spoken = when.spoken
+        if request_id is not None:
+            row = state.reminders.get(rid)
+            previous = _saved_reminder_result(row, "set_reminder")
+            if previous is not None:
+                return previous
+            if row and row.get("due_at") is not None:
+                spoken = reminders.describe(datetime.fromtimestamp(row["due_at"]), datetime.now())
+        tts.say(f"Okay, {spoken} I'll remind you {_reminder_phrase(what)}.")
         _action_done(state, "set_reminder", what)
         return ActionResult(intent="set_reminder", detail=what, is_action=False)
     if when.status == reminders.CONFIRM:
-        return _ask_reminder_time(state, what, f"Should I remind you {when.spoken}?", when.day, when.due_at)
+        due = when.fixed_instant or when.due_at
+        return ask(f"Should I remind you {when.spoken}?", when.day, due)
     if when.status == reminders.PAST:
         passed = f"{when.spoken[:1].upper()}{when.spoken[1:]} has already passed."
-        return _ask_reminder_time(state, what, f"{passed} {_REMINDER_TIME_QUESTION}")
+        return ask(f"{passed} {_REMINDER_TIME_QUESTION}")
     if when.status == reminders.INVALID:
-        return _ask_reminder_time(state, what, f"I couldn't work out that time. {_REMINDER_TIME_QUESTION}", when.day)
-    return _ask_reminder_time(state, what, _REMINDER_TIME_QUESTION, when.day)
+        return ask(f"I couldn't work out that time. {_REMINDER_TIME_QUESTION}", when.day)
+    return ask(_REMINDER_TIME_QUESTION, when.day)
 
 
 def _answer_reminder_time(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
@@ -1069,15 +1113,20 @@ def _answer_reminder_time(spoken_text: str, text: str, thread, state: NikkiState
     if when is None and suggested:
         yes = threads.parse_yes_no(text)
         if yes is False:
-            _ask_reminder_time(state, what, _REMINDER_TIME_QUESTION, day)
+            _ask_reminder_time(state, what, _REMINDER_TIME_QUESTION, day, request_id=thread.context.get("request_id"))
             return "no"
         if yes is True:
             due = datetime.fromisoformat(suggested)
-            status = reminders.EXACT if due > now else reminders.PAST
-            when = reminders.When(status, due_at=due, day=due.date(), spoken=reminders.describe(due, now))
+            status = reminders.EXACT if due.timestamp() > now.timestamp() else reminders.PAST
+            local = datetime.fromtimestamp(due.timestamp(), now.tzinfo)
+            when = reminders.When(status, due_at=due, day=local.date(), spoken=reminders.describe(local, now),
+                                  fixed_instant=due if due.tzinfo is not None else None)
     if when is None:
         return None
-    result = _set_or_ask_reminder(state, what, when)
+    request_id = thread.context.get("request_id")
+    if request_id is None and when.status == reminders.EXACT and getattr(thread, "id", None):
+        request_id = f"question:{thread.id}"
+    result = _set_or_ask_reminder(state, what, when, request_id=request_id)
     return "answered" if result.intent == "set_reminder" else "asked"
 
 
@@ -1295,7 +1344,8 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
             if intent and intent.handler:
                 orig_text = ctx.get("text", "")
                 match_info = ctx.get("match_info", {})
-                res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source)
+                request = {"request_id": ctx["request_id"]} if "request_id" in ctx else {}
+                res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source, **request)
                 audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
                 if res:
                     confirmed_ok = bool(getattr(res, "ok", True))
@@ -1559,7 +1609,37 @@ def _answer_confirm_situation(spoken_text: str, text: str, thread, state: NikkiS
     return "no"
 
 
+def _answer_memory_conflict(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    from nikki.ai import memory_reconcile
+
+    memory = getattr(state, "semantic_memory", None)
+    context = thread.context
+    choice = memory_reconcile.parse_conflict_answer(text, context.get("old_key", ""), context.get("new_key", ""))
+    if memory is None or choice is None or not callable(getattr(memory, "resolve_conflict", None)):
+        return None
+    try:
+        settled = memory.resolve_conflict(context.get("fact_id", ""), choice)
+    except Exception:
+        _say(state, "I couldn't save that memory change right now, so I left it as it is.",
+             reason="I said that because updating the memory store failed.")
+        return "error"
+    if settled is None:
+        _say(state, "That one has already changed, so I left it as it is.",
+             reason="I said that because the memory you answered about had already been updated.")
+        return "stale"
+    old, new = settled
+    if choice == "new":
+        line = f"Got it, {new} from now on. I'll keep {old} as history."
+    elif choice == "old":
+        line = f"Okay, I'll stick with {old}."
+    else:
+        line = f"Okay, I'll keep both {old} and {new}."
+    _say(state, line, reason="I said that because you told me which of two memories is current.")
+    return choice
+
+
 _THREAD_ANSWERS = {
+    threads.MEMORY_CONFLICT: _answer_memory_conflict,
     threads.CONFIRM_SITUATION: _answer_confirm_situation,
     threads.TASK_STRIKE: _answer_task_strike,
     threads.SUGGESTION: _answer_suggestion,
@@ -1842,6 +1922,7 @@ _LIVE_AGENT_INTENTS = frozenset({
     "AGENT_STEER",
     "AGENT_NEXT_TASK",
 })
+_PREFERENCE_INTENTS = frozenset({"PREFERENCE_STATEMENT", "RECALL_PREFERENCE", "EXPLAIN_PREFERENCE"})
 _IMMEDIATE_STREAM_INTENTS = frozenset({
     "STOP_EVERYTHING",
     "AGENT_STOP",
@@ -1910,7 +1991,8 @@ def _answers_her_question(text: str, conv) -> bool:
 _NEGATED_RE = re.compile(r"^(?:no,?\s+|nope,?\s+)?(?:not|don'?t|do not|never|no need (?:to|for))\b(?! disturb)")
 _NEGATION_OK = {"CANCEL", "CANCEL_REMINDER", "STOP_MUSIC", "STOP_INTERVIEW", "PET_STOP_FOLLOW", "GUARD_MODE_OFF",
                 "ACCESSIBILITY_OFF", "LARGE_TARGET_OFF", "STOP_SUGGESTING", "STOP_ALL_SUGGESTIONS", "FORGET_THIS",
-                "FORGET_ABOUT", "FORGET_TODAY", "FORGET_ALL_MEMORY", "CORRECT_LAST_FACT", "APOLOGY", "USER_EMPATHY"}
+                "FORGET_ABOUT", "FORGET_TODAY", "FORGET_ALL_MEMORY", "CORRECT_LAST_FACT", "APOLOGY", "USER_EMPATHY",
+                "PREFERENCE_STATEMENT"}
 
 
 def _keyword_overreach(text: str) -> bool:
@@ -2309,7 +2391,7 @@ def handle(
     live_name = matched_live[0].name if (matched_live is not None and not _keyword_overreach(text)) else ""
     if live_name:
         if (streaming_clause and live_name in _IMMEDIATE_STREAM_INTENTS) or (
-            not streaming_clause and live_name in _LIVE_AGENT_INTENTS
+            not streaming_clause and (live_name in _LIVE_AGENT_INTENTS or live_name in _PREFERENCE_INTENTS)
         ):
             if _dispatch_intent(state, spoken_text, browser, source) is not None:
                 return

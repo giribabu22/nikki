@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Union
 from mcp import ClientSession
 
 from nikki.core import debug_log
+from nikki.core.redact import redact_text
 from nikki.core.mcp.connection_manager import (
     _BACKOFF_S,
     _DOWN_COOLDOWN_S,
@@ -427,8 +428,9 @@ class MCPClient:
             debug_log.log("mcp", action="sync_timeout", tool=name, timeout=timeout_s)
             return f"Operation '{name}' timed out after {timeout_s:.0f} seconds."
         except Exception as exc:
-            debug_log.log("mcp", action="sync_error", tool=name, error=str(exc))
-            return f"Error executing '{name}': {exc}"
+            err_msg = redact_text(str(exc))
+            debug_log.log("mcp", action="sync_error", tool=name, error=err_msg)
+            return f"Error executing '{name}': {err_msg}"
 
     def close_sync(self) -> None:
         """Synchronously shut down active servers and stop the background MCP loop."""

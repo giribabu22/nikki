@@ -131,7 +131,9 @@ def test_create_and_retrieve_reminders_in_sqlite(store, db):
     rid4 = store.add_app_trigger("commit changes", "vs code", now=now)
 
     assert store.get(rid1)["status"] == STATUS_PENDING
-    assert store.get(rid2)["local_due"] == "2026-12-17T09:00:00"
+    local = datetime.fromisoformat(store.get(rid2)["local_due"])
+    assert local.tzinfo is not None and local.replace(tzinfo=None) == datetime(2026, 12, 17, 9)
+    assert local.timestamp() == store.get(rid2)["due_at"]
     assert store.get(rid3)["repeat_seconds"] == 1800.0
     assert store.get(rid4)["app_trigger"] == "vs code"
     assert [p["what"] for p in store.pending(now=now)] == ["stretch", "drink water", "call Rahul"]
@@ -789,6 +791,48 @@ def test_different_json_digests_receive_separate_backups(db, tmp_path):
     assert bak2.read_bytes() == raw2
 
 
+def test_dispatch_retry_keeps_original_deadline(env):
+    from nikki.core.intents import REGISTRY
+
+    for _ in range(2):
+        result = REGISTRY.dispatch(env.state, "remind me in 5 minutes to stretch", request_id="voice-1")
+        assert result.ok
+        _Frozen.current += timedelta(minutes=1)
+    row, = env.state.reminders.list_active()
+    assert row["due_at"] == datetime(2026, 12, 16, 16, 5).timestamp()
+    assert "4:05 PM" in env.said[-1]
+    env.state.reminders.cancel_by_id(row["id"])
+    result = REGISTRY.dispatch(env.state, "remind me in 5 minutes to stretch", request_id="voice-1")
+    assert not result.ok and "cancelled" in env.said[-1]
+
+
+@pytest.mark.parametrize("command", [
+    "set a timer for 5 minutes",
+    "remind me every day to stretch",
+    "remind me when I open chrome to stretch",
+])
+def test_keyed_commands_do_not_recreate_cancelled_reminders(env, command):
+    from nikki.core.intents import REGISTRY
+
+    assert REGISTRY.dispatch(env.state, command, request_id="command").ok
+    row, = env.state.reminders.list_active()
+    env.state.reminders.cancel_by_id(row["id"])
+    _Frozen.current += timedelta(minutes=1)
+    assert not REGISTRY.dispatch(env.state, command, request_id="command").ok
+    assert "cancelled" in env.said[-1]
+    assert env.state.reminders.list_active() == []
+
+
+def test_clarification_carries_request_identity(env):
+    from nikki.core.intents import REGISTRY
+
+    REGISTRY.dispatch(env.state, "remind me to stretch tomorrow", request_id="voice-2")
+    env.state.threads.restore()
+    commands.handle("at 9 am", None, env.state)
+    row, = env.state.reminders.list_active()
+    assert env.db.one("SELECT reminder_id FROM reminder_requests WHERE request_id='voice-2'")["reminder_id"] == row["id"]
+
+
 def test_snooze_updates_dedupe_key_and_handles_active_duplicates(store):
     t0 = datetime(2026, 12, 16, 16, 0, 0)
     r1 = store.add_at("stretch", datetime(2026, 12, 16, 16, 5, 0), now=t0)
@@ -798,14 +842,15 @@ def test_snooze_updates_dedupe_key_and_handles_active_duplicates(store):
     store.due_items(now=datetime(2026, 12, 16, 16, 5, 0))
     store.mark_delivered(r1, now=datetime(2026, 12, 16, 16, 5, 0))
 
-    # Snoozing r1 to 16:15 updates dedupe_key and merges r2 cleanly without IntegrityError
+    # A snooze must never cancel an independently scheduled reminder.
     snoozed = store.snooze(r1, 10, now=datetime(2026, 12, 16, 16, 5, 0))
     assert snoozed["status"] == STATUS_SNOOZED
-    assert store.get(r2)["status"] == STATUS_CANCELLED
+    assert store.get(r2)["status"] == STATUS_PENDING
+    assert snoozed["dedupe_key"] != store.get(r2)["dedupe_key"]
 
-    # Adding another "stretch" at 16:15 deduplicates onto r1
+    # The original pending reminder still owns the creation key.
     r3 = store.add_at("stretch", datetime(2026, 12, 16, 16, 15, 0), now=datetime(2026, 12, 16, 16, 6, 0))
-    assert r3 == r1
+    assert r3 == r2
 
 
 def test_concurrent_snooze_last_preserves_valid_state(store):
@@ -1083,6 +1128,8 @@ def test_r23_interrupted_active_playback_followed_by_clear_interrupt_never_deliv
     assert row["delivered_at"] is None
     assert "interrupted" in (row["last_error"] or "")
     assert rid not in rig.agenda._in_flight_reminders
+    assert db.one("SELECT status FROM reminder_delivery_attempts")["status"] == "uncertain"
+    assert rig.store.sweep_due(now=_Frozen.current + timedelta(hours=2)) == ([], [])
 
 
 def test_r23_tts_playback_failure_is_retried_and_delivered_on_recovery(monkeypatch, db, tmp_path):
@@ -1137,6 +1184,9 @@ def test_r23_tts_playback_failure_is_retried_and_delivered_on_recovery(monkeypat
         assert _wait_for(lambda: rig.store.get(rid)["status"] == STATUS_DELIVERED)
         assert rig.store.get(rid)["attempts"] == 2
         assert rig.store.get(rid)["last_error"] is None
+        history = db.query("SELECT status, started_at, finished_at FROM reminder_delivery_attempts ORDER BY rowid")
+        assert [a["status"] for a in history] == ["failed", "succeeded"]
+        assert all(a["started_at"] is not None and a["finished_at"] is not None for a in history)
     finally:
         worker_thr = tts._worker_thread
         q.put(None)
@@ -1365,3 +1415,548 @@ def test_r23_expired_agenda_proposal_pruned_before_dedupe_and_retried(monkeypatc
     assert done_speaking.wait(timeout=3.0)
     assert _wait_for(lambda: rig.store.get(rid)["status"] == STATUS_DELIVERED)
     assert spoken == ["Reminder: commit changes."]
+
+
+def test_r23_concurrent_tick_during_delivery_transition_sees_in_flight_first(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 16, 0, 0)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(minutes=1), now=_Frozen.current)
+
+    _Frozen.current += timedelta(minutes=1)
+    rig.worker._lightweight_tick()
+    assert len(rig.bus.named("reminder_fired")) == 1
+
+    # Advance past retry backoff and inject a concurrent tick right inside Agenda.delivered()
+    _Frozen.current += timedelta(seconds=120)
+    orig_delivered = rig.agenda.delivered
+    observed_in_flight_before_delivered = []
+
+    def _racing_delivered(proposals):
+        observed_in_flight_before_delivered.append(rid in rig.agenda._in_flight_reminders)
+        orig_delivered(proposals)
+        # Concurrent tick runs immediately after pending removal, before _speak_unprompted starts
+        rig.worker._lightweight_tick()
+
+    monkeypatch.setattr(rig.agenda, "delivered", _racing_delivered)
+    done_speaking = threading.Event()
+    monkeypatch.setattr(
+        tts,
+        "perform",
+        lambda text, *_a, **_k: (
+            setattr(tts._thread_outcome, "value", tts.SpeechOutcome(tts.OUTCOME_PLAYED)),
+            done_speaking.set(),
+        ),
+    )
+
+    rig.host._run_agenda()
+    assert done_speaking.wait(timeout=3.0)
+    assert _wait_for(lambda: rig.store.get(rid)["status"] == STATUS_DELIVERED)
+    assert observed_in_flight_before_delivered == [True]
+    assert rig.agenda.pending(now=_Frozen.current.timestamp()) == []
+    assert len(rig.bus.named("reminder_fired")) == 1
+    assert rig.agenda.stats["delivered"] == 1
+
+
+def test_r23_all_proposals_filtered_as_stale_does_not_increment_delivered(monkeypatch, db, tmp_path):
+    from nikki.ai import character_brain
+
+    _Frozen.current = datetime(2026, 12, 16, 16, 0, 0)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(minutes=1), now=_Frozen.current)
+
+    _Frozen.current += timedelta(minutes=1)
+    rig.worker._lightweight_tick()
+
+    orig_decide = character_brain.decide_next
+
+    def _cancel_after_decide(sigs, proposals):
+        delivery, held = orig_decide(sigs, proposals)
+        # Cancel concurrently after decide_next picked the proposal
+        rig.store.cancel_by_id(rid, now=_Frozen.current)
+        return delivery, held
+
+    monkeypatch.setattr(character_brain, "decide_next", _cancel_after_decide)
+    spoken = []
+    monkeypatch.setattr(tts, "perform", lambda text, *_a, **_k: spoken.append(text))
+
+    rig.host._run_agenda()
+    time.sleep(0.05)
+
+    assert spoken == []
+    assert rig.agenda.pending(now=_Frozen.current.timestamp()) == []
+    assert rig.agenda.stats["delivered"] == 0
+    assert rig.agenda._in_flight_reminders == set()
+    assert rig.state.threads.active() is None
+
+
+def test_r23_mixed_valid_and_stale_proposals_deliver_only_valid_and_clear_stale(monkeypatch, db, tmp_path):
+    from nikki.ai import character_brain
+
+    _Frozen.current = datetime(2026, 12, 16, 16, 0, 0)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    r_valid = rig.store.add("stretch", timedelta(minutes=1), now=_Frozen.current)
+    r_stale = rig.store.add("drink water", timedelta(minutes=1), now=_Frozen.current)
+
+    _Frozen.current += timedelta(minutes=1)
+    rig.worker._lightweight_tick()
+    assert len(rig.agenda.pending(now=_Frozen.current.timestamp())) == 2
+
+    orig_decide = character_brain.decide_next
+
+    def _cancel_one_after_decide(sigs, proposals):
+        delivery, held = orig_decide(sigs, proposals)
+        rig.store.cancel_by_id(r_stale, now=_Frozen.current)
+        return delivery, held
+
+    monkeypatch.setattr(character_brain, "decide_next", _cancel_one_after_decide)
+    spoken = []
+    done_speaking = threading.Event()
+    monkeypatch.setattr(
+        tts,
+        "perform",
+        lambda text, *_a, **_k: (
+            spoken.append(text),
+            setattr(tts._thread_outcome, "value", tts.SpeechOutcome(tts.OUTCOME_PLAYED)),
+            done_speaking.set(),
+        ),
+    )
+
+    rig.host._run_agenda()
+    assert done_speaking.wait(timeout=3.0)
+    assert _wait_for(lambda: rig.store.get(r_valid)["status"] == STATUS_DELIVERED)
+
+    assert spoken == ["Reminder: stretch."]
+    assert rig.agenda.stats["delivered"] == 1
+    assert rig.agenda.stats["merged"] == 0
+    assert rig.agenda._in_flight_reminders == set()
+    assert rig.store.get(r_stale)["status"] == STATUS_CANCELLED
+    thread = rig.state.threads.active()
+    assert thread is not None
+    assert thread.context["reminder_ids"] == [r_valid]
+
+
+def test_r23_in_flight_cleanup_after_async_and_sync_tts_failures(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 16, 0, 0)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(minutes=1), now=_Frozen.current)
+
+    _Frozen.current += timedelta(minutes=1)
+    rig.worker._lightweight_tick()
+
+    # 1. Async failure in tts.perform() clears _in_flight_reminders and leaves retryable
+    def _boom_perform(*_a, **_k):
+        raise RuntimeError("audio backend crashed")
+
+    monkeypatch.setattr(tts, "perform", _boom_perform)
+    rig.host._run_agenda()
+    assert _wait_for(lambda: rig.store.get(rid)["attempts"] == 1)
+    assert _wait_for(lambda: rid not in rig.agenda._in_flight_reminders)
+
+    # 2. Retry after backoff; synchronous failure in _speak_unprompted also clears _in_flight_reminders
+    _Frozen.current += timedelta(seconds=65)
+    rig.state.threads.clear()
+    rig.host._last_ambient_speech_at = -10_000.0
+    rig.worker._lightweight_tick()
+    assert [p.data["reminder_id"] for p in rig.agenda.pending(now=_Frozen.current.timestamp())] == [rid]
+
+    def _sync_boom(*_a, **_k):
+        raise RuntimeError("thread launch failed")
+
+    monkeypatch.setattr(rig.host, "_speak_unprompted", _sync_boom)
+    with pytest.raises(RuntimeError, match="thread launch failed"):
+        rig.host._run_agenda()
+    assert rid not in rig.agenda._in_flight_reminders
+
+
+def _due_id(store, what="stretch"):
+    rid = store.add(what, timedelta(seconds=-1))
+    store.due_items()
+    return rid
+
+
+def test_delivery_claim_is_atomic_across_workers(store, db, tmp_path):
+    rid = _due_id(store)
+    other_db = Database(db.path)
+    other = ReminderStore(db=other_db, path=tmp_path / "other.json")
+    barrier = threading.Barrier(2)
+    results = []
+
+    def compete(worker):
+        barrier.wait(timeout=3)
+        results.append((worker, worker.claim_delivery([rid])))
+
+    try:
+        workers = [threading.Thread(target=compete, args=(s,)) for s in (store, other)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=5)
+        assert len(results) == 2
+        (winner, claim), = [(s, c) for s, c in results if c]
+        loser = other if winner is store else store
+        assert not loser.start_playback(claim)
+        assert loser.finish_delivery(claim, "failed") == 0
+        second = _due_id(store, "water")
+        assert loser.claim_delivery([second, rid]) is None
+        assert len(db.query("SELECT id FROM reminder_delivery_attempts")) == 1
+        assert winner.start_playback(claim)
+        assert not winner.start_playback(claim)
+        assert winner.finish_delivery(claim, "succeeded") == 1
+        assert winner.finish_delivery(claim, "failed") == 0
+        assert store.get(rid)["status"] == STATUS_DELIVERED
+    finally:
+        other_db.close()
+
+
+def test_delivery_snooze_rejects_late_callbacks_even_when_due_again(store, db):
+    rid = _due_id(store)
+    old = store.claim_delivery([rid])
+    assert store.start_playback(old)
+    now = datetime.now()
+    store.snooze(rid, 1, now=now)
+    later = now + timedelta(minutes=2)
+    store.due_items(now=later)
+    current = store.claim_delivery([rid], now=later)
+    assert store.start_playback(current, now=later)
+    assert store.finish_delivery(old, "succeeded", now=later) == 0
+    assert store.finish_delivery(old, "failed", now=later) == 0
+    assert store.get(rid)["attempts"] == 0
+    assert store.finish_delivery(current, "succeeded", now=later) == 1
+    assert db.query("SELECT generation, status FROM reminder_delivery_attempts ORDER BY generation") == [
+        {"generation": 0, "status": "cancelled"}, {"generation": 1, "status": "succeeded"},
+    ]
+
+
+def test_delivery_cancel_before_start_and_during_playback(store):
+    rid = _due_id(store)
+    claim = store.claim_delivery([rid])
+    store.cancel_by_id(rid)
+    assert not store.start_playback(claim)
+    rid = _due_id(store)
+    claim = store.claim_delivery([rid])
+    assert store.start_playback(claim)
+    store.cancel_items("stretch")
+    assert store.finish_delivery(claim, "succeeded") == 0
+    assert store.get(rid)["status"] == STATUS_CANCELLED
+
+
+def test_delivery_cancelled_member_blocks_merged_speech(store):
+    a, b = _due_id(store), _due_id(store, "water")
+    claim = store.claim_delivery([a, b])
+    store.cancel_by_id(a)
+    assert not store.start_playback(claim)
+    assert store.finish_delivery(claim, "failed") == 1
+    assert store.claim_delivery([b]) is not None
+    assert store.get(a)["status"] == STATUS_CANCELLED
+
+
+def test_delivery_expired_claim_cannot_start(store):
+    rid = _due_id(store)
+    now = datetime.now()
+    claim = store.claim_delivery([rid], now=now)
+    assert not store.start_playback(claim, now=now + timedelta(minutes=6))
+    assert store.finish_delivery(claim, "failed") == 1
+
+
+def test_delivery_silent_display_is_guarded(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 16)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(seconds=-1))
+    rig.worker._lightweight_tick()
+    displayed = []
+    monkeypatch.setattr(tts, "silent", lambda: True)
+    monkeypatch.setattr(tts, "_show_silently", lambda *_args: displayed.append(rid))
+    tts.clear_interrupt()
+    rig.host._run_agenda()
+    assert _wait_for(lambda: rig.store.get(rid)["status"] == STATUS_DELIVERED)
+    assert displayed == [rid]
+    assert db.one("SELECT started_at FROM reminder_delivery_attempts")["started_at"] is not None
+    tts.perform("cancelled", before_playback=lambda: False)
+    assert displayed == [rid]
+    assert not tts.last_outcome().ok
+
+
+def test_delivery_exception_after_output_is_uncertain(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 16)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(seconds=-1))
+    rig.worker._lightweight_tick()
+
+    def output_error(*_a, before_playback, **_kw):
+        assert before_playback()
+        raise RuntimeError("lost device after starting")
+
+    monkeypatch.setattr(tts, "perform", output_error)
+    rig.host._run_agenda()
+    assert _wait_for(lambda: rid not in rig.agenda._in_flight_reminders)
+    assert db.one("SELECT status FROM reminder_delivery_attempts")["status"] == "uncertain"
+    assert rig.store.claim_delivery([rid]) is None
+
+
+def test_delivery_crash_after_output_before_commit(tmp_path):
+    path = tmp_path / "attempt.db"
+    db = Database(path)
+    try:
+        before = ReminderStore(db=db, path=tmp_path / "absent.json")
+        rid = _due_id(before)
+        claim = before.claim_delivery([rid])
+        assert before.start_playback(claim)
+        # Simulate output followed by process loss without a completion callback.
+    finally:
+        db.close()
+    reopened = Database(path)
+    try:
+        after = ReminderStore(db=reopened, path=tmp_path / "absent.json")
+        later = datetime.now() + timedelta(hours=2)
+        assert after.claim_delivery([rid], now=later) is None
+        assert after.sweep_due(now=later) == ([], [])
+        report = after.recover_on_startup(now=later)
+        assert not report.to_deliver and not report.missed
+        assert [row["id"] for row in report.uncertain] == [rid]
+        assert reopened.one("SELECT status FROM reminder_delivery_attempts")["status"] == "uncertain"
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("cancel", [True, False], ids=["cancel_during_synthesis", "playback_timeout"])
+def test_delivery_real_play_loop_guard_and_timeout(monkeypatch, db, tmp_path, cancel):
+    import numpy as np
+
+    _Frozen.current = datetime(2026, 12, 16, 16)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(seconds=-1))
+    rig.worker._lightweight_tick()
+    played = []
+
+    class Model:
+        def generate(self, **_kw):
+            if cancel:
+                rig.store.cancel_by_id(rid)
+            return (np.zeros(2400, dtype=np.float32),)
+
+    q = queue.Queue()
+    tts.clear_interrupt()
+    monkeypatch.setattr(tts, "_queue", q)
+    monkeypatch.setattr(tts, "_worker_thread", None)
+    monkeypatch.setattr(tts, "silent", lambda: False)
+    monkeypatch.setattr(tts, "voice_available", lambda: True)
+    monkeypatch.setattr(tts, "_load_model", lambda: Model())
+    monkeypatch.setattr(tts, "_load_or_bootstrap_voice", lambda model: object())
+    monkeypatch.setattr(tts._player, "play", lambda *_a: played.append(True))
+    monkeypatch.setattr(tts._player, "wait", lambda: False)
+    try:
+        rig.host._run_agenda()
+        assert _wait_for(lambda: rid not in rig.agenda._in_flight_reminders)
+        assert rig.store.get(rid)["status"] == (STATUS_CANCELLED if cancel else STATUS_DUE)
+        assert played == ([] if cancel else [True])
+        assert db.one("SELECT status FROM reminder_delivery_attempts")["status"] == (
+            "cancelled" if cancel else "uncertain"
+        )
+        assert rig.store.claim_delivery([rid]) is None
+    finally:
+        q.put(None)
+        if tts._worker_thread is not None:
+            tts._worker_thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_delivery_completion_write_failure_cannot_repeat(monkeypatch, db, tmp_path, persistent):
+    _Frozen.current = datetime(2026, 12, 16, 16)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("stretch", timedelta(seconds=-1))
+    rig.worker._lightweight_tick()
+    played = []
+
+    def perform(*_a, before_playback, **_kw):
+        assert before_playback()
+        played.append(rid)
+        condition = "NEW.status IN ('succeeded','uncertain')" if persistent else "NEW.status = 'succeeded'"
+        db.execute(f"CREATE TRIGGER fail_completion BEFORE UPDATE ON reminder_delivery_attempts "
+                   f"WHEN {condition} BEGIN SELECT RAISE(ABORT, 'disk error'); END")
+        tts._thread_outcome.value = tts.SpeechOutcome(tts.OUTCOME_PLAYED)
+
+    monkeypatch.setattr(tts, "perform", perform)
+    rig.host._run_agenda()
+    assert _wait_for(lambda: rid not in rig.agenda._in_flight_reminders)
+    assert played == [rid]
+    assert rig.store.get(rid)["delivered_at"] is None
+    assert db.one("SELECT status FROM reminder_delivery_attempts")["status"] == (
+        "playing" if persistent else "uncertain"
+    )
+    assert rig.store.claim_delivery([rid]) is None
+    assert rig.store.sweep_due(now=_Frozen.current + timedelta(hours=2)) == ([], [])
+
+
+def test_recovery_reopens_expired_claim_once_and_rejects_stale_owner(store, db):
+    now = datetime(2026, 12, 16, 12)
+    rid = store.add("tea", timedelta(seconds=-1), now=now)
+    store.due_items(now=now)
+    old = store.claim_delivery([rid], now=now)
+    restarted = ReminderStore(db=db, path=store._path)
+    assert not restarted.recover_on_startup(now=now + timedelta(minutes=4)).to_deliver
+    later = now + timedelta(minutes=5)
+    report = restarted.recover_on_startup(now=later)
+    assert [r["id"] for r in report.to_deliver] == [rid]
+    assert not store.start_playback(old, now=later)
+    assert store.finish_delivery(old, "succeeded", now=later) == 0
+    new = restarted.claim_delivery([rid], now=later)
+    assert new and not restarted.recover_on_startup(now=later).to_deliver
+    assert restarted.start_playback(new, now=later)
+    assert restarted.finish_delivery(new, "succeeded", now=later) == 1
+    assert db.query("SELECT status FROM reminder_delivery_attempts ORDER BY rowid") == [
+        {"status": "failed"}, {"status": "succeeded"},
+    ]
+
+
+def test_recovery_worker_rechecks_live_lease_after_restart(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = _due_id(rig.store)
+    rig.store.claim_delivery([rid])
+    rig.worker._recover_reminders_on_startup()
+    assert not rig.agenda.pending()
+    _Frozen.current += timedelta(minutes=6)
+    rig.worker._lightweight_tick()
+    rig.worker._lightweight_tick()
+    assert [p.data["reminder_id"] for p in rig.agenda.pending()] == [rid]
+
+
+def test_recovery_missed_summary_survives_lost_queue_and_failed_attempt(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = rig.store.add("tea", timedelta(hours=-2))
+    assert rig.store.recover_on_startup().missed  # Process stopped before agenda handoff.
+    for _ in range(2):
+        rig.worker._recover_reminders_on_startup()
+    proposal, = rig.agenda.pending()
+    assert proposal.data["reminder_ids"] == [rid]
+    rig.agenda.clear()
+    attempt = rig.store.claim_delivery([rid], kind="missed")
+    rig.store.finish_delivery(attempt, "failed", error="no device")
+    rig.worker._recover_reminders_on_startup()
+    assert not rig.agenda.pending()
+    _Frozen.current += timedelta(seconds=61)
+    rig.worker._lightweight_tick()
+    proposal, = rig.agenda.pending()
+    assert proposal.source == "missed_reminders"
+    rig.agenda.clear()
+    attempt = rig.store.claim_delivery([rid], kind="missed")
+    assert rig.store.start_playback(attempt)
+    rig.store.finish_delivery(attempt, "succeeded")
+    report = rig.store.recover_on_startup()
+    assert not report.missed and not report.to_deliver
+    assert [r["id"] for r in report.awaiting_ack] == [rid]
+    rig.worker._lightweight_tick()
+    assert not rig.agenda.pending()
+
+
+@pytest.mark.parametrize("kind", ["normal", "missed"])
+def test_recovery_interrupted_output_offers_ack_without_replay(monkeypatch, db, tmp_path, kind):
+    from nikki.ui import ui_toast
+
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    notes = []
+    monkeypatch.setattr(ui_toast, "post", lambda *args: notes.append(args))
+    rid = rig.store.add("tea", timedelta(minutes=-90 if kind == "missed" else -1))
+    rig.store.recover_on_startup()
+    attempt = rig.store.claim_delivery([rid], kind=kind)
+    assert rig.store.start_playback(attempt)
+    _Frozen.current += timedelta(minutes=6)
+    rig.worker._recover_reminders_on_startup()
+    rig.worker._recover_reminders_on_startup()
+    assert not rig.agenda.pending()
+    assert len(notes) == 1
+    assert rig.state.threads.active().context["reminder_ids"] == [rid]
+    assert not rig.store.finish_delivery(attempt, "succeeded")
+    commands.handle("done", None, rig.state)
+    assert rig.store.get(rid)["status"] == STATUS_ACKNOWLEDGED
+    assert not rig.store.recover_on_startup().uncertain
+
+
+def test_recovery_restores_delivered_and_discards_cancelled_ack(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    delivered = _due_id(rig.store)
+    rig.store.mark_delivered(delivered)
+    cancelled = _due_id(rig.store, "water")
+    rig.state.threads.open(threads.REMINDER_ACK, "water", {"reminder_id": cancelled})
+    rig.store.cancel_by_id(cancelled)
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active().context["reminder_id"] == delivered
+    assert not rig.agenda.pending()
+    commands.handle("later", None, rig.state)
+    assert rig.store.get(delivered)["status"] == STATUS_SNOOZED
+    assert rig.store.get(cancelled)["status"] == STATUS_CANCELLED
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active() is None
+
+
+def test_recovery_preserves_time_clarification(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rig.store.mark_delivered(_due_id(rig.store))
+    question = rig.state.threads.open(threads.REMINDER_TIME, "When?", {"what": "call"})
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active().id == question.id
+
+
+def test_recovery_defers_private_review_and_never_reopens_dismissed_question(monkeypatch, db, tmp_path):
+    from nikki.ui import ui_toast
+
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    notes = []
+    monkeypatch.setattr(ui_toast, "post", lambda *args: notes.append(args))
+    rid = _due_id(rig.store)
+    rig.store.mark_delivered(rid)
+    rig.state.availability.locked = True
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active() is None and not notes
+    rig.state.availability.locked = False
+    rig.state.muted = True
+    rig.worker._lightweight_tick()
+    assert rig.state.threads.active() is None and not notes
+    rig.state.muted = False
+    rig.worker._lightweight_tick()
+    assert len(notes) == 1
+    question = rig.state.threads.take()
+    rig.state.threads.finish(question, "cancelled")
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active() is None and len(notes) == 1
+
+
+def test_recovery_deferral_checks_current_generation(monkeypatch, db, tmp_path):
+    _Frozen.current = datetime(2026, 12, 16, 12)
+    rig = _make_runtime_rig(monkeypatch, db, tmp_path)
+    rid = _due_id(rig.store)
+    rig.store.mark_delivered(rid)
+    rig.state.muted = True
+    rig.worker._recover_reminders_on_startup()
+    rig.store.snooze(rid, 5)
+    _Frozen.current += timedelta(minutes=6)
+    rig.store.due_items()
+    rig.store.mark_delivered(rid)
+    rig.state.muted = False
+    rig.worker._lightweight_tick()
+    assert rig.state.threads.active() is None
+    rig.worker._recover_reminders_on_startup()
+    assert rig.state.threads.active().context["reminder_id"] == rid
+
+
+def test_recovery_expiration_and_overdue_transition_are_atomic(store, db):
+    now = datetime(2026, 12, 16, 12)
+    rid = store.add("tea", timedelta(seconds=-1), now=now)
+    store.due_items(now=now)
+    store.claim_delivery([rid], now=now)
+    db.execute("CREATE TRIGGER fail_missed BEFORE UPDATE ON reminders WHEN NEW.status='missed' "
+               "BEGIN SELECT RAISE(ABORT, 'write failure'); END")
+    later = now + timedelta(hours=2)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.recover_on_startup(now=later)
+    assert db.one("SELECT status FROM reminder_delivery_attempts")["status"] == "claimed"
+    assert store.get(rid)["status"] == STATUS_DUE
+    db.execute("DROP TRIGGER fail_missed")
+    report = store.recover_on_startup(now=later)
+    assert [row["id"] for row in report.missed] == [rid]
+    assert not report.to_deliver

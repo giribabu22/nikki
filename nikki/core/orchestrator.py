@@ -11,6 +11,7 @@ trace; the others follow.
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 import time
 from collections import deque
@@ -21,6 +22,7 @@ from typing import Any
 from PySide6.QtCore import QTimer
 
 from nikki.core import debug_log
+from nikki.core.lifecycle import State, lifecycle
 from nikki.core.speech_arbiter import SpeechArbiter, one_sentence, quote_snippet
 from nikki.interaction import tts
 
@@ -206,9 +208,60 @@ class Trace:
             return f"#{turn.id} {turn.trigger}{heard} -> {turn.outcome} ({turn.seconds:.1f}s)"
 
 
+class ReminderScheduler:
+    """Single serial worker. Missed ticks coalesce into one store scan."""
+
+    def __init__(self, tick):
+        self._tick = tick
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self):
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return False
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, daemon=True, name="nikki-reminders")
+            self._thread.start()
+            return True
+
+    def stop(self):
+        with self._lock:
+            self._stop.set()
+            worker = self._thread
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=5)
+            if worker.is_alive():
+                logging.getLogger(__name__).error("reminder_scheduler_stop_timeout")
+
+    def _run(self):
+        lifecycle.set("scheduler", State.RUNNING)
+        try:
+            self._poll()
+        except BaseException as exc:
+            lifecycle.set("scheduler", State.FAILED, error=exc)
+            raise
+        lifecycle.set("scheduler", State.STOPPED)
+
+    def _poll(self):
+        maintenance = 0
+        while not self._stop.is_set():
+            start = time.monotonic()
+            try:
+                self._tick(maintenance=start >= maintenance)
+                if lifecycle.get("scheduler").state == State.DEGRADED:
+                    lifecycle.set("scheduler", State.RUNNING)
+                if start >= maintenance:
+                    maintenance = start + 15
+            except Exception as exc:
+                lifecycle.set("scheduler", State.DEGRADED, error=exc)
+                logging.getLogger(__name__).exception("reminder_scheduler_tick_failed")
+            self._stop.wait(max(0.1, 1 - (time.monotonic() - start)))
+
+
 class ScheduleCoordinator:
-    """Owns the one timer that drives Nikki's behaviour independent of the
-    UI: the 60 s tick (reminders, affection decay, habit analysis, ...).
+    """Owns the 60 s Qt housekeeping tick (affection decay, habit analysis, ...).
     Constructed any time; the QTimer itself is only created once Qt's event
     loop is running (start()), same as the raw timer this replaces."""
 

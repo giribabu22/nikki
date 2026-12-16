@@ -13,6 +13,7 @@ import logging.handlers
 from pathlib import Path
 
 from nikki.core.config import DATA_DIR
+from nikki.core.redact import redact_data, redact_text
 
 LOG_FILE = DATA_DIR / "nikki.log"
 MAX_BYTES = 512 * 1024
@@ -20,9 +21,27 @@ BACKUPS = 4
 _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
+class _RedactingFilter(logging.Filter):
+    _nikki_redact_filter = True
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_text(record.msg)
+        if record.args:
+            record.args = redact_data(record.args)
+        return True
+
+
+class _RedactingFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_text(super().format(record))
+
+
 def setup(path: Path | None = None, level: int = logging.WARNING) -> logging.Logger:
     """Attach the rotating handler to the "nikki" logger once; safe to call twice."""
     log = logging.getLogger("nikki")
+    if not any(getattr(f, "_nikki_redact_filter", False) for f in log.filters):
+        log.addFilter(_RedactingFilter())
     target = Path(path or LOG_FILE)
     for h in log.handlers:
         if getattr(h, "_nikki_app_log", False):
@@ -35,7 +54,7 @@ def setup(path: Path | None = None, level: int = logging.WARNING) -> logging.Log
     except OSError:
         return log
     handler._nikki_app_log = True  # type: ignore[attr-defined]
-    handler.setFormatter(logging.Formatter(_FORMAT))
+    handler.setFormatter(_RedactingFormatter(_FORMAT))
     handler.setLevel(level)
     log.addHandler(handler)
     log.setLevel(min(log.level or level, level) if log.level else level)

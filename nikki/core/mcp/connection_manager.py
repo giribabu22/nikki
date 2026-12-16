@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import time
 from contextlib import AsyncExitStack
@@ -12,7 +11,9 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from nikki.core import config, debug_log
+from nikki.core.child_env import child_env
 from nikki.core.mcp.server_config import MCPServerConfig
+from nikki.core.redact import redact_text
 
 
 _BACKOFF_S = (1.0, 2.0, 4.0)
@@ -93,9 +94,8 @@ class ConnectionManager:
             if wait_s > 0:
                 await asyncio.sleep(wait_s)
 
-            env = dict(os.environ)
-            if self.config.env:
-                env.update(self.config.env)
+            is_internal_server = any(str(a).startswith("nikki.") for a in (self.config.args or ()))
+            env = child_env(nikki_settings=is_internal_server, extra=self.config.env)
 
             project_root = str(config.bundle_root())
             existing_pythonpath = env.get("PYTHONPATH", "")
@@ -132,7 +132,7 @@ class ConnectionManager:
                 return session
 
             except Exception as e:
-                debug_log.log("mcp", error=str(e), server=self.config.name)
+                debug_log.log("mcp", error=redact_text(str(e)), server=self.config.name)
                 self._record_failure()
                 try:
                     await stack.aclose()

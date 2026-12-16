@@ -739,6 +739,8 @@ class SpeechMixin:
         reason: str = "ambient",
         on_spoken=None,
         on_error=None,
+        before_playback=None,
+        on_uncertain=None,
     ) -> None:
         """Speaks one line Nikki says on her own -- the shared path for
         in-the-moment ambient remarks (_say_ambient, after its gap check)
@@ -764,9 +766,17 @@ class SpeechMixin:
         self.worker.bus.publish("state_changed", status="speaking")
 
         def _speak_and_return() -> None:
+            output_authorized = False
+
+            def authorize_output():
+                nonlocal output_authorized
+                output_authorized = before_playback()
+                return output_authorized
+
             try:
                 tts.clear_last_outcome()
-                tts.perform(text, mood or self.mood, traits=self._personality.traits())
+                options = {"before_playback": authorize_output} if before_playback is not None else {}
+                tts.perform(text, mood or self.mood, traits=self._personality.traits(), **options)
                 outcome = tts.last_outcome()
                 if outcome is not None and outcome.ok:
                     if on_spoken is not None:
@@ -775,12 +785,17 @@ class SpeechMixin:
                     status = outcome.status if outcome is not None else "unknown"
                     detail = outcome.detail if outcome is not None else "tts_outcome_missing"
                     debug_log.log("tts", action="unprompted_outcome", status=status, detail=detail)
-                    if on_error is not None:
-                        on_error(RuntimeError(detail or f"tts_{status}"))
+                    uncertain = status in ("unknown", tts.OUTCOME_UNCERTAIN) or detail in (
+                        "interrupted_during_playback", "tts_uncompleted",
+                    )
+                    callback = on_uncertain if uncertain and on_uncertain is not None else on_error
+                    if callback is not None:
+                        callback(RuntimeError(detail or f"tts_{status}"))
             except Exception as exc:
                 debug_log.log("tts", action="unprompted_error", error=type(exc).__name__)
-                if on_error is not None:
-                    on_error(exc)
+                callback = on_uncertain if output_authorized and on_uncertain is not None else on_error
+                if callback is not None:
+                    callback(exc)
             finally:
                 if self.status == "speaking":
                     self.worker.bus.publish("state_changed", status="idle")

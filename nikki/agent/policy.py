@@ -489,7 +489,7 @@ def _classify_shell_tier(command: str) -> str:
         return "forbidden"
     if _SHELL_FORBIDDEN_RE.search(cmd):
         return "forbidden"
-    if _SHELL_META_RE.search(cmd):
+    if _SHELL_META_RE.search(cmd) or re.search(r"(?i)(?:\benv:|%[A-Za-z_][A-Za-z0-9_]*%)", cmd):
         return "system"
     try:
         tokens = shlex.split(cmd, posix=(os.name != "nt"))

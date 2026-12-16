@@ -24,6 +24,7 @@ import time
 from collections import deque
 
 from nikki.core.config import DATA_DIR
+from nikki.core.redact import redact_data
 
 DEBUG_LOG_FILE = DATA_DIR / "debug.log"
 
@@ -45,7 +46,8 @@ def log(category: str, **fields) -> None:
     """Record one structured debug event. `category` is one of: mood, need,
     affection, state, reaction, memory, speech -- callers pass whatever
     fields make sense for that category (e.g. old=, new=, reason=)."""
-    entry = {"ts": time.time(), "category": category, **fields}
+    safe_fields = redact_data(fields)
+    entry = {"ts": time.time(), "category": category, **safe_fields}
     recent.append(entry)
     if ENABLED:
         line = " ".join(f"{k}={v}" for k, v in entry.items() if k != "ts")

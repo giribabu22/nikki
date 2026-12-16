@@ -210,6 +210,8 @@ class IntentRegistry:
         browser: Any = None,
         source: str = "voice",
         confirmed: bool = False,
+        *,
+        request_id: str | None = None,
     ) -> ActionResult | None:
         """Match and execute an intent from text.
 
@@ -222,6 +224,9 @@ class IntentRegistry:
             return None
 
         intent, match_info = matched
+        request = {}
+        if request_id is not None and intent.name in {"REMIND_ONESHOT", "REMIND_APP", "REMIND_RECURRING", "TIMER_SET"}:
+            request["request_id"] = request_id
 
         q = None
         if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
@@ -234,6 +239,7 @@ class IntentRegistry:
                 "text": text,
                 "source": source,
                 "match_info": match_info,
+                **request,
             }
             res = ActionResult(
                 intent="CONFIRM_REQUIRED",
@@ -258,7 +264,7 @@ class IntentRegistry:
             scope = trace.reason_scope(reason, source=intent.name) if trace is not None else contextlib.nullcontext()
             with scope:
                 try:
-                    res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
+                    res = intent.handler(state, text, browser=browser, match_info=match_info, source=source, **request)
                     audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
                     if res:
                         respond(state, res, source=source)

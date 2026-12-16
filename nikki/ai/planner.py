@@ -1482,17 +1482,18 @@ class AIPlanner:
             return f"in terminal run {cmd}"
         elif tool_name == "switch_browser_tab":
             tab = str(args.get("tab_name", "")).strip()
-            return f"switch to {tab} tab in chrome"
+            named = str(args.get("browser_name", "") or "").strip()
+            return f"switch to {tab} tab in {named}" if named else f"switch to {tab} tab"
         elif tool_name == "new_browser_tab":
             url = str(args.get("url", "")).strip()
-            return f"open a new tab in chrome for {url}" if url else "open a new tab in chrome"
+            return f"open a new tab for {url}" if url else "open a new tab"
         elif tool_name == "close_browser_tab":
             return "close this tab"
         elif tool_name == "refresh_browser":
-            return "refresh chrome"
+            return "refresh the page"
         elif tool_name == "navigate_browser":
             url = str(args.get("url", "")).strip()
-            return f"open a new tab in chrome for {url}"
+            return f"open a new tab for {url}"
         elif tool_name == "list_browser_tabs":
             return "list browser tabs"
         elif tool_name in ("run_task", "run_web_task"):

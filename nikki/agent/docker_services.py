@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
+from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
+
 SERVICES = {
     "nikki-browser": "Isolated browser",
     "nikki-search": "Search (SearXNG)",
@@ -40,9 +43,17 @@ def compose_file() -> Optional[Path]:
 
 def run_command(args: list[str], timeout: float) -> tuple[int, str, str]:
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, creationflags=flags)
-    return done.returncode, done.stdout or "", done.stderr or ""
+    done = subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        creationflags=flags,
+        env=child_env(nikki_settings=False),
+    )
+    return done.returncode, redact_text(done.stdout or ""), redact_text(done.stderr or "")
 
 
 def docker_state(run: Runner = run_command) -> tuple[bool, str]:

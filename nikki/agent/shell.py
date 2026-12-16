@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Optional
 
 from nikki.agent import files
+from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
 
 MAX_OUTPUT_CHARS = 4000
 _DEFAULT_TIMEOUT_S = 30
@@ -112,6 +114,7 @@ _NPX_BUILD_TEST_TOOLS = frozenset({
 
 _SAFE_REDIRECT_RE = re.compile(r"(?:^|\s)[12]?&?>&?[12](?:\s|$)")
 _WRITE_REDIRECT_RE = re.compile(r"(?<![12&])>>?(?!&[12])")
+_ENV_INSPECT_RE = re.compile(r"(?i)(?:\benv:|%[A-Za-z_][A-Za-z0-9_]*%)")
 
 
 def _cap_output(value: object) -> str:
@@ -270,6 +273,8 @@ def _is_pytest_collect_only(lower_args: list[str]) -> bool:
 
 def _classify_segment(segment: str) -> str:
     if _has_unquoted_subshell_or_redirect(segment):
+        return "system"
+    if _ENV_INSPECT_RE.search(segment):
         return "system"
     tokens = _tokenize(segment)
     if not tokens:
@@ -512,12 +517,12 @@ def _error_result(cwd: str, error: str, *, timed_out: bool = False, stdout: obje
     return {
         "ok": False,
         "exit_code": -1,
-        "stdout": _cap_output(stdout),
-        "stderr": _cap_output(stderr),
+        "stdout": _cap_output(redact_text(stdout.decode("utf-8", errors="replace") if isinstance(stdout, bytes) else str(stdout))) if stdout is not None else "",
+        "stderr": _cap_output(redact_text(stderr.decode("utf-8", errors="replace") if isinstance(stderr, bytes) else str(stderr))) if stderr is not None else "",
         "cwd": cwd,
         "timed_out": timed_out,
         "verified": False,
-        "error": error,
+        "error": redact_text(error) if error else "",
     }
 
 
@@ -546,7 +551,7 @@ def shell_exec(
     except (TypeError, ValueError):
         timeout = float(_DEFAULT_TIMEOUT_S)
 
-    env = {**os.environ, "CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"}
+    env = child_env(nikki_settings=False, extra={"CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"})
     if mode == "docker":
         image, image_err = sandbox_image()
         if image is None:
@@ -578,10 +583,10 @@ def shell_exec(
             stderr=exc.stderr,
         )
     except OSError as exc:
-        return _error_result(str(resolved_cwd), f"Failed to execute command: {exc}")
+        return _error_result(str(resolved_cwd), f"Failed to execute command: {redact_text(str(exc))}")
 
-    stdout = _cap_output(proc.stdout)
-    stderr = _cap_output(proc.stderr)
+    stdout = _cap_output(redact_text(proc.stdout) if proc.stdout is not None else "")
+    stderr = _cap_output(redact_text(proc.stderr) if proc.stderr is not None else "")
     exit_code = int(proc.returncode)
     ok = exit_code == 0
     return {

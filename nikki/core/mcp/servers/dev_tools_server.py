@@ -14,6 +14,9 @@ from typing import Any, List
 
 from mcp.server.mcpserver import MCPServer
 
+from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
+
 server = MCPServer("nikki-dev-tools")
 
 
@@ -373,7 +376,7 @@ def run_project_tests_structured(
         cmd = [py_exe, "-m", "pytest", raw_target or "tests/", "-q", "--disable-warnings"]
 
     clamped_timeout = max(5, min(180, int(timeout_s)))
-    env = {**os.environ, "CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"}
+    env = child_env(nikki_settings=False, extra={"CI": "true", "FORCE_COLOR": "0", "NO_COLOR": "1"})
 
     try:
         proc = subprocess.run(
@@ -386,8 +389,8 @@ def run_project_tests_structured(
             timeout=clamped_timeout,
             env=env,
         )
-        stdout = proc.stdout or ""
-        stderr = proc.stderr or ""
+        stdout = redact_text(proc.stdout or "")
+        stderr = redact_text(proc.stderr or "")
         exit_code = int(proc.returncode)
         combined = stdout + "\n" + stderr
 
@@ -408,12 +411,14 @@ def run_project_tests_structured(
             "summary": summary,
         }
     except subprocess.TimeoutExpired as exc:
+        out_raw = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err_raw = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return {
             "ok": False,
             "runner": runner,
             "exit_code": -1,
-            "stdout": _cap_text(exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")),
-            "stderr": _cap_text(exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")),
+            "stdout": _cap_text(redact_text(out_raw)),
+            "stderr": _cap_text(redact_text(err_raw)),
             "failed_tests": [],
             "summary": f"Test run timed out after {timeout_s} seconds.",
         }
@@ -425,7 +430,7 @@ def run_project_tests_structured(
             "stdout": "",
             "stderr": "",
             "failed_tests": [],
-            "summary": f"Error executing tests: {exc}",
+            "summary": f"Error executing tests: {redact_text(str(exc))}",
         }
 
 

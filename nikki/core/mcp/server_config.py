@@ -77,6 +77,8 @@ class MCPServerConfig:
             )
         if self.headers is not None:
             self.headers = {str(k): str(v) for k, v in dict(self.headers).items()}
+        if self.env is not None:
+            self.env = {str(k): str(v) for k, v in dict(self.env).items()}
         if self.transport in ("sse", "http"):
             self.url = str(self.url or "").strip()
             ok, reason = validate_remote_mcp_url(self.url, allow_insecure_http=self.allow_insecure_http)
@@ -137,7 +139,8 @@ def load_external_server_configs(config_path: Optional[Path] = None) -> Dict[str
                 debug_log.log("mcp", action="load_external_server_invalid", server=name, error=f"Unsupported transport '{transport}'")
                 continue
 
-            env = spec.get("env")
+            raw_env = spec.get("env")
+            env = {str(k): str(v) for k, v in raw_env.items()} if isinstance(raw_env, dict) else None
             enabled = bool(spec.get("enabled", True))
             timeout = float(spec.get("startup_timeout_s", 25.0))
             restart_lim = int(spec.get("restart_limit", 3))

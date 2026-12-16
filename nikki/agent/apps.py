@@ -16,6 +16,8 @@ from typing import Any, Optional
 from nikki.agent.browser_session import AgentError
 from nikki.automation import app_launcher, ui_automation, ui_policy
 from nikki.core import permissions
+from nikki.core.child_env import child_env
+from nikki.core.redact import redact_text
 from nikki.perception import dpi, win32_windows
 
 _OPEN_WAIT_S = 2.5
@@ -1171,6 +1173,7 @@ def _run_package_command(cmd: list[str], timeout_s: float = _PACKAGE_TIMEOUT_S) 
         errors="replace",
         timeout=timeout_s,
         creationflags=flags,
+        env=child_env(nikki_settings=False),
     )
     return int(done.returncode), str(done.stdout or ""), str(done.stderr or "")
 
@@ -1220,6 +1223,8 @@ def package_install(manager: str, package: str, *, dry_run: bool = False) -> dic
     try:
         code, stdout, stderr = _run_package_command(cmd, timeout_s=_PACKAGE_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
+        out_raw = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err_raw = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return {
             "ok": False,
             "manager": mgr,
@@ -1227,8 +1232,8 @@ def package_install(manager: str, package: str, *, dry_run: bool = False) -> dic
             "dry_run": False,
             "command": cmd,
             "exit_code": -1,
-            "stdout": _cap_package_output(exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")),
-            "stderr": _cap_package_output(exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")),
+            "stdout": _cap_package_output(redact_text(out_raw)),
+            "stderr": _cap_package_output(redact_text(err_raw)),
             "timed_out": True,
             "verified": False,
             "error": f"{mgr} install timed out after {int(_PACKAGE_TIMEOUT_S)}s.",
@@ -1250,6 +1255,7 @@ def package_install(manager: str, package: str, *, dry_run: bool = False) -> dic
             "summary": f"Package manager '{mgr}' was not found.",
         }
     except OSError as exc:
+        err_msg = redact_text(str(exc))
         return {
             "ok": False,
             "manager": mgr,
@@ -1261,8 +1267,8 @@ def package_install(manager: str, package: str, *, dry_run: bool = False) -> dic
             "stderr": "",
             "timed_out": False,
             "verified": False,
-            "error": f"Failed to run {mgr}: {exc}",
-            "summary": f"Failed to install {pkg} via {mgr}: {exc}",
+            "error": f"Failed to run {mgr}: {err_msg}",
+            "summary": f"Failed to install {pkg} via {mgr}: {err_msg}",
         }
 
     ok = int(code) == 0
@@ -1273,8 +1279,8 @@ def package_install(manager: str, package: str, *, dry_run: bool = False) -> dic
         "dry_run": False,
         "command": cmd,
         "exit_code": int(code),
-        "stdout": _cap_package_output(stdout),
-        "stderr": _cap_package_output(stderr),
+        "stdout": _cap_package_output(redact_text(stdout)),
+        "stderr": _cap_package_output(redact_text(stderr)),
         "timed_out": False,
         "verified": ok,
         "error": "" if ok else f"{mgr} install exited with code {int(code)}.",

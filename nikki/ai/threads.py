@@ -44,6 +44,7 @@ CONFIRM_SITUATION = "confirm_situation"
 TASK_STRIKE = "task_strike"
 SUGGESTION = "suggestion"
 REMINDER_TIME = "reminder_time"
+MEMORY_CONFLICT = "memory_conflict"
 
 THREAD_KINDS: dict[str, tuple[str, float]] = {
     WEATHER_PLACE: ("place", 120.0),
@@ -60,6 +61,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     TASK_STRIKE: ("free", 4 * 3600.0),
     SUGGESTION: ("yes_no", 15 * 60.0),
     REMINDER_TIME: ("time", 300.0),
+    MEMORY_CONFLICT: ("free", 600.0),
 }
 
 
@@ -119,7 +121,7 @@ class ThreadStore:
         self._lock = threading.Lock()
         self._bus = None
         self._session_id = session_id or uuid.uuid4().hex
-        self._db = resolve_store_db(db, use_default_db)
+        self._db = resolve_store_db(db, use_default_db, require_sqlite_if_enabled=True)
         if self._db is not None:
             ensure_reminder_schema(self._db)
             self.restore()
@@ -131,7 +133,7 @@ class ThreadStore:
         if self._bus is not None:
             self._bus.publish(event, **payload)
 
-    def restore(self, now: float | None = None) -> list[OpenThread]:
+    def restore(self, now: float | None = None, *, ack_ids: set[str] | None = None) -> list[OpenThread]:
         """Restore unexpired persisted reminder questions from SQLite and
         expire any stale ones."""
         if self._db is None:
@@ -168,6 +170,14 @@ class ThreadStore:
                             (now, r["id"]),
                         )
                         expired_threads.append(thread)
+                    elif thread.kind == REMINDER_ACK and ack_ids is not None and (
+                        not _reminder_ids_from_context(ctx) or not set(_reminder_ids_from_context(ctx)) <= ack_ids
+                    ):
+                        # A question can be written before playback, or outlive a snooze/cancellation.
+                        conn.execute(
+                            "UPDATE reminder_questions SET status='dismissed', outcome='stale', closed_at=? "
+                            "WHERE id=? AND status='open'", (now, thread.id),
+                        )
                     else:
                         restored.append(thread)
             # Keep non-persisted in-memory threads and replace persisted ones with DB state
@@ -176,6 +186,43 @@ class ThreadStore:
         for thread in expired_threads:
             self._publish_closed(thread, "expired")
         return restored
+
+    def recover_ack(self, row: dict) -> OpenThread | None:
+        """Restore a single response opportunity without auto-listening or replacing another question."""
+        if self._db is None:
+            return None
+        rid = row["id"]
+        generation = row["snooze_count"]
+        qid = f"recovery:{rid}:{generation}"
+        uncertain = row.get("delivery_outcome") == "uncertain"
+        question = "Playback wasn't confirmed." if uncertain else "A reminder is awaiting your response."
+        ctx = {"what": row["what"], "reminder_id": rid, "reminder_ids": [rid], "recovered": True}
+        now = time.time()
+        expects, ttl = THREAD_KINDS[REMINDER_ACK]
+        thread = OpenThread(REMINDER_ACK, question, expects, now, now + ttl, ctx, id=qid)
+        with self._lock:
+            if self._threads:
+                return None
+            with self._db.transaction() as conn:
+                # A single persisted question per generation, including across concurrent starts.
+                ids = json.dumps([rid])
+                inserted = conn.execute(
+                    "INSERT INTO reminder_questions "
+                    "(id, kind, question_type, question, what, reminder_ids, context, session_id, status, created_at, expires_at) "
+                    "SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ? FROM reminders "
+                    "WHERE id=? AND snooze_count=? AND status=? "
+                    "AND NOT EXISTS (SELECT 1 FROM reminder_questions WHERE status='open' AND expires_at>?) "
+                    "AND NOT EXISTS (SELECT 1 FROM reminder_questions WHERE kind=? AND reminder_ids=? "
+                    "AND status IN ('cancelled','dismissed') AND outcome != 'stale' AND closed_at >= ?) "
+                    "ON CONFLICT(id) DO NOTHING",
+                    (qid, REMINDER_ACK, _question_type_for(REMINDER_ACK, ctx), question, row["what"], ids,
+                     json.dumps(ctx), self._session_id, now, thread.expires_at, rid, generation, row["status"],
+                     now, REMINDER_ACK, ids, row["snoozed_at"] or row["created_at"]),
+                )
+                if not inserted.rowcount:
+                    return None
+            self._threads.append(thread)
+        return thread
 
     def open(self, kind: str, question: str, context: dict | None = None, now: float | None = None) -> OpenThread:
         expects, ttl_s = THREAD_KINDS[kind]

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from nikki.core.redact import redact_text
+
 _MAC_BSSID_RE = re.compile(r"\b([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b")
 
 _SECRET_RE = re.compile(r"(?i)(api[_-]?key|secret|token|password|bearer\s+[a-z0-9_.-]+)\s*[:=]\s*['\"]?([a-z0-9_.~+-]{8,})['\"]?")
@@ -33,6 +35,8 @@ class OutputSanitizer:
         text = _MAC_BSSID_RE.sub("[REDACTED_MAC]", text)
 
         text = _SECRET_RE.sub(r"\1: [REDACTED_SECRET]", text)
+
+        text = redact_text(text)
 
         text = cls.neutralize_tool_markup(text)
 

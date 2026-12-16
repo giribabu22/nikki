@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
@@ -7,6 +8,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Optional, Sequence
+
+_log = logging.getLogger(__name__)
 
 _BOOT = """
 CREATE TABLE IF NOT EXISTS schema_versions (
@@ -81,6 +84,16 @@ MEMORY_MIGRATIONS: tuple[str, ...] = (
       ts REAL NOT NULL
     );
     CREATE INDEX IF NOT EXISTS ix_habit_events_ts ON habit_events(ts);
+    """,
+    """
+    ALTER TABLE memories ADD COLUMN slot TEXT;
+    ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+    ALTER TABLE memories ADD COLUMN superseded_by TEXT;
+    ALTER TABLE memories ADD COLUMN superseded_at REAL;
+    ALTER TABLE memories ADD COLUMN change_reason TEXT;
+    ALTER TABLE memories ADD COLUMN conflicts_with TEXT;
+    CREATE INDEX IF NOT EXISTS ix_memories_active ON memories(kind, subject) WHERE superseded_by IS NULL;
+    CREATE INDEX IF NOT EXISTS ix_memories_slot ON memories(kind, subject, slot);
     """,
 )
 
@@ -201,6 +214,53 @@ REMINDER_MIGRATIONS: tuple[str, ...] = (
       PRIMARY KEY (digest, position)
     );
     """,
+    """
+    CREATE TABLE reminder_delivery_attempts (
+      id TEXT PRIMARY KEY NOT NULL,
+      reminder_id TEXT NOT NULL REFERENCES reminders(id),
+      generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
+      delivery_type TEXT NOT NULL CHECK (delivery_type IN ('normal', 'missed')),
+      status TEXT NOT NULL CHECK (status IN
+        ('claimed', 'playing', 'succeeded', 'failed', 'uncertain', 'cancelled')),
+      owner_id TEXT NOT NULL CHECK (length(trim(owner_id)) > 0),
+      claimed_at REAL NOT NULL,
+      lease_expires_at REAL NOT NULL CHECK (lease_expires_at > claimed_at),
+      started_at REAL,
+      finished_at REAL,
+      error_code TEXT
+    );
+    CREATE UNIQUE INDEX ux_reminder_delivery_guard
+      ON reminder_delivery_attempts(reminder_id, generation, delivery_type)
+      WHERE status IN ('claimed', 'playing', 'succeeded', 'uncertain');
+    CREATE INDEX ix_reminder_delivery_lease ON reminder_delivery_attempts(lease_expires_at)
+      WHERE status IN ('claimed', 'playing');
+    """,
+    """
+    CREATE TABLE reminder_requests (
+      request_id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(request_id)) > 0),
+      fingerprint TEXT NOT NULL,
+      reminder_id TEXT NOT NULL REFERENCES reminders(id)
+    );
+    CREATE INDEX ix_reminder_requests_target ON reminder_requests(reminder_id);
+    CREATE INDEX ix_reminder_original_slot ON reminders(parent_id, original_due_at)
+      WHERE parent_id IS NOT NULL;
+    """,
+    """
+    -- v4. Legacy deadlines stay fixed because their original intent is unknown.
+    ALTER TABLE reminders ADD COLUMN calendar_wall TEXT;
+    ALTER TABLE reminders ADD COLUMN calendar_days INTEGER;
+    ALTER TABLE reminders ADD COLUMN elapsed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE reminders ADD COLUMN triggered_at REAL;
+    ALTER TABLE reminders ADD COLUMN grace_shift REAL NOT NULL DEFAULT 0;
+    ALTER TABLE reminders ADD COLUMN retry_anchor REAL;
+    ALTER TABLE reminder_delivery_attempts ADD COLUMN lease_shift REAL NOT NULL DEFAULT 0;
+    UPDATE reminders SET triggered_at = due_marked_at, due_at = due_marked_at,
+      original_due_at = due_marked_at
+      WHERE kind = 'app' AND status = 'due' AND snooze_count = 0 AND due_marked_at IS NOT NULL;
+    CREATE TABLE reminder_clock (
+      singleton INTEGER PRIMARY KEY CHECK(singleton = 1), runtime TEXT NOT NULL, origin REAL NOT NULL
+    );
+    """,
 )
 
 
@@ -216,13 +276,20 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None, timeout=10.0)
+        try:
+            self._initialize()
+        except BaseException:
+            self.conn.close()
+            raise
+
+    def _initialize(self) -> None:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA busy_timeout = 10000")
         try:
             self.conn.execute("PRAGMA journal_mode = WAL")
-        except sqlite3.DatabaseError:
-            pass
+        except sqlite3.DatabaseError as exc:
+            _log.warning("SQLite WAL unavailable (%s), retaining current journal mode", type(exc).__name__)
         self.conn.executescript(_BOOT)
         ensure_memory_schema(self)
         ensure_workflow_schema(self)
@@ -251,10 +318,15 @@ class Database:
             self.conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self.conn
+                self.conn.execute("COMMIT")
             except BaseException:
-                self.conn.execute("ROLLBACK")
+                try:
+                    if self.conn.in_transaction:
+                        self.conn.execute("ROLLBACK")
+                except sqlite3.Error:
+                    _log.error("SQLite rollback failed, closing unsafe connection")
+                    self.conn.close()
                 raise
-            self.conn.execute("COMMIT")
 
     def version(self, component: str) -> int:
         row = self.one("SELECT version FROM schema_versions WHERE component = ?", (component,))
@@ -272,6 +344,9 @@ class Database:
             current = self.version(component)
             for target in range(current + 1, len(migrations) + 1):
                 with self.transaction() as conn:
+                    # A second connection may have migrated while we waited for the write lock.
+                    if self.version(component) >= target:
+                        continue
                     for statement in _statements(migrations[target - 1]):
                         conn.execute(statement)
                     self.set_version(component, target)
@@ -309,15 +384,20 @@ def sqlite_memory_enabled() -> bool:
     return os.getenv("NIKKI_MEMORY_SQLITE", "true").strip().lower() != "false"
 
 
-def resolve_store_db(db: Optional[Database], use_default_db: bool) -> Optional[Database]:
-    """Return `db` when given, else `shared()` when `use_default_db` and enabled."""
+def resolve_store_db(
+    db: Optional[Database], use_default_db: bool, *, require_sqlite_if_enabled: bool = False
+) -> Optional[Database]:
+    """An explicit opt-out always works. Reminder stores must not silently switch backends."""
     if db is not None:
         return db
     if not use_default_db or not sqlite_memory_enabled():
         return None
     try:
         return shared()
-    except Exception:
+    except Exception as exc:
+        if require_sqlite_if_enabled:
+            _log.error("Reminder SQLite initialization failed (%s), fallback disabled", type(exc).__name__)
+            raise
         return None
 
 

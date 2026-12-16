@@ -70,6 +70,7 @@ import queue
 import random
 import signal
 import sys
+import logging
 import threading
 import time
 from datetime import datetime
@@ -78,6 +79,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 
 from nikki.ai import agenda, mood_weighting, threads
+from nikki.core.lifecycle import State, lifecycle
 from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
@@ -97,7 +99,7 @@ from nikki.mind import day_plan as day_plan_module
 from nikki.mind import insights as insights_module
 from nikki.mind import triggers as suggestions_module
 from nikki.mind import situation as situation_module
-from nikki.core.orchestrator import CompanionOrchestrator
+from nikki.core.orchestrator import CompanionOrchestrator, ReminderScheduler
 from nikki.companion.meetings import check_and_join_due, current_meeting
 from nikki.core.state import NikkiState
 
@@ -191,6 +193,16 @@ def _unmute_for_user(state) -> None:
     state.focus_until = None
 
 
+def _background_step(stage, action, *args, **kwargs):
+    try:
+        start = State.RECOVERING if stage == "recovery" else State.BUSY
+        with lifecycle.operation("reminder_" + stage, start):
+            return action(*args, **kwargs)
+    except Exception:
+        logging.getLogger(__name__).exception("background_step_failed", extra={"stage": stage})
+        return None
+
+
 class BrowserWorker:
     """Owns the one Playwright Browser instance and its OS thread. All
     browser-touching work goes through submit(); nothing else may call
@@ -260,6 +272,7 @@ class BrowserWorker:
         bus.subscribe("session_woke", lambda **_: setattr(self, "_away_since_auth", True))
         self._last_exchange_at = float("-inf")
         self._light_tick_lock = threading.Lock()
+        self._reminder_scheduler = ReminderScheduler(self._reminder_tick)
         self._ui_ready_event = threading.Event()
 
     def notify_ui_ready(self) -> None:
@@ -355,8 +368,10 @@ class BrowserWorker:
 
         def run() -> None:
             try:
-                self._lightweight_tick()
+                with lifecycle.operation("housekeeping"):
+                    self._lightweight_tick()
             except Exception as exc:
+                logging.getLogger(__name__).exception("housekeeping_failed")
                 print(f"Nikki: background tick failed ({type(exc).__name__}: {exc})", flush=True)
             finally:
                 self._light_tick_lock.release()
@@ -364,18 +379,24 @@ class BrowserWorker:
         threading.Thread(target=run, name="nikki-tick", daemon=True).start()
 
     def submit_quit(self) -> None:
+        lifecycle.set("application", State.STOPPING)
         self._jobs.put(("quit",))
         self._thread.join(timeout=10)
 
     def _run(self) -> None:
-        self.music.start()
-        self.notifications.start()
-        self.context.start()
-        self.window_watch.start()
-        self.session_watch.start()
-        self.dev_watch.start()
-        self.weather_watch.start()
-        self.proactive_vision.start()
+        lifecycle.set("worker", State.INITIALIZING)
+        try:
+            self._worker_loop()
+        except BaseException as exc:
+            lifecycle.set("worker", State.FAILED, error=exc)
+            raise
+        lifecycle.set("worker", State.STOPPED)
+
+    def _worker_loop(self) -> None:
+        for name in ("music", "notifications", "context", "window_watch", "session_watch",
+                     "dev_watch", "weather_watch", "proactive_vision"):
+            with lifecycle.operation(name, State.INITIALIZING, State.RUNNING):
+                getattr(self, name).start()
         browser = LazyBrowser()
         audio_duck.restore_leftovers()
         stt.calibrate()
@@ -415,25 +436,26 @@ class BrowserWorker:
                 self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
 
         self._recover_reminders_on_startup()
-        self.wake_monitor.start()
-
-        while True:
-            kind, *rest = self._jobs.get()
-            if kind == "quit":
-                break
-            self._run_job(browser, kind, rest)
+        self._reminder_scheduler.start()
+        try:
+            self.wake_monitor.start()
+            lifecycle.set("worker", State.RUNNING)
+            while True:
+                kind, *rest = self._jobs.get()
+                if kind == "quit":
+                    break
+                self._run_job(browser, kind, rest)
+        finally:
+            lifecycle.set("worker", State.STOPPING)
+            self._reminder_scheduler.stop()
 
         self.wake_monitor.stop()
         self.state.gestures.stop()
         self.state.hand_play.stop()
-        self.music.stop()
-        self.notifications.stop()
-        self.context.stop()
-        self.window_watch.stop()
-        self.session_watch.stop()
-        self.dev_watch.stop()
-        self.weather_watch.stop()
-        self.proactive_vision.stop()
+        for name in ("music", "notifications", "context", "window_watch", "session_watch",
+                     "dev_watch", "weather_watch", "proactive_vision"):
+            with lifecycle.operation(name, State.STOPPING, State.STOPPED):
+                getattr(self, name).stop()
         browser.close()
         self.orchestrator.close()
         tts.remove_said_listener(self.state.record_spoken)
@@ -960,7 +982,11 @@ class BrowserWorker:
         insights_module.mark_weekly(now)
 
     def _propose_missed_reminders(self, missed_items: list[dict]) -> None:
-        valid = [m for m in missed_items if m.get("what") and m.get("id")]
+        queued = {
+            rid for proposal in self.state.agenda.pending() if proposal.source == "missed_reminders"
+            for rid in proposal.data.get("reminder_ids", ())
+        }
+        valid = [m for m in missed_items if m.get("what") and m.get("id") and m["id"] not in queued]
         if not valid:
             return
         whats = [m["what"] for m in valid]
@@ -980,52 +1006,100 @@ class BrowserWorker:
             data={"reminder_ids": missed_ids, "whats_by_id": whats_by_id},
         )
 
+    def _restore_reminder_ack(self, report, *, startup=False) -> None:
+        state = self.state
+        store = getattr(state, "threads", None)
+        if store is None or not hasattr(store, "recover_ack"):
+            return
+        try:
+            candidates = report.awaiting_ack + report.uncertain
+            if startup:
+                restored = store.restore(ack_ids={row["id"] for row in candidates})
+                covered = set()
+                for thread in restored:
+                    if thread.kind == threads.REMINDER_ACK:
+                        covered.update(thread.context.get("reminder_ids") or [])
+                        covered.add(thread.context.get("reminder_id"))
+                self._pending_reminder_review = {row["id"]: row for row in candidates if row["id"] not in covered}
+            pending = getattr(self, "_pending_reminder_review", {})
+            if not startup and candidates:
+                pending.update((row["id"], row) for row in candidates)
+                self._pending_reminder_review = pending
+            if not pending or report.to_deliver or report.missed or store.active() is not None:
+                return
+            if (getattr(state, "muted", False) or getattr(state, "meeting", None)
+                    or getattr(state, "muted_by_meeting", False)
+                    or not getattr(getattr(state, "availability", None), "present", True)):
+                return
+            from nikki.ui import ui_toast
+
+            while pending:
+                rid = next(reversed(pending))
+                recovered = store.recover_ack(pending[rid])
+                pending.pop(rid)
+                if recovered:
+                    ui_toast.post(recovered.question, f"{recovered.context['what']} — say done or later.")
+                    break
+        except Exception as exc:
+            debug_log.log("reminder", action="ack_restore_failed", error=type(exc).__name__)
+
     def _recover_reminders_on_startup(self) -> None:
         """Restore pending reminder questions, recover interrupted/overdue
         reminders, and preserve delivered reminders awaiting acknowledgement."""
         try:
-            threads_store = getattr(self.state, "threads", None)
-            if threads_store is not None and hasattr(threads_store, "restore"):
-                threads_store.restore()
             rem_store = getattr(self.state, "reminders", None)
             if rem_store is not None and hasattr(rem_store, "recover_on_startup"):
-                report = rem_store.recover_on_startup()
+                with lifecycle.operation("startup_recovery", State.RECOVERING):
+                    report = rem_store.recover_on_startup()
+                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report, startup=True)
                 if report.missed:
-                    agenda_store = getattr(self.state, "agenda", None)
-                    if agenda_store is not None and hasattr(agenda_store, "remove_reminders"):
-                        agenda_store.remove_reminders([str(m["id"]) for m in report.missed if m.get("id")])
-                    self._propose_missed_reminders(report.missed)
+                    _background_step("startup_missed", self._propose_missed_reminders, report.missed)
                 for item in report.to_deliver:
-                    reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
-        except Exception as exc:
-            print(f"Nikki: reminder startup recovery failed ({type(exc).__name__}: {exc})", flush=True)
+                    _background_step("startup_agenda", reminders.propose, self.state, item["what"],
+                                     reminder_id=item.get("id"))
+        except Exception:
+            logging.getLogger(__name__).exception("reminder_startup_recovery_failed")
+
+    def _reminder_tick(self, *, maintenance=True):
+        store = self.state.reminders
+        if maintenance and hasattr(store, "recovery_tick"):
+            report = _background_step("recovery", store.recovery_tick)
+            if report and report.missed:
+                _background_step("missed", self._propose_missed_reminders, report.missed)
+            if report and (report.uncertain or getattr(self, "_pending_reminder_review", None)):
+                _background_step("restore_ack", BrowserWorker._restore_reminder_ack, self, report)
+        if hasattr(store, "poll_due"):
+            items = _background_step("due", store.poll_due, maintenance=maintenance) or []
+        elif hasattr(store, "due_items"):
+            items = _background_step("due", store.due_items) or []
+        else:
+            items = [{"what": what} for what in (_background_step("due", store.due) or [])]
+        if (maintenance or items) and hasattr(store, "sweep_due"):
+            retry, missed = _background_step("retry", store.sweep_due) or ([], [])
+            if missed:
+                ids = [str(m["id"]) for m in missed if m.get("id")]
+                items = [item for item in items if item.get("id") not in ids]
+                agenda_store = getattr(self.state, "agenda", None)
+                if hasattr(agenda_store, "remove_reminders"):
+                    _background_step("remove_stale", agenda_store.remove_reminders, ids)
+                _background_step("missed", self._propose_missed_reminders, missed)
+            items.extend(retry)
+        for item in items:
+            _background_step("reminder_agenda", reminders.propose, self.state, item["what"],
+                             reminder_id=item.get("id"))
 
     def _lightweight_tick(self) -> None:
         """The part of the 60 s tick that needs no browser, so it runs off the
         worker thread (see submit_tick). It must never speak directly: it can
         now fire mid-conversation, so lines go through the agenda, which
         waits for a lull."""
+        if not hasattr(self, "_reminder_scheduler"):
+            BrowserWorker._reminder_tick(self)
         self.bus.publish("background_tick")
         before = self.state.affection.last_seen
         self.state.affection.decay_if_ignored()
         if self.state.affection.last_seen != before:
             self.bus.publish("ignored")
-        rem_store = self.state.reminders
-        if hasattr(rem_store, "due_items"):
-            for item in rem_store.due_items():
-                reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
-        else:
-            for what in rem_store.due():
-                reminders.propose(self.state, what)
-        if hasattr(rem_store, "sweep_due"):
-            retry_items, newly_missed = rem_store.sweep_due()
-            if newly_missed:
-                agenda_store = getattr(self.state, "agenda", None)
-                if agenda_store is not None and hasattr(agenda_store, "remove_reminders"):
-                    agenda_store.remove_reminders([str(m["id"]) for m in newly_missed if m.get("id")])
-                self._propose_missed_reminders(newly_missed)
-            for item in retry_items:
-                reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
         if self.state.focus_until is not None and datetime.now() >= self.state.focus_until:
             self.state.muted = False
             self.state.focus_until = None
@@ -1873,6 +1947,16 @@ def stop_local_api(server) -> None:
 
 
 def run() -> None:
+    lifecycle.set("application", State.INITIALIZING)
+    try:
+        _run_application()
+    except BaseException as exc:
+        lifecycle.set("application", State.FAILED, error=exc)
+        raise
+    lifecycle.set("application", State.STOPPED)
+
+
+def _run_application() -> None:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
     try:
         from PySide6.QtGui import QSurfaceFormat
@@ -1962,6 +2046,7 @@ def run() -> None:
     app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
     try:
+        lifecycle.set("application", State.RUNNING)
         app.exec()
     finally:
         bubble.stop_live_controls()

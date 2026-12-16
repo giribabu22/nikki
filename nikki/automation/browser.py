@@ -31,6 +31,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from nikki.core.child_env import child_env
+from nikki.core.lifecycle import State, lifecycle
 from nikki.core.config import BROWSER_PROFILE_DIR
 
 if TYPE_CHECKING:
@@ -68,6 +70,7 @@ def _launch(playwright, channel: str | None):
         from nikki.core import browser_install
 
         browser_install.ensure_chromium(getattr(playwright.chromium, "executable_path", None))
+    options["env"] = child_env(nikki_settings=False)
     return playwright.chromium.launch_persistent_context(**options)
 
 
@@ -152,7 +155,8 @@ class LazyBrowser:
             raise BrowserUnavailable("Permission to access or automate browser tabs has not been granted. Enable it in Nikki Control Hub.")
         if self._browser is None:
             try:
-                self._browser = self._factory()
+                with lifecycle.operation("browser", State.INITIALIZING, State.RUNNING):
+                    self._browser = self._factory()
             except Exception as exc:
                 raise BrowserUnavailable(f"{type(exc).__name__}: {exc}") from exc
         return self._browser
@@ -164,5 +168,6 @@ class LazyBrowser:
         """Closes the real browser if one was ever launched -- never
         launches one just to close it."""
         if self._browser is not None:
-            self._browser.close()
+            with lifecycle.operation("browser", State.STOPPING, State.STOPPED):
+                self._browser.close()
             self._browser = None

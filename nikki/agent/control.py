@@ -354,6 +354,23 @@ def sync_user_browser(runner: Any) -> None:
             log.warning("couldn't close the user browser bridge")
 
 
+def _apply_preferences(state: Any, runner: Any, goal: str) -> None:
+    setter = getattr(runner, "use_preferences", None)
+    if not callable(setter):
+        return
+    found = None
+    resolved = _resolve_state(state)
+    if resolved is not None:
+        try:
+            from nikki.ai import preferences
+
+            found = preferences.for_state(resolved, goal, action=True)
+        except Exception:
+            log.warning("couldn't read remembered preferences for the task")
+            found = None
+    setter(found)
+
+
 def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list[str]] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
@@ -376,6 +393,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
         kind = task_kind(goal)
     sync_user_browser(runner)
     _wire(state, runner)
+    _apply_preferences(state, runner, goal)
     try:
         runner.start(goal, task_type=kind, urls=urls) if urls else runner.start(goal, task_type=kind)
     except Exception as exc:
@@ -449,6 +467,7 @@ def resume_task(task_id: str = "", state: Any = None) -> tuple[bool, str]:
         return False, NO_TOOLS_BRAIN
     sync_user_browser(runner)
     _wire(state, runner)
+    _apply_preferences(state, runner, goal)
     try:
         runner.resume_task(row["id"])
     except Exception as exc:

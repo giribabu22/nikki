@@ -175,6 +175,15 @@ _DETAIL_ASK_RE = re.compile(
     re.IGNORECASE,
 )
 
+def _reply_length(spoken_text: str | None, context: dict | None) -> str:
+    if _DETAIL_ASK_RE.search(spoken_text or ""):
+        return "detailed"
+    preferred = (context or {}).get("answer_length")
+    if preferred in ("short", "detailed"):
+        return preferred
+    return response_length_mode()
+
+
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
 _DEFAULT_MODEL = "gpt-4o-mini"
 _MAX_EVENTS = 5
@@ -460,6 +469,10 @@ _RECENT_FACTS, _RELEVANT_FACTS = 6, 6
 _RECENT_TASKS, _RELEVANT_TASKS = 5, 3
 _RECENT_TOPICS, _RELEVANT_TOPICS = 2, 2
 _RECALL_RE = re.compile(r"\b(know|remember|recall|told you|about me)\b")
+_HISTORY_RE = re.compile(
+    r"\b(before|used to|previous(?:ly)?|earlier|originally|old|changed?|switch(?:ed)?|history|last time|anymore|no longer|past)\b"
+)
+_HISTORY_FACTS = 4
 _STOPWORDS = frozenset(
     "the and for you your are was were with that this have has had not but what when where who how why "
     "can could would should will just like about from they them their there then than its it's i'm i've "
@@ -485,6 +498,25 @@ def _pick_relevant(items: list[str], query: set[str], recent: int, relevant: int
     )
     keep = sorted(i for score, i in scored[:relevant] if score > 0)
     return [older[i] for i in keep] + items[-recent:]
+
+
+def _tracked_project_names(state) -> set[str]:
+    registry = getattr(state, "projects", None)
+    try:
+        return {str(p.name).lower() for p in registry.tracked()} if registry is not None else set()
+    except Exception:
+        return set()
+
+
+def _facts_in_scope(facts: list[dict], query: str | None, projects: set[str]) -> list[dict]:
+    if not query:
+        return facts
+    words = {w.strip(".'-") for w in re.findall(r"[\w#+.'-]+", query.lower())}
+    scopes = {f.get("scope") for f in facts if f.get("scope")}
+    named = {s for s in scopes | projects if s and set(s.split()) <= words}
+    if not named:
+        return facts
+    return [f for f in facts if not f.get("scope") or f.get("scope") in named]
 
 
 def build_context(state, query: str | None = None) -> dict:
@@ -559,13 +591,35 @@ def build_context(state, query: str | None = None) -> dict:
         pass
 
     semantic_facts: list[str] = []
+    preference_lines: list[str] = []
+    answer_length: str | None = None
     user_name: str | None = None
     semantic = getattr(state, "semantic_memory", None)
     if semantic is not None and hasattr(semantic, "facts"):
+        from nikki.ai import preferences
+        from nikki.ai.semantic_memory import fact_line, history_line
+
         try:
-            facts = sorted(semantic.facts(), key=lambda f: f.get("last_used_at") or f.get("created_at") or 0)
-            semantic_facts = [f"{f['predicate'].replace('_', ' ')}: {f['value']}" for f in facts][-_MAX_FACTS:]
-            names = [f["value"] for f in facts if f["predicate"] == "name"]
+            loaded = semantic.facts()
+            projects = _tracked_project_names(state)
+            facts = sorted(loaded, key=lambda f: f.get("last_used_at") or f.get("created_at") or 0)
+            facts = _facts_in_scope(facts, query, projects)
+            try:
+                chosen = preferences.resolve(loaded, query or "", projects=projects)
+            except Exception:
+                chosen = preferences.PreferenceSet(query or "")
+            preference_lines = chosen.lines()
+            answer_length = chosen.answer_length()
+            if query:
+                preferences.note_applied(state, chosen)
+                if not recall_all and not _HISTORY_RE.search(query.lower()):
+                    facts = [f for f in facts if not chosen.unrelated(f)]
+            by_id = {f["id"]: f for f in facts if f.get("id")}
+            semantic_facts = list(dict.fromkeys(fact_line(f, by_id) for f in facts))[-_MAX_FACTS:]
+            names = [
+                f["value"] for f in facts
+                if f["predicate"] == "name" and f.get("status", "confirmed") == "confirmed"
+            ] or [f["value"] for f in facts if f["predicate"] == "name"]
             user_name = names[-1] if names else None
         except (KeyError, TypeError, AttributeError):
             pass
@@ -573,6 +627,14 @@ def build_context(state, query: str | None = None) -> dict:
             semantic_facts = _pick_relevant(
                 [f for f in semantic_facts if not f.startswith("name: ")], focus, _RECENT_FACTS, _RELEVANT_FACTS
             )
+        history = getattr(semantic, "history", None)
+        if query and callable(history) and _HISTORY_RE.search(query.lower()):
+            try:
+                past = [history_line(h) for h in history()]
+            except (KeyError, TypeError, AttributeError):
+                past = []
+            related = [line for line in past if focus and _keywords(line) & focus]
+            semantic_facts = list(dict.fromkeys(semantic_facts + (related or past[-2:])[-_HISTORY_FACTS:]))
     profile_lines: list[str] = []
     try:
         from nikki.core import profile as _profile
@@ -937,6 +999,8 @@ def build_context(state, query: str | None = None) -> dict:
         "user_name": user_name,
         "profile": profile_lines,
         "semantic_facts": semantic_facts,
+        "preferences": preference_lines,
+        "answer_length": answer_length,
         "journal_recent": journal_recent,
         "talked_about": talked_about,
         "recent_episodes": recent_episodes,
@@ -1074,6 +1138,11 @@ def _format_context(context: dict) -> str:
     if context.get("semantic_facts"):
         facts_str = "; ".join(context["semantic_facts"])
         parts.append(f"what you know about them: {facts_str}")
+    if context.get("preferences"):
+        parts.append(
+            "their preferences to follow (what they ask in this message wins; a project one applies to that "
+            f"project only): {'; '.join(context['preferences'])}"
+        )
     if context.get("talked_about"):
         parts.append(f"things you've talked about: {'; '.join(context['talked_about'])}")
     if context.get("recent_episodes"):
@@ -1423,7 +1492,7 @@ def conversation_messages(
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
     ) + language.reply_note(spoken_text)
-    if response_length_mode() == "short" and not _DETAIL_ASK_RE.search(spoken_text or ""):
+    if _reply_length(spoken_text, context) == "short":
         system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
     if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
         guidance = evaluator.build_prompt_guidance()
@@ -1731,7 +1800,7 @@ def stream_complete_with_history(
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
     messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
-    tokens = 300 if _DETAIL_ASK_RE.search(spoken_text or "") else conversation_max_tokens()
+    tokens = 300 if _reply_length(spoken_text, context) == "detailed" else 130
     if language.script_language(spoken_text):
         tokens *= 2
     generator = chat_stream(messages, max_tokens=tokens, temperature=0.8, json_reply=True)

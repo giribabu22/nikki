@@ -357,6 +357,8 @@ def _capture_screenshot_jpeg(win: Any = None) -> bytes:
                     return buf.getvalue()
         except Exception:
             pass
+    if win is not None:
+        return b""
     try:
         return proactive_vision.capture_screen_jpeg()
     except Exception:
@@ -515,11 +517,24 @@ def _prepare_mouse_points(
         pt = _check_point_target(nx, ny, target_win=target_win)
         if target_win is not None and pt is not None and pt[0] != target_win.hwnd:
             win32_windows.focus_window(target_win.hwnd)
-            _check_point_target(nx, ny, target_win=target_win)
+            pt = _check_point_target(nx, ny, target_win=target_win)
+        if target_win is not None and (pt is None or pt[0] != target_win.hwnd):
+            raise AgentError("focus_failed", "The destination is no longer inside the target window.")
     return mapped, target_win
 
 
-def mouse_click(x: int, y: int, *, button: str = "left", clicks: int = 1, window: str = "") -> dict:
+def mouse_click(
+    x: int,
+    y: int,
+    *,
+    button: str = "left",
+    clicks: int = 1,
+    window: str = "",
+    speed: Any = None,
+    cancel_ev: Any = None,
+) -> dict:
+    from nikki.agent.mouse_motion import MouseOverrideError, current_position, smooth_move
+
     btn = str(button or "").strip().lower()
     if btn not in _VALID_MOUSE_BUTTONS:
         raise AgentError("invalid_button", f"Unsupported mouse button '{button}'.")
@@ -532,8 +547,15 @@ def mouse_click(x: int, y: int, *, button: str = "left", clicks: int = 1, window
     before = _capture_ui_state(target_win) if target_win is not None else None
     fg_before = _foreground_window_info()
     try:
+        sx, sy = current_position(pag, nx, ny)
+        moved = smooth_move(pag, sx, sy, nx, ny, speed=speed, cancel_ev=cancel_ev)
+        if not moved:
+            raise AgentError("cancelled", "Mouse movement was cancelled.")
+        point = _check_point_target(nx, ny, target_win)
+        if target_win is not None and (point is None or point[0] != target_win.hwnd):
+            raise AgentError("focus_failed", "The target window moved before the click.")
         pag.click(x=nx, y=ny, clicks=clicks, button=btn)
-    except AgentError:
+    except (AgentError, MouseOverrideError):
         raise
     except Exception as exc:
         raise AgentError("mouse_failed", f"Couldn't click at ({lx}, {ly}): {type(exc).__name__}.") from exc
@@ -559,7 +581,18 @@ def mouse_click(x: int, y: int, *, button: str = "left", clicks: int = 1, window
     }
 
 
-def mouse_drag(x1: int, y1: int, x2: int, y2: int, *, window: str = "") -> dict:
+def mouse_drag(
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    *,
+    window: str = "",
+    speed: Any = None,
+    cancel_ev: Any = None,
+) -> dict:
+    from nikki.agent.mouse_motion import MouseOverrideError, current_position, smooth_move, speed_duration
+
     pag = _pyautogui()
     [(lx1, ly1, nx1, ny1), (lx2, ly2, nx2, ny2)], target_win = _prepare_mouse_points(
         [(x1, y1), (x2, y2)],
@@ -567,9 +600,13 @@ def mouse_drag(x1: int, y1: int, x2: int, y2: int, *, window: str = "") -> dict:
         pag,
     )
     try:
-        pag.moveTo(nx1, ny1)
-        pag.dragTo(nx2, ny2, duration=0.2, button="left")
-    except AgentError:
+        sx, sy = current_position(pag, nx1, ny1)
+        moved = smooth_move(pag, sx, sy, nx1, ny1, speed=speed, cancel_ev=cancel_ev)
+        if not moved:
+            raise AgentError("cancelled", "Mouse movement was cancelled.")
+        drag_dur = max(0.15, speed_duration(math.hypot(nx2 - nx1, ny2 - ny1), speed=speed))
+        pag.dragTo(nx2, ny2, duration=drag_dur, button="left")
+    except (AgentError, MouseOverrideError):
         raise
     except Exception as exc:
         raise AgentError(
@@ -590,15 +627,32 @@ def mouse_drag(x1: int, y1: int, x2: int, y2: int, *, window: str = "") -> dict:
     }
 
 
-def mouse_scroll(x: int, y: int, delta: int, *, window: str = "") -> dict:
+def mouse_scroll(
+    x: int,
+    y: int,
+    delta: int,
+    *,
+    window: str = "",
+    speed: Any = None,
+    cancel_ev: Any = None,
+) -> dict:
+    from nikki.agent.mouse_motion import MouseOverrideError, current_position, smooth_move
+
     if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0:
         raise AgentError("invalid_delta", "Scroll delta must be a non-zero integer.")
 
     pag = _pyautogui()
     [(lx, ly, nx, ny)], target_win = _prepare_mouse_points([(x, y)], window, pag)
     try:
+        sx, sy = current_position(pag, nx, ny)
+        moved = smooth_move(pag, sx, sy, nx, ny, speed=speed, cancel_ev=cancel_ev)
+        if not moved:
+            raise AgentError("cancelled", "Mouse movement was cancelled.")
+        point = _check_point_target(nx, ny, target_win)
+        if target_win is not None and (point is None or point[0] != target_win.hwnd):
+            raise AgentError("focus_failed", "The target window moved before scrolling.")
         pag.scroll(delta, x=nx, y=ny)
-    except AgentError:
+    except (AgentError, MouseOverrideError):
         raise
     except Exception as exc:
         raise AgentError("mouse_failed", f"Couldn't scroll at ({lx}, {ly}): {type(exc).__name__}.") from exc
@@ -613,6 +667,84 @@ def mouse_scroll(x: int, y: int, delta: int, *, window: str = "") -> dict:
         "hwnd": target_win.hwnd if target_win is not None else None,
         "verified": True,
     }
+
+
+def mouse_move(x: int, y: int, *, window: str = "", speed: Any = None, cancel_ev: Any = None) -> dict:
+    from nikki.agent.mouse_motion import current_position, smooth_move
+
+    pag = _pyautogui()
+    [(lx, ly, nx, ny)], target = _prepare_mouse_points([(x, y)], window, pag)
+    sx, sy = current_position(pag, nx, ny)
+    if not smooth_move(pag, sx, sy, nx, ny, speed=speed, cancel_ev=cancel_ev):
+        raise AgentError("cancelled", "Mouse movement was cancelled.")
+    point = _check_point_target(nx, ny, target)
+    if target is not None and (point is None or point[0] != target.hwnd):
+        raise AgentError("focus_failed", "The target window moved before the cursor arrived.")
+    return {"x": lx, "y": ly, "native_x": nx, "native_y": ny, "window": window,
+            "hwnd": target.hwnd if target else None, "verified": current_position(pag, -1, -1) == (nx, ny)}
+
+
+def mouse_right_click(x: int, y: int, *, window: str = "", speed: Any = None, cancel_ev: Any = None) -> dict:
+    return mouse_click(x, y, button="right", window=window, speed=speed, cancel_ev=cancel_ev)
+
+
+def mouse_triple_click(x: int, y: int, *, window: str = "", speed: Any = None, cancel_ev: Any = None) -> dict:
+    return mouse_click(x, y, clicks=3, window=window, speed=speed, cancel_ev=cancel_ev)
+
+
+def app_scroll(window: str, delta: int, *, speed: Any = None, cancel_ev: Any = None) -> dict:
+    target, win = _require_writable_window(window, "no_window", "Which window should I scroll?")
+    rect = win32_windows.visible_rect(win.hwnd)
+    if not rect:
+        raise AgentError("no_window", "The target has no visible bounds.")
+    left, top, right, bottom = rect
+    x, y = dpi.native_to_logical((left + right) / 2, (top + bottom) / 2)
+    before = _capture_ui_state(win)
+    result = mouse_scroll(round(x), round(y), delta, window=target, speed=speed, cancel_ev=cancel_ev)
+    evidence = _wait_for_ui_delta(win, before)
+    return {**result, "changed": bool(evidence), "verified": bool(evidence), "evidence": evidence}
+
+
+def app_wait(window: str, *, timeout_s: float = 10.0) -> dict:
+    target = _require(window, "no_window", "Which window should I wait for?")
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not 0 <= timeout_s <= 10:
+        raise AgentError("invalid_timeout", "Window wait must be between 0 and 10 seconds.")
+    started = time.monotonic()
+    while True:
+        win = _find_window(target)
+        if win is not None:
+            with ui_policy.agent_policy_scope():
+                refusal = ui_policy.check(win, read_only=True)
+            if refusal:
+                raise AgentError(*refusal)
+            stem, label, title = _safe_window_labels(win)
+            return {"window": label, "ready": True, "hwnd": win.hwnd, "title": title,
+                    "process": stem, "elapsed_ms": round((time.monotonic() - started) * 1000), "verified": True}
+        remaining = timeout_s - (time.monotonic() - started)
+        if remaining <= 0:
+            return {
+                "window": target,
+                "ready": False,
+                "hwnd": None,
+                "title": "",
+                "process": "",
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+                "verified": False,
+            }
+        time.sleep(min(_OPEN_POLL_S, remaining))
+
+
+def screen_info() -> dict:
+    from nikki.agent.mouse_motion import current_position
+    from nikki.agent.window_guard import inspect_foreground
+
+    if not permissions.is_granted("screen_inspection"):
+        raise AgentError("not_allowed", "Screen inspection is disabled.")
+    screens = dpi.screen_specs()
+    native = current_position(_pyautogui())
+    status = inspect_foreground()
+    return {"monitors": screens, "cursor_native": native, "cursor_logical": dpi.native_to_logical(*native, screens),
+            "foreground_app": status.app, "verified": bool(screens)}
 
 
 def _parse_keys(keys: list[str] | str) -> list[str]:
@@ -761,7 +893,14 @@ def app_hotkey(window: str, keys: list[str] | str) -> dict:
     verified = bool(evidence)
     if not verified:
         evidence = f"No observable UI state change was detected after sending {'+'.join(key_list)} to '{target}'."
-    return {"window": target, "keys": key_list, "hwnd": win.hwnd, "verified": verified, "evidence": evidence}
+    return {
+        "window": target,
+        "keys": key_list,
+        "hwnd": win.hwnd,
+        "verified": verified,
+        "evidence": evidence,
+        "sent": True,
+    }
 
 
 def app_send_keys(window: str, text: str, press_enter: bool = False) -> dict:
@@ -784,6 +923,7 @@ def app_send_keys(window: str, text: str, press_enter: bool = False) -> dict:
         "hwnd": win.hwnd,
         "verified": verified,
         "evidence": evidence,
+        "sent": True,
     }
 
 
@@ -837,8 +977,13 @@ def app_screenshot(window: str = "") -> dict:
 
 
 def app_snapshot(window: str = "") -> dict:
+    from nikki.perception import desktop_scene, ocr
+
     target, win = _resolve_observation_window(window)
+    observed_at = time.time()
+    observed_rect = win32_windows.visible_rect(win.hwnd) if win is not None else None
     safe_controls: list[dict[str, Any]] = []
+    elements: list[dict[str, Any]] = []
     controls_summary = "No actionable controls found."
     stem, app_name, window_title = _safe_window_labels(win)
     foreground_app = stem
@@ -858,30 +1003,63 @@ def app_snapshot(window: str = "") -> dict:
             win_title = str(raw_data.get("window") or win.title)
             process = str(raw_data.get("process") or win.process)
             truncated = bool(raw_data.get("truncated"))
+            for control, element in zip(raw_items, raw_data.get("elements") or []):
+                name = ui_policy.visible_name(control, win_title, process)
+                if name is None or control.get("is_password") or not isinstance(element, dict):
+                    continue
+                aid = "" if stem == "notepad" and control.get("control_type") == "TabItem" else (
+                    ui_policy.scrub_text(element.get("automation_id", ""), win_title)[:80]
+                )
+                elements.append({**element, "name": name, "automation_id": aid})
         safe = ui_policy.for_model({"window": win_title, "controls": raw_items}, process)
         foreground_app = str(safe.get("app") or stem)
         safe_controls = list(safe.get("controls") or [])
         controls_summary = _format_controls_summary(raw_items, win_title, process, truncated)
 
     jpeg_bytes = _capture_screenshot_jpeg(win)
-    b64 = base64.b64encode(jpeg_bytes).decode("ascii") if jpeg_bytes else ""
-
-    ocr_text = ""
-    if jpeg_bytes and not safe_controls:
+    scene = desktop_scene.build_scene(win=win, elements=elements, screenshot_jpeg=jpeg_bytes,
+                                      captured_at=observed_at)
+    rect = scene.active_window.rect if scene.active_window else None
+    if observed_rect != rect:
+        raise AgentError("stale_scene", "The window moved during observation. Refresh the desktop snapshot.")
+    screenshot_size = None
+    if jpeg_bytes and rect:
         try:
-            from nikki.perception import ocr
+            from PIL import Image
 
-            if ocr.available():
-                ocr_text = ocr.ocr_jpeg(jpeg_bytes, max_chars=1200)
-        except Exception:
-            ocr_text = ""
+            with Image.open(io.BytesIO(jpeg_bytes)) as image:
+                screenshot_size = image.size
+                # Window chrome can be the only structured UIA result on custom surfaces.
+                content = [node for node in scene.elements if node.rect and node.enabled and
+                           node.name.casefold() not in {"system", "close", "minimize", "minimise",
+                                                       "maximize", "maximise", "restore"}]
+                if len(content) <= 1 and stem != "notepad" and ocr.available():
+                    result = ocr.ocr_with_boxes(image)
+                    scene.ocr_text = ui_policy.scrub_text(result.text, win.title)
+                    left, top, right, bottom = rect
+                    sx, sy = (right - left) / image.width, (bottom - top) / image.height
+                    scene.ocr_boxes = [
+                        ocr.OcrBox(ui_policy.scrub_text(box.text, win.title)[:80],
+                                   left + round(box.x * sx), top + round(box.y * sy),
+                                   max(1, round(box.w * sx)), max(1, round(box.h * sy)))
+                        for box in result.boxes[:80]
+                        if box.w > 0 and box.h > 0 and 0 <= box.x < box.x + box.w <= image.width
+                        and 0 <= box.y < box.y + box.h <= image.height
+                    ]
+        except (OSError, ValueError):
+            pass
+
+    payload = scene.for_model()
+    if payload["active_window"]:
+        payload["active_window"]["title"] = window_title
 
     summary_parts = [f"App: {app_name or foreground_app or 'Desktop'}"]
     summary_parts.append(f"Controls:\n{controls_summary}")
-    if ocr_text:
-        summary_parts.append(f"OCR text:\n{ocr_text[:600]}")
+    if scene.ocr_text:
+        summary_parts.append(f"OCR text:\n{scene.ocr_text[:600]}")
 
     return {
+        **payload,
         "window": target or app_name or "Desktop",
         "app": app_name,
         "foreground_app": foreground_app,
@@ -890,9 +1068,8 @@ def app_snapshot(window: str = "") -> dict:
         "controls": safe_controls,
         "controls_summary": controls_summary,
         "count": len(safe_controls),
-        "ocr_text": ocr_text,
-        "screenshot_b64": b64,
-        "image_b64": b64,
+        "screenshot_size": screenshot_size,
+        "image_b64": payload["screenshot_b64"],
         "mime_type": "image/jpeg",
         "summary": "\n".join(summary_parts),
         "verified": True,

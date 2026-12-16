@@ -5,6 +5,8 @@ or when they say "web task" or "agent" outright, so "stop" and "pause"
 still mean the music the rest of the time."""
 from __future__ import annotations
 
+import inspect
+import os
 import re
 from typing import Any
 
@@ -67,6 +69,12 @@ _LIST_LINKS = re.compile(
     r"^(?:list|show me) (?:the )?(?:links|results|sources)\b"
 )
 _GO_BACK = re.compile(r"^(?:(?:ok |okay |now )?(?:nikki,?\s+)?(?:please\s+)?)(?:go back|go to the previous page|back one page|previous page)\b")
+_UNDO_STEP_RE = re.compile(
+    _LEAD
+    + r"(?:(?:undo|revert)(?:\s+(?:that|it|this|the\s+last\s+(?:step|action|change|edit|move)|last\s+(?:step|action|change|edit|move)))?"
+    + r"|cancel\s+(?:the\s+)?last\s+(?:step|action))\s*[.!?]*$",
+    re.IGNORECASE,
+)
 _NEXT_TASK = re.compile(
     _LEAD + r"(?:(?P<pre>after that|then|next|also|and then|once (?:that'?s|you'?re) done)[, ]+|"
     r"(?P<inst>instead|actually|forget (?:that|it)|scratch that)[, ]+)"
@@ -87,6 +95,18 @@ _STEER = re.compile(
     r"open (?:the|that|this) (?:\w+ )?(?:link|tab|page|result|menu|section|article|review)s?|"
     r"go to (?:the )?(?:\w+ )?(?:tab|page|section|reviews?|top|bottom)|"
     r"close (?:the|that) (?:popup|pop-up|dialog|banner)|accept (?:the )?cookies|reject (?:the )?cookies|instead)\b"
+)
+_REDIRECT_LEAD = re.compile(
+    r"^(?:(?:ok(?:ay)?|now|no|wait|hang on|hold on)[, ]+)?(?:nikki,?\s+)?(?:please\s+)?"
+    r"(?:actually|instead|scratch that|forget that|never ?mind that|never ?mind,? do|"
+    r"change (?:that|it|course|the goal|the task)(?:\s+to)?|"
+    r"redirect(?:\s+to)?|switch to|focus (?:only )?on|narrow (?:it )?down|limit (?:it|results?) to|"
+    r"skip (?:that|this)|exclude\b|ignore\b|"
+    r"(?:use|search|check|try|do|compare|look (?:up|for|into))\s+.+?\s+instead)\b"
+)
+_REDIRECT_ANY = re.compile(
+    r"\b(?:instead|rather than|scratch that|forget that|redirect to|switch to|"
+    r"change (?:the )?(?:query|search|site|topic|goal|filter|sort) to)\b"
 )
 
 
@@ -110,11 +130,28 @@ def match_list_links(text: str) -> bool:
     return _in_context(text) and bool(_LIST_LINKS.search(text))
 
 
-def match_go_back(text: str) -> bool:
-    text = text.strip().lower()
-    if not _GO_BACK.search(text):
+def match_undo(text: str) -> bool:
+    cleaned = (text or "").strip().lower()
+    if not cleaned or "tab" in cleaned:
         return False
-    return bool(_NAMED.search(text)) or (control.recent_runner() is not None and _short(text))
+    if not _UNDO_STEP_RE.match(cleaned):
+        return False
+    if "file" in cleaned and control.active_runner() is None and control.recent_runner() is None:
+        return False
+    return (
+        control.active_runner() is not None
+        or control.recent_runner() is not None
+        or any(w in cleaned for w in ("task", "agent", "step"))
+    )
+
+
+def match_go_back(text: str) -> Any:
+    cleaned = text.strip().lower()
+    if match_undo(cleaned):
+        return {"mode": "undo"}
+    if not _GO_BACK.search(cleaned):
+        return False
+    return bool(_NAMED.search(cleaned)) or (control.recent_runner() is not None and _short(cleaned))
 
 
 def match_next_task(text: str) -> Any:
@@ -128,16 +165,45 @@ def match_next_task(text: str) -> Any:
     return None
 
 
+def _parse_steer(text: str) -> tuple[str, str]:
+    raw = (text or "").strip()
+    lowered = raw.lower()
+    told = _TELL_TASK.search(lowered)
+    what = told.group("what").strip() if told else raw
+    runner = control.active_runner()
+    is_research = runner is not None and getattr(runner, "task_type", "") == "research"
+    is_redirect = (
+        is_research
+        or len(lowered.split()) > 14
+        or bool(_REDIRECT_LEAD.search(lowered) or _REDIRECT_ANY.search(lowered))
+    )
+    return what, ("redirect" if is_redirect else "append")
+
+
 def match_steer(text: str) -> bool:
-    if _TELL_TASK.search(text.strip().lower()):
+    cleaned = (text or "").strip().lower()
+    if not cleaned:
+        return False
+    if _TELL_TASK.search(cleaned):
         return True
     runner = control.active_runner()
-    if runner is None or getattr(runner, "task_type", "") == "research":
+    if runner is None:
         return False
-    text = text.strip().lower()
-    if _OTHER_TARGET.search(text) or re.search(r"\b(?:volume|brightness|notepad|calculator|window|screenshot)\b", text):
+    if match_quick_control(cleaned) is not None or match_next_task(cleaned) is not None:
         return False
-    return len(text.split()) <= 14 and bool(_STEER.search(text))
+    if (
+        match_stop_all(cleaned)
+        or match_stop(cleaned)
+        or match_pause(cleaned)
+        or match_resume(cleaned)
+        or match_take_control(cleaned)
+        or bool(match_go_back(cleaned))
+        or match_status(cleaned)
+    ):
+        return False
+    if _OTHER_TARGET.search(cleaned) or re.search(r"\b(?:volume|brightness|notepad|calculator|window|screenshot)\b", cleaned):
+        return False
+    return bool(_STEER.search(cleaned) or _REDIRECT_LEAD.search(cleaned) or _REDIRECT_ANY.search(cleaned))
 
 
 def _has_task() -> bool:
@@ -202,11 +268,11 @@ def match_stop_all(text: str) -> bool:
 
 
 def match_stop(text: str) -> bool:
-    return _control_match(_STOP, text)
+    return _control_match(_STOP, text) and not match_undo(text)
 
 
 def match_pause(text: str) -> bool:
-    return _control_match(_PAUSE, text) and not _STOP.search(text)
+    return _control_match(_PAUSE, text) and not _STOP.search(text) and not match_undo(text)
 
 
 def match_resume(text: str) -> bool:
@@ -231,8 +297,280 @@ def match_file_tidy(text: str) -> dict | None:
     if fg is None:
         return None
     if fg.kind == "undo" and "file" not in (text or "").lower():
-        return None
+        if control.active_runner() is None and control.recent_runner() is None:
+            return None
     return {"goal": fg.goal, "kind": fg.kind}
+
+
+_NAMED_COLORS = {
+    "white": "#FFFFFF",
+    "black": "#000000",
+    "red": "#EF4444",
+    "green": "#22C55E",
+    "blue": "#3B82F6",
+    "dark blue": "#0F172AD9",
+    "navy": "#0F172AD9",
+    "dark": "#0F172AD9",
+    "light": "#F8FAFC",
+    "slate": "#1E293B",
+    "yellow": "#FACC15",
+    "amber": "#F59E0B",
+    "orange": "#FF6B35",
+    "cyan": "#06B6D4",
+    "aqua": "#06B6D4",
+    "teal": "#14B8A6",
+    "purple": "#A855F7",
+    "violet": "#8B5CF6",
+    "pink": "#EC4899",
+    "magenta": "#D946EF",
+    "gray": "#6B7280",
+    "grey": "#6B7280",
+}
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$", re.IGNORECASE)
+_CURSOR_SPEED_RE = re.compile(
+    _LEAD
+    + r"(?:(?:set|change|make|adjust)\s+(?:the\s+)?(?:agent\s+|mouse\s+)?cursor\s+speed\s+(?:to\s+)?(?P<val1>slow|normal|fast|medium|default|\d+(?:\.\d+)?)"
+    + r"|(?:agent\s+|mouse\s+)?cursor\s+speed\s+(?:to\s+)?(?P<val2>slow|normal|fast|medium|default|\d+(?:\.\d+)?)"
+    + r"|(?:set|make)\s+(?:the\s+)?(?:agent\s+|mouse\s+)cursor\s+(?P<val3>slow|normal|fast|slower|faster)"
+    + r"|(?P<val4>slow|normal|fast)\s+(?:agent\s+|mouse\s+)?cursor\s+speed)\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_OVERLAY_CLEAR_RE = re.compile(
+    _LEAD
+    + r"(?:clear|hide|remove|dismiss|close)\s+(?:the\s+)?(?:coaching\s+|screen\s+|text\s+)?(?:overlay|overlays|annotations)\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_OVERLAY_TOGGLE_RE = re.compile(
+    _LEAD
+    + r"(?:(?P<on>enable|show|turn\s+on|activate)\s+(?:the\s+)?(?:coaching\s+|text\s+)?overlay"
+    + r"|(?P<off>disable|turn\s+off|deactivate)\s+(?:the\s+)?(?:coaching\s+|text\s+)?overlay"
+    + r"|(?:coaching\s+|text\s+)?overlay\s+(?P<state>on|off))\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_OVERLAY_COLOR_RE = re.compile(
+    _LEAD
+    + r"(?:(?:set|change|make)\s+(?:the\s+)?(?:coaching\s+)?overlay\s+(?:(?P<slot1>text|foreground|fg|background|bg)\s+)?(?:colou?r\s+)?(?:to\s+)?(?P<c1>[#a-z0-9 ]+)"
+    + r"|(?:coaching\s+)?overlay\s+(?P<slot2>text|foreground|fg|background|bg)\s+(?:colou?r\s+)?(?:to\s+)?(?P<c2>[#a-z0-9 ]+)"
+    + r"|(?:coaching\s+)?overlay\s+colou?r\s+(?:to\s+)?(?P<c3>[#a-z0-9 ]+))\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_MIC_MUTE_TOGGLE_RE = re.compile(
+    _LEAD
+    + r"(?:(?P<toggle>toggle\s+(?:the\s+)?(?:mic(?:rophone)?\s+)?mute|toggle\s+(?:the\s+)?mic(?:rophone)?)"
+    + r"|(?P<mute>mute\s+(?:the\s+)?mic(?:rophone)?)"
+    + r"|(?P<unmute>unmute\s+(?:the\s+)?mic(?:rophone)?))\s*[.!?]*$",
+    re.IGNORECASE,
+)
+
+
+def _resolve_color(raw: str) -> str | None:
+    cleaned = " ".join((raw or "").strip().lower().split())
+    if not cleaned:
+        return None
+    if _HEX_COLOR_RE.match(cleaned):
+        if len(cleaned) == 4:
+            r, g, b = cleaned[1], cleaned[2], cleaned[3]
+            return f"#{r}{r}{g}{g}{b}{b}".upper()
+        return cleaned.upper()
+    return _NAMED_COLORS.get(cleaned)
+
+
+def _normalize_cursor_speed(raw: str) -> str | None:
+    val = (raw or "").strip().lower()
+    mapping = {"slow": "slow", "slower": "slow", "normal": "normal", "medium": "normal", "default": "normal", "fast": "fast", "faster": "fast"}
+    if val in mapping:
+        return mapping[val]
+    try:
+        num = max(0.25, min(4.0, float(val)))
+        return f"{num:g}"
+    except ValueError:
+        return None
+
+
+def _save_setting(name: str, value: Any) -> None:
+    try:
+        from nikki.core import settings
+
+        if name in settings.SETTINGS:
+            settings.save(name, value)
+            return
+    except Exception:
+        pass
+    text_val = ("true" if value else "false") if isinstance(value, bool) else str(value).strip()
+    if text_val:
+        os.environ[name] = text_val
+
+
+def match_quick_control(text: str) -> dict[str, Any] | None:
+    cleaned = (text or "").strip().lower()
+    if not cleaned:
+        return None
+    m = _MIC_MUTE_TOGGLE_RE.match(cleaned)
+    if m:
+        action = "toggle" if m.group("toggle") else ("mute" if m.group("mute") else "unmute")
+        return {"kind": "mic_mute", "action": action}
+    m = _CURSOR_SPEED_RE.match(cleaned)
+    if m:
+        try:
+            from nikki.perception import gesture_tuning
+
+            if gesture_tuning.change_for(cleaned) is not None and "agent" not in cleaned and "mouse" not in cleaned:
+                return None
+        except Exception:
+            pass
+        raw_val = m.group("val1") or m.group("val2") or m.group("val3") or m.group("val4") or ""
+        speed = _normalize_cursor_speed(raw_val)
+        if speed is not None:
+            return {"kind": "cursor_speed", "speed": speed}
+    if _OVERLAY_CLEAR_RE.match(cleaned):
+        return {"kind": "overlay_clear"}
+    m = _OVERLAY_TOGGLE_RE.match(cleaned)
+    if m:
+        enabled = bool(m.group("on")) or (m.group("state") or "").lower() == "on"
+        return {"kind": "overlay_toggle", "enabled": enabled}
+    m = _OVERLAY_COLOR_RE.match(cleaned)
+    if m:
+        slot_raw = (m.group("slot1") or m.group("slot2") or "text").strip().lower()
+        color_raw = (m.group("c1") or m.group("c2") or m.group("c3") or "").strip()
+        color_hex = _resolve_color(color_raw)
+        if color_hex is not None:
+            slot = "bg" if slot_raw in ("background", "bg") else "text"
+            return {"kind": "overlay_color", "slot": slot, "color": color_hex, "color_name": color_raw}
+    return None
+
+
+def handle_quick_control(
+    state: Any,
+    text: str,
+    match_info: dict[str, Any] | None = None,
+    *,
+    speak: bool = True,
+) -> ActionResult | None:
+    info = match_info if match_info is not None else match_quick_control(text)
+    if not info:
+        return None
+    bus = getattr(state, "bus", None)
+    kind = info["kind"]
+
+    if kind == "cursor_speed":
+        speed = info["speed"]
+        _save_setting("NIKKI_AGENT_CURSOR_SPEED", speed)
+        if bus is not None:
+            bus.publish("cursor_speed_changed", speed=speed)
+        speech = f"Cursor speed set to {speed}."
+        if speak:
+            from nikki.interaction import tts
+
+            tts.say(speech)
+        return ActionResult(intent="AGENT_CURSOR_SPEED", ok=True, speech=speech, detail=speed, is_action=True,
+                            data={"speed": speed, "for_model": speech})
+
+    if kind == "overlay_clear":
+        if bus is not None:
+            bus.publish("coaching_overlay_clear")
+        for runner in (control.active_runner(), control.recent_runner()):
+            ovl = (getattr(runner, "adapters", None) or {}).get("overlay") if runner is not None else None
+            if ovl is not None and hasattr(ovl, "clear"):
+                try:
+                    ovl.clear()
+                except Exception:
+                    pass
+        speech = "Overlay cleared."
+        if speak:
+            from nikki.interaction import tts
+
+            tts.say(speech)
+        return ActionResult(intent="OVERLAY_CLEAR", ok=True, speech=speech, is_action=True, data={"for_model": speech})
+
+    if kind == "overlay_toggle":
+        enabled = bool(info["enabled"])
+        _save_setting("NIKKI_OVERLAY_ENABLED", enabled)
+        if bus is not None:
+            bus.publish("coaching_overlay_config", enabled=enabled)
+            if not enabled:
+                bus.publish("coaching_overlay_clear")
+        speech = "Overlay enabled." if enabled else "Overlay disabled."
+        if speak:
+            from nikki.interaction import tts
+
+            tts.say(speech)
+        return ActionResult(intent="OVERLAY_TOGGLE", ok=True, speech=speech, detail="on" if enabled else "off",
+                            is_action=True, data={"enabled": enabled, "for_model": speech})
+
+    if kind == "overlay_color":
+        slot = info["slot"]
+        color = info["color"]
+        if slot == "bg":
+            _save_setting("NIKKI_OVERLAY_BG_COLOR", color)
+            if bus is not None:
+                bus.publish("coaching_overlay_config", bg_color=color)
+            speech = f"Overlay background color set to {info.get('color_name') or color}."
+        else:
+            _save_setting("NIKKI_OVERLAY_TEXT_COLOR", color)
+            if bus is not None:
+                bus.publish("coaching_overlay_config", text_color=color)
+            speech = f"Overlay text color set to {info.get('color_name') or color}."
+        if speak:
+            from nikki.interaction import tts
+
+            tts.say(speech)
+        return ActionResult(intent="OVERLAY_STYLE", ok=True, speech=speech, detail=color, is_action=True,
+                            data={"slot": slot, "color": color, "for_model": speech})
+
+    if kind == "mic_mute":
+        action = info["action"]
+        cur = bool(getattr(state, "muted", False)) if state is not None else False
+        new_muted = (not cur) if action == "toggle" else (action == "mute")
+        if state is not None:
+            state.muted = new_muted
+            if not new_muted and hasattr(state, "focus_until"):
+                state.focus_until = None
+        if bus is not None:
+            bus.publish("mute_changed", muted=new_muted)
+        speech = "Microphone muted." if new_muted else "Microphone unmuted."
+        if speak:
+            from nikki.interaction import tts
+
+            tts.say(speech)
+        return ActionResult(intent="MIC_MUTE_TOGGLE", ok=True, speech=speech, detail="muted" if new_muted else "unmuted",
+                            is_action=True, data={"muted": new_muted, "for_model": speech})
+
+    return None
+
+
+def _call_control_undo(state: Any) -> tuple[bool, str]:
+    fn = getattr(control, "undo_last", None)
+    if callable(fn):
+        try:
+            params = inspect.signature(fn).parameters
+            if "state" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                return fn(state=state)
+            if params:
+                return fn(state)
+            return fn()
+        except TypeError:
+            try:
+                return fn()
+            except Exception as exc:
+                return False, f"Couldn't undo ({type(exc).__name__})."
+    from nikki.agent import files
+
+    return files.undo_last()
+
+
+def _call_control_steer(state: Any, what: str, mode: str) -> tuple[bool, str]:
+    fn = control.steer
+    try:
+        params = inspect.signature(fn).parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kw: dict[str, Any] = {}
+        if has_varkw or "state" in params:
+            kw["state"] = state
+        if has_varkw or "mode" in params:
+            kw["mode"] = mode
+        return fn(what, **kw)
+    except TypeError:
+        return fn(what)
 
 
 def _reply(intent: str, ok: bool, text: str, *, action: bool = False) -> ActionResult:
@@ -259,6 +597,15 @@ def register(cmd_mod: Any) -> None:
         from nikki.agent.skills import files_tidy
 
         info = match_info or match_file_tidy(text) or {}
+        if (
+            info.get("kind") == "undo"
+            and "file" not in (text or "").lower()
+            and (control.active_runner() is not None or control.recent_runner() is not None)
+        ):
+            ok, speech = _call_control_undo(state)
+            if ok:
+                cmd_mod._action_done(state, "agent_undo", text)
+            return _reply("FILE_TIDY", ok, speech, action=ok)
         goal = str(info.get("goal") or text or "").strip()
         ok, speech, data = files_tidy.run_goal(goal, check_permission=True)
         if ok:
@@ -277,7 +624,18 @@ def register(cmd_mod: Any) -> None:
         return _reply("AGENT_STOP", ok, speech, action=ok)
 
     def _handle_stop_all(state, text, **_kw):
-        ok, speech = control.stop_everything(via="voice")
+        from nikki.agent import everyday
+        everyday.cancel()
+        fn = control.stop_everything
+        try:
+            params = inspect.signature(fn).parameters
+            has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if has_varkw or "state" in params:
+                ok, speech = fn(state=state, via="voice")
+            else:
+                ok, speech = fn(via="voice")
+        except TypeError:
+            ok, speech = fn(via="voice")
         return _reply("STOP_EVERYTHING", ok, speech, action=True)
 
     def _handle_pause(state, text, **_kw):
@@ -309,8 +667,12 @@ def register(cmd_mod: Any) -> None:
         links = list(getattr(runner, "links", None) or []) if runner is not None else []
         return _reply("AGENT_LIST_LINKS", bool(links), control.links_line(links))
 
-    def _handle_go_back(state, text, **_kw):
-        ok, speech = control.go_back(state)
+    def _handle_go_back(state, text, match_info=None, **_kw):
+        info = match_info if isinstance(match_info, dict) else {}
+        if info.get("mode") == "undo" or match_undo(text):
+            ok, speech = _call_control_undo(state)
+        else:
+            ok, speech = control.go_back(state)
         return _reply("AGENT_GO_BACK", ok, speech, action=ok)
 
     def _handle_next_task(state, text, match_info=None, **_kw):
@@ -319,8 +681,8 @@ def register(cmd_mod: Any) -> None:
         return _reply("AGENT_NEXT_TASK", ok, speech, action=ok)
 
     def _handle_steer(state, text, **_kw):
-        told = _TELL_TASK.search(text.strip().lower())
-        ok, speech = control.steer(told.group("what") if told else text)
+        what, mode = _parse_steer(text)
+        ok, speech = _call_control_steer(state, what, mode)
         return _reply("AGENT_STEER", ok, speech, action=ok)
 
     cat = "Web Agent"

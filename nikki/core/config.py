@@ -190,12 +190,58 @@ AI_TOOLS = os.getenv("NIKKI_AI_TOOLS", "true").strip().lower() == "true"
 
 INTENT_CONFIRM_TIMEOUT_S = float(os.getenv("NIKKI_INTENT_CONFIRM_TIMEOUT_S", "120.0"))
 
+
+def _safe_float_env(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+AGENT_CURSOR_SPEED = os.getenv("NIKKI_AGENT_CURSOR_SPEED", "normal").strip() or "normal"
+AGENT_MOUSE_OVERRIDE_PAUSE_S = _safe_float_env("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S", 4.0)
+SENSITIVE_WINDOW_PREFLIGHT = os.getenv("NIKKI_SENSITIVE_WINDOW_PREFLIGHT", "true").strip().lower() != "false"
+OVERLAY_ENABLED = os.getenv("NIKKI_OVERLAY_ENABLED", "true").strip().lower() != "false"
+OVERLAY_TEXT_COLOR = os.getenv("NIKKI_OVERLAY_TEXT_COLOR", "#FFFFFF").strip() or "#FFFFFF"
+OVERLAY_BG_COLOR = os.getenv("NIKKI_OVERLAY_BG_COLOR", "#0F172AD9").strip() or "#0F172AD9"
+DOUBLE_ESC_KILL = os.getenv("NIKKI_DOUBLE_ESC_KILL", "true").strip().lower() != "false"
+HUD_PINNED = os.getenv("NIKKI_HUD_PINNED", "false").strip().lower() == "true"
+STREAM_CLAUSES = os.getenv("NIKKI_STREAM_CLAUSES", "true").strip().lower() != "false"
+
 _INITIAL_OWNER_NAME = OWNER_NAME
 _INITIAL_HOME_LOCATION = HOME_LOCATION
 _INITIAL_MIC_DEVICE = MIC_DEVICE
 _INITIAL_BREAK_INTERVAL_MIN = BREAK_INTERVAL_MIN
 _INITIAL_AMBIENT_SPEECH_GAP_S = AMBIENT_SPEECH_GAP_S
 _INITIAL_AI_TOOLS = AI_TOOLS
+
+
+def agent_cursor_speed() -> str:
+    from nikki.core import settings
+
+    return settings.get_str("NIKKI_AGENT_CURSOR_SPEED")
+
+
+def agent_mouse_override_pause_s() -> float:
+    from nikki.core import settings
+
+    val = settings.get_float("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S")
+    return float(val if val is not None else 4.0)
+
+
+def sensitive_window_preflight() -> bool:
+    from nikki.core import settings
+
+    return settings.get_bool("NIKKI_SENSITIVE_WINDOW_PREFLIGHT")
+
+
+def overlay_enabled() -> bool:
+    from nikki.core import settings
+
+    return settings.get_bool("NIKKI_OVERLAY_ENABLED")
 
 
 def owner_name() -> str:

@@ -295,20 +295,304 @@ def test_live_e2e_playwright_canvas_click_at(tmp_path):
 
 
 @pytest.mark.skipif(not _LIVE_E2E, reason=_SKIP_LIVE_REASON)
-def test_live_e2e_uia_ocr_coordinate_click(tmp_path):
+def test_live_e2e_playwright_research_second_result(tmp_path, monkeypatch):
+    import json
+    import threading
+    from nikki.agent import search as web_search
+    from nikki.agent.adapters import BrowserAdapter
+    from nikki.core.mcp.servers import agent_browser_server as srv
+
+    search_html = """<!doctype html>
+<html>
+<head><title>Search Results - best budget earbuds</title></head>
+<body>
+  <main>
+    <article>
+      <h2><a href="https://shop.example.test/earbuds-1">AirLite Mini Earbuds - Top Pick #1</a></h2>
+      <p>Compact earbuds under 2000 with 18h battery.</p>
+    </article>
+    <article>
+      <h2><a href="https://review.example.test/earbuds-2">SoundCore Budget Pro Review - Second Result</a></h2>
+      <p>Best value budget earbuds at $39 with 32-hour battery and ANC.</p>
+    </article>
+    <article>
+      <h2><a href="https://blog.example.test/earbuds-3">BassPods Value Edition Guide</a></h2>
+      <p>Punchy bass earbuds for workouts.</p>
+    </article>
+  </main>
+</body>
+</html>"""
+    second_html = """<!doctype html>
+<html>
+<head><title>SoundCore Budget Pro Review</title></head>
+<body>
+  <article>
+    <h1>SoundCore Budget Pro</h1>
+    <p>Price: $39. Battery: 32-hour total playback. Features: active noise cancellation (ANC) and IPX5 water resistance.</p>
+  </article>
+</body>
+</html>"""
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig(provider="browser"))
+    monkeypatch.setenv("NIKKI_AGENT_SEARCH_URL", "https://search.example.test/?q={q}")
+
+    browser = AgentBrowser(
+        channel=None,
+        headless=True,
+        profile_dir=tmp_path / "profile_research",
+        downloads=tmp_path / "downloads_research",
+    )
+
+    async def _route(context):
+        async def _handle(route):
+            url = route.request.url
+            if url.startswith("https://search.example.test"):
+                await route.fulfill(status=200, body=search_html, content_type="text/html")
+            elif url.startswith("https://review.example.test/earbuds-2"):
+                await route.fulfill(status=200, body=second_html, content_type="text/html")
+            else:
+                await route.fulfill(status=200, body="<html><body>Fallback page</body></html>", content_type="text/html")
+
+        await context.route("https://*.example.test/**", _handle)
+
+    browser.on_launch.append(_route)
+    monkeypatch.setattr(srv, "_browser", browser)
+
+    class _InProcessBrowserLink:
+        def __init__(self) -> None:
+            self._loop = asyncio.new_event_loop()
+            self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+            self._thread.start()
+
+        def call(self, tool: str, args: dict) -> dict:
+            fn = getattr(srv, tool)
+            raw = asyncio.run_coroutine_threadsafe(fn(**args), self._loop).result(timeout=20)
+            return json.loads(raw)
+
+        def close(self) -> None:
+            try:
+                asyncio.run_coroutine_threadsafe(browser.close(), self._loop).result(timeout=10)
+            finally:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+                self._thread.join(timeout=5)
+
+    link = _InProcessBrowserLink()
+    store = AgentStore(tmp_path / "research_live.db", key=b"k" * 32)
+    broker = ApprovalBroker(store)
+    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
+    adapter = BrowserAdapter(link)
+    try:
+        runner = TaskRunner(
+            step_model=Script(
+                call("browser_search", query="best budget earbuds"),
+                call("browser_open", url="https://review.example.test/earbuds-2"),
+                call("browser_read"),
+                finish("Second result: SoundCore Budget Pro ($39, 32-hour battery, ANC, IPX5)."),
+            ),
+            adapters={"browser": adapter},
+            store=store,
+            broker=broker,
+            policy_loader=lambda: AgentPolicy(),
+            max_steps=8,
+        )
+        runner.start("Use your browser to research the best budget earbuds and summarize the second result")
+        assert runner.join(25)
+        view = runner.view()
+        assert view["status"] == "completed"
+        assert view["verdict"] == "verified"
+        assert "SoundCore Budget Pro" in str(view.get("summary") or "")
+        assert len(browser.last_results) >= 2
+        assert browser.last_results[1]["url"] == "https://review.example.test/earbuds-2"
+    finally:
+        adapter.close()
+        store.close()
+
+
+@pytest.mark.skipif(not _LIVE_E2E, reason=_SKIP_LIVE_REASON)
+def test_live_e2e_playwright_form_fill_and_tabs(tmp_path):
+    form_html = """<!doctype html>
+<html>
+<head><title>Order Form Test</title></head>
+<body>
+  <form id="order" action="https://form.example.test/submit" method="post">
+    <label for="cust">Customer Name</label>
+    <input id="cust" name="custname" type="text" />
+    <label for="size">Size</label>
+    <select id="size" name="size">
+      <option value="small">Small</option>
+      <option value="large">Large</option>
+    </select>
+    <button id="send" type="submit">Submit Order</button>
+  </form>
+  <div id="result">pending</div>
+  <script>
+    document.getElementById('order').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('cust').value;
+      const size = document.getElementById('size').value;
+      document.getElementById('result').textContent = 'submitted:' + name + ':' + size;
+    });
+  </script>
+</body>
+</html>"""
+
+    async def _run() -> tuple[dict, dict, dict, dict, dict, dict]:
+        browser = AgentBrowser(
+            channel=None,
+            headless=True,
+            profile_dir=tmp_path / "profile_form",
+            downloads=tmp_path / "downloads_form",
+        )
+
+        async def _route(context):
+            await context.route(
+                "https://form.example.test/**",
+                lambda route: route.fulfill(status=200, body=form_html, content_type="text/html"),
+            )
+
+        browser.on_launch.append(_route)
+        try:
+            await browser.ensure()
+            await browser.open("https://form.example.test/order")
+            snap = await browser.snapshot()
+            refs = {r.get("name", ""): r.get("ref", "") for r in snap.get("refs", [])}
+            name_ref = next(ref for label, ref in refs.items() if "customer" in label.lower())
+            size_ref = next(ref for label, ref in refs.items() if "size" in label.lower())
+            btn_ref = next(ref for label, ref in refs.items() if "submit" in label.lower())
+
+            fill_res = await browser.fill(name_ref, "Sam")
+            select_res = await browser.select(size_ref, "Large")
+            press_res = await browser.press("Control+a")
+            await browser.fill(name_ref, "Sam")
+            click_res = await browser.click(btn_ref, allow_submit=True)
+            read_res = await browser.read()
+
+            await browser.tab_new()
+            tabs_list = await browser.tabs()
+            await browser.tab_close(1)
+            tabs_after = await browser.tabs()
+            return fill_res, select_res, press_res, click_res, read_res, {"list": tabs_list, "close": tabs_after}
+        finally:
+            await browser.close()
+
+    fill_res, select_res, press_res, click_res, read_res, tabs_res = asyncio.run(_run())
+    assert fill_res["verified"] is True
+    assert fill_res["length"] == 3
+    assert select_res["selected"] == "Large"
+    assert select_res["verified"] is True
+    assert press_res["key"] == "Control+a"
+    assert click_res["changed"] is True
+    assert click_res["element"]
+    assert "submitted:Sam:large" in str(read_res.get("text") or "")
+    assert len(tabs_res["list"]) == 2
+    assert len(tabs_res["close"]) == 1
+
+
+@pytest.mark.skipif(not (_LIVE_E2E and os.getenv("NIKKI_LIVE_LLM") == "1"), reason="Set NIKKI_LIVE_E2E=1 and NIKKI_LIVE_LLM=1 to test autonomous real-LLM browser execution")
+def test_live_e2e_real_llm_browser_task(tmp_path, monkeypatch):
+    """True autonomous test: NO Script() — Nikki's live LLM drives the real Playwright browser."""
+    import json
+    import threading
+    from nikki.agent import search as web_search
+    from nikki.agent.adapters import BrowserAdapter
+    from nikki.ai import llm
+    from nikki.core.mcp.servers import agent_browser_server as srv
+
+    if not llm.available():
+        pytest.skip("No live LLM available for autonomous TaskRunner E2E test")
+
+    search_html = """<!doctype html>
+<html><head><title>Search Results</title></head><body><main>
+  <article><h2><a href="https://shop.example.test/earbuds-1">AirLite Mini Earbuds</a></h2><p>First result.</p></article>
+  <article><h2><a href="https://review.example.test/earbuds-2">SoundCore Budget Pro Review</a></h2><p>Second result: $39, 32-hour battery, ANC.</p></article>
+</main></body></html>"""
+    second_html = """<!doctype html>
+<html><head><title>SoundCore Budget Pro Review</title></head><body><article>
+  <h1>SoundCore Budget Pro</h1>
+  <p>Price: $39. Battery: 32-hour playback. Active noise cancellation (ANC) and IPX5 water resistance.</p>
+</article></body></html>"""
+
+    monkeypatch.setattr(web_search, "load_config", lambda path=None: web_search.SearchConfig(provider="browser"))
+    monkeypatch.setenv("NIKKI_AGENT_SEARCH_URL", "https://search.example.test/?q={q}")
+
+    browser = AgentBrowser(channel=None, headless=True, profile_dir=tmp_path / "p_llm", downloads=tmp_path / "d_llm")
+
+    async def _route(context):
+        async def _handle(route):
+            u = route.request.url
+            if u.startswith("https://search.example.test"):
+                await route.fulfill(status=200, body=search_html, content_type="text/html")
+            elif u.startswith("https://review.example.test/earbuds-2"):
+                await route.fulfill(status=200, body=second_html, content_type="text/html")
+            else:
+                await route.fulfill(status=200, body="<html><body>Other page</body></html>", content_type="text/html")
+
+        await context.route("https://*.example.test/**", _handle)
+
+    browser.on_launch.append(_route)
+    monkeypatch.setattr(srv, "_browser", browser)
+
+    class _Link:
+        def __init__(self) -> None:
+            self._loop = asyncio.new_event_loop()
+            self._t = threading.Thread(target=self._loop.run_forever, daemon=True)
+            self._t.start()
+
+        def call(self, tool: str, args: dict) -> dict:
+            raw = asyncio.run_coroutine_threadsafe(getattr(srv, tool)(**args), self._loop).result(timeout=20)
+            return json.loads(raw)
+
+        def close(self) -> None:
+            try:
+                asyncio.run_coroutine_threadsafe(browser.close(), self._loop).result(timeout=10)
+            finally:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+                self._t.join(timeout=5)
+
+    from nikki.agent.task_runner import llm_step_model
+    store = AgentStore(tmp_path / "live_llm.db", key=b"k" * 32)
+    broker = ApprovalBroker(store)
+    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
+    adapter = BrowserAdapter(_Link())
+    try:
+        runner = TaskRunner(
+            step_model=llm_step_model(),
+            adapters={"browser": adapter},
+            store=store,
+            broker=broker,
+            policy_loader=lambda: AgentPolicy(),
+            max_steps=8,
+        )
+        runner.start("Use your browser to research the best budget earbuds and summarize the second result")
+        assert runner.join(90)
+        view = runner.view()
+        assert view["status"] == "completed"
+        assert len(view.get("steps") or []) >= 2
+        assert any(s.get("tool") in ("browser_search", "browser_open", "browser_read") for s in view["steps"])
+    finally:
+        adapter.close()
+        store.close()
+
+
+@pytest.mark.skipif(not _LIVE_E2E, reason=_SKIP_LIVE_REASON)
+def test_live_e2e_uia_ocr_coordinate_click(tmp_path, monkeypatch):
     if sys.platform != "win32":
         pytest.skip("Windows-only live UIA+OCR desktop test")
 
     from nikki.perception import dpi, win32_windows
 
+    monkeypatch.setenv("NIKKI_UI_APPS", "python")
+
     marker = tmp_path / "clicked.txt"
     win_title = "NikkiLiveSkydiveHarness"
     script = (
-        "import tkinter as tk\n"
-        f"root = tk.Tk(); root.title({win_title!r}); root.geometry('320x180+120+120')\n"
-        f"btn = tk.Button(root, text='ClickTarget', width=20, height=4, "
-        f"command=lambda: open({str(marker)!r}, 'w').write('clicked'))\n"
-        "btn.pack(expand=True)\n"
+        "import pathlib, tkinter as tk\n"
+        f"root = tk.Tk(); root.title({win_title!r}); root.geometry('320x200+120+120')\n"
+        "root.attributes('-topmost', True)\n"
+        f"btn = tk.Button(root, text='ClickTarget', "
+        f"command=lambda: pathlib.Path({str(marker)!r}).write_text('clicked', encoding='utf-8'))\n"
+        "btn.pack(fill='both', expand=True)\n"
+        "root.update()\n"
         "root.after(15000, root.destroy)\n"
         "root.mainloop()\n"
     )
@@ -330,17 +614,15 @@ def test_live_e2e_uia_ocr_coordinate_click(tmp_path):
         rect = win32_windows.visible_rect(win.hwnd)
         assert rect is not None
         specs = dpi.screen_specs()
-        cx = int((rect[0] + rect[2]) / 2)
-        cy = int((rect[1] + rect[3]) / 2)
+        cx = (rect[0] + rect[2]) / 2.0
+        cy = (rect[1] + 32 + rect[3]) / 2.0
         if specs:
-            cx, cy = dpi.point_to_native(cx, cy, specs)
-            # Convert native back to logical if needed, or click center within window
-            scale = specs[0][4] or 1.0
-            cx = int(((rect[0] + rect[2]) / 2) / scale)
-            cy = int(((rect[1] + rect[3]) / 2) / scale)
-        res = apps.mouse_click(cx, cy, window=win_title)
+            cx, cy = dpi.native_to_logical(cx, cy, specs)
+        res = apps.mouse_click(round(cx), round(cy), window=win_title)
         assert res["verified"] is True
-        time.sleep(0.4)
+        wait_until = time.monotonic() + 2.0
+        while time.monotonic() < wait_until and not marker.is_file():
+            time.sleep(0.1)
         assert marker.is_file() and marker.read_text(encoding="utf-8") == "clicked"
     finally:
         proc.terminate()

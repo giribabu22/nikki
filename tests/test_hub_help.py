@@ -25,10 +25,32 @@ def _window():
     return NikkiAppWindow(worker=worker)
 
 
+def test_custom_try_prompt_can_be_saved_run_and_removed(monkeypatch, tmp_path):
+    from nikki.core.save import load_json
+
+    path = tmp_path / "custom_try_prompts.json"
+    monkeypatch.setattr(ui_hub_help, "_custom_try_path", lambda: path)
+    win = _window()
+    try:
+        calls = []
+        monkeypatch.setattr(win, "_execute_guide_prompt", calls.append)
+        win.show_guide()
+        win.custom_try_input.setText("Open Calculator")
+        win.custom_try_save_btn.click()
+        assert load_json(path, []) == ["Open Calculator"]
+        buttons = win.findChildren(QPushButton)
+        next(button for button in buttons if button.accessibleName() == "Try: Open Calculator").click()
+        assert calls == ["Open Calculator"]
+        next(button for button in buttons if button.accessibleName() == "Remove: Open Calculator").click()
+        assert load_json(path, None) == []
+    finally:
+        win.close()
+
+
 def test_help_page_lives_in_the_hub_and_search_opens_matching_sections():
     win = _window()
     win.show_guide()
-    assert win._page_title.text() == "Help"
+    assert win._page_title.text() == "Help & examples"
     rows = {}
     for row in ui_hub_shell.page(win, 4).findChildren(ExpandRow):
         rows.setdefault(row.title.text(), row)

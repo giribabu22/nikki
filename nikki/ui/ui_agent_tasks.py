@@ -135,6 +135,78 @@ LIMIT_KEYS = (
     ("NIKKI_AGENT_RESEARCH_PAGES", "Pages research reads", 1, 6, "research_pages"),
 )
 
+TASK_CATEGORIES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "Website automation": (
+        "Nikki can search, open pages, compare sources, and prepare reports. She asks before submitting forms or applications.",
+        (
+            "Search for the top 10 AI tools and compare their features.",
+            "Open Google and find the latest NestJS documentation.",
+            "Find Full Stack Developer jobs in India with salaries above ₹12 LPA.",
+            "Compare two laptops and recommend the best one.",
+            "Open LinkedIn and find recent job postings.",
+            "Research Google Antigravity and prepare a technical report.",
+        ),
+    ),
+    "Desktop applications": (
+        "Nikki can open allowed apps, switch windows, inspect controls, click, type ordinary text, scroll, and take screenshots.",
+        (
+            "Open Visual Studio Code.",
+            "Open my AccessHub project.",
+            "Open the terminal and check my Docker containers.",
+            "Start my backend application.",
+            "Open Chrome and navigate to localhost:3000.",
+            "Open Notepad and write today's development notes.",
+            "Take a screenshot of my desktop.",
+        ),
+    ),
+    "Files and folders": (
+        "Nikki works only in allowed folders and project roots. Destructive file actions require approval and supported changes can be undone.",
+        (
+            "Find all PDF files in my Downloads folder.",
+            "Organize my desktop files into folders.",
+            "Find duplicate files in my Downloads folder.",
+            "Create a project folder called Nikki.",
+            "Read this PDF and summarize the important points.",
+            "Find my latest project documentation.",
+            "Create a README file for my project.",
+        ),
+    ),
+    "Developer assistance": (
+        "Nikki can inspect configured projects, run safe project commands, read logs, test code, and propose or apply approved fixes.",
+        (
+            "Open my ALMS project and check the backend structure.",
+            "Check whether my PostgreSQL container is running.",
+            "Find errors in my NestJS backend.",
+            "Check the Docker logs and identify the problem.",
+            "Start the frontend and backend.",
+            "Find unused dependencies in my project.",
+            "Review my code and suggest improvements.",
+        ),
+    ),
+    "Voice commands": (
+        "Speak naturally; you do not need special command words. Voice and typed requests follow the same safety rules.",
+        (
+            "Open Chrome.",
+            "Search for React tutorials.",
+            "What is currently running on my computer?",
+            "Explain what is displayed on my screen.",
+            "Open my project and check for errors.",
+            "Stop the current task.",
+        ),
+    ),
+    "Multi-step automation": (
+        "Nikki plans several steps across websites, apps, files, and developer tools while keeping you informed and asking at sensitive steps.",
+        (
+            "Find suitable jobs, review them, and prepare applications for my approval.",
+            "Research a company and prepare a sourced report.",
+            "Inspect my Docker containers and logs, diagnose the issue, and suggest or execute an approved fix.",
+            "Prepare for my meeting by researching the topic and creating organized notes.",
+            "Compare products across several websites and create a recommendation.",
+            "Audit my project, identify gaps, and prepare implementation steps.",
+        ),
+    ),
+}
+
 
 def link_line(index: int, link: dict) -> str:
     import urllib.parse
@@ -258,20 +330,37 @@ class AgentTasksPage(QWidget):
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
-        now = QGroupBox("🧭 Now")
+        mode_row = QHBoxLayout()
+        mode_title = QLabel("Controls")
+        mode_title.setStyleSheet("font-weight: 700;")
+        self.view_mode_combo = QComboBox()
+        self.view_mode_combo.addItem("Simple", "simple")
+        self.view_mode_combo.addItem("Advanced", "advanced")
+        self.view_mode_combo.setAccessibleName("Control detail level")
+        self.view_mode_combo.setToolTip("Simple shows everyday controls; Advanced adds detailed task and Agent/MCP settings.")
+        mode_row.addWidget(mode_title)
+        mode_row.addWidget(self.view_mode_combo)
+        mode_row.addStretch()
+        root.addLayout(mode_row)
+
+        now = QGroupBox("Ask Nikki to do something")
         now_layout = QVBoxLayout(now)
         ask_row = QHBoxLayout()
         self.task_edit = QLineEdit()
-        self.task_edit.setPlaceholderText("Ask me to research or do something on the web, e.g. 'compare the Pixel 10 and iPhone 17'")
+        self.task_edit.setPlaceholderText("What would you like Nikki to do? For example: compare two phones")
+        self.task_edit.setAccessibleName("Task for Nikki")
         self.task_edit.returnPressed.connect(self.start_typed_task)
         self.kind_combo = QComboBox()
-        self.kind_combo.addItem("I'll decide", "")
-        self.kind_combo.addItem("Research and report", "research")
-        self.kind_combo.addItem("Do it in the browser", "interactive")
-        self.kind_combo.setToolTip("Research only reads pages. 'Do it' can click and type, and asks before anything important.")
-        self.start_task_btn = QPushButton("▶ Start")
+        self.kind_combo.setAccessibleName("How Nikki should handle this task")
+        self.kind_combo.addItem("Let Nikki choose", "")
+        self.kind_combo.addItem("Find information", "research")
+        self.kind_combo.addItem("Use a website for me", "interactive")
+        self.kind_combo.setToolTip("Nikki asks before sending, buying, uploading, deleting, or changing an account.")
+        self.start_task_btn = QPushButton("Start task")
+        self.start_task_btn.setAccessibleName("Start this task now")
         self.start_task_btn.clicked.connect(self.start_typed_task)
-        self.queue_task_btn = QPushButton("➕ Do next")
+        self.queue_task_btn = QPushButton("Add next")
+        self.queue_task_btn.setAccessibleName("Add this task after the current task")
         self.queue_task_btn.setToolTip("Starts this after the current task finishes.")
         self.queue_task_btn.clicked.connect(self.queue_typed_task)
         ask_row.addWidget(self.task_edit, 1)
@@ -296,7 +385,7 @@ class AgentTasksPage(QWidget):
         self.steps_list.setMinimumHeight(120)
         now_layout.addWidget(self.steps_list)
         preview_header = QHBoxLayout()
-        self.preview_toggle_btn = QPushButton("▸ Live preview")
+        self.preview_toggle_btn = QPushButton("See what Nikki sees")
         self.preview_toggle_btn.setCheckable(True)
         self.preview_toggle_btn.setChecked(False)
         self.preview_toggle_btn.clicked.connect(self.toggle_preview)
@@ -321,7 +410,8 @@ class AgentTasksPage(QWidget):
         now_layout.addWidget(self.preview_container)
         steer_row = QHBoxLayout()
         self.steer_edit = QLineEdit()
-        self.steer_edit.setPlaceholderText("Tell the task what to do next, e.g. 'click the reviews tab' or 'focus on pricing'")
+        self.steer_edit.setPlaceholderText("Change direction or add a detail while Nikki works")
+        self.steer_edit.setAccessibleName("Guide the running task")
         self.steer_edit.returnPressed.connect(self.send_steer)
         self.steer_btn = QPushButton("Send")
         self.steer_btn.clicked.connect(self.send_steer)
@@ -367,7 +457,47 @@ class AgentTasksPage(QWidget):
         now_layout.addWidget(self.tips_label)
         root.addWidget(now)
 
-        links_box = QGroupBox("🔗 Links from the last search")
+        catalog = QGroupBox("What Nikki can do")
+        catalog_layout = QVBoxLayout(catalog)
+        catalog_top = QHBoxLayout()
+        catalog_top.addWidget(QLabel("Task type"))
+        self.task_category_combo = QComboBox()
+        self.task_category_combo.addItems(TASK_CATEGORIES)
+        self.task_category_combo.setAccessibleName("Nikki capability category")
+        self.task_category_combo.currentTextChanged.connect(self._show_task_category)
+        catalog_top.addWidget(self.task_category_combo, 1)
+        catalog_layout.addLayout(catalog_top)
+        self.task_category_description = QLabel()
+        self.task_category_description.setWordWrap(True)
+        self.task_category_description.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        catalog_layout.addWidget(self.task_category_description)
+        self.task_examples_list = QListWidget()
+        self.task_examples_list.setMaximumHeight(155)
+        self.task_examples_list.setAccessibleName("Example requests")
+        self.task_examples_list.itemDoubleClicked.connect(lambda _item: self._run_selected_example())
+        catalog_layout.addWidget(self.task_examples_list)
+        catalog_actions = QHBoxLayout()
+        self.use_example_btn = QPushButton("Use in request box")
+        self.use_example_btn.clicked.connect(self._use_selected_example)
+        self.run_example_btn = QPushButton("Run selected example")
+        self.run_example_btn.setProperty("variant", "primary")
+        self.run_example_btn.clicked.connect(self._run_selected_example)
+        catalog_actions.addWidget(self.use_example_btn)
+        catalog_actions.addWidget(self.run_example_btn)
+        catalog_actions.addStretch()
+        catalog_layout.addLayout(catalog_actions)
+        catalog_note = QLabel(
+            "Sensitive actions pause for your approval. Passwords, payment details, and security codes stay with you."
+        )
+        catalog_note.setWordWrap(True)
+        catalog_note.setStyleSheet("color: #f59e0b; font-size: 12px;")
+        catalog_layout.addWidget(catalog_note)
+        root.addWidget(catalog)
+        self._show_task_category(self.task_category_combo.currentText())
+
+        root.addWidget(self._build_desktop_controls())
+
+        links_box = QGroupBox("Sources from the last search")
         links_layout = QVBoxLayout(links_box)
         self.links_note = QLabel("After a research task, every link I found shows here. ✓ means I read it.")
         self.links_note.setWordWrap(True)
@@ -391,8 +521,9 @@ class AgentTasksPage(QWidget):
         links_row.addStretch()
         links_layout.addLayout(links_row)
         root.addWidget(links_box)
+        self._advanced_mode_widgets = [links_box]
 
-        hist = QGroupBox("🗂 History")
+        hist = QGroupBox("Past tasks")
         hist_layout = QVBoxLayout(hist)
         self.history_list = QListWidget()
         self.history_list.setMinimumHeight(140)
@@ -411,8 +542,22 @@ class AgentTasksPage(QWidget):
         undo_row.addWidget(self.undo_label, 1)
         hist_layout.addLayout(undo_row)
         root.addWidget(hist)
+        self._advanced_mode_widgets.append(hist)
 
-        log_box = QGroupBox("📜 Activity log")
+        self.advanced_toggle_btn = QPushButton("Show agent, MCP & advanced settings")
+        self.advanced_toggle_btn.setCheckable(True)
+        self.advanced_toggle_btn.setToolTip("Show detailed logs, safety rules, browser setup, and task limits")
+        self.advanced_toggle_btn.toggled.connect(self._set_advanced_visible)
+        root.addWidget(self.advanced_toggle_btn, 0, Qt.AlignLeft)
+        self._advanced_mode_widgets.append(self.advanced_toggle_btn)
+        self.advanced_controls = QWidget()
+        advanced_layout = QVBoxLayout(self.advanced_controls)
+        advanced_layout.setContentsMargins(0, 0, 0, 0)
+        advanced_layout.setSpacing(12)
+        self.advanced_controls.setVisible(False)
+        root.addWidget(self.advanced_controls)
+
+        log_box = QGroupBox("Detailed activity")
         log_layout = QVBoxLayout(log_box)
         log_note = QLabel(
             "Everything Nikki did or was asked to do: commands, tools, web steps and your answers. "
@@ -434,9 +579,9 @@ class AgentTasksPage(QWidget):
         check_row.addWidget(self.verify_btn)
         check_row.addWidget(self.verify_label, 1)
         log_layout.addLayout(check_row)
-        root.addWidget(log_box)
+        advanced_layout.addWidget(log_box)
 
-        pol = QGroupBox("🛡 What the agent may do")
+        pol = QGroupBox("Safety and permissions")
         pol_layout = QVBoxLayout(pol)
         always = QLabel(
             "Always asks before submitting, buying, sending, uploading, deleting or changing account settings. "
@@ -479,9 +624,14 @@ class AgentTasksPage(QWidget):
         save_row.addWidget(self.save_policy_btn)
         save_row.addWidget(self.policy_note, 1)
         pol_layout.addLayout(save_row)
-        root.addWidget(pol)
+        advanced_layout.addWidget(pol)
 
-        srch = QGroupBox("🔎 Web search")
+        from nikki.ui.ui_agent_mcp_settings import AgentMCPSettings
+
+        self.agent_mcp_settings = AgentMCPSettings()
+        advanced_layout.addWidget(self.agent_mcp_settings)
+
+        srch = QGroupBox("Search and browser setup")
         srch_layout = QVBoxLayout(srch)
         srch_note = QLabel(
             "Where research tasks look things up. A search API never shows a 'are you a person?' page; "
@@ -532,9 +682,9 @@ class AgentTasksPage(QWidget):
         srch_save.addWidget(self.save_search_btn)
         srch_save.addWidget(self.search_note, 1)
         srch_layout.addLayout(srch_save)
-        root.addWidget(srch)
+        advanced_layout.addWidget(srch)
 
-        dock = QGroupBox("🐳 Docker services")
+        dock = QGroupBox("Optional local services")
         dock_layout = QVBoxLayout(dock)
         dock_note = QLabel(
             "Optional helpers that run in Docker on this PC only: an isolated browser for tasks, and SearXNG "
@@ -570,9 +720,9 @@ class AgentTasksPage(QWidget):
         self.use_local_search_btn.setToolTip(f"Sets Web search to SearXNG at {self._docker.SEARXNG_URL}.")
         self.use_local_search_btn.clicked.connect(self.use_local_searxng)
         dock_layout.addWidget(self.use_local_search_btn, 0, Qt.AlignLeft)
-        root.addWidget(dock)
+        advanced_layout.addWidget(dock)
 
-        lim = QGroupBox("⏱ Limits")
+        lim = QGroupBox("Task limits")
         lim_layout = QVBoxLayout(lim)
         self.limit_labels = []
         for line in limits_text():
@@ -600,11 +750,13 @@ class AgentTasksPage(QWidget):
         folder_btn = QPushButton("📂 Open NikkiDownloads")
         folder_btn.clicked.connect(self._open_downloads)
         lim_layout.addWidget(folder_btn, 0, Qt.AlignLeft)
-        root.addWidget(lim)
+        advanced_layout.addWidget(lim)
         root.addStretch()
         self.load_policy()
         self.load_search()
         self.load_limits()
+        self.view_mode_combo.currentIndexChanged.connect(self._on_view_mode_changed)
+        self._on_view_mode_changed(0)
 
     def _docker_job(self, fn: Callable[[], tuple[Optional[dict], str]]) -> None:
         if self._docker_busy:
@@ -690,7 +842,59 @@ class AgentTasksPage(QWidget):
         self.preview_toggle_btn.setChecked(expanded)
         self.preview_toggle_btn.blockSignals(False)
         self.preview_container.setVisible(expanded)
-        self.preview_toggle_btn.setText("▾ Live preview" if expanded else "▸ Live preview")
+        self.preview_toggle_btn.setText("Hide Nikki's view" if expanded else "See what Nikki sees")
+
+    def _set_advanced_visible(self, visible: bool) -> None:
+        self.advanced_controls.setVisible(visible)
+        self.advanced_toggle_btn.setText(
+            "Hide agent, MCP & advanced settings" if visible else "Show agent, MCP & advanced settings"
+        )
+
+    def _on_view_mode_changed(self, _index: int) -> None:
+        advanced = self.view_mode_combo.currentData() == "advanced"
+        for widget in self._advanced_mode_widgets:
+            widget.setVisible(advanced)
+        if not advanced:
+            self.advanced_toggle_btn.setChecked(False)
+        self.kind_combo.setVisible(advanced)
+        self.queue_task_btn.setVisible(advanced)
+        self.steps_list.setVisible(advanced)
+        self.preview_toggle_btn.setVisible(advanced)
+        self.preview_meta_label.setVisible(advanced)
+        self.steer_edit.setVisible(advanced)
+        self.steer_btn.setVisible(advanced)
+        self.back_btn.setVisible(advanced)
+        self.pause_btn.setVisible(advanced)
+        self.resume_btn.setVisible(advanced)
+        self.take_btn.setVisible(advanced)
+        self.queue_label.setVisible(advanced)
+        self.clear_queue_btn.setVisible(advanced)
+        self.tips_label.setVisible(advanced)
+
+    def _show_task_category(self, category: str) -> None:
+        description, examples = TASK_CATEGORIES.get(category, ("", ()))
+        self.task_category_description.setText(description)
+        self.task_examples_list.clear()
+        self.task_examples_list.addItems(examples)
+        if examples:
+            self.task_examples_list.setCurrentRow(0)
+        self.use_example_btn.setEnabled(bool(examples))
+        self.run_example_btn.setEnabled(bool(examples))
+
+    def _selected_example(self) -> str:
+        item = self.task_examples_list.currentItem()
+        return item.text().strip() if item is not None else ""
+
+    def _use_selected_example(self) -> None:
+        prompt = self._selected_example()
+        if prompt:
+            self.task_edit.setText(prompt)
+            self.task_edit.setFocus(Qt.OtherFocusReason)
+
+    def _run_selected_example(self) -> None:
+        prompt = self._selected_example()
+        if prompt:
+            self._start_desktop_example(prompt)
 
     def update_preview_frame(self, raw_frame: Any, meta: str = "") -> bool:
         image = _decode_preview_image(raw_frame)
@@ -816,6 +1020,18 @@ class AgentTasksPage(QWidget):
                     pass
         self._bus_callbacks = []
         self._listening_bus = None
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        self._disconnect_bus()
+        runner = self._listening_to
+        if runner is not None and hasattr(runner, "remove_listener"):
+            try:
+                runner.remove_listener(self._event.emit)
+            except Exception:
+                pass
+        self._listening_to = None
+        super().closeEvent(event)
 
     def _connect_bus(self) -> None:
         bus = self._explicit_bus
@@ -1096,6 +1312,170 @@ class AgentTasksPage(QWidget):
         self.domains_edit.setText(", ".join(sorted(pol.blocked_domains)))
         self.folders_edit.setText(", ".join(pol.allowed_folders))
         self.apps_edit.setText(", ".join(pol.launch_apps))
+        self._refresh_allowed_apps_label(pol.launch_apps)
+
+    def _build_desktop_controls(self) -> QGroupBox:
+        from nikki.core import settings
+
+        self.skydive_group = QGroupBox("Voice & desktop controls")
+        layout = QVBoxLayout(self.skydive_group)
+        intro = QLabel(
+            "Say or type what you want. Nikki can open allowed apps, switch windows, click buttons, "
+            "type ordinary text, and scroll. "
+            "You can pause, take control, undo supported actions, or stop everything at any time."
+        )
+        intro.setWordWrap(True)
+        intro.setStyleSheet("font-size: 13px; color: #e2e8f0;")
+        layout.addWidget(intro)
+        safety = QLabel(
+            "For your safety, Nikki asks before sending, buying, uploading, deleting, or changing an account. "
+            "She does not type passwords, payment details, or security codes."
+        )
+        safety.setWordWrap(True)
+        safety.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        layout.addWidget(safety)
+
+        examples_label = QLabel("Try saying or choosing one")
+        examples_label.setStyleSheet("font-weight: 700; margin-top: 6px;")
+        layout.addWidget(examples_label)
+        examples = QHBoxLayout()
+        for label, prompt in (
+            ("Open Calculator", "Open Calculator"),
+            ("Write a note", "Open Notepad and type a short note for me"),
+            ("Check Wi-Fi", "Check my Wi-Fi status"),
+        ):
+            button = QPushButton(label)
+            button.setAccessibleName(f"Ask Nikki to {label.lower()}")
+            button.clicked.connect(lambda _checked=False, text=prompt: self._start_desktop_example(text))
+            examples.addWidget(button)
+        examples.addStretch()
+        layout.addLayout(examples)
+
+        speed = self._desktop_speed = QComboBox()
+        speed.addItem("Slow", "slow")
+        speed.addItem("Normal", "normal")
+        speed.addItem("Fast", "fast")
+        speed.setAccessibleName("Nikki pointer speed")
+        saved_speed = settings.get_str("NIKKI_AGENT_CURSOR_SPEED") or "normal"
+        speed.setCurrentIndex(max(0, speed.findData(saved_speed)))
+        speed_row = QHBoxLayout()
+        speed_row.addWidget(QLabel("Pointer speed"))
+        speed_row.addWidget(speed)
+        speed_row.addStretch()
+        layout.addLayout(speed_row)
+
+        def publish(event, **payload):
+            bus = self._explicit_bus or getattr(self._state(), "bus", None)
+            if bus is not None:
+                bus.publish(event, **payload)
+
+        def set_speed(_index):
+            value = str(speed.currentData() or "normal")
+            settings.save("NIKKI_AGENT_CURSOR_SPEED", value)
+            publish("cursor_speed_changed", speed=value)
+
+        speed.currentIndexChanged.connect(set_speed)
+
+        def toggle(key, value, event, field):
+            settings.save(key, value)
+            if event:
+                publish(event, **{field: value})
+
+        self._desktop_switches = {}
+        for label, key, event, field in (
+            ("Show circles, arrows, and guidance on screen", "NIKKI_OVERLAY_ENABLED", "coaching_overlay_config", "enabled"),
+            ("Press Esc twice to stop all tasks", "NIKKI_DOUBLE_ESC_KILL", "", ""),
+            ("Keep the small task-control bar visible", "NIKKI_HUD_PINNED", "hud_pin_changed", "pinned"),
+        ):
+            check = QCheckBox(label)
+            check.setChecked(settings.get_bool(key))
+            self._desktop_switches[key] = check
+            check.toggled.connect(lambda value, k=key, e=event, f=field: toggle(k, value, e, f))
+            layout.addWidget(check)
+
+        actions = QHBoxLayout()
+        for label, callback in (
+            ("Undo last action", lambda: self._do(lambda: self._control.undo_last(self._state()))),
+            ("Preview guidance", lambda: publish("coaching_overlay_show", id="hub-preview", kind="text",
+                                             x=80, y=96, text="Nikki overlay preview", duration_ms=3500)),
+            ("Clear guidance", lambda: publish("coaching_overlay_clear")),
+            ("See more examples", lambda: self.window().tabs.setCurrentIndex(4)
+             if hasattr(self.window(), "tabs") else None),
+        ):
+            button = QPushButton(label)
+            button.clicked.connect(callback)
+            actions.addWidget(button)
+        layout.addLayout(actions)
+
+        allowed_title = QLabel("Apps Nikki may open")
+        allowed_title.setStyleSheet("font-weight: 700; margin-top: 6px;")
+        layout.addWidget(allowed_title)
+        self.allowed_apps_label = QLabel()
+        self.allowed_apps_label.setWordWrap(True)
+        self.allowed_apps_label.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        layout.addWidget(self.allowed_apps_label)
+        self._refresh_allowed_apps_label()
+        for group in (("Chrome", "Edge", "Discord", "Slack"), ("VLC", "Figma", "OBS Studio", "Notion")):
+            row = QHBoxLayout()
+            for app in group:
+                button = QPushButton(app)
+                button.clicked.connect(lambda _checked=False, name=app: self._add_allowed_app(name))
+                row.addWidget(button)
+            layout.addLayout(row)
+        custom = QHBoxLayout()
+        self.add_app_edit = QLineEdit(placeholderText="Add another app by name")
+        self.add_app_edit.setAccessibleName("App Nikki may open")
+        self.add_app_btn = QPushButton("Allow app")
+        self.add_app_btn.clicked.connect(lambda: self._add_allowed_app(self.add_app_edit.text()))
+        self.add_app_edit.returnPressed.connect(self.add_app_btn.click)
+        custom.addWidget(self.add_app_edit, 1)
+        custom.addWidget(self.add_app_btn)
+        layout.addLayout(custom)
+        return self.skydive_group
+
+    def _start_desktop_example(self, prompt: str) -> None:
+        self.task_edit.setText(prompt)
+        self.kind_combo.setCurrentIndex(0)
+        self.start_typed_task()
+
+    def _refresh_allowed_apps_label(self, apps: Any = None) -> None:
+        label = getattr(self, "allowed_apps_label", None)
+        if label is None:
+            return
+        if apps is None:
+            apps = policy_file.load(self._policy_path).launch_apps
+        names = [str(app).strip() for app in apps if str(app).strip()]
+        label.setText("Currently allowed: " + (", ".join(names) if names else "No apps yet"))
+
+    def showEvent(self, event) -> None:
+        from nikki.core import settings
+
+        speed_value = settings.get_str("NIKKI_AGENT_CURSOR_SPEED") or "normal"
+        speed_index = self._desktop_speed.findData(speed_value)
+        previous = self._desktop_speed.blockSignals(True)
+        self._desktop_speed.setCurrentIndex(max(0, speed_index))
+        self._desktop_speed.blockSignals(previous)
+        for key, check in self._desktop_switches.items():
+            value = settings.get_bool(key)
+            widget, setter = check, check.setChecked
+            previous = widget.blockSignals(True)
+            setter(value)
+            widget.blockSignals(previous)
+        super().showEvent(event)
+
+    def _add_allowed_app(self, name: str) -> None:
+        name = name.strip()
+        if not name or any(separator in name for separator in ",;\r\n"):
+            return
+        from dataclasses import replace
+
+        policy = policy_file.load(self._policy_path)
+        if name.casefold() not in {app.casefold() for app in policy.launch_apps}:
+            policy_file.save(replace(policy, launch_apps=(*policy.launch_apps, name)), self._policy_path)
+        updated_apps = policy_file.load(self._policy_path).launch_apps
+        self.apps_edit.setText(", ".join(updated_apps))
+        self._refresh_allowed_apps_label(updated_apps)
+        self.add_app_edit.clear()
 
     def save_policy(self) -> None:
         raw = {

@@ -13,6 +13,7 @@ import json
 import math
 import os
 import re
+import secrets
 import sys
 import urllib.parse
 from pathlib import Path
@@ -175,6 +176,19 @@ def unique_path(folder: Path, name: str) -> Path:
 
 
 _SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+-]*):(?!\d)")
+_NET_ERR_RE = re.compile(r"\bnet::(ERR_[A-Z0-9_]+)\b")
+
+
+def _nav_error_detail(exc: BaseException) -> str:
+    msg = str(exc or "").strip().splitlines()[0] if str(exc or "").strip() else ""
+    m = _NET_ERR_RE.search(msg)
+    if m:
+        return m.group(1)
+    if type(exc).__name__ == "Error" and msg:
+        cleaned = msg.removeprefix("Page.goto: ").split(" at ", 1)[0].strip()
+        if cleaned:
+            return cleaned[:80]
+    return type(exc).__name__
 
 
 def normalize_url(target: str) -> str:
@@ -304,23 +318,31 @@ class AgentBrowser:
         if self.where_mode == "docker":
             proxy_cfg = self._docker_proxy_config()
             if proxy_cfg is None:
-                self._proxy = EgressProxy(on_block=self._on_block, resolve_dns=self.resolve_dns)
+                proxy_user = "nikki"
+                proxy_pass = secrets.token_urlsafe(24)
+                self._proxy = EgressProxy(
+                    on_block=self._on_block,
+                    resolve_dns=self.resolve_dns,
+                    host="::",
+                    auth=(proxy_user, proxy_pass),
+                    local_peers_only=True,
+                )
                 try:
                     await self._proxy.start()
                 except Exception as exc:
                     await self._stop_playwright()
                     raise AgentError("proxy_unavailable", "Couldn't start the egress proxy for the isolated browser.") from exc
-                expose_network: Optional[str] = f"127.0.0.1:{self._proxy.port}"
-                proxy_settings = {"server": self._proxy.url, "bypass": "<-loopback>"}
+                proxy_settings: dict[str, str] = {
+                    "server": f"http://host.docker.internal:{self._proxy.port}",
+                    "username": proxy_user,
+                    "password": proxy_pass,
+                    "bypass": "<-loopback>",
+                }
             else:
-                expose_network = None
                 proxy_settings = proxy_cfg
             self._pw = await async_playwright().start()
             try:
-                connect_kwargs: dict[str, Any] = {"timeout": 8000}
-                if expose_network:
-                    connect_kwargs["expose_network"] = expose_network
-                self._remote = await self._pw.chromium.connect(self.ws_endpoint, **connect_kwargs)
+                self._remote = await self._pw.chromium.connect(self.ws_endpoint, timeout=8000)
             except Exception as exc:
                 await self._stop_playwright()
                 raise isolated_connect_error(exc) from exc
@@ -533,7 +555,8 @@ class AgentBrowser:
                 raise AgentError("blocked_url", self.last_blocked) from exc
             if self._gone or page.is_closed():
                 raise BrowserGone() from exc
-            raise AgentError("navigation_failed", f"The page didn't load: {type(exc).__name__}.") from exc
+            detail = _nav_error_detail(exc)
+            raise AgentError("navigation_failed", f"The page didn't load: {detail}.") from exc
         self.last_status = getattr(response, "status", None)
         if self.last_blocked:
             await self._leave_blocked(page)
@@ -1223,11 +1246,19 @@ class AgentBrowser:
         if cfg.uses_api():
             try:
                 results = await asyncio.to_thread(web_search.api_search, q, cfg)
+                self.last_results = results
+                label = web_search.LABELS[cfg.provider]
+                return {"url": "", "title": f"{label} results", "query": q, "results": results, "provider": cfg.provider}
             except web_search.SearchError as exc:
-                raise AgentError(exc.code, exc.message) from exc
-            self.last_results = results
-            label = web_search.LABELS[cfg.provider]
-            return {"url": "", "title": f"{label} results", "query": q, "results": results, "provider": cfg.provider}
+                if exc.code != "search_unreachable":
+                    raise AgentError(exc.code, exc.message) from exc
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "search provider %s unreachable (%s); falling back to browser search",
+                    cfg.provider,
+                    exc.message,
+                )
         engine = self.search_url.replace("{q}", quote_plus(q))
         where = await self.open(engine)
         links = await self.page().evaluate(page_scripts.LINKS_JS)

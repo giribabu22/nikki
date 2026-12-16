@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -20,10 +21,11 @@ from unittest.mock import NonCallableMock
 import cv2
 import numpy as np
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -47,6 +49,25 @@ from nikki.ui import ui_logo
 from nikki.interaction import stt, tts, voice_interrupt
 from nikki.perception import camera
 from nikki.ui import theme, ui_hub_help, ui_hub_shell, ui_onboarding, ui_polish
+
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def _safe_get_bool(name: str, default: bool) -> bool:
+    if name in settings.SETTINGS:
+        return settings.get_bool(name)
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _safe_get_str(name: str, default: str) -> str:
+    if name in settings.SETTINGS:
+        val = settings.get_str(name)
+        return val if val else default
+    raw = os.environ.get(name)
+    return raw.strip() if raw and raw.strip() else default
 
 
 class _CameraPreviewWidget(QLabel):
@@ -317,6 +338,8 @@ class NikkiAppWindow(QMainWindow):
     mute_state_changed = Signal(bool)
     thread_state_changed = Signal(object)
     voice_interrupted = Signal(str)
+    screen_visibility_changed = Signal(object)
+    sensitive_window_changed = Signal(object)
 
     _instance: NikkiAppWindow | None = None
 
@@ -324,9 +347,8 @@ class NikkiAppWindow(QMainWindow):
     def get_instance(cls, bubble=None, worker=None) -> NikkiAppWindow:
         if cls._instance is None:
             cls._instance = NikkiAppWindow(bubble=bubble, worker=worker)
-        elif bubble is not None:
-            cls._instance._bubble = bubble
-            cls._instance._worker = worker
+        elif bubble is not None or worker is not None:
+            cls._instance._attach_companion(bubble=bubble, worker=worker)
         return cls._instance
 
     def __init__(self, bubble=None, worker=None, parent=None) -> None:
@@ -334,6 +356,8 @@ class NikkiAppWindow(QMainWindow):
         NikkiAppWindow._instance = self
         self._bubble = bubble
         self._worker = worker or (bubble.worker if bubble else None)
+        self._connected_worker_bus = None
+        self._worker_bus_subscriptions: list[tuple[str, object]] = []
 
         self.setWindowTitle("Nikki Hub")
         self.setWindowIcon(ui_logo.app_icon())
@@ -352,6 +376,10 @@ class NikkiAppWindow(QMainWindow):
 
         self._last_spoken_text = ""
         self._pending_typed_echo: list[str] = []
+        self._screen_live = False
+        self._screen_source = ""
+        self._screen_detail = ""
+        self._sensitive_window_info: dict | None = None
         self.model_statuses_probed.connect(self._apply_model_statuses)
         self.cameras_found.connect(self._fill_camera_devices)
 
@@ -415,12 +443,12 @@ class NikkiAppWindow(QMainWindow):
         self._status_badge.setStyleSheet("color: #10b981; font-weight: 700; font-size: 12px;")
         status_sub_row.addWidget(self._status_badge)
 
-        self._header_brain_pill = QPushButton("🧠 Checking Brain...")
+        self._header_brain_pill = QPushButton("Checking AI...")
         self._header_brain_pill.setStyleSheet(
             "QPushButton { background: #1e293b; color: #94a3b8; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #334155; }"
             "QPushButton:hover { border-color: #818cf8; color: white; }"
         )
-        self._header_brain_pill.setToolTip("Click to jump to AI Brain configuration")
+        self._header_brain_pill.setToolTip("Open AI setup")
         self._header_brain_pill.clicked.connect(lambda: self.tabs.setCurrentIndex(2))
         status_sub_row.addWidget(self._header_brain_pill)
         status_sub_row.addStretch()
@@ -431,12 +459,12 @@ class NikkiAppWindow(QMainWindow):
 
         header.addStretch()
 
-        self._doctor_btn = QPushButton("🩺 Fix Problems")
+        self._doctor_btn = QPushButton("Check setup")
         self._doctor_btn.setStyleSheet(
             "QPushButton { background-color: #1e293b; color: #38bdf8; font-weight: 700; padding: 8px 14px; border-radius: 8px; border: 1px solid #0284c7; }"
             "QPushButton:hover { background-color: #0369a1; color: white; }"
         )
-        self._doctor_btn.setToolTip("Run 1-click comprehensive scan and auto-fix all connection & voice issues")
+        self._doctor_btn.setToolTip("Check Nikki's microphone, voice, AI, and camera")
         self._doctor_btn.clicked.connect(self._open_system_doctor)
         header.addWidget(self._doctor_btn)
 
@@ -473,6 +501,16 @@ class NikkiAppWindow(QMainWindow):
         self.tabs.addTab(ui_hub_shell.LazyPage(lambda: ui_hub_help.build(self), tighten=True), "Help")
         root_layout.addWidget(self.tabs)
         ui_hub_shell.apply_shell(self)
+        self._screen_notice = QLabel("Screen: Idle (private)")
+        self._screen_notice.setObjectName("screenVisibilityNotice")
+        self._screen_notice.setTextFormat(Qt.PlainText)
+        self._screen_notice.setWordWrap(True)
+        self._refresh_screen_notice()
+        tabs_parent = self.tabs.parentWidget()
+        tabs_layout = tabs_parent.layout() if tabs_parent is not None else None
+        if tabs_layout is not None:
+            idx = tabs_layout.indexOf(self.tabs)
+            tabs_layout.insertWidget(max(idx, 0), self._screen_notice)
         self._polish_widgets()
 
     def _polish_widgets(self) -> None:
@@ -684,6 +722,148 @@ class NikkiAppWindow(QMainWindow):
         open_logs = LinkRow("folder", "orange", "Open logs and data folder", "", trailing="open")
         open_logs.clicked.connect(self._on_open_logs)
         app_layout.addWidget(open_logs)
+
+        live_layout = SwitchGroup(layout, "On-screen help and task controls", {
+            "overlay": ("palette", "purple"),
+            "double-esc": ("warning", "orange"),
+            "clause": ("mic", "blue"),
+            "hud": ("window", "teal"),
+            "cursor": ("moves", "blue"),
+        })
+
+        self._agent_cursor_speed_combo = QComboBox()
+        for speed_key, speed_label in (("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")):
+            self._agent_cursor_speed_combo.addItem(speed_label, speed_key)
+        self._agent_cursor_speed_combo.setMinimumWidth(160)
+        cur_speed = _safe_get_str("NIKKI_AGENT_CURSOR_SPEED", "normal").lower()
+        speed_idx = self._agent_cursor_speed_combo.findData(cur_speed)
+        self._agent_cursor_speed_combo.setCurrentIndex(speed_idx if speed_idx >= 0 else 1)
+        self._agent_cursor_speed_combo.currentIndexChanged.connect(self._on_agent_cursor_speed_changed)
+        speed_row = Row("moves", "blue", "Pointer speed", "How quickly Nikki moves the pointer while helping")
+        speed_row.trail(self._agent_cursor_speed_combo)
+        live_layout.addWidget(speed_row)
+
+        self._overlay_enabled_chk = QCheckBox("Show on-screen coaching and text overlays")
+        self._overlay_enabled_chk.setToolTip("Display live visual circles, arrows, checklists, and text callouts on screen")
+        self._overlay_enabled_chk.setChecked(_safe_get_bool("NIKKI_OVERLAY_ENABLED", True))
+        self._overlay_enabled_chk.toggled.connect(self._on_overlay_enabled_toggled)
+        live_layout.addWidget(self._overlay_enabled_chk)
+
+        self._overlay_text_color_input = QLineEdit()
+        self._overlay_text_color_input.setPlaceholderText("#FFFFFF")
+        self._overlay_text_color_input.setMaximumWidth(130)
+        self._overlay_text_color_input.setText(_safe_get_str("NIKKI_OVERLAY_TEXT_COLOR", "#FFFFFF"))
+        self._overlay_text_color_input.textChanged.connect(
+            lambda txt: self._on_overlay_color_text_changed("NIKKI_OVERLAY_TEXT_COLOR", txt)
+        )
+        self._overlay_text_color_input.editingFinished.connect(
+            lambda: self._on_overlay_color_committed("NIKKI_OVERLAY_TEXT_COLOR", self._overlay_text_color_input, "#FFFFFF")
+        )
+        self._overlay_text_pick_btn = QPushButton("Pick")
+        self._overlay_text_pick_btn.setCursor(Qt.PointingHandCursor)
+        self._overlay_text_pick_btn.clicked.connect(
+            lambda: self._pick_overlay_color("NIKKI_OVERLAY_TEXT_COLOR", self._overlay_text_color_input, alpha=False)
+        )
+        fg_row = Row("palette", "purple", "Overlay text color", "Default text color for coaching and text cards")
+        fg_row.trail(self._overlay_text_color_input)
+        fg_row.trail(self._overlay_text_pick_btn)
+        live_layout.addWidget(fg_row)
+
+        self._overlay_bg_color_input = QLineEdit()
+        self._overlay_bg_color_input.setPlaceholderText("#0F172AD9")
+        self._overlay_bg_color_input.setMaximumWidth(130)
+        self._overlay_bg_color_input.setText(_safe_get_str("NIKKI_OVERLAY_BG_COLOR", "#0F172AD9"))
+        self._overlay_bg_color_input.textChanged.connect(
+            lambda txt: self._on_overlay_color_text_changed("NIKKI_OVERLAY_BG_COLOR", txt)
+        )
+        self._overlay_bg_color_input.editingFinished.connect(
+            lambda: self._on_overlay_color_committed("NIKKI_OVERLAY_BG_COLOR", self._overlay_bg_color_input, "#0F172AD9")
+        )
+        self._overlay_bg_pick_btn = QPushButton("Pick")
+        self._overlay_bg_pick_btn.setCursor(Qt.PointingHandCursor)
+        self._overlay_bg_pick_btn.clicked.connect(
+            lambda: self._pick_overlay_color("NIKKI_OVERLAY_BG_COLOR", self._overlay_bg_color_input, alpha=True)
+        )
+        bg_row = Row("palette", "teal", "Overlay background color", "Background hex color (#RRGGBB or #RRGGBBAA) for overlay cards")
+        bg_row.trail(self._overlay_bg_color_input)
+        bg_row.trail(self._overlay_bg_pick_btn)
+        live_layout.addWidget(bg_row)
+
+        self._vision_advanced_btn = QPushButton("Show technical vision setup")
+        self._vision_advanced_btn.setCheckable(True)
+        self._vision_advanced_btn.toggled.connect(self._set_vision_advanced_visible)
+        live_layout.addWidget(self._vision_advanced_btn)
+        self._vision_advanced_box = QWidget()
+        vision_advanced_layout = QVBoxLayout(self._vision_advanced_box)
+        vision_advanced_layout.setContentsMargins(12, 0, 0, 0)
+        vision_advanced_layout.setSpacing(8)
+        self._vision_advanced_box.setVisible(False)
+        live_layout.addWidget(self._vision_advanced_box)
+
+        self._yolo_controls_chk = QCheckBox("Use a local visual-control model")
+        self._yolo_controls_chk.setToolTip(
+            "Use your GUI-trained YOLO weights only when UI Automation cannot identify controls"
+        )
+        self._yolo_controls_chk.setChecked(_safe_get_bool("NIKKI_YOLO_CONTROLS", False))
+        self._yolo_controls_chk.toggled.connect(self._on_yolo_controls_toggled)
+        vision_advanced_layout.addWidget(self._yolo_controls_chk)
+
+        self._yolo_model_input = QLineEdit()
+        self._yolo_model_input.setPlaceholderText(r"C:\models\gui-controls.pt")
+        self._yolo_model_input.setText(_safe_get_str("NIKKI_YOLO_MODEL", ""))
+        self._yolo_model_input.setMinimumWidth(260)
+        self._yolo_model_input.editingFinished.connect(self._on_yolo_model_committed)
+        yolo_row = Row(
+            "screen",
+            "teal",
+            "Local model file",
+            "Optional .pt model used only on this PC",
+        )
+        yolo_row.trail(self._yolo_model_input)
+        vision_advanced_layout.addWidget(yolo_row)
+        self._yolo_status_label = QLabel()
+        self._yolo_status_label.setWordWrap(True)
+        vision_advanced_layout.addWidget(self._yolo_status_label)
+        self._update_yolo_status()
+
+        self._double_esc_kill_chk = QCheckBox("Press Esc twice to stop all tasks")
+        self._double_esc_kill_chk.setToolTip("Press Esc twice quickly anywhere to stop all running tasks immediately")
+        self._double_esc_kill_chk.setChecked(_safe_get_bool("NIKKI_DOUBLE_ESC_KILL", True))
+        self._double_esc_kill_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_DOUBLE_ESC_KILL", val))
+        live_layout.addWidget(self._double_esc_kill_chk)
+
+        self._stream_clauses_chk = QCheckBox("Start after the first part of a spoken request")
+        self._stream_clauses_chk.setToolTip("Nikki can begin the first clear step while you finish speaking")
+        self._stream_clauses_chk.setChecked(_safe_get_bool("NIKKI_STREAM_CLAUSES", True))
+        self._stream_clauses_chk.toggled.connect(lambda val: self._persist_env_toggle("NIKKI_STREAM_CLAUSES", val))
+        live_layout.addWidget(self._stream_clauses_chk)
+
+        self._hud_pinned_chk = QCheckBox("Keep task controls visible")
+        self._hud_pinned_chk.setToolTip("Keep the small floating task-control bar visible between tasks")
+        self._hud_pinned_chk.setChecked(_safe_get_bool("NIKKI_HUD_PINNED", False))
+        self._hud_pinned_chk.toggled.connect(self._on_hud_pinned_toggled)
+        live_layout.addWidget(self._hud_pinned_chk)
+        from nikki.ui.ui_hub_shell import TASKS_INDEX
+
+        action_row = QWidget()
+        actions = QHBoxLayout(action_row)
+        actions.setContentsMargins(0, 0, 0, 0)
+        self._test_overlay_btn = QPushButton("Test Overlay")
+        self._test_overlay_btn.clicked.connect(self._preview_coaching_overlay)
+        self._reset_overlay_colors_btn = QPushButton("Reset Colors")
+        self._reset_overlay_colors_btn.clicked.connect(self._reset_overlay_colors)
+        actions.addWidget(self._test_overlay_btn)
+        actions.addWidget(self._reset_overlay_colors_btn)
+        self._open_desktop_controls_btn = QPushButton("Open voice & desktop controls")
+        self._open_desktop_controls_btn.clicked.connect(
+            lambda _checked=False: self.tabs.setCurrentIndex(TASKS_INDEX)
+        )
+        self._open_help_try_btn = QPushButton("Open help & examples")
+        self._open_help_try_btn.clicked.connect(lambda _checked=False: self.tabs.setCurrentIndex(4))
+        actions.addWidget(self._open_desktop_controls_btn)
+        actions.addWidget(self._open_help_try_btn)
+        live_layout.addWidget(action_row)
+
         layout.addStretch()
 
         return tab
@@ -730,20 +910,70 @@ class NikkiAppWindow(QMainWindow):
         self.mute_state_changed.connect(self._on_external_mute_changed)
         self.thread_state_changed.connect(self._on_thread_state_changed)
         self.voice_interrupted.connect(self._on_voice_interrupted_ui)
+        self.screen_visibility_changed.connect(self._on_screen_visibility_changed)
+        self.sensitive_window_changed.connect(self._on_sensitive_window_changed)
 
         if hasattr(self, "tabs"):
             self.tabs.currentChanged.connect(self._on_tab_changed)
 
-        if self._worker is not None and hasattr(self._worker, "bus"):
-            self._worker.bus.subscribe("state_changed", lambda status, **_: self.speech_status_changed.emit(status))
-            self._worker.bus.subscribe("user_said", self._on_bus_user_said)
-            self._worker.bus.subscribe("nikki_said", lambda text, **_: self.message_received.emit("nikki", text))
-            self._worker.bus.subscribe("emotion_update", lambda **_kw: self.companion_status_changed.emit())
-            self._worker.bus.subscribe("llm_emotion", lambda **_kw: self.companion_status_changed.emit())
-            self._worker.bus.subscribe("mute_changed", lambda muted=False, **_: self.mute_state_changed.emit(bool(muted)))
-            self._worker.bus.subscribe("thread_opened", lambda **kw: self.thread_state_changed.emit({"event": "opened", **kw}))
-            self._worker.bus.subscribe("thread_closed", lambda **kw: self.thread_state_changed.emit({"event": "closed", **kw}))
-            self._worker.bus.subscribe("user_interrupted", lambda source="tap", **_: self.voice_interrupted.emit(str(source or "tap")))
+        self._connect_worker_bus()
+
+    def _attach_companion(self, bubble=None, worker=None) -> None:
+        if bubble is not None:
+            self._bubble = bubble
+        resolved_worker = worker or (getattr(bubble, "worker", None) if bubble is not None else None)
+        if resolved_worker is not None:
+            self._worker = resolved_worker
+        self._connect_worker_bus()
+        if hasattr(self, "tabs"):
+            self._sync_states_from_companion()
+
+    def _connect_worker_bus(self) -> None:
+        bus = getattr(self._worker, "bus", None) if self._worker is not None else None
+        if bus is self._connected_worker_bus:
+            return
+        old_bus = self._connected_worker_bus
+        if old_bus is not None and hasattr(old_bus, "unsubscribe"):
+            for event_name, callback in self._worker_bus_subscriptions:
+                old_bus.unsubscribe(event_name, callback)
+        self._worker_bus_subscriptions = []
+        self._connected_worker_bus = bus
+        if bus is None or not hasattr(bus, "subscribe"):
+            return
+
+        callbacks = {
+            "state_changed": lambda status, **_: self.speech_status_changed.emit(status),
+            "user_said": self._on_bus_user_said,
+            "nikki_said": lambda text, **_: self.message_received.emit("nikki", text),
+            "emotion_update": lambda **_kw: self.companion_status_changed.emit(),
+            "llm_emotion": lambda **_kw: self.companion_status_changed.emit(),
+            "mute_changed": lambda muted=False, **_: self.mute_state_changed.emit(bool(muted)),
+            "thread_opened": lambda **kw: self.thread_state_changed.emit({"event": "opened", **kw}),
+            "thread_closed": lambda **kw: self.thread_state_changed.emit({"event": "closed", **kw}),
+            "user_interrupted": lambda source="tap", **_: self.voice_interrupted.emit(str(source or "tap")),
+            "screen_visibility_changed": lambda **kw: self.screen_visibility_changed.emit(kw),
+            "sensitive_window": lambda **kw: self.sensitive_window_changed.emit(kw),
+        }
+        for event_name, callback in callbacks.items():
+            bus.subscribe(event_name, callback)
+            self._worker_bus_subscriptions.append((event_name, callback))
+
+    def _disconnect_worker_bus(self) -> None:
+        bus = self._connected_worker_bus
+        if bus is not None and hasattr(bus, "unsubscribe"):
+            for event_name, callback in self._worker_bus_subscriptions:
+                try:
+                    bus.unsubscribe(event_name, callback)
+                except Exception:
+                    pass
+        self._worker_bus_subscriptions = []
+        self._connected_worker_bus = None
+
+    def _set_vision_advanced_visible(self, visible: bool) -> None:
+        self._vision_advanced_box.setVisible(visible)
+        self._vision_advanced_btn.setText(
+            "Hide technical vision setup" if visible else "Show technical vision setup"
+        )
 
     def _sync_states_from_companion(self) -> None:
         self._sync_switches()
@@ -823,6 +1053,193 @@ class NikkiAppWindow(QMainWindow):
             self._mic_level_timer.stop()
             self._mic_meter.setValue(0)
         self._refresh_companion_status(status=status)
+
+    def _publish_bus(self, event_name: str, **payload) -> None:
+        bus = getattr(self._worker, "bus", None) if self._worker is not None else None
+        if bus is not None and not isinstance(bus, NonCallableMock) and callable(getattr(bus, "publish", None)):
+            try:
+                bus.publish(event_name, **payload)
+            except Exception:
+                pass
+
+    def _on_screen_visibility_changed(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        self._screen_live = bool(payload.get("live", False))
+        self._screen_source = str(payload.get("source") or "").strip()
+        self._screen_detail = str(payload.get("detail") or "").strip()
+        self._refresh_screen_notice()
+
+    def _on_sensitive_window_changed(self, payload: object) -> None:
+        if not isinstance(payload, dict):
+            return
+        if bool(payload.get("sensitive", False)):
+            self._sensitive_window_info = dict(payload)
+        else:
+            self._sensitive_window_info = None
+        self._refresh_screen_notice()
+
+    def _refresh_screen_notice(self) -> None:
+        lbl = getattr(self, "_screen_notice", None)
+        if lbl is None:
+            return
+        info = getattr(self, "_sensitive_window_info", None)
+        if info and info.get("sensitive"):
+            app = str(info.get("app") or "window").strip()
+            reason = str(info.get("reason") or info.get("category") or "sensitive context").strip()
+            blocked = bool(info.get("blocked", False))
+            prefix = "Blocked sensitive window" if blocked else "Sensitive window detected"
+            lbl.setText(f"{prefix} ({app}): {reason}")
+            bg, fg, border = ("#450a0a", "#fecaca", "#ef4444") if blocked else ("#451a03", "#fcd34d", "#f59e0b")
+            lbl.setStyleSheet(
+                f"#screenVisibilityNotice {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }}"
+            )
+            return
+        if getattr(self, "_screen_live", False):
+            src = getattr(self, "_screen_source", "") or "screen"
+            detail = getattr(self, "_screen_detail", "")
+            text = f"Screen Live · {src}" + (f" — {detail}" if detail else "")
+            lbl.setText(text)
+            lbl.setStyleSheet(
+                "#screenVisibilityNotice { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }"
+            )
+            return
+        lbl.setText("Screen: Idle (private)")
+        lbl.setStyleSheet(
+            "#screenVisibilityNotice { background: #1e293b; color: #94a3b8; border: 1px solid #334155; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }"
+        )
+
+    def _on_agent_cursor_speed_changed(self, _index: int) -> None:
+        speed = self._agent_cursor_speed_combo.currentData() or "normal"
+        settings.save("NIKKI_AGENT_CURSOR_SPEED", str(speed))
+
+    def _on_yolo_controls_toggled(self, checked: bool) -> None:
+        settings.save("NIKKI_YOLO_CONTROLS", bool(checked))
+        from nikki.perception import yolo_controls
+
+        yolo_controls.reset_cache()
+        self._update_yolo_status()
+
+    def _on_yolo_model_committed(self) -> None:
+        model_path = self._yolo_model_input.text().strip()
+        settings.save("NIKKI_YOLO_MODEL", model_path)
+        from nikki.perception import yolo_controls
+
+        yolo_controls.reset_cache()
+        self._update_yolo_status()
+
+    def _update_yolo_status(self) -> None:
+        import importlib.util
+        from pathlib import Path
+
+        label = getattr(self, "_yolo_status_label", None)
+        if label is None:
+            return
+        enabled = bool(getattr(self, "_yolo_controls_chk", None) and self._yolo_controls_chk.isChecked())
+        raw_path = self._yolo_model_input.text().strip() if hasattr(self, "_yolo_model_input") else ""
+        if not enabled:
+            text, color = "YOLO fallback is off; UI Automation and OCR remain active.", "#94a3b8"
+        elif not raw_path:
+            text, color = "Choose a local GUI-control YOLO weights file to enable detection.", "#f59e0b"
+        elif not Path(raw_path).expanduser().is_file():
+            text, color = "The configured YOLO weights file was not found.", "#ef4444"
+        else:
+            try:
+                runtime_ready = importlib.util.find_spec("ultralytics") is not None
+            except (ImportError, ValueError):
+                runtime_ready = False
+            if runtime_ready:
+                text, color = "YOLO visual control fallback is ready and runs locally.", "#10b981"
+            else:
+                text, color = "Weights found. Install Nikki with [vision-controls] to enable the runtime.", "#f59e0b"
+        label.setText(text)
+        label.setStyleSheet(f"color: {color}; font-size: 12px;")
+
+    def _preview_coaching_overlay(self) -> None:
+        self._publish_bus("coaching_overlay_show", id="hub-preview", kind="text",
+                          x=80, y=96, text="Nikki overlay preview", duration_ms=3500,
+                          text_color=self._overlay_text_color_input.text(),
+                          bg_color=self._overlay_bg_color_input.text())
+
+    def _reset_overlay_colors(self) -> None:
+        for key, edit, default in (
+            ("NIKKI_OVERLAY_TEXT_COLOR", self._overlay_text_color_input, "#FFFFFF"),
+            ("NIKKI_OVERLAY_BG_COLOR", self._overlay_bg_color_input, "#0F172AD9"),
+        ):
+            previous = edit.blockSignals(True)
+            edit.setText(default)
+            edit.blockSignals(previous)
+            self._on_overlay_color_committed(key, edit, default)
+
+    def _publish_overlay_config(self) -> None:
+        enabled = self._overlay_enabled_chk.isChecked() if hasattr(self, "_overlay_enabled_chk") else True
+        fg = (
+            self._overlay_text_color_input.text().strip()
+            if hasattr(self, "_overlay_text_color_input")
+            else "#FFFFFF"
+        ) or "#FFFFFF"
+        bg = (
+            self._overlay_bg_color_input.text().strip()
+            if hasattr(self, "_overlay_bg_color_input")
+            else "#0F172AD9"
+        ) or "#0F172AD9"
+        self._publish_bus("coaching_overlay_config", enabled=enabled, text_color=fg, bg_color=bg)
+
+    def _on_overlay_enabled_toggled(self, checked: bool) -> None:
+        settings.save("NIKKI_OVERLAY_ENABLED", bool(checked))
+        self._publish_overlay_config()
+
+    def _on_overlay_color_text_changed(self, key: str, text: str) -> None:
+        cleaned = text.strip()
+        if _HEX_COLOR_RE.match(cleaned):
+            settings.save(key, cleaned)
+            self._publish_overlay_config()
+
+    def _on_overlay_color_committed(self, key: str, edit: QLineEdit, default: str) -> None:
+        cleaned = edit.text().strip()
+        if not cleaned:
+            cleaned = default
+            edit.blockSignals(True)
+            edit.setText(cleaned)
+            edit.blockSignals(False)
+        elif not _HEX_COLOR_RE.match(cleaned) and not QColor(cleaned).isValid():
+            cleaned = _safe_get_str(key, default)
+            edit.blockSignals(True)
+            edit.setText(cleaned)
+            edit.blockSignals(False)
+        settings.save(key, cleaned)
+        self._publish_overlay_config()
+
+    def _pick_overlay_color(self, key: str, edit: QLineEdit, *, alpha: bool) -> None:
+        cur = edit.text().strip() or ("#0F172AD9" if alpha else "#FFFFFF")
+        initial = QColor(cur) if QColor(cur).isValid() else QColor("#FFFFFF")
+        if alpha and len(cur) == 9 and cur.startswith("#"):
+            try:
+                initial = QColor(int(cur[1:3], 16), int(cur[3:5], 16), int(cur[5:7], 16), int(cur[7:9], 16))
+            except ValueError:
+                pass
+        options = QColorDialog.ShowAlphaChannel if alpha else QColorDialog.ColorDialogOptions()
+        chosen = QColorDialog.getColor(initial, self, "Select overlay color", options)
+        if not chosen.isValid():
+            return
+        if alpha and chosen.alpha() < 255:
+            hex_val = f"#{chosen.red():02X}{chosen.green():02X}{chosen.blue():02X}{chosen.alpha():02X}"
+        else:
+            hex_val = chosen.name().upper()
+        edit.setText(hex_val)
+        settings.save(key, hex_val)
+        self._publish_overlay_config()
+
+    def _on_hud_pinned_toggled(self, checked: bool) -> None:
+        pinned = bool(checked)
+        settings.save("NIKKI_HUD_PINNED", pinned)
+        self._publish_bus("hud_pin_changed", pinned=pinned)
+        try:
+            from nikki.ui import ui_task_chip
+
+            ui_task_chip.sync_pinned_hud(pinned)
+        except Exception:
+            pass
 
     def _on_external_mute_changed(self, _muted: bool = False) -> None:
         self._sync_switches()
@@ -1101,7 +1518,33 @@ class NikkiAppWindow(QMainWindow):
             (getattr(self, "_app_awareness_chk", None), settings.get_bool("NIKKI_APP_AWARENESS")),
             (getattr(self, "_passive_memory_chk", None), settings.get_bool("NIKKI_PASSIVE_MEMORY")),
             (getattr(self, "_duck_listening_chk", None), settings.get_bool("NIKKI_DUCK_WHILE_LISTENING")),
+            (getattr(self, "_overlay_enabled_chk", None), _safe_get_bool("NIKKI_OVERLAY_ENABLED", True)),
+            (getattr(self, "_yolo_controls_chk", None), _safe_get_bool("NIKKI_YOLO_CONTROLS", False)),
+            (getattr(self, "_double_esc_kill_chk", None), _safe_get_bool("NIKKI_DOUBLE_ESC_KILL", True)),
+            (getattr(self, "_stream_clauses_chk", None), _safe_get_bool("NIKKI_STREAM_CLAUSES", True)),
+            (getattr(self, "_hud_pinned_chk", None), _safe_get_bool("NIKKI_HUD_PINNED", False)),
         ]
+        speed_combo = getattr(self, "_agent_cursor_speed_combo", None)
+        if speed_combo is not None:
+            cur_speed = _safe_get_str("NIKKI_AGENT_CURSOR_SPEED", "normal").lower()
+            s_idx = speed_combo.findData(cur_speed)
+            if s_idx >= 0 and speed_combo.currentIndex() != s_idx:
+                speed_combo.blockSignals(True)
+                speed_combo.setCurrentIndex(s_idx)
+                speed_combo.blockSignals(False)
+        for edit_attr, key, default in (
+            ("_overlay_text_color_input", "NIKKI_OVERLAY_TEXT_COLOR", "#FFFFFF"),
+            ("_overlay_bg_color_input", "NIKKI_OVERLAY_BG_COLOR", "#0F172AD9"),
+            ("_yolo_model_input", "NIKKI_YOLO_MODEL", ""),
+        ):
+            edit = getattr(self, edit_attr, None)
+            if edit is not None:
+                val = _safe_get_str(key, default)
+                if edit.text().strip() != val:
+                    edit.blockSignals(True)
+                    edit.setText(val)
+                    edit.blockSignals(False)
+        self._update_yolo_status()
         preset_combo = getattr(self, "_behavior_preset_combo", None)
         if preset_combo is not None:
             preset_name = self._get_user_controls().current_preset()
@@ -1185,6 +1628,8 @@ class NikkiAppWindow(QMainWindow):
         self._mic_meter.setValue(0)
 
     def _on_tab_changed(self, index: int) -> None:
+        if index == 3:
+            self._sync_switches()
         if index == 1:
             self._start_mic_monitoring()
         else:
@@ -1989,6 +2434,7 @@ class NikkiAppWindow(QMainWindow):
         self._cam_timer.stop()
         self._stop_mic_monitoring()
         if os.environ.get("PYTEST_CURRENT_TEST"):
+            self._disconnect_worker_bus()
             if NikkiAppWindow._instance is self:
                 NikkiAppWindow._instance = None
             event.accept()
@@ -1997,5 +2443,6 @@ class NikkiAppWindow(QMainWindow):
             event.ignore()
             self.hide()
         else:
+            self._disconnect_worker_bus()
             event.accept()
             self._on_quit_app()

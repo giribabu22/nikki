@@ -3,9 +3,89 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from nikki.ui.ui_rows import ExpandRow, LinkRow, Row, phrase_label, regroup, search_field, section
+
+TRY_SKYDIVE = (
+    ("screen", "blue", "Open Calculator and calculate 7 times 8", "Try a desktop task."),
+    ("screen", "teal", "Draw a circle around the search button", "Highlight a target without clicking."),
+    ("screen", "teal", "Draw an arrow pointing to the toolbar", "Point to a control."),
+    ("tasks", "teal", "Show a checklist to review settings and save changes", "Show steps on screen."),
+    ("palette", "teal", "Set overlay text color to yellow", "Change the coaching overlay color."),
+    ("flash", "green", "Set agent cursor speed to slow", "Watch the pointer at a slower speed."),
+    ("restart", "purple", "Undo last action", "Undo the last supported change."),
+    ("tasks", "blue", "Redirect the current task to Calculator", "Steer a running task."),
+    ("screen", "blue", "Show a text overlay that says Watch the floating task HUD", "Follow progress in the floating HUD."),
+)
+
+
+def _custom_try_path():
+    from nikki.core.config import DATA_DIR
+
+    return DATA_DIR / "custom_try_prompts.json"
+
+
+def _custom_tries(win) -> QWidget:
+    from nikki.core.save import load_json, save_json_atomic
+
+    container = QWidget()
+    layout = QVBoxLayout(container)
+    controls = QHBoxLayout()
+    win.custom_try_input = QLineEdit(placeholderText="Enter a prompt")
+    win.custom_try_input.setMaxLength(500)
+    try_now = QPushButton("Try Now")
+    win.custom_try_save_btn = QPushButton("Save to My Tries")
+    for widget in (win.custom_try_input, try_now, win.custom_try_save_btn):
+        controls.addWidget(widget)
+    layout.addLayout(controls)
+    status = QLabel()
+    layout.addWidget(status)
+    saved_rows = QVBoxLayout()
+    layout.addLayout(saved_rows)
+    path = _custom_try_path()
+    stored = load_json(path, [])
+    prompts = [p for p in stored if isinstance(p, str) and p.strip()] if isinstance(stored, list) else []
+
+    def update(items):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            save_json_atomic(path, items)
+        except OSError:
+            status.setText("Could not save your prompts.")
+            return
+        prompts[:] = items
+        status.clear()
+        render()
+
+    def render():
+        while saved_rows.count():
+            saved_rows.takeAt(0).widget().deleteLater()
+        for prompt in prompts:
+            row = Row("tasks", "teal", prompt, "")
+            run = _try_button("Try", prompt)
+            run.clicked.connect(lambda _=False, p=prompt: win._execute_guide_prompt(p))
+            remove = _try_button("Remove", prompt)
+            remove.clicked.connect(lambda _=False, p=prompt: update([item for item in prompts if item != p]))
+            row.trail(run)
+            row.trail(remove)
+            saved_rows.addWidget(row)
+
+    def try_prompt():
+        prompt = win.custom_try_input.text().strip()
+        if prompt:
+            win._execute_guide_prompt(prompt)
+
+    def save_prompt():
+        prompt = win.custom_try_input.text().strip()
+        if prompt and prompt not in prompts:
+            update([*prompts, prompt])
+
+    try_now.clicked.connect(try_prompt)
+    win.custom_try_input.returnPressed.connect(try_prompt)
+    win.custom_try_save_btn.clicked.connect(save_prompt)
+    render()
+    return container
 
 TRY_SAYING = (
     ("screen", "blue", "Look at my screen and tell me what you see",
@@ -205,7 +285,8 @@ def build(win) -> QWidget:
         start.add(Row(icon, tone, title, desc.format(hotkey=win._talk_hotkey_label())), "")
     blocks.append(start)
 
-    for heading, items in (("New in Nikki", NEW_IN_NIKKI), ("Try saying", TRY_SAYING)):
+    for heading, items in (("New in Nikki", NEW_IN_NIKKI), ("Try saying", TRY_SAYING),
+                           ("Voice & desktop control examples", TRY_SKYDIVE)):
         tries = _Block(heading, layout)
         for icon, tone, prompt, note in items:
             row = Row(icon, tone, f"“{prompt}”", note)
@@ -214,6 +295,20 @@ def build(win) -> QWidget:
             row.trail(go)
             tries.add(row, f"{prompt} {note}")
         blocks.append(tries)
+
+    from nikki.ui.ui_hub_shell import SETTINGS_INDEX, TASKS_INDEX
+
+    desktop = blocks[-1]
+    for label, subtitle, index in (
+        ("Voice & desktop controls", "Open voice controls, desktop actions, and allowed apps.", TASKS_INDEX),
+        ("Skydive Settings", "Configure the floating HUD and overlays.", SETTINGS_INDEX),
+    ):
+        link = LinkRow("screen", "teal", label, subtitle)
+        link.clicked.connect(lambda _=False, page=index: win.tabs.setCurrentIndex(page))
+        desktop.add(link, label)
+    custom = _Block("Try & Add Your Own", layout)
+    custom.add(_custom_tries(win), "try add your own custom prompts")
+    blocks.append(custom)
 
     voice = _Block("Things you can say", layout)
     for title, lines in HELP_SECTIONS:

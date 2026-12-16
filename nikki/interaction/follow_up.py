@@ -204,6 +204,81 @@ def is_stop_interrupt(text: str) -> bool:
     return bool(_STOP_INTERRUPT_RE.match(norm))
 
 
+_NON_TASK_INTERRUPT_RE = re.compile(
+    r"\b(?:music|song|songs|playback|video|timer|alarm|interview|reminder|meeting|recording|game|tab|volume)\b",
+    re.IGNORECASE,
+)
+
+_PAUSE_INTERRUPT_RE = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:(?:nikki|niki)\s+)?(?:please\s+)?"
+    r"(?:pause(?:\s+(?:it|that|this|now|right now|please|the task|this task|task))?"
+    r"|hold on|hang on|wait(?:\s+(?:a\s+)?(?:sec|second|moment|minute))?)"
+    r"(?:\s+(?:please|now|right now|nikki|niki))*$",
+    re.IGNORECASE,
+)
+
+_UNDO_INTERRUPT_RE = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:(?:nikki|niki)\s+)?(?:please\s+)?"
+    r"(?:(?:undo|revert)(?:\s+(?:that|it|this|the\s+last\s+(?:step|action|change|edit|move)|last\s+(?:step|action|change|edit|move)))?"
+    r"|cancel\s+(?:the\s+)?last\s+(?:step|action))"
+    r"(?:\s+(?:please|now|right now|nikki|niki))*$",
+    re.IGNORECASE,
+)
+
+_GO_BACK_INTERRUPT_RE = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:(?:nikki|niki)\s+)?(?:please\s+)?"
+    r"(?:go back|go to the previous page|back one page|previous page)"
+    r"(?:\s+(?:please|now|right now|nikki|niki))*$",
+    re.IGNORECASE,
+)
+
+
+def _norm_utterance(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s']", " ", (text or "").lower()).split())
+
+
+def is_pause_interrupt(text: str) -> bool:
+    """Detect an immediate spoken pause/hold command for an active task."""
+    norm = _norm_utterance(text)
+    if not norm or _NON_TASK_INTERRUPT_RE.search(norm):
+        return False
+    return bool(_PAUSE_INTERRUPT_RE.match(norm))
+
+
+def is_undo_interrupt(text: str) -> bool:
+    """Detect an immediate spoken undo/revert/cancel-last-step command."""
+    norm = _norm_utterance(text)
+    if not norm or "tab" in norm:
+        return False
+    return bool(_UNDO_INTERRUPT_RE.match(norm))
+
+
+def is_go_back_interrupt(text: str) -> bool:
+    """Detect an immediate spoken go-back navigation command."""
+    norm = _norm_utterance(text)
+    if not norm:
+        return False
+    return bool(_GO_BACK_INTERRUPT_RE.match(norm))
+
+
+def classify_live_interrupt(text: str) -> str | None:
+    """Return 'stop', 'pause', 'undo', 'go_back', or None for fast-path live interrupts."""
+    if is_stop_interrupt(text):
+        return "stop"
+    if is_pause_interrupt(text):
+        return "pause"
+    if is_undo_interrupt(text):
+        return "undo"
+    if is_go_back_interrupt(text):
+        return "go_back"
+    return None
+
+
+def is_live_interrupt(text: str) -> bool:
+    """Return True if `text` is a fast-path live interrupt (stop/pause/undo/go_back)."""
+    return classify_live_interrupt(text) is not None
+
+
 def _clean(text: str) -> str:
     text = re.sub(r"[^\w\s']", " ", (text or "").lower())
     text = re.sub(r"\b(nikki|niki)\b", " ", text)

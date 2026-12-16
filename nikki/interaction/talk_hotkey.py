@@ -28,6 +28,9 @@ _HOTKEY_ID = 0x4E4B
 STOP_ENV = "NIKKI_STOP_HOTKEY"
 STOP_DEFAULT = "ctrl+alt+shift+x"
 STOP_HOTKEY_ID = 0x4E4C
+TOGGLE_HOTKEY_ID = 0x4E4D
+HUD_HOTKEY_ID = 0x4E4E
+HUD_TOGGLE_DEFAULT = "ctrl+alt+h"
 
 
 def spec_from_env(env: str = ENV, default: str = DEFAULT) -> str | None:
@@ -68,17 +71,52 @@ class TalkHotkey:
     combination (False when another app already owns it); status says
     which, for Feature Status."""
 
-    def __init__(self, on_press: Callable[[], None], spec: str | None = None, hotkey_id: int = _HOTKEY_ID,
-                 name: str = "talk") -> None:
+    def __init__(
+        self,
+        on_press: Callable[[], None],
+        spec: str | None = None,
+        hotkey_id: int = _HOTKEY_ID,
+        name: str = "talk",
+        *,
+        toggle: bool = False,
+        on_stop: Callable[[], None] | None = None,
+        is_active_fn: Callable[[], bool] | None = None,
+    ) -> None:
         self._on_press = on_press
         self.spec = spec
         self._id = hotkey_id
         self._name = name
+        self._toggle = bool(toggle)
+        self._on_stop = on_stop
+        self._is_active_fn = is_active_fn
+        self._toggled = False
         self.status = "off"
         self._thread: threading.Thread | None = None
         self._thread_id = 0
         self._ready = threading.Event()
         self._registered = False
+
+    def _handle_press(self) -> None:
+        if not self._toggle:
+            self._on_press()
+            return
+        if self._is_active_fn is not None:
+            try:
+                active = bool(self._is_active_fn())
+            except Exception:
+                active = self._toggled
+        else:
+            active = self._toggled
+        if active:
+            self._toggled = False
+            (self._on_stop or self._on_press)()
+        else:
+            self._toggled = True
+            self._on_press()
+
+    def trigger(self) -> None:
+        """Invoke the hotkey action directly (useful for UI buttons and tests)."""
+        self._handle_press()
 
     def start(self) -> bool:
         if not self.spec:
@@ -112,7 +150,7 @@ class TalkHotkey:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 if msg.message == _WM_HOTKEY and msg.wParam == self._id:
                     try:
-                        self._on_press()
+                        self._handle_press()
                     except Exception as exc:
                         print(f"Nikki: {self._name} hotkey handler failed ({type(exc).__name__}: {exc})", flush=True)
         finally:
@@ -122,4 +160,37 @@ class TalkHotkey:
         if self._thread is not None and self._thread_id:
             ctypes.windll.user32.PostThreadMessageW(self._thread_id, _WM_QUIT, 0, 0)
             self._thread.join(timeout=2.0)
+        self._toggled = False
         self.status = "off"
+
+
+class ToggleHotkey(TalkHotkey):
+    """Global toggle-start/stop hotkey helper: starts on idle, stops when active."""
+
+    def __init__(
+        self,
+        on_start: Callable[[], None],
+        on_stop: Callable[[], None] | None = None,
+        is_active_fn: Callable[[], bool] | None = None,
+        spec: str | None = DEFAULT,
+        hotkey_id: int = TOGGLE_HOTKEY_ID,
+        name: str = "toggle",
+    ) -> None:
+        super().__init__(
+            on_start,
+            spec=spec,
+            hotkey_id=hotkey_id,
+            name=name,
+            toggle=True,
+            on_stop=on_stop,
+            is_active_fn=is_active_fn,
+        )
+
+
+def make_hud_toggle_hotkey(
+    on_toggle: Callable[[], None],
+    spec: str | None = HUD_TOGGLE_DEFAULT,
+    hotkey_id: int = HUD_HOTKEY_ID,
+) -> TalkHotkey:
+    """Create a global hotkey helper for toggling the live HUD pill / session."""
+    return TalkHotkey(on_toggle, spec=spec, hotkey_id=hotkey_id, name="hud")

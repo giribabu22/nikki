@@ -289,12 +289,30 @@ def test_docker_mode_wires_egress_proxy_and_blocks_private_targets(monkeypatch, 
         b = bs.AgentBrowser(where="docker", profile_dir=tmp_path / "p", downloads=tmp_path / "d")
         await b.ensure()
         assert b._proxy is not None and b._proxy.port > 0
-        expected_proxy = f"http://127.0.0.1:{b._proxy.port}"
-        assert seen_connect[-1][1]["expose_network"] == f"127.0.0.1:{b._proxy.port}"
-        assert seen_opts[-1]["proxy"] == {"server": expected_proxy, "bypass": "<-loopback>"}
+        assert b._proxy.host == "::"
+        assert "expose_network" not in seen_connect[-1][1]
+        proxy_opt = seen_opts[-1]["proxy"]
+        assert proxy_opt["server"] == f"http://host.docker.internal:{b._proxy.port}"
+        assert proxy_opt["bypass"] == "<-loopback>"
+        assert proxy_opt["username"] == "nikki"
+        assert len(proxy_opt["password"]) >= 16
 
+        # Unauthenticated proxy request is rejected with 407
         reader, writer = await asyncio.open_connection("127.0.0.1", b._proxy.port)
         writer.write(b"CONNECT 127.0.0.1:8080 HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n")
+        await writer.drain()
+        unauth_reply = await reader.read(200)
+        writer.close()
+        assert unauth_reply.startswith(b"HTTP/1.1 407")
+
+        # Authenticated request to a private/loopback target is blocked with 403
+        import base64
+
+        token = base64.b64encode(f"{proxy_opt['username']}:{proxy_opt['password']}".encode("utf-8")).decode("ascii")
+        reader, writer = await asyncio.open_connection("127.0.0.1", b._proxy.port)
+        writer.write(
+            f"CONNECT 127.0.0.1:8080 HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nProxy-Authorization: Basic {token}\r\n\r\n".encode("ascii")
+        )
         await writer.drain()
         reply = await reader.read(200)
         writer.close()
@@ -326,3 +344,42 @@ def test_docker_compose_includes_opt_in_novnc_profile_bound_to_loopback():
     assert '"127.0.0.1:6080:8080"' in text
     assert "host.docker.internal:host-gateway" in text
     assert "0.0.0.0:" not in text.replace("--host 0.0.0.0", "")
+
+
+def test_nav_error_detail_extracts_chromium_net_error():
+    class Error(Exception):
+        pass
+
+    err = Error("Page.goto: net::ERR_PROXY_CONNECTION_FAILED at https://example.com/\nCall log:")
+    assert bs._nav_error_detail(err) == "ERR_PROXY_CONNECTION_FAILED"
+
+
+def test_egress_proxy_rejects_public_peers_when_local_peers_only():
+    from nikki.agent.egress_proxy import EgressProxy
+
+    class FakeWriter:
+        def __init__(self, peer):
+            self._peer = peer
+            self.written = bytearray()
+            self.closed = False
+
+        def get_extra_info(self, key):
+            return self._peer if key == "peername" else None
+
+        def write(self, data):
+            self.written.extend(data)
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            self.closed = True
+
+    async def scenario():
+        p = EgressProxy(auth=("nikki", "secret"), local_peers_only=True)
+        w = FakeWriter(("8.8.8.8", 54321))
+        await p._handle(asyncio.StreamReader(), w)
+        assert w.closed is True
+        assert bytes(w.written).startswith(b"HTTP/1.1 403 Forbidden")
+
+    asyncio.run(scenario())

@@ -1735,9 +1735,42 @@ _SHORT_ONLY_INTENTS = {"HELP": 4, "BYE": 5, "QUIT": 4, "JOKE": 10, "PRAISE": 6, 
 
 _MUTE_RE = re.compile(
     r"^(?:(?:ok(?:ay)?|hey|nikki|niki|please|just|now|you can|can you|could you)[ ,]+)*"
-    r"(?:mute|go to sleep)(?:[ ,]+(?:now|nikki|niki|please|yourself|for a (?:bit|while)))*[ .!]*$"
+    r"(?:mute(?:\s+(?:the\s+)?mic(?:rophone)?)?|go to sleep)(?:[ ,]+(?:now|nikki|niki|please|yourself|for a (?:bit|while)))*[ .!]*$"
 )
 _WAKE_RE = re.compile(r"\b(?:unmute|wake up|nikki|niki|nicki|nicky|nikky)\b")
+_UNMUTE_TOGGLE_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|hey|nikki|niki|please|just|now)[ ,]+)*"
+    r"(?:toggle\s+(?:the\s+)?(?:mic(?:rophone)?\s+)?mute|toggle\s+(?:the\s+)?mic(?:rophone)?|unmute(?:\s+(?:the\s+)?mic(?:rophone)?)?)\b"
+)
+_LIVE_AGENT_INTENTS = frozenset({
+    "STOP_EVERYTHING",
+    "AGENT_STOP",
+    "AGENT_PAUSE",
+    "AGENT_RESUME",
+    "AGENT_TAKE_CONTROL",
+    "AGENT_GO_BACK",
+    "AGENT_STEER",
+    "AGENT_NEXT_TASK",
+})
+_IMMEDIATE_STREAM_INTENTS = frozenset({
+    "STOP_EVERYTHING",
+    "AGENT_STOP",
+    "AGENT_PAUSE",
+    "AGENT_RESUME",
+    "AGENT_TAKE_CONTROL",
+    "AGENT_GO_BACK",
+})
+_NON_TASK_STREAM_INTENTS = _CHAT_INTENTS | frozenset({
+    "SYSTEM_TIME",
+    "SYSTEM_DATE",
+    "SYSTEM_BATTERY",
+    "SYSTEM_STATUS",
+    "WEATHER_CURRENT",
+    "JOKE",
+    "HELP",
+    "BYE",
+    "QUIT",
+})
 
 _RESUME_RE = re.compile(
     r"^(?:(?:ok(?:ay)?|sorry|yeah|yes|right|haan|acha|nikki)[,.!]*\s+)*"
@@ -2009,21 +2042,97 @@ def _record_user_turn(spoken_text: str, state: NikkiState) -> None:
         bus.publish("user_said", text=spoken_text)
 
 
-def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source: str = "voice") -> None:
+def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str):
+    if everyday.enabled():
+        return everyday.dispatch_checked(state, spoken_text, browser=browser, source=source)
+    return REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
+
+
+def _has_active_task() -> bool:
+    try:
+        from nikki.agent import control as agent_control
+
+        return agent_control.active_runner() is not None
+    except Exception:
+        return False
+
+
+def _try_early_start(state: NikkiState, spoken_text: str, *, finalize: bool, source: str) -> tuple[bool, bool, str]:
+    """Invoke control.early_start_or_append defensively when streaming clauses arrive.
+
+    Returns (handled, ok, speech).
+    """
+    try:
+        from nikki.agent import control as agent_control
+    except Exception:
+        return False, False, ""
+
+    prewarm = getattr(agent_control, "prewarm", None)
+    if callable(prewarm) and not finalize:
+        try:
+            prewarm(state) if _accepts_kw(prewarm, "state") or inspect.signature(prewarm).parameters else prewarm()
+        except Exception:
+            pass
+
+    fn = getattr(agent_control, "early_start_or_append", None)
+    if not callable(fn):
+        return False, False, ""
+
+    try:
+        sig = inspect.signature(fn)
+        params = sig.parameters
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kw: dict[str, Any] = {}
+        if has_varkw or "finalize" in params:
+            kw["finalize"] = finalize
+        if has_varkw or "source" in params:
+            kw["source"] = source
+        result = fn(state, spoken_text, **kw)
+    except TypeError:
+        try:
+            result = fn(state, spoken_text)
+        except Exception:
+            return False, False, ""
+    except Exception:
+        return False, False, ""
+
+    if isinstance(result, tuple) and len(result) >= 2:
+        ok, speech = bool(result[0]), str(result[1] or "")
+    else:
+        ok, speech = bool(result), ""
+    if ok or speech:
+        return True, ok, speech
+    return False, False, ""
+
+
+def handle(
+    spoken_text: str | None,
+    browser: Browser,
+    state: NikkiState,
+    source: str = "voice",
+    *,
+    streaming_clause: bool = False,
+    finalize: bool = False,
+) -> None:
     if not spoken_text:
+        if streaming_clause and finalize and _has_active_task():
+            _try_early_start(state, "", finalize=True, source=source)
         return
     text = spoken_text.lower().strip()
     if not text:
+        if streaming_clause and finalize and _has_active_task():
+            _try_early_start(state, "", finalize=True, source=source)
         return
 
     bus = getattr(state, "bus", None)
 
     if state.muted:
-        if _WAKE_RE.search(text):
+        if _WAKE_RE.search(text) or _UNMUTE_TOGGLE_RE.match(text):
             _record_user_turn(spoken_text, state)
             state.muted = False
             state.focus_until = None
             if bus is not None:
+                bus.publish("mute_changed", muted=False)
                 bus.publish("companion_request", mode="wake_up")
             owner = _config_owner_name()
             wake_line = f"I'm back, {owner}." if owner and owner != "Boss" else "I'm back."
@@ -2077,6 +2186,8 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
         global _last_muted_reminder
         state.muted = True
         _last_muted_reminder = float("-inf")
+        if bus is not None:
+            bus.publish("mute_changed", muted=True)
         if quiet_for is not None:
             state.focus_until = datetime.now() + quiet_for
             minutes = int(quiet_for.total_seconds() // 60)
@@ -2093,6 +2204,31 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
 
     if _resolve_open_thread(spoken_text, state):
         return
+
+    quick_match = agent_intents.match_quick_control(text)
+    if quick_match is not None:
+        res = agent_intents.handle_quick_control(state, spoken_text, quick_match)
+        if res is not None:
+            _action_done(state, res.intent.lower(), res.detail or spoken_text, ok=res.ok)
+            return
+
+    matched_live = REGISTRY.match(text)
+    live_name = matched_live[0].name if (matched_live is not None and not _keyword_overreach(text)) else ""
+    if live_name:
+        if (streaming_clause and live_name in _IMMEDIATE_STREAM_INTENTS) or (
+            not streaming_clause and live_name in _LIVE_AGENT_INTENTS
+        ):
+            if _dispatch_intent(state, spoken_text, browser, source) is not None:
+                return
+
+    if streaming_clause and (live_name not in _NON_TASK_STREAM_INTENTS or _has_active_task()):
+        handled, ok, speech = _try_early_start(state, spoken_text, finalize=finalize, source=source)
+        if handled:
+            if ok:
+                _action_done(state, "streaming_clause", spoken_text)
+            if speech and (finalize or not ok):
+                _say(state, speech, reason=f"I handled {speech_arbiter.quote_snippet(spoken_text)}.")
+            return
 
     if distress_level == "distress":
         if getattr(state, "journal", None) is not None:
@@ -2131,10 +2267,7 @@ def handle(spoken_text: str | None, browser: Browser, state: NikkiState, source:
                 return
 
     if not _keyword_overreach(text):
-        if everyday.enabled():
-            res = everyday.dispatch_checked(state, spoken_text, browser=browser, source=source)
-        else:
-            res = REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
+        res = _dispatch_intent(state, spoken_text, browser, source)
         if res is not None:
             return
 

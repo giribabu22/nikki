@@ -592,3 +592,33 @@ def test_phase5_package_install_policy():
     ):
         d_bad_pkg = decide(AgentAction("windows", "package_install", {"manager": "pip", "package": bad_pkg}), policy=lenient)
         assert is_never(d_bad_pkg) and d_bad_pkg.category == "invalid_package", bad_pkg
+
+
+def test_overlay_tools_policy_and_validation():
+    strict = AgentPolicy(fill_needs_approval=True, click_needs_approval=True, desktop_needs_approval=True)
+    valid_calls = [
+        ("overlay_circle", {"x": 100, "y": 200, "color": "#FF6B35"}),
+        ("overlay_arrow", {"x1": 10, "y1": 20, "x2": 300, "y2": 400, "color": "#0FA"}),
+        ("overlay_pointer", {"x": 50, "y": 80, "label": "Look here"}),
+        ("overlay_checklist", {"items": ["Step 1", {"text": "Step 2", "done": True}], "bg_color": "#0F172AD9"}),
+        ("overlay_text", {"text": "Click Continue", "text_color": "#FFFFFF", "bg_color": "#111827CC", "opacity": 0.9}),
+        ("overlay_style", {"enabled": True, "text_color": "#FFFFFF", "bg_color": "#000000", "opacity": 0.8}),
+        ("overlay_clear", {"id": "c1"}),
+    ]
+    for adapter in ("overlay", "windows"):
+        for tool, args in valid_calls:
+            d = decide(AgentAction(adapter, tool, args), policy=strict)
+            assert is_auto(d) and d.action_class == ActionClass.READ, (adapter, tool, d)
+
+    invalid_calls = [
+        ("overlay_circle", {"x": -1, "y": 10}),
+        ("overlay_circle", {"x": 10, "y": 10001}),
+        ("overlay_circle", {"x": 10, "y": 20, "color": "red"}),
+        ("overlay_arrow", {"x1": 0, "y1": 0, "x2": "bad", "y2": 10}),
+        ("overlay_text", {"text": "hi", "text_color": "#12"}),
+        ("overlay_checklist", {"items": [], "bg_color": "#FFF"}),
+        ("overlay_unknown", {}),
+    ]
+    for tool, args in invalid_calls:
+        d_bad = decide(AgentAction("overlay", tool, args), policy=DEFAULT)
+        assert is_never(d_bad), (tool, args, d_bad)

@@ -64,7 +64,8 @@ def test_every_menu_feature_has_a_hub_page():
     assert {"Dance", "Sleep", "Stand up"} <= set(_titles(character, LinkRow))
     assert "Physics moves" in _titles(character, ExpandRow)
     labels = [b.label.text() for b in win._nav_buttons.values()]
-    assert labels[:6] == ["Home", "Chat", "History", "Today", "Interview", "Gold"] and labels[-1] == "Help"
+    assert labels[:6] == ["Home", "Talk to Nikki", "History", "Today", "Interview", "Gold"]
+    assert labels[-1] == "Help & examples"
     win.deleteLater()
 
 

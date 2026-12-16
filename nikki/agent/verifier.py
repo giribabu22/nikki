@@ -107,6 +107,8 @@ class Verifier:
     ) -> Verification:
         if not outcome.ok:
             return Verification(Verdict.FAILED, outcome.error or "the action failed")
+        if action.adapter == "overlay" or action.tool.startswith("overlay_"):
+            return self._overlay(action, outcome)
         if action.adapter == "windows":
             return self._windows(action, outcome, decision_class, before or {})
         if action.adapter in ("files", "apps", "shell"):
@@ -247,6 +249,12 @@ class Verifier:
             return Verification(Verdict.UNCERTAIN, "nothing visible changed")
         return Verification(Verdict.UNCERTAIN, "no check for this step")
 
+    def _overlay(self, action: AgentAction, outcome: ToolOutcome) -> Verification:
+        data = outcome.data or {}
+        if data.get("verified") is False:
+            return Verification(Verdict.FAILED, str(data.get("evidence") or "overlay update failed"))
+        return Verification(Verdict.VERIFIED, str(outcome.for_model or f"{action.tool} applied"))
+
     def _download(self, data: Mapping[str, Any]) -> Verification:
         from nikki.agent.browser_session import safe_filename
 
@@ -294,6 +302,8 @@ class Verifier:
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "app_snapshot", "app_screenshot",
             "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
+            "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll",
+            "app_wait", "screen_info",
             "clipboard_read", "clipboard_write",
             "shell_exec", "package_install",
         ):
@@ -320,7 +330,7 @@ class Verifier:
                     str(data.get("evidence") or "input delivery could not be confirmed"),
                 )
             if data.get("sent") is True:
-                return Verification(Verdict.VERIFIED, f"sent input to {data.get('window') or 'window'}")
+                return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "input sent but UI state change not confirmed"))
             return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "input delivery not confirmed"))
         if action.tool == "shell_exec":
             if data.get("timed_out"):
@@ -364,6 +374,15 @@ class Verifier:
             return Verification(
                 Verdict.UNCERTAIN,
                 str(data.get("error") or data.get("evidence") or "package install was not verified"),
+            )
+        if action.tool in ("app_wait", "screen_info", "mouse_move", "mouse_right_click",
+                           "mouse_triple_click", "app_scroll"):
+            confirmed = data.get("verified") is True
+            if action.tool in ("mouse_right_click", "mouse_triple_click", "app_scroll"):
+                confirmed = data.get("changed") is True
+            return Verification(
+                Verdict.VERIFIED if confirmed else Verdict.UNCERTAIN,
+                "observed expected result" if confirmed else "expected result was not observed",
             )
         if action.tool in ("mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"):
             if data.get("verified") is True:

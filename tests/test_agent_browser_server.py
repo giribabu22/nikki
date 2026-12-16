@@ -490,3 +490,22 @@ def test_screenshot_annotate_draws_set_of_mark_boxes(h):
     assert raw_ann != raw_plain
     img = Image.open(io.BytesIO(raw_ann))
     assert img.format == "JPEG" and img.width > 0 and img.height > 0
+
+
+def test_search_falls_back_to_browser_when_searxng_unreachable(h, monkeypatch):
+    from nikki.agent import search as web_search
+
+    monkeypatch.setattr(
+        web_search,
+        "load_config",
+        lambda path=None: web_search.SearchConfig(provider="searxng", searxng_url="http://127.0.0.1:8080"),
+    )
+
+    def _down(_q, _cfg):
+        raise web_search.SearchError("search_unreachable", "I couldn't reach SearXNG (ConnectionError).")
+
+    monkeypatch.setattr(web_search, "api_search", _down)
+    monkeypatch.setattr(h.browser, "search_url", f"{BASE}/index.html?q={{q}}")
+    res = h.run(h.browser.search("budget earbuds"))
+    assert "results" in res
+    assert res.get("query") == "budget earbuds"

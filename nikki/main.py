@@ -1,13 +1,14 @@
-"""Entry point. Launches the floating tap-to-talk bubble (nikki/ui/bubble.py) --
-Nikki's only interface now. The earlier always-listening console loop is
-gone: that design polled the microphone in a loop forever, which is why the
-mic-in-use indicator used to flicker on/off every few seconds. Tap-to-talk
-means the mic only opens for the few seconds after you click the bubble.
+"""Entry point for Nikki's desktop companion runtime.
+
+Tap-to-talk is the default.  The opt-in ``NIKKI_WAKE_WORD`` monitor provides
+persistent voice entry without creating a second command or policy path.
 """
 from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Mapping
+from typing import Any, Optional
 
 def _reexec_venv_if_needed() -> None:
     """Hand over to the project's .venv when started with another Python.
@@ -185,13 +186,129 @@ def _configure_qt_surface() -> None:
         pass
 
 
-def _start_local_api():
+LOCAL_API_BUS_EVENTS = (
+    "coaching_overlay_show",
+    "coaching_overlay_clear",
+    "coaching_overlay_config",
+    "sensitive_window",
+    "mouse_override",
+    "screen_visibility_changed",
+    "kill_switch_triggered",
+)
+
+
+def _extract_shot_b64(shot: Any) -> Optional[str]:
+    if shot is None:
+        return None
+    if isinstance(shot, Mapping):
+        if not shot.get("ok", True):
+            return None
+        b64 = shot.get("image_b64") or shot.get("screenshot_b64")
+        return str(b64) if b64 else None
+    if not getattr(shot, "ok", False):
+        return None
+    data = getattr(shot, "data", None)
+    if isinstance(data, Mapping):
+        b64 = data.get("image_b64") or data.get("screenshot_b64")
+        if b64:
+            return str(b64)
+    b64 = getattr(shot, "image_b64", None) or getattr(shot, "screenshot_b64", None)
+    return str(b64) if b64 else None
+
+
+def _make_thumbnail_getter():
+    """Return a callable that captures a quick JPEG thumbnail from the active agent browser."""
+    def _get_thumb() -> Optional[str]:
+        try:
+            import asyncio
+            import inspect
+            from nikki.agent import task_runner
+
+            runner = task_runner.peek()
+            if runner is None or not getattr(runner, "active", False):
+                return None
+            adapters = getattr(runner, "adapters", None) or {}
+            browser = adapters.get("browser")
+            if browser is None or not hasattr(browser, "screenshot"):
+                return None
+            fn = browser.screenshot
+            kwargs: dict[str, Any] = {}
+            try:
+                sig = inspect.signature(fn)
+                has_varkw = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+                if has_varkw or "full_page" in sig.parameters:
+                    kwargs["full_page"] = False
+                if has_varkw or "annotate" in sig.parameters:
+                    kwargs["annotate"] = False
+            except (TypeError, ValueError):
+                pass
+            shot = fn(**kwargs)
+            if inspect.isawaitable(shot):
+                loop = asyncio.new_event_loop()
+                try:
+                    shot = loop.run_until_complete(asyncio.wait_for(shot, timeout=2.0))
+                finally:
+                    loop.close()
+            return _extract_shot_b64(shot)
+        except Exception:
+            return None
+
+    return _get_thumb
+
+
+def wire_bus_to_local_api(bus: Any, server: Any) -> bool:
+    """Subscribe LocalAPIServer forwarding handlers onto an EventBus-compatible bus."""
+    if bus is None or server is None:
+        return False
+    app = getattr(server, "app", server)
+    state = getattr(app, "state", None)
+    if state is None:
+        return False
+    attach_bus = getattr(state, "attach_bus", None)
+    if callable(attach_bus):
+        return bool(attach_bus(bus))
+    subscribe = getattr(bus, "subscribe", None)
+    publish_event = getattr(state, "publish_event", None)
+    if not callable(subscribe) or not callable(publish_event):
+        return False
+    seen = getattr(state, "_wired_buses", None)
+    if seen is None:
+        seen = set()
+        state._wired_buses = seen
+    bus_id = id(bus)
+    if bus_id in seen:
+        return False
+    seen.add(bus_id)
+    state.bus = bus
+    state._bus_forwards_overlay = True
+    for ev_name in LOCAL_API_BUS_EVENTS:
+        def _forward(*args: Any, _ev: str = ev_name, **kwargs: Any) -> None:
+            payload: dict[str, Any] = {}
+            if args and isinstance(args[0], Mapping):
+                payload.update(args[0])
+            payload.update(kwargs)
+            payload["type"] = _ev
+            publish_event(payload)
+
+        subscribe(ev_name, _forward)
+    ensure = getattr(state, "ensure_listeners", None)
+    if callable(ensure):
+        subscribe("agent_task", lambda *_a, **_kw: ensure())
+    return True
+
+
+def _start_local_api(bus: Any = None):
     """Start the loopback HTTP/WebSocket control API if enabled, failing gracefully."""
     try:
         from nikki.api.app import start_local_api
 
-        srv = start_local_api()
+        thumb_getter = _make_thumbnail_getter()
+        srv = start_local_api(thumbnail_getter=thumb_getter)
         if srv is not None:
+            if bus is not None:
+                wire_bus_to_local_api(bus, srv)
             print(f"Nikki: local API listening on http://{srv.host}:{srv.port}", flush=True)
         return srv
     except Exception as exc:
@@ -255,7 +372,17 @@ def main() -> None:
 
         ui_splash.step("Getting Nikki ready…", 55)
         api_server = _start_local_api()
+        import nikki.ui.bubble as _bubble_mod
         from nikki.ui.bubble import run
+
+        if api_server is not None and callable(getattr(_bubble_mod, "_wire_bus_to_local_api", None)):
+            _orig_wire = _bubble_mod._wire_bus_to_local_api
+
+            def _wire_with_skydive_events(worker, server, _orig=_orig_wire):
+                _orig(worker, server)
+                wire_bus_to_local_api(getattr(worker, "bus", None), server)
+
+            _bubble_mod._wire_bus_to_local_api = _wire_with_skydive_events
 
         try:
             run()

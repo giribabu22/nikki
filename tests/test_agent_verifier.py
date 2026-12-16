@@ -202,8 +202,8 @@ def test_scroll_hover_wait_and_windows_tools_are_verified(v):
     assert v.step(wact("list_windows"), ok(windows=["notepad"]), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(wact("app_inspect", window="notepad"), ok(summary="Editor"), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(wact("window_manage", app="notepad", action="snap", side="left"), ok(app="notepad", action="snap"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
-    assert v.step(wact("app_hotkey", window="notepad", keys=["ctrl", "s"]), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
-    assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.VERIFIED
+    assert v.step(wact("app_hotkey", window="notepad", keys=["ctrl", "s"]), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
+    assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
     assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=False), ActionClass.INPUT).verdict == Verdict.FAILED
 
 
@@ -348,3 +348,28 @@ def test_package_install_verification(v, adapter):
     assert v.step(act_pkg, ok(manager="pip", package="pytest", exit_code=0, timed_out=False, verified=False), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
     assert v.step(act_pkg, ok(manager="pip", package="pytest"), ActionClass.SYSTEM).verdict == Verdict.UNCERTAIN
     assert v.step(act_pkg, ToolOutcome(False, "fail", {}, "invalid_package"), ActionClass.SYSTEM).verdict == Verdict.FAILED
+
+
+def test_overlay_tools_verification(v):
+    for adapter in ("overlay", "windows"):
+        for tool in (
+            "overlay_circle",
+            "overlay_arrow",
+            "overlay_pointer",
+            "overlay_checklist",
+            "overlay_text",
+            "overlay_style",
+            "overlay_clear",
+        ):
+            res = v.step(AgentAction(adapter, tool, {}), ok(kind="circle"), ActionClass.READ)
+            assert res.verdict == Verdict.VERIFIED, (adapter, tool, res)
+    assert v.step(
+        AgentAction("overlay", "overlay_circle", {}),
+        ToolOutcome(False, "disabled", {}, "overlay_disabled"),
+        ActionClass.READ,
+    ).verdict == Verdict.FAILED
+    assert v.step(
+        AgentAction("overlay", "overlay_text", {}),
+        ok(verified=False, evidence="bad payload"),
+        ActionClass.READ,
+    ).verdict == Verdict.FAILED

@@ -13,25 +13,81 @@ height, d) -- so it is unit-testable; screen_specs() reads the live ones.
 """
 from __future__ import annotations
 
+import sys
+
 Screen = tuple[float, float, float, float, float]
 Rect = tuple[int, int, int, int]
 
 
+def _screen_from_native_rect(rect: tuple[int, int, int, int], dpi_x: int = 96) -> Screen:
+    """Convert a physical monitor rectangle to Nikki's Qt-compatible shape."""
+    left, top, right, bottom = rect
+    scale = max(1.0, float(dpi_x or 96) / 96.0)
+    return (float(left), float(top), float(right - left) / scale, float(bottom - top) / scale, scale)
+
+
+def _native_screen_specs() -> list[Screen]:
+    """Read Windows monitor rectangles/DPI without requiring a Qt instance."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG),
+                        ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+        user32 = ctypes.windll.user32
+        try:
+            shcore = ctypes.windll.shcore
+        except Exception:
+            shcore = None
+        found: list[Screen] = []
+        callback_type = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(RECT), wintypes.LPARAM
+        )
+
+        def visit(hmonitor, _hdc, rect_ptr, _data):
+            rect = rect_ptr.contents
+            dpi_x = ctypes.c_uint(96)
+            dpi_y = ctypes.c_uint(96)
+            if shcore is not None:
+                try:
+                    # MDT_EFFECTIVE_DPI = 0
+                    if shcore.GetDpiForMonitor(hmonitor, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y)) != 0:
+                        dpi_x.value = 96
+                except Exception:
+                    dpi_x.value = 96
+            found.append(_screen_from_native_rect(
+                (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)), int(dpi_x.value)
+            ))
+            return True
+
+        callback = callback_type(visit)
+        if not user32.EnumDisplayMonitors(0, None, callback, 0):
+            return []
+        return found
+    except Exception:
+        return []
+
+
 def screen_specs() -> list[Screen]:
-    """The live screens, or [] without a Qt application (then nothing is
-    converted)."""
+    """Live screens from Qt when available, otherwise native Windows APIs."""
     try:
         from PySide6.QtGui import QGuiApplication
 
-        if QGuiApplication.instance() is None:
-            return []
-        return [
-            (float(s.geometry().x()), float(s.geometry().y()), float(s.geometry().width()),
-             float(s.geometry().height()), float(s.devicePixelRatio()))
-            for s in QGuiApplication.screens()
-        ]
+        if QGuiApplication.instance() is not None:
+            specs = [
+                (float(s.geometry().x()), float(s.geometry().y()), float(s.geometry().width()),
+                 float(s.geometry().height()), float(s.devicePixelRatio()))
+                for s in QGuiApplication.screens()
+            ]
+            if specs:
+                return specs
     except Exception:
-        return []
+        pass
+    return _native_screen_specs()
 
 
 def _screen_for(x: float, y: float, screens: list[Screen]) -> Screen | None:

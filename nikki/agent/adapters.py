@@ -7,6 +7,7 @@ from __future__ import annotations
 import inspect
 from typing import Any, Iterable, Optional, Protocol
 
+from nikki.agent.overlay_tools import OVERLAY_SCHEMAS, OverlayAdapter
 from nikki.agent.schemas import AgentAction, ToolOutcome
 
 FINISH_TOOL = "finish"
@@ -195,6 +196,17 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         },
         ["x", "y"],
     ),
+    "mouse_move": _fn("mouse_move", "Move the cursor to a screen point without clicking.",
+                      {"x": {"type": "integer"}, "y": {"type": "integer"}, "window": {"type": "string"}}, ["x", "y"]),
+    "mouse_right_click": _fn("mouse_right_click", "Right-click a screen point.",
+                      {"x": {"type": "integer"}, "y": {"type": "integer"}, "window": {"type": "string"}}, ["x", "y"]),
+    "mouse_triple_click": _fn("mouse_triple_click", "Triple-click a screen point.",
+                      {"x": {"type": "integer"}, "y": {"type": "integer"}, "window": {"type": "string"}}, ["x", "y"]),
+    "app_scroll": _fn("app_scroll", "Scroll inside a named window.",
+                      {"window": {"type": "string"}, "delta": {"type": "integer"}}, ["window", "delta"]),
+    "app_wait": _fn("app_wait", "Wait up to ten seconds for a named window.",
+                    {"window": {"type": "string"}, "timeout_s": {"type": "number"}}, ["window"]),
+    "screen_info": _fn("screen_info", "Read monitor layout, cursor position and foreground app.", {}, []),
     "mouse_double_click": _fn(
         "mouse_double_click",
         "Double-click at logical screen coordinates (optionally within a target window; asks first under strict policy).",
@@ -274,6 +286,7 @@ LOCAL_SCHEMAS: dict[str, dict] = {
         },
         ["manager", "package"],
     ),
+    **OVERLAY_SCHEMAS,
 }
 
 FINISH_SCHEMA = _fn(
@@ -424,6 +437,7 @@ class WindowsAdapter:
             "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
             "app_snapshot", "app_screenshot",
             "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
+            "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info",
             "clipboard_read", "clipboard_write",
             "shell_exec", "package_install",
         ),
@@ -544,6 +558,7 @@ class WindowsAdapter:
                 "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
                 "app_snapshot", "app_screenshot",
                 "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
+                "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info",
             ):
                 from nikki.agent import apps
 
@@ -636,6 +651,21 @@ class WindowsAdapter:
                     else:
                         msg = f"Screenshot of {label} was empty."
                     return ToolOutcome(True, msg, data)
+                if action.tool in ("mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info"):
+                    window = str(args.get("window") or "")
+                    if action.tool == "screen_info":
+                        data = apps.screen_info()
+                    elif action.tool == "app_wait":
+                        data = apps.app_wait(window, timeout_s=args.get("timeout_s", 10))
+                    elif action.tool == "app_scroll":
+                        data = apps.app_scroll(window, args.get("delta"))
+                    else:
+                        data = getattr(apps, action.tool)(args.get("x"), args.get("y"), window=window)
+                    ok = data.get("ready") is not False
+                    summary = str(data) if action.tool == "screen_info" else (
+                        f"{action.tool} completed." if ok else "The requested window did not appear."
+                    )
+                    return ToolOutcome(ok, summary, data, None if ok else "window_timeout")
                 if action.tool == "mouse_click":
                     btn = "left" if args.get("button") is None else str(args.get("button"))
                     clicks = 1 if args.get("clicks") is None else args.get("clicks")

@@ -23,6 +23,7 @@ import sys
 import sysconfig
 import threading
 import time
+from typing import Any
 
 import numpy as np
 import speech_recognition as sr
@@ -555,6 +556,7 @@ _stop_interrupt_lock = threading.Lock()
 _stop_interrupt_text: str = ""
 _stop_callbacks: list = []
 _stop_monitor = None
+_active_task_monitor = None
 
 
 def wake_word_enabled() -> bool:
@@ -724,6 +726,268 @@ def stop_stop_monitor(timeout: float = 0.2) -> None:
     if _stop_monitor is not None:
         _stop_monitor.stop(timeout=timeout)
         _stop_monitor = None
+
+
+def _invoke_control(fn_name: str, state: Any = None, *args: Any, **kwargs: Any) -> tuple[bool, str] | None:
+    try:
+        from nikki.agent import control
+    except Exception:
+        return None
+    fn = getattr(control, fn_name, None)
+    if not callable(fn):
+        return None
+    try:
+        import inspect
+
+        params = inspect.signature(fn).parameters
+        param_names = list(params.keys())
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        call_kw = {k: v for k, v in kwargs.items() if has_varkw or k in params}
+        if state is not None and param_names and param_names[0] == "state" and "state" not in call_kw:
+            return fn(state, *args, **call_kw)
+        if state is not None and ("state" in params or has_varkw) and "state" not in call_kw:
+            call_kw["state"] = state
+        return fn(*args, **call_kw)
+    except TypeError:
+        try:
+            return fn(*args)
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
+def check_task_interrupt(
+    text: str | None,
+    *,
+    state: Any = None,
+    on_interrupt=None,
+) -> str | None:
+    """Handle fast-path live interrupts ('stop', 'pause', 'undo', 'go_back')
+    while an agent task is running without blocking on _mic_lock."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    kind = follow_up.classify_live_interrupt(raw)
+    if kind is None:
+        return None
+    if kind == "stop":
+        check_stop_interrupt(raw, on_interrupt=on_interrupt, cancel_chains=True)
+        if "everything" in raw.lower() or "all" in raw.lower():
+            _invoke_control("stop_everything", state, via="voice")
+        return "stop"
+    if kind == "pause":
+        _invoke_control("pause", state)
+    elif kind == "undo":
+        res = _invoke_control("undo_last", state)
+        if res is None:
+            try:
+                from nikki.agent import files
+
+                files.undo_last()
+            except Exception:
+                pass
+    elif kind == "go_back":
+        _invoke_control("go_back", state)
+    if on_interrupt is not None:
+        try:
+            on_interrupt(raw)
+        except Exception:
+            pass
+    return kind
+
+
+class ActiveTaskMonitor:
+    """Non-blocking active-task voice monitor backed by ClauseStreamListener.
+
+    Never acquires ``_mic_lock`` when idle (so foreground ``stt.listen()``
+    taps never deadlock or starve), and handles fast-path interrupts
+    ('stop', 'pause', 'undo that', 'go back') as well as mid-task redirects
+    while a TaskRunner task is running.
+    """
+
+    def __init__(
+        self,
+        state: Any = None,
+        *,
+        on_command=None,
+        on_interrupt=None,
+        bus: Any = None,
+        enabled_fn=None,
+        transcribe_fn=None,
+        **listener_kwargs: Any,
+    ) -> None:
+        from nikki.interaction import streaming_stt
+
+        self._state = state
+        self._on_command = on_command
+        self._on_interrupt = on_interrupt
+        self._bus = bus if bus is not None else getattr(state, "bus", None)
+        self._listener = streaming_stt.ClauseStreamListener(
+            on_clause=self._handle_clause,
+            on_interrupt=self._handle_interrupt,
+            bus=self._bus,
+            enabled_fn=enabled_fn,
+            transcribe_fn=transcribe_fn,
+            **listener_kwargs,
+        )
+
+    @property
+    def listener(self):
+        return self._listener
+
+    @property
+    def running(self) -> bool:
+        return self._listener.running
+
+    def _handle_interrupt(self, text: str) -> None:
+        check_task_interrupt(text, state=self._state, on_interrupt=self._on_interrupt)
+
+    def _handle_clause(self, text: str, clause_idx: int, is_final: bool) -> None:
+        if follow_up.is_live_interrupt(text):
+            return
+        if self._on_command is not None:
+            try:
+                self._on_command(text, clause_idx, is_final)
+            except Exception:
+                pass
+            return
+        try:
+            from nikki.agent import control, intents as agent_intents
+
+            if control.active_runner() is None:
+                return
+            if agent_intents.match_steer(text):
+                what, mode = agent_intents._parse_steer(text)
+                if _invoke_control("steer", self._state, what, mode=mode) is None:
+                    _invoke_control("steer", self._state, what)
+                return
+            next_info = agent_intents.match_next_task(text)
+            if next_info is not None:
+                _invoke_control("research_next", self._state, next_info.get("goal") or text, next_info.get("mode") or "after")
+                return
+            if self._state is not None:
+                from nikki.automation import commands
+
+                commands.handle(text, None, self._state, source="voice")
+        except Exception:
+            pass
+
+    def feed_audio_chunk(self, pcm_bytes: bytes, sample_rate: int = 16_000, *, finalize: bool = False):
+        return self._listener.feed_audio_chunk(pcm_bytes, sample_rate=sample_rate, finalize=finalize)
+
+    def start(self) -> bool:
+        return self._listener.start()
+
+    def stop(self) -> None:
+        self._listener.stop()
+
+
+def start_active_task_monitor(
+    state: Any = None,
+    *,
+    on_command=None,
+    on_interrupt=None,
+    bus: Any = None,
+    enabled_fn=None,
+    transcribe_fn=None,
+    **listener_kwargs: Any,
+) -> ActiveTaskMonitor:
+    """Start the non-blocking active-task voice monitor cleanly."""
+    global _active_task_monitor
+    stop_active_task_monitor()
+    mon = ActiveTaskMonitor(
+        state,
+        on_command=on_command,
+        on_interrupt=on_interrupt,
+        bus=bus,
+        enabled_fn=enabled_fn,
+        transcribe_fn=transcribe_fn,
+        **listener_kwargs,
+    )
+    mon.start()
+    _active_task_monitor = mon
+    return mon
+
+
+def stop_active_task_monitor() -> None:
+    global _active_task_monitor
+    if _active_task_monitor is not None:
+        _active_task_monitor.stop()
+        _active_task_monitor = None
+
+
+class WakeWordMonitor:
+    """Continuously listen in short windows for an opt-in wake phrase.
+
+    The monitor owns no command-routing policy.  It only recognizes a phrase,
+    applies the same wake-word/stop filtering as :func:`listen`, and hands the
+    accepted transcript to ``on_wake``.  ``can_listen`` lets the desktop
+    runtime suspend ambient listening while Nikki is speaking, handling a
+    command, or already in a conversation.
+    """
+
+    def __init__(self, on_wake, *, can_listen=None, listen_fn=None, poll_interval_s: float = 0.1) -> None:
+        self._on_wake = on_wake
+        self._can_listen = can_listen or (lambda: True)
+        self._listen_fn = listen_fn
+        self._poll_interval_s = max(0.02, float(poll_interval_s))
+        self._stop = threading.Event()
+        self._listening = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        return bool(self._thread is not None and self._thread.is_alive())
+
+    def start(self) -> "WakeWordMonitor":
+        if not wake_word_enabled() or self.running:
+            return self
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="nikki-wake-word", daemon=True)
+        self._thread.start()
+        return self
+
+    def interrupt(self) -> None:
+        """Release the microphone promptly when an explicit UI job arrives."""
+        if self._listening.is_set():
+            cancel_listen()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._stop.set()
+        self.interrupt()
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+        self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                allowed = bool(self._can_listen())
+            except Exception:
+                allowed = False
+            if not allowed or _mic_lock.locked():
+                self._stop.wait(self._poll_interval_s)
+                continue
+            try:
+                self._listening.set()
+                if self._listen_fn is not None:
+                    heard = self._listen_fn()
+                else:
+                    heard = listen(phrase_time_limit=4.0, timeout=0.8, require_wake_word=True)
+            except Exception:
+                heard = None
+            finally:
+                self._listening.clear()
+            if self._stop.is_set():
+                break
+            if heard:
+                try:
+                    self._on_wake(heard)
+                except Exception:
+                    pass
+            self._stop.wait(self._poll_interval_s)
 
 
 def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None,

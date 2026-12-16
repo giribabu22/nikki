@@ -12,6 +12,8 @@ import urllib.parse
 from collections import deque
 from typing import Any, Optional
 
+from nikki.agent.task_runner import UndoEntry
+
 log = logging.getLogger(__name__)
 
 PERMISSION = "browser_agent"
@@ -65,6 +67,11 @@ RUN_WEB_TASK_TOOL = RUN_TASK_TOOL
 _wired_lock = threading.Lock()
 _wired_state: Any = None
 _speech_listener: Any = None
+_undo_lock = threading.Lock()
+_undo_stack: list[UndoEntry] = []
+_EARLY_LEAD_CONNECTOR = re.compile(r"^(?:and\s+then|and|then|also|after\s+that)\s+", re.IGNORECASE)
+_EARLY_STOP_WORDS = frozenset({"stop", "stop everything", "cancel", "cancel everything", "emergency stop", "abort"})
+_EARLY_UNDO_WORDS = frozenset({"undo", "undo that", "revert that", "go back"})
 
 
 def enabled() -> bool:
@@ -202,9 +209,74 @@ def _install_chip(runner: Any, speaker: Any) -> None:
         log.exception("could not show the task chip")
 
 
+def _resolve_state(state: Any = None) -> Any:
+    return state if state is not None else _wired_state
+
+
+def _overlay_enabled() -> bool:
+    try:
+        from nikki.core import settings
+
+        return settings.get_bool("NIKKI_OVERLAY_ENABLED")
+    except Exception:
+        return True
+
+
+def sync_overlay(state: Any, runner: Any) -> None:
+    if runner is None:
+        return
+    if state is not None and hasattr(runner, "set_bus_publisher"):
+        runner.set_bus_publisher(lambda ev, **kw: _publish(state, ev, **kw))
+    adapters = getattr(runner, "adapters", None)
+    if adapters is None:
+        return
+    if not _overlay_enabled():
+        return
+    try:
+        from nikki.agent.overlay_tools import OverlayAdapter
+    except Exception:
+        return
+    pub = getattr(runner, "_publish_bus", None) or (
+        (lambda ev, **kw: _publish(state, ev, **kw)) if state is not None else None
+    )
+    if "overlay" not in adapters:
+        adapters["overlay"] = OverlayAdapter(bus_publisher=pub)
+    elif pub is not None:
+        ov = adapters["overlay"]
+        for attr in ("_bus_publisher", "bus_publisher"):
+            if hasattr(ov, attr):
+                try:
+                    setattr(ov, attr, pub)
+                except Exception:
+                    pass
+
+
+def _clear_overlays(state: Any = None, runner: Any = None) -> None:
+    if runner is not None:
+        ov = (getattr(runner, "adapters", None) or {}).get("overlay")
+        if ov is not None and callable(getattr(ov, "clear", None)):
+            try:
+                ov.clear()
+            except Exception:
+                log.warning("couldn't clear overlay adapter")
+    _publish(_resolve_state(state), "coaching_overlay_clear")
+
+
+def _visibility_info(goal: str, kind: Optional[str], domain: str) -> tuple[str, str]:
+    short = str(goal or "").strip()[:80]
+    if kind == "research" or domain == "web":
+        return "browser", f"Browser task: {short}"
+    if domain in ("apps", "hybrid"):
+        return "desktop", f"Desktop task: {short}"
+    if domain == "files":
+        return "files", f"File task: {short}"
+    return "agent", short
+
+
 def _wire(state: Any, runner: Any) -> None:
     global _wired_state, _speech_listener
     with _wired_lock:
+        sync_overlay(state, runner)
         if _wired_state is state and _speech_listener is not None:
             return
         from nikki.agent import approvals
@@ -309,6 +381,8 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     except Exception as exc:
         log.exception("could not start agent task")
         return False, f"I couldn't start that task ({type(exc).__name__})."
+    vis_source, vis_detail = _visibility_info(goal, kind, domain)
+    _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=vis_detail)
     if kind == "research":
         return True, "On it. I'll look that up in my browser and tell you what I find."
     if domain == "files":
@@ -380,14 +454,18 @@ def resume_task(task_id: str = "", state: Any = None) -> tuple[bool, str]:
     except Exception as exc:
         log.exception("could not resume agent task")
         return False, f"I couldn't resume that task ({type(exc).__name__})."
+    vis_source, _ = _visibility_info(goal, kind, _goal_domain(goal))
+    _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=f"Resumed: {goal[:70]}")
     return True, f"Resuming '{goal}'."
 
 
-def stop() -> tuple[bool, str]:
+def stop(state: Any = None) -> tuple[bool, str]:
     runner = active_runner()
     if runner is None:
         return False, "I'm not working on a task right now."
     runner.cancel()
+    _clear_overlays(state, runner)
+    _publish(_resolve_state(state), "screen_visibility_changed", live=False, source="agent", detail="Task stopped")
     return True, "Stopping the task."
 
 
@@ -438,7 +516,11 @@ def restart_browser_helper() -> bool:
     return _close_browser_later(runner)
 
 
-def stop_everything(via: str = "voice") -> tuple[bool, str]:
+def stop_everything(state: Any = None, via: str = "unknown") -> tuple[bool, str]:
+    if isinstance(state, str) and via == "unknown":
+        via = state
+        state = None
+    target_state = _resolve_state(state)
     runner = _runner(create=False)
     with _queue_lock:
         _queue.clear()
@@ -449,6 +531,9 @@ def stop_everything(via: str = "voice") -> tuple[bool, str]:
     expired = _expire_pending(runner) if runner is not None else 0
     if runner is not None:
         _close_browser_later(runner)
+    _clear_overlays(target_state, runner)
+    _publish(target_state, "kill_switch_triggered", via=via)
+    _publish(target_state, "screen_visibility_changed", live=False, source="stop_everything", detail=f"Stopped via {via}")
     from nikki.core import audit
 
     audit.record("control", "stop_everything", actor=via, risk="low", outcome="stopped",
@@ -494,8 +579,10 @@ _queue_lock = threading.Lock()
 def _task_finished(state: Any, runner: Any) -> None:
     if runner.task_id:
         _finished_at[runner.task_id] = time.monotonic()
+    _clear_overlays(state, runner)
     with _queue_lock:
         if not _queue:
+            _publish(state, "screen_visibility_changed", live=False, source="agent", detail="Task finished")
             return
         goal, kind = _queue.popleft()
     threading.Thread(target=_start_queued, args=(state, runner, goal, kind), daemon=True,
@@ -575,15 +662,159 @@ def open_link(state: Any, which: Any) -> tuple[bool, str]:
     return True, f"Opening {where} for '{goal}'. I'll tell you what it says."
 
 
-def steer(text: str) -> tuple[bool, str]:
+def steer(text: str, state: Any = None, *, mode: str = "append") -> tuple[bool, str]:
     runner = active_runner()
     if runner is None:
         return False, "I'm not working on a task right now."
-    if getattr(runner, "task_type", "") == "research":
-        return False, "I'm reading pages for research and can't change course mid-way. Say 'stop the task', then tell me what you want."
-    if not runner.steer(text):
+    steer_mode = "redirect" if str(mode or "").strip().lower() == "redirect" else "append"
+    try:
+        accepted = bool(runner.steer(text, mode=steer_mode))
+    except TypeError:
+        accepted = bool(runner.steer(text))
+    if not accepted:
         return False, "I couldn't pass that on to the task."
-    return True, "Okay, doing that next."
+    return True, ("Okay, redirecting the task now." if steer_mode == "redirect" else "Okay, doing that next.")
+
+
+def push_undo(entry: UndoEntry) -> None:
+    with _undo_lock:
+        _undo_stack.append(entry)
+        if len(_undo_stack) > 50:
+            del _undo_stack[:-50]
+
+
+def undo_last(state: Any = None) -> tuple[bool, str]:
+    from nikki.agent import files
+    from nikki.core import audit
+
+    target_state = _resolve_state(state)
+    runner = recent_runner() or _runner(create=False)
+    entry: Optional[UndoEntry] = None
+
+    if runner is not None and getattr(runner, "undo_stack", None):
+        entry = runner.pop_undo() if hasattr(runner, "pop_undo") else runner.undo_stack.pop()
+    else:
+        with _undo_lock:
+            if _undo_stack:
+                entry = _undo_stack.pop()
+
+    if entry is None:
+        if files.undo_history():
+            ok, msg = files.undo_last()
+            audit.record("control", "undo_last", actor="user", risk="low", outcome="undone" if ok else "failed", detail="file_history")
+            _publish(target_state, "agent_undo", kind="file", ok=ok, message=msg)
+            return ok, msg
+        return False, "Nothing recent to undo."
+
+    if not entry.reversible:
+        msg = entry.description or f"The last action ({entry.tool}) can't be undone automatically."
+        return False, msg
+
+    if entry.kind == "file":
+        ok, msg = files.undo_last()
+        audit.record("control", "undo_last", actor="user", risk="low", outcome="undone" if ok else "failed", detail=f"file:{entry.tool}")
+        _publish(target_state, "agent_undo", kind="file", ok=ok, message=msg)
+        return ok, msg
+
+    if entry.kind == "browser":
+        adp_name = str((entry.args or {}).get("adapter") or "browser")
+        adapters = getattr(runner, "adapters", None) or {}
+        adapter = adapters.get(adp_name) or adapters.get("browser") or adapters.get("user_browser")
+        back_tool = "mybrowser_back" if getattr(adapter, "name", "") == "user_browser" else "browser_back"
+        if adapter is not None and callable(getattr(adapter, "call", None)):
+            from nikki.agent.schemas import AgentAction
+
+            try:
+                outcome = adapter.call(AgentAction(getattr(adapter, "name", adp_name), back_tool, {}))
+            except Exception:
+                outcome = None
+            if outcome is not None and getattr(outcome, "ok", False):
+                if runner is not None and getattr(runner, "active", False) and hasattr(runner, "steer"):
+                    try:
+                        runner.steer("User undid the last step; went back one page.", mode="append")
+                    except TypeError:
+                        runner.steer("User undid the last step; went back one page.")
+                msg = "Went back to the previous page."
+                audit.record("control", "undo_last", actor="user", risk="low", outcome="undone", detail=f"browser:{entry.tool}")
+                _publish(target_state, "agent_undo", kind="browser", ok=True, message=msg)
+                return True, msg
+        if runner is not None and getattr(runner, "active", False):
+            return steer("Go back to the previous page.", state=target_state, mode="redirect")
+        return False, "I couldn't go back in the browser."
+
+    if entry.kind == "desktop":
+        if entry.tool not in ("app_type", "app_send_keys"):
+            return False, f"The last action ({entry.tool}) can't be undone automatically."
+        target = str(entry.window or "").strip()
+        if not target:
+            return False, "I don't know which window to undo in."
+        from nikki.agent import apps
+        from nikki.agent.browser_session import AgentError
+
+        try:
+            res = apps.app_hotkey(target, ["ctrl", "z"])
+        except AgentError as exc:
+            return False, exc.message
+        except Exception as exc:
+            return False, f"Couldn't undo in {target} ({type(exc).__name__})."
+        ok = bool(res.get("sent") or res.get("verified"))
+        msg = f"Undid the last edit in {target}." if ok else f"Couldn't undo in {target}."
+        audit.record("control", "undo_last", actor="user", risk="low", outcome="undone" if ok else "failed", detail=f"desktop:{target}")
+        _publish(target_state, "agent_undo", kind="desktop", ok=ok, message=msg)
+        return ok, msg
+
+    return False, f"I don't know how to undo {entry.tool}."
+
+
+def prewarm(state: Any = None) -> None:
+    try:
+        runner = _runner(create=True)
+        sync_user_browser(runner)
+        if state is not None:
+            _wire(state, runner)
+        else:
+            sync_overlay(None, runner)
+        from nikki.agent import policy_file
+
+        policy_file.load()
+    except Exception:
+        log.debug("control.prewarm skipped an optional step", exc_info=True)
+
+
+def early_start_or_append(
+    state: Any,
+    clause: str,
+    *,
+    finalize: bool = False,
+    source: str = "voice",
+) -> tuple[bool, str]:
+    raw = str(clause or "").strip(" .?!")
+    runner = active_runner()
+    if not raw:
+        if finalize and runner is not None:
+            return True, ""
+        return False, "What should I do?"
+
+    low = raw.lower()
+    if low in _EARLY_STOP_WORDS:
+        return stop_everything(state, via=source)
+    if low in _EARLY_UNDO_WORDS and runner is not None:
+        return undo_last(state)
+
+    if runner is not None:
+        cleaned = _EARLY_LEAD_CONNECTOR.sub("", raw).strip(" .?!") or raw
+        ok, msg = steer(cleaned, state=state, mode="append")
+        if ok:
+            _publish(state, "early_clause", clause=cleaned, mode="append", finalize=finalize, source=source)
+        return ok, msg
+
+    if not finalize and len(raw.split()) < 2:
+        return False, ""
+
+    ok, msg = start(state, raw)
+    if ok:
+        _publish(state, "early_clause", clause=raw, mode="start", finalize=finalize, source=source)
+    return ok, msg
 
 
 def go_back(state: Any) -> tuple[bool, str]:

@@ -209,3 +209,27 @@ def test_phase5_package_install_spec_and_schema():
     assert reg.allowed("package_install", {"win_control": True})
     assert "package_install" in LOCAL_SCHEMAS
     assert "package_install" in WindowsAdapter().local
+
+
+def test_overlay_tools_specs_registered():
+    from nikki.agent.adapters import LOCAL_SCHEMAS, OVERLAY_SCHEMAS
+
+    expected = (
+        "overlay_circle",
+        "overlay_arrow",
+        "overlay_pointer",
+        "overlay_checklist",
+        "overlay_text",
+        "overlay_style",
+        "overlay_clear",
+    )
+    for name in expected:
+        spec = reg.get(name)
+        assert spec is not None, name
+        assert spec.adapter == "overlay"
+        assert spec.action_class == ActionClass.READ
+        assert spec.permission == "none"
+        assert spec.risk == reg.LOW
+        assert reg.allowed(name, {}) is True
+        assert name in OVERLAY_SCHEMAS and name in LOCAL_SCHEMAS
+    assert set(reg.names("overlay")) == set(expected)

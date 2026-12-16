@@ -310,15 +310,31 @@ def recent() -> list[dict]:
         return [dict(e) for e in reversed(_recent)]
 
 
+_ALWAYS_FAST_INTENTS = frozenset({
+    "STOP_EVERYTHING",
+    "AGENT_STOP",
+    "AGENT_PAUSE",
+    "AGENT_RESUME",
+    "AGENT_TAKE_CONTROL",
+    "AGENT_GO_BACK",
+    "AGENT_STEER",
+    "AGENT_NEXT_TASK",
+})
+
+
 def pre_route(lowered: str) -> Optional[str]:
-    from nikki.agent import goals
+    from nikki.agent import goals, intents as agent_intents
     from nikki.ai import social_cues
     from nikki.automation import commands
     from nikki.core.intents import REGISTRY
 
+    if agent_intents.match_quick_control(lowered) is not None:
+        return "fast"
     matched = REGISTRY.match(lowered)
     if matched is not None and not commands._keyword_overreach(lowered):
         name = matched[0].name
+        if name in _ALWAYS_FAST_INTENTS:
+            return "fast"
         if name not in commands._CHAT_INTENTS and (
             len(lowered.split()) <= 3 or commands._closest_command(lowered, cutoff=0.9) is not None
         ):
@@ -513,12 +529,29 @@ def _ask_first(
     tts.say(question)
 
 
+_WEB_LINK_TARGET_RE = re.compile(
+    r"^\s*(?:it|that|this|link|result|page|article|site|website|tab|"
+    r"(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)?)\s+(?:link|result|one|page|tab))?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_dangling_web_open(step: Plan, raw_args: dict[str, Any]) -> bool:
+    if step.intent != "OPEN_APP" and step.tool != "open_app":
+        return False
+    target = str(raw_args.get("app_name") or "").strip()
+    if not target:
+        cmd_tail = re.sub(r"^(?:open|launch|start)(?:\s+|$)", "", step.command.strip(), flags=re.IGNORECASE).strip()
+        target = cmd_tail
+    return bool(_WEB_LINK_TARGET_RE.match(target))
+
+
 def plan_all(spoken_text: str, decision: Decision) -> list[Plan]:
     if decision.kind != "tool":
         return [Plan("chat")]
     from nikki.core.intents import REGISTRY
 
-    plans, seen = [], set()
+    plans, seen, raw_steps = [], set(), []
     for i, (tool, args) in enumerate(decision.steps()):
         step = plan(spoken_text, Decision("tool", tool, args))
         if i and step.action == "run" and needs_asking(REGISTRY.get(step.intent)) \
@@ -528,6 +561,23 @@ def plan_all(spoken_text: str, decision: Decision) -> list[Plan]:
         if key not in seen:
             seen.add(key)
             plans.append(step)
+            raw_steps.append(dict(args or {}))
+
+    if any(_is_task_step(p) for p in plans) and any(
+        _is_dangling_web_open(p, raw) for p, raw in zip(plans, raw_steps)
+    ):
+        goal_text = spoken_text.strip() or _step_goal(next(p for p in plans if _is_task_step(p)))
+        merged_args = {"goal": goal_text, "kind": "interactive"}
+        action = "ask" if any(p.action == "ask" for p in plans) else "run"
+        return [
+            Plan(
+                action=action,
+                intent="AGENT_TASK",
+                command=command_for("run_task", merged_args) or goal_text,
+                tool="run_task",
+                args=merged_args,
+            )
+        ]
     return plans
 
 

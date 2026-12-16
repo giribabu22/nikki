@@ -298,8 +298,8 @@ def _browser(action: AgentAction, element: Optional[Mapping[str, Any]], ctx: Pol
     return _activation(element, page_url, policy, "Clicking")
 
 
-_READ_DESKTOP_TOOLS = frozenset({"list_windows", "app_inspect", "app_snapshot", "app_screenshot"})
-_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"})
+_READ_DESKTOP_TOOLS = frozenset({"list_windows", "app_inspect", "app_snapshot", "app_screenshot", "app_wait", "screen_info"})
+_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"})
 _MOUSE_BUTTONS = frozenset({"left", "right", "middle"})
 _SENSITIVE_CHROME_STEMS = frozenset({
     "consent", "logonui", "credentialuibroker", "lockapp", "taskmgr", "regedit",
@@ -372,7 +372,7 @@ def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], p
         coords = (_valid_coord(args.get("x1")), _valid_coord(args.get("y1")), _valid_coord(args.get("x2")), _valid_coord(args.get("y2")))
         if any(c is None for c in coords):
             return _never("Mouse drag requires valid non-negative x1, y1, x2, y2 coordinates.", "invalid_coords")
-    else:
+    elif action.tool != "app_scroll":
         x, y = _valid_coord(args.get("x")), _valid_coord(args.get("y"))
         if x is None or y is None:
             return _never("Mouse action requires valid non-negative x and y coordinates.", "invalid_coords")
@@ -380,7 +380,9 @@ def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], p
         btn = str(args.get("button") or "").lower()
         if btn not in _MOUSE_BUTTONS:
             return _never(f"Unsupported mouse button '{btn}'.", "invalid_coords")
-    if action.tool == "mouse_scroll":
+    if action.tool == "app_scroll" and not str(args.get("window") or "").strip():
+        return _never("App scroll requires a named window.", "no_window")
+    if action.tool in ("mouse_scroll", "app_scroll"):
         delta = args.get("delta")
         if delta is None or isinstance(delta, bool):
             return _never("Mouse scroll requires a numeric delta.", "invalid_coords")
@@ -677,6 +679,8 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
         if action.tool == "clipboard_read":
             return _allow(ActionClass.READ, "Reading the clipboard.", "clipboard_read")
         return _allow(ActionClass.INPUT, "Copying text to the clipboard.", "clipboard_write")
+    if action.tool.startswith("overlay_"):
+        return _overlay(action)
     from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
 
     from nikki.agent import tool_registry
@@ -754,6 +758,17 @@ def _user_browser(action: AgentAction, element: Optional[Mapping[str, Any]], pol
     return _never(f"'{tool}' isn't a tool for your browser.", "unknown_tool")
 
 
+def _overlay(action: AgentAction) -> PolicyDecision:
+    from nikki.agent.overlay_tools import OVERLAY_SCHEMAS, validate_overlay_args
+
+    if action.tool not in OVERLAY_SCHEMAS:
+        return _never(f"'{action.tool}' isn't an overlay tool.", "unknown_tool")
+    ok, err_code, err_msg = validate_overlay_args(action.tool, action.args or {})
+    if not ok:
+        return _never(err_msg, err_code)
+    return _allow(ActionClass.READ, f"Showing visual guidance ({action.tool}).", action.tool)
+
+
 def classify(
     action: AgentAction,
     element: Optional[Mapping[str, Any]] = None,
@@ -774,6 +789,8 @@ def classify(
         return _shell(action, pol)
     if action.adapter == "user_browser":
         return _user_browser(action, element, pol)
+    if action.adapter == "overlay":
+        return _overlay(action)
     return _never(f"'{action.adapter}' isn't an agent adapter.", "unknown_tool")
 
 

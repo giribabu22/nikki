@@ -1,9 +1,9 @@
-"""Floating desktop pet / tap-to-talk bubble. This is now Nikki's only entry
-point -- the old console wake-word loop (always-listening, which is why the
-mic indicator used to flicker on/off every few seconds) is gone. The mic
-only opens for the few seconds after you tap the pet; everything else it
-does (wandering, blinking, mood, idle remarks) is purely visual/audio output,
-never something that opens the microphone.
+"""Floating desktop pet and voice entry point.
+
+Tap-to-talk remains the privacy-preserving default.  When
+``NIKKI_WAKE_WORD`` is enabled, a cooperative background listener also accepts
+"Hey Nikki" commands and feeds them through the exact same serialized command
+and policy path as taps and typed requests.
 
 The pet:
   - roams the screen on its own: mostly shuffles between the two bottom
@@ -112,6 +112,7 @@ from nikki.ui.ui_reactions import ReactionsMixin
 from nikki.ui.ui_shared import _ANIM_TICK_MS
 from nikki.ui.ui_debug_hud import DebugHUD
 from nikki.ui.ui_director import DirectorMixin
+from nikki.ui.ui_coaching_overlay import CoachingOverlay
 from nikki.ui.ui_gaze_calibration import GazeCalibrationOverlay
 from nikki.ui import ui_setup
 from nikki.ui.ui_interview_dashboard import InterviewPage
@@ -149,6 +150,37 @@ _TOP_CHECK_MS = 2000
 _TYPED_LOCK = threading.Lock()
 
 
+def _safe_bool_setting(name: str, default: bool) -> bool:
+    try:
+        from nikki.core import settings as _settings
+
+        if name in _settings.SETTINGS:
+            return _settings.get_bool(name)
+    except Exception:
+        pass
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _stop_everything_compat(control_mod, state, via: str) -> tuple[bool, str]:
+    stop_fn = getattr(control_mod, "stop_everything", None)
+    if not callable(stop_fn):
+        return False, ""
+    try:
+        sig = inspect.signature(stop_fn)
+        params = list(sig.parameters.values())
+        if "state" in sig.parameters or len(params) >= 2:
+            return stop_fn(state, via=via)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return stop_fn(via=via)
+    except TypeError:
+        return stop_fn(state, via=via)
+
+
 def _unmute_for_user(state) -> None:
     """Tapping or typing is the user asking to talk, so it lifts a mute or
     focus timer -- except a meeting's mute, which holds until the meeting
@@ -176,6 +208,12 @@ class BrowserWorker:
         self._question_pending = False
         self._barge_in_pending = False
         self._listening = False
+        self._wake_idle = threading.Event()
+        self._wake_idle.set()
+        self.wake_monitor = stt.WakeWordMonitor(
+            self._on_wake_phrase,
+            can_listen=self._can_listen_for_wake_word,
+        )
         tts.add_said_listener(self.state.record_spoken)
         self.state.gestures.attach_bus(bus)
         self.state.hand_play.attach_bus(bus)
@@ -237,6 +275,12 @@ class BrowserWorker:
         self._thread.start()
 
     def submit_tap(self) -> None:
+        wake_idle = getattr(self, "_wake_idle", None)
+        if wake_idle is not None:
+            wake_idle.clear()
+        wake_monitor = getattr(self, "wake_monitor", None)
+        if wake_monitor is not None:
+            wake_monitor.interrupt()
         self._jobs.put(("tap",))
 
     def submit_typed(self, phrase: str) -> None:
@@ -245,12 +289,21 @@ class BrowserWorker:
         meantime (_typed_pending), and the typed line runs next. Typed and
         spoken turns share one conversation history, so switching between
         them mid-conversation loses nothing."""
+        if not isinstance(phrase, str) or not phrase.strip():
+            return
         _unmute_for_user(self.state)
+        self._last_input_mode = "typed"
         with _TYPED_LOCK:
             self._typed_waiting = getattr(self, "_typed_waiting", 0) + 1
         if tts.is_speaking() or tts.is_busy():
             tts.stop_speaking(source="typed")
         stt.cancel_listen()
+        wake_idle = getattr(self, "_wake_idle", None)
+        if wake_idle is not None:
+            wake_idle.clear()
+        wake_monitor = getattr(self, "wake_monitor", None)
+        if wake_monitor is not None:
+            wake_monitor.interrupt()
         self._jobs.put(("command", phrase, "typed"))
 
     def _typed_pending(self) -> bool:
@@ -263,7 +316,34 @@ class BrowserWorker:
         just skipping the initial mic listen that would normally produce
         it. Any follow-up listening the command itself does (a game asking
         for your next move) goes through the real mic, same as always."""
+        wake_idle = getattr(self, "_wake_idle", None)
+        if wake_idle is not None:
+            wake_idle.clear()
+        wake_monitor = getattr(self, "wake_monitor", None)
+        if wake_monitor is not None:
+            wake_monitor.interrupt()
         self._jobs.put(("command", phrase))
+
+    def _can_listen_for_wake_word(self) -> bool:
+        return bool(
+            self._wake_idle.is_set()
+            and not self._typed_pending()
+            and not self._listening
+            and not self._in_conversation
+            and not tts.is_busy()
+            and not tts.is_speaking()
+        )
+
+    def _on_wake_phrase(self, phrase: str) -> None:
+        """Route ambient wake speech through the normal serialized worker."""
+        self._wake_idle.clear()
+        if follow_up.is_stop_interrupt(phrase):
+            return
+        command = follow_up.strip_wake_word(phrase)
+        if command:
+            self._jobs.put(("command", command))
+        else:
+            self._jobs.put(("tap",))
 
     def submit_tick(self) -> None:
         """The 60 s timer. The browser steps queue like any job, but everything
@@ -329,7 +409,12 @@ class BrowserWorker:
             self.bus.publish("state_changed", status="idle")
         else:
             self._wait_for_ui_ready()
-            self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
+            if follow_up.wake_word_enabled():
+                self.orchestrator.perform("Hi! I'm here -- say Hey Nikki whenever you need me.", "happy")
+            else:
+                self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
+
+        self.wake_monitor.start()
 
         while True:
             kind, *rest = self._jobs.get()
@@ -337,6 +422,7 @@ class BrowserWorker:
                 break
             self._run_job(browser, kind, rest)
 
+        self.wake_monitor.stop()
         self.state.gestures.stop()
         self.state.hand_play.stop()
         self.music.stop()
@@ -419,6 +505,9 @@ class BrowserWorker:
         finally:
             trace.end()
             tts.clear_interrupt()
+            wake_idle = getattr(self, "_wake_idle", None)
+            if wake_idle is not None:
+                wake_idle.set()
 
     def _track_meeting(self, joined: str | None) -> None:
         """M2: keeps state.meeting on the scheduled meeting in progress, so
@@ -749,7 +838,16 @@ class BrowserWorker:
 
     def _listen_once(self, timeout: float) -> str | None:
         self._listening = True
+        self._last_input_mode = "voice"
         self.bus.publish("state_changed", status="listening")
+        if _safe_bool_setting("NIKKI_STREAM_CLAUSES", True):
+            try:
+                from nikki.agent import control as agent_control
+
+                if hasattr(agent_control, "prewarm"):
+                    agent_control.prewarm(self.state)
+            except Exception:
+                pass
         self.level_meter.start()
         handoff = voice_interrupt.claim_handoff()
         try:
@@ -823,7 +921,8 @@ class BrowserWorker:
         finally:
             self._in_conversation = False
             self._barge_in_pending = False
-            self.bus.publish("state_changed", status="idle")
+            if not self._typed_pending():
+                self.bus.publish("state_changed", status="idle")
 
     def _propose_weekly_review(self) -> None:
         """P6.7: once per ISO week, Sunday evening: what the week added up to,
@@ -1150,7 +1249,12 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         worker.bus.subscribe("behavior_mode", self._refresh_tray_tooltip)
 
         self._speech = SpeechBubble()
-        self._chat_bar = QuickChatBar(on_submit=self.worker.submit_typed)
+        self._chat_bar = QuickChatBar(
+            on_submit=self.worker.submit_typed,
+            on_voice_toggle=self._toggle_voice_from_chat_bar,
+        )
+        worker.bus.subscribe("state_changed", lambda status="idle", **_: self._sync_chat_bar_voice(status=status))
+        worker.bus.subscribe("mute_changed", lambda **_kw: self._sync_chat_bar_voice())
         self._last_shown_speech: str | None = None
         self._performance_mood: str | None = None
         self._debug_hud = DebugHUD() if debug_log.ENABLED else None
@@ -1316,6 +1420,23 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         self._gaze_overlay = GazeCalibrationOverlay()
         worker.bus.subscribe("gaze_calibration_target", self._gaze_overlay.show_target)
         worker.bus.subscribe("gaze_calibration_done", self._on_gaze_calibration_done)
+        self._coaching_overlay = CoachingOverlay()
+        worker.bus.subscribe("coaching_overlay_show", self._coaching_overlay.show_item)
+        worker.bus.subscribe("coaching_overlay_clear", self._coaching_overlay.clear_items)
+        worker.bus.subscribe("coaching_overlay_config", self._coaching_overlay.apply_config)
+        worker.bus.subscribe("kill_switch_triggered", self._coaching_overlay.on_kill_switch)
+        worker.bus.subscribe("hud_pin_changed", self._on_hud_pin_changed)
+        self._double_esc_monitor = self._init_double_esc_monitor()
+        self._clause_listener = self._init_clause_listener()
+        self._live_controls_started = False
+        self._task_stream_active = False
+        worker.bus.subscribe("agent_task", self._on_bus_clause_gate)
+        worker.bus.subscribe("everyday_steps", self._on_bus_clause_gate)
+        worker.bus.subscribe("state_changed", self._on_bus_clause_gate)
+        worker.bus.subscribe("mute_changed", self._on_bus_clause_gate)
+        worker.bus.subscribe("kill_switch_triggered", self._on_bus_clause_gate)
+        if _safe_bool_setting("NIKKI_HUD_PINNED", False):
+            self._on_hud_pin_changed(pinned=True)
         worker.bus.subscribe("accessibility_changed", self._sync_accessibility_ui)
         worker.bus.subscribe("open_accessibility_wizard", lambda **_k: self._show_accessibility_wizard())
         worker.bus.subscribe("open_model_downloader", lambda **_k: self._show_model_downloader())
@@ -1368,6 +1489,222 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         user's "calibrate my eyes", so spoken now, not via the agenda."""
         self._gaze_overlay.finish()
         threading.Thread(target=tts.say, args=(_gaze_calibration_line(ok, reason),), daemon=True).start()
+
+    def _sync_chat_bar_voice(self, status: str | None = None) -> None:
+        chat_bar = getattr(self, "_chat_bar", None)
+        if chat_bar is None or not hasattr(chat_bar, "set_voice_active"):
+            return
+        cur_status = status if isinstance(status, str) else getattr(self, "status", "idle")
+        muted = bool(getattr(getattr(self.worker, "state", None), "muted", False))
+        chat_bar.set_voice_active(cur_status == "listening", muted=muted)
+
+    def _toggle_voice_from_chat_bar(self) -> None:
+        if getattr(self.worker, "_listening", False):
+            stt.finish_listen()
+            return
+        if tts.is_speaking() or tts.is_busy():
+            tts.stop_speaking(source="tap")
+        _unmute_for_user(self.worker.state)
+        if getattr(self, "status", "idle") == "idle":
+            self._on_tapped()
+        else:
+            self.worker.submit_tap()
+
+    def _on_hud_pin_changed(self, pinned: bool = False, **_ignored) -> None:
+        try:
+            from nikki.ui import ui_task_chip
+
+            ui_task_chip.sync_pinned_hud(bool(pinned))
+        except Exception:
+            pass
+
+    def _on_double_esc(self) -> None:
+        try:
+            from nikki.agent import control as agent_control
+
+            _ok, msg = _stop_everything_compat(agent_control, self.worker.state, "double_esc")
+        except Exception:
+            msg = ""
+        overlay = getattr(self, "_coaching_overlay", None)
+        if overlay is not None:
+            if hasattr(self, "_ui_dispatch"):
+                try:
+                    self._ui_dispatch.emit(overlay.on_kill_switch)
+                except RuntimeError:
+                    overlay.on_kill_switch()
+            else:
+                overlay.on_kill_switch()
+        if msg:
+            threading.Thread(target=tts.say, args=(msg,), daemon=True).start()
+
+    def _init_double_esc_monitor(self):
+        try:
+            from nikki.interaction.kill_hotkey import DoubleEscMonitor
+        except Exception:
+            return None
+        try:
+            monitor = DoubleEscMonitor(
+                on_trigger=self._on_double_esc,
+                window_ms=400,
+                enabled_fn=lambda: _safe_bool_setting("NIKKI_DOUBLE_ESC_KILL", True),
+            )
+            app = QApplication.instance()
+            if app is not None and hasattr(monitor, "install_qt_filter"):
+                monitor.install_qt_filter(app)
+            return monitor
+        except Exception:
+            return None
+
+    def _on_streaming_clause(self, text: str, clause_idx: int = 0, is_final: bool = False) -> None:
+        cleaned = str(text or "").strip()
+        if not cleaned or not _safe_bool_setting("NIKKI_STREAM_CLAUSES", True):
+            return
+        state = getattr(self.worker, "state", None)
+        if state is not None and getattr(state, "muted", False):
+            return
+        is_int = getattr(follow_up, "is_live_interrupt", None)
+        if callable(is_int) and is_int(cleaned):
+            return
+        try:
+            from nikki.agent import control as agent_control
+
+            has_active = hasattr(agent_control, "active_runner") and agent_control.active_runner() is not None
+            if not has_active and follow_up.wake_word_enabled() and clause_idx == 0:
+                if not follow_up.matches_wake_word(cleaned):
+                    return
+                cleaned = follow_up.strip_wake_word(cleaned).strip()
+                if not cleaned:
+                    return
+            if clause_idx == 0 and hasattr(agent_control, "prewarm"):
+                agent_control.prewarm(state)
+            if hasattr(agent_control, "early_start_or_append"):
+                agent_control.early_start_or_append(state, cleaned, finalize=bool(is_final), source="voice")
+                return
+        except Exception:
+            pass
+        if is_final:
+            self.worker.submit_command(cleaned)
+
+    def _on_streaming_interrupt(self, text: str) -> None:
+        raw = str(text or "").strip()
+        if not raw:
+            return
+        state = getattr(self.worker, "state", None)
+        try:
+            from nikki.agent import control as agent_control
+        except Exception:
+            return
+        classify = getattr(follow_up, "classify_live_interrupt", None)
+        kind = classify(raw) if callable(classify) else None
+        if kind == "stop":
+            _stop_everything_compat(agent_control, state, "voice_stream")
+        elif kind == "pause" and hasattr(agent_control, "pause"):
+            agent_control.pause()
+        elif kind == "undo" and hasattr(agent_control, "undo_last"):
+            agent_control.undo_last(state)
+        elif kind == "go_back" and hasattr(agent_control, "go_back"):
+            agent_control.go_back(state)
+        elif kind is None:
+            cmd = raw.lower()
+            if any(w in cmd for w in ("stop", "cancel", "abort")):
+                _stop_everything_compat(agent_control, state, "voice_stream")
+            elif "pause" in cmd and hasattr(agent_control, "pause"):
+                agent_control.pause()
+            elif ("undo" in cmd or "revert" in cmd) and hasattr(agent_control, "undo_last"):
+                agent_control.undo_last(state)
+            elif "go back" in cmd and hasattr(agent_control, "go_back"):
+                agent_control.go_back(state)
+
+    def _init_clause_listener(self):
+        try:
+            from nikki.interaction.streaming_stt import ClauseStreamListener
+        except Exception:
+            return None
+        try:
+            return ClauseStreamListener(
+                on_clause=self._on_streaming_clause,
+                on_interrupt=self._on_streaming_interrupt,
+                bus=getattr(self.worker, "bus", None),
+                enabled_fn=lambda: _safe_bool_setting("NIKKI_STREAM_CLAUSES", True),
+            )
+        except Exception:
+            return None
+
+    def _should_stream_clauses(self) -> bool:
+        if not _safe_bool_setting("NIKKI_STREAM_CLAUSES", True):
+            return False
+        state = getattr(self.worker, "state", None)
+        if state is not None and getattr(state, "muted", False):
+            return False
+        if follow_up.wake_word_enabled():
+            return True
+        if getattr(self.worker, "_listening", False) or getattr(self.worker, "_in_conversation", False):
+            return True
+        if getattr(self, "_task_stream_active", False):
+            return True
+        try:
+            from nikki.agent import control as agent_control
+
+            if hasattr(agent_control, "active_runner") and agent_control.active_runner() is not None:
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _on_bus_clause_gate(self, **payload) -> None:
+        ev_type = payload.get("type")
+        if ev_type == "started":
+            self._task_stream_active = True
+        elif ev_type == "finished" or "via" in payload:
+            self._task_stream_active = False
+        elif ev_type in ("step", "progress", "approval"):
+            self._task_stream_active = True
+        self.sync_clause_listener()
+
+    def sync_clause_listener(self) -> None:
+        listener = getattr(self, "_clause_listener", None)
+        if listener is None or not getattr(self, "_live_controls_started", False):
+            return
+        try:
+            if self._should_stream_clauses():
+                if not getattr(listener, "running", False):
+                    listener.start()
+            elif getattr(listener, "running", False):
+                listener.stop()
+        except Exception:
+            pass
+
+    def start_live_controls(self) -> None:
+        self._live_controls_started = True
+        if getattr(self, "_double_esc_monitor", None) is not None:
+            try:
+                self._double_esc_monitor.start()
+            except Exception:
+                pass
+        self.sync_clause_listener()
+
+    def stop_live_controls(self) -> None:
+        self._live_controls_started = False
+        if getattr(self, "_double_esc_monitor", None) is not None:
+            try:
+                self._double_esc_monitor.stop()
+            except Exception:
+                pass
+        if getattr(self, "_clause_listener", None) is not None:
+            try:
+                self._clause_listener.stop()
+            except Exception:
+                pass
+        overlay = getattr(self, "_coaching_overlay", None)
+        if overlay is not None:
+            try:
+                overlay.close()
+            except Exception:
+                pass
+
+    def closeEvent(self, event) -> None:
+        self.stop_live_controls()
+        super().closeEvent(event)
 
     def set_avatar_visible(self, visible: bool) -> None:
         """Toggle desktop avatar (Bubble + 3D view) visibility cleanly."""
@@ -1440,7 +1777,11 @@ def _warm_up_speech() -> None:
 def _wire_bus_to_local_api(worker, server) -> None:
     bus = getattr(worker, "bus", None)
     app = getattr(server, "app", None)
-    ensure = getattr(getattr(app, "state", None), "ensure_listeners", None)
+    app_state = getattr(app, "state", None)
+    attach_bus = getattr(app_state, "attach_bus", None)
+    if bus is not None and callable(attach_bus):
+        attach_bus(bus)
+    ensure = getattr(app_state, "ensure_listeners", None)
     if bus is not None and callable(ensure):
         bus.subscribe("agent_task", lambda **_kw: ensure())
 
@@ -1550,6 +1891,7 @@ def run() -> None:
         talk_hotkey.STOP_HOTKEY_ID, "stop")
     if bubble._stop_hotkey.start():
         print(f"Nikki: press {talk_hotkey.display(bubble._stop_hotkey.spec)} anywhere to stop every task", flush=True)
+    bubble.start_live_controls()
     key = talk_hotkey.display(bubble._talk_hotkey.spec) if bubble._talk_hotkey.status.startswith("on") else ""
     ui_toast.show("Nikki is ready", f"Press {key} or click her to talk." if key else "Click her to talk, or right-click for more.",
                   "check", "green")
@@ -1560,9 +1902,11 @@ def run() -> None:
     worker.orchestrator.schedule.start()
 
     api_server = start_local_api(worker)
+    app.aboutToQuit.connect(bubble.stop_live_controls)
     app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
     try:
         app.exec()
     finally:
+        bubble.stop_live_controls()
         stop_local_api(api_server)

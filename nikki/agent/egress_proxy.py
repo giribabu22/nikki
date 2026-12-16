@@ -10,6 +10,8 @@ between the check and the connect."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 import socket
 from typing import Callable, Optional
 
@@ -20,20 +22,59 @@ _CONNECT_TIMEOUT_S = 15.0
 _PIPE_CHUNK = 64 * 1024
 
 
+def _dual_stack_socket() -> socket.socket:
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("::", 0))
+        sock.listen(128)
+        sock.setblocking(False)
+        return sock
+    except Exception:
+        sock.close()
+        raise
+
+
 class EgressProxy:
-    def __init__(self, on_block: Optional[Callable[[str, str], None]] = None, resolve_dns: bool = True) -> None:
+    def __init__(
+        self,
+        on_block: Optional[Callable[[str, str], None]] = None,
+        resolve_dns: bool = True,
+        *,
+        host: str = "127.0.0.1",
+        auth: Optional[tuple[str, str]] = None,
+        local_peers_only: bool = False,
+    ) -> None:
         self.on_block = on_block
         self.resolve_dns = resolve_dns
+        self.host = host or "127.0.0.1"
+        self._local_peers_only = bool(local_peers_only)
+        self._expected_auth: Optional[str] = None
+        if auth is not None:
+            raw = f"{auth[0]}:{auth[1]}".encode("utf-8")
+            self._expected_auth = f"Basic {base64.b64encode(raw).decode('ascii')}"
         self.blocked: list[tuple[str, str]] = []
         self._server: Optional[asyncio.base_events.Server] = None
         self.port = 0
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
+        host = "127.0.0.1" if self.host in ("0.0.0.0", "::") else self.host
+        return f"http://{host}:{self.port}"
 
     async def start(self) -> int:
-        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        if self.host == "::":
+            try:
+                sock = _dual_stack_socket()
+            except OSError:
+                self._server = await asyncio.start_server(self._handle, "0.0.0.0", 0)
+                self.port = self._server.sockets[0].getsockname()[1]
+                return self.port
+            self._server = await asyncio.start_server(self._handle, sock=sock)
+            self.port = sock.getsockname()[1]
+            return self.port
+        self._server = await asyncio.start_server(self._handle, self.host, 0)
         self.port = self._server.sockets[0].getsockname()[1]
         return self.port
 
@@ -72,6 +113,12 @@ class EgressProxy:
         return (addrs[0] if addrs else None), ""
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if self._local_peers_only:
+            peer = writer.get_extra_info("peername")
+            peer_ip = str(peer[0]) if isinstance(peer, (tuple, list)) and peer else ""
+            if not peer_ip or not net_guard.is_unsafe_ip(peer_ip):
+                await self._reply(writer, 403, "Forbidden")
+                return
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30.0)
         except Exception:
@@ -86,17 +133,42 @@ class EgressProxy:
         except ValueError:
             await self._reply(writer, 400, "Bad request")
             return
+        if self._expected_auth is not None:
+            auth_val = ""
+            for h in lines[1:]:
+                if h.lower().startswith("proxy-authorization:"):
+                    auth_val = h.split(":", 1)[1].strip()
+                    break
+            if not hmac.compare_digest(auth_val, self._expected_auth):
+                await self._reply(
+                    writer,
+                    407,
+                    "Proxy Authentication Required",
+                    extra_headers=('Proxy-Authenticate: Basic realm="Nikki"',),
+                )
+                return
         if method.upper() == "CONNECT":
             await self._tunnel(target, reader, writer)
         else:
             await self._forward(method, target, version, lines[1:], reader, writer)
 
-    async def _reply(self, writer: asyncio.StreamWriter, code: int, text: str) -> None:
+    async def _reply(
+        self,
+        writer: asyncio.StreamWriter,
+        code: int,
+        text: str,
+        *,
+        extra_headers: tuple[str, ...] = (),
+    ) -> None:
         body = text.encode("utf-8")
-        writer.write(
-            f"HTTP/1.1 {code} {text}\r\nContent-Type: text/plain; charset=utf-8\r\n"
-            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode("latin-1") + body
-        )
+        headers = [
+            f"HTTP/1.1 {code} {text}",
+            *extra_headers,
+            "Content-Type: text/plain; charset=utf-8",
+            f"Content-Length: {len(body)}",
+            "Connection: close",
+        ]
+        writer.write(("\r\n".join(headers) + "\r\n\r\n").encode("latin-1") + body)
         try:
             await writer.drain()
         except Exception:

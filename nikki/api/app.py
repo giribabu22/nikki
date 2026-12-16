@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
+import math
 import os
 import queue
 import socket
@@ -11,7 +13,9 @@ import threading
 import time
 import weakref
 from collections import deque
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
+
+import anyio
 
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
@@ -25,6 +29,45 @@ log = logging.getLogger(__name__)
 _FALSE_ENV = frozenset({"0", "false", "no", "off"})
 DEFAULT_LOCAL_API_HOST = "127.0.0.1"
 DEFAULT_LOCAL_API_PORT = 8765
+FORWARDED_BUS_EVENTS = (
+    "coaching_overlay_show",
+    "coaching_overlay_clear",
+    "coaching_overlay_config",
+    "sensitive_window",
+    "mouse_override",
+    "screen_visibility_changed",
+    "kill_switch_triggered",
+)
+
+
+def _accepts_kwarg(fn: Any, kwarg: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    return kwarg in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
+def _normalize_cursor_speed(raw_speed: Any) -> Optional[str]:
+    if raw_speed is None or isinstance(raw_speed, bool):
+        return None
+    if isinstance(raw_speed, str):
+        low = raw_speed.strip().lower()
+        if low in ("slow", "normal", "fast"):
+            return low
+        try:
+            num = float(low)
+        except ValueError:
+            return None
+    elif isinstance(raw_speed, (int, float)):
+        num = float(raw_speed)
+    else:
+        return None
+    if not math.isfinite(num) or num < 0.1 or num > 5.0:
+        return None
+    return f"{num:g}"
 
 
 def local_api_enabled() -> bool:
@@ -86,6 +129,7 @@ def create_app(
     memory_getter: Optional[Callable[[], Any]] = None,
     health_getter: Optional[Callable[[], dict]] = None,
     thumbnail_getter: Optional[Callable[[], Optional[str]]] = None,
+    bus_getter: Optional[Callable[[], Any]] = None,
 ) -> FastAPI:
     expected_token = token or load_or_create_token()
     verifier = make_verifier(expected_token)
@@ -103,6 +147,8 @@ def create_app(
     attached_runner_ids: set[int] = set()
     attached_broker_refs: list[weakref.ref] = []
     attached_broker_ids: set[int] = set()
+    attached_bus_refs: list[weakref.ref] = []
+    attached_bus_ids: set[int] = set()
     recent_approvals: deque[tuple[str, str]] = deque(maxlen=64)
 
     def _enqueue(event: dict) -> None:
@@ -201,13 +247,54 @@ def create_app(
                 add_listener(_on_approval_done)
         return broker
 
+    def _attach_bus(bus: Any) -> bool:
+        if bus is None:
+            return False
+        subscribe = getattr(bus, "subscribe", None)
+        if not callable(subscribe):
+            return False
+        with sub_lock:
+            should_attach = _mark_attached(bus, attached_bus_refs, attached_bus_ids)
+        if not should_attach:
+            return False
+        app.state.bus = bus
+        app.state._bus_forwards_overlay = True
+        for ev_name in FORWARDED_BUS_EVENTS:
+            def _on_bus_event(*args: Any, _ev: str = ev_name, **kwargs: Any) -> None:
+                ev_data: dict[str, Any] = {}
+                if args and isinstance(args[0], Mapping):
+                    ev_data.update(args[0])
+                ev_data.update(kwargs)
+                ev_data["type"] = _ev
+                _publish(ev_data)
+
+            try:
+                subscribe(ev_name, _on_bus_event)
+            except Exception:
+                log.warning("failed subscribing bus event %s", ev_name)
+        try:
+            subscribe("agent_task", lambda *_a, **_kw: _ensure_listeners())
+        except Exception:
+            pass
+        return True
+
+    def _ensure_bus_listener() -> Any:
+        bus = bus_getter() if bus_getter is not None else getattr(app.state, "bus", None)
+        if bus is None:
+            bus = getattr(getattr(control, "_wired_state", None), "bus", None)
+        if bus is not None:
+            _attach_bus(bus)
+        return bus
+
     def _ensure_listeners() -> None:
         _ensure_runner_listener()
         _ensure_broker_listener()
+        _ensure_bus_listener()
 
     _ensure_listeners()
     app.state.publish_event = _publish
     app.state.ensure_listeners = _ensure_listeners
+    app.state.attach_bus = _attach_bus
 
     def _get_memory() -> Any:
         mem = memory_getter() if memory_getter is not None else None
@@ -298,6 +385,23 @@ def create_app(
                 ok, msg = control.stop()
             return _ack(ok, msg)
 
+        def _invoke_undo() -> tuple[bool, str]:
+            undo_fn = getattr(control, "undo_last", None)
+            if callable(undo_fn):
+                try:
+                    res = undo_fn()
+                    if isinstance(res, tuple) and len(res) >= 2:
+                        return bool(res[0]), str(res[1])
+                    return bool(res), "Undone." if res else "Nothing to undo."
+                except Exception as exc:
+                    return False, f"Undo failed ({type(exc).__name__})."
+            try:
+                from nikki.agent import files
+
+                return files.undo_last()
+            except Exception as exc:
+                return False, f"Undo unavailable ({type(exc).__name__})."
+
         if cmd == "steer":
             text = str(
                 payload.get("text")
@@ -307,13 +411,91 @@ def create_app(
             ).strip()
             if not text:
                 return _ack(False, "text is required")
+            mode = str(payload.get("mode") or "append").strip().lower()
+            if mode not in ("append", "redirect"):
+                return _ack(False, "mode must be 'append' or 'redirect'")
             if hasattr(control, "steer"):
-                ok, msg = control.steer(text)
+                fn = control.steer
+                if _accepts_kwarg(fn, "mode") and ("mode" in payload or mode != "append"):
+                    ok, msg = fn(text, mode=mode)
+                else:
+                    ok, msg = fn(text)
             else:
                 runner = runner_getter()
-                ok = bool(runner is not None and hasattr(runner, "steer") and runner.steer(text))
+                steer_fn = getattr(runner, "steer", None)
+                if callable(steer_fn):
+                    if _accepts_kwarg(steer_fn, "mode") and ("mode" in payload or mode != "append"):
+                        ok = bool(steer_fn(text, mode=mode))
+                    else:
+                        ok = bool(steer_fn(text))
+                else:
+                    ok = False
                 msg = "Okay, doing that next." if ok else "Cannot steer current task."
+            return _ack(ok, msg, mode=mode)
+
+        if cmd == "undo":
+            ok, msg = _invoke_undo()
             return _ack(ok, msg)
+
+        if cmd == "overlay_clear":
+            overlay_id = str(payload.get("id") or "").strip()
+            runner = runner_getter()
+            overlay_adapter = (
+                (getattr(runner, "adapters", None) or {}).get("overlay")
+                if runner is not None
+                else None
+            )
+            adapter_pub = None
+            if overlay_adapter is not None and callable(getattr(overlay_adapter, "clear", None)):
+                adapter_pub = getattr(overlay_adapter, "_bus_publisher", None)
+                try:
+                    sig = inspect.signature(overlay_adapter.clear)
+                    if len(sig.parameters) >= 1:
+                        overlay_adapter.clear(overlay_id)
+                    else:
+                        overlay_adapter.clear()
+                except Exception:
+                    pass
+            ev_payload: dict[str, Any] = {"type": "coaching_overlay_clear"}
+            if overlay_id:
+                ev_payload["id"] = overlay_id
+            bus = _ensure_bus_listener()
+            forwarded_via_bus = False
+            if adapter_pub is not None and bus is not None and (
+                adapter_pub is bus or adapter_pub == getattr(bus, "publish", None)
+            ):
+                forwarded_via_bus = bool(getattr(app.state, "_bus_forwards_overlay", False))
+            elif bus is not None and callable(getattr(bus, "publish", None)):
+                try:
+                    if overlay_id:
+                        bus.publish("coaching_overlay_clear", id=overlay_id)
+                    else:
+                        bus.publish("coaching_overlay_clear")
+                    forwarded_via_bus = bool(getattr(app.state, "_bus_forwards_overlay", False))
+                except Exception:
+                    forwarded_via_bus = False
+            if not forwarded_via_bus:
+                _publish(ev_payload)
+            msg = f"Cleared overlay '{overlay_id}'." if overlay_id else "Cleared overlays."
+            extra = {"id": overlay_id} if overlay_id else {}
+            return _ack(True, msg, **extra)
+
+        if cmd == "set_cursor_speed":
+            norm = _normalize_cursor_speed(payload.get("speed"))
+            if norm is None:
+                return _ack(
+                    False,
+                    "Invalid cursor speed. Use 'slow', 'normal', 'fast', or a number from 0.1 to 5.0.",
+                )
+            try:
+                from nikki.core import settings
+
+                saved = bool(settings.save("NIKKI_AGENT_CURSOR_SPEED", norm))
+            except Exception as exc:
+                return _ack(False, f"Could not save cursor speed ({type(exc).__name__}).")
+            if not saved:
+                return _ack(False, "Could not save cursor speed.")
+            return _ack(True, f"Cursor speed set to {norm}.", speed=norm)
 
         if cmd in ("approve", "deny"):
             approved = cmd == "approve"
@@ -392,6 +574,32 @@ def create_app(
             raise HTTPException(status_code=404, detail="Active task not found")
         ok, msg = control.stop()
         return {"ok": ok, "message": msg}
+
+    @app.post("/v1/tasks/{task_id}/undo", dependencies=[auth_dep])
+    def undo_task(task_id: str) -> dict:
+        runner = _ensure_runner_listener()
+        has_runner = runner is not None and getattr(runner, "task_id", None) == task_id
+        row = None if has_runner else store_getter().get_task(task_id)
+        if not has_runner and row is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        undo_fn = getattr(control, "undo_last", None)
+        if callable(undo_fn):
+            try:
+                res = undo_fn()
+                if isinstance(res, tuple) and len(res) >= 2:
+                    ok, msg = bool(res[0]), str(res[1])
+                else:
+                    ok, msg = bool(res), "Undone." if res else "Nothing to undo."
+            except Exception as exc:
+                ok, msg = False, f"Undo failed ({type(exc).__name__})."
+        else:
+            try:
+                from nikki.agent import files
+
+                ok, msg = files.undo_last()
+            except Exception as exc:
+                ok, msg = False, f"Undo unavailable ({type(exc).__name__})."
+        return {"ok": ok, "message": msg, "task_id": task_id}
 
     # --- Approvals ---
 
@@ -548,18 +756,24 @@ def create_app(
             except (WebSocketDisconnect, RuntimeError):
                 stop_event.set()
 
-        sender_task = asyncio.create_task(_sender())
-        receiver_task = asyncio.create_task(_receiver())
         try:
-            _done, pending = await asyncio.wait(
-                {sender_task, receiver_task},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            stop_event.set()
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+            async with anyio.create_task_group() as tg:
+                async def _run_sender() -> None:
+                    try:
+                        await _sender()
+                    finally:
+                        stop_event.set()
+                        tg.cancel_scope.cancel()
+
+                async def _run_receiver() -> None:
+                    try:
+                        await _receiver()
+                    finally:
+                        stop_event.set()
+                        tg.cancel_scope.cancel()
+
+                tg.start_soon(_run_sender)
+                tg.start_soon(_run_receiver)
         finally:
             with sub_lock:
                 if q in subscribers:

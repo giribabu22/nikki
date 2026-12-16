@@ -193,7 +193,17 @@ _MCP = _specs("mcp", [
     ("calendar_create_event", D, "comms_send", HIGH),
 ])
 
-SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP}
+_OVERLAY = _specs("overlay", [
+    ("overlay_circle", R, "none", LOW),
+    ("overlay_arrow", R, "none", LOW),
+    ("overlay_pointer", R, "none", LOW),
+    ("overlay_checklist", R, "none", LOW),
+    ("overlay_text", R, "none", LOW),
+    ("overlay_style", R, "none", LOW),
+    ("overlay_clear", R, "none", LOW),
+])
+
+SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP, **_OVERLAY}
 
 PHASE1_SPECS: dict[str, ToolSpec] = {
     **_specs("windows", [
@@ -203,6 +213,12 @@ PHASE1_SPECS: dict[str, ToolSpec] = {
         ("mouse_double_click", I, "win_control", MED),
         ("mouse_drag", I, "win_control", MED),
         ("mouse_scroll", I, "win_control", MED),
+        ("mouse_move", I, "win_control", MED),
+        ("mouse_right_click", I, "win_control", MED),
+        ("mouse_triple_click", I, "win_control", MED),
+        ("app_scroll", I, "win_control", MED),
+        ("app_wait", R, "win_control", LOW),
+        ("screen_info", R, "win_control", LOW),
     ]),
     **_specs("files", [
         ("write_file", I, "personal_info", MED),

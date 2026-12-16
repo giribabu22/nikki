@@ -21,8 +21,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
 from nikki.agent import net_guard
-from nikki.agent.adapters import FINISH_SCHEMA, FINISH_TOOL
+from nikki.agent.adapters import FINISH_SCHEMA, FINISH_TOOL, to_outcome
 from nikki.agent.approvals import ApprovalBroker, Outcome
+from nikki.agent.mouse_motion import MouseOverrideError
 from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, SUBMIT_TOOLS, PolicyContext, classify, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
@@ -177,9 +178,129 @@ _COORD_KV_RE = re.compile(
     r'\bx\s*[:=]\s*(?P<x>\d{1,5})\s*[,;\s]+\s*y\s*[:=]\s*(?P<y>\d{1,5})\b',
     re.IGNORECASE,
 )
-_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"})
+_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"})
 _VALID_PLAN_ADAPTERS = frozenset({"browser", "user_browser", "windows", "files", "shell"})
 _MAX_REPLANS = 2
+_FILE_MUTATE_TOOLS = frozenset({
+    "move_file", "move_any", "copy_file", "rename_file", "write_file", "edit_file", "recycle_file",
+})
+_BROWSER_UNDO_TOOLS = frozenset({
+    "browser_open", "browser_search", "browser_click", "browser_click_at",
+    "mybrowser_navigate", "mybrowser_click",
+})
+_NON_REVERSIBLE_TOOLS = frozenset({
+    "app_close", "app_click", "app_hotkey", "mouse_click", "mouse_double_click",
+    "mouse_drag", "shell_exec", "package_install",
+})
+
+
+@dataclass
+class UndoEntry:
+    """Reversible (or non-reversible) action entry tracked for mid-task / post-task undo."""
+
+    kind: str
+    tool: str
+    args: dict[str, Any] = field(default_factory=dict)
+    window: str = ""
+    reversible: bool = True
+    description: str = ""
+    ts: float = field(default_factory=time.time)
+
+
+def _overlay_enabled() -> bool:
+    try:
+        from nikki.core import settings
+
+        return settings.get_bool("NIKKI_OVERLAY_ENABLED")
+    except Exception:
+        return True
+
+
+def _preflight_enabled() -> bool:
+    try:
+        from nikki.core import settings
+
+        return settings.get_bool("NIKKI_SENSITIVE_WINDOW_PREFLIGHT")
+    except Exception:
+        return True
+
+
+def _mouse_override_pause_s() -> float:
+    try:
+        from nikki.core import settings
+
+        val = settings.get_float("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S")
+        return max(0.0, float(4.0 if val is None else val))
+    except Exception:
+        return 4.0
+
+
+def _call_adapter(adapter: Any, action: AgentAction) -> ToolOutcome:
+    call_fn = adapter.call
+    adapter_name = str(getattr(adapter, "name", "") or "")
+    if adapter_name == "overlay" or action.tool.startswith("overlay_"):
+        try:
+            sig = inspect.signature(call_fn)
+            params = [
+                p for p in sig.parameters.values()
+                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            ]
+            if len(params) >= 2 and params[1].default is inspect.Parameter.empty:
+                raw = call_fn(action.tool, dict(action.args or {}))
+                return raw if isinstance(raw, ToolOutcome) else to_outcome(raw)
+        except (TypeError, ValueError):
+            pass
+    try:
+        raw = call_fn(action)
+    except TypeError:
+        raw = call_fn(action.tool, dict(action.args or {}))
+    return raw if isinstance(raw, ToolOutcome) else to_outcome(raw)
+
+
+def _undo_entry_for(adapter_name: str, tool: str, args: Mapping[str, Any]) -> Optional[UndoEntry]:
+    if tool in _FILE_MUTATE_TOOLS:
+        return UndoEntry(kind="file", tool=tool, args=dict(args), reversible=True, description=f"Undo {tool}")
+    if tool in _BROWSER_UNDO_TOOLS:
+        return UndoEntry(
+            kind="browser",
+            tool=tool,
+            args={"adapter": adapter_name},
+            reversible=True,
+            description=f"Go back from {tool}",
+        )
+    if tool == "app_type":
+        return UndoEntry(
+            kind="desktop",
+            tool=tool,
+            window=str(args.get("window") or ""),
+            reversible=True,
+            description=f"Undo typing in {args.get('window') or 'app'}",
+        )
+    if tool == "app_send_keys":
+        if not args.get("press_enter"):
+            return UndoEntry(
+                kind="desktop",
+                tool=tool,
+                window=str(args.get("window") or ""),
+                reversible=True,
+                description=f"Undo key input in {args.get('window') or 'app'}",
+            )
+        return UndoEntry(
+            kind="other",
+            tool=tool,
+            window=str(args.get("window") or ""),
+            reversible=False,
+            description="Submitted keystrokes cannot be undone automatically",
+        )
+    if tool in _NON_REVERSIBLE_TOOLS:
+        return UndoEntry(
+            kind="other",
+            tool=tool,
+            window=str(args.get("window") or args.get("app") or ""),
+            reversible=False,
+            description=f"{tool} cannot be undone automatically",
+        )
+    return None
 
 
 def _system_prompt(
@@ -570,24 +691,50 @@ def _extract_coordinates(
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     seen_pts: set[tuple[int, int]] = set()
+    is_scene = bool(desktop_data.get("frame_id"))
+    window = desktop_data.get("active_window") or {}
+    rect = window.get("rect") if isinstance(window, Mapping) else None
+    size = desktop_data.get("screenshot_size")
+    screens = [
+        (*monitor["native_rect"][:2],
+         (monitor["native_rect"][2] - monitor["native_rect"][0]) / monitor["scale"],
+         (monitor["native_rect"][3] - monitor["native_rect"][1]) / monitor["scale"], monitor["scale"])
+        for monitor in desktop_data.get("monitors", ())
+    ] if is_scene else []
 
-    def _add(label: str, pt: Optional[tuple[int, int]]) -> None:
+    def _add(label: str, pt: Optional[tuple[int, int]], *, from_image: bool = False) -> None:
         if pt is None:
             return
         px, py = pt
-        if px < 0 or py < 0 or (px, py) in seen_pts:
+        if is_scene:
+            if not rect:
+                return
+            left, top, right, bottom = rect
+            if from_image:
+                if not size or not (0 <= px < size[0] and 0 <= py < size[1]):
+                    return
+                px = left + int(px * (right - left) / size[0])
+                py = top + int(py * (bottom - top) / size[1])
+            if not (left <= px < right and top <= py < bottom):
+                return
+            from nikki.perception import dpi
+
+            px, py = map(round, dpi.native_to_logical(px, py, screens))
+        elif px < 0 or py < 0:
+            return
+        if (px, py) in seen_pts:
             return
         seen_pts.add((px, py))
         candidates.append({"label": label.strip()[:40], "x": px, "y": py})
 
     if isinstance(desktop_data, Mapping):
-        for key in ("controls", "ocr_boxes", "boxes", "elements", "coordinates", "coords"):
+        for key in ("controls", "ocr_boxes", "detections", "boxes", "elements", "coordinates", "coords"):
             raw = desktop_data.get(key)
             if isinstance(raw, Mapping):
                 _add(str(raw.get("label") or raw.get("name") or raw.get("text") or ""), _item_center(raw))
             elif isinstance(raw, (list, tuple)):
                 for item in raw:
-                    if isinstance(item, Mapping):
+                    if isinstance(item, Mapping) and item.get("enabled") is not False:
                         lbl = str(item.get("label") or item.get("name") or item.get("text") or item.get("control") or "")
                         _add(lbl, _item_center(item))
 
@@ -595,9 +742,9 @@ def _extract_coordinates(
     if hint_text:
         for m in _COORD_PAIR_RE.finditer(hint_text):
             lbl = str(m.group("label") or "").strip(" :-@")
-            _add(lbl, (int(m.group("x")), int(m.group("y"))))
+            _add(lbl, (int(m.group("x")), int(m.group("y"))), from_image=True)
         for m in _COORD_KV_RE.finditer(hint_text):
-            _add("", (int(m.group("x")), int(m.group("y"))))
+            _add("", (int(m.group("x")), int(m.group("y"))), from_image=True)
 
     target_low = str(target_hint or "").strip().lower()
     if target_low and len(candidates) > 1:
@@ -648,6 +795,7 @@ class TaskRunner:
         idle_close_s: Optional[float] = None,
         budget: Optional[PromptBudget] = None,
         escalate_model: Optional[StepModel] = None,
+        bus_publisher: Optional[Callable[..., Any]] = None,
     ) -> None:
         self.step_model = step_model
         self.prompt_budget = budget
@@ -668,6 +816,7 @@ class TaskRunner:
         self.time_cap_s = float(time_cap_s)
         self.clock = clock
         self.verifier = verifier or Verifier()
+        self._bus_publisher = bus_publisher
         self._lock = threading.RLock()
         self._listeners: list[Callable[[dict], None]] = []
         self._thread: Optional[threading.Thread] = None
@@ -688,6 +837,8 @@ class TaskRunner:
         self._prior_links: list[dict] = []
         self.research_urls: Optional[list[str]] = None
         self._steer: deque = deque(maxlen=3)
+        self._steer_redirect: deque[bool] = deque(maxlen=3)
+        self.undo_stack: list[UndoEntry] = []
         self.status: Optional[TaskStatus] = None
         self.reason = ""
         self.steps: list[dict] = []
@@ -699,6 +850,46 @@ class TaskRunner:
         self.summary = ""
         self.pending_approval: Optional[str] = None
         self._pause_reason = ""
+
+    def set_bus_publisher(self, publisher: Optional[Callable[..., Any]]) -> None:
+        with self._lock:
+            self._bus_publisher = publisher
+        overlay = self.adapters.get("overlay")
+        if overlay is not None and publisher is not None:
+            for attr in ("_bus_publisher", "bus_publisher"):
+                if hasattr(overlay, attr):
+                    try:
+                        setattr(overlay, attr, self._publish_bus)
+                    except Exception:
+                        pass
+
+    def _publish_bus(self, event: str, **payload: Any) -> None:
+        pub = getattr(self, "_bus_publisher", None)
+        if pub is None:
+            return
+        try:
+            pub(event, **payload)
+        except Exception:
+            log.exception("bus publish failed for %s", event)
+
+    def _clear_overlays(self) -> None:
+        overlay = self.adapters.get("overlay")
+        if overlay is not None and callable(getattr(overlay, "clear", None)):
+            try:
+                overlay.clear()
+            except Exception:
+                log.exception("overlay.clear() failed")
+        self._publish_bus("coaching_overlay_clear")
+
+    def push_undo(self, entry: UndoEntry) -> None:
+        with self._lock:
+            self.undo_stack.append(entry)
+            if len(self.undo_stack) > 50:
+                self.undo_stack = self.undo_stack[-50:]
+
+    def pop_undo(self) -> Optional[UndoEntry]:
+        with self._lock:
+            return self.undo_stack.pop() if self.undo_stack else None
 
     def add_listener(self, fn: Callable[[dict], None]) -> None:
         with self._lock:
@@ -817,11 +1008,19 @@ class TaskRunner:
             self._thread.start()
             return self.task_id
 
-    def steer(self, text: str) -> bool:
+    def steer(self, text: str, mode: str = "append") -> bool:
         text = str(text or "").strip()
-        if not self.active or self.task_type == "research" or not text:
+        if not self.active or not text:
             return False
-        self._steer.append(text[:200])
+        steer_mode = "redirect" if str(mode or "").strip().lower() == "redirect" else "append"
+        clean = text[:200]
+        with self._lock:
+            if steer_mode == "redirect":
+                self._steer.clear()
+                self._steer_redirect.clear()
+            self._steer.append(clean)
+            self._steer_redirect.append(steer_mode == "redirect")
+        self._emit("steered", text=clean, mode=steer_mode)
         if self._pause.is_set() and not self.pending_approval:
             self.resume()
         return True
@@ -923,21 +1122,27 @@ class TaskRunner:
     def _active_adapters(self, domain: str = "general") -> list[Any]:
         from nikki.agent.user_browser import mentions_own_browser
 
-        own = "user_browser" in self.adapters and mentions_own_browser(self.goal)
+        base_items = [(name, a) for name, a in self.adapters.items() if name != "overlay"]
+        base_map = dict(base_items)
+        own = "user_browser" in base_map and mentions_own_browser(self.goal)
         if own and domain in ("hybrid", "mixed"):
-            chosen = [self.adapters["user_browser"]] + [
-                a for name, a in self.adapters.items() if name not in ("browser", "user_browser")
+            chosen = [base_map["user_browser"]] + [
+                a for name, a in base_items if name not in ("browser", "user_browser")
             ]
         elif own:
-            chosen = [self.adapters["user_browser"]]
+            chosen = [base_map["user_browser"]]
         elif domain in ("files", "apps", "dev"):
-            chosen = [a for name, a in self.adapters.items() if name not in ("browser", "user_browser")]
-        elif domain == "web" and "browser" in self.adapters:
-            chosen = [self.adapters["browser"]]
+            chosen = [a for name, a in base_items if name not in ("browser", "user_browser")]
+        elif domain == "web" and "browser" in base_map:
+            chosen = [base_map["browser"]]
         else:
-            chosen = [a for name, a in self.adapters.items() if name != "user_browser"]
+            chosen = [a for name, a in base_items if name != "user_browser"]
         if not chosen:
-            chosen = [a for name, a in self.adapters.items() if name != "user_browser"] or list(self.adapters.values())
+            chosen = [a for name, a in base_items if name != "user_browser"] or list(base_map.values())
+        if "overlay" in self.adapters and _overlay_enabled():
+            ov = self.adapters["overlay"]
+            if ov not in chosen:
+                chosen.append(ov)
         return chosen
 
     def _tools(self, domain: str = "general") -> list[dict]:
@@ -1040,6 +1245,62 @@ class TaskRunner:
         self._set(TaskStatus.RUNNING, "Resumed.")
         return True
 
+    def _wait_for_mouse_override(self, exc: MouseOverrideError, pause_s: float) -> bool:
+        wait_s = max(0.0, float(pause_s))
+        self._pause_reason = f"Mouse moved by user; pausing {wait_s:.1f}s."
+        self._pause.set()
+        payload = {
+            "paused": True,
+            "x": int(getattr(exc, "x", 0)),
+            "y": int(getattr(exc, "y", 0)),
+            "resume_in_s": round(wait_s, 2),
+        }
+        self._emit("mouse_override", **payload)
+        self._publish_bus("mouse_override", **payload)
+        self._set(TaskStatus.PAUSED, self._pause_reason)
+        paused_at = self.clock()
+        mono_deadline = time.monotonic() + wait_s
+        while self._pause.is_set() and not self._cancel.is_set():
+            mono_rem = mono_deadline - time.monotonic()
+            clock_rem = (paused_at + wait_s) - self.clock()
+            if mono_rem <= 0 or clock_rem <= 0:
+                self._pause.clear()
+                self._interrupt.clear()
+                break
+            self._wake.wait(min(0.1, mono_rem))
+            self._wake.clear()
+        self._paused_total += self.clock() - paused_at
+        resumed_payload = {
+            "paused": False,
+            "x": int(getattr(exc, "x", 0)),
+            "y": int(getattr(exc, "y", 0)),
+            "resume_in_s": 0.0,
+        }
+        self._emit("mouse_override", **resumed_payload)
+        self._publish_bus("mouse_override", **resumed_payload)
+        if self._cancel.is_set():
+            return False
+        self._set(TaskStatus.RUNNING, "Resumed after mouse override.")
+        return True
+
+    def _preflight_sensitive_window(self) -> Any:
+        try:
+            from nikki.agent import window_guard
+
+            status = window_guard.inspect_foreground()
+        except Exception:
+            return None
+        payload = status.to_dict() if hasattr(status, "to_dict") else {
+            "sensitive": bool(getattr(status, "sensitive", False)),
+            "category": str(getattr(status, "category", "")),
+            "app": str(getattr(status, "app", "")),
+            "reason": str(getattr(status, "reason", "")),
+            "blocked": bool(getattr(status, "blocked", False)),
+        }
+        self._emit("sensitive_window", **payload)
+        self._publish_bus("sensitive_window", **payload)
+        return status
+
     def _run_safely(self, trusted: set[str], resume_state: Optional[dict] = None) -> None:
         try:
             self._run(trusted, resume_state=resume_state)
@@ -1051,6 +1312,7 @@ class TaskRunner:
                 except Exception:
                     log.exception("could not record the crash")
         finally:
+            self._clear_overlays()
             self._arm_idle_close(self.task_id)
 
     def _should_use_text_model(self) -> bool:
@@ -1457,6 +1719,7 @@ class TaskRunner:
             log.exception("closing the idle agent browser failed")
             return
         self._emit("browser_closed", reason="idle")
+        self._publish_bus("screen_visibility_changed", live=False, source="browser", detail="Agent browser closed")
 
     def _refresh_page(self, adapter: Any) -> tuple[str, dict]:
         snap = adapter.snapshot() if hasattr(adapter, "snapshot") else None
@@ -1467,7 +1730,7 @@ class TaskRunner:
     def _desktop_adapter(self, active_adapters: list[Any]) -> Optional[Any]:
         for adapter in active_adapters:
             name = str(getattr(adapter, "name", "") or "")
-            if name in ("browser", "user_browser"):
+            if name in ("browser", "user_browser", "overlay"):
                 continue
             if callable(getattr(adapter, "snapshot", None)) or callable(getattr(adapter, "screenshot", None)):
                 return adapter
@@ -1593,7 +1856,7 @@ class TaskRunner:
         self._set(TaskStatus.PLANNING)
         policy = self.policy_loader()
         goal_domain = goals.parse(self.goal).domain
-        has_non_browser = any(name not in ("browser", "user_browser") for name in self.adapters)
+        has_non_browser = any(name not in ("browser", "user_browser", "overlay") for name in self.adapters)
         plan_domain = _classify_plan_domain(self.goal, goal_domain, self.task_type, has_non_browser)
         active_adapters = self._active_adapters(plan_domain)
         tools = self._tools(plan_domain)
@@ -1601,7 +1864,7 @@ class TaskRunner:
         offered = set(schemas_by_name)
         has_browser = any(n.startswith("browser_") for n in offered)
         has_user_browser = any(n.startswith("mybrowser_") for n in offered)
-        has_windows = any(not n.startswith(("browser_", "mybrowser_")) and n != FINISH_TOOL for n in offered)
+        has_windows = any(not n.startswith(("browser_", "mybrowser_", "overlay_")) and n != FINISH_TOOL for n in offered)
         if plan_domain in ("general", "chat") and not has_browser and not has_user_browser and has_windows:
             plan_domain = "apps"
         browser = (
@@ -1750,9 +2013,21 @@ class TaskRunner:
                 return
 
             if self._steer:
-                said = self._steer.popleft()
-                summaries.append(f"The user said: {said}")
-                last_result = f'The user just said: "{said}". Do that next, then carry on with the goal.'
+                with self._lock:
+                    said = self._steer.popleft()
+                    is_redirect = bool(self._steer_redirect.popleft()) if self._steer_redirect else False
+                if is_redirect:
+                    summaries.append(f"The user redirected the task: {said}")
+                    last_result = (
+                        f'The user redirected the task: "{said}". '
+                        "Drop the previous direction if it conflicts, and follow this new instruction now."
+                    )
+                    for ps in self.plan_steps:
+                        if ps.status == "in_progress":
+                            ps.status = "skipped"
+                else:
+                    summaries.append(f"The user said: {said}")
+                    last_result = f'The user just said: "{said}". Do that next, then carry on with the goal.'
             if auto_observe_desktop and desktop_dirty:
                 desktop_page, desktop_data = self._refresh_desktop(desktop_adapter)
                 desktop_dirty = False
@@ -1929,7 +2204,8 @@ class TaskRunner:
             if adapter is None:
                 last_result = f"'{tool}' isn't available right now."
                 continue
-            action = AgentAction(adapter.name, tool, args)
+            adapter_name = str(getattr(adapter, "name", "") or ("overlay" if tool.startswith("overlay_") else "windows"))
+            action = AgentAction(adapter_name, tool, args)
 
             element = None
             target_key = str(args.get("ref") or args.get("window") or args.get("app") or "")
@@ -1975,7 +2251,7 @@ class TaskRunner:
                 page_url = str(element.get("url") or page_url)
             origin = str((element or {}).get("origin") or net_guard.origin(page_url))
             decision = classify(action, element, PolicyContext(page_url, frozenset(trusted)), policy)
-            event_id = self.store.add_event(self.task_id, adapter.name, tool, args, decision.action_class.value, origin=origin)
+            event_id = self.store.add_event(self.task_id, adapter_name, tool, args, decision.action_class.value, origin=origin)
 
             if not decision.allowed:
                 self.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category)
@@ -2001,6 +2277,18 @@ class TaskRunner:
                     continue
                 last_result = f"Not allowed: {decision.reason} Find another way, or finish."
                 continue
+
+            if tool.startswith(("mouse_", "app_")) and _preflight_enabled():
+                fg_status = self._preflight_sensitive_window()
+                if fg_status is not None and fg_status.blocked and tool not in ("app_open", "app_focus", "list_windows"):
+                    self.store.finish_event(event_id, "refused", result_summary=fg_status.reason, error="sensitive_window")
+                    self._record_step(tool, args, f"Blocked: {fg_status.reason}", decision.action_class.value, None)
+                    summaries.append(f"{_model_brief(tool, args)}: blocked ({fg_status.reason})")
+                    last_result = (
+                        f"Refused {tool}: {fg_status.reason} "
+                        f"Wait until '{fg_status.app or 'that sensitive window'}' is not in front, or finish."
+                    )
+                    continue
 
             if decision.needs_approval:
                 if self.broker.was_rejected(self.task_id, action, origin, element):
@@ -2064,9 +2352,27 @@ class TaskRunner:
                     continue
 
             if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:
-                action = AgentAction(adapter.name, tool, {**args, "allow_submit": True})
+                action = AgentAction(adapter_name, tool, {**args, "allow_submit": True})
             before = self.verifier.before(action)
-            outcome = adapter.call(action)
+            try:
+                outcome = _call_adapter(adapter, action)
+            except MouseOverrideError as exc:
+                self.store.finish_event(event_id, "paused", result_summary=str(exc), error="mouse_override")
+                if repeats:
+                    repeats.pop()
+                pause_s = _mouse_override_pause_s()
+                if not self._wait_for_mouse_override(exc, pause_s):
+                    self._save_plan(goal_domain, "cancelled", plan_notes, page_url)
+                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+                    return
+                if auto_observe_desktop:
+                    desktop_dirty = True
+                summaries.append(f"{_model_brief(tool, args)}: paused because user moved the mouse")
+                last_result = (
+                    f"You moved the mouse near ({exc.x}, {exc.y}), so I paused for {pause_s:.1f}s and resumed. "
+                    "Re-check the screen before acting again."
+                )
+                continue
             looked = False
             if adapter is browser and tool not in READ_TOOLS and tool not in ("browser_read", "mybrowser_snapshot", "mybrowser_screenshot", "browser_wait", "mybrowser_wait") and (outcome.ok or outcome.error == "stale_ref"):
                 page, page_data = self._refresh_page(adapter)
@@ -2095,6 +2401,9 @@ class TaskRunner:
 
             step_ok = bool(outcome.ok and verification.verdict != Verdict.FAILED)
             if step_ok:
+                undo_entry = _undo_entry_for(adapter_name, tool, args)
+                if undo_entry is not None:
+                    self.push_undo(undo_entry)
                 action_misses = 0
                 last_failed_tool = ""
                 last_failed_control = ""
@@ -2268,6 +2577,12 @@ def _shared_adapters(browser_cls: Any, windows_cls: Any) -> dict[str, Any]:
     adapters: dict[str, Any] = {"browser": browser_cls(), "windows": windows}
     if user_browser.enabled():
         adapters["user_browser"] = user_browser.UserBrowserAdapter()
+    try:
+        from nikki.agent.overlay_tools import OverlayAdapter
+
+        adapters["overlay"] = OverlayAdapter()
+    except Exception:
+        pass
     return adapters
 
 

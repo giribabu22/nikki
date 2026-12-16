@@ -3,7 +3,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from nikki.core import permissions, windows_privacy
 from nikki.core.bus import EventBus
@@ -56,7 +56,9 @@ def test_hub_opens_on_home_with_sidebar_navigation(perms):
     assert win._page_title.text() == "Home"
     win._nav_buttons[2].click()
     assert win.tabs.currentIndex() == 2
-    assert win._page_title.text() == "AI Brain"
+    assert win._page_title.text() == "AI setup"
+    assert win._nav_buttons[2].accessibleName() == "AI setup"
+    assert win._nav_buttons[2].accessibleDescription()
     win.tabs.setCurrentIndex(1)
     assert win._nav_buttons[1].isChecked()
     win.deleteLater()
@@ -75,3 +77,35 @@ def test_home_cards_fix_with_one_click(perms):
     win._home_cards["brain"].button.click()
     assert win.tabs.currentIndex() == 2
     win.deleteLater()
+
+
+def test_home_sends_a_request_directly_to_nikki(perms):
+    win = _window()
+    win._home_message_input.setText("Plan a simple dinner")
+    win._home_message_input.returnPressed.emit()
+
+    assert win.tabs.currentIndex() == 0
+    win._worker.submit_typed.assert_called_once_with("Plan a simple dinner")
+    assert win._home_message_input.text() == ""
+    win.close()
+    win.deleteLater()
+
+
+def test_lazy_page_shows_retry_and_recovers():
+    calls = []
+
+    def build():
+        calls.append(True)
+        if len(calls) == 1:
+            raise RuntimeError("temporary problem")
+        return QLabel("Loaded")
+
+    holder = shell.LazyPage(build)
+    first = holder.ensure()
+    retry = next(button for button in first.findChildren(QPushButton) if button.text() == "Try again")
+    retry.click()
+
+    assert len(calls) == 2
+    assert isinstance(holder.page, QLabel)
+    assert holder.page.text() == "Loaded"
+    holder.deleteLater()

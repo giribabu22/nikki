@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ _TABLE = [
     _s("NIKKI_VOICE_INTERRUPT", "bool", True, "Voice", "Speak over her to interrupt (listens while she talks)", "senses"),
     _s("NIKKI_DUCK_WHILE_LISTENING", "bool", True, "Voice", "Lower other apps' volume while she listens"),
     _s("NIKKI_CONVERSATION_MODE", "bool", True, "Voice", "Keep listening for a follow-up after she answers", "senses"),
-    _s("NIKKI_WAKE_WORD", "str", "false", "Voice", "Opt-in wake-word gate (false, true, or comma-separated wake phrases)"),
+    _s("NIKKI_WAKE_WORD", "str", "false", "Voice", "Continuously listen for an opt-in wake phrase (false, true, or comma-separated phrases)", "microphone"),
     _s("NIKKI_TALK_HOTKEY", "str", "ctrl+alt+n", "Voice", "Global talk hotkey, or off"),
     _s("NIKKI_STOP_HOTKEY", "str", "ctrl+alt+shift+x", "Voice", "Global hotkey that stops every task and cancels waiting approvals, or off"),
     _s("NIKKI_TRANSLATE_TARGET", "str", "en", "Voice", "Default translation language code"),
@@ -189,48 +190,113 @@ _TABLE = [
     _s("NIKKI_AGENT_RESEARCH_PAGES", "int", 3, "Agent", "Pages a research task reads"),
     _s("NIKKI_AGENT_IDLE_CLOSE_MIN", "int", 10, "Agent",
        "Close the agent's browser this many minutes after a task if nobody used it; 0 keeps it open"),
+    _s("NIKKI_AGENT_CURSOR_SPEED", "str", "normal", "Agent",
+       "Agent cursor movement speed: slow, normal, fast, or numeric multiplier"),
+    _s("NIKKI_AGENT_MOUSE_OVERRIDE_PAUSE_S", "float", 4.0, "Agent",
+       "Seconds the agent pauses when the user moves the physical mouse during cursor motion"),
+    _s("NIKKI_YOLO_CONTROLS", "bool", False, "Agent",
+       "Use optional local GUI-trained YOLO weights when UI Automation and OCR cannot see controls"),
+    _s("NIKKI_YOLO_MODEL", "str", "", "Agent",
+       "Local path to GUI-control YOLO weights; Nikki never downloads this model"),
+    _s("NIKKI_YOLO_CONFIDENCE", "float", 0.45, "Agent",
+       "Minimum confidence for optional YOLO control detections"),
+    _s("NIKKI_YOLO_MAX_DETECTIONS", "int", 20, "Agent",
+       "Maximum optional YOLO control detections kept per desktop frame"),
+    _s("NIKKI_SENSITIVE_WINDOW_PREFLIGHT", "bool", True, "Agent",
+       "Inspect the foreground window for sensitive or protected apps before desktop actions"),
+    _s("NIKKI_OVERLAY_ENABLED", "bool", True, "Agent",
+       "Show transparent click-through coaching and text overlays on screen during tasks"),
+    _s("NIKKI_OVERLAY_TEXT_COLOR", "str", "#FFFFFF", "Agent",
+       "Default text color (hex) for coaching and text overlays"),
+    _s("NIKKI_OVERLAY_BG_COLOR", "str", "#0F172AD9", "Agent",
+       "Default background color (hex/hexa) for coaching and text overlays"),
+    _s("NIKKI_DOUBLE_ESC_KILL", "bool", True, "Voice",
+       "Double-tap Escape anywhere to immediately stop all running tasks and overlays"),
+    _s("NIKKI_HUD_PINNED", "bool", False, "Agent",
+       "Keep the floating Live Control HUD pill pinned on screen between tasks"),
+    _s("NIKKI_STREAM_CLAUSES", "bool", True, "Voice",
+       "Process spoken multi-clause commands incrementally so step 1 starts before speech ends"),
 ]
 
 SETTINGS: dict[str, Setting] = {s.name: s for s in _TABLE}
 assert len(SETTINGS) == len(_TABLE), "duplicate setting name"
 
 _TRUE = {"1", "true", "yes", "on"}
+_MISSING = object()
 
 
 def _raw(name: str) -> str | None:
     return os.environ.get(name)
 
 
-def get_bool(name: str) -> bool:
+def get_bool(name: str, default: Any = _MISSING) -> bool:
+    if name not in SETTINGS:
+        if default is _MISSING:
+            raise KeyError(name)
+        raw = _raw(name)
+        if raw is None or not raw.strip():
+            return bool(default)
+        return raw.strip().lower() in _TRUE
     spec = SETTINGS[name]
     raw = _raw(name)
     if raw is None or not raw.strip():
-        return bool(spec.default)
+        fb = spec.default if (spec.default is not None or default is _MISSING) else default
+        return bool(fb)
     return raw.strip().lower() in _TRUE
 
 
-def get_str(name: str) -> str:
+def get_str(name: str, default: Any = _MISSING) -> str:
+    if name not in SETTINGS:
+        if default is _MISSING:
+            raise KeyError(name)
+        raw = _raw(name)
+        if raw is None or not raw.strip():
+            return "" if default is None else str(default)
+        return raw.strip()
     spec = SETTINGS[name]
     raw = _raw(name)
     if raw is None or not raw.strip():
-        return "" if spec.default is None else str(spec.default)
+        fb = spec.default if (spec.default is not None or default is _MISSING) else default
+        return "" if fb is None else str(fb)
     return raw.strip()
 
 
-def get_int(name: str) -> int | None:
+def get_int(name: str, default: Any = _MISSING) -> int | None:
+    if name not in SETTINGS:
+        if default is _MISSING:
+            raise KeyError(name)
+        raw = _raw(name)
+        if raw is None or not raw.strip():
+            return None if default is None else int(default)
+        try:
+            return int(float(raw.strip()))
+        except ValueError:
+            return None if default is None else int(default)
     spec = SETTINGS[name]
     try:
         return int(float(get_str(name)))
     except ValueError:
-        return None if spec.default is None else int(spec.default)
+        fb = spec.default if (spec.default is not None or default is _MISSING) else default
+        return None if fb is None else int(fb)
 
 
-def get_float(name: str) -> float | None:
+def get_float(name: str, default: Any = _MISSING) -> float | None:
+    if name not in SETTINGS:
+        if default is _MISSING:
+            raise KeyError(name)
+        raw = _raw(name)
+        if raw is None or not raw.strip():
+            return None if default is None else float(default)
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return None if default is None else float(default)
     spec = SETTINGS[name]
     try:
         return float(get_str(name))
     except ValueError:
-        return None if spec.default is None else float(spec.default)
+        fb = spec.default if (spec.default is not None or default is _MISSING) else default
+        return None if fb is None else float(fb)
 
 
 def save(name: str, value: object) -> bool:

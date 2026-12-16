@@ -375,3 +375,21 @@ def test_refers_re_matches_it_and_includes_history():
     msgs = rr._messages("play it again", hist)
     assert "never act on it" in msgs[1]["content"]
     assert "User: play jazz" in msgs[1]["content"]
+
+
+def test_plan_all_collapses_dangling_web_open_into_interactive_task():
+    d = rr.Decision(
+        "tool",
+        "run_task",
+        {"goal": "best budget earbuds", "kind": "research"},
+        calls=[
+            ("run_task", {"goal": "best budget earbuds", "kind": "research"}),
+            ("open_app", {"app_name": ""}),
+        ],
+    )
+    plans = rr.plan_all("Research the best budget earbuds, then open the second link", d)
+    assert len(plans) == 1
+    assert plans[0].intent == "AGENT_TASK"
+    assert plans[0].tool == "run_task"
+    assert plans[0].args["kind"] == "interactive"
+    assert "second link" in plans[0].args["goal"]

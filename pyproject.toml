@@ -67,6 +67,7 @@ dependencies = [
 
 [project.optional-dependencies]
 hq-voice = ["torch", "torchaudio", "omnivoice>=0.2.1"]
+vision-controls = ["ultralytics>=8.3"]
 gestures = ["mediapipe>=0.10.18"]
 local-brain = ["litert-lm-api>=0.19.0"]
 full = ["nikki[hq-voice,gestures,local-brain]"]

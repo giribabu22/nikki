@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -38,23 +39,23 @@ WARN = "warn"
 OFF = "off"
 
 PAGES = (
-    (HOME_INDEX, "home", "purple", "Home", "See at a glance that everything works, and fix what doesn't."),
-    (0, "chat", "blue", "Chat", "Talk or type to Nikki. Her replies show here."),
+    (HOME_INDEX, "home", "purple", "Home", "Start here, see what needs attention, and reach Nikki's main features."),
+    (0, "chat", "blue", "Talk to Nikki", "Talk or type naturally. Your conversation stays together here."),
     (HISTORY_INDEX, "history", "teal", "History", "Everything you and Nikki said, searchable."),
     (TODAY_INDEX, "calendar", "purple", "Today", "Your meetings, plan, to-dos and notes, and how the week went."),
     (INTERVIEW_INDEX, "talk", "blue", "Interview", "Practice interviews out loud. Nikki asks, listens and scores."),
     (GOLD_INDEX, "star", "gold", "Gold", "Today's gold rates, a buy score and what jewellery will cost."),
     (ACTIVITIES_INDEX, "games", "orange", "Activities", "Games and help inside other apps."),
-    (CHARACTER_INDEX, "moves", "teal", "Character", "What Nikki does on your desktop and how she looks."),
-    (TASKS_INDEX, "tasks", "orange", "Tasks",
-     "Web tasks Nikki does in her own browser: what she's doing, what she did, and what she may do."),
+    (CHARACTER_INDEX, "moves", "teal", "Desktop Nikki", "Choose how Nikki looks and behaves on your desktop."),
+    (TASKS_INDEX, "tasks", "orange", "Voice & desktop controls",
+     "Tell Nikki what to do by voice or text, then follow or take over at any time."),
     (1, "devices", "green", "Devices", "Pick your microphone, speaker and camera, and test them."),
-    (2, "brain", "pink", "AI Brain", "Choose how Nikki thinks. Without a brain she still runs her commands."),
-    (SETTINGS_INDEX, "settings", "grey", "Settings", "Your name, what Nikki may access, and preferences."),
-    (4, "help", "teal", "Help", "What Nikki can do and how to talk to her."),
+    (2, "brain", "pink", "AI setup", "Connect the AI Nikki uses for open-ended conversation."),
+    (SETTINGS_INDEX, "settings", "grey", "Settings", "Your details, privacy choices, and preferences."),
+    (4, "help", "teal", "Help & examples", "See what Nikki can do and try ready-made requests."),
 )
 
-NAV_SECTIONS = {TODAY_INDEX: "Your day", ACTIVITIES_INDEX: "With Nikki", 1: "Setup"}
+NAV_SECTIONS = {TODAY_INDEX: "Your day", ACTIVITIES_INDEX: "More with Nikki", 1: "Setup & privacy"}
 
 PAGE_NAMES = {
     "chat": 0, "devices": 1, "brain": 2, "settings": SETTINGS_INDEX, "help": 4, "home": HOME_INDEX,
@@ -142,13 +143,12 @@ class LazyPage(QWidget):
         if self.page is None:
             from nikki.ui import ui_polish
 
-            build, self._build = self._build, None
             try:
-                page = build()
-            except Exception:
+                page = self._build()
+            except Exception as exc:
                 logging.getLogger(__name__).exception("Hub page failed to build")
-                page = None
-            page = page if page is not None else QWidget()
+                page = self._error_page(exc)
+            page = page if page is not None else self._error_page(RuntimeError("This page returned no content."))
             ui_polish.fix_texts(page)
             if self._tighten:
                 _tighten(page)
@@ -156,6 +156,34 @@ class LazyPage(QWidget):
             self.layout().addWidget(page)
             page.show()
         return self.page
+
+    def _error_page(self, error: Exception) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(10)
+        title = QLabel("This page couldn't open")
+        title.setObjectName("sectionTitle")
+        detail = QLabel("Nikki is still running. Try opening this page again.")
+        detail.setWordWrap(True)
+        detail.setToolTip(f"{type(error).__name__}: {error}")
+        retry = QPushButton("Try again")
+        retry.setProperty("variant", "primary")
+        retry.setAccessibleName("Try opening this page again")
+        retry.clicked.connect(self._retry)
+        layout.addWidget(title)
+        layout.addWidget(detail)
+        layout.addWidget(retry, 0, Qt.AlignLeft)
+        layout.addStretch()
+        return page
+
+    def _retry(self) -> None:
+        old_page = self.page
+        self.page = None
+        if old_page is not None:
+            self.layout().removeWidget(old_page)
+            old_page.deleteLater()
+        self.ensure()
 
 
 def page(win, index: int) -> QWidget | None:
@@ -213,6 +241,21 @@ def _build_home(win) -> QWidget:
     type_btn.clicked.connect(lambda: win.tabs.setCurrentIndex(0))
     btn_col.addWidget(type_btn)
     hl.addLayout(btn_col)
+    quick_row = QHBoxLayout()
+    quick_row.setSpacing(8)
+    win._home_message_input = QLineEdit()
+    win._home_message_input.setPlaceholderText("Ask Nikki anything or tell her what to do")
+    win._home_message_input.setAccessibleName("Message Nikki")
+    win._home_message_input.setClearButtonEnabled(True)
+    quick_send = QPushButton("Send")
+    quick_send.setProperty("variant", "hero")
+    quick_send.setAccessibleName("Send message to Nikki")
+    quick_send.clicked.connect(lambda: _send_home_message(win))
+    win._home_message_input.returnPressed.connect(quick_send.click)
+    quick_row.addWidget(win._home_message_input, 1)
+    quick_row.addWidget(quick_send)
+    text_col.addSpacing(8)
+    text_col.addLayout(quick_row)
     layout.addWidget(hero)
 
     layout.addSpacing(12)
@@ -248,6 +291,18 @@ def _build_home(win) -> QWidget:
     scroll.setWidget(body)
     outer.addWidget(scroll)
     return page
+
+
+def _send_home_message(win) -> None:
+    field = getattr(win, "_home_message_input", None)
+    text = field.text().strip() if field is not None else ""
+    if not text:
+        if field is not None:
+            field.setFocus(Qt.OtherFocusReason)
+        return
+    field.clear()
+    win.tabs.setCurrentIndex(0)
+    win._send_user_message(text)
 
 
 def _run_action(win, key: str) -> None:
@@ -294,12 +349,15 @@ def refresh_home(win) -> None:
 
 
 class _NavItem(QPushButton):
-    def __init__(self, icon: str, tone: str, label: str) -> None:
+    def __init__(self, icon: str, tone: str, label: str, description: str = "") -> None:
         super().__init__()
         self.setProperty("nav", "true")
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedHeight(36)
+        self.setAccessibleName(label)
+        self.setAccessibleDescription(description)
+        self.setToolTip(description)
         row = QHBoxLayout(self)
         row.setContentsMargins(6, 2, 14, 2)
         row.setSpacing(12)
@@ -448,14 +506,14 @@ def apply_shell(win) -> None:
     win._nav_group = QButtonGroup(sidebar)
     win._nav_group.setExclusive(True)
     win._nav_buttons = {}
-    for index, icon, tone, label, _desc in PAGES:
+    for index, icon, tone, label, desc in PAGES:
         if index >= win.tabs.count() or (index == TASKS_INDEX and not has_tasks):
             continue
         if index in NAV_SECTIONS:
             heading = QLabel(NAV_SECTIONS[index])
             heading.setObjectName("navSection")
             nav.addWidget(heading)
-        b = _NavItem(icon, tone, label)
+        b = _NavItem(icon, tone, label, desc)
         b.clicked.connect(lambda _=False, i=index: win.tabs.setCurrentIndex(i))
         win._nav_group.addButton(b)
         win._nav_buttons[index] = b

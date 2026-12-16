@@ -84,6 +84,7 @@ class Agenda:
         self._lock = threading.Lock()
         self._bus = None
         self._held_once: set[int] = set()
+        self._in_flight_reminders: set[str] = set()
         self._unprompted: deque[float] = deque(maxlen=500)
         self.stats = {"proposed": 0, "delivered": 0, "merged": 0, "expired": 0, "held": 0}
         self.last_holds: dict[str, int] = {}
@@ -128,8 +129,19 @@ class Agenda:
             data=dict(data or {}),
         )
         with self._lock:
+            live = [p for p in self._pending if p.expires_at > now]
+            self.stats["expired"] += len(self._pending) - len(live)
+            self._pending = live
             if any(p.source == source and p.text == text for p in self._pending):
                 return None
+            rid = (data or {}).get("reminder_id")
+            if rid is not None:
+                rid_s = str(rid)
+                if (source == "reminder" and rid_s in self._in_flight_reminders) or any(
+                    p.source == source and str(p.data.get("reminder_id") or "") == rid_s
+                    for p in self._pending
+                ):
+                    return None
             self._pending.append(proposal)
             self.stats["proposed"] += 1
         if self._bus is not None:
@@ -178,10 +190,79 @@ class Agenda:
         with self._lock:
             return sum(1 for t in self._unprompted if t >= cutoff)
 
+    def mark_reminders_in_flight(self, reminder_ids) -> None:
+        with self._lock:
+            for rid in reminder_ids:
+                if rid:
+                    self._in_flight_reminders.add(str(rid))
+
+    def clear_reminders_in_flight(self, reminder_ids) -> None:
+        with self._lock:
+            for rid in reminder_ids:
+                if rid:
+                    self._in_flight_reminders.discard(str(rid))
+
+    def remove_reminders(self, reminder_ids) -> int:
+        """Drop or prune queued proposals referencing `reminder_ids`."""
+        ids = {str(rid) for rid in reminder_ids if rid}
+        if not ids:
+            return 0
+        removed = 0
+        with self._lock:
+            kept: list[Proposal] = []
+            for p in self._pending:
+                if p.source == "reminder" and str(p.data.get("reminder_id") or "") in ids:
+                    self._held_once.discard(p.pid)
+                    removed += 1
+                    continue
+                if p.source == "missed_reminders":
+                    mids = [str(mid) for mid in (p.data.get("reminder_ids") or []) if mid]
+                    if mids and any(mid in ids for mid in mids):
+                        remaining_ids = [mid for mid in mids if mid not in ids]
+                        if not remaining_ids:
+                            self._held_once.discard(p.pid)
+                            removed += 1
+                            continue
+                        whats_map = p.data.get("whats_by_id") or {}
+                        rem_whats = [whats_map[mid] for mid in remaining_ids if mid in whats_map]
+                        if rem_whats:
+                            listed = ", ".join(rem_whats[:3])
+                            more = f" and {len(rem_whats) - 3} more" if len(rem_whats) > 3 else ""
+                            new_text = f"While I was away, you missed: {listed}{more}."
+                            new_ctx = {"what": listed, "reminder_ids": remaining_ids}
+                            if len(remaining_ids) == 1:
+                                new_ctx["reminder_id"] = remaining_ids[0]
+                            new_data = dict(p.data)
+                            new_data["reminder_ids"] = remaining_ids
+                            kept.append(
+                                Proposal(
+                                    source=p.source,
+                                    text=new_text,
+                                    urgency=p.urgency,
+                                    created_at=p.created_at,
+                                    expires_at=p.expires_at,
+                                    requires_presence=p.requires_presence,
+                                    not_before=p.not_before,
+                                    after_away=p.after_away,
+                                    merge_key=p.merge_key,
+                                    mood=p.mood,
+                                    thread=(p.thread[0], new_ctx) if p.thread else None,
+                                    gesture=p.gesture,
+                                    data=new_data,
+                                    pid=p.pid,
+                                )
+                            )
+                            removed += 1
+                            continue
+                kept.append(p)
+            self._pending = kept
+        return removed
+
     def clear(self) -> None:
         with self._lock:
             self._pending.clear()
             self._held_once.clear()
+            self._in_flight_reminders.clear()
 
 
 class Availability:

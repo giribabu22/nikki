@@ -414,6 +414,7 @@ class BrowserWorker:
             else:
                 self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
 
+        self._recover_reminders_on_startup()
         self.wake_monitor.start()
 
         while True:
@@ -958,6 +959,47 @@ class BrowserWorker:
         agenda.propose("weekly_review", text, 0.6, 6 * 3600.0, thread=question)
         insights_module.mark_weekly(now)
 
+    def _propose_missed_reminders(self, missed_items: list[dict]) -> None:
+        valid = [m for m in missed_items if m.get("what") and m.get("id")]
+        if not valid:
+            return
+        whats = [m["what"] for m in valid]
+        missed_ids = [str(m["id"]) for m in valid]
+        listed = ", ".join(whats[:3])
+        more = f" and {len(whats) - 3} more" if len(whats) > 3 else ""
+        ctx: dict = {"what": listed, "reminder_ids": missed_ids}
+        if len(missed_ids) == 1:
+            ctx["reminder_id"] = missed_ids[0]
+        whats_by_id = {str(m["id"]): m["what"] for m in valid}
+        self.state.agenda.propose(
+            "missed_reminders",
+            f"While I was away, you missed: {listed}{more}.",
+            reminders.REMINDER_URGENCY,
+            12 * 3600.0,
+            thread=(threads.REMINDER_ACK, ctx),
+            data={"reminder_ids": missed_ids, "whats_by_id": whats_by_id},
+        )
+
+    def _recover_reminders_on_startup(self) -> None:
+        """Restore pending reminder questions, recover interrupted/overdue
+        reminders, and preserve delivered reminders awaiting acknowledgement."""
+        try:
+            threads_store = getattr(self.state, "threads", None)
+            if threads_store is not None and hasattr(threads_store, "restore"):
+                threads_store.restore()
+            rem_store = getattr(self.state, "reminders", None)
+            if rem_store is not None and hasattr(rem_store, "recover_on_startup"):
+                report = rem_store.recover_on_startup()
+                if report.missed:
+                    agenda_store = getattr(self.state, "agenda", None)
+                    if agenda_store is not None and hasattr(agenda_store, "remove_reminders"):
+                        agenda_store.remove_reminders([str(m["id"]) for m in report.missed if m.get("id")])
+                    self._propose_missed_reminders(report.missed)
+                for item in report.to_deliver:
+                    reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
+        except Exception as exc:
+            print(f"Nikki: reminder startup recovery failed ({type(exc).__name__}: {exc})", flush=True)
+
     def _lightweight_tick(self) -> None:
         """The part of the 60 s tick that needs no browser, so it runs off the
         worker thread (see submit_tick). It must never speak directly: it can
@@ -968,8 +1010,22 @@ class BrowserWorker:
         self.state.affection.decay_if_ignored()
         if self.state.affection.last_seen != before:
             self.bus.publish("ignored")
-        for what in self.state.reminders.due():
-            reminders.propose(self.state, what)
+        rem_store = self.state.reminders
+        if hasattr(rem_store, "due_items"):
+            for item in rem_store.due_items():
+                reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
+        else:
+            for what in rem_store.due():
+                reminders.propose(self.state, what)
+        if hasattr(rem_store, "sweep_due"):
+            retry_items, newly_missed = rem_store.sweep_due()
+            if newly_missed:
+                agenda_store = getattr(self.state, "agenda", None)
+                if agenda_store is not None and hasattr(agenda_store, "remove_reminders"):
+                    agenda_store.remove_reminders([str(m["id"]) for m in newly_missed if m.get("id")])
+                self._propose_missed_reminders(newly_missed)
+            for item in retry_items:
+                reminders.propose(self.state, item["what"], reminder_id=item.get("id"))
         if self.state.focus_until is not None and datetime.now() >= self.state.focus_until:
             self.state.muted = False
             self.state.focus_until = None

@@ -28,14 +28,22 @@ Daily-help additions (additive, existing entries/behavior unchanged):
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
+import shutil
+import sqlite3
 import threading
+import time
 import uuid
-from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from dataclasses import dataclass, field
+from datetime import date, datetime, time as dt_time, timedelta
+from pathlib import Path
+from typing import Any
 
 from nikki.ai import threads
 from nikki.core.config import DATA_DIR
+from nikki.core.db import Database, ensure_reminder_schema, mark_migrated, resolve_store_db
 from nikki.core.save import load_json, save_json_atomic
 from nikki.mind import tasks
 
@@ -266,7 +274,7 @@ def _likely_hour(hour: int) -> int:
 
 
 def _at(day: date, hour: int, minute: int) -> datetime:
-    return datetime.combine(day, time(hour, minute))
+    return datetime.combine(day, dt_time(hour, minute))
 
 
 def _exact(due: datetime, now: datetime) -> When:
@@ -407,100 +415,517 @@ REMINDER_URGENCY = 0.9
 _REMINDER_TTL_S = 12 * 3600.0
 
 
-def propose(state, what: str) -> None:
+def propose(state, what: str, reminder_id: str | None = None) -> None:
     """Hand a due reminder to the agenda (nikki/ai/agenda.py) instead of
     speaking it on the spot: the brain says it when you can hear it -- held
     while the screen is locked or a meeting is on, merged with any others
     that fell due meanwhile -- and opens the "done or later?" question
     (nikki/ai/threads.py) at that moment, so the next tap can answer it.
     Also publishes reminder_fired for the session journal."""
-    bus = getattr(state, "bus", None)
-    if bus is not None:
-        bus.publish("reminder_fired", what=what)
-    state.agenda.propose(
+    context: dict[str, Any] = {"what": what}
+    if reminder_id is not None:
+        context["reminder_id"] = reminder_id
+    data: dict[str, Any] = {"what": what}
+    if reminder_id is not None:
+        data["reminder_id"] = reminder_id
+    proposal = state.agenda.propose(
         "reminder",
         f"Reminder: {what}.",
         REMINDER_URGENCY,
         _REMINDER_TTL_S,
         merge_key="reminder",
-        thread=(threads.REMINDER_ACK, {"what": what}),
-        data={"what": what},
+        thread=(threads.REMINDER_ACK, context),
+        data=data,
     )
+    if proposal is None:
+        return
+    bus = getattr(state, "bus", None)
+    if bus is not None:
+        payload = {"what": what}
+        if reminder_id is not None:
+            payload["reminder_id"] = reminder_id
+        bus.publish("reminder_fired", **payload)
+
+
+STATUS_PENDING = "pending"
+STATUS_DUE = "due"
+STATUS_DELIVERED = "delivered"
+STATUS_ACKNOWLEDGED = "acknowledged"
+STATUS_SNOOZED = "snoozed"
+STATUS_CANCELLED = "cancelled"
+STATUS_MISSED = "missed"
+
+ALL_STATUSES = frozenset({
+    STATUS_PENDING,
+    STATUS_DUE,
+    STATUS_DELIVERED,
+    STATUS_ACKNOWLEDGED,
+    STATUS_SNOOZED,
+    STATUS_CANCELLED,
+    STATUS_MISSED,
+})
+
+ACTIVE_STATUSES = frozenset({
+    STATUS_PENDING,
+    STATUS_DUE,
+    STATUS_SNOOZED,
+    STATUS_MISSED,
+})
+
+VALID_TRANSITIONS: dict[str, frozenset[str]] = {
+    STATUS_PENDING: frozenset({STATUS_DUE, STATUS_MISSED, STATUS_CANCELLED}),
+    STATUS_DUE: frozenset({STATUS_DELIVERED, STATUS_ACKNOWLEDGED, STATUS_SNOOZED, STATUS_MISSED, STATUS_CANCELLED}),
+    STATUS_DELIVERED: frozenset({STATUS_ACKNOWLEDGED, STATUS_SNOOZED, STATUS_CANCELLED}),
+    STATUS_SNOOZED: frozenset({STATUS_DUE, STATUS_MISSED, STATUS_CANCELLED}),
+    STATUS_MISSED: frozenset({STATUS_DUE, STATUS_ACKNOWLEDGED, STATUS_SNOOZED, STATUS_CANCELLED}),
+    STATUS_ACKNOWLEDGED: frozenset(),
+    STATUS_CANCELLED: frozenset(),
+}
+
+DEFAULT_MISSED_GRACE_S = 3600.0
+DEFAULT_RETRY_BACKOFF_S = 60.0
+MAX_RETRY_BACKOFF_S = 900.0
+
+
+class InvalidTransitionError(ValueError):
+    """Raised when a reminder lifecycle transition is not allowed."""
+
+
+@dataclass(frozen=True)
+class MigrationResult:
+    source: str
+    digest: str
+    status: str
+    total: int = 0
+    imported: int = 0
+    already_present: int = 0
+    rejected: int = 0
+    backup_path: str | None = None
+    already_migrated: bool = False
+    detail: str | None = None
+
+
+@dataclass(frozen=True)
+class RecoveryReport:
+    to_deliver: list[dict[str, Any]] = field(default_factory=list)
+    missed: list[dict[str, Any]] = field(default_factory=list)
+    awaiting_ack: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _norm_text(text: str) -> str:
+    return " ".join(text.strip().lower().split())
+
+
+def _dedupe_key(
+    kind: str,
+    what: str,
+    *,
+    due_ts: float | None = None,
+    repeat_seconds: float | None = None,
+    app_trigger: str | None = None,
+    parent_id: str | None = None,
+) -> str:
+    norm_what = _norm_text(what)
+    if parent_id is not None and due_ts is not None:
+        return f"occ:{parent_id}:{round(due_ts)}"
+    if kind == "recurring":
+        return f"recurring:{norm_what}:{round(float(repeat_seconds or 0.0), 3)}"
+    if kind == "app":
+        return f"app:{_norm_text(app_trigger or '')}:{norm_what}"
+    return f"once:{norm_what}:{round(float(due_ts or 0.0))}"
+
+
+def _dt_to_ts(dt: datetime) -> float:
+    return dt.timestamp()
+
+
+def _ts_to_dt(ts: float | None, local_due: str | None = None) -> datetime | None:
+    if local_due:
+        parsed = _safe_parse(local_due)
+        if parsed is not None:
+            return parsed
+    if ts is None:
+        return None
+    return datetime.fromtimestamp(float(ts))
+
+
+def _tz_offset_seconds(dt: datetime) -> int | None:
+    offset = dt.utcoffset()
+    if offset is None:
+        local = dt.astimezone()
+        offset = local.utcoffset()
+    return int(offset.total_seconds()) if offset is not None else None
+
+
+def _dt_from_ts_like(ts: float, reference_local: str | None) -> datetime:
+    ref = _safe_parse(reference_local)
+    if ref is not None and ref.tzinfo is not None:
+        return datetime.fromtimestamp(ts, tz=ref.tzinfo)
+    return datetime.fromtimestamp(ts)
 
 
 class ReminderStore:
-    """Persisted list of pending reminders. Thread-safe enough for one
-    background-tick reader plus voice-command writers (small file, single
-    process, same trust level as affection.py)."""
+    """Durable reminder store backed by SQLite (data/nikki.db) with JSON
+    migration and legacy JSON fallback when an isolated non-default JSON path
+    is passed without a Database instance."""
 
-    def __init__(self, path=REMINDERS_FILE, fired_path=REMINDERS_FIRED_FILE) -> None:
-        self._path = path
-        self._fired_path = fired_path
+    def __init__(
+        self,
+        path=REMINDERS_FILE,
+        fired_path=REMINDERS_FIRED_FILE,
+        db: Database | None = None,
+        use_default_db: bool | None = None,
+    ) -> None:
+        default_file = Path(REMINDERS_FILE)
+        self._path = Path(path)
+        self._fired_path = Path(fired_path)
         self._lock = threading.Lock()
+        if use_default_db is None:
+            try:
+                use_default_db = self._path.resolve() == default_file.resolve()
+            except OSError:
+                use_default_db = str(self._path) == str(default_file)
+        self._db = resolve_store_db(db, use_default_db)
+        self._migrated_json = False
+        if self._db is not None:
+            ensure_reminder_schema(self._db)
+            self._ensure_migrated()
+
+    def _ensure_migrated(self) -> MigrationResult | None:
+        if self._db is None or self._migrated_json:
+            return None
+        self._migrated_json = True
+        if self._path.exists():
+            return self.migrate_json(self._path)
+        return None
 
     def _load(self) -> list[dict]:
+        if self._db is not None:
+            rows = self._db.query(
+                "SELECT * FROM reminders WHERE status IN ('pending', 'due', 'snoozed', 'missed') ORDER BY due_at ASC, created_at ASC"
+            )
+            out = []
+            for r in rows:
+                item: dict[str, Any] = {"id": r["id"], "what": r["what"], "status": r["status"]}
+                if r["due_at"] is not None:
+                    due_dt = _ts_to_dt(r["due_at"], r.get("local_due"))
+                    if due_dt is not None:
+                        item["due"] = due_dt.isoformat()
+                if r["repeat_seconds"] is not None:
+                    item["repeat_seconds"] = r["repeat_seconds"]
+                if r["app_trigger"] is not None:
+                    item["app"] = r["app_trigger"]
+                out.append(item)
+            return out
         data = load_json(self._path, [])
         return data if isinstance(data, list) else []
 
     def _save(self, reminders: list[dict]) -> None:
+        if self._db is not None:
+            return
         save_json_atomic(self._path, reminders)
 
-    def add(self, what: str, due_in: timedelta, now: datetime | None = None) -> str:
-        """Adds a one-shot reminder. Returns its id (mainly useful for
-        recurring/app entries added via the other add_* methods, but every
-        entry gets one uniformly)."""
+    def _insert_sql(
+        self,
+        *,
+        entry_id: str,
+        what: str,
+        kind: str,
+        status: str,
+        due_dt: datetime | None,
+        now_dt: datetime,
+        repeat_seconds: float | None = None,
+        app_trigger: str | None = None,
+        parent_id: str | None = None,
+        source: str = "user",
+        session_id: str | None = None,
+        dedupe_key: str | None = None,
+        due_marked_at: float | None = None,
+    ) -> str:
+        assert self._db is not None
+        clean_what = what.strip()
+        if not clean_what:
+            raise ValueError("Reminder text must not be empty.")
+        due_ts = _dt_to_ts(due_dt) if due_dt is not None else None
+        local_due = due_dt.isoformat() if due_dt is not None else None
+        tz_offset_s = _tz_offset_seconds(due_dt) if due_dt is not None else None
+        now_ts = _dt_to_ts(now_dt)
+        key = dedupe_key or _dedupe_key(
+            kind,
+            clean_what,
+            due_ts=due_ts,
+            repeat_seconds=repeat_seconds,
+            app_trigger=app_trigger,
+            parent_id=parent_id,
+        )
+        with self._db.transaction() as conn:
+            existing = conn.execute(
+                "SELECT id FROM reminders WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') LIMIT 1",
+                (key,),
+            ).fetchone()
+            if existing is not None:
+                return str(existing["id"])
+            conn.execute(
+                "INSERT INTO reminders ("
+                "id, what, kind, status, due_at, original_due_at, local_due, tz_offset_s, "
+                "repeat_seconds, app_trigger, parent_id, dedupe_key, source, session_id, "
+                "created_at, updated_at, due_marked_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    entry_id,
+                    clean_what,
+                    kind,
+                    status,
+                    due_ts,
+                    due_ts,
+                    local_due,
+                    tz_offset_s,
+                    repeat_seconds,
+                    app_trigger,
+                    parent_id,
+                    key,
+                    source,
+                    session_id,
+                    now_ts,
+                    now_ts,
+                    due_marked_at,
+                ),
+            )
+        return entry_id
+
+    def add(
+        self,
+        what: str,
+        due_in: timedelta,
+        now: datetime | None = None,
+        *,
+        source: str = "user",
+        session_id: str | None = None,
+    ) -> str:
+        """Adds a one-shot reminder. Returns its id."""
         now = now or datetime.now()
+        due_dt = now + due_in
         entry_id = uuid.uuid4().hex
+        if self._db is not None:
+            return self._insert_sql(
+                entry_id=entry_id,
+                what=what,
+                kind="once",
+                status=STATUS_PENDING,
+                due_dt=due_dt,
+                now_dt=now,
+                source=source,
+                session_id=session_id,
+            )
         with self._lock:
             reminders = self._load()
-            reminders.append({"id": entry_id, "what": what, "due": (now + due_in).isoformat()})
+            reminders.append({"id": entry_id, "what": what, "due": due_dt.isoformat()})
             self._save(reminders)
         return entry_id
 
-    def add_at(self, what: str, due_at: datetime) -> str:
+    def add_at(
+        self,
+        what: str,
+        due_at: datetime,
+        now: datetime | None = None,
+        *,
+        source: str = "user",
+        session_id: str | None = None,
+    ) -> str:
+        now = now or datetime.now()
         entry_id = uuid.uuid4().hex
+        if self._db is not None:
+            return self._insert_sql(
+                entry_id=entry_id,
+                what=what,
+                kind="once",
+                status=STATUS_PENDING,
+                due_dt=due_at,
+                now_dt=now,
+                source=source,
+                session_id=session_id,
+            )
         with self._lock:
             reminders = self._load()
             reminders.append({"id": entry_id, "what": what, "due": due_at.isoformat()})
             self._save(reminders)
         return entry_id
 
-    def add_recurring(self, what: str, interval: timedelta, now: datetime | None = None) -> str:
+    def add_recurring(
+        self,
+        what: str,
+        interval: timedelta,
+        now: datetime | None = None,
+        *,
+        source: str = "user",
+        session_id: str | None = None,
+    ) -> str:
         """A reminder that reschedules itself by `interval` every time it
         fires, instead of being dropped once due() pops it."""
         now = now or datetime.now()
+        due_dt = now + interval
         entry_id = uuid.uuid4().hex
+        if self._db is not None:
+            return self._insert_sql(
+                entry_id=entry_id,
+                what=what,
+                kind="recurring",
+                status=STATUS_PENDING,
+                due_dt=due_dt,
+                now_dt=now,
+                repeat_seconds=interval.total_seconds(),
+                source=source,
+                session_id=session_id,
+            )
         with self._lock:
             reminders = self._load()
             reminders.append(
                 {
                     "id": entry_id,
                     "what": what,
-                    "due": (now + interval).isoformat(),
+                    "due": due_dt.isoformat(),
                     "repeat_seconds": interval.total_seconds(),
                 }
             )
             self._save(reminders)
         return entry_id
 
-    def add_app_trigger(self, what: str, app: str) -> str:
+    def add_app_trigger(
+        self,
+        what: str,
+        app: str,
+        now: datetime | None = None,
+        *,
+        source: str = "user",
+        session_id: str | None = None,
+    ) -> str:
         """A reminder that fires the next time `app` is the focused window
-        (see check_app_trigger), rather than at a specific time. One-shot:
-        removed once it fires."""
+        (see check_app_trigger), rather than at a specific time."""
+        now = now or datetime.now()
         entry_id = uuid.uuid4().hex
+        app_clean = app.strip().lower()
+        if self._db is not None:
+            return self._insert_sql(
+                entry_id=entry_id,
+                what=what,
+                kind="app",
+                status=STATUS_PENDING,
+                due_dt=None,
+                now_dt=now,
+                app_trigger=app_clean,
+                source=source,
+                session_id=session_id,
+            )
         with self._lock:
             reminders = self._load()
-            reminders.append({"id": entry_id, "what": what, "app": app.strip().lower()})
+            reminders.append({"id": entry_id, "what": what, "app": app_clean})
             self._save(reminders)
         return entry_id
 
+    def get(self, reminder_id: str) -> dict[str, Any] | None:
+        if self._db is None:
+            for r in self._load():
+                if r.get("id") == reminder_id:
+                    return dict(r)
+            return None
+        return self._db.one("SELECT * FROM reminders WHERE id = ?", (reminder_id,))
+
+    def _spawn_recurring_occurrence(
+        self,
+        conn: sqlite3.Connection,
+        parent: dict[str, Any],
+        occ_due_ts: float,
+        now_ts: float,
+        *,
+        status: str = STATUS_DUE,
+    ) -> dict[str, Any]:
+        occ_id = uuid.uuid4().hex
+        occ_dt = _dt_from_ts_like(occ_due_ts, parent.get("local_due"))
+        occ_key = _dedupe_key("once", parent["what"], due_ts=occ_due_ts, parent_id=parent["id"])
+        existing = conn.execute(
+            "SELECT * FROM reminders WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') LIMIT 1",
+            (occ_key,),
+        ).fetchone()
+        if existing is not None:
+            return dict(existing)
+        due_marked_at = now_ts if status == STATUS_DUE else None
+        missed_at = now_ts if status == STATUS_MISSED else None
+        conn.execute(
+            "INSERT INTO reminders ("
+            "id, what, kind, status, due_at, original_due_at, local_due, tz_offset_s, "
+            "parent_id, dedupe_key, source, session_id, created_at, updated_at, due_marked_at, missed_at"
+            ") VALUES (?, ?, 'once', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                occ_id,
+                parent["what"],
+                status,
+                occ_due_ts,
+                occ_due_ts,
+                occ_dt.isoformat(),
+                _tz_offset_seconds(occ_dt),
+                parent["id"],
+                occ_key,
+                parent.get("source") or "user",
+                parent.get("session_id"),
+                now_ts,
+                now_ts,
+                due_marked_at,
+                missed_at,
+            ),
+        )
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (occ_id,)).fetchone()
+        return dict(row)
+
+    def due_items(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Transitions every time-based reminder whose time has come to `due`
+        (or advances a recurring reminder and spawns a `due` occurrence) and
+        returns the newly-due reminder rows. Does NOT delete reminders."""
+        now = now or datetime.now()
+        if self._db is None:
+            return [{"what": w} for w in self.due(now=now)]
+        now_ts = _dt_to_ts(now)
+        fired_rows: list[dict[str, Any]] = []
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminders "
+                "WHERE (kind IN ('once', 'recurring') OR (kind = 'app' AND status = 'snoozed')) "
+                "AND status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at <= ? "
+                "ORDER BY due_at ASC, created_at ASC",
+                (now_ts,),
+            ).fetchall()
+            for r in rows:
+                entry = dict(r)
+                if entry["kind"] == "recurring":
+                    repeat_s = float(entry["repeat_seconds"])
+                    last_slot = float(entry["due_at"])
+                    next_due = last_slot + repeat_s
+                    while next_due <= now_ts:
+                        last_slot = next_due
+                        next_due += repeat_s
+                    next_dt = _dt_from_ts_like(next_due, entry.get("local_due"))
+                    conn.execute(
+                        "UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'pending'",
+                        (next_due, next_dt.isoformat(), _tz_offset_seconds(next_dt), now_ts, entry["id"]),
+                    )
+                    occ = self._spawn_recurring_occurrence(conn, entry, last_slot, now_ts, status=STATUS_DUE)
+                    fired_rows.append(occ)
+                else:
+                    cur = conn.execute(
+                        "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
+                        "WHERE id = ? AND status IN ('pending', 'snoozed')",
+                        (now_ts, now_ts, entry["id"]),
+                    )
+                    if cur.rowcount == 1:
+                        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                        if updated is not None:
+                            fired_rows.append(dict(updated))
+        return fired_rows
+
     def due(self, now: datetime | None = None) -> list[str]:
-        """Pops and returns the text of every time-based reminder whose time
-        has come. A one-shot entry is removed; a recurring entry (has
-        "repeat_seconds") is rescheduled to the next future slot instead of
-        being dropped. App-triggered entries (no "due" field) are untouched
-        here -- see check_app_trigger. Malformed entries are dropped
-        silently rather than reappearing forever."""
+        """Transitions newly-due reminders to `due` and returns their text."""
+        if self._db is not None:
+            return [r["what"] for r in self.due_items(now=now)]
         now = now or datetime.now()
         with self._lock:
             reminders = self._load()
@@ -529,12 +954,37 @@ class ReminderStore:
                 self._log_fired(entry["what"], now)
             return [entry["what"] for entry in fired]
 
+    def check_app_trigger_items(self, app: str, now: datetime | None = None) -> list[dict[str, Any]]:
+        app_l = app.strip().lower()
+        if not app_l:
+            return []
+        if self._db is None:
+            return [{"what": w} for w in self.check_app_trigger(app)]
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        matched: list[dict[str, Any]] = []
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE kind = 'app' AND status = 'pending' ORDER BY created_at ASC"
+            ).fetchall()
+            for r in rows:
+                target = (r["app_trigger"] or "").strip().lower()
+                if target and target in app_l:
+                    cur = conn.execute(
+                        "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'pending'",
+                        (now_ts, now_ts, r["id"]),
+                    )
+                    if cur.rowcount == 1:
+                        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (r["id"],)).fetchone()
+                        if updated is not None:
+                            matched.append(dict(updated))
+        return matched
+
     def check_app_trigger(self, app: str) -> list[str]:
-        """Pops and returns the text of every app-triggered reminder whose
-        app matches the just-focused app (case-insensitive substring, same
-        matching a user would expect from "when I open vs code" matching a
-        focused-window title of "settings.py - my-world - Visual Studio
-        Code")."""
+        """Transitions matching app-triggered reminders to `due` and returns their text."""
+        if self._db is not None:
+            return [r["what"] for r in self.check_app_trigger_items(app)]
         app_l = app.strip().lower()
         if not app_l:
             return []
@@ -553,10 +1003,245 @@ class ReminderStore:
                 self._log_fired(entry["what"], datetime.now())
             return [entry["what"] for entry in fired]
 
+    def sweep_due(
+        self,
+        now: datetime | None = None,
+        *,
+        missed_grace_s: float = DEFAULT_MISSED_GRACE_S,
+        retry_backoff_s: float = DEFAULT_RETRY_BACKOFF_S,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Inspects reminders currently in `due`:
+        - Transitions `due` reminders past `missed_grace_s` to `missed`
+        - Returns `(eligible_for_retry, newly_missed)` respecting exponential
+          backoff based on `last_attempt_at` / `attempts` (or `due_marked_at`
+          when an Agenda proposal expired without a delivery attempt).
+        """
+        if self._db is None:
+            return [], []
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        to_retry: list[dict[str, Any]] = []
+        newly_missed: list[dict[str, Any]] = []
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE status = 'due' ORDER BY coalesce(due_at, created_at) ASC"
+            ).fetchall()
+            for r in rows:
+                entry = dict(r)
+                due_at = entry.get("due_at")
+                if due_at is not None and (now_ts - float(due_at)) > missed_grace_s:
+                    updated = self._apply_transition(
+                        conn,
+                        entry,
+                        STATUS_MISSED,
+                        now_ts=now_ts,
+                    )
+                    newly_missed.append(updated)
+                    continue
+                attempts = int(entry.get("attempts") or 0)
+                last_attempt = entry.get("last_attempt_at")
+                marked_at = float(entry.get("due_marked_at") or entry.get("created_at") or 0.0)
+                eligible = False
+                if last_attempt is not None:
+                    delay = min(retry_backoff_s * (2 ** max(0, attempts - 1)), MAX_RETRY_BACKOFF_S)
+                    basis = max(float(last_attempt), marked_at)
+                    eligible = (now_ts - basis) >= delay
+                else:
+                    basis = float(entry.get("due_marked_at") or entry.get("created_at") or now_ts)
+                    eligible = (now_ts - basis) >= retry_backoff_s
+                if eligible:
+                    cur = conn.execute(
+                        "UPDATE reminders SET due_marked_at = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'due'",
+                        (now_ts, now_ts, entry["id"]),
+                    )
+                    if cur.rowcount == 1:
+                        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                        if updated is not None:
+                            to_retry.append(dict(updated))
+        return to_retry, newly_missed
+
+    def due_for_retry(
+        self,
+        now: datetime | None = None,
+        *,
+        missed_grace_s: float = DEFAULT_MISSED_GRACE_S,
+        retry_backoff_s: float = DEFAULT_RETRY_BACKOFF_S,
+    ) -> list[dict[str, Any]]:
+        """Returns `due` reminders eligible for delivery retry."""
+        to_retry, _ = self.sweep_due(
+            now=now,
+            missed_grace_s=missed_grace_s,
+            retry_backoff_s=retry_backoff_s,
+        )
+        return to_retry
+
+    def _apply_transition(
+        self,
+        conn: sqlite3.Connection,
+        row: dict[str, Any],
+        target_status: str,
+        *,
+        now_ts: float,
+        due_at: datetime | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any]:
+        reminder_id = str(row["id"])
+        current = row["status"]
+        allowed = VALID_TRANSITIONS.get(current, frozenset())
+        if target_status not in allowed:
+            raise InvalidTransitionError(
+                f"Cannot transition reminder {reminder_id} from {current!r} to {target_status!r}"
+            )
+        if row["kind"] == "recurring" and target_status not in (STATUS_PENDING, STATUS_CANCELLED):
+            raise InvalidTransitionError(
+                f"Recurring schedule {reminder_id} cannot transition to {target_status!r}"
+            )
+        sets = ["status = ?", "updated_at = ?"]
+        params: list[Any] = [target_status, now_ts]
+        if target_status == STATUS_DUE:
+            sets.append("due_marked_at = ?")
+            params.append(now_ts)
+        elif target_status == STATUS_DELIVERED:
+            sets.extend(["delivered_at = ?", "attempts = attempts + 1", "last_attempt_at = ?", "last_error = NULL"])
+            params.extend([now_ts, now_ts])
+        elif target_status == STATUS_ACKNOWLEDGED:
+            sets.append("acknowledged_at = ?")
+            params.append(now_ts)
+        elif target_status == STATUS_SNOOZED:
+            if due_at is None:
+                raise ValueError("Snooze transition requires due_at.")
+            due_ts = _dt_to_ts(due_at)
+            new_key = _dedupe_key("once", row["what"], due_ts=due_ts)
+            dup = conn.execute(
+                "SELECT id FROM reminders "
+                "WHERE dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed') AND id != ?",
+                (new_key, reminder_id),
+            ).fetchall()
+            for d in dup:
+                conn.execute(
+                    "UPDATE reminders SET status = 'cancelled', cancelled_at = ?, updated_at = ?, "
+                    "last_error = 'merged_by_snooze' WHERE id = ? AND status IN ('pending', 'due', 'snoozed', 'missed')",
+                    (now_ts, now_ts, d["id"]),
+                )
+            sets.extend([
+                "snoozed_at = ?",
+                "snooze_count = snooze_count + 1",
+                "due_at = ?",
+                "local_due = ?",
+                "tz_offset_s = ?",
+                "dedupe_key = ?",
+            ])
+            params.extend([now_ts, due_ts, due_at.isoformat(), _tz_offset_seconds(due_at), new_key])
+        elif target_status == STATUS_CANCELLED:
+            sets.append("cancelled_at = ?")
+            params.append(now_ts)
+        elif target_status == STATUS_MISSED:
+            sets.append("missed_at = ?")
+            params.append(now_ts)
+            if error is not None:
+                sets.append("last_error = ?")
+                params.append(str(error))
+        params.extend([reminder_id, current])
+        cur = conn.execute(
+            f"UPDATE reminders SET {', '.join(sets)} WHERE id = ? AND status = ?",
+            params,
+        )
+        if cur.rowcount != 1:
+            raise InvalidTransitionError(
+                f"Concurrent state change on reminder {reminder_id} from {current!r}"
+            )
+        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        return dict(updated)
+
+    def transition(
+        self,
+        reminder_id: str,
+        target_status: str,
+        *,
+        now: datetime | None = None,
+        due_at: datetime | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any]:
+        """Validated lifecycle state transition. Raises InvalidTransitionError on
+        disallowed or duplicate transitions, and KeyError if reminder_id is missing."""
+        if self._db is None:
+            raise RuntimeError("Lifecycle transitions require a SQLite database.")
+        if target_status not in ALL_STATUSES:
+            raise InvalidTransitionError(f"Unknown reminder status: {target_status!r}")
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        with self._db.transaction() as conn:
+            row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"Reminder not found: {reminder_id}")
+            return self._apply_transition(
+                conn,
+                dict(row),
+                target_status,
+                now_ts=now_ts,
+                due_at=due_at,
+                error=error,
+            )
+
+    def mark_delivered(self, reminder_id: str, now: datetime | None = None) -> dict[str, Any]:
+        return self.transition(reminder_id, STATUS_DELIVERED, now=now)
+
+    def record_delivery_failure(
+        self,
+        reminder_id: str,
+        error: str,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        if self._db is None:
+            raise RuntimeError("Delivery tracking requires a SQLite database.")
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        with self._db.transaction() as conn:
+            row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"Reminder not found: {reminder_id}")
+            if row["status"] != STATUS_DUE:
+                raise InvalidTransitionError(
+                    f"Cannot record delivery failure for reminder {reminder_id} in status {row['status']!r}"
+                )
+            conn.execute(
+                "UPDATE reminders SET attempts = attempts + 1, last_attempt_at = ?, last_error = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'due'",
+                (now_ts, str(error), now_ts, reminder_id),
+            )
+            updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+            return dict(updated)
+
+    def acknowledge(self, reminder_id: str, now: datetime | None = None) -> dict[str, Any]:
+        return self.transition(reminder_id, STATUS_ACKNOWLEDGED, now=now)
+
+    def snooze(self, reminder_id: str, minutes: float, now: datetime | None = None) -> dict[str, Any]:
+        now = now or datetime.now()
+        new_due = now + timedelta(minutes=minutes)
+        return self.transition(reminder_id, STATUS_SNOOZED, now=now, due_at=new_due)
+
+    def cancel_by_id(self, reminder_id: str, now: datetime | None = None) -> dict[str, Any]:
+        return self.transition(reminder_id, STATUS_CANCELLED, now=now)
+
     def pending(self, now: datetime | None = None) -> list[dict]:
         """Read-only: time-based reminders not yet due, soonest first (for
-        the morning briefing). Never pops/mutates anything."""
+        the morning briefing and list commands). Never pops/mutates anything."""
         now = now or datetime.now()
+        if self._db is not None:
+            now_ts = _dt_to_ts(now)
+            rows = self._db.query(
+                "SELECT what, due_at, local_due FROM reminders "
+                "WHERE status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at > ? "
+                "ORDER BY due_at ASC, created_at ASC",
+                (now_ts,),
+            )
+            out = []
+            for r in rows:
+                due_dt = _ts_to_dt(r["due_at"], r.get("local_due"))
+                if due_dt is not None:
+                    out.append({"what": r["what"], "due": due_dt})
+            return out
         out = []
         for entry in self._load():
             due = entry.get("due")
@@ -571,13 +1256,38 @@ class ReminderStore:
         out.sort(key=lambda e: e["due"])
         return out
 
+    def list_active(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Returns full records for all active reminders (pending, due, snoozed, delivered, missed)."""
+        if self._db is None:
+            return self.pending(now=now)
+        return self._db.query(
+            "SELECT * FROM reminders WHERE status IN ('pending', 'due', 'snoozed', 'delivered', 'missed') "
+            "ORDER BY coalesce(due_at, created_at) ASC, created_at ASC"
+        )
+
     def snooze_last(self, minutes: float, now: datetime | None = None) -> str | None:
-        """Re-adds the most recently fired reminder `minutes` from now.
-        Returns its text, or None if nothing has fired yet (or the fired
-        log is empty). Snoozing a recurring reminder snoozes just this one
-        occurrence -- its own repeat schedule is untouched since the
-        re-added entry is a fresh one-shot."""
+        """Atomically snoozes the most recently delivered (or due/missed) reminder
+        `minutes` from now."""
         now = now or datetime.now()
+        if self._db is not None:
+            now_ts = _dt_to_ts(now)
+            new_due = now + timedelta(minutes=minutes)
+            with self._db.transaction() as conn:
+                row = conn.execute(
+                    "SELECT * FROM reminders "
+                    "WHERE status IN ('delivered', 'due', 'missed') "
+                    "ORDER BY coalesce(delivered_at, due_marked_at, missed_at, updated_at) DESC LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    return None
+                updated = self._apply_transition(
+                    conn,
+                    dict(row),
+                    STATUS_SNOOZED,
+                    now_ts=now_ts,
+                    due_at=new_due,
+                )
+                return str(updated["what"])
         with self._lock:
             fired_log = self._load_fired()
             if not fired_log:
@@ -590,13 +1300,41 @@ class ReminderStore:
             self._save(reminders)
         return what
 
-    def cancel(self, what_substring: str) -> list[str]:
-        """Removes every still-pending reminder (time-based, recurring, or
-        app-triggered) whose "what" contains `what_substring`
-        (case-insensitive). Returns the text of what was removed, so the
-        caller can confirm which ones matched -- there was no way to take
-        back a reminder once set until this, only wait it out or let it
-        fire and ignore it."""
+    def cancel_items(self, what_substring: str, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Cancels every active reminder (pending, due, snoozed, delivered, missed)
+        whose `what` contains `what_substring` (case-insensitive) and returns the
+        cancelled records."""
+        needle = what_substring.strip().lower()
+        if not needle:
+            return []
+        if self._db is not None:
+            now = now or datetime.now()
+            now_ts = _dt_to_ts(now)
+            with self._db.transaction() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM reminders "
+                    "WHERE status IN ('pending', 'due', 'snoozed', 'delivered', 'missed') "
+                    "ORDER BY created_at ASC"
+                ).fetchall()
+                cancelled: list[dict[str, Any]] = []
+                for r in rows:
+                    if needle in r["what"].lower():
+                        cur = conn.execute(
+                            "UPDATE reminders SET status = 'cancelled', cancelled_at = ?, updated_at = ? "
+                            "WHERE id = ? AND status = ?",
+                            (now_ts, now_ts, r["id"], r["status"]),
+                        )
+                        if cur.rowcount == 1:
+                            updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (r["id"],)).fetchone()
+                            cancelled.append(dict(updated) if updated is not None else dict(r))
+                return cancelled
+        return [{"what": w} for w in self.cancel(what_substring, now=now)]
+
+    def cancel(self, what_substring: str, now: datetime | None = None) -> list[str]:
+        """Cancels every active reminder (pending, due, snoozed, delivered, missed)
+        whose `what` contains `what_substring` (case-insensitive)."""
+        if self._db is not None:
+            return [str(r["what"]) for r in self.cancel_items(what_substring, now=now)]
         needle = what_substring.strip().lower()
         if not needle:
             return []
@@ -624,16 +1362,353 @@ class ReminderStore:
         save_json_atomic(self._fired_path, log)
 
     def fired_today(self, today: datetime | None = None) -> list[str]:
-        """Read-only: what fired today, in firing order (for the end-of-day
-        recap)."""
+        """Read-only: what fired today, in firing order (for the end-of-day recap)."""
         today = today or datetime.now()
         day = today.date()
+        if self._db is not None:
+            start = datetime.combine(day, dt_time.min).timestamp()
+            end = datetime.combine(day + timedelta(days=1), dt_time.min).timestamp()
+            rows = self._db.query(
+                "SELECT what FROM reminders "
+                "WHERE delivered_at IS NOT NULL AND delivered_at >= ? AND delivered_at < ? "
+                "ORDER BY delivered_at ASC",
+                (start, end),
+            )
+            return [str(r["what"]) for r in rows]
         out = []
         for entry in self._load_fired():
             fired_at = _safe_parse(entry.get("fired_at"))
             if fired_at and fired_at.date() == day:
                 out.append(entry.get("what", ""))
         return out
+
+    def migrate_json(self, json_path: Path | str | None = None, *, now: datetime | None = None) -> MigrationResult:
+        """Idempotently imports a legacy reminders.json file into SQLite,
+        keeping a verified backup and recording malformed records instead of
+        silently discarding them."""
+        if self._db is None:
+            raise RuntimeError("JSON migration requires a SQLite database.")
+        src_path = Path(json_path) if json_path is not None else self._path
+        source = str(src_path)
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        raw_bytes = src_path.read_bytes()
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+
+        existing_mig = self._db.one(
+            "SELECT * FROM reminder_migrations WHERE source = ? AND digest = ?",
+            (source, digest),
+        )
+        if existing_mig is not None and existing_mig["status"] in ("verified", "unverified"):
+            return MigrationResult(
+                source=source,
+                digest=digest,
+                status=existing_mig["status"],
+                total=int(existing_mig["total"]),
+                imported=int(existing_mig["imported"]),
+                already_present=int(existing_mig["already_present"]),
+                rejected=int(existing_mig["rejected"]),
+                backup_path=existing_mig.get("backup_path"),
+                already_migrated=True,
+                detail=existing_mig.get("detail"),
+            )
+
+        backup_path = src_path.with_name(f"{src_path.name}.{digest[:12]}.bak")
+        if not backup_path.exists():
+            shutil.copy2(src_path, backup_path)
+
+        try:
+            raw_text = raw_bytes.decode("utf-8")
+            data = json.loads(raw_text)
+            if not isinstance(data, list):
+                raise ValueError("Root JSON value is not a list")
+        except Exception as exc:
+            detail = f"Failed to parse {src_path.name}: {type(exc).__name__}: {exc}"
+            with self._db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO reminder_migrations "
+                    "(source, digest, status, total, imported, already_present, rejected, backup_path, detail, created_at, updated_at) "
+                    "VALUES (?, ?, 'unreadable', 0, 0, 0, 0, ?, ?, ?, ?) "
+                    "ON CONFLICT(source, digest) DO UPDATE SET status='unreadable', detail=excluded.detail, updated_at=excluded.updated_at",
+                    (source, digest, str(backup_path), detail, now_ts, now_ts),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_import_issues (digest, position, record, reason, created_at) "
+                    "VALUES (?, -1, ?, ?, ?)",
+                    (digest, raw_bytes.decode("utf-8", errors="replace")[:2000], detail, now_ts),
+                )
+            return MigrationResult(
+                source=source,
+                digest=digest,
+                status="unreadable",
+                backup_path=str(backup_path),
+                detail=detail,
+            )
+
+        total = len(data)
+        imported_ids: list[str] = []
+        already_present = 0
+        rejected = 0
+
+        with self._db.transaction() as conn:
+            for pos, entry in enumerate(data):
+                reason = None
+                if not isinstance(entry, dict):
+                    reason = "record_not_dict"
+                else:
+                    what = str(entry.get("what") or "").strip()
+                    if not what:
+                        reason = "missing_what"
+                if reason is not None:
+                    rejected += 1
+                    conn.execute(
+                        "INSERT OR IGNORE INTO reminder_import_issues (digest, position, record, reason, created_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (digest, pos, json.dumps(entry, default=str)[:2000], reason, now_ts),
+                    )
+                    continue
+
+                app_val = entry.get("app")
+                due_val = entry.get("due")
+                repeat_val = entry.get("repeat_seconds")
+                kind = "once"
+                due_dt: datetime | None = None
+                repeat_s: float | None = None
+                app_trigger: str | None = None
+
+                if app_val is not None and str(app_val).strip():
+                    kind = "app"
+                    app_trigger = str(app_val).strip().lower()
+                elif due_val is not None:
+                    due_dt = _safe_parse(due_val)
+                    if due_dt is None:
+                        reason = "invalid_due"
+                    elif repeat_val is not None:
+                        if not isinstance(repeat_val, (int, float)) or float(repeat_val) <= 0:
+                            reason = "invalid_repeat_seconds"
+                        else:
+                            kind = "recurring"
+                            repeat_s = float(repeat_val)
+                else:
+                    reason = "missing_due_and_app"
+
+                if reason is not None:
+                    rejected += 1
+                    conn.execute(
+                        "INSERT OR IGNORE INTO reminder_import_issues (digest, position, record, reason, created_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (digest, pos, json.dumps(entry, default=str)[:2000], reason, now_ts),
+                    )
+                    continue
+
+                entry_id = str(entry.get("id") or "").strip() or uuid.uuid4().hex
+                due_ts = _dt_to_ts(due_dt) if due_dt is not None else None
+                key = _dedupe_key(kind, what, due_ts=due_ts, repeat_seconds=repeat_s, app_trigger=app_trigger)
+                dup = conn.execute(
+                    "SELECT id FROM reminders WHERE id = ? OR (dedupe_key = ? AND status IN ('pending', 'due', 'snoozed', 'missed')) LIMIT 1",
+                    (entry_id, key),
+                ).fetchone()
+                if dup is not None:
+                    already_present += 1
+                    continue
+
+                conn.execute(
+                    "INSERT INTO reminders ("
+                    "id, what, kind, status, due_at, original_due_at, local_due, tz_offset_s, "
+                    "repeat_seconds, app_trigger, dedupe_key, source, created_at, updated_at"
+                    ") VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, 'json_migration', ?, ?)",
+                    (
+                        entry_id,
+                        what,
+                        kind,
+                        due_ts,
+                        due_ts,
+                        due_dt.isoformat() if due_dt is not None else None,
+                        _tz_offset_seconds(due_dt) if due_dt is not None else None,
+                        repeat_s,
+                        app_trigger,
+                        key,
+                        now_ts,
+                        now_ts,
+                    ),
+                )
+                imported_ids.append(entry_id)
+
+            verified_count = 0
+            if imported_ids:
+                placeholders = ",".join("?" for _ in imported_ids)
+                verified_count = conn.execute(
+                    f"SELECT COUNT(*) AS c FROM reminders WHERE id IN ({placeholders})",
+                    imported_ids,
+                ).fetchone()["c"]
+
+            counts_ok = (len(imported_ids) + already_present + rejected) == total
+            verified_ok = counts_ok and verified_count == len(imported_ids) and rejected == 0
+            status = "verified" if verified_ok else "unverified"
+            detail = None if verified_ok else f"rejected={rejected}, verified={verified_count}/{len(imported_ids)}"
+            conn.execute(
+                "INSERT INTO reminder_migrations "
+                "(source, digest, status, total, imported, already_present, rejected, backup_path, detail, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(source, digest) DO UPDATE SET status=excluded.status, total=excluded.total, "
+                "imported=excluded.imported, already_present=excluded.already_present, rejected=excluded.rejected, "
+                "backup_path=excluded.backup_path, detail=excluded.detail, updated_at=excluded.updated_at",
+                (
+                    source,
+                    digest,
+                    status,
+                    total,
+                    len(imported_ids),
+                    already_present,
+                    rejected,
+                    str(backup_path),
+                    detail,
+                    now_ts,
+                    now_ts,
+                ),
+            )
+
+        if verified_ok:
+            mark_migrated(src_path)
+
+        return MigrationResult(
+            source=source,
+            digest=digest,
+            status=status,
+            total=total,
+            imported=len(imported_ids),
+            already_present=already_present,
+            rejected=rejected,
+            backup_path=str(backup_path),
+            detail=detail,
+        )
+
+    def import_issues(self, digest: str | None = None) -> list[dict[str, Any]]:
+        if self._db is None:
+            return []
+        if digest is not None:
+            return self._db.query(
+                "SELECT * FROM reminder_import_issues WHERE digest = ? ORDER BY position ASC",
+                (digest,),
+            )
+        return self._db.query("SELECT * FROM reminder_import_issues ORDER BY created_at ASC, position ASC")
+
+    def migration_status(self) -> list[dict[str, Any]]:
+        if self._db is None:
+            return []
+        return self._db.query("SELECT * FROM reminder_migrations ORDER BY updated_at DESC")
+
+    def recover_on_startup(
+        self,
+        now: datetime | None = None,
+        *,
+        missed_grace_s: float = DEFAULT_MISSED_GRACE_S,
+    ) -> RecoveryReport:
+        """Recovers reminder state after a restart:
+        - `due` reminders interrupted mid-delivery stay `due` (within grace) or become `missed`
+        - overdue `pending`/`snoozed` reminders become `due` (within grace) or `missed`
+        - `recurring` overdue schedules advance to the next future slot and spawn a `due`/`missed` occurrence
+        - `delivered` reminders are preserved awaiting acknowledgement without re-delivery
+        """
+        if self._db is None:
+            return RecoveryReport()
+        now = now or datetime.now()
+        now_ts = _dt_to_ts(now)
+        to_deliver: list[dict[str, Any]] = []
+        missed: list[dict[str, Any]] = []
+        awaiting_ack: list[dict[str, Any]] = []
+
+        with self._db.transaction() as conn:
+            # 1. Interrupted `due` reminders
+            due_rows = conn.execute(
+                "SELECT * FROM reminders WHERE status = 'due' ORDER BY coalesce(due_at, created_at) ASC"
+            ).fetchall()
+            for r in due_rows:
+                entry = dict(r)
+                due_at = entry.get("due_at")
+                if due_at is not None and (now_ts - float(due_at)) > missed_grace_s:
+                    conn.execute(
+                        "UPDATE reminders SET status = 'missed', missed_at = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'due'",
+                        (now_ts, now_ts, entry["id"]),
+                    )
+                    updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                    if updated is not None:
+                        missed.append(dict(updated))
+                else:
+                    conn.execute(
+                        "UPDATE reminders SET due_marked_at = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'due'",
+                        (now_ts, now_ts, entry["id"]),
+                    )
+                    updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                    to_deliver.append(dict(updated) if updated is not None else entry)
+
+            # 2. Overdue `pending` / `snoozed` reminders
+            overdue_rows = conn.execute(
+                "SELECT * FROM reminders "
+                "WHERE (kind IN ('once', 'recurring') OR (kind = 'app' AND status = 'snoozed')) "
+                "AND status IN ('pending', 'snoozed') AND due_at IS NOT NULL AND due_at <= ? "
+                "ORDER BY due_at ASC, created_at ASC",
+                (now_ts,),
+            ).fetchall()
+            for r in overdue_rows:
+                entry = dict(r)
+                if entry["kind"] == "recurring":
+                    repeat_s = float(entry["repeat_seconds"])
+                    last_slot = float(entry["due_at"])
+                    next_due = last_slot + repeat_s
+                    while next_due <= now_ts:
+                        last_slot = next_due
+                        next_due += repeat_s
+                    next_dt = _dt_from_ts_like(next_due, entry.get("local_due"))
+                    conn.execute(
+                        "UPDATE reminders SET due_at = ?, local_due = ?, tz_offset_s = ?, updated_at = ? "
+                        "WHERE id = ? AND status = 'pending'",
+                        (next_due, next_dt.isoformat(), _tz_offset_seconds(next_dt), now_ts, entry["id"]),
+                    )
+                    is_missed = (now_ts - last_slot) > missed_grace_s
+                    occ = self._spawn_recurring_occurrence(
+                        conn,
+                        entry,
+                        last_slot,
+                        now_ts,
+                        status=STATUS_MISSED if is_missed else STATUS_DUE,
+                    )
+                    if is_missed:
+                        missed.append(occ)
+                    else:
+                        to_deliver.append(occ)
+                else:
+                    is_missed = (now_ts - float(entry["due_at"])) > missed_grace_s
+                    if is_missed:
+                        cur = conn.execute(
+                            "UPDATE reminders SET status = 'missed', missed_at = ?, updated_at = ? "
+                            "WHERE id = ? AND status IN ('pending', 'snoozed')",
+                            (now_ts, now_ts, entry["id"]),
+                        )
+                        if cur.rowcount == 1:
+                            updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                            if updated is not None:
+                                missed.append(dict(updated))
+                    else:
+                        cur = conn.execute(
+                            "UPDATE reminders SET status = 'due', due_marked_at = ?, updated_at = ? "
+                            "WHERE id = ? AND status IN ('pending', 'snoozed')",
+                            (now_ts, now_ts, entry["id"]),
+                        )
+                        if cur.rowcount == 1:
+                            updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (entry["id"],)).fetchone()
+                            if updated is not None:
+                                to_deliver.append(dict(updated))
+
+            # 3. Delivered reminders awaiting acknowledgement
+            ack_rows = conn.execute(
+                "SELECT * FROM reminders WHERE status = 'delivered' ORDER BY delivered_at ASC"
+            ).fetchall()
+            awaiting_ack = [dict(r) for r in ack_rows]
+
+        return RecoveryReport(to_deliver=to_deliver, missed=missed, awaiting_ack=awaiting_ack)
 
 
 def _safe_parse(value) -> datetime | None:

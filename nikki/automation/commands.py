@@ -977,15 +977,38 @@ def _answer_plan_today(spoken_text: str, text: str, thread, state: NikkiState) -
 
 def _answer_reminder_ack(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
     what = thread.context.get("what", "")
+    reminder_ids: list[str] = []
+    raw_ids = thread.context.get("reminder_ids")
+    if isinstance(raw_ids, (list, tuple)):
+        reminder_ids.extend(str(rid) for rid in raw_ids if rid)
+    single_id = thread.context.get("reminder_id")
+    if single_id and str(single_id) not in reminder_ids:
+        reminder_ids.append(str(single_id))
+    now = datetime.now()
     verdict = threads.parse_done_or_later(text)
     if verdict == "later":
         duration = reminders.parse_duration(spoken_text)
         minutes = max(1, int(duration.total_seconds() // 60)) if duration else 10
-        state.reminders.add(what, timedelta(minutes=minutes))
+        snoozed_any = False
+        if reminder_ids and hasattr(state.reminders, "snooze"):
+            for rid in reminder_ids:
+                try:
+                    state.reminders.snooze(rid, minutes, now=now)
+                    snoozed_any = True
+                except (KeyError, ValueError):
+                    pass
+        if not snoozed_any and (not reminder_ids or not hasattr(state.reminders, "snooze")):
+            state.reminders.add(what, timedelta(minutes=minutes))
         tts.say(f"Okay, I'll remind you to {what} again in {minutes} minutes.")
         _action_done(state, "snooze_reminder", what)
         return "later"
     if verdict == "done":
+        if reminder_ids and hasattr(state.reminders, "acknowledge"):
+            for rid in reminder_ids:
+                try:
+                    state.reminders.acknowledge(rid, now=now)
+                except (KeyError, ValueError):
+                    pass
         tts.perform("Nice, that's done.", "happy")
         _action_done(state, "reminder_done", what)
         return "done"

@@ -487,8 +487,13 @@ class ReactionsMixin:
         exactly the "Brain decides, existing systems execute" split the
         plan requires."""
         if app:
-            for what in self.worker.state.reminders.check_app_trigger(app):
-                reminders.propose(self.worker.state, what)
+            rem_store = self.worker.state.reminders
+            if hasattr(rem_store, "check_app_trigger_items"):
+                for item in rem_store.check_app_trigger_items(app):
+                    reminders.propose(self.worker.state, item["what"], reminder_id=item.get("id"))
+            else:
+                for what in rem_store.check_app_trigger(app):
+                    reminders.propose(self.worker.state, what)
         now = time.monotonic()
         seen = getattr(self, "_app_seen_at", None)
         if seen is None:

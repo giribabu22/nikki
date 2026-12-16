@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS schema_versions (
 
 MEMORY_COMPONENT = "memory"
 WORKFLOWS_COMPONENT = "workflows"
+REMINDERS_COMPONENT = "reminders"
 
 MEMORY_MIGRATIONS: tuple[str, ...] = (
     """
@@ -115,6 +116,93 @@ WORKFLOW_MIGRATIONS: tuple[str, ...] = (
     """,
 )
 
+REMINDER_MIGRATIONS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS reminders (
+      id TEXT PRIMARY KEY,
+      what TEXT NOT NULL CHECK (length(trim(what)) > 0),
+      kind TEXT NOT NULL DEFAULT 'once' CHECK (kind IN ('once', 'recurring', 'app')),
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'due', 'delivered', 'acknowledged', 'snoozed', 'cancelled', 'missed')),
+      due_at REAL,
+      original_due_at REAL,
+      local_due TEXT,
+      tz_offset_s INTEGER,
+      repeat_seconds REAL CHECK (repeat_seconds IS NULL OR repeat_seconds > 0),
+      app_trigger TEXT,
+      parent_id TEXT REFERENCES reminders(id) ON DELETE SET NULL,
+      dedupe_key TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'user',
+      session_id TEXT,
+      created_at REAL NOT NULL,
+      updated_at REAL NOT NULL,
+      due_marked_at REAL,
+      delivered_at REAL,
+      acknowledged_at REAL,
+      snoozed_at REAL,
+      snooze_count INTEGER NOT NULL DEFAULT 0 CHECK (snooze_count >= 0),
+      cancelled_at REAL,
+      missed_at REAL,
+      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      last_attempt_at REAL,
+      last_error TEXT,
+      CHECK (kind = 'app' OR due_at IS NOT NULL),
+      CHECK (kind != 'app' OR length(trim(coalesce(app_trigger, ''))) > 0),
+      CHECK (kind != 'recurring' OR repeat_seconds IS NOT NULL),
+      CHECK (kind != 'recurring' OR status IN ('pending', 'cancelled'))
+    );
+    CREATE INDEX IF NOT EXISTS ix_reminders_status_due ON reminders(status, due_at);
+    CREATE INDEX IF NOT EXISTS ix_reminders_parent ON reminders(parent_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_reminders_active_dedupe ON reminders(dedupe_key)
+      WHERE status IN ('pending', 'due', 'snoozed', 'missed');
+
+    CREATE TABLE IF NOT EXISTS reminder_questions (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      question_type TEXT NOT NULL,
+      question TEXT NOT NULL,
+      what TEXT NOT NULL DEFAULT '',
+      requested_day TEXT,
+      suggested_at TEXT,
+      reminder_ids TEXT NOT NULL DEFAULT '[]',
+      context TEXT NOT NULL DEFAULT '{}',
+      session_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'answered', 'cancelled', 'expired', 'superseded', 'dismissed')),
+      outcome TEXT,
+      created_at REAL NOT NULL,
+      expires_at REAL NOT NULL,
+      closed_at REAL,
+      CHECK (expires_at > created_at)
+    );
+    CREATE INDEX IF NOT EXISTS ix_reminder_questions_open ON reminder_questions(status, kind, expires_at);
+
+    CREATE TABLE IF NOT EXISTS reminder_migrations (
+      source TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('verified', 'unverified', 'unreadable')),
+      total INTEGER NOT NULL DEFAULT 0,
+      imported INTEGER NOT NULL DEFAULT 0,
+      already_present INTEGER NOT NULL DEFAULT 0,
+      rejected INTEGER NOT NULL DEFAULT 0,
+      backup_path TEXT,
+      detail TEXT,
+      created_at REAL NOT NULL,
+      updated_at REAL NOT NULL,
+      PRIMARY KEY (source, digest)
+    );
+
+    CREATE TABLE IF NOT EXISTS reminder_import_issues (
+      digest TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      record TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at REAL NOT NULL,
+      PRIMARY KEY (digest, position)
+    );
+    """,
+)
+
 
 def default_path() -> Path:
     from nikki.core.config import DATA_DIR
@@ -138,6 +226,7 @@ class Database:
         self.conn.executescript(_BOOT)
         ensure_memory_schema(self)
         ensure_workflow_schema(self)
+        ensure_reminder_schema(self)
 
     def close(self) -> None:
         with self.lock:
@@ -209,6 +298,10 @@ def ensure_memory_schema(db: Database) -> int:
 
 def ensure_workflow_schema(db: Database) -> int:
     return db.ensure_schema(WORKFLOWS_COMPONENT, WORKFLOW_MIGRATIONS)
+
+
+def ensure_reminder_schema(db: Database) -> int:
+    return db.ensure_schema(REMINDERS_COMPONENT, REMINDER_MIGRATIONS)
 
 
 def sqlite_memory_enabled() -> bool:

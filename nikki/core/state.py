@@ -89,7 +89,7 @@ class NikkiState:
         self.situation = None
         self.last_user_cue: str | None = None
         self.last_user_cue_at: float | None = None
-        self.threads = ThreadStore()
+        self.threads = ThreadStore(use_default_db=True)
         self.agenda = Agenda()
         self.availability = Availability()
         self.meeting: str | None = None

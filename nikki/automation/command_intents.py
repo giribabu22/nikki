@@ -939,7 +939,15 @@ def register_all_intents(cmd_mod: Any) -> None:
         if not subject:
             tts.say("Say it like 'cancel my reminder about stretching'.")
             return ActionResult(intent="cancel_reminder")
-        removed = state.reminders.cancel(subject)
+        if hasattr(state.reminders, "cancel_items"):
+            cancelled_rows = state.reminders.cancel_items(subject)
+            removed = [str(r["what"]) for r in cancelled_rows]
+            cancelled_ids = [str(r["id"]) for r in cancelled_rows if r.get("id")]
+            agenda_store = getattr(state, "agenda", None)
+            if cancelled_ids and agenda_store is not None and hasattr(agenda_store, "remove_reminders"):
+                agenda_store.remove_reminders(cancelled_ids)
+        else:
+            removed = state.reminders.cancel(subject)
         if removed:
             tts.say(f"Cancelled {len(removed)} reminder{'s' if len(removed) != 1 else ''}: {', '.join(removed)}.")
             cmd_mod._action_done(state, "cancel_reminder", ", ".join(removed))
@@ -948,11 +956,15 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="cancel_reminder", detail=", ".join(removed) if removed else "", is_action=False)
 
     def _handle_list_reminders(state, text, **_kw):
-        pending = state.reminders.pending()
+        now_dt = datetime.now()
+        pending = state.reminders.pending(now_dt)
         if not pending:
             tts.say("You don't have any reminders pending.")
         else:
-            items = ", ".join(f"{p['what']} at {p['due'].strftime('%H:%M')}" for p in pending[:5])
+            items = ", ".join(
+                f"{p['what']} {reminders.describe(p['due'], now_dt)}"
+                for p in pending[:5]
+            )
             more = f", and {len(pending) - 5} more" if len(pending) > 5 else ""
             tts.say(f"You've got {len(pending)} reminder{'s' if len(pending) != 1 else ''}: {items}{more}.")
         return ActionResult(intent="LIST_REMINDERS")

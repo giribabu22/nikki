@@ -264,6 +264,9 @@ class _Player:
         self._halt.set()
         self._done.set()
 
+    def halted(self) -> bool:
+        return self._halt.is_set()
+
     def get_stream(self):
         if self._stream is None:
             raise RuntimeError("nothing is playing")
@@ -340,6 +343,8 @@ def _notify_said(text: str, mood: str | None, priority: str | None) -> None:
 
 
 _interrupted = threading.Event()
+_interrupt_epoch = 0
+_interrupt_epoch_lock = threading.Lock()
 _interrupt_listeners: list = []
 _in_flight = 0
 _in_flight_lock = threading.Lock()
@@ -407,6 +412,54 @@ def clear_interrupt() -> None:
     _interrupted.clear()
 
 
+OUTCOME_PLAYED = "played"
+OUTCOME_SILENT = "silent"
+OUTCOME_INTERRUPTED = "interrupted"
+OUTCOME_FAILED = "failed"
+OUTCOME_UNAVAILABLE = "unavailable"
+OUTCOME_EMPTY = "empty"
+
+
+@dataclass(frozen=True)
+class SpeechOutcome:
+    status: str
+    detail: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.status in (OUTCOME_PLAYED, OUTCOME_SILENT)
+
+
+_thread_outcome = threading.local()
+
+
+def clear_last_outcome() -> None:
+    _thread_outcome.value = None
+
+
+def last_outcome() -> SpeechOutcome | None:
+    return getattr(_thread_outcome, "value", None)
+
+
+def _set_thread_outcome(status: str, detail: str | None = None) -> SpeechOutcome:
+    outcome = SpeechOutcome(status=status, detail=detail)
+    _thread_outcome.value = outcome
+    return outcome
+
+
+def _set_done_outcome(done: Any, status: str, detail: str | None = None) -> None:
+    if hasattr(done, "outcome"):
+        done.outcome = SpeechOutcome(status=status, detail=detail)
+
+
+def _was_stopped_since(done: Any) -> bool:
+    enqueued_epoch = getattr(done, "enqueued_epoch", None)
+    if enqueued_epoch is None:
+        return False
+    with _interrupt_epoch_lock:
+        return _interrupt_epoch > enqueued_epoch
+
+
 class _Done(threading.Event):
     """One say()'s completion, set once its line has played or been
     dropped. Setting it releases the line's in-flight count, so a line
@@ -414,9 +467,11 @@ class _Done(threading.Event):
     `said` is (shown text, recorded text, mood, priority), announced when
     the line starts playing (_announce_said)."""
 
-    def __init__(self, said: tuple | None = None) -> None:
+    def __init__(self, said: tuple | None = None, enqueued_epoch: int | None = None) -> None:
         super().__init__()
         self.said = said
+        self.enqueued_epoch = enqueued_epoch
+        self.outcome: SpeechOutcome | None = None
 
     def set(self) -> None:
         global _in_flight
@@ -747,7 +802,9 @@ def _drain_unspoken() -> None:
             item = _queue.get_nowait()
         except queue.Empty:
             return
-        item[-1].set()
+        done = item[-1]
+        _set_done_outcome(done, OUTCOME_FAILED, "tts_worker_unavailable")
+        done.set()
 
 
 def _worker() -> None:
@@ -814,6 +871,7 @@ def _worker() -> None:
         text, speed, gain, mood, body, priority, intensity, done = item
         if silent():
             _show_said_silently(done)
+            _set_done_outcome(done, OUTCOME_SILENT)
             done.set()
             continue
         if model is None:
@@ -821,6 +879,7 @@ def _worker() -> None:
                 model = _load_model()
             except Exception as exc:
                 print(f"Nikki: couldn't reload the voice model ({type(exc).__name__}: {exc})", flush=True)
+                _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
                 done.set()
                 continue
         print(f"Nikki: {text}", flush=True)
@@ -859,10 +918,11 @@ def _worker() -> None:
                     )
                 else:
                     raise
-            if _interrupted.is_set():
+            if _interrupted.is_set() or _was_stopped_since(done):
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 if getattr(done, "said", None) is None or done.said[1] != "":
                     _note_dropped(text)
+                _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
                 continue
             samples = _soft_clip(audio[0] * gain) if gain != 1.0 else audio[0]
             if VOICES[voice_name].effect == "robot":
@@ -882,6 +942,7 @@ def _worker() -> None:
         except Exception as exc:
             debug_log.log("tts", action="synthesize", status="error", error=type(exc).__name__)
             print(f"Nikki: speech synthesis failed ({type(exc).__name__}) for {text!r}", flush=True)
+            _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
         finally:
             if not handed_off:
                 done.set()
@@ -997,13 +1058,15 @@ def _play_loop(
     while True:
         text, samples, duration_s, mood, body, priority, intensity, done = playback.get()
         try:
-            if _interrupted.is_set():
+            if _interrupted.is_set() or _was_stopped_since(done):
                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
                 if getattr(done, "said", None) is None or done.said[1] != "":
                     _note_dropped(text)
+                _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
                 continue
             if silent():
                 _show_said_silently(done)
+                _set_done_outcome(done, OUTCOME_SILENT)
                 continue
             if listener_factory is not None:
                 if voice_interrupt.enabled():
@@ -1034,6 +1097,12 @@ def _play_loop(
             if active_listener is not None:
                 active_listener.start(my_generation)
             try:
+                if _interrupted.is_set() or _was_stopped_since(done):
+                    debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                    if getattr(done, "said", None) is None or done.said[1] != "":
+                        _note_dropped(text)
+                    _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_before_playback")
+                    continue
                 _apply_speaker_from_env()
                 _player.play(samples, _SAMPLE_RATE)
                 playback_started_at = time.monotonic()
@@ -1041,10 +1110,21 @@ def _play_loop(
                 latency.playing(playback_started_at)
                 _announce_said(done)
                 _player.wait()
+                player_halted = bool(getattr(_player, "halted", None) and _player.halted())
+                if (
+                    _interrupted.is_set()
+                    or _was_stopped_since(done)
+                    or player_halted
+                    or (active_listener is not None and active_listener.triggered)
+                ):
+                    _set_done_outcome(done, OUTCOME_INTERRUPTED, "interrupted_during_playback")
+                else:
+                    _set_done_outcome(done, OUTCOME_PLAYED)
             except Exception as exc:
                 debug_log.log("tts", action="playback", status="error", error=type(exc).__name__, detail=str(exc)[:120])
                 app_log.get("tts").warning("audio playback failed (%s: %s)", type(exc).__name__, exc)
                 print(f"Nikki: audio playback failed ({type(exc).__name__}: {exc}) -- speaker unavailable?", flush=True)
+                _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
                 _announce_said(done)
             finally:
                 _active_interrupt_listener = None
@@ -1054,6 +1134,7 @@ def _play_loop(
                     active_listener.stop()
         except Exception as exc:
             debug_log.log("tts", action="playback", status="error", error=type(exc).__name__)
+            _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
         finally:
             _current_recordable = True
             playback_started_at = None
@@ -1102,11 +1183,16 @@ def say(
     simply omits them -- the timeline then has no body, which is the
     point: the plan is explicit, never inferred."""
     global last_said, _in_flight
-    if _interrupted.is_set():
-        debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))
-        return None
+    _thread_outcome.value = None
+    with _interrupt_epoch_lock:
+        if _interrupted.is_set():
+            debug_log.log("tts", action="say", status="dropped_interrupted", text_len=len(text))
+            _set_thread_outcome(OUTCOME_INTERRUPTED, "interrupted_before_queue")
+            return None
+        enqueued_epoch = _interrupt_epoch
     if silent():
         _show_silently(_clean_for_speech(text), mood, priority, record_as)
+        _set_thread_outcome(OUTCOME_SILENT)
         return None
     if not voice_available():
         print(f"Nikki: TTS unavailable ({_OMNIVOICE_MISSING}) -- skipping speech", flush=True)
@@ -1116,20 +1202,27 @@ def say(
             if record_as != "":
                 _notify_said(cleaned if record_as is None else record_as, mood, priority)
             latency.playing()
+        _set_thread_outcome(OUTCOME_UNAVAILABLE, _OMNIVOICE_MISSING or "tts_unavailable")
         return None
     cleaned = _clean_for_speech(text)
     if not cleaned:
+        _set_thread_outcome(OUTCOME_EMPTY, "empty_text")
         return None
     _ensure_worker()
     speed = _SPEECH_SPEED * voice_delivery.speed_multiplier(mood, traits, intensity)
     gain = voice_delivery.gain_multiplier(mood, traits, intensity)
-    done = _Done(said=(cleaned, cleaned if record_as is None else record_as, mood, priority))
+    done = _Done(
+        said=(cleaned, cleaned if record_as is None else record_as, mood, priority),
+        enqueued_epoch=enqueued_epoch,
+    )
     with _in_flight_lock:
         _in_flight += 1
     _queue.put((cleaned, speed, gain, mood, body, priority, intensity, done))
     if not wait:
         return done
     done.wait()
+    outcome = done.outcome or SpeechOutcome(OUTCOME_FAILED, "tts_uncompleted")
+    _thread_outcome.value = outcome
     return None
 
 
@@ -1202,7 +1295,7 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
     multi-sentence reply is dropped rather than spoken after the cut, and
     tells the interrupt listeners -- BrowserWorker turns that into the
     "user_interrupted" event and, for a voice interrupt, a listen."""
-    global playback_started_at
+    global playback_started_at, _interrupt_epoch
     if generation is not None:
         with _generation_lock:
             if generation != _playback_generation:
@@ -1214,7 +1307,9 @@ def stop_speaking(generation: int | None = None, source: str = "tap") -> None:
             else None
         )
         _start_cut_off(playing, time.monotonic())
-    _interrupted.set()
+    with _interrupt_epoch_lock:
+        _interrupt_epoch += 1
+        _interrupted.set()
     _player.stop()
     playback_started_at = None
     if source == "voice":

@@ -732,7 +732,14 @@ class SpeechMixin:
         self._speak_unprompted(text, mood, reason=verdict.reason)
         return True
 
-    def _speak_unprompted(self, text: str, mood: str | None = None, reason: str = "ambient") -> None:
+    def _speak_unprompted(
+        self,
+        text: str,
+        mood: str | None = None,
+        reason: str = "ambient",
+        on_spoken=None,
+        on_error=None,
+    ) -> None:
         """Speaks one line Nikki says on her own -- the shared path for
         in-the-moment ambient remarks (_say_ambient, after its gap check)
         and for the agenda's deliveries (ui_agenda.py, which the brain has
@@ -758,9 +765,22 @@ class SpeechMixin:
 
         def _speak_and_return() -> None:
             try:
+                tts.clear_last_outcome()
                 tts.perform(text, mood or self.mood, traits=self._personality.traits())
+                outcome = tts.last_outcome()
+                if outcome is not None and outcome.ok:
+                    if on_spoken is not None:
+                        on_spoken()
+                else:
+                    status = outcome.status if outcome is not None else "unknown"
+                    detail = outcome.detail if outcome is not None else "tts_outcome_missing"
+                    debug_log.log("tts", action="unprompted_outcome", status=status, detail=detail)
+                    if on_error is not None:
+                        on_error(RuntimeError(detail or f"tts_{status}"))
             except Exception as exc:
                 debug_log.log("tts", action="unprompted_error", error=type(exc).__name__)
+                if on_error is not None:
+                    on_error(exc)
             finally:
                 if self.status == "speaking":
                     self.worker.bus.publish("state_changed", status="idle")

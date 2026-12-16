@@ -2,6 +2,7 @@
 external/
 
 .env
+.env.*.tmp
 
 # Local runtime state: browser session/profile, face samples, history
 .browser_profile/
@@ -45,6 +46,7 @@ nikki/assets/art/
 /*.png
 /*.gif
 /*.wav
+/debug.log
 
 # Compiled binaries that landed in the repo root (not part of the source; see audit notes)
 /numpy/

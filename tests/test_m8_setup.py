@@ -43,6 +43,20 @@ def test_missing_env_starts_from_the_template(tmp_path):
     assert "# Copy to .env" in (tmp_path / ".env").read_text(encoding="utf-8")
 
 
+def test_a_failed_replace_leaves_no_temp_copy_of_the_env(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text(ENV, encoding="utf-8")
+
+    def locked(_src, _dst):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr("nikki.core.env_file.os.replace", locked)
+    with pytest.raises(PermissionError):
+        update_env(env, {"NIKKI_OWNER_NAME": "Giri"})
+    assert env.read_text(encoding="utf-8") == ENV
+    assert list(tmp_path.glob(".env.*.tmp")) == []
+
+
 def _setup_state(tmp_path):
     return SimpleNamespace(semantic_memory=SemanticMemoryStore(path=tmp_path / "facts.json"))
 

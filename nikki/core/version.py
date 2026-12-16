@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 APP_NAME = "Nikki"
-APP_VERSION = "4.0.3"
+APP_VERSION = "4.0.4"
 
 
 def parse_version(version: str) -> tuple[int, ...]:

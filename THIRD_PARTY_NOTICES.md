@@ -3,6 +3,8 @@
 Nikki's source code and documentation are MIT-licensed (see `LICENSE`).
 The assets below come from elsewhere and keep their own terms.
 
+
+
 ## Bundled 3D models (`nikki/assets/3d`)
 
 | Asset | Where it's from | Terms |

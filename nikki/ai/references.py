@@ -882,6 +882,9 @@ def continue_request(text: str) -> dict | None:
         project = ""
     which = (info.get("which") or "").lower()
     when = (info.get("when") or "").lower()
+    day_word = re.match(r"^(yesterday|today|this morning|last night)(?:'?s)?$", project.lower())
+    if day_word:
+        project, when = "", when or {"this morning": "today"}.get(day_word.group(1), day_word.group(1))
     lowered = str(text).lower()
     from_step = bool(re.search(r"\b(?:from|at)\s+(?:the\s+)?(?:last\s+(?:step|checkpoint)|there|where\s+it\s+(?:stopped|failed))", lowered))
     started = bool(re.search(r"\b(?:we|i|you)\s+(?:started|began|were\s+doing|left|paused)\b", lowered))
@@ -890,7 +893,8 @@ def continue_request(text: str) -> dict | None:
     return {"which": which, "project": project, "when": when}
 
 
-_OPEN_STATUSES = ("paused", "waiting_approval", "running", "planning", "created", "failed", "interrupted")
+_OPEN_STATUSES = ("paused", "waiting_approval", "waiting_user", "running", "planning", "created", "verifying", "failed",
+                  "interrupted", "recoverable")
 
 
 def _task_ref(row: dict, plan: dict | None) -> TaskRef:
@@ -911,13 +915,17 @@ def unfinished_tasks(store: Any, info: dict, now: float | None = None, limit: in
 
     now = time.time() if now is None else now
     try:
-        rows = store.list_tasks(limit=limit)
+        if hasattr(store, "list_open_tasks"):
+            rows = store.list_open_tasks(limit=limit, statuses=_OPEN_STATUSES)
+        else:
+            rows = store.list_tasks(limit=limit)
     except Exception:
         return UNAVAILABLE, []
     open_rows = [r for r in rows if str(r.get("status") or "") in _OPEN_STATUSES and r.get("id")]
     if info.get("project"):
         wanted = mr.canon(info["project"])
-        open_rows = [r for r in open_rows if wanted in mr.canon(str(r.get("user_request") or ""))]
+        open_rows = [r for r in open_rows if (mr.canon(str(r.get("project") or "")) == wanted)
+                     or wanted in mr.canon(str(r.get("user_request") or ""))]
     when = info.get("when") or ""
     if when:
         today = datetime.fromtimestamp(now).date()
@@ -939,6 +947,12 @@ def unfinished_tasks(store: Any, info: dict, now: float | None = None, limit: in
         return EXPIRED, refs[:3]
     if len(fresh) == 1:
         return RESOLVED, fresh
+    session = str(info.get("session") or "")
+    if session:
+        mine = {str(r["id"]) for r in open_rows if str(r.get("session_id") or "") == session}
+        same = [t for t in fresh if t.task_id in mine]
+        if len(same) == 1:
+            return RESOLVED, same
     return AMBIGUOUS, fresh[:3]
 
 

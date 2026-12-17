@@ -436,6 +436,7 @@ class BrowserWorker:
                 self.orchestrator.perform("Hi! I'm here -- tap me whenever you want to talk.", "happy")
 
         self._recover_reminders_on_startup()
+        self._recover_work_on_startup()
         self._reminder_scheduler.start()
         try:
             self.wake_monitor.start()
@@ -1059,6 +1060,33 @@ class BrowserWorker:
                                      reminder_id=item.get("id"))
         except Exception:
             logging.getLogger(__name__).exception("reminder_startup_recovery_failed")
+
+    def _recover_work_on_startup(self) -> None:
+        from nikki.mind import work_state
+
+        store = work_state.store_for(self.state)
+        if store is None:
+            return
+        try:
+            from nikki.agent import task_runner
+
+            live = task_runner.peek()
+            active = str(getattr(live, "task_id", "") or "") if live is not None and getattr(live, "active", False) else ""
+            with lifecycle.operation("work_state_recovery", State.RECOVERING):
+                report = work_state.reconcile_startup(store, active_task_id=active)
+        except Exception:
+            logging.getLogger(__name__).exception("work_state_startup_recovery_failed")
+            return
+        debug_log.log("work_state", action="startup_recovery", recovered=len(report.recovered),
+                      unconfirmed=len(report.unconfirmed), approvals_voided=report.approvals_voided, errors=report.errors)
+        waiting = report.recovered + report.unconfirmed
+        if waiting:
+            from nikki.ui import ui_toast
+
+            ws = work_state.load(store, waiting[0])
+            if ws is not None:
+                more = f" and {len(waiting) - 1} more" if len(waiting) > 1 else ""
+                ui_toast.post("Unfinished work", f"'{ws.title}'{more} stopped when I closed. Say 'where were we' to pick it up.")
 
     def _reminder_tick(self, *, maintenance=True):
         store = self.state.reminders

@@ -1656,9 +1656,15 @@ def _answer_reference_choice(spoken_text: str, text: str, thread, state: NikkiSt
     kind = context.get("kind") or "reference"
     if kind == "task":
         from nikki.agent import control
+        from nikki.mind import work_state
 
         task_id = (context.get("task_ids") or {}).get(choice, "")
-        ok, message = control.resume_task(task_id, state)
+        ok, message = (control.resume_task(task_id, state, confirmed=True) if context.get("confirm")
+                       else control.resume_task(task_id, state))
+        if not ok and not context.get("confirm") and work_state.is_confirm_question(message):
+            _ask(state, threads.REFERENCE_CHOICE, message, {
+                "kind": "task", "candidates": [choice], "task_ids": {choice: task_id}, "expired": True, "confirm": True})
+            return "asked"
         _say(state, message, reason="I said that because you told me which unfinished task to continue.")
         return "resumed" if ok else "refused"
     if kind == "action":
@@ -2027,7 +2033,8 @@ _LIVE_AGENT_INTENTS = frozenset({
     "AGENT_NEXT_TASK",
 })
 _PREFERENCE_INTENTS = frozenset({"PREFERENCE_STATEMENT", "RECALL_PREFERENCE", "EXPLAIN_PREFERENCE",
-                                 "REFERENCE_REPEAT", "REFERENCE_CONTINUE_TASK"})
+                                 "REFERENCE_REPEAT", "REFERENCE_CONTINUE_TASK", "WORK_START", "WORK_PROGRESS",
+                                 "WORK_PAUSE", "WORK_CANCEL", "WORK_STATUS", "WORK_CONTINUE"})
 _IMMEDIATE_STREAM_INTENTS = frozenset({
     "STOP_EVERYTHING",
     "AGENT_STOP",
@@ -2054,6 +2061,29 @@ _RESUME_RE = re.compile(
     r"|finish what you were saying|finish your sentence|sorry,? go ahead)"
     r"(?:[,\s]+(?:nikki|please|sorry))*[.!?]*$"
 )
+
+
+def _continue_open_work(state: NikkiState, spoken_text: str, text: str, browser: Any, source: str) -> bool:
+    from nikki.agent import control
+    from nikki.ai import references
+    from nikki.mind import work_state
+
+    found = work_state.parse_continue(text)
+    if not found or not found.get("bare") or control.active_runner() is not None:
+        return False
+    store = work_state.store_for(state)
+    if store is None:
+        return False
+    status, _tasks = references.unfinished_tasks(store, {"session": work_state.session_of(state)})
+    if status not in (references.RESOLVED, references.AMBIGUOUS):
+        return False
+    intent = REGISTRY.get("WORK_CONTINUE")
+    if intent is None:
+        return False
+    with _trace_scope(state, f"I picked your work back up because you said {speech_arbiter.quote_snippet(spoken_text)}.",
+                      source="work_state"):
+        intent.handler(state, spoken_text, match_info=found, browser=browser, source=source)
+    return True
 
 
 def _resume_cut_off(state: NikkiState, spoken_text: str, conv) -> bool:
@@ -2533,6 +2563,9 @@ def handle(
             return
 
     if _RESUME_RE.match(text) and _resume_cut_off(state, spoken_text, conv):
+        return
+
+    if _continue_open_work(state, spoken_text, text, browser, source):
         return
 
     if _is_contextual_action(text, conv) and llm.available() and _ai_tools_enabled():

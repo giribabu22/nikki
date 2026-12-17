@@ -11,8 +11,11 @@ class TaskStatus(str, Enum):
     PLANNING = "planning"
     RUNNING = "running"
     WAITING_APPROVAL = "waiting_approval"
+    WAITING_USER = "waiting_user"
     PAUSED = "paused"
     VERIFYING = "verifying"
+    INTERRUPTED = "interrupted"
+    RECOVERABLE = "recoverable"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -21,16 +24,27 @@ class TaskStatus(str, Enum):
 TERMINAL = frozenset({TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED})
 
 TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
-    TaskStatus.CREATED: frozenset({TaskStatus.PLANNING, TaskStatus.CANCELLED, TaskStatus.FAILED}),
-    TaskStatus.PLANNING: frozenset({TaskStatus.RUNNING, TaskStatus.FAILED, TaskStatus.CANCELLED}),
+    TaskStatus.CREATED: frozenset({TaskStatus.PLANNING, TaskStatus.CANCELLED, TaskStatus.FAILED, TaskStatus.INTERRUPTED}),
+    TaskStatus.PLANNING: frozenset({
+        TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.WAITING_USER, TaskStatus.FAILED, TaskStatus.CANCELLED,
+        TaskStatus.INTERRUPTED,
+    }),
     TaskStatus.RUNNING: frozenset({
-        TaskStatus.WAITING_APPROVAL, TaskStatus.PAUSED, TaskStatus.VERIFYING, TaskStatus.FAILED, TaskStatus.CANCELLED,
+        TaskStatus.WAITING_APPROVAL, TaskStatus.WAITING_USER, TaskStatus.PAUSED, TaskStatus.VERIFYING,
+        TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.INTERRUPTED,
     }),
     TaskStatus.WAITING_APPROVAL: frozenset({
-        TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.FAILED, TaskStatus.CANCELLED,
+        TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.INTERRUPTED,
+    }),
+    TaskStatus.WAITING_USER: frozenset({
+        TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.INTERRUPTED,
     }),
     TaskStatus.PAUSED: frozenset({TaskStatus.RUNNING, TaskStatus.CANCELLED, TaskStatus.FAILED}),
-    TaskStatus.VERIFYING: frozenset({TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.RUNNING}),
+    TaskStatus.VERIFYING: frozenset({TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.RUNNING, TaskStatus.INTERRUPTED}),
+    TaskStatus.INTERRUPTED: frozenset({TaskStatus.RECOVERABLE, TaskStatus.FAILED, TaskStatus.CANCELLED}),
+    TaskStatus.RECOVERABLE: frozenset({
+        TaskStatus.PLANNING, TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.FAILED, TaskStatus.CANCELLED,
+    }),
     TaskStatus.COMPLETED: frozenset(),
     TaskStatus.FAILED: frozenset(),
     TaskStatus.CANCELLED: frozenset(),

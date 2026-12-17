@@ -21,7 +21,7 @@ from nikki.core.db import Database
 from nikki.core.db import shared as shared_database
 from nikki.core.redact import redact_text
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 COMPONENT = "agent"
 _KEY_NAME = "agent_hmac_key"
 KEEP_TASKS = 200
@@ -46,6 +46,23 @@ CREATE TABLE action_approvals (
 CREATE INDEX ix_events_task ON agent_action_events(task_id, seq);
 CREATE INDEX ix_tasks_created ON agent_tasks(created_at);
 """
+
+_SCHEMA_V2 = """
+ALTER TABLE agent_tasks ADD COLUMN project TEXT;
+ALTER TABLE agent_tasks ADD COLUMN session_id TEXT;
+ALTER TABLE agent_tasks ADD COLUMN checkpoint_json TEXT;
+ALTER TABLE agent_tasks ADD COLUMN interrupted_reason TEXT;
+ALTER TABLE agent_tasks ADD COLUMN last_activity_at REAL;
+CREATE INDEX ix_tasks_status ON agent_tasks(status, updated_at);
+"""
+
+_V1_TASK_COLUMNS = (
+    "id, user_request, task_type, plan_json, status, result_summary, verdict, created_at, updated_at, completed_at"
+)
+OPEN_STATUSES = (
+    "created", "planning", "running", "paused", "waiting_approval", "waiting_user", "verifying",
+    "interrupted", "recoverable",
+)
 
 
 def legacy_path() -> Path:
@@ -111,7 +128,7 @@ class AgentStore:
         with self._lock:
             if self.database.version(COMPONENT) == 0 and self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
                 self.database.set_version(COMPONENT, 1)
-            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1])
+            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1, _SCHEMA_V2])
 
     @property
     def schema_version(self) -> int:
@@ -136,15 +153,19 @@ class AgentStore:
         return task_id
 
     def update_task(self, task_id: str, **fields: Any) -> None:
-        allowed = {"status", "result_summary", "verdict", "plan", "task_type"}
+        allowed = {"status", "result_summary", "verdict", "plan", "task_type", "project", "session_id",
+                   "checkpoint", "interrupted_reason", "last_activity_at"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"unknown task fields: {sorted(unknown)}")
         cols, vals = [], []
         for key, value in fields.items():
-            if key == "plan":
-                cols.append("plan_json = ?")
-                vals.append(canonical(value))
+            if key in ("plan", "checkpoint"):
+                cols.append(f"{key}_json = ?")
+                vals.append(canonical(value) if key == "plan" or value is not None else None)
+            elif key == "interrupted_reason":
+                cols.append("interrupted_reason = ?")
+                vals.append(_clip(redact_text(str(value)), 300) if value is not None else None)
             elif key == "result_summary":
                 cols.append("result_summary = ?")
                 vals.append(_clip(redact_text(str(value)) if value is not None else value, 2000))
@@ -183,6 +204,55 @@ class AgentStore:
             return None
         return data if isinstance(data, dict) else None
 
+    def load_checkpoint(self, task_id: str) -> dict:
+        row = self._db.execute("SELECT checkpoint_json FROM agent_tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row or not row["checkpoint_json"]:
+            return {}
+        try:
+            data = json.loads(row["checkpoint_json"])
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def list_open_tasks(self, limit: int = 30, statuses: tuple[str, ...] = OPEN_STATUSES) -> list[dict]:
+        marks = ", ".join("?" for _ in statuses)
+        rows = self._db.execute(
+            f"SELECT * FROM agent_tasks WHERE status IN ({marks}) ORDER BY updated_at DESC, rowid DESC LIMIT ?",
+            (*statuses, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def swap_status(self, task_id: str, expected: tuple[str, ...], new: str, **fields: Any) -> bool:
+        marks = ", ".join("?" for _ in expected)
+        now = self._now()
+        cols, vals = ["status = ?", "updated_at = ?"], [new, now]
+        if new in ("completed", "failed", "cancelled"):
+            cols.append("completed_at = ?")
+            vals.append(now)
+        for key in ("interrupted_reason", "last_activity_at"):
+            if key in fields:
+                cols.append(f"{key} = ?")
+                value = fields[key]
+                vals.append(_clip(redact_text(str(value)), 300) if key == "interrupted_reason" and value is not None else value)
+        if "checkpoint" in fields:
+            cols.append("checkpoint_json = ?")
+            vals.append(canonical(fields["checkpoint"]))
+        with self._lock:
+            cur = self._db.execute(
+                f"UPDATE agent_tasks SET {', '.join(cols)} WHERE id = ? AND status IN ({marks})",
+                (*vals, task_id, *expected),
+            )
+            return cur.rowcount == 1
+
+    def void_open_approvals(self, task_id: str) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE action_approvals SET decision = 'void' WHERE task_id = ? AND consumed_at IS NULL"
+                " AND decision IN ('pending', 'approved')",
+                (task_id,),
+            )
+            return cur.rowcount
+
     def get_resumable_task(self, task_id: Optional[str] = None) -> Optional[dict]:
         if task_id:
             row = self.get_task(task_id)
@@ -190,7 +260,8 @@ class AgentStore:
                 return None
         else:
             r = self._db.execute(
-                "SELECT * FROM agent_tasks WHERE status IN ('paused', 'waiting_approval', 'running', 'planning', 'created')"
+                "SELECT * FROM agent_tasks WHERE status IN ('paused', 'waiting_approval', 'waiting_user', 'running',"
+                " 'planning', 'created', 'interrupted', 'recoverable')"
                 " ORDER BY updated_at DESC, rowid DESC LIMIT 1"
             ).fetchone()
             row = dict(r) if r else None
@@ -376,7 +447,9 @@ def import_legacy(store: AgentStore, old: Path) -> int:
             store._db.execute("ATTACH DATABASE ? AS legacy", (str(old),))
             try:
                 for table in ("agent_tasks", "agent_action_events", "action_approvals"):
-                    cur = store._db.execute(f"INSERT OR IGNORE INTO main.{table} SELECT * FROM legacy.{table}")
+                    cols = _V1_TASK_COLUMNS if table == "agent_tasks" else "*"
+                    target = f"main.{table} ({cols})" if table == "agent_tasks" else f"main.{table}"
+                    cur = store._db.execute(f"INSERT OR IGNORE INTO {target} SELECT {cols} FROM legacy.{table}")
                     moved += max(cur.rowcount, 0)
             finally:
                 store._db.execute("DETACH DATABASE legacy")

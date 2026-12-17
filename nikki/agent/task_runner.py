@@ -1554,6 +1554,13 @@ class TaskRunner:
                 self.store.update_task(self.task_id, plan=state)
             except Exception:
                 log.exception("plan update failed")
+            try:
+                from nikki.mind import work_state
+
+                last = str(self.steps[-1].get("verdict") or "") if self.steps else ""
+                work_state.checkpoint_plan(self.store, self.task_id, self.plan_steps, last, page_url)
+            except Exception:
+                log.warning("work-state checkpoint failed", exc_info=True)
         return state
 
     def _vision_hint_for(

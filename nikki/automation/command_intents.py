@@ -17,7 +17,7 @@ from nikki.companion import daily, games, info, interview, jokes, meetings, note
 from nikki.core import config, guard, permissions, updater, version
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import face_auth, stt, system_control, tts
-from nikki.mind import tasks
+from nikki.mind import tasks, work_state
 from nikki.perception import gesture_tuning, hand_play, presence, vision_games, win32_windows
 from nikki.perception.camera import camera_turn
 
@@ -2128,6 +2128,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="TODO_DONE", ok=False)
         done = state.notes.complete_todo(target)
         if done is None:
+            step_result = _work_step_done(state, target, quiet_if_none=True)
+            if step_result is not None:
+                return step_result
             digests = getattr(state, "digests", None)
             claim = notes.parse_finished_claim(text)
             if claim and digests is not None:
@@ -2579,6 +2582,31 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(line)
         return ActionResult(intent="REFERENCE_REPEAT", ok=False, detail=line, is_action=False)
 
+    def _continue_special(state, store, task_id, intent):
+        ws = work_state.load(store, task_id)
+        if ws is None:
+            return None
+        if ws.is_work:
+            ok, line = work_state.resume_work(store, task_id)
+            if ok:
+                line += work_state.preference_note(state, ws)
+            tts.say(line)
+            return ActionResult(intent=intent, ok=ok, detail=task_id, is_action=False)
+        if ws.needs_confirmation:
+            cmd_mod._ask(state, threads.REFERENCE_CHOICE, work_state.confirm_question(ws), {
+                "kind": "task", "candidates": [ws.title], "task_ids": {ws.title: task_id}, "expired": True,
+                "confirm": True})
+            return ActionResult(intent=intent, ok=True, detail="asked to confirm", is_action=False)
+        return None
+
+    def _ask_which_task(state, tasks, intent):
+        goals = [t.goal for t in tasks]
+        question = "Which task should I continue: " + (
+            " or ".join(goals) if len(goals) == 2 else ", ".join(goals[:-1]) + ", or " + goals[-1]) + "?"
+        cmd_mod._ask(state, threads.REFERENCE_CHOICE, question,
+                     {"kind": "task", "candidates": goals, "task_ids": {t.goal: t.task_id for t in tasks}})
+        return ActionResult(intent=intent, ok=True, detail="asked which", is_action=False)
+
     def _handle_reference_continue(state, text, match_info=None, **_kw):
         from nikki.agent import control
         from nikki.ai import references
@@ -2598,9 +2626,12 @@ def register_all_intents(cmd_mod: Any) -> None:
         if store is None:
             tts.say("I couldn't read your task history right now.")
             return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=False)
-        status, tasks = references.unfinished_tasks(store, info)
+        status, tasks = references.unfinished_tasks(store, {**info, "session": work_state.session_of(state)})
         if status == references.RESOLVED:
             task = tasks[0]
+            special = _continue_special(state, store, task.task_id, "REFERENCE_CONTINUE_TASK")
+            if special is not None:
+                return special
             ok, line = control.resume_task(task.task_id, state)
             if ok and task.last_step:
                 line += f" The last step I finished was: {task.last_step}."
@@ -2633,6 +2664,255 @@ def register_all_intents(cmd_mod: Any) -> None:
 
     REGISTRY.register(Intent(name="REFERENCE_REPEAT", description="Run the previous command again", risk=Risk.LOW, priority=80, category="Memory", matcher=_match_reference_repeat, handler=_handle_reference_repeat))
     REGISTRY.register(Intent(name="REFERENCE_CONTINUE_TASK", description="Continue an unfinished task", risk=Risk.LOW, priority=98, category="Memory", matcher=_match_reference_continue, handler=_handle_reference_continue))
+
+    def _say_work(line, intent, ok=True, detail=""):
+        tts.say(line)
+        return ActionResult(intent=intent, ok=ok, detail=detail or line, is_action=False)
+
+    def _store_or_say(state, intent):
+        store = work_state.store_for(state)
+        if store is None:
+            tts.say("I couldn't read your task history right now.")
+        return store
+
+    def _names(items):
+        titles = [w.title for w in items[:3]]
+        return " or ".join(titles) if len(titles) <= 2 else ", ".join(titles[:-1]) + ", or " + titles[-1]
+
+    def _handle_work_start(state, text, match_info=None, **_kw):
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_start(text) or {})
+        store = _store_or_say(state, "WORK_START")
+        if store is None or not info.get("title"):
+            return ActionResult(intent="WORK_START", ok=False)
+        project = work_state.project_of(state, text)
+        try:
+            ws, created = work_state.start_work(store, info["title"], info.get("steps") or (), project=project,
+                                                session_id=work_state.session_of(state), description=text)
+        except Exception:
+            return _say_work("I couldn't save that task right now.", "WORK_START", ok=False)
+        if not created:
+            return _say_work("We already have that one open. Picking up " + work_state.describe(ws, brief=True),
+                             "WORK_START", detail=ws.task_id)
+        where = f" for {project}" if project and project.lower() not in ws.title.lower() else ""
+        line = f"Okay, I'm keeping track of '{ws.title}'{where}."
+        if ws.steps:
+            line += f" {len(ws.steps)} steps; first up: {ws.next_step}. Tell me as each one is done."
+        else:
+            line += " Tell me the steps, or what's done as you go."
+        return _say_work(line, "WORK_START", detail=ws.task_id)
+
+    def _work_step_done(state, step_text, *, quiet_if_none=False, failed=False, why=""):
+        intent = "WORK_PROGRESS"
+        store = work_state.store_for(state)
+        if store is None:
+            return None if quiet_if_none else _say_work("I couldn't read your task history right now.", intent, ok=False)
+        pool = [w for w in work_state.candidates(store, only_work=True, session_id=work_state.session_of(state))
+                if w.status not in ("completed", "cancelled")]
+        hits = [(w, work_state.find_step(w, step_text)) for w in pool]
+        hits = [(w, st) for w, st in hits if st is not None]
+        if len(hits) > 1:
+            return _say_work(f"That step is in more than one task: {_names([w for w, _ in hits])}. "
+                             "Say which task it belongs to.", intent, ok=False)
+        if not hits:
+            if quiet_if_none or not pool:
+                if quiet_if_none:
+                    return None
+                return _say_work("I'm not keeping track of any work right now. Say 'I'm working on' and the task, "
+                                 "and I'll follow along.", intent, ok=False)
+            if len(pool) > 1:
+                return _say_work(f"Which task was that for: {_names(pool)}?", intent, ok=False)
+            ws = work_state.add_steps(store, pool[0], [step_text])
+        else:
+            ws = hits[0][0]
+        try:
+            ws = work_state.to_running(store, ws, "you reported progress")
+        except Exception:
+            pass
+        if failed:
+            step = work_state.fail_step(store, ws, step_text, why)
+            if step is None:
+                return _say_work("I couldn't find that step.", intent, ok=False)
+            return _say_work(f"Noted: {step.brief} failed. We'll start from there when we continue.", intent,
+                             detail=ws.task_id)
+        before = work_state.find_step(ws, step_text)
+        already = before is not None and before.status == work_state.STEP_DONE
+        step = work_state.complete_step(store, ws, step_text, evidence="user")
+        if step is None:
+            return _say_work("I couldn't find that step.", intent, ok=False)
+        if already:
+            return _say_work(f"I already have {step.brief} as done.", intent, detail=ws.task_id)
+        nxt = ws.next_step
+        tail = f" Next: {nxt}." if nxt else f" That was the last step I know of for '{ws.title}'."
+        cmd_mod._action_done(state, "work_step_done", step.brief)
+        return _say_work(f"Got it, {step.brief} is done.{tail}", intent, detail=ws.task_id)
+
+    def _handle_work_progress(state, text, match_info=None, **_kw):
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_progress(text) or {})
+        if info.get("kind") == "task_done":
+            store = _store_or_say(state, "WORK_PROGRESS")
+            if store is None:
+                return ActionResult(intent="WORK_PROGRESS", ok=False)
+            pool = work_state.candidates(store, query=info.get("task") or "", only_work=True,
+                                         session_id=work_state.session_of(state))
+            if not pool:
+                return _say_work("I don't have an open task by that name.", "WORK_PROGRESS", ok=False)
+            if len(pool) > 1:
+                return _say_work(f"Which one is finished: {_names(pool)}?", "WORK_PROGRESS", ok=False)
+            pending = [st.brief for st in pool[0].pending]
+            try:
+                ws = work_state.complete_task(store, pool[0], evidence="user")
+            except Exception:
+                return _say_work("I couldn't mark that finished right now.", "WORK_PROGRESS", ok=False)
+            tail = f" These steps were never confirmed, so I left them unchecked: {', '.join(pending)}." if pending else ""
+            cmd_mod._action_done(state, "work_done", ws.title)
+            return _say_work(f"Marked '{ws.title}' as finished.{tail}", "WORK_PROGRESS", detail=ws.task_id)
+        if not info.get("step"):
+            return _say_work("Which step do you mean?", "WORK_PROGRESS", ok=False)
+        return _work_step_done(state, info["step"], failed=info.get("kind") == "failed", why=info.get("why") or "")
+
+    def _handle_work_pause(state, text, match_info=None, **_kw):
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_pause(text) or {})
+        store = _store_or_say(state, "WORK_PAUSE")
+        if store is None:
+            return ActionResult(intent="WORK_PAUSE", ok=False)
+        pool = [w for w in work_state.candidates(store, query=info.get("what") or "", only_work=True,
+                                                 session_id=work_state.session_of(state))
+                if w.status not in ("paused",)]
+        if not pool:
+            return _say_work("There's no work in progress to pause.", "WORK_PAUSE", ok=False)
+        if len(pool) > 1:
+            return _say_work(f"Which one should I pause: {_names(pool)}?", "WORK_PAUSE", ok=False)
+        ws = pool[0]
+        if info.get("step"):
+            work_state.set_active_step(store, ws, info["step"])
+        try:
+            ws = work_state.pause(store, ws)
+        except Exception:
+            return _say_work("I couldn't pause that right now.", "WORK_PAUSE", ok=False)
+        nxt = f" Next time we start with {ws.next_step}." if ws.next_step else ""
+        return _say_work(f"Paused '{ws.title}'.{nxt}", "WORK_PAUSE", detail=ws.task_id)
+
+    def _handle_work_cancel(state, text, match_info=None, **_kw):
+        from nikki.agent import control
+
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_cancel(text) or {})
+        store = _store_or_say(state, "WORK_CANCEL")
+        if store is None:
+            return ActionResult(intent="WORK_CANCEL", ok=False)
+        pool = work_state.candidates(store, query=info.get("what") or "")
+        if not pool:
+            return _say_work(f"I don't have an open task called {info.get('what') or 'that'}.", "WORK_CANCEL", ok=False)
+        if len(pool) > 1:
+            return _say_work(f"Which one should I drop: {_names(pool)}?", "WORK_CANCEL", ok=False)
+        ws = pool[0]
+        runner = control.active_runner()
+        if runner is not None and getattr(runner, "task_id", "") == ws.task_id:
+            control.stop(state)
+            return _say_work(f"Stopping '{ws.title}'.", "WORK_CANCEL", detail=ws.task_id)
+        try:
+            work_state.cancel(store, ws)
+        except Exception:
+            return _say_work("I couldn't cancel that right now.", "WORK_CANCEL", ok=False)
+        return _say_work(f"Dropped '{ws.title}'. I've kept its history.", "WORK_CANCEL", detail=ws.task_id)
+
+    def _handle_work_status(state, text, match_info=None, **_kw):
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_status(text) or {})
+        store = _store_or_say(state, "WORK_STATUS")
+        if store is None:
+            return ActionResult(intent="WORK_STATUS", ok=False)
+        mode, scope, topic = info.get("mode") or "where", info.get("scope") or "", info.get("topic") or ""
+        project = work_state.project_of(state, scope) if scope else ""
+        query = topic if mode == "happened" else ("" if project else scope)
+        pool = work_state.candidates(store, query=query, project=project, session_id=work_state.session_of(state))
+        if mode == "happened" and not pool:
+            try:
+                rows = store.list_tasks(limit=20)
+            except Exception:
+                rows = []
+            done = [work_state.from_row(store, r) for r in rows]
+            words = set(work_state._norm(topic).split()) - work_state._FILLER
+            done = [w for w in done if words and work_state.overlap(words, set(work_state._norm(w.title).split()))]
+            if done:
+                return _say_work(work_state.describe(done[0]), "WORK_STATUS", detail=done[0].task_id)
+        if not pool:
+            scope_txt = f" for {project or scope}" if (project or scope) else ""
+            return _say_work(f"You don't have any unfinished work with me{scope_txt}.", "WORK_STATUS")
+        if mode == "list" or (len(pool) > 1 and mode != "happened"):
+            line = work_state.describe_many(pool)
+            if mode == "where" and len(pool) > 1:
+                line += " Which one should we pick up?"
+                refs = [_task_ref_for(w) for w in pool[:3]]
+                cmd_mod._ask(state, threads.REFERENCE_CHOICE, line,
+                             {"kind": "task", "candidates": [r.goal for r in refs], "task_ids": {r.goal: r.task_id for r in refs}})
+                return ActionResult(intent="WORK_STATUS", ok=True, detail="asked which", is_action=False)
+            return _say_work(line, "WORK_STATUS")
+        return _say_work(work_state.describe(pool[0]), "WORK_STATUS", detail=pool[0].task_id)
+
+    def _task_ref_for(ws):
+        from nikki.ai import references
+
+        return references.TaskRef(task_id=ws.task_id, goal=ws.title, status=ws.status, updated_at=ws.last_activity)
+
+    def _handle_work_continue(state, text, match_info=None, **_kw):
+        from nikki.agent import control
+        from nikki.ai import references
+        from nikki.mind import recall
+
+        info = match_info if isinstance(match_info, dict) else (work_state.parse_continue(text) or {})
+        runner = control.active_runner()
+        if runner is not None and not info.get("when"):
+            ok, line = control.resume()
+            if not ok and "isn't paused" in line:
+                line = f"I'm still working on '{runner.goal}'."
+            return _say_work(line, "WORK_CONTINUE", ok=ok)
+        store = _store_or_say(state, "WORK_CONTINUE")
+        if store is None:
+            return ActionResult(intent="WORK_CONTINUE", ok=False)
+        status, found = references.unfinished_tasks(store, {"when": info.get("when") or "",
+                                                            "session": work_state.session_of(state)})
+        if info.get("failed") and found:
+            def _has_failure(t):
+                ws = work_state.load(store, t.task_id)
+                return t.status == "failed" or (ws is not None and bool(ws.failed))
+
+            found = [t for t in found if _has_failure(t)] or found
+            status = references.RESOLVED if len(found) == 1 else status
+        if status == references.RESOLVED or (status == references.AMBIGUOUS and len(found) == 1):
+            task = found[0]
+            special = _continue_special(state, store, task.task_id, "WORK_CONTINUE")
+            if special is not None:
+                return special
+            ws = work_state.load(store, task.task_id)
+            ok, line = control.resume_task(task.task_id, state)
+            if ok and ws is not None and ws.last_success:
+                line += f" The last confirmed step was {ws.last_success}."
+            return _say_work(line, "WORK_CONTINUE", ok=ok, detail=task.task_id)
+        if status == references.AMBIGUOUS:
+            return _ask_which_task(state, found, "WORK_CONTINUE")
+        if status == references.EXPIRED and found:
+            old = found[0]
+            return _say_work(f"The last unfinished task, '{old.goal}', is from {memory_reconcile.describe_day(old.updated_at)}. "
+                             "That's too old to pick up safely, so start it again if you still need it.", "WORK_CONTINUE", ok=False)
+        if status == references.UNAVAILABLE:
+            return _say_work("I couldn't read your task history right now.", "WORK_CONTINUE", ok=False)
+        now = time.time()
+        line = recall.describe_continuation(recall.continue_from(state, now), datetime.fromtimestamp(now).date())
+        return _say_work(line, "WORK_CONTINUE", ok=False)
+
+    def _work_matcher(parse, exclude_bare=False):
+        def match(text):
+            found = parse(text)
+            if not found or (exclude_bare and found.get("bare")):
+                return None
+            return found
+        return match
+
+    REGISTRY.register(Intent(name="WORK_START", description="Start keeping track of a piece of work", risk=Risk.LOW, priority=58, category="Memory", matcher=_work_matcher(work_state.parse_start), handler=_handle_work_start))
+    REGISTRY.register(Intent(name="WORK_PROGRESS", description="Record a finished or failed step of your work", risk=Risk.LOW, priority=77, category="Memory", matcher=_work_matcher(work_state.parse_progress), handler=_handle_work_progress))
+    REGISTRY.register(Intent(name="WORK_PAUSE", description="Pause the work you're doing", risk=Risk.LOW, priority=74, category="Memory", matcher=_work_matcher(work_state.parse_pause), handler=_handle_work_pause))
+    REGISTRY.register(Intent(name="WORK_CANCEL", description="Drop a piece of work you're tracking", risk=Risk.LOW, priority=74, category="Memory", matcher=_work_matcher(work_state.parse_cancel), handler=_handle_work_cancel))
+    REGISTRY.register(Intent(name="WORK_STATUS", description="Where you were, what's done and what's left", risk=Risk.LOW, priority=72, category="Memory", matcher=_work_matcher(work_state.parse_status), handler=_handle_work_status))
+    REGISTRY.register(Intent(name="WORK_CONTINUE", description="Continue where you stopped", risk=Risk.LOW, priority=97, category="Memory", matcher=_work_matcher(work_state.parse_continue, exclude_bare=True), handler=_handle_work_continue))
     def _handle_what_did_i_do(state, text, **_kw):
         from datetime import timedelta
 
@@ -2673,7 +2953,8 @@ def register_all_intents(cmd_mod: Any) -> None:
         from nikki.mind import recall
 
         now = time.time()
-        tts.say(recall.describe_continuation(recall.continue_from(state, now), datetime.fromtimestamp(now).date()))
+        found = recall.continue_from(state, now, work_store=work_state.store_for(state))
+        tts.say(recall.describe_continuation(found, datetime.fromtimestamp(now).date()))
         bus = getattr(state, "bus", None)
         if bus is not None:
             bus.publish("open_day_view")

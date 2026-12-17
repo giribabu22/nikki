@@ -145,6 +145,8 @@
 
 **Tests:** Scenario B across a simulated restart.
 
+**Status (2026-12-17):** implemented. Work states are rows in `agent_tasks` (schema v2 adds `project`, `session_id`, `checkpoint_json`, `interrupted_reason`, `last_activity_at`), not `kind='work_state'` facts, so agent runs and declared work share one model. `nikki/mind/work_state.py` holds steps, verified checkpoints, the status history and the parsers. New statuses: `waiting_user`, `interrupted`, `recoverable`. R7 also covers R9's startup reconcile: at startup, live tasks become `interrupted`, open approvals are voided, and a task becomes `recoverable` only when no action was left half-done. R9's remaining scope is per-step resume inside the runner. Tests: `tests/test_work_state.py`.
+
 ### R14. FTS5 lexical index
 
 - **Files:** `nikki/core/db.py` (FTS5 virtual tables + triggers or rebuild), `nikki/mind/recall.py` (query FTS first when embeddings are off).

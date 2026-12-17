@@ -420,9 +420,27 @@ class Continuation:
     open_tasks: tuple[str, ...]
     confirmed: tuple[str, ...]
     accomplishments: tuple[str, ...]
+    work: tuple[str, ...] = ()
 
 
-def continue_from(state, now: float | None = None) -> Continuation:
+def _open_work(store, now: float) -> tuple[str, ...]:
+    if store is None:
+        return ()
+    try:
+        from nikki.ai.references import TASK_STALE_S
+        from nikki.mind import work_state
+
+        items = [w for w in work_state.candidates(store, limit=10) if now - w.last_activity < TASK_STALE_S]
+    except Exception:
+        return ()
+    if not items:
+        return ()
+    if len(items) == 1:
+        return (work_state.describe(items[0], now=now),)
+    return (work_state.describe_many(items, now=now),)
+
+
+def continue_from(state, now: float | None = None, work_store=None) -> Continuation:
     """Where you left off: the most recent finished day's digest (rebuilt from
     the journal when the digest store is off), plus what is still open."""
     from nikki.mind.digests import build_digest
@@ -452,14 +470,17 @@ def continue_from(state, now: float | None = None) -> Continuation:
     return Continuation(
         day, project, projects.get(project, 0.0) if project else 0.0,
         (digest or {}).get("plan"), open_tasks, confirmed, tuple((digest or {}).get("accomplishments") or ()),
+        _open_work(work_store, now),
     )
 
 
 def describe_continuation(c: Continuation, today: date | None = None) -> str:
     today = today or date.today()
-    if c.day is None and not c.open_tasks:
+    if c.day is None and not c.open_tasks and not c.work:
         return "I don't have anything from earlier to pick up from yet."
-    parts = []
+    parts = list(c.work)
+    if c.work and c.day is None and not c.open_tasks:
+        return " ".join(parts)
     if c.day is not None:
         when = "Yesterday" if c.day == today - timedelta(days=1) else f"On {c.day.strftime('%A')}"
         if c.project:

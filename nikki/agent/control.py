@@ -399,6 +399,7 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     except Exception as exc:
         log.exception("could not start agent task")
         return False, f"I couldn't start that task ({type(exc).__name__})."
+    _tag_work(state, runner, goal)
     vis_source, vis_detail = _visibility_info(goal, kind, domain)
     _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=vis_detail)
     if kind == "research":
@@ -449,22 +450,53 @@ def resume() -> tuple[bool, str]:
     return True, "Resuming."
 
 
-def resume_task(task_id: str = "", state: Any = None) -> tuple[bool, str]:
+def _tag_work(state: Any, runner: Any, goal: str) -> None:
+    task_id = str(getattr(runner, "task_id", "") or "")
+    store = getattr(runner, "store", None)
+    if not task_id or store is None:
+        return
+    try:
+        from nikki.mind import work_state
+
+        resolved = _resolve_state(state)
+        work_state.tag(store, task_id, project=work_state.project_of(resolved, goal),
+                       session_id=work_state.session_of(resolved))
+    except Exception:
+        log.debug("couldn't tag the task with its project", exc_info=True)
+
+
+def resume_task(task_id: str = "", state: Any = None, confirmed: bool = False) -> tuple[bool, str]:
     runner = _runner()
-    if runner.active:
-        return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
     store = getattr(runner, "store", None)
     row = store.get_resumable_task(task_id or None) if store is not None and hasattr(store, "get_resumable_task") else None
+    if row is not None and str(row.get("task_type") or "") == "work":
+        from nikki.mind import work_state
+
+        return work_state.resume_work(store, str(row["id"]))
+    if runner.active:
+        return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
     if row is None:
         return False, "There's no interrupted task to resume."
     goal = str(row.get("user_request") or "").strip()
     kind = str(row.get("task_type") or "") or None
+    recovered = str(row.get("status") or "") in ("interrupted", "recoverable")
+    if recovered and not confirmed:
+        from nikki.mind import work_state
+
+        return False, work_state.confirm_question(work_state.from_row(store, row))
     ok_perm, focus_perm, refusal = _check_permission(goal, kind)
     if not ok_perm:
         _open_hub(state, "permissions", focus_perm)
         return False, refusal
     if not _brain_can_act():
         return False, NO_TOOLS_BRAIN
+    if recovered:
+        from nikki.mind import work_state
+
+        if hasattr(store, "void_open_approvals"):
+            store.void_open_approvals(str(row["id"]))
+        if str(row.get("status") or "") == "interrupted":
+            work_state.accept_unconfirmed(store, str(row["id"]))
     sync_user_browser(runner)
     _wire(state, runner)
     _apply_preferences(state, runner, goal)

@@ -129,6 +129,14 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
         state.threads.open(kind, question, context=ctx)
 
 
+def _note_action(state: Any, intent: Intent, text: str, res: ActionResult | None, source: str) -> None:
+    try:
+        from nikki.ai import references
+
+        references.note_action(state, intent.name, text, res, source=source, risk=intent.risk.value)
+    except Exception as exc:
+        debug_log.log("intent", action="reference_note_failed", intent=intent.name, error=str(exc))
+
 class IntentRegistry:
     def __init__(self) -> None:
         self._intents: dict[str, Intent] = {}
@@ -266,6 +274,7 @@ class IntentRegistry:
                 try:
                     res = intent.handler(state, text, browser=browser, match_info=match_info, source=source, **request)
                     audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
+                    _note_action(state, intent, text, res, source)
                     if res:
                         respond(state, res, source=source)
                     return res

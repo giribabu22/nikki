@@ -1638,7 +1638,111 @@ def _answer_memory_conflict(spoken_text: str, text: str, thread, state: NikkiSta
     return choice
 
 
+def _answer_reference_choice(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
+    from nikki.ai import references
+
+    context = thread.context or {}
+    candidates = [str(c) for c in context.get("candidates") or [] if str(c).strip()]
+    choice = references.choose(spoken_text, candidates)
+    if choice is None and context.get("expired") and candidates:
+        yes = threads.parse_yes_no(text)
+        if yes is False:
+            _say(state, "Okay. Tell me which one you mean.", reason="I said that because you told me it wasn't the earlier one.")
+            return "no"
+        if yes:
+            choice = candidates[0]
+    if choice is None:
+        return None
+    kind = context.get("kind") or "reference"
+    if kind == "task":
+        from nikki.agent import control
+
+        task_id = (context.get("task_ids") or {}).get(choice, "")
+        ok, message = control.resume_task(task_id, state)
+        _say(state, message, reason="I said that because you told me which unfinished task to continue.")
+        return "resumed" if ok else "refused"
+    if kind == "action":
+        _repeat_action(state, choice, (context.get("risks") or {}).get(choice, "medium"))
+        return "repeated"
+    template = str(context.get("template") or "{}")
+    try:
+        rewritten = template.format(choice)
+    except (IndexError, KeyError, ValueError):
+        return None
+    references.note_reading(state, references.Reading(text=str(context.get("original") or rewritten), rewritten=rewritten))
+    handle(rewritten, None, state, source=str(context.get("source") or "voice"))
+    return "chosen"
+
+
+def _repeat_action(state: NikkiState, request: str, risk: str = "low", browser: Any = None):
+    source = "voice" if risk == "low" else "reference"
+    result = REGISTRY.dispatch(state, request, browser=browser, source=source)
+    if result is None:
+        _say(state, f"I couldn't run \"{request}\" again; it no longer matches a command.",
+             reason="I said that because the earlier request no longer matches anything I can do.")
+    return result
+
+
+_REFERENCE_REWRITABLE = frozenset({
+    "OPEN_APP", "OPEN_WEBSITE", "BROWSE_OPEN", "WEB_SEARCH", "YOUTUBE_SEARCH", "DEFINE", "WHO_IS", "BOOK_SEARCH",
+    "MCP_SEARCH_FILES", "AGENT_TASK",
+})
+
+
+def _follow_up_references(state: NikkiState, spoken_text: str, text: str, source: str = "voice") -> str | None:
+    from nikki.ai import references
+
+    matched = REGISTRY.match(text)
+    if matched is not None and matched[0].name not in _REFERENCE_REWRITABLE and matched[0].name not in _CHAT_INTENTS:
+        return spoken_text
+    name = references.entity_follow_up(spoken_text)
+    if name:
+        try:
+            found = references.about(state, name)
+        except Exception:
+            found = []
+        if found:
+            _say(state, " ".join(found), reason=f"I said that because you asked about {name} and I found it in what you told me.")
+            _action_done(state, "entity_follow_up", name)
+            return None
+    same = references.same_for(state, spoken_text)
+    if same is not None:
+        if same.status != references.RESOLVED:
+            _say(state, "I'm not sure what you'd like me to do again. Tell me the whole request.",
+                 reason="I said that because I couldn't find an earlier request to repeat.")
+            return None
+        references.note_reading(state, references.Reading(text=spoken_text, resolutions=[same], rewritten=same.value))
+        return same.value
+    if not references.has_reference(spoken_text):
+        return spoken_text
+    try:
+        reading = references.read(state, spoken_text)
+    except Exception:
+        debug_log.log("references", action="resolve_failed")
+        return spoken_text
+    if not reading.resolutions:
+        return spoken_text
+    pending = reading.needs_answer
+    if pending is None:
+        references.note_reading(state, reading)
+        return reading.rewritten or spoken_text
+    question = references.clarify(pending)
+    if pending.status in (references.AMBIGUOUS, references.EXPIRED) and pending.candidates and getattr(state, "threads", None):
+        _ask(state, threads.REFERENCE_CHOICE, question, {
+            "kind": "reference",
+            "original": spoken_text,
+            "template": references.template(spoken_text, pending, reading.resolutions),
+            "candidates": list(pending.candidates),
+            "expired": pending.status == references.EXPIRED,
+            "source": source,
+        })
+        return None
+    _say(state, question, reason=f"I asked because I couldn't tell what {speech_arbiter.quote_snippet(pending.expression)} refers to.")
+    return None
+
+
 _THREAD_ANSWERS = {
+    threads.REFERENCE_CHOICE: _answer_reference_choice,
     threads.MEMORY_CONFLICT: _answer_memory_conflict,
     threads.CONFIRM_SITUATION: _answer_confirm_situation,
     threads.TASK_STRIKE: _answer_task_strike,
@@ -1922,7 +2026,8 @@ _LIVE_AGENT_INTENTS = frozenset({
     "AGENT_STEER",
     "AGENT_NEXT_TASK",
 })
-_PREFERENCE_INTENTS = frozenset({"PREFERENCE_STATEMENT", "RECALL_PREFERENCE", "EXPLAIN_PREFERENCE"})
+_PREFERENCE_INTENTS = frozenset({"PREFERENCE_STATEMENT", "RECALL_PREFERENCE", "EXPLAIN_PREFERENCE",
+                                 "REFERENCE_REPEAT", "REFERENCE_CONTINUE_TASK"})
 _IMMEDIATE_STREAM_INTENTS = frozenset({
     "STOP_EVERYTHING",
     "AGENT_STOP",
@@ -2386,6 +2491,14 @@ def handle(
         if res is not None:
             _action_done(state, res.intent.lower(), res.detail or spoken_text, ok=res.ok)
             return
+
+    if not streaming_clause and source != "reference":
+        followed = _follow_up_references(state, spoken_text, text, source)
+        if followed is None:
+            return
+        if followed != spoken_text:
+            spoken_text = followed
+            text = followed.lower().strip()
 
     matched_live = REGISTRY.match(text)
     live_name = matched_live[0].name if (matched_live is not None and not _keyword_overreach(text)) else ""

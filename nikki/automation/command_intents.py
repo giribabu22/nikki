@@ -2544,6 +2544,95 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="PREFERENCE_STATEMENT", description="Tell Nikki a preference to follow", risk=Risk.MEDIUM, priority=74, category="Memory", matcher=lambda t: preferences.parse_statement(t) is not None, handler=_handle_preference_statement))
     REGISTRY.register(Intent(name="RECALL_PREFERENCE", description="Ask which option you prefer", risk=Risk.LOW, priority=68, category="Memory", matcher=_match_recall_preference, handler=_handle_recall_preference))
     REGISTRY.register(Intent(name="EXPLAIN_PREFERENCE", description="Ask why Nikki chose something", risk=Risk.LOW, priority=68, category="Memory", matcher=_match_explain_preference, handler=_handle_explain_preference))
+
+    def _match_reference_repeat(text: str) -> dict[str, Any] | None:
+        from nikki.ai import references
+
+        kind = references.repeat_request(text)
+        return None if kind is None else {"kind": kind}
+
+    def _handle_reference_repeat(state, text, match_info=None, browser=None, **_kw):
+        from nikki.ai import references
+
+        info = match_info if isinstance(match_info, dict) else (_match_reference_repeat(text) or {})
+        found = references.last_action(state, info.get("kind") or "")
+        if found.status == references.RESOLVED:
+            risk = str(found.metadata.get("risk") or "low")
+            result = cmd_mod._repeat_action(state, found.value, risk, browser=browser)
+            ok = bool(result is not None and getattr(result, "ok", False))
+            return ActionResult(intent="REFERENCE_REPEAT", ok=ok, detail=found.value, is_action=False)
+        if found.status == references.BLOCKED:
+            line = (f'That was "{found.value}". I won\'t repeat that automatically. '
+                    "Say it again in full if you want me to do it.")
+        elif found.status == references.AMBIGUOUS:
+            choices = list(found.candidates)
+            question = f"Which one should I run again: {' or '.join(choices[:2]) if len(choices) <= 2 else ', '.join(choices[:-1]) + ', or ' + choices[-1]}?"
+            risks = {r.text: r.risk for r in references.actions(state)}
+            cmd_mod._ask(state, threads.REFERENCE_CHOICE, question,
+                         {"kind": "action", "candidates": choices, "risks": {c: risks.get(c, "medium") for c in choices}})
+            return ActionResult(intent="REFERENCE_REPEAT", ok=True, detail="asked which", is_action=False)
+        elif found.status == references.EXPIRED and found.candidates:
+            line = (f'The last thing I did was a while ago: "{found.candidates[-1]}". '
+                    "Say it again in full if you still want it.")
+        else:
+            line = "I haven't done anything in this conversation that I can repeat."
+        tts.say(line)
+        return ActionResult(intent="REFERENCE_REPEAT", ok=False, detail=line, is_action=False)
+
+    def _handle_reference_continue(state, text, match_info=None, **_kw):
+        from nikki.agent import control
+        from nikki.ai import references
+
+        info = match_info if isinstance(match_info, dict) else (references.continue_request(text) or {})
+        runner = control.active_runner()
+        if runner is not None and not info.get("project") and not info.get("when"):
+            ok, line = control.resume()
+            if not ok and "isn't paused" in line:
+                line = f"I'm still working on '{runner.goal}'."
+            tts.say(line)
+            return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=ok, detail=line, is_action=ok)
+        try:
+            store = control._runner().store
+        except Exception:
+            store = None
+        if store is None:
+            tts.say("I couldn't read your task history right now.")
+            return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=False)
+        status, tasks = references.unfinished_tasks(store, info)
+        if status == references.RESOLVED:
+            task = tasks[0]
+            ok, line = control.resume_task(task.task_id, state)
+            if ok and task.last_step:
+                line += f" The last step I finished was: {task.last_step}."
+            tts.say(line)
+            return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=ok, detail=task.task_id, is_action=ok)
+        if status == references.AMBIGUOUS:
+            goals = [t.goal for t in tasks]
+            question = "Which task should I continue: " + (
+                " or ".join(goals) if len(goals) == 2 else ", ".join(goals[:-1]) + ", or " + goals[-1]) + "?"
+            cmd_mod._ask(state, threads.REFERENCE_CHOICE, question,
+                         {"kind": "task", "candidates": goals, "task_ids": {t.goal: t.task_id for t in tasks}})
+            return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=True, detail="asked which", is_action=False)
+        if status == references.EXPIRED:
+            old = tasks[0]
+            line = (f"The last unfinished task, '{old.goal}', is from {memory_reconcile.describe_day(old.updated_at)}. "
+                    "That's too old to pick up safely, so start it again if you still need it.")
+        elif status == references.UNAVAILABLE:
+            line = "I couldn't read your task history right now."
+        else:
+            scope = f" for {info['project']}" if info.get("project") else ""
+            when = f" from {info['when']}" if info.get("when") else ""
+            line = f"There's no unfinished task{scope}{when} to continue."
+        tts.say(line)
+        return ActionResult(intent="REFERENCE_CONTINUE_TASK", ok=False, detail=line, is_action=False)
+
+    def _match_reference_continue(text: str) -> dict[str, Any] | None:
+        from nikki.ai import references
+
+        return references.continue_request(text)
+
+    REGISTRY.register(Intent(name="REFERENCE_REPEAT", description="Run the previous command again", risk=Risk.LOW, priority=80, category="Memory", matcher=_match_reference_repeat, handler=_handle_reference_repeat))
+    REGISTRY.register(Intent(name="REFERENCE_CONTINUE_TASK", description="Continue an unfinished task", risk=Risk.LOW, priority=98, category="Memory", matcher=_match_reference_continue, handler=_handle_reference_continue))
     def _handle_what_did_i_do(state, text, **_kw):
         from datetime import timedelta
 

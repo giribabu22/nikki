@@ -71,7 +71,7 @@ _LIST_LINKS = re.compile(
 _GO_BACK = re.compile(r"^(?:(?:ok |okay |now )?(?:nikki,?\s+)?(?:please\s+)?)(?:go back|go to the previous page|back one page|previous page)\b")
 _UNDO_STEP_RE = re.compile(
     _LEAD
-    + r"(?:(?:undo|revert)(?:\s+(?:that|it|this|the\s+last\s+(?:step|action|change|edit|move)|last\s+(?:step|action|change|edit|move)))?"
+    + r"(?:(?:undo|revert)(?:\s+(?:that|it|this|the\s+(?:last|previous)\s+(?:step|action|change|edit|move)|(?:last|previous)\s+(?:step|action|change|edit|move)))?"
     + r"|cancel\s+(?:the\s+)?last\s+(?:step|action))\s*[.!?]*$",
     re.IGNORECASE,
 )

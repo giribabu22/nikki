@@ -158,6 +158,8 @@ PHRASES: dict[str, list[str]] = {
     "PREFERENCE_STATEMENT": ["i prefer short explanations", "for this task, don't use docker"],
     "RECALL_PREFERENCE": ["which database do i prefer", "what's my preferred browser"],
     "EXPLAIN_PREFERENCE": ["why did you choose postgresql", "which preferences did you use"],
+    "REFERENCE_REPEAT": ["run that again", "repeat the previous command"],
+    "REFERENCE_CONTINUE_TASK": ["continue the previous task", "continue the task we started yesterday"],
     "RECALL_ABOUT": ["what do you remember about python"],
     "RELATIONSHIP_STATUS": ["how is our relationship"],
     "REMEMBER_FACT": ["remember that my favourite colour is blue"],

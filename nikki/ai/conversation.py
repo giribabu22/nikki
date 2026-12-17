@@ -318,6 +318,11 @@ class ConversationContext:
         with self._lock:
             return sum(1 for t in self._turns if t.role == "user" and t.at > at)
 
+    def recent_turns(self, n: int = 16) -> list[Turn]:
+        with self._lock:
+            chosen = self._turns[-max(0, int(n)):] if n else []
+            return [Turn(role=t.role, text=t.text, timestamp=t.timestamp, at=t.at) for t in chosen]
+
     def recent_user_text(self, n: int = 1) -> list[str]:
         """Return the text of the last n user turns (newest last)."""
         with self._lock:

@@ -175,6 +175,16 @@ _DETAIL_ASK_RE = re.compile(
     re.IGNORECASE,
 )
 
+def _reference_lines(state: object, query: str | None) -> list[str]:
+    reading = getattr(state, "last_references", None)
+    if not query or reading is None or getattr(reading, "rewritten", "") != query:
+        return []
+    try:
+        return list(reading.lines())
+    except Exception:
+        return []
+
+
 def _reply_length(spoken_text: str | None, context: dict | None) -> str:
     if _DETAIL_ASK_RE.search(spoken_text or ""):
         return "detailed"
@@ -670,8 +680,11 @@ def build_context(state, query: str | None = None) -> dict:
             from nikki.mind import recall as _recall
 
             recalled = [
-                f"{r.text} ({r.store})"
-                for r in _recall.recall(state, query, limit=3, stores=("episode", "digest", "belief", "task", "note"))
+                (f"they said earlier: {r.text[:160]}" if r.store == "said" else f"{r.text[:160]} ({r.store})")
+                for r in _recall.recall(
+                    state, query, limit=3,
+                    stores=("episode", "digest", "belief", "task", "note", "fact", "reminder", "journal", "said"),
+                )
             ]
         except Exception:
             pass
@@ -1000,6 +1013,7 @@ def build_context(state, query: str | None = None) -> dict:
         "profile": profile_lines,
         "semantic_facts": semantic_facts,
         "preferences": preference_lines,
+        "references": _reference_lines(state, query),
         "answer_length": answer_length,
         "journal_recent": journal_recent,
         "talked_about": talked_about,
@@ -1138,6 +1152,8 @@ def _format_context(context: dict) -> str:
     if context.get("semantic_facts"):
         facts_str = "; ".join(context["semantic_facts"])
         parts.append(f"what you know about them: {facts_str}")
+    if context.get("references"):
+        parts.append(f"what their words refer to: {'; '.join(context['references'])}")
     if context.get("preferences"):
         parts.append(
             "their preferences to follow (what they ask in this message wins; a project one applies to that "

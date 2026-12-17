@@ -210,7 +210,7 @@ def _is_historical_query(query: str) -> bool:
     return bool(llm._HISTORY_RE.search(query.lower()))
 
 
-def _items(state, now: float, *, historical: bool = False) -> list[tuple[Recollection, float]]:
+def _items(state, now: float, *, historical: bool = False, said: bool = False) -> list[tuple[Recollection, float]]:
     """(unscored Recollection, importance) for everything recall can search."""
     items: list[tuple[Recollection, float]] = []
     db = _state_db(state)
@@ -313,6 +313,11 @@ def _items(state, now: float, *, historical: bool = False) -> list[tuple[Recolle
             phase = f", {p.phase} phase" if p.phase else ""
             items.append((Recollection(f"project {p.name}{phase}, {open_n} open task{'s' if open_n != 1 else ''}", "project", 0.0), 0.7))
 
+    items.extend(_reminder_items(state, now))
+    if said and journal is not None:
+        for e in journal.since(14 * 86400, now=now, kinds=("user_said",)):
+            items.append((Recollection(e.summary, "said", e.ts), 0.25))
+
     notes = getattr(state, "notes", None)
     if notes is not None:
         for item in notes.list_items(include_done=False):
@@ -322,6 +327,42 @@ def _items(state, now: float, *, historical: bool = False) -> list[tuple[Recolle
                 ts = 0.0
             items.append((Recollection(item["text"], "task" if item["kind"] == "todo" else "note", ts), 0.6))
     return items
+
+
+_REMINDER_RECENT_S = 7 * 86400
+
+
+def _reminder_items(state, now: float) -> list[tuple[Recollection, float]]:
+    from nikki.ai.memory_reconcile import describe_when
+
+    reminders = getattr(state, "reminders", None)
+    if reminders is None:
+        return []
+    try:
+        rows = reminders.list_active() if hasattr(reminders, "list_active") else reminders.pending()
+    except Exception:
+        return []
+    out = []
+    for r in rows or []:
+        what = str(r.get("what") or "").strip()
+        if not what:
+            continue
+        due = r.get("due_at")
+        if due is None and r.get("due") is not None:
+            try:
+                due = r["due"].timestamp()
+            except Exception:
+                due = None
+        status = str(r.get("status") or "pending")
+        when = describe_when(due, now) if due else ""
+        if status in ("delivered", "missed", "acknowledged"):
+            if due and now - float(due) > _REMINDER_RECENT_S:
+                continue
+            text = f"reminded you {when} to {what}" if when else f"reminded you to {what}"
+        else:
+            text = f"reminder {when} to {what}" if when else f"reminder to {what}"
+        out.append((Recollection(text, "reminder", float(r.get("created_at") or due or 0.0)), 0.6))
+    return out
 
 
 def recall(state, query: str, now: float | None = None, limit: int = 6, stores: tuple[str, ...] | None = None) -> list[Recollection]:
@@ -344,7 +385,7 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
             sqlite_vecs = _load_sqlite_vector_map(db, _vector_model_name(), int(q_vec.size))
     scored: list[Recollection] = []
     seen_items: set[tuple[str, str]] = set()
-    for rec, importance in _items(state, now, historical=_is_historical_query(query)):
+    for rec, importance in _items(state, now, historical=_is_historical_query(query), said=bool(stores and "said" in stores)):
         if stores is not None and rec.store not in stores:
             continue
         if (rec.store, rec.text) in seen_items:

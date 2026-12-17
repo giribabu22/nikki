@@ -45,6 +45,7 @@ TASK_STRIKE = "task_strike"
 SUGGESTION = "suggestion"
 REMINDER_TIME = "reminder_time"
 MEMORY_CONFLICT = "memory_conflict"
+REFERENCE_CHOICE = "reference_choice"
 
 THREAD_KINDS: dict[str, tuple[str, float]] = {
     WEATHER_PLACE: ("place", 120.0),
@@ -62,6 +63,7 @@ THREAD_KINDS: dict[str, tuple[str, float]] = {
     SUGGESTION: ("yes_no", 15 * 60.0),
     REMINDER_TIME: ("time", 300.0),
     MEMORY_CONFLICT: ("free", 600.0),
+    REFERENCE_CHOICE: ("free", 300.0),
 }
 
 

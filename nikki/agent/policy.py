@@ -693,6 +693,10 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
             return _allow(ActionClass.READ, f"Reading with {action.tool}.")
         return _allow(cls, f"Running {action.tool}.")
     if mode == RiskMode.REVERSIBLE:
+        if action.tool == "run_project_tests":
+            from nikki.core.mcp.security.confirmation_manager import project_tests_prompt
+
+            return _ask(ActionClass.SYSTEM, project_tests_prompt(dict(action.args or {})), "system")
         if spec.action_class == ActionClass.SYSTEM:
             return _ask(ActionClass.SYSTEM, f"{action.tool} changes a system setting.", "system")
         return _allow(ActionClass.INPUT, f"Running {action.tool}; it can be undone.")

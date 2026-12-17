@@ -34,12 +34,12 @@ _TOOL_RISK_MAP: Dict[str, RiskMode] = {
     "list_matching_processes": RiskMode.READ_ONLY,
     "kill_process": RiskMode.DESTRUCTIVE,
 
-    "set_display_brightness": RiskMode.READ_ONLY,
+    "set_display_brightness": RiskMode.REVERSIBLE,
     "toggle_microphone_mute": RiskMode.REVERSIBLE,
 
     "get_git_status": RiskMode.READ_ONLY,
     "get_git_diff_summary": RiskMode.READ_ONLY,
-    "run_project_tests": RiskMode.READ_ONLY,
+    "run_project_tests": RiskMode.REVERSIBLE,
     "diagnose_terminal_error": RiskMode.READ_ONLY,
     "open_editor_file": RiskMode.READ_ONLY,
 

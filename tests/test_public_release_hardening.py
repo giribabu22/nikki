@@ -84,12 +84,14 @@ def test_face_auth_reads_passphrase_from_keystore(tmp_path, monkeypatch):
     assert res is not None
 
 
-def test_terminal_execute_requires_confirmation_even_by_voice():
+def test_system_terminal_command_requires_confirmation_even_by_voice(monkeypatch):
     from nikki.automation import command_intents, commands
 
     command_intents.register_all_intents(commands)
-    res = REGISTRY.dispatch(NikkiState(), "in terminal run git status", source="voice")
+    monkeypatch.setattr(command_intents.win32_windows, "find_windows", lambda name: [])
+    res = REGISTRY.dispatch(NikkiState(), "in terminal run git push", source="voice")
     assert res is not None and res.intent == "CONFIRM_REQUIRED"
+    assert "git push" in res.speech
 
 
 def test_mcp_dev_tools_disabled_by_default_and_frozen_safe(tmp_path, monkeypatch):

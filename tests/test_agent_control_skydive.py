@@ -434,3 +434,19 @@ def test_prewarm_early_start_or_append_and_visibility_kill_events(skydive_env):
     assert any(ev == "kill_switch_triggered" and kw.get("via") == "double_esc" for ev, kw in skydive_env.bus_events)
     assert any(ev == "coaching_overlay_clear" for ev, _kw in skydive_env.bus_events)
     assert any(ev == "screen_visibility_changed" and kw.get("live") is False for ev, kw in skydive_env.bus_events)
+
+def test_research_queue_refuses_a_fourth_goal_instead_of_dropping_one(monkeypatch):
+    runner = SimpleNamespace(goal="compare laptops", active=True)
+    monkeypatch.setattr(control, "active_runner", lambda: runner)
+    with control._queue_lock:
+        control._queue.clear()
+    try:
+        for goal in ("first", "second", "third"):
+            ok, _speech = control.research_next(None, goal)
+            assert ok
+        ok, speech = control.research_next(None, "fourth")
+        assert not ok and "3 tasks waiting" in speech
+        assert control.queued_goals() == ["first", "second", "third"]
+    finally:
+        with control._queue_lock:
+            control._queue.clear()

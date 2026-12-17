@@ -11,13 +11,14 @@ from nikki.ai.episodic_memory import EpisodicMemoryStore
 from nikki.ai.memory import MemoryStore
 from nikki.ai.relationship_memory import RelationshipMemory
 from nikki.ai.semantic_memory import SemanticMemoryStore
+from nikki.ai.threads import ThreadStore
 
 
 class _Recorder:
     def __init__(self):
         self.lines: list[str] = []
 
-    def __call__(self, text):
+    def __call__(self, text, **kwargs):
         self.lines.append(text)
 
 
@@ -25,6 +26,7 @@ def _state(tmp_path):
     return SimpleNamespace(
         muted=False,
         bus=None,
+        threads=ThreadStore(),
         semantic_memory=SemanticMemoryStore(path=tmp_path / "semantic.json"),
         episodic_memory=EpisodicMemoryStore(path=tmp_path / "episodic.json"),
         relationship_memory=RelationshipMemory(path=tmp_path / "relationship_milestones.json"),
@@ -67,6 +69,8 @@ def test_forget_what_you_know_about_me_clears_facts(tmp_path, monkeypatch):
     state = _state(tmp_path)
     state.semantic_memory.remember("likes", "pizza")
     commands.handle("forget what you know about me", None, state)
+    assert state.semantic_memory.facts_for("likes") == ["pizza"]
+    commands.handle("yes", None, state)
     assert state.semantic_memory.facts() == []
     assert said.lines
 
@@ -143,6 +147,9 @@ def test_clear_all_nikki_memory_clears_every_store(tmp_path, monkeypatch):
     state.episodic_memory.record("game_win", "played a game and won")
     state.relationship_memory.mark("first_game")
     commands.handle("clear all Nikki memory", None, state)
+    assert state.semantic_memory.facts() and state.episodic_memory.entries_since(86400)
+    assert state.relationship_memory.all_reached()
+    commands.handle("yes", None, state)
     assert state.semantic_memory.facts() == []
     assert state.episodic_memory.entries_since(86400) == []
     assert state.relationship_memory.all_reached() == {}
@@ -158,7 +165,11 @@ def test_clear_all_nikki_memory_also_erases_the_transcript(tmp_path, monkeypatch
     (tmp_path / "history.txt").write_text("something private", encoding="utf-8")
     (tmp_path / "word_frequency.json").write_text('{"private": 1}', encoding="utf-8")
 
-    commands.handle("clear all Nikki memory", None, _state(tmp_path))
+    state = _state(tmp_path)
+    commands.handle("clear all Nikki memory", None, state)
+    assert (tmp_path / "history.txt").exists()
+    assert (tmp_path / "word_frequency.json").exists()
+    commands.handle("yes", None, state)
 
     assert not (tmp_path / "history.txt").exists()
     assert not (tmp_path / "word_frequency.json").exists()

@@ -262,6 +262,8 @@ def test_repeating_a_medium_risk_action_asks_first(env, fake_intent):
 def test_destructive_actions_are_never_repeated(env, fake_intent):
     calls = fake_intent("FAKE_DELETE_FILES", ["delete the temp files"], risk=Risk.HIGH)
     commands.handle("delete the temp files", None, env.state, source="voice")
+    assert not calls
+    _user(env, "yes")
     _user(env, "run that again")
     assert calls == ["delete the temp files"]
     assert "won't repeat that automatically" in env.said[-1]

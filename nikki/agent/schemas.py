@@ -80,6 +80,19 @@ class Verdict(str, Enum):
 
 
 @dataclass(frozen=True)
+class ActionRequest:
+    """An action proposed by a frontend, before adapter and policy resolution."""
+
+    tool: str
+    args: Mapping[str, Any]
+    source: str
+    turn_id: str = ""
+    task_id: str = ""
+    text: str = ""
+    approval_id: str = ""
+
+
+@dataclass(frozen=True)
 class AgentAction:
     adapter: Literal["browser", "user_browser", "windows", "files", "shell", "apps"]
     tool: str
@@ -117,6 +130,7 @@ class PolicyDecision:
     needs_approval: bool
     reason: str
     category: str = ""
+    tier: str = ""
 
 
 @dataclass

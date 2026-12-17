@@ -177,7 +177,7 @@ def test_planner_multi_step_execution(mock_win, mock_terminal, monkeypatch):
     monkeypatch.setattr(window_controller.win32_windows, "snap_window", lambda h, side="left": True)
     monkeypatch.setattr(window_controller.system_control, "send_keys_to_target", lambda t, c, press_enter=True: True)
     monkeypatch.setattr("nikki.automation.command_intents.win32_windows.find_windows", lambda t: [mock_terminal] if "powershell" in t or "terminal" in t else [mock_win])
-    monkeypatch.setattr("nikki.automation.command_intents.system_control.send_keys_to_target", lambda t, c, press_enter=True: True)
+    monkeypatch.setattr("nikki.automation.command_intents.system_control.send_keys_to_target", lambda t, c, **kw: True)
 
     fake_pag = MagicMock()
     fake_pag.hotkey = MagicMock()
@@ -189,8 +189,9 @@ def test_planner_multi_step_execution(mock_win, mock_terminal, monkeypatch):
     assert res1.ok is True
     assert res1.intent == "WINDOW_FOCUS"
 
-    res2 = planner.execute_tool("run_terminal_command", {"command": "git status"})
+    res2 = planner.execute_tool("run_terminal_command", {"command": "git push"})
     assert res2.intent == "CONFIRM_REQUIRED"
+    assert "git push" in res2.speech
     assert "terminal" in res2.speech.lower()
 
     from nikki.core.intents import REGISTRY

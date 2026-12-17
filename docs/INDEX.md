@@ -15,6 +15,7 @@ What changed and when is in [CHANGELOG.md](CHANGELOG.md).
 | [hci/backlog.md](hci/backlog.md) | Hand / head / eye interaction tasks (T0xx, G0xx) |
 | [NIKKI_LOCAL_AI_AUDIT_2026-12-16.md](NIKKI_LOCAL_AI_AUDIT_2026-12-16.md) | Local AI audit: feature inventory, hardware, Project Brain, memory, model and training plan, backlog B0–B4 |
 | [nikki-phase-1-audit/README.md](nikki-phase-1-audit/README.md) | Phase 1 audit (18 capabilities, scenarios A/B/C) and the R1–R15 roadmap; recovered on 2026-12-16, see its RECOVERY_NOTE.md |
+| [nikki-phase-4/README.md](nikki-phase-4/README.md) | Phase 4 (Unified Execution) P4-R1 audit: execution paths, five approval gates, security gaps G1–G12, unified pipeline design, roadmap U0–U12. P4-R2 partly done (G4, G10 and brightness open); P4-R3 registry contract approved, final cleanup before commit; P4-R4 not started |
 | [NIKKI_FREEFALL_AUDIT_2026-12-16.md](NIKKI_FREEFALL_AUDIT_2026-12-16.md) | Freefall (MIT voice-and-screen agent) studied for Nikki: what to take, what not, gaps F1–F10, phase-wise task list (Phases 0–10) |
 
 ## Reference

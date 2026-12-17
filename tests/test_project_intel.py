@@ -183,6 +183,9 @@ def test_suggested_task_commands(run):
 
 
 def test_forget_everything_unfollows_projects_and_clears_suggestions(run):
+    from nikki.ai.threads import ThreadStore
+
+    run.state.threads = ThreadStore()
     run("track project nexus")
     run.state.proposed_tasks.add("send the invoice")
     run.state.semantic_memory.remember("likes", "chess")
@@ -190,4 +193,6 @@ def test_forget_everything_unfollows_projects_and_clears_suggestions(run):
     run.state.relationship_memory = SimpleNamespace(forget_all=lambda: 0)
     run.state.memory = SimpleNamespace(forget_all=lambda: None)
     run("clear all nikki memory")
+    assert run.state.projects.tracked() and run.state.proposed_tasks.list()
+    run("yes")
     assert run.state.projects.tracked() == [] and run.state.proposed_tasks.list() == []

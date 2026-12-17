@@ -11,8 +11,8 @@ Every action in Nikki has:
   - A handler returning an ActionResult(intent, ok, speech, emotion, data, detail, is_action, follow_up)
 
 Safety & Confirmation:
-  - When a MEDIUM or HIGH risk intent is triggered from a non-voice source
-    (gestures, AI planner), Nikki asks first via a "confirm" thread (yes/no).
+  - HIGH risk always asks. MEDIUM risk asks for non-voice sources
+    (gestures, AI planner) via a "confirm" thread (yes/no).
   - An intent with confirm_voice=True asks even when spoken (M9: clicking
     and typing inside apps, where a misheard command acts on someone's
     work). Its confirm_prompt, if set, words the question from the request
@@ -78,6 +78,8 @@ class Intent:
     handler: Callable[..., ActionResult | None] | None = None
     confirm_voice: bool = False
     confirm_prompt: Callable[[str, dict[str, Any]], str | None] | None = None
+    # Require a direct answer to this action's question, even in a pre-approved workflow.
+    explicit_confirmation: bool = False
 
 
 GESTURE_TO_INTENT: dict[str, str] = {
@@ -206,7 +208,8 @@ class IntentRegistry:
         if intent.confirm_prompt is None:
             return default
         try:
-            return intent.confirm_prompt(text, match_info)
+            question = intent.confirm_prompt(text, match_info)
+            return (question or default) if intent.risk == Risk.HIGH else question
         except Exception as exc:
             debug_log.log("intent", action="confirm_prompt_failed", intent=intent.name, error=str(exc))
             return default
@@ -221,12 +224,7 @@ class IntentRegistry:
         *,
         request_id: str | None = None,
     ) -> ActionResult | None:
-        """Match and execute an intent from text.
-
-        If a MEDIUM or HIGH risk intent comes from a non-voice source
-        (e.g. gesture or AI planner) and has not been pre-confirmed,
-        it requests confirmation via a thread instead of executing directly.
-        """
+        """Match and execute, reserving sensitive approvals for their own thread."""
         matched = self.match(text)
         if not matched:
             return None
@@ -237,7 +235,9 @@ class IntentRegistry:
             request["request_id"] = request_id
 
         q = None
-        if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
+        if intent.risk == Risk.HIGH or intent.explicit_confirmation or (
+            intent.risk == Risk.MEDIUM and (source != "voice" or intent.confirm_voice) and not confirmed
+        ):
             q = self.confirm_question(intent, text, match_info)
         orchestrator = getattr(state, "orchestrator", None)
         trace = getattr(orchestrator, "trace", None)

@@ -606,13 +606,21 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(speech)
         return ActionResult(intent="MCP_WIFI_STATUS", speech=speech)
 
+    def _ask_before_mcp_tool(state, intent_name, tool, args, prompt, source):
+        if not getattr(state, "threads", None):
+            tts.say("I need your yes before I change that, and I can't ask right now.")
+            return ActionResult(intent=intent_name, ok=False)
+        state.threads.open(threads.CONFIRM, prompt, context={
+            "pending_mcp_tool": tool, "args": args, "source": source
+        })
+        tts.say(prompt)
+        return ActionResult(intent=intent_name, ok=True, speech=prompt)
+
     def _handle_mcp_flush_dns(state, text, **_kw):
-        from nikki.core.mcp import MCPClient
-        client = MCPClient.get_instance()
-        res = client.call_tool_sync("flush_dns_cache", {}, confirmed=True)
-        speech = _clean_mcp_output(res)
-        tts.say(speech)
-        return ActionResult(intent="MCP_FLUSH_DNS", speech=speech)
+        return _ask_before_mcp_tool(
+            state, "MCP_FLUSH_DNS", "flush_dns_cache", {},
+            "Flushing the DNS cache changes a system setting. Should I go ahead?", _kw.get("source", "voice"),
+        )
 
     _PING_RE = re.compile(r"^ping\s+(?P<host>[a-zA-Z0-9.-]+)", re.IGNORECASE)
     def _handle_mcp_ping(state, text, **_kw):
@@ -637,12 +645,10 @@ def register_all_intents(cmd_mod: Any) -> None:
     def _handle_mcp_brightness(state, text, **_kw):
         m = _BRIGHTNESS_RE.search(text)
         level = int(m.group("level")) if m else 50
-        from nikki.core.mcp import MCPClient
-        client = MCPClient.get_instance()
-        res = client.call_tool_sync("set_display_brightness", {"level": level})
-        speech = _clean_mcp_output(res)
-        tts.say(speech)
-        return ActionResult(intent="MCP_BRIGHTNESS", speech=speech)
+        return _ask_before_mcp_tool(
+            state, "MCP_BRIGHTNESS", "set_display_brightness", {"level": level},
+            f"Should I set the screen brightness to {level} percent?", _kw.get("source", "voice"),
+        )
 
     _SEARCH_FILES_RE = re.compile(r"\b(?:search|find)\s+files?(?:\s+for)?\s+(?P<pat>\S+)(?:\s+in\s+(?P<dir>\S+))?", re.IGNORECASE)
     def _handle_mcp_search_files(state, text, **_kw):
@@ -668,7 +674,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(
         name="MCP_FLUSH_DNS",
         description="Flush Windows DNS resolver cache",
-        risk=Risk.LOW,
+        risk=Risk.MEDIUM,
         priority=70,
         category="System",
         matcher=lambda t: "dns" in t and any(w in t for w in ("flush", "clear", "reset")),
@@ -695,7 +701,7 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(
         name="MCP_BRIGHTNESS",
         description="Set screen brightness",
-        risk=Risk.LOW,
+        risk=Risk.MEDIUM,
         priority=70,
         category="System",
         matcher=lambda t: _BRIGHTNESS_RE.search(t) is not None,
@@ -834,14 +840,20 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="MCP_GIT_STATUS", speech=speech)
 
     _RUN_TESTS_RE = re.compile(r"^(?:please\s+)?run\s+(?:the\s+)?(?:project\s+)?(?:tests|test\s+suite|pytest)[\s.?!]*$", re.IGNORECASE)
-    def _handle_mcp_run_tests(state, text, **_kw):
+    def _test_prompt(text, info):
+        from nikki.core.mcp.security.confirmation_manager import project_tests_prompt
+
+        return project_tests_prompt({})
+
+    def _handle_mcp_run_tests(state, text, approved_question=None, **_kw):
         from nikki.core.mcp import MCPClient
+
+        if approved_question != _test_prompt(text, {}):
+            return ActionResult(intent="MCP_RUN_TESTS", ok=False, speech="Please confirm running project code first.")
         client = MCPClient.get_instance()
-        tts.say("Running project test suite now.")
-        res = client.call_tool_sync("run_project_tests", {})
+        res = client.call_tool_sync("run_project_tests", {}, confirmed=True)
         speech = _clean_mcp_output(res)
-        tts.say(speech)
-        return ActionResult(intent="MCP_RUN_TESTS", speech=speech)
+        return ActionResult(intent="MCP_RUN_TESTS", ok=res.lstrip().startswith("<tool_output"), speech=speech)
 
     _DIAGNOSE_ERR_RE = re.compile(r"^(?:please\s+)?diagnose\s+(?:the\s+)?(?:last\s+|terminal\s+)?error[\s.?!]*$", re.IGNORECASE)
     def _handle_mcp_diagnose_error(state, text, **_kw):
@@ -863,8 +875,10 @@ def register_all_intents(cmd_mod: Any) -> None:
     ))
     REGISTRY.register(Intent(
         name="MCP_RUN_TESTS",
-        description="Run project tests via pytest",
-        risk=Risk.LOW,
+        description="Run project tests",
+        risk=Risk.MEDIUM,
+        explicit_confirmation=True,
+        confirm_prompt=_test_prompt,
         priority=74,
         category="Developer",
         matcher=lambda t: _RUN_TESTS_RE.search(t) is not None,
@@ -1478,7 +1492,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         re.IGNORECASE,
     )
     _TERMINAL_RUN_RE = re.compile(
-        r"^(?:please\s+)?(?:in\s+terminal\s+run|run\s+in\s+terminal|execute\s+in\s+terminal)\s+(?P<cmd>.+?)[\s.?!]*$|"
+        r"^(?:please\s+)?(?:in\s+(?:the\s+)?terminal\s+run|run\s+in\s+terminal|execute\s+in\s+terminal)\s+(?P<cmd>.+)$|"
         r"^(?:please\s+)?run\s+(?P<cmd2>.+?)\s+in\s+(?:the\s+)?(?:terminal|powershell|cmd)[\s.?!]*$",
         re.IGNORECASE,
     )
@@ -1598,17 +1612,57 @@ def register_all_intents(cmd_mod: Any) -> None:
             return ActionResult(intent="WINDOW_SAVE", detail=target, is_action=True, ok=True)
         return ActionResult(intent="WINDOW_SAVE", ok=False)
 
-    def _handle_terminal_execute(state, text, match_info=None, **_kw):
+    def _terminal_window():
+        for app in ("powershell", "pwsh", "windowsterminal", "cmd"):
+            for win in win32_windows.find_windows(app):
+                process = win.process.lower().removesuffix(".exe")
+                if process == app or (process == "conhost" and win.class_name == "ConsoleWindowClass"):
+                    return win
+        return None
+
+    def _terminal_request(text):
+        from nikki.agent import policy
+        from nikki.agent.schemas import AgentAction
+
+        # Registry matching lowercases text. Classify and send the original spelling.
+        cmd = (_match_terminal_run(text) or {}).get("command", "")
+        if not cmd or not cmd.isprintable() or not cmd.isascii():
+            return cmd, None
+        return cmd, policy.classify(AgentAction("shell", "shell_exec", {"command": cmd}))
+
+    def _terminal_question(cmd, win):
+        target = f"the {win.process} terminal" if win else "the open terminal"
+        return f"Run '{cmd}' in {target}?"
+
+    def _terminal_prompt(text, info):
+        cmd, decision = _terminal_request(text)
+        if not decision or not decision.allowed or not decision.needs_approval:
+            return None
+        win = _terminal_window()
+        info["command"] = cmd
+        info["terminal"] = (win.hwnd, win.pid) if win else None
+        return _terminal_question(cmd, win)
+
+    def _handle_terminal_execute(state, text, match_info=None, approved_question=None, **_kw):
         if denied := _deny_if_missing("win_control", "TERMINAL_EXECUTE", "Window control permission is disabled."):
             return denied
-        info = match_info or _match_terminal_run(text) or {}
-        cmd = info.get("command", "")
-        if not cmd:
-            tts.say("What command would you like me to run in the terminal?")
-            return ActionResult(intent="TERMINAL_EXECUTE", ok=False)
-        terminal_target = "powershell" if win32_windows.find_windows("powershell") else ("windowsterminal" if win32_windows.find_windows("windowsterminal") else "cmd")
-        if system_control.send_keys_to_target(terminal_target, cmd, press_enter=True):
-            tts.say(f"Ran '{cmd}' in terminal.")
+        cmd, decision = _terminal_request(text)
+        if not decision or not decision.allowed:
+            reason = decision.reason if decision else "I can't safely type that command in the terminal."
+            return ActionResult(intent="TERMINAL_EXECUTE", ok=False, speech=reason)
+        win = _terminal_window()
+        if not win:
+            return ActionResult(intent="TERMINAL_EXECUTE", ok=False, speech="I couldn't find an open terminal.")
+        info = match_info or {}
+        # A pending system command stays bound even if the new text would be read-only.
+        if (decision.needs_approval or "terminal" in info) and (
+            approved_question != _terminal_question(cmd, win)
+            or info.get("command") != cmd
+            or info.get("terminal") != (win.hwnd, win.pid)
+        ):
+            return ActionResult(intent="TERMINAL_EXECUTE", ok=False, speech="Please confirm this command and terminal first.")
+        if system_control.send_keys_to_target(win.process, cmd, press_enter=True, expected_window=win):
+            tts.say(f"Sent '{cmd}' to the terminal.")
             cmd_mod._action_done(state, "terminal_execute", cmd)
             return ActionResult(intent="TERMINAL_EXECUTE", detail=cmd, is_action=True, ok=True)
         tts.say("I couldn't find an open terminal window to run that command.")
@@ -1629,7 +1683,11 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WINDOW_RESTORE", description="Restore a minimized application window", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_restore, handler=_handle_window_restore))
     REGISTRY.register(Intent(name="WINDOW_SNAP", description="Snap a window to the left or right side of the screen", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_snap, handler=_handle_window_snap))
     REGISTRY.register(Intent(name="WINDOW_SAVE", description="Save active document or file via Ctrl+S", risk=Risk.LOW, priority=70, category="Apps", matcher=_match_window_save, handler=_handle_window_save))
-    REGISTRY.register(Intent(name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal", risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run, handler=_handle_terminal_execute, confirm_voice=True))
+    REGISTRY.register(Intent(
+        name="TERMINAL_EXECUTE", description="Run a command in the active or open terminal",
+        risk=Risk.MEDIUM, priority=72, category="Apps", matcher=_match_terminal_run,
+        handler=_handle_terminal_execute, confirm_voice=True, explicit_confirmation=True, confirm_prompt=_terminal_prompt,
+    ))
     REGISTRY.register(Intent(name="TERMINAL_INTERRUPT", description="Send Ctrl+C to cancel a running command in terminal", risk=Risk.LOW, priority=72, category="Apps", matcher=_match_terminal_interrupt, handler=_handle_terminal_interrupt))
 
     _DESKTOP_TAB_RE = re.compile(
@@ -2248,7 +2306,14 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say(state.semantic_memory.describe())
         return ActionResult(intent="DESCRIBE_MEMORY")
 
-    def _handle_forget_all(state, text, **_kw):
+    _FORGET_ALL_QUESTION = (
+        "Permanently delete all your stored memories, conversations and logs? "
+        "This cannot be undone. Say yes to confirm or no to cancel."
+    )
+
+    def _handle_forget_all(state, text, approved_question=None, **_kw):
+        if approved_question != _FORGET_ALL_QUESTION:
+            return ActionResult(intent="FORGET_ALL_MEMORY", ok=False, speech="I haven't cleared any memories.")
         state.semantic_memory.forget_all()
         state.episodic_memory.forget_all()
         state.relationship_memory.forget_all()
@@ -3027,7 +3092,12 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
     REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been", "what did i do yesterday", "what did we do today", "what have we done today", "what did we do yesterday", "what did i work on", "what did we work on", "summarize my day", "summarise my day", "time on each project", "how much time did i spend", "how long did i work"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))
-    REGISTRY.register(Intent(name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH, priority=85, category="Memory", matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"], handler=_handle_forget_all))
+    REGISTRY.register(Intent(
+        name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH,
+        priority=85, category="Memory", explicit_confirmation=True,
+        matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"],
+        confirm_prompt=lambda text, info: _FORGET_ALL_QUESTION, handler=_handle_forget_all,
+    ))
     REGISTRY.register(Intent(name="FORGET_THIS", description="Forget the last remembered fact", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget this"], handler=_handle_forget_this))
     REGISTRY.register(Intent(name="FORGET_TODAY", description="Clear today's episodic memory and journal", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget today"], handler=_handle_forget_today))
     REGISTRY.register(Intent(name="CLEAR_RELATIONSHIP", description="Clear relationship milestone history", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["clear relationship history"], handler=_handle_clear_relationship))

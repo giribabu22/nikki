@@ -568,18 +568,32 @@ def save_file(target_app: str = "") -> bool:
         return False
 
 
-def send_keys_to_target(target_app: str, text: str, press_enter: bool = True) -> bool:
+def send_keys_to_target(target_app: str, text: str, press_enter: bool = True, *, expected_window=None) -> bool:
     """Focus target app (e.g. terminal) and type text, optionally pressing enter."""
     import time
     from nikki.perception import win32_windows
 
-    if target_app:
+    def still_focused():
+        from nikki.agent.window_guard import foreground_window
+
+        active = foreground_window()
+        return active and active.hwnd == expected_window.hwnd and active.pid == expected_window.pid
+
+    if expected_window is not None:
+        if not win32_windows.focus_window(expected_window.hwnd):
+            return False
+        time.sleep(0.15)
+        if not still_focused():
+            return False
+    elif target_app:
         win32_windows.focus_app(target_app)
         time.sleep(0.15)
     try:
         pyautogui.write(text, interval=0.01)
         if press_enter:
             time.sleep(0.05)
+            if expected_window is not None and not still_focused():
+                return False
             pyautogui.press("enter")
         return True
     except Exception:

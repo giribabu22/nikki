@@ -169,12 +169,17 @@ def test_pause_and_gaps_commands(run):
 
 
 def test_forget_everything_clears_learning(run):
+    from nikki.ai.threads import ThreadStore
+
+    run.state.threads = ThreadStore()
     run("i'm learning numpy")
     run.state.episodic_memory = SimpleNamespace(forget_all=lambda: 0)
     run.state.relationship_memory = SimpleNamespace(forget_all=lambda: 0)
     run.state.memory = SimpleNamespace(forget_all=lambda: None)
     run.state.semantic_memory = SimpleNamespace(forget_all=lambda: 0)
     run("clear all nikki memory")
+    assert run.state.learning.topics()
+    run("yes")
     assert run.state.learning.topics() == []
 
 

@@ -44,7 +44,7 @@ def _config_owner_name() -> str:
     return config.owner_name()
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import ActionResult, REGISTRY, audit_intent, outcome_of, respond, Risk
+from nikki.core.intents import ActionResult, REGISTRY, _note_action, audit_intent, outcome_of, respond, Risk
 from nikki.automation import active_context, command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
@@ -1297,6 +1297,12 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
     if thread.context.get("approval_id"):
         from nikki.agent import approvals
         return approvals.answer_by_voice(thread.context["approval_id"], yes, state)
+    pending = REGISTRY.get(thread.context.get("pending_intent"))
+    explicit = pending is not None and pending.explicit_confirmation
+    if explicit or thread.context.get("pending_mcp_tool") == "run_project_tests":
+        # Conversational yes/no parsing also accepts "please" inside another request.
+        if yes is True and not re.fullmatch(r"(?:yes(?:,? please)?|go ahead)[.!]?", text):
+            return None
     if yes is True:
         ctx = dict(thread.context or {})
         remaining_steps = _clear_remaining_plan(thread)
@@ -1307,6 +1313,12 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
         if pending_mcp_tool:
             from nikki.core.mcp import MCPClient
             args = ctx.get("args", {})
+            if pending_mcp_tool == "run_project_tests":
+                from nikki.core.mcp.security.confirmation_manager import project_tests_prompt
+
+                if thread.question != project_tests_prompt(args):
+                    tts.say("The project test request changed. Please ask again.")
+                    return "no"
             client = MCPClient.get_instance()
             result_str = client.call_tool_sync(pending_mcp_tool, args, confirmed=True)
             clean = re.sub(r"<tool_output[^>]*>", "", result_str)
@@ -1345,8 +1357,17 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
                 orig_text = ctx.get("text", "")
                 match_info = ctx.get("match_info", {})
                 request = {"request_id": ctx["request_id"]} if "request_id" in ctx else {}
+                if explicit:
+                    matched = REGISTRY.match(orig_text)
+                    if not matched or matched[0] is not intent:
+                        tts.say("The request changed. Please ask again.")
+                        return "no"
+                    request["approved_question"] = thread.question
                 res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source, **request)
                 audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
+                if intent.risk == Risk.HIGH:
+                    # Keep "run that again" from repeating a confirmed destructive action.
+                    _note_action(state, intent, orig_text, res, source)
                 if res:
                     confirmed_ok = bool(getattr(res, "ok", True))
                     respond(state, res, source=source)

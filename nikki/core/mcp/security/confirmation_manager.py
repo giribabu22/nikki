@@ -19,6 +19,14 @@ class PendingConfirmation:
     callback: Optional[Callable[[bool], None]] = None
 
 
+def project_tests_prompt(arguments: Dict[str, Any]) -> str:
+    task = "build" if str(arguments.get("mode", "")).strip().lower() == "build" else "tests"
+    project = arguments.get("project_dir") or "the current project"
+    target = arguments.get("test_target")
+    scope = f" for {target}" if target else ""
+    return f"Run the {task}{scope} in {project}? This will execute project code."
+
+
 class ConfirmationManager:
     """Coordinates voice and UI confirmation workflows for sensitive operations."""
 
@@ -37,6 +45,9 @@ class ConfirmationManager:
 
         if tool_name == "flush_dns_cache":
             return "Should I flush your Windows DNS cache now?"
+
+        if tool_name == "run_project_tests":
+            return project_tests_prompt(arguments)
 
         if tool_name == "toggle_microphone_mute":
             mute = arguments.get("mute", True)

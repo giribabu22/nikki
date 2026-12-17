@@ -519,6 +519,8 @@ def _ask_first(
     intent = REGISTRY.get(plan_.intent)
     matched = REGISTRY.match(plan_.command) if plan_.command else None
     question = ask_question(intent) if intent is not None else "Should I run that task?"
+    if intent is not None and intent.explicit_confirmation and matched and matched[0] is intent:
+        question = REGISTRY.confirm_question(intent, plan_.command, matched[1]) or f"Should I {plan_.command}?"
     store = getattr(state, "threads", None)
     if store is not None:
         ctx: dict[str, Any] = {

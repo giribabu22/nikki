@@ -22,17 +22,43 @@ class Status(str, Enum):
 
 _ERRORS = {
     "invalid": "validation_error",
+    "validation_error": "validation_error",
     "denied": "permission_denied",
     "refused": "permission_denied",
+    "permission_denied": "permission_denied",
     "approval": "approval_required",
+    "approval_required": "approval_required",
+    "needs_approval": "approval_required",
     "open_failed": "application_unavailable",
+    "application_unavailable": "application_unavailable",
     "unavailable": "dependency_unavailable",
+    "dependency_unavailable": "dependency_unavailable",
+    "proxy_unavailable": "dependency_unavailable",
     "timeout": "timeout",
     "timed_out": "timeout",
+    "window_timeout": "timeout",
+    "wait_timeout": "timeout",
     "cancel": "cancelled",
+    "cancelled": "cancelled",
+    "ui_cancelled": "cancelled",
     "duplicate": "duplicate",
     "unknown": "unknown_error",
+    "element_unknown": "unknown_error",
 }
+
+# These browser search errors carry a user-facing explanation from the adapter.
+_SEARCH_ERRORS = {
+    "search_refused", "search_unreachable", "search_limited", "search_bad_reply",
+    "no_key", "no_url", "not_api", "empty_query",
+}
+
+
+def _error_code(error: str) -> str:
+    if error.startswith("invalid_"):
+        return "validation_error"
+    if error.startswith("unknown_"):
+        return "unknown_error"
+    return _ERRORS.get(error, "execution_failure")
 
 
 @dataclass
@@ -55,8 +81,8 @@ class Receipt:
         self.completed_at = time()
         self.evidence = redact_text(check.evidence or "")[:300]
         self.verification = check.verdict.value
-        error = str(outcome.error or "").lower()
-        code = next((v for k, v in _ERRORS.items() if k in error), "execution_failure")
+        error = str(outcome.error or "").strip().lower()
+        code = _error_code(error)
         if outcome.data.get("timed_out") or code == "timeout":
             self.status, self.error_code = Status.TIMED_OUT, "timeout"
             self.summary = "The action timed out. I couldn't confirm its final state."
@@ -74,6 +100,8 @@ class Receipt:
                 "application_unavailable": "I couldn't open the requested application.",
                 "duplicate": "I stopped to avoid repeating an earlier action.",
             }.get(code, "The action failed. I couldn't confirm completion.")
+            if self.name == "browser_search" and error in _SEARCH_ERRORS and outcome.for_model:
+                self.summary = redact_text(outcome.for_model)[:300]
         elif check.verdict == Verdict.VERIFIED and self.evidence.strip():
             self.status = Status.SUCCEEDED
             self.summary = self.evidence

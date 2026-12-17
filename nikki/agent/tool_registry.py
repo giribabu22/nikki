@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from nikki.agent.schemas import ActionClass
-from nikki.core.intents import Risk
+from nikki.core.intents import REGISTRY, Intent, Risk
 
 R, N, I, C, D, S = (
     ActionClass.READ,
@@ -31,15 +31,59 @@ class ToolSpec:
     permission: str
     risk: Risk
     cost_hint: str = "fast"
+    schema: str = ""
+    verifier: str = ""
+    idempotent: bool = False
+    undo: str = ""
+    tier_override: str = ""
+
+
+_SCHEMA_SOURCE = {
+    "intent": "planner", "windows": "local", "files": "local", "shell": "local",
+    "browser": "browser", "user_browser": "user_browser", "overlay": "overlay", "mcp": "mcp",
+}
+_INTERNAL = {"browser_close", "browser_inspect", "browser_status", "browser_save_state"}
+
+_UNDO = {
+    **dict.fromkeys(("move_file", "move_any", "copy_file", "rename_file", "write_file",
+                     "edit_file", "recycle_file"), "files"),
+    **dict.fromkeys(("browser_open", "browser_search", "browser_click", "browser_click_at",
+                     "mybrowser_navigate", "mybrowser_click"), "browser"),
+    "app_type": "window",
+}
+_REPEATABLE = {
+    "list_windows", "app_controls", "app_inspect", "screen_info", "find_files",
+    "browser_snapshot", "browser_read", "browser_status", "browser_inspect", "mybrowser_snapshot",
+}
 
 
 def _specs(adapter: str, rows: Iterable[tuple]) -> dict[str, ToolSpec]:
     out = {}
     for row in rows:
-        name, cls, permission, risk = row[:4]
-        cost = row[4] if len(row) > 4 else "fast"
-        out[name] = ToolSpec(name, adapter, cls, permission, risk, cost)
+        name, cls, permission, risk, *cost = row
+        if not isinstance(name, str) or not name.strip() or name != name.strip() or name in out:
+            raise ValueError(f"Invalid or duplicate tool name: {name!r}")
+        if (not isinstance(cls, ActionClass) or not isinstance(risk, Risk)
+                or permission not in PERMISSIONS or len(cost) > 1):
+            raise ValueError(f"Invalid metadata for {name}")
+        schema = "" if name in _INTERNAL else f"{_SCHEMA_SOURCE[adapter]}:{name}"
+        verified_by_agent = adapter not in {"intent", "mcp"} and name != "browser_save_state"
+        out[name] = ToolSpec(
+            name, adapter, cls, permission, risk, *cost, schema=schema,
+            verifier="step" if verified_by_agent else "",
+            idempotent=name in _REPEATABLE, undo=_UNDO.get(name, ""),
+        )
     return out
+
+
+def _merge_specs(*groups: dict[str, ToolSpec]) -> dict[str, ToolSpec]:
+    merged: dict[str, ToolSpec] = {}
+    for group in groups:
+        duplicates = merged.keys() & group.keys()
+        if duplicates:
+            raise ValueError(f"Duplicate tool names: {sorted(duplicates)}")
+        merged.update(group)
+    return merged
 
 
 _PLANNER = _specs("intent", [
@@ -88,7 +132,6 @@ _PLANNER = _specs("intent", [
     ("previous_browser_tab", N, "browser_tabs", LOW),
     ("reopen_browser_tab", N, "browser_tabs", LOW),
     ("zoom_browser", N, "browser_tabs", LOW),
-    ("list_windows", R, "win_control", LOW),
     ("inspect_window", R, "win_control", LOW),
     ("click_control", C, "win_control", MED),
     ("type_into_control", I, "win_control", MED),
@@ -171,11 +214,11 @@ _MCP = _specs("mcp", [
     ("detailed_system_summary", R, "none", LOW),
     ("list_matching_processes", R, "none", LOW),
     ("kill_process", D, "win_control", MED),
-    ("set_display_brightness", S, "none", LOW),
+    ("set_display_brightness", S, "none", MED),
     ("toggle_microphone_mute", S, "mic_access", MED),
     ("get_git_status", R, "none", LOW),
     ("get_git_diff_summary", R, "none", LOW),
-    ("run_project_tests", S, "none", LOW, "slow"),
+    ("run_project_tests", S, "win_control", MED, "slow"),
     ("diagnose_terminal_error", R, "none", LOW),
     ("open_editor_file", N, "none", LOW),
     ("get_open_browser_tabs", R, "browser_tabs", LOW),
@@ -203,10 +246,10 @@ _OVERLAY = _specs("overlay", [
     ("overlay_clear", R, "none", LOW),
 ])
 
-SPECS: dict[str, ToolSpec] = {**_PLANNER, **_BROWSER, **_LOCAL, **_USER_BROWSER, **_MCP, **_OVERLAY}
+SPECS = _merge_specs(_PLANNER, _BROWSER, _LOCAL, _USER_BROWSER, _MCP, _OVERLAY)
 
-PHASE1_SPECS: dict[str, ToolSpec] = {
-    **_specs("windows", [
+PHASE1_SPECS = _merge_specs(
+    _specs("windows", [
         ("app_snapshot", R, "win_control", LOW),
         ("app_screenshot", R, "win_control", LOW),
         ("mouse_click", I, "win_control", MED),
@@ -220,35 +263,171 @@ PHASE1_SPECS: dict[str, ToolSpec] = {
         ("app_wait", R, "win_control", LOW),
         ("screen_info", R, "win_control", LOW),
     ]),
-    **_specs("files", [
+    _specs("files", [
         ("write_file", I, "personal_info", MED),
         ("edit_file", C, "personal_info", MED),
     ]),
-    **_specs("shell", [
+    _specs("shell", [
         ("shell_exec", S, "win_control", MED),
     ]),
-}
+)
+
+_STATIC = _merge_specs(SPECS, PHASE1_SPECS)
 
 
 def all_specs() -> dict[str, ToolSpec]:
-    return {**PHASE1_SPECS, **SPECS}
+    return _STATIC.copy()
 
 
 def get(name: str) -> Optional[ToolSpec]:
-    return SPECS.get(name) or PHASE1_SPECS.get(name)
+    return _STATIC.get(name)
+
+
+_CATEGORIES = {
+    "Memory": ("personal_info", R),
+    "Reminders": ("personal_info", I),
+    "Planning": ("personal_info", I),
+    "Learning": ("personal_info", I),
+    "Daily": ("personal_info", I),
+    "Files": ("personal_info", I),
+    "Apps": ("win_control", N),
+    "Inside Apps": ("win_control", R),
+    "Developer": ("win_control", R),
+    "System": ("none", R),
+    "Info & Web": ("browser_tabs", N),
+    "Browser & Web": ("browser_tabs", N),
+    "Music & Media": ("browser_tabs", N),
+    "Accessibility": ("browser_tabs", N),
+    "Web Agent": ("browser_agent", N),
+    "Vision": ("screen_inspection", R),
+    "Eyes": ("camera_access", I),
+    "Gesture Control": ("camera_access", I),
+    "Hand Play": ("camera_access", I),
+    "Controls": ("none", I),
+    "Interview Buddy": ("none", I),
+    "Games": ("none", N),
+    "Pet": ("none", N),
+    "Companion": ("none", R),
+    "Just Talking": ("none", R),
+    "Multimodal": ("none", I),
+    "General": ("none", R),
+}
+_INTENT_ACTIONS = {
+    "FORGET_ALL_MEMORY": ("personal_info", D),
+    "MCP_KILL_PROCESS": ("win_control", D),
+    "MCP_KILL_BY_NAME": ("win_control", D),
+    "MCP_RUN_TESTS": ("win_control", S),
+    "MCP_FLUSH_DNS": ("win_control", S),
+    "MCP_BRIGHTNESS": ("win_control", S),
+    "MCP_SYSTEM_HEALTH": ("win_control", R),
+    "MCP_DIAGNOSE_ERROR": ("screen_inspection", R),
+    "MCP_SEARCH_FILES": ("personal_info", R),
+    "TERMINAL_EXECUTE": ("win_control", S),
+    "TERMINAL_INTERRUPT": ("win_control", S),
+    "WINDOW_CLOSE": ("win_control", C),
+    "WINDOW_SAVE": ("win_control", I),
+    "UI_CLICK_CONTROL": ("win_control", C),
+    "BROWSE_CLICK": ("browser_tabs", C),
+    "SYSTEM_SCREENSHOT": ("screen_inspection", R),
+    "SYSTEM_RECORD_START": ("screen_inspection", I),
+    "SYSTEM_RECORD_STOP": ("screen_inspection", I),
+    "SYSTEM_PHOTO": ("camera_access", I),
+    "FACE_LEARN": ("camera_access", I),
+    "CLIPBOARD_COPY": ("personal_info", I),
+    "CLIPBOARD_READ": ("personal_info", R),
+    "LIST_REMINDERS": ("personal_info", R),
+    "SYSTEM_VOLUME_UP": ("none", I),
+    "SYSTEM_VOLUME_DOWN": ("none", I),
+    "SYSTEM_VOLUME_MUTE": ("none", I),
+    "WORK_START": ("personal_info", I),
+    "WORK_PROGRESS": ("personal_info", I),
+    "WORK_PAUSE": ("personal_info", I),
+    "WORK_CANCEL": ("personal_info", I),
+    "REFERENCE_REPEAT": ("personal_info", I),
+    "MEETING_JOIN": ("browser_tabs", C),
+    "WEB_GOAL": ("browser_agent", N),
+    "DOWNLOAD_MODELS": ("none", N),
+    "QUIT": ("none", I),
+}
+
+
+def intent_spec(intent: Intent) -> ToolSpec:
+    """Describe a registered intent without matching text or running its handler."""
+    defaults = _INTENT_ACTIONS.get(intent.name) or _CATEGORIES.get(intent.category)
+    permission, cls = defaults or ("none", D)
+    if intent.risk == HIGH:
+        cls = D
+    elif cls in (R, N) and (intent.risk == MED or intent.explicit_confirmation):
+        cls = I
+    return ToolSpec(intent.name, "intent", cls, permission, intent.risk)
 
 
 def spec_for(name: str) -> ToolSpec:
-    return get(name) or ToolSpec(name, "mcp", D, "none", MED)
+    spec = get(name)
+    if spec is not None:
+        return spec
+    intent = REGISTRY.get(name)
+    if intent is not None:
+        return intent_spec(intent)
+    return ToolSpec(name, "mcp", D, "none", MED)
+
+
+_TIERS = ("low", "medium", "high", "forbidden")
+
+
+def tier(spec: ToolSpec, args: Optional[Mapping[str, Any]] = None) -> str:
+    """Return risk metadata only. Live grants, target checks and approval stay with policy."""
+    args = args or {}
+    cls = spec.action_class
+    risk = spec.risk
+    if cls == ActionClass.FORBIDDEN or spec.tier_override == "forbidden":
+        return "forbidden"
+    if (not spec.name or spec.adapter not in _SCHEMA_SOURCE or spec.permission not in PERMISSIONS
+            or not isinstance(cls, ActionClass) or not isinstance(risk, Risk)
+            or (spec.tier_override and spec.tier_override not in _TIERS)):
+        return "high"
+
+    if spec.name in {"shell_exec", "run_terminal_command", "TERMINAL_EXECUTE"}:
+        from nikki.agent import policy
+        from nikki.agent.schemas import AgentAction
+
+        command = args.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return "high"
+        decision = policy._shell(AgentAction("shell", "shell_exec", args))
+        if not decision.allowed:
+            return "forbidden"
+        if decision.action_class == R and risk != HIGH:
+            cls, risk = R, LOW
+    elif spec.adapter == "mcp":
+        from nikki.core.mcp.security.risk_engine import RiskEngine, RiskMode
+
+        mode = RiskEngine.evaluate(spec.name, dict(args))
+        if mode == RiskMode.DESTRUCTIVE:
+            cls = D
+        elif mode == RiskMode.REVERSIBLE and risk == LOW:
+            risk = MED
+        elif (spec.name == "organize_downloads" and args.get("dry_run", True) is True
+              and cls == I and risk == MED):
+            cls, risk = R, LOW
+
+    if (risk == HIGH or spec.permission == "comms_send" or cls in (S, D)
+            or (cls == C and spec.undo not in {"files", "browser", "window"})):
+        return "high"
+    if spec.tier_override == "high":
+        return "high"
+    if risk == MED or cls in (I, C) or spec.tier_override == "medium":
+        return "medium"
+    return "low"
 
 
 def names(adapter: Optional[str] = None) -> list[str]:
-    return [n for n, s in SPECS.items() if adapter is None or s.adapter == adapter]
+    return [n for n, s in _STATIC.items() if adapter is None or s.adapter == adapter]
 
 
 def by_class(*classes: ActionClass) -> list[str]:
     wanted = set(classes)
-    return [n for n, s in SPECS.items() if s.action_class in wanted]
+    return [n for n, s in _STATIC.items() if s.action_class in wanted]
 
 
 def allowed(name: str, permissions: Optional[dict] = None) -> bool:

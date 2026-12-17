@@ -623,7 +623,8 @@ def status_line() -> str:
 
 FOLLOW_UP_WINDOW_S = 15 * 60
 _finished_at: dict[str, float] = {}
-_queue: deque = deque(maxlen=3)
+_QUEUE_LIMIT = 3
+_queue: deque = deque(maxlen=_QUEUE_LIMIT)
 _queue_lock = threading.Lock()
 
 
@@ -893,6 +894,10 @@ def research_next(state: Any, goal: str, mode: str = "after") -> tuple[bool, str
         runner.cancel()
         return True, f"Okay, I'll drop '{runner.goal}' and look into {goal} instead."
     with _queue_lock:
+        if len(_queue) >= _QUEUE_LIMIT:
+            waiting = "; ".join(g for g, _kind in _queue)
+            return False, (f"I already have {_QUEUE_LIMIT} tasks waiting ({waiting}). "
+                           "Let one finish, or ask me to clear the queue, before adding another.")
         _queue.append((goal, None))
         place = len(_queue)
     ahead = "next" if place == 1 else f"after {place - 1} other task{'s' if place > 2 else ''}"

@@ -166,13 +166,20 @@ def response_length_mode() -> str:
     return raw if raw in ("short", "detailed") else "short"
 
 
-def conversation_max_tokens() -> int:
-    return 300 if response_length_mode() == "detailed" else 130
+def conversation_max_tokens(spoken_text: str | None = None, context: dict | None = None) -> int:
+    return 450 if _reply_length(spoken_text, context) == "detailed" else 130
 
 
 _DETAIL_ASK_RE = re.compile(
-    r"\b(?:in detail|detailed|step by step|explain everything|long answer|elaborate|full breakdown)\b",
+    r"\b(?:in detail|detailed|step by step|explain everything|long answer|elaborate|full breakdown|"
+    r"(?:complete|whole|full|entire) (?:story|history|journey|picture|overview|explanation)|"
+    r"(?:like|as) a story|tell (?:me )?(?:the|a) story|history of|from (?:the )?(?:start|beginning)|"
+    r"how (?:does|do|did) .{1,40}? (?:work|start|begin|evolve)|walk me through|deep dive)\b",
     re.IGNORECASE,
+)
+DETAILED_REPLY_NOTE = (
+    " They asked for the full answer: tell it now, in order, in 6 to 10 flowing spoken sentences, like a friend "
+    "telling a story. Do not say you can tell it, do not ask whether to start, just start telling it."
 )
 
 def _reference_lines(state: object, query: str | None) -> list[str]:
@@ -1510,6 +1517,8 @@ def conversation_messages(
     ) + language.reply_note(spoken_text)
     if _reply_length(spoken_text, context) == "short":
         system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
+    else:
+        system += DETAILED_REPLY_NOTE
     if evaluator is not None and hasattr(evaluator, "build_prompt_guidance"):
         guidance = evaluator.build_prompt_guidance()
         if guidance:
@@ -1816,7 +1825,7 @@ def stream_complete_with_history(
     emotion is known, which with the emotion-first JSON shape is before the
     first sentence, so the voice, face and body can all start in it."""
     messages = conversation_messages(spoken_text, context, history, evaluator=evaluator)
-    tokens = 300 if _reply_length(spoken_text, context) == "detailed" else 130
+    tokens = conversation_max_tokens(spoken_text, context)
     if language.script_language(spoken_text):
         tokens *= 2
     generator = chat_stream(messages, max_tokens=tokens, temperature=0.8, json_reply=True)

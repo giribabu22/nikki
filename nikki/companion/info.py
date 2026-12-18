@@ -8,8 +8,9 @@ every time Google changed a CSS class name.
 """
 from __future__ import annotations
 
-import time
 import os
+import re
+import time
 import webbrowser
 
 import requests
@@ -35,6 +36,53 @@ _TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "en")
 def open_search(query: str) -> None:
     tts.say(f"Opening a search for {query}")
     webbrowser.open(f"https://www.google.com/search?q={requests.utils.quote(query)}")
+
+
+SITE_SEARCH_URLS = {
+    "wikipedia": "https://en.wikipedia.org/wiki/Special:Search?go=Go&search={q}",
+    "youtube": "https://www.youtube.com/results?search_query={q}",
+    "github": "https://github.com/search?q={q}",
+    "linkedin": "https://www.linkedin.com/search/results/all/?keywords={q}",
+    "reddit": "https://www.reddit.com/search/?q={q}",
+    "stack overflow": "https://stackoverflow.com/search?q={q}",
+    "amazon": "https://www.amazon.in/s?k={q}",
+    "flipkart": "https://www.flipkart.com/search?q={q}",
+    "google": "https://www.google.com/search?q={q}",
+}
+_SITE_ALIASES = {"wiki": "wikipedia", "stackoverflow": "stack overflow", "you tube": "youtube"}
+_SITE_NAMES = "|".join(sorted((*SITE_SEARCH_URLS, *_SITE_ALIASES), key=len, reverse=True))
+_SITE_TAIL_RE = re.compile(
+    rf"^(?P<q>.+?)\s+(?:on|in|at|from|using|via)\s+(?:the\s+)?(?P<site>{_SITE_NAMES})\s*[.?!]*$", re.IGNORECASE)
+_SITE_HEAD_RE = re.compile(
+    rf"^(?:on|in|at|from)?\s*(?:the\s+)?(?P<site>{_SITE_NAMES})\s+(?:for|about|on|regarding)\s+(?P<q>.+?)\s*[.?!]*$",
+    re.IGNORECASE)
+
+
+def split_site(query: str) -> tuple[str, str]:
+    text = " ".join(str(query or "").split())
+    for pattern in (_SITE_TAIL_RE, _SITE_HEAD_RE):
+        found = pattern.match(text)
+        if found and found.group("q").strip():
+            site = found.group("site").lower()
+            return found.group("q").strip(), _SITE_ALIASES.get(site, site)
+    return text, ""
+
+
+def site_search_url(site: str, query: str) -> str:
+    template = SITE_SEARCH_URLS.get(_SITE_ALIASES.get(site, site), "")
+    if not template:
+        return f"https://www.google.com/search?q={requests.utils.quote(f'{query} site:{site}')}"
+    return template.format(q=requests.utils.quote(query))
+
+
+def site_label(site: str) -> str:
+    return {"youtube": "YouTube", "github": "GitHub", "linkedin": "LinkedIn", "stack overflow": "Stack Overflow"}.get(
+        site, site.title())
+
+
+def open_site_search(query: str, site: str) -> None:
+    tts.say(f"Opening {site_label(site)} for {query}")
+    webbrowser.open(site_search_url(site, query))
 
 
 _WEATHER_TTL_S = 600.0

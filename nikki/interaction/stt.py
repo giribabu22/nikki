@@ -74,6 +74,7 @@ DEFAULT_STT_PROMPT = (
     "haan, achha, theek hai, yaar, dost, batao, suno, chalo, bohot, thoda, kaise ho, kya haal."
 )
 STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
+_context_hint = ""
 
 _whisper_model = None
 _whisper_failed: str | None = None
@@ -271,18 +272,35 @@ def _language_for(model, samples) -> str | None:
     return picked
 
 
-def _transcribe_whisper(audio: sr.AudioData, model) -> str:
-    global last_confidence, last_avg_logprob
-    raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
-    if not raw:
-        last_avg_logprob = None
-        last_confidence = None
-        return ""
-    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    spoken = _language_for(model, samples)
+_MIXED_UNSURE_LOGPROB = -0.6
+_MIXED_SWITCH_MARGIN = 0.1
+
+
+def _first_language() -> str | None:
+    wanted = language.listen_languages(STT_LANGUAGE)
+    return wanted[0] if wanted and len(wanted) > 1 else None
+
+
+def _unsure(text: str, mean_lp: float | None) -> bool:
+    return not text or (mean_lp is not None and mean_lp < _MIXED_UNSURE_LOGPROB)
+
+
+def set_context_hint(topic: str) -> None:
+    global _context_hint
+    _context_hint = " ".join(str(topic or "").split())[:60]
+
+
+def whisper_prompt() -> str:
+    if not _context_hint:
+        return STT_PROMPT
+    return f"{STT_PROMPT} We are talking about {_context_hint}.".strip()
+
+
+def _whisper_pass(model, samples, spoken: str | None) -> tuple[str, float | None]:
     kwargs: dict = {"language": spoken, "vad_filter": True, "condition_on_previous_text": False}
-    if STT_PROMPT and spoken == "en":
-        kwargs["initial_prompt"] = STT_PROMPT
+    prompt = whisper_prompt()
+    if prompt and spoken == "en":
+        kwargs["initial_prompt"] = prompt
     segments, info = model.transcribe(samples, **kwargs)
     spoken = spoken or getattr(info, "language", None)
     kept_parts: list[str] = []
@@ -301,8 +319,29 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
     cleaned = stt_filter.clean_transcript(text)
     if cleaned != text:
         debug_log.log("stt", action="hallucination_dropped", heard=text[:120], kept=cleaned[:120])
-    if cleaned and probs:
-        mean_lp = sum(probs) / len(probs)
+    return cleaned, (sum(probs) / len(probs) if probs else None)
+
+
+def _transcribe_whisper(audio: sr.AudioData, model) -> str:
+    global last_confidence, last_avg_logprob
+    raw = audio.get_raw_data(convert_rate=16_000, convert_width=2)
+    if not raw:
+        last_avg_logprob = None
+        last_confidence = None
+        return ""
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    spoken = _language_for(model, samples)
+    cleaned, mean_lp = _whisper_pass(model, samples, spoken)
+    first = _first_language()
+    if spoken and first and spoken != first and _unsure(cleaned, mean_lp):
+        alt, alt_lp = _whisper_pass(model, samples, first)
+        better = alt and (mean_lp is None or (alt_lp is not None and alt_lp >= mean_lp + _MIXED_SWITCH_MARGIN))
+        debug_log.log("stt", action="mixed_language_retry", picked=spoken, kept=first if better else spoken,
+                      lp=None if mean_lp is None else round(mean_lp, 2),
+                      alt_lp=None if alt_lp is None else round(alt_lp, 2))
+        if better:
+            cleaned, mean_lp = alt, alt_lp
+    if cleaned and mean_lp is not None:
         last_avg_logprob = mean_lp
         last_confidence = "low" if stt_filter.is_low_confidence(mean_lp) else "high"
     else:

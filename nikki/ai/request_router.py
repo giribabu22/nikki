@@ -63,7 +63,13 @@ SYSTEM_PROMPT = (
     "'make me laugh' -> CHAT\n"
     "'how do you spell necessary' -> CHAT\n"
     "'my cousin started a bakery' -> CHAT\n"
-    "'i don't need any reminders today' -> CHAT"
+    "'i don't need any reminders today' -> CHAT\n"
+    "'give me some options and i will pick the topic' -> CHAT\n"
+    "'can we just talk about something' -> CHAT\n"
+    "'tell me the complete history of ai like a story' -> CHAT\n"
+    "'check in the wikipedia about black holes' -> web_search(query='black holes', site='wikipedia')\n"
+    "The message comes from speech recognition. If a word in it makes no sense next to the conversation topic, "
+    "it was probably misheard: use the topic's meaning in tool arguments."
 )
 
 
@@ -198,9 +204,10 @@ def warm(model: str | None = None) -> threading.Event | None:
     return done_ev
 
 
-def _messages(text: str, history: Optional[list[dict]]) -> list[dict]:
+def _messages(text: str, history: Optional[list[dict]], topic: str = "") -> list[dict]:
     if not _REFERS_RE.search(text):
         history = None
+    topic_line = f"Conversation topic so far: {topic}.\n\n" if topic else ""
     turns = []
     for msg in (history or [])[-(_HISTORY_TURNS + 1):]:
         role, content = msg.get("role"), msg.get("content")
@@ -209,9 +216,10 @@ def _messages(text: str, history: Optional[list[dict]]) -> list[dict]:
     if turns and turns[-1][0] == "user" and turns[-1][1].lower() == " ".join(text.split()).lower():
         turns.pop()
     if not turns:
-        return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
+        content = f"{topic_line}New message, decide only about this: {text}" if topic_line else text
+        return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
     lines = "\n".join(f"{'User' if role == 'user' else 'Nikki'}: {content}" for role, content in turns)
-    content = (
+    content = topic_line + (
         "Earlier conversation, already handled. Use it only to resolve words like it, that, him, her or there "
         f"in the new message; never act on it:\n{lines}\n\nNew message, decide only about this: {text}"
     )
@@ -257,6 +265,7 @@ def decide(
     timeout: float = BUDGET_S,
     chat_fn: Callable[[str, list[dict], list[dict], float], dict] = _ollama_chat,
     require_loaded: bool = True,
+    topic: str = "",
 ) -> Optional[Decision]:
     name = model if model is not None else router_model()
     if not name:
@@ -272,7 +281,7 @@ def decide(
     names = {t["function"]["name"] for t in tools}
     started = time.monotonic()
     try:
-        message = chat_fn(name, _messages(text, history), tools, timeout)
+        message = chat_fn(name, _messages(text, history, topic), tools, timeout)
     except Exception as exc:
         debug_log.log("ai_router", action="error", model=name, error=type(exc).__name__)
         _note(text, "error", "", time.monotonic() - started, name)
@@ -448,12 +457,32 @@ def _plan_for_intent(spoken_text: str, intent: Any, command: str, tool: str, arg
     return Plan("run", intent.name, command, tool=tool, args=args)
 
 
+_SITE_MENTION_RE = re.compile(
+    r"\b(?:on|in|at|from|using|via)\s+(?:the\s+)?(wikipedia|wiki|youtube|github|linkedin|reddit|stack ?overflow|"
+    r"amazon|flipkart)\b", re.IGNORECASE)
+
+
+def _named_site_phrase(spoken_text: str) -> str:
+    found = _SITE_MENTION_RE.search(spoken_text or "")
+    return f"x on {found.group(1)}" if found else ""
+
+
 def plan(spoken_text: str, decision: Decision) -> Plan:
     from nikki.core.intents import REGISTRY
 
     if decision.kind != "tool":
         return Plan("chat")
+    from nikki.ai import planner
+
+    if planner.own_words_missing(decision.tool, spoken_text):
+        return Plan("chat")
     args = dict(decision.args or {})
+    if decision.tool == "web_search" and not str(args.get("site") or "").strip():
+        from nikki.companion import info
+
+        _query, named_site = info.split_site(_named_site_phrase(spoken_text))
+        if named_site:
+            args["site"] = named_site
     if decision.tool in ("run_task", "run_web_task"):
         goal = str(args.get("goal") or "").strip()
         if not goal:
@@ -707,6 +736,18 @@ def continue_plan(
     return ok
 
 
+def _current_topic(state: Any) -> str:
+    conv = getattr(state, "conversation", None)
+    if conv is None or not hasattr(conv, "recent_user_text"):
+        return ""
+    from nikki.ai import topic
+
+    try:
+        return topic.current(conv.recent_user_text(4))
+    except Exception:
+        return ""
+
+
 def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, browser: Any = None,
           source: str = "voice") -> bool:
     if not enabled():
@@ -714,7 +755,8 @@ def route(state: Any, spoken_text: str, history: Optional[list[dict]] = None, br
     lowered = spoken_text.lower().strip()
     if pre_route(lowered) is not None:
         return False
-    decision = decide(spoken_text, history)
+    current = _current_topic(state)
+    decision = decide(spoken_text, history, topic=current) if current else decide(spoken_text, history)
     if decision is None:
         return False
     plans = plan_all(spoken_text, decision)

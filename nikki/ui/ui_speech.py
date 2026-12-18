@@ -706,6 +706,7 @@ class SpeechMixin:
             question_pending=open_q is not None and (now - open_q.opened_at) < 120.0,
             input_quiet_s=session_watch.idle_seconds(),
             deep_focus=getattr(getattr(state, "situation", None), "focus_state", None) == "deep",
+            since_user_spoke_s=speech_arbiter.since_user_spoke(state),
         )
 
     def _queue_ambient_cause(self, source: str, cause: str) -> None:

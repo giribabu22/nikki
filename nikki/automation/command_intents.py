@@ -1199,6 +1199,16 @@ def register_all_intents(cmd_mod: Any) -> None:
             query = text
         query = query.removeprefix("for ").strip()
         a11y = getattr(state, "accessibility", None)
+        query, site = info.split_site(query)
+        if site:
+            if browser is not None and a11y is not None and a11y.enabled:
+                web_actions.browse_open(browser, info.site_search_url(site, query), large_target=a11y.large_target)
+            else:
+                info.open_site_search(query, site)
+            if site == "wikipedia":
+                info.who_is(query)
+            cmd_mod._action_done(state, "web_search", f"{query} on {site}")
+            return ActionResult(intent="web_search", detail=f"{query} on {site}", is_action=False)
         if browser is not None and a11y is not None and a11y.enabled:
             web_actions.browse_search(browser, query, large_target=a11y.large_target)
         else:

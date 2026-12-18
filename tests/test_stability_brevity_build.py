@@ -35,9 +35,11 @@ def test_short_response_mode_is_default_and_configurable(monkeypatch):
     msgs_detailed_ask = llm.conversation_messages("explain python in detail", {"mood": "content"}, [])
     assert "1-2 brief sentences" not in msgs_detailed_ask[0]["content"]
 
+    assert llm.conversation_max_tokens("tell me the complete history of ai like a story") == 450
+
     monkeypatch.setenv("NIKKI_RESPONSE_LENGTH", "detailed")
     assert llm.response_length_mode() == "detailed"
-    assert llm.conversation_max_tokens() == 300
+    assert llm.conversation_max_tokens() == 450
 
 
 def test_read_timeout_does_not_waste_a_second_retry(monkeypatch):

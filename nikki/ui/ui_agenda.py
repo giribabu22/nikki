@@ -25,7 +25,7 @@ from nikki.companion import session_watch
 from nikki.core import debug_log, speech_arbiter
 
 _RETRY_BEAT_MS = 21_000
-_RETRY_REASONS = ("spacing", "next_beat", "question_pending")
+_RETRY_REASONS = ("spacing", "next_beat", "question_pending", "in_conversation")
 _TYPING_RETRY_MS = 3_000
 _QUESTION_GRACE_S = 120.0
 _WELCOME_BACK_AFTER_S = 600.0
@@ -67,6 +67,7 @@ class AgendaMixin:
             question_pending=open_question is not None and now - open_question.opened_at < _QUESTION_GRACE_S,
             input_quiet_s=session_watch.idle_seconds(),
             deep_focus=getattr(getattr(state, "situation", None), "focus_state", None) == "deep",
+            since_user_spoke_s=speech_arbiter.since_user_spoke(state),
         )
 
     @staticmethod

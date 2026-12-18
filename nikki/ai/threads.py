@@ -400,6 +400,24 @@ def parse_yes_no(text: str) -> bool | None:
     return None
 
 
+_NO_THEN_MORE_RE = re.compile(
+    r"^\s*(?:no+|nope|nah|not really)\b[\s,.!]*(?:no\b[\s,.!]*)?"
+    r"(?:(?:i'?m|i am|i was|i|what i'?m)\s+(?:just\s+)?(?:saying|asking|telling you|meant|mean)\b[\s,]*)?"
+    r"(?:that\s+|like\s+)*(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+
+
+def rest_after_no(text: str) -> str:
+    found = _NO_THEN_MORE_RE.match(text or "")
+    if not found:
+        return ""
+    rest = found.group("rest").strip(" ,.!?")
+    if len(rest.split()) < 3 or parse_yes_no(rest) is False:
+        return ""
+    return rest
+
+
 def parse_later(text: str) -> bool:
     """True when the user asks to snooze/defer an offer ("later", "snooze",
     "in 10 minutes", "maybe in 10 minutes") rather than declining outright."""

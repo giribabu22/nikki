@@ -323,6 +323,13 @@ class ConversationContext:
             chosen = self._turns[-max(0, int(n)):] if n else []
             return [Turn(role=t.role, text=t.text, timestamp=t.timestamp, at=t.at) for t in chosen]
 
+    def seconds_since_user(self, now: float | None = None) -> float:
+        with self._lock:
+            stamps = [t.timestamp for t in self._turns if t.role == "user"]
+        if not stamps:
+            return 1e9
+        return max(0.0, (time.monotonic() if now is None else now) - stamps[-1])
+
     def recent_user_text(self, n: int = 1) -> list[str]:
         """Return the text of the last n user turns (newest last)."""
         with self._lock:

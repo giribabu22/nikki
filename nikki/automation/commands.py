@@ -1379,6 +1379,9 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
         return "yes"
     elif yes is False:
         _clear_remaining_plan(thread)
+        rest = threads.rest_after_no(spoken_text)
+        if rest:
+            return _REDIRECT_PREFIX + rest
         tts.say("Cancelled.")
         return "no"
     return None
@@ -1788,7 +1791,10 @@ _THREAD_ANSWERS = {
 }
 
 
-def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
+_REDIRECT_PREFIX = "redirect:"
+
+
+def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
     """If Nikki is waiting on an answer (nikki/ai/threads.py), treat this
     utterance as it and return True. One that isn't an answer still closes
     the thread -- the user moved on -- and returns False, so normal
@@ -1809,6 +1815,9 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool:
         return True
     with _trace_scope(state, f"I said that because you answered my {thread.kind.replace('_', ' ')} question.", source=f"thread:{thread.kind}"):
         outcome = _THREAD_ANSWERS[thread.kind](spoken_text, text, thread, state)
+    if isinstance(outcome, str) and outcome.startswith(_REDIRECT_PREFIX):
+        store.finish(thread, "no")
+        return outcome[len(_REDIRECT_PREFIX):]
     if outcome is None and cancel_requested:
         _clear_remaining_plan(thread)
         store.finish(thread, "cancelled")
@@ -2365,9 +2374,19 @@ def _record_user_turn(spoken_text: str, state: NikkiState) -> None:
     conv = getattr(state, "conversation", None)
     if conv is not None:
         conv.add_user(spoken_text)
+        _refresh_topic_hint(conv)
     bus = getattr(state, "bus", None)
     if bus is not None:
         bus.publish("user_said", text=spoken_text)
+
+
+def _refresh_topic_hint(conv: Any) -> None:
+    from nikki.ai import topic
+
+    try:
+        stt.set_context_hint(topic.current(conv.recent_user_text(4)))
+    except Exception:
+        debug_log.log("stt", action="topic_hint", status="error")
 
 
 def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str):
@@ -2533,7 +2552,10 @@ def handle(
 
     _feel_social_cue(spoken_text, state)
 
-    if _resolve_open_thread(spoken_text, state):
+    resolved = _resolve_open_thread(spoken_text, state)
+    if isinstance(resolved, str):
+        spoken_text, text = resolved, resolved.lower().strip()
+    elif resolved:
         return
 
     quick_match = agent_intents.match_quick_control(text)

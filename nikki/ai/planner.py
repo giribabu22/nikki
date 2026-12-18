@@ -25,6 +25,40 @@ _MAX_PLANNER_STEPS = 5
 _HANDOFF_TOOLS = frozenset({"run_task", "run_web_task"})
 
 
+_REQUEST_CUE_RE = re.compile(
+    r"\b(?:show me|get me|bring up|pull up|go to|navigate|download|install|tickets?|shop(?:ping)? for|"
+    r"need (?:a|an|new|some|to (?:buy|get|find|book|order))|under (?:rs\.? ?|₹|\$)?\d+)\b",
+    re.IGNORECASE,
+)
+
+
+_OWN_WORDS_CUES = {
+    "start_interview": re.compile(
+        r"\b(?:interview|mock|quiz|practi[cs]e|drill|test me|prepare me|grill me|ask me (?:some )?questions)\b",
+        re.IGNORECASE,
+    ),
+}
+
+
+def own_words_missing(tool_name: str, user_prompt: str) -> bool:
+    cue = _OWN_WORDS_CUES.get(tool_name)
+    return cue is not None and not cue.search(user_prompt or "")
+
+
+def handoff_is_a_task(user_prompt: str, args: Any) -> bool:
+    from nikki.agent import goals
+
+    goal = str((args or {}).get("goal") or "").strip() if isinstance(args, dict) else ""
+    if not goal:
+        return False
+    if _REQUEST_CUE_RE.search(user_prompt or "") or _REQUEST_CUE_RE.search(goal):
+        return True
+    try:
+        return goals.wants_action(user_prompt) or goals.wants_action(goal)
+    except Exception:
+        return True
+
+
 TOOL_DEFINITIONS = [
     {
         "type": "function",
@@ -141,12 +175,14 @@ TOOL_DEFINITIONS = [
                 "Search the web or Google for a query. If the user refers to "
                 "an actor, singer, movie, or topic discussed earlier (e.g. "
                 "'look him up', 'search for that movie'), resolve the exact "
-                "entity name into the query."
+                "entity name into the query. When the user names a site "
+                "('on Wikipedia', 'in YouTube', 'check LinkedIn'), put it in site."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search search query"},
+                    "site": {"type": "string", "description": "Site the user named, e.g. wikipedia, youtube; empty for the web"},
                 },
                 "required": ["query"],
             },
@@ -1386,7 +1422,8 @@ class AIPlanner:
             city = args.get("city", "")
             return f"weather in {city}" if city else "what's the weather"
         elif tool_name == "web_search":
-            return f"search {args.get('query', '')}"
+            site = str(args.get("site") or "").strip()
+            return f"search {args.get('query', '')} on {site}" if site else f"search {args.get('query', '')}"
         elif tool_name == "play_music":
             q = args.get("query", "").strip()
             if not any(w in q.lower() for w in ("song", "music", "youtube music")):
@@ -1621,6 +1658,7 @@ class AIPlanner:
         step_tokens = 300 if llm.response_length_mode() == "detailed" else 180
         seen_calls: dict[tuple[str, str], ActionResult] = {}
         paused_intent: str | None = None
+        chat_handoff = False
 
         for step_idx in range(_MAX_PLANNER_STEPS):
             message = llm.chat_with_tools(messages, offered_tools, max_tokens=step_tokens, temperature=0.5)
@@ -1651,6 +1689,14 @@ class AIPlanner:
                         fn_name = call["function"]["name"]
                         fn_args = _parse_tool_args(call["function"].get("arguments"))
                         dedup_key = (fn_name, json.dumps(fn_args, sort_keys=True))
+
+                        if own_words_missing(fn_name, user_prompt) or (
+                                fn_name in _HANDOFF_TOOLS and not handoff_is_a_task(user_prompt, fn_args)):
+                            debug_log.log("planner", action="handoff_was_chat", goal=str(fn_args.get("goal") or "")[:80])
+                            chat_handoff = True
+                            if not result.steps:
+                                result.ok = False
+                            break
 
                         if dedup_key in seen_calls and fn_name != "ask_user":
                             cached = seen_calls[dedup_key]
@@ -1696,6 +1742,8 @@ class AIPlanner:
                         if fn_name in _HANDOFF_TOOLS:
                             break
 
+                    if chat_handoff:
+                        break
                     if paused_intent is not None and result.remaining_steps:
                         break
                     if any(s.tool_name in _HANDOFF_TOOLS for s in result.steps):

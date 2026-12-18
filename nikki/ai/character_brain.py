@@ -359,6 +359,7 @@ class AgentSignals:
     question_pending: bool = False
     input_quiet_s: float | None = None
     deep_focus: bool = False
+    since_user_spoke_s: float = 1e9
 
 
 @dataclass(frozen=True)
@@ -396,6 +397,7 @@ def to_speech_signals(signals: AgentSignals) -> speech_arbiter.SpeechSignals:
         ambient_gap_s=None,
         min_beat_gap_s=_MIN_BEAT_GAP_S,
         typing_pause_s=TYPING_PAUSE_S,
+        since_user_spoke_s=signals.since_user_spoke_s,
     )
 
 

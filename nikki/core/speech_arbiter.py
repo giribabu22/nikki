@@ -26,6 +26,7 @@ from nikki.core import config
 URGENT = 0.8
 IMPORTANT = 0.6
 MIN_BEAT_GAP_S = 20.0
+CONVERSATION_HOLD_S = 60.0
 TYPING_PAUSE_S = 2.5
 _QUIET_FOCUS_MODES = ("fullscreen", "video")
 _GOAL_SUPPORT_FOCUS = "SUPPORT_FOCUS"
@@ -76,6 +77,7 @@ class SpeechSignals:
     ambient_gap_s: float | None = None
     min_beat_gap_s: float = MIN_BEAT_GAP_S
     typing_pause_s: float = TYPING_PAUSE_S
+    since_user_spoke_s: float = 1e9
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,15 @@ class SpeechVerdict:
     allow: bool
     code: str
     reason: str
+
+
+def since_user_spoke(state) -> float:
+    conv = getattr(state, "conversation", None)
+    reader = getattr(conv, "seconds_since_user", None)
+    try:
+        return float(reader()) if callable(reader) else 1e9
+    except Exception:
+        return 1e9
 
 
 def hold_reason(request: SpeechRequest, signals: SpeechSignals) -> tuple[str, str] | None:
@@ -134,6 +145,8 @@ def hold_reason(request: SpeechRequest, signals: SpeechSignals) -> tuple[str, st
         and signals.input_quiet_s < signals.typing_pause_s
     ):
         return "mid_typing", "I waited because you were actively typing or clicking."
+    if request.urgency < IMPORTANT and signals.since_user_spoke_s < CONVERSATION_HOLD_S:
+        return "in_conversation", "I held that because we were in the middle of talking."
     if signals.since_unprompted_s < signals.min_beat_gap_s:
         return "spacing", "I waited so I wouldn't speak too closely after my last remark."
     if request.has_thread and signals.question_pending:
@@ -255,6 +268,8 @@ class SpeechArbiter:
                 return SpeechVerdict(False, "muted", "I stayed quiet because I am muted.")
             if signals.focus_mode in _QUIET_FOCUS_MODES:
                 return SpeechVerdict(False, "fullscreen", "I stayed quiet because you are in fullscreen or watching video.")
+            if signals.since_user_spoke_s < CONVERSATION_HOLD_S:
+                return SpeechVerdict(False, "in_conversation", "I held that because we were in the middle of talking.")
             if signals.music_playing:
                 return SpeechVerdict(False, "music_playing", "I stayed quiet because music is playing.")
             if not signals.director_may_quip:
@@ -273,6 +288,8 @@ class SpeechArbiter:
             return SpeechVerdict(False, "meeting", "I stayed quiet because you are in a meeting.")
         if signals.muted:
             return SpeechVerdict(False, "muted", "I stayed quiet because I am muted.")
+        if signals.since_user_spoke_s < CONVERSATION_HOLD_S:
+            return SpeechVerdict(False, "in_conversation", "I held that because we were in the middle of talking.")
         if signals.since_unprompted_s < (config.ambient_speech_gap_s() if signals.ambient_gap_s is None else signals.ambient_gap_s):
             return SpeechVerdict(False, "ambient_gap", "I stayed quiet because I just spoke unprompted a moment ago.")
         return SpeechVerdict(True, "ok", _format_allow_reason(request))

@@ -394,7 +394,7 @@ def _complete_conversational_response(
         messages = llm.conversation_messages(spoken_text, context, history, evaluator=evaluator)
     except TypeError:
         messages = llm.conversation_messages(spoken_text, context, history)
-    raw = llm.chat(messages, max_tokens=llm.conversation_max_tokens(), temperature=0.75)
+    raw = llm.chat(messages, max_tokens=llm.conversation_max_tokens(spoken_text, context), temperature=0.75)
 
     if not raw:
         return honest_offline_response(state)

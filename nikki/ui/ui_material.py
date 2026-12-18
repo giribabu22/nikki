@@ -38,6 +38,46 @@ M = {
     "gold_c": "#3d2f0a",
 }
 
+LIGHT_M = {
+    "bg": "#f6f7fb",
+    "low": "#ffffff",
+    "con": "#ffffff",
+    "high": "#eceef4",
+    "highest": "#e1e4ec",
+    "on": "#16181d",
+    "onv": "#585d69",
+    "outline": "#8a8f9c",
+    "ov": "#d5d9e2",
+    "primary": "#165fc4",
+    "on_primary": "#ffffff",
+    "pc": "#dce9ff",
+    "on_pc": "#0b2a5b",
+    "sc": "#e4edfb",
+    "on_sc": "#163a6b",
+    "green": "#146b3a",
+    "green_c": "#dcf4e6",
+    "amber": "#9a5b00",
+    "amber_c": "#fff1d9",
+    "red": "#c4291e",
+    "red_c": "#fde4e1",
+    "blue": "#165fc4",
+    "blue_c": "#dce9ff",
+    "pink": "#b3185a",
+    "pink_c": "#fde4ee",
+    "gold": "#8a6200",
+    "gold_c": "#fff3cc",
+}
+
+
+def _apply_theme() -> None:
+    from nikki.ui import theme as _theme
+
+    if not _theme.system_is_dark():
+        M.update(LIGHT_M)
+
+
+_apply_theme()
+
 TONES = {
     "purple": ("#8b6cf6", "#ffffff"),
     "blue": ("#3e91ff", "#ffffff"),

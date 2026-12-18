@@ -28,3 +28,27 @@ def test_env_override(monkeypatch):
     assert theme.current() is theme.DARK
     monkeypatch.setenv("NIKKI_THEME", "light")
     assert theme.current() is theme.LIGHT
+
+
+def test_light_is_the_default_and_system_follows_windows(monkeypatch):
+    monkeypatch.delenv("NIKKI_THEME", raising=False)
+    assert theme.system_is_dark() is False
+    monkeypatch.setenv("NIKKI_THEME", "system")
+    monkeypatch.setattr(theme, "_windows_prefers_dark", lambda: True)
+    from PySide6.QtGui import QGuiApplication
+
+    if QGuiApplication.instance() is None:
+        assert theme.system_is_dark() is True
+
+
+@pytest.mark.parametrize("fg,bg", [
+    ("on", "bg"), ("on", "con"), ("on", "high"), ("onv", "bg"), ("onv", "con"), ("onv", "high"),
+    ("on_primary", "primary"), ("on_pc", "pc"), ("on_sc", "sc"), ("primary", "con"),
+    ("green", "green_c"), ("amber", "amber_c"), ("red", "red_c"), ("blue", "blue_c"),
+    ("pink", "pink_c"), ("gold", "gold_c"), ("green", "con"), ("red", "con"), ("amber", "con"),
+])
+def test_light_material_palette_meets_wcag_aa(fg, bg):
+    from nikki.ui.ui_material import LIGHT_M
+
+    ratio = theme.contrast(LIGHT_M[fg], LIGHT_M[bg])
+    assert ratio >= 4.5, f"{fg} on {bg} is {ratio:.2f}:1"

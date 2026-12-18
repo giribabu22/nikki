@@ -446,7 +446,7 @@ class NikkiAppWindow(QMainWindow):
         status_sub_row.addWidget(self._status_badge)
 
         self._header_brain_pill = QPushButton("Checking AI...")
-        self._header_brain_pill.setStyleSheet(
+        self._style_brain_pill(
             "QPushButton { background: #1e293b; color: #94a3b8; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #334155; }"
             "QPushButton:hover { border-color: #818cf8; color: white; }"
         )
@@ -2035,7 +2035,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setStyleSheet("color: #10b981;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText(f"Local: {cur_model or 'llama3.2'}")
-                self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+                self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif found.get("local_brain"):
             self._brain_status_lbl.setText("AI brain: built-in brain")
             self._brain_status_lbl.setStyleSheet("color: #10b981;")
@@ -2043,7 +2043,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setStyleSheet("color: #10b981;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("Built-in brain")
-                self._header_brain_pill.setStyleSheet("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+                self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
         elif found.get("llm"):
             self._brain_status_lbl.setText("AI brain: cloud API")
             self._brain_status_lbl.setStyleSheet("color: #38bdf8;")
@@ -2051,7 +2051,7 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setStyleSheet("color: #38bdf8;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("Cloud API")
-                self._header_brain_pill.setStyleSheet("QPushButton { background: #0c4a6e; color: #7dd3fc; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #0284c7; }")
+                self._style_brain_pill("QPushButton { background: #0c4a6e; color: #7dd3fc; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #0284c7; }")
         else:
             self._brain_status_lbl.setText("AI brain: off. Set one up on the AI Brain page.")
             self._brain_status_lbl.setStyleSheet("color: #f59e0b;")
@@ -2059,7 +2059,12 @@ class NikkiAppWindow(QMainWindow):
             self._hub_overview_lbl.setStyleSheet("color: #f59e0b;")
             if hasattr(self, "_header_brain_pill"):
                 self._header_brain_pill.setText("Basic mode")
-                self._header_brain_pill.setStyleSheet("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
+                self._style_brain_pill("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
+
+    def _style_brain_pill(self, css: str) -> None:
+        from nikki.ui.ui_material import remap_css
+
+        self._header_brain_pill.setStyleSheet(remap_css(css))
 
     def _on_download_tts(self) -> None:
         from nikki.core.model_downloader import _tts_spec

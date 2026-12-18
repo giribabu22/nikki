@@ -132,7 +132,7 @@ _TABLE = [
     _s("NIKKI_PROJECTS_DIR", "str", None, "Companion", "Folder containing your projects"),
     _s("NIKKI_WORKSPACE_ROOT", "str", None, "Agent", "Workspace root exposed to agent file tools; empty uses Nikki's project root"),
     _s("NIKKI_DOWNLOADS_DIR", "str", "", "Companion", "Downloads folder to watch"),
-    _s("NIKKI_THEME", "str", "", "System", "light or dark; empty follows Windows"),
+    _s("NIKKI_THEME", "str", "", "System", "light (the default), dark, or system to follow Windows"),
     _s("NIKKI_DATA_DIR", "str", None, "System", "Where all state is stored"),
     _s("NIKKI_DEBUG", "bool", False, "System", "Write data/debug.log"),
     _s("NIKKI_FAKE_HOUR", "int", None, "System", "Pretend it is this hour (testing)"),

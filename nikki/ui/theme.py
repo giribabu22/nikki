@@ -1,5 +1,6 @@
 """Design tokens: one place for the colours the custom-styled windows use,
-in a light and a dark palette that follows Windows' app mode.
+in a light and a dark palette. Light is the default; NIKKI_THEME=dark picks
+dark and NIKKI_THEME=system follows Windows' app mode.
 
 Stock Qt dialogs already follow the system theme; this covers the widgets
 that style themselves (chat bar, conversation history). Every text/background
@@ -51,12 +52,30 @@ DARK = Palette(
 )
 
 
+def _windows_prefers_dark() -> bool:
+    try:
+        import winreg
+
+        key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            return int(winreg.QueryValueEx(handle, "AppsUseLightTheme")[0]) == 0
+    except (ImportError, OSError, ValueError):
+        return False
+
+
 def system_is_dark() -> bool:
-    """True when Windows (or the platform) is in dark app mode. NIKKI_THEME=
-    light|dark overrides it. Falls back to light when Qt can't say."""
+    """True when Nikki's windows should be dark. Light unless NIKKI_THEME=dark,
+    or NIKKI_THEME=system and Windows (or the platform) is in dark app mode."""
     forced = os.getenv("NIKKI_THEME", "").strip().lower()
-    if forced in ("light", "dark"):
+    if forced != "system":
         return forced == "dark"
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        if QGuiApplication.instance() is None:
+            return _windows_prefers_dark()
+    except Exception:
+        return _windows_prefers_dark()
     try:
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QGuiApplication

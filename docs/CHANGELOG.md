@@ -604,8 +604,8 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
   (MediaPipe) and the web browser driver (Playwright) are add-on packs that
   download the first time you use them (`nikki/core/packs.py`).
 - **The build keeps it small.** `scripts/build_package.py --slim` fails if a
-  heavy package lands in the bundle or the bundle passes 450 MB (130 MB for
-  the installer). `--format check --slim` checks an existing build.
+  heavy package lands in the bundle or the bundle passes 450 MB on Windows (600 MB on
+  macOS and Linux, 130 MB for the Windows installer). `--format check --slim` checks an existing build.
 - **Lighter to run.** OpenCV and the camera scan load only when the Devices
   page opens. Ollama stays off on PCs under 6 GB of RAM.
   `scripts/measure_memory.py` measures what each feature costs.

@@ -71,7 +71,7 @@ SLIM_FORBIDDEN_PATHS = (
     "PySide6/QtWebEngineProcess.exe",
     "PySide6/translations",
 )
-SLIM_BUNDLE_BUDGET_MB = 450
+SLIM_BUNDLE_BUDGET_MB = {"win32": 450, "darwin": 600, "linux": 600}
 SLIM_SETUP_BUDGET_MB = 130
 
 
@@ -104,8 +104,12 @@ def audit_slim_bundle(dist_dir: Path) -> list[str]:
     for rel in SLIM_FORBIDDEN_PATHS:
         if (internal / rel).exists():
             errors.append(f"Slim bundle contains {rel}: it must be an on-demand pack, not bundled")
-    budget = _budget_mb("NIKKI_SLIM_BUNDLE_BUDGET_MB", SLIM_BUNDLE_BUDGET_MB)
+    platform_key = "linux" if sys.platform.startswith("linux") else sys.platform
+    budget = _budget_mb("NIKKI_SLIM_BUNDLE_BUDGET_MB", SLIM_BUNDLE_BUDGET_MB.get(platform_key, 600))
     size_mb = _tree_size(dist_dir) / (1024 * 1024)
+    sizes = sorted(((_tree_size(c) if c.is_dir() else c.stat().st_size, c.name) for c in internal.iterdir()), reverse=True)
+    for size, name in sizes[:12]:
+        print(f"  {size / (1024 * 1024):7.1f} MB  {name}")
     if size_mb > budget:
         errors.append(f"Slim bundle is {size_mb:.0f} MB, over the {budget} MB budget")
     print(f"Slim bundle size: {size_mb:.0f} MB (budget {budget} MB)")

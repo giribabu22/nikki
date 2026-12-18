@@ -40,6 +40,10 @@ def idle_seconds() -> float:
 _DEV_TOOL_NAMES = frozenset({"get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error", "open_editor_file"})
 
 
+class ToolCallFailed(RuntimeError):
+    """The server ran the tool and reported that it failed (MCP isError)."""
+
+
 class RemoteConnectionManager:
     """Manages active SSE or StreamableHTTP connections to remote MCP servers."""
 
@@ -216,7 +220,11 @@ class RemoteConnectionManager:
                     if text:
                         output_parts.append(text)
                 self._record_success()
+                if getattr(response, "isError", False):
+                    raise ToolCallFailed("\n".join(output_parts) or f"{name} failed")
                 return "\n".join(output_parts) if output_parts else "Done (no output)."
+            except ToolCallFailed:
+                raise
             except Exception as exc:
                 last_exc = exc
                 self._record_failure()

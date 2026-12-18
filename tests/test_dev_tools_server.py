@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from nikki.core.mcp.servers import dev_tools_server
 from nikki.core.mcp.server_config import get_default_server_configs
 
@@ -102,3 +104,14 @@ def test_multi_server_configuration_includes_dev_tools(monkeypatch):
     monkeypatch.setenv("NIKKI_DEV_TOOLS", "true")
     enabled_configs = get_default_server_configs()
     assert enabled_configs["dev_tools"].enabled is True
+
+
+@pytest.mark.parametrize("target", ["notepad.exe", "notepad", "C:/Windows/notepad.exe", "Word.lnk"])
+def test_open_editor_file_refuses_apps_and_points_to_app_open(target):
+    with pytest.raises(ValueError, match="app_open"):
+        dev_tools_server.open_editor_file(target)
+
+
+def test_open_editor_file_reports_a_missing_file_as_a_failure(tmp_path):
+    with pytest.raises(ValueError, match="not found"):
+        dev_tools_server.open_editor_file(str(tmp_path / "nope.txt"))

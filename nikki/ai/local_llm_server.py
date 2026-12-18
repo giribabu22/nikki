@@ -46,7 +46,7 @@ MODELS_DIR = Path.home() / ".litert-lm" / "models"
 _DEFAULT_TOP_K = 40
 _DEFAULT_TOP_P = 0.95
 _DEFAULT_TEMPERATURE = 0.8
-_MAX_NUM_TOKENS = resources.pick(low=2048, balanced=4096)
+_MAX_NUM_TOKENS = resources.pick(low=2048, balanced=8192)
 
 
 def resolve_model(ref: str) -> Path:

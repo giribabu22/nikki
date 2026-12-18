@@ -483,14 +483,20 @@ def diagnose_terminal_error() -> str:
 
 @server.tool()
 def open_editor_file(file_path: str, line_number: int = 1) -> str:
-    """Open a file at a specific line in VS Code or Notepad and bring to front."""
-    try:
-        from nikki.automation.window_controller import open_file_in_editor
+    """Open an existing text or code file at a line in the code editor and bring it to front.
+    Not for starting apps: to open Notepad or any other app, use app_open."""
+    from nikki.automation.window_controller import open_file_in_editor
 
-        ok, msg = open_file_in_editor(file_path, line=line_number)
-        return msg
-    except Exception as exc:
-        return f"Error opening file: {str(exc)}"
+    clean = file_path.strip().strip('"').strip("'")
+    if Path(clean).suffix.lower() in _APP_SUFFIXES or (not Path(clean).suffix and not os.path.exists(clean)):
+        raise ValueError(f"'{clean}' is an app, not a file. To start an app, use app_open.")
+    ok, msg = open_file_in_editor(clean, line=line_number)
+    if not ok:
+        raise ValueError(msg)
+    return msg
+
+
+_APP_SUFFIXES = frozenset({".exe", ".lnk", ".bat", ".cmd", ".msi", ".appref-ms"})
 
 
 if __name__ == "__main__":

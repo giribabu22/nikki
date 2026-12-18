@@ -366,7 +366,7 @@ def _get_version_str() -> str:
         from nikki.core.version import APP_VERSION
         return str(APP_VERSION)
     except Exception:
-        return "4.0.3"
+        return "4.1.0"
 
 
 def _platform_tag() -> str:
@@ -611,13 +611,9 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
     iss = "installer_slim.iss" if slim else "installer.iss"
     label = "SLIM" if slim else "FULL"
     print(f"Compiling {label} Windows Installer with: {iscc} packaging/{iss}")
-    res = subprocess.call([iscc, str(root / "packaging" / iss)], cwd=str(root))
+    res = subprocess.call([iscc, f"/DMyAppVersion={_get_version_str()}", str(root / "packaging" / iss)], cwd=str(root))
     if res == 0:
-        try:
-            from nikki.core.version import APP_VERSION
-            version_str = f"v{APP_VERSION}"
-        except Exception:
-            version_str = "v4.0.3"
+        version_str = f"v{_get_version_str()}"
         base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
         src_exe = root / "dist" / f"{base_name}.exe"
         versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"

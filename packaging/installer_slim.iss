@@ -1,5 +1,7 @@
 #define MyAppName "Nikki"
-#define MyAppVersion "4.0.3"
+#ifndef MyAppVersion
+#define MyAppVersion "4.1.0"
+#endif
 #define MyAppPublisher "Nikki Companion"
 #define MyAppExeName "Nikki.exe"
 

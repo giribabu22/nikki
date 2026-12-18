@@ -190,11 +190,23 @@ jobs:
             SLIM_FLAG="--slim"
           fi
           python scripts/build_package.py --format zip $SLIM_FLAG
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          $buildArgs = @("--format", "inno")
+          if ("${{ inputs.slim }}" -eq "true" -or "${{ github.event_name }}" -ne "workflow_dispatch") { $buildArgs += "--slim" }
+          python scripts/build_package.py @buildArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: nikki-windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/Nikki*_Setup_v*.exe
 
   release:
     needs: [build-ubuntu, build-macos, build-windows]

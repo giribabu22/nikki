@@ -596,3 +596,27 @@ side peaks at about 0.6 GB. With gemma4-e4b on the GPU a step is planned in
 about 1.7 s, and it completed the checkout test 4 times out of 4. gemma4-e2b
 managed it once in 4, so web tasks on-device need e4b. The design is in
 `docs/NIKKI_BROWSER_AGENT_PLAN.md`.
+
+## 2026-12-18: v4.1.0, light enough for a small laptop
+
+- **A smaller download.** The Windows slim installer is 106.8 MB, down from
+  232.6 MB, and 402 MB once installed. Camera (OpenCV), hand gestures
+  (MediaPipe) and the web browser driver (Playwright) are add-on packs that
+  download the first time you use them (`nikki/core/packs.py`).
+- **The build keeps it small.** `scripts/build_package.py --slim` fails if a
+  heavy package lands in the bundle or the bundle passes 450 MB (130 MB for
+  the installer). `--format check --slim` checks an existing build.
+- **Lighter to run.** OpenCV and the camera scan load only when the Devices
+  page opens. Ollama stays off on PCs under 6 GB of RAM.
+  `scripts/measure_memory.py` measures what each feature costs.
+- **Light theme by default** (set `NIKKI_THEME=dark` or `system` to change
+  it) and a four-page first-run setup instead of seven.
+- **Your own browser.** Web tasks drive the browser you have set as default.
+  Firefox and Safari fall back to Edge.
+- **Steadier tasks on the local brain.** The Gemma server's context window is
+  8192 tokens, up from 4096, so long agent prompts stop failing. Nikki uses
+  the local browser when the Docker one isn't running, keeps talking in a
+  conversation instead of jumping to tools, and remembers follow-ups and
+  what you were working on.
+- **A Windows installer on GitHub.** The release now includes
+  `Nikki_Slim_Setup_v4.1.0.exe` next to the portable zip.

@@ -418,6 +418,8 @@ def _mouse_decision(action: AgentAction, element: Optional[Mapping[str, Any]], p
     strict = policy.desktop_needs_approval if policy is not None else True
     label = action.tool.replace("_", " ")
     target_desc = str(args.get("window") or "screen").strip() or "screen"
+    if element and element.get("tag") == "desktop_control" and danger_reasons(dict(element)):
+        return _ask(ActionClass.CONSEQUENTIAL, f"Confirm {label} on a sensitive control in {target_desc}?", "risky_control")
     if strict:
         return _ask(ActionClass.INPUT, f"Perform {label} on {target_desc}?", action.tool)
     return _allow(ActionClass.INPUT, f"Performing {label}.", action.tool)
@@ -661,6 +663,13 @@ def _windows(action: AgentAction, policy: Optional[AgentPolicy] = None, element:
             return _ask(ActionClass.CONSEQUENTIAL, f"Close {app}?", "app_close")
         if action.tool == "app_click":
             ctrl = str(args.get("control") or "that control")
+            if "desired_state" in args:
+                state = args["desired_state"]
+                if state not in ("checked", "unchecked", "selected", "expanded", "collapsed") or ui_policy.is_destructive(ctrl):
+                    return _never("I can't set that control state.", "invalid_state")
+                if strict or (policy is not None and policy.click_needs_approval):
+                    return _ask(ActionClass.INPUT, f"Set '{ctrl}' in {app} to {state}?", "app_control_state")
+                return _allow(ActionClass.INPUT, f"Setting '{ctrl}' to {state}.", "app_control_state")
             if ui_policy.is_destructive(ctrl):
                 return _ask(ActionClass.CONSEQUENTIAL, f"Click '{ctrl}' in {app}?", "app_click_risky")
             if strict:

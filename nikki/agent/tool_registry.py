@@ -19,7 +19,7 @@ LOW, MED, HIGH = Risk.LOW, Risk.MEDIUM, Risk.HIGH
 PERMISSIONS = frozenset({
     "none", "win_control", "browser_tabs", "browser_agent", "personal_info",
     "files_read", "files_write", "comms_send",
-    "mic_access", "camera_access", "screen_inspection",
+    "mic_access", "camera_access", "screen_inspection", "network_lookup",
 })
 
 
@@ -51,6 +51,11 @@ _UNDO = {
                      "mybrowser_navigate", "mybrowser_click"), "browser"),
     "app_type": "window",
 }
+ONLINE_SEARCH_TOOLS = frozenset({
+    "WEB_SEARCH", "web_search", "browser_search", "fetch_webpage_summary", "BOOK_SEARCH", "YOUTUBE_SEARCH",
+    "PLAY_MUSIC", "play_music",
+})
+
 _REPEATABLE = {
     "list_windows", "app_controls", "app_inspect", "screen_info", "find_files",
     "browser_snapshot", "browser_read", "browser_status", "browser_inspect", "mybrowser_snapshot",
@@ -58,18 +63,23 @@ _REPEATABLE = {
 
 
 def _specs(adapter: str, rows: Iterable[tuple]) -> dict[str, ToolSpec]:
+    if adapter not in _SCHEMA_SOURCE:
+        raise ValueError(f"Unknown tool adapter: {adapter}")
     out = {}
     for row in rows:
-        name, cls, permission, risk, *cost = row
+        if len(row) not in (4, 5):
+            raise ValueError(f"Invalid tool declaration for {adapter}")
+        name, cls, permission, risk = row[:4]
+        cost = row[4] if len(row) == 5 else "fast"
         if not isinstance(name, str) or not name.strip() or name != name.strip() or name in out:
             raise ValueError(f"Invalid or duplicate tool name: {name!r}")
         if (not isinstance(cls, ActionClass) or not isinstance(risk, Risk)
-                or permission not in PERMISSIONS or len(cost) > 1):
+                or permission not in PERMISSIONS or not isinstance(cost, str) or not cost.strip()):
             raise ValueError(f"Invalid metadata for {name}")
         schema = "" if name in _INTERNAL else f"{_SCHEMA_SOURCE[adapter]}:{name}"
         verified_by_agent = adapter not in {"intent", "mcp"} and name != "browser_save_state"
         out[name] = ToolSpec(
-            name, adapter, cls, permission, risk, *cost, schema=schema,
+            name, adapter, cls, permission, risk, cost, schema=schema,
             verifier="step" if verified_by_agent else "",
             idempotent=name in _REPEATABLE, undo=_UNDO.get(name, ""),
         )
@@ -99,7 +109,7 @@ _PLANNER = _specs("intent", [
     ("set_goal", I, "personal_info", LOW),
     ("recommend", R, "personal_info", LOW),
     ("open_app", N, "win_control", MED),
-    ("get_weather", R, "none", LOW),
+    ("get_weather", R, "network_lookup", LOW),
     ("web_search", N, "browser_tabs", LOW),
     ("play_music", N, "browser_tabs", LOW),
     ("start_interview", I, "none", MED),
@@ -132,7 +142,7 @@ _PLANNER = _specs("intent", [
     ("previous_browser_tab", N, "browser_tabs", LOW),
     ("reopen_browser_tab", N, "browser_tabs", LOW),
     ("zoom_browser", N, "browser_tabs", LOW),
-    ("inspect_window", R, "win_control", LOW),
+    ("inspect_window", R, "screen_inspection", LOW),
     ("click_control", C, "win_control", MED),
     ("type_into_control", I, "win_control", MED),
     ("run_task", N, "none", LOW, "slow"),
@@ -206,21 +216,21 @@ _USER_BROWSER = _specs("user_browser", [
 _MCP = _specs("mcp", [
     ("get_wifi_details", R, "none", LOW),
     ("ping_host", R, "none", LOW),
-    ("flush_dns_cache", S, "none", MED),
+    ("flush_dns_cache", S, "win_control", MED),
     ("search_files", R, "personal_info", LOW),
     ("read_file", R, "personal_info", LOW),
     ("create_folder_backup", I, "personal_info", MED, "slow"),
     ("organize_downloads", I, "personal_info", MED),
-    ("detailed_system_summary", R, "none", LOW),
-    ("list_matching_processes", R, "none", LOW),
+    ("detailed_system_summary", R, "win_control", LOW),
+    ("list_matching_processes", R, "win_control", LOW),
     ("kill_process", D, "win_control", MED),
-    ("set_display_brightness", S, "none", MED),
+    ("set_display_brightness", S, "win_control", MED),
     ("toggle_microphone_mute", S, "mic_access", MED),
-    ("get_git_status", R, "none", LOW),
-    ("get_git_diff_summary", R, "none", LOW),
+    ("get_git_status", R, "win_control", LOW),
+    ("get_git_diff_summary", R, "win_control", LOW),
     ("run_project_tests", S, "win_control", MED, "slow"),
-    ("diagnose_terminal_error", R, "none", LOW),
-    ("open_editor_file", N, "none", LOW),
+    ("diagnose_terminal_error", R, "screen_inspection", LOW),
+    ("open_editor_file", N, "win_control", LOW),
     ("get_open_browser_tabs", R, "browser_tabs", LOW),
     ("fetch_webpage_summary", R, "browser_tabs", LOW),
     ("open_url_in_browser", N, "browser_tabs", MED),
@@ -351,10 +361,83 @@ _INTENT_ACTIONS = {
 }
 
 
+_INTENT_PERMISSIONS: dict[str, str] = {
+    **dict.fromkeys((
+        "AGENT_OPEN_LINK",
+    ), "browser_agent"),
+    **dict.fromkeys((
+        "BOOK_SEARCH", "BROWSE_BACK", "BROWSE_FORWARD", "BROWSE_OPEN", "BROWSE_READ", "BROWSE_SCROLL",
+        "DESKTOP_BROWSER_CLOSE_TAB", "DESKTOP_BROWSER_LIST_TABS", "DESKTOP_BROWSER_NEW_TAB",
+        "DESKTOP_BROWSER_NEXT_TAB", "DESKTOP_BROWSER_PREV_TAB", "DESKTOP_BROWSER_REFRESH",
+        "DESKTOP_BROWSER_REOPEN_TAB", "DESKTOP_BROWSER_TAB", "DESKTOP_BROWSER_ZOOM", "MEDIA_NEXT",
+        "MEDIA_PREVIOUS", "MEETING_COLLECT", "OPEN_EMAIL", "OPEN_WEBSITE", "PLAY_MUSIC", "WEB_SEARCH",
+        "YOUTUBE_SEARCH",
+    ), "browser_tabs"),
+    **dict.fromkeys((
+        "CALIBRATE_GAZE", "GAME_QUICK_DRAW", "GAME_RPS", "GAZE_CLICK", "GAZE_FOCUS", "GAZE_MOVE", "GAZE_WHAT",
+        "GESTURE_PRECISION", "GESTURE_RECENTER", "GUARD_MODE_ON",
+    ), "camera_access"),
+    **dict.fromkeys((
+        "ABOUT_NIKKI", "ACCESSIBILITY_OFF", "ACCESSIBILITY_ON", "ACCESSIBILITY_WIZARD", "AFFECTION_STATUS",
+        "AGENT_GO_BACK",
+        "AGENT_LIST_LINKS", "AGENT_NEXT_TASK", "AGENT_PAUSE", "AGENT_RESUME", "AGENT_STATUS", "AGENT_STEER",
+        "AGENT_STOP", "AGENT_TAKE_CONTROL", "AGENT_TASK", "APOLOGY", "ASK_NIKKI", "BYE", "CALCULATE", "CANCEL",
+        "CHECK_UPDATES", "CONFIRM", "CONVERSATIONAL_OK", "FOCUS_MODE", "FUN_FACT",
+        "GAME_GUESS_NUMBER", "GAME_HIDE_AND_SEEK", "GAME_MEMORY_CARDS", "GAME_REACTION_TIME", "GAME_TRIVIA",
+        "GAME_WORD_GUESS", "GESTURE_CONTROL", "GESTURE_TUNE", "GOLD_DASHBOARD", "GOLD_PRICE", "GOODNIGHT", "GREETING_HELLO",
+        "GREETING_TIME_OF_DAY", "GUARD_LOG", "GUARD_MODE_OFF", "HAND_PLAY", "HAPPY_BIRTHDAY", "HELP", "HOW_DO_YOU_FEEL",
+        "HOW_IS_YOUR_DAY", "INTERVIEW_STATS", "INTERVIEW_TOPICS", "JOKE", "LARGE_TARGET_OFF", "LARGE_TARGET_ON",
+        "MCP_PING", "MCP_WIFI_STATUS", "NAME_TELL", "PAUSE_LEARNING", "PET_BALL",
+        "PET_DANCE", "PET_FOLLOW_ME", "PET_GET_DOWN", "PET_MOVE_CORNER", "PET_MOVE_LEFT", "PET_MOVE_RIGHT",
+        "PET_PHONE", "PET_SIT_CHAIR", "PET_SIT_ON_WINDOW", "PET_SLEEP", "PET_STAND_UP", "PET_STOP_FOLLOW",
+        "PET_WAIT", "PRACTICE_WEAK_TOPIC", "PRAISE", "RELATIONSHIP_STATUS", "REPEAT_THAT",
+        "REVISE_LAST_INTERVIEW", "ROUTINE_DAY_TOUR", "ROUTINE_EVENING", "ROUTINE_LUNCH", "ROUTINE_MORNING",
+        "ROUTINE_NIGHT", "START_INTERVIEW", "STOP_ALL_SUGGESTIONS", "STOP_EVERYTHING", "STOP_INTERVIEW",
+        "STOP_MUSIC", "STOP_SUGGESTING", "SYSTEM_BATTERY", "SYSTEM_DATE", "SYSTEM_DISK", "SYSTEM_FULL_REPORT",
+        "SYSTEM_LOCK", "SYSTEM_NETWORK", "SYSTEM_PROCESSES", "SYSTEM_STATUS", "SYSTEM_TIME", "SYSTEM_UPTIME",
+        "TALK_REPORT", "THANK_YOU", "TIME_AT_HOME", "TIME_IN", "USER_EMPATHY", "USER_NAME_TELL",
+        "WHAT_CAN_YOU_DO", "WHY_SAID_THAT",
+    ), "none"),
+    **dict.fromkeys((
+        "CURRENCY", "DEFINE", "MY_IP", "NEWS_TODAY", "TRANSLATE", "WEATHER_CURRENT", "WEATHER_LOCATION",
+        "WHO_IS",
+    ), "network_lookup"),
+    **dict.fromkeys((
+        "ACCEPT_SUGGESTED_TASKS", "ACHIEVE_GOAL", "ADD_SUBTOPIC", "CANCEL_REMINDER", "CLEAR_HABITS",
+        "CLEAR_RELATIONSHIP", "CLEAR_SUGGESTED_TASKS", "CONTINUE_FROM_YESTERDAY", "CORRECT_LAST_FACT",
+        "DAILY_REPORT", "DAY_VIEW_SHOW", "DESCRIBE_MEMORY", "DROP_GOAL", "EPISODIC_SUMMARY", "EVENING_RECAP",
+        "EXPLAIN_PREFERENCE", "FILE_TIDY", "FORGET_ABOUT", "FORGET_THIS", "FORGET_TODAY", "LEARNING_COVERED",
+        "LEARNING_COVERED_LAST", "LEARNING_EXERCISE", "LEARNING_GAPS", "LEARNING_PROGRESS", "LOG_WATER",
+        "MCP_BACKUP_FOLDER", "MCP_ORGANIZE_DOWNLOADS", "MONTHLY_REVIEW", "MORNING_BRIEFING", "MOVE_TASK",
+        "NOTE_ADD", "PLAN_TODAY_NOW", "PREFERENCE_STATEMENT", "PROJECT_STATUS", "RECALL_ABOUT",
+        "RECALL_PREFERENCE", "RECOMMEND_NEXT", "REFERENCE_CONTINUE_TASK", "REMEMBER_FACT", "REMIND_APP",
+        "REMIND_ONESHOT", "REMIND_RECURRING", "RESUME_SUGGESTIONS", "SET_BREAK_EVERY", "SET_PROJECT_PHASE",
+        "SET_USER_GOAL", "SET_WORK_HOURS", "SHOW_DASHBOARD", "SNOOZE_REMINDER", "START_LEARNING",
+        "SUGGESTED_TASKS", "SUGGESTION_REPORT", "TIMER_SET", "TIME_CHECK", "TODO_ADD", "TODO_DONE",
+        "TOOK_BREAK", "TRACK_PROJECT", "UI_REPORT", "UNTRACK_PROJECT", "USER_GOALS_STATUS", "USER_PROJECTS",
+        "WEEKLY_REVIEW", "WHAT_AM_I_DOING", "WHAT_DID_I_DO", "WHERE_DO_I_LIVE", "WORK_CONTINUE", "WORK_PREFS",
+        "WORK_STATUS",
+    ), "personal_info"),
+    **dict.fromkeys((
+        "UI_LIST_CONTROLS", "UI_READ_CONTROL", "VISION_ANALYZE_SCREEN", "WHAT_CAN_WE_DO_HERE",
+    ), "screen_inspection"),
+    **dict.fromkeys((
+        "ACTIVE_FIND", "CREATE_PROJECT", "MCP_GIT_STATUS", "OPEN_APP", "OPEN_ROUTINE", "UI_TYPE_INTO",
+        "WINDOW_FOCUS", "WINDOW_MAXIMIZE", "WINDOW_MINIMIZE", "WINDOW_RESTORE", "WINDOW_SNAP",
+    ), "win_control"),
+}
+
+
+def intent_permission(name: str) -> str:
+    explicit = _INTENT_ACTIONS.get(name)
+    return explicit[0] if explicit else _INTENT_PERMISSIONS.get(name, "")
+
+
 def intent_spec(intent: Intent) -> ToolSpec:
     """Describe a registered intent without matching text or running its handler."""
     defaults = _INTENT_ACTIONS.get(intent.name) or _CATEGORIES.get(intent.category)
-    permission, cls = defaults or ("none", D)
+    cls = (defaults or ("none", D))[1]
+    permission = intent_permission(intent.name)
     if intent.risk == HIGH:
         cls = D
     elif cls in (R, N) and (intent.risk == MED or intent.explicit_confirmation):
@@ -376,7 +459,11 @@ _TIERS = ("low", "medium", "high", "forbidden")
 
 
 def tier(spec: ToolSpec, args: Optional[Mapping[str, Any]] = None) -> str:
-    """Return risk metadata only. Live grants, target checks and approval stay with policy."""
+    """Describe risk before execution. Policy still checks live targets and grants.
+
+    Overrides can raise the tier. Only a known read-only argument variant
+    can relax a static classification.
+    """
     args = args or {}
     cls = spec.action_class
     risk = spec.risk
@@ -387,7 +474,7 @@ def tier(spec: ToolSpec, args: Optional[Mapping[str, Any]] = None) -> str:
             or (spec.tier_override and spec.tier_override not in _TIERS)):
         return "high"
 
-    if spec.name in {"shell_exec", "run_terminal_command", "TERMINAL_EXECUTE"}:
+    if spec.name in {"shell_exec", "run_terminal_command", "TERMINAL_EXECUTE"} and cls == S:
         from nikki.agent import policy
         from nikki.agent.schemas import AgentAction
 
@@ -412,9 +499,7 @@ def tier(spec: ToolSpec, args: Optional[Mapping[str, Any]] = None) -> str:
             cls, risk = R, LOW
 
     if (risk == HIGH or spec.permission == "comms_send" or cls in (S, D)
-            or (cls == C and spec.undo not in {"files", "browser", "window"})):
-        return "high"
-    if spec.tier_override == "high":
+            or spec.tier_override == "high" or (cls == C and spec.undo not in {"files", "browser", "window"})):
         return "high"
     if risk == MED or cls in (I, C) or spec.tier_override == "medium":
         return "medium"
@@ -431,11 +516,6 @@ def by_class(*classes: ActionClass) -> list[str]:
 
 
 def allowed(name: str, permissions: Optional[dict] = None) -> bool:
-    spec = spec_for(name)
-    if spec.permission == "none":
-        return True
-    if permissions is None:
-        from nikki.core import permissions as perms
+    from nikki.agent import gateway
 
-        return bool(perms.is_granted(spec.permission))
-    return bool(permissions.get(spec.permission, False))
+    return gateway.authorize(spec_for(name), permissions) is None

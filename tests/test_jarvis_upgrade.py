@@ -1,6 +1,7 @@
 from __future__ import annotations
 import time
 from types import SimpleNamespace
+import pytest
 import requests
 from nikki.ai import character, llm
 from nikki.companion import info
@@ -63,6 +64,7 @@ class TestSayUptime:
         system_control.say_uptime()
         assert '2 hour' in said[0].lower() and '15 minute' in said[0].lower()
 
+@pytest.mark.usefixtures("network_lookup_permission")
 class TestWhoIsTrim:
     def test_trimmed_to_two_sentences(self, monkeypatch):
         said = []
@@ -73,6 +75,7 @@ class TestWhoIsTrim:
         result = info.who_is('test')
         assert result == 'One. Two.' and 'Three' not in result
 
+@pytest.mark.usefixtures("network_lookup_permission")
 class TestNewsToday:
     def test_multiple_headlines(self, monkeypatch):
         said = []
@@ -83,6 +86,7 @@ class TestNewsToday:
         result = info.news_today()
         assert result and 'H1' in result and 'H2' in result
 
+@pytest.mark.usefixtures("network_lookup_permission")
 class TestCurrencyRate:
     def test_speaks_rate(self, monkeypatch):
         said = []
@@ -98,6 +102,7 @@ class TestCurrencyRate:
         result = info.currency_rate('   ')
         assert result is None and 'which currency' in said[0].lower()
 
+@pytest.mark.usefixtures("network_lookup_permission")
 class TestMyIp:
     def test_speaks_ip(self, monkeypatch):
         said = []

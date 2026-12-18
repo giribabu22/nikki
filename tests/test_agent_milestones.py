@@ -14,6 +14,8 @@ from nikki.agent.task_runner import TaskRunner
 from nikki.ui.ui_task_chip import TaskChip
 from test_agent_task_runner import FakeBrowser, Script, call, finish
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 SHOP = "https://shop.example.test"
 
 
@@ -177,6 +179,61 @@ def test_chip_follows_the_task_and_its_buttons_control_it(runner):
         chip.close()
         chip.deleteLater()
 
+
+
+def test_what_the_agent_shows_on_screen_is_read_aloud_once():
+    said = []
+    s = MilestoneSpeaker(said.append)
+    feed(s, {"type": "step", "tool": "overlay_checklist", "verdict": "verified", "say": "Steps: Open Settings. Click Wi-Fi."},
+         {"type": "step", "tool": "overlay_checklist", "verdict": "verified", "say": "Steps: Open Settings. Click Wi-Fi."},
+         {"type": "step", "tool": "overlay_text", "verdict": "failed", "say": "Not shown"},
+         {"type": "step", "tool": "overlay_pointer", "verdict": "verified"},
+         {"type": "step", "tool": "overlay_text", "verdict": "verified", "say": "Click here"})
+    assert said == ["Steps: Open Settings. Click Wi-Fi.", "Click here"]
+
+
+def _overlay_runner(tmp_path, script, max_steps=12):
+    from nikki.agent.overlay_tools import OverlayAdapter
+
+    store = AgentStore(tmp_path / "agent.db", key=b"k" * 32)
+    r = TaskRunner(step_model=script, text_model=lambda m, n: None,
+                   adapters={"browser": FakeBrowser(), "overlay": OverlayAdapter(bus_publisher=lambda *a, **k: None)},
+                   store=store, broker=ApprovalBroker(store), policy_loader=lambda: AgentPolicy(), max_steps=max_steps)
+    return r, store
+
+
+def test_runner_reads_the_checklist_it_shows(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIKKI_OVERLAY_ENABLED", "true")
+    said = []
+    r, store = _overlay_runner(tmp_path, Script(
+        call("overlay_checklist", title="Steps", items=["Open Settings", {"label": "Pick Wi-Fi", "done": False}]),
+        finish("Shown.")))
+    r.add_listener(MilestoneSpeaker(said.append))
+    try:
+        r.start("show me where the wifi settings are")
+        assert r.join(10)
+    finally:
+        store.close()
+    assert said[0] == "Steps: Open Settings. Pick Wi-Fi."
+    step = r.view()["steps"][0]
+    assert step["summary"].startswith("Showed a 2-step checklist on screen")
+
+
+def test_runner_stops_an_agent_that_only_draws_on_screen(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIKKI_OVERLAY_ENABLED", "true")
+    said = []
+    r, store = _overlay_runner(tmp_path, Script(*[call("overlay_text", text=f"hint {i}") for i in range(10)]))
+    r.add_listener(MilestoneSpeaker(said.append))
+    try:
+        r.start("check the task manager")
+        assert r.join(10)
+    finally:
+        store.close()
+    view = r.view()
+    assert view["status"] == "failed"
+    assert len([s for s in view["steps"] if s["tool"] == "overlay_text"]) == 2
+    assert said[:2] == ["hint 0", "hint 1"]
+    assert "drawing on the screen" in said[-1]
 
 
 def test_finish_line_does_not_read_citations_or_the_source_list_aloud():

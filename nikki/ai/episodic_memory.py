@@ -28,6 +28,7 @@ from pathlib import Path
 from nikki.core import debug_log
 from nikki.core.config import DATA_DIR
 from nikki.core.db import Database, ensure_memory_schema, mark_migrated, resolve_store_db
+from nikki.core.memory_fts import memory_transaction
 from nikki.ai.memory_record import MemoryRecord
 from nikki.core.save import append_jsonl, load_jsonl, save_jsonl_atomic
 
@@ -77,6 +78,11 @@ class EpisodicMemoryStore:
         )
         self._episodes = [_row_to_episode(r) for r in rows]
 
+    def prepare_recall(self) -> None:
+        """Finish lazy migration before searching SQLite without listing the store."""
+        with self._lock:
+            self._ensure_imported_locked()
+
     def _ensure_imported_locked(self) -> None:
         if self._db is None or self._imported_legacy:
             return
@@ -84,7 +90,7 @@ class EpisodicMemoryStore:
         if self._path.exists():
             entries = self._load()
             if entries:
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     for entry in entries:
                         kind = str(entry["kind"])
                         record = MemoryRecord.from_dict(entry)
@@ -139,7 +145,7 @@ class EpisodicMemoryStore:
         with self._lock:
             if self._db is not None:
                 self._ensure_imported_locked()
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     conn.execute(
                         "INSERT INTO episodic_memories "
                         "(id, kind, content, source, confidence, importance, created_at, last_used_at) "
@@ -260,7 +266,7 @@ class EpisodicMemoryStore:
                 rows = self._db.query("SELECT id, created_at FROM episodic_memories")
                 ids = [r["id"] for r in rows if datetime.fromtimestamp(float(r["created_at"])).date() == today]
                 if ids:
-                    with self._db.transaction() as conn:
+                    with memory_transaction(self._db) as conn:
                         conn.executemany("DELETE FROM episodic_memories WHERE id = ?", [(i,) for i in ids])
                     self._refresh_cache_locked()
                 return len(ids)
@@ -284,7 +290,7 @@ class EpisodicMemoryStore:
                 rows = self._db.query("SELECT id, content FROM episodic_memories")
                 ids = [r["id"] for r in rows if needle in str(r["content"]).lower()]
                 if ids:
-                    with self._db.transaction() as conn:
+                    with memory_transaction(self._db) as conn:
                         conn.executemany("DELETE FROM episodic_memories WHERE id = ?", [(i,) for i in ids])
                     self._refresh_cache_locked()
                 return len(ids)
@@ -301,7 +307,7 @@ class EpisodicMemoryStore:
         with self._lock:
             if self._db is not None:
                 self._ensure_imported_locked()
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     cur = conn.execute("DELETE FROM episodic_memories")
                     removed = int(cur.rowcount)
                 self._episodes = []
@@ -321,7 +327,7 @@ class EpisodicMemoryStore:
             if self._db is not None:
                 self._ensure_imported_locked()
                 cutoff = now - max_age_s
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     cur = conn.execute(
                         "DELETE FROM episodic_memories WHERE importance < ? AND created_at <= ?",
                         (_MIN_IMPORTANCE_TO_KEEP, cutoff),

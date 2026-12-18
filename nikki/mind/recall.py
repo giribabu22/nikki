@@ -7,23 +7,47 @@ daily digests, beliefs and the user's to-dos/notes. Each item becomes a
 Recollection that says which store it came from and when, so the user can
 see, correct and delete what Nikki "remembers" (the inspector commands).
 
-Scoring is deliberately plain: keyword overlap with the query x recency x
-importance. No model is needed; an optional re-ranker can sit on top later.
+SQLite supplies lexical candidates. Keyword, FTS and optional vector scores
+are weighted by recency and importance across all stores.
 """
 from __future__ import annotations
 
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 
 import numpy as np
 
 from nikki.ai.session_journal import describe_minutes
+from nikki.core import memory_fts
 from nikki.mind import embed, embed_model
 
 _JOURNAL_KINDS = ("action", "episode", "goal", "event")
 _RECENCY_HALF_LIFE_DAYS = 30.0
 _HISTORY_WEIGHT = 0.2
+_FTS_WEIGHT = 0.9
+_TOPIC = re.compile(
+    r"(?:\bwhat do you (?:remember|know) about |^what did we (?:discuss|decide) (?:about |on )?"
+    r"|^find (?:the )?discussion about )(?P<topic>(?!me\b|myself\b)[\w'\" -]+)", re.I,
+)
+_DECISION = re.compile(r"^remember the ([\w' -]+) decision we made[.?!]*$", re.I)
+_TECH = re.compile(r"^what technology did (?:i|we) (?:choose|pick)(?: previously)?[.?!]*$", re.I)
+_LAST_TASK = re.compile(r"^what was the last implementation task[.?!]*$", re.I)
+
+
+def topic_request(text: str) -> dict | None:
+    """Recognize read-only recall requests without intercepting 'remember that' writes."""
+    if match := _TOPIC.search(text):
+        return {"topic": match["topic"].strip()}
+    if match := _DECISION.match(text):
+        return {"topic": match[1].strip()}
+    if _TECH.match(text):
+        return {"topic": "technology", "query": "technology chose chosen decision"}
+    if _LAST_TASK.match(text):
+        return {"topic": "implementation task", "last_task": True}
+    return None
 
 
 @dataclass(frozen=True)
@@ -32,17 +56,96 @@ class Recollection:
     store: str
     ts: float
     score: float = 0.0
+    key: tuple | None = field(default=None, compare=False, repr=False)
+
+
+@lru_cache(maxsize=1)
+def _stopwords() -> frozenset[str]:
+    from nikki.ai import llm
+
+    return frozenset(llm._STOPWORDS - {"nikki"})
 
 
 def _keywords(text: str) -> set[str]:
-    """llm's keyword rules, except "nikki": that is her name to the chat
-    code but also the user's project, so a topic search must keep it."""
-    import re
-
-    from nikki.ai import llm
-
-    stop = llm._STOPWORDS - {"nikki"}
+    """Keep 'nikki' for project queries even though chat treats it as a stopword."""
+    stop = _stopwords()
     return {w.rstrip("s") for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) >= 3 and w not in stop}
+
+
+def _episode_key(content, created_at) -> tuple:
+    return ("episode", str(content or ""), float(created_at or 0.0))
+
+
+def _candidates(state, query, now, stores, limit):
+    """Use native stores only. A custom store may impose its own visibility rules."""
+    from nikki.ai.episodic_memory import EpisodicMemoryStore
+    from nikki.ai.semantic_memory import SemanticMemoryStore
+
+    db = _state_db(state)
+    if db is None:
+        return None
+    memory = getattr(state, "semantic_memory", None)
+    tables = []
+    for store_name, store, cls, table in (
+        ("fact", memory, SemanticMemoryStore, "memories"),
+        ("episode", getattr(state, "episodic_memory", None), EpisodicMemoryStore, "episodic_memories"),
+    ):
+        if stores is not None and store_name not in stores:
+            continue
+        if store is not None:
+            if type(store) is not cls or store._db is not db:
+                return None
+            store.prepare_recall()
+        tables.append(table)
+    if not tables:
+        return []
+    try:
+        return memory_fts.search(
+            db, query, stopwords=_stopwords(), tables=tables, now=now, history=memory is not None,
+            limit=max(memory_fts.DEFAULT_LIMIT, limit),
+        )
+    except Exception:
+        return None
+
+
+def _hit_key(hit):
+    if hit.table == "memories":
+        return ("memory", hit.id)
+    return _episode_key(hit.text, hit.row["created_at"])
+
+
+def _fact_item(row, older=None):
+    text = _memory_text(row)
+    ts = row.get("last_used_at") or row.get("created_at") or 0.0
+    imp = float(row.get("importance", 0.6))
+    if row.get("status") == "disputed":
+        text += f" (not settled, also {older})" if older else " (not settled)"
+        imp *= 0.5
+    elif row.get("status") == "proposed":
+        text += " (inferred, not confirmed)"
+        imp *= 0.4
+    return Recollection(text, str(row.get("kind") or "fact"), ts, key=("memory", str(row.get("id")))), imp
+
+
+def _history_item(row, historical):
+    from nikki.ai.semantic_memory import history_line
+
+    weight = (1.1 if historical else _HISTORY_WEIGHT) * float(row.get("importance", 0.6))
+    ts = row.get("ended_at") or row.get("created_at") or 0.0
+    return Recollection(history_line(row, labelled=False), "fact", ts, key=("memory", str(row.get("id")))), weight
+
+
+def _indexed_items(hits, now, historical):
+    from nikki.ai.memory_reconcile import is_active
+
+    for hit in hits:
+        row = hit.row
+        if hit.table == "episodic_memories":
+            yield Recollection(hit.text, "episode", row["created_at"], key=_hit_key(hit)), row["importance"]
+        elif is_active(row, now):
+            yield _fact_item(row, row.get("conflict_value"))
+        else:
+            yield _history_item({**row, "ended_at": row["superseded_at"] or row["expires_at"]}, historical)
 
 
 def _day_ts(day: date) -> float:
@@ -90,10 +193,7 @@ def _vector_model_name() -> str:
 
 
 def _memory_text(row: dict) -> str:
-    if row.get("kind") == "fact" and row.get("predicate"):
-        label = str(row["predicate"]).replace("_", " ")
-        return f"{label}: {row.get('value', '')}"
-    return str(row.get("content", ""))
+    return memory_fts.visible_text("memories", row)
 
 
 def _load_sqlite_vector_map(db, model: str, dim: int) -> dict[tuple[str, str], np.ndarray]:
@@ -101,7 +201,7 @@ def _load_sqlite_vector_map(db, model: str, dim: int) -> dict[tuple[str, str], n
         rows = db.query(
             "SELECT m.kind, m.predicate, m.value, m.content, mv.vec "
             "FROM memories m JOIN memory_vectors mv ON mv.memory_id = m.id "
-            "WHERE mv.model = ? AND mv.dim = ? AND m.superseded_by IS NULL",
+            "WHERE mv.model = ? AND mv.dim = ? AND m.superseded_by IS NULL AND m.subject = 'user'",
             (model, dim),
         )
     except Exception:
@@ -147,19 +247,23 @@ def search_vectors(
 ) -> list[Recollection]:
     """Query SQLite `memories` + `memory_vectors` by cosine similarity with
     in-memory `embed.relevance` fallback for unindexed or mismatched-model rows."""
-    if not (query or "").strip():
+    if not isinstance(query, str) or not query.strip() or limit <= 0:
         return []
+    query = query[:memory_fts.MAX_QUERY_CHARS]
     now = time.time() if now is None else now
     min_floor = embed.floor() if floor is None else float(floor)
     model = _vector_model_name()
     q_vec = np.asarray(embed.embed(query), dtype=np.float32)
     q_dim = int(q_vec.size)
+    parsed = memory_fts.build_query(query, _stopwords())
+    hits = memory_fts.search(db, query, tables=("memories",), stopwords=_stopwords(), now=now)
+    lexical = {_hit_key(hit): hit.relevance for hit in hits or ()}
     sql = (
         "SELECT m.id, m.kind, m.predicate, m.value, m.content, m.status, m.importance, m.created_at, m.last_used_at, "
         "mv.model AS vec_model, mv.dim AS vec_dim, mv.vec AS vec_blob "
         "FROM memories m LEFT JOIN memory_vectors mv ON mv.memory_id = m.id "
         "WHERE m.superseded_by IS NULL AND (m.expires_at IS NULL OR m.expires_at > ?) "
-        "AND m.status != 'proposed'"
+        "AND m.status != 'proposed' AND m.subject = 'user'"
     )
     params: tuple = (now,)
     if kind is not None:
@@ -171,7 +275,7 @@ def search_vectors(
     seen_texts: set[tuple[str, str]] = set()
     for row in rows:
         text = _memory_text(row)
-        if not text:
+        if not text or (parsed and parsed.phrases and not memory_fts.matches_phrases(parsed, text)):
             continue
         status = row.get("status") or "confirmed"
         sim = 0.0
@@ -183,7 +287,8 @@ def search_vectors(
         if sim < min_floor and (not blob or row.get("vec_model") != model or embed._custom is None):
             sim = max(sim, embed.relevance(query, text))
         overlap = len(_keywords(text) & wanted) if wanted else 0
-        if not overlap and sim < min_floor:
+        lex = lexical.get(("memory", str(row.get("id"))), 0.0)
+        if not overlap and sim < min_floor and lex <= 0.0:
             continue
         if status == "disputed":
             text = f"{text} (not settled)"
@@ -198,7 +303,7 @@ def search_vectors(
         age_days = max(0.0, (now - ts) / 86400.0) if ts else 365.0
         weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)
         kw_score = (overlap / len(wanted)) * weight if wanted else 0.0
-        score = max(kw_score, 0.6 * sim * weight)
+        score = max(kw_score, 0.6 * sim * weight, _FTS_WEIGHT * lex * weight)
         scored.append(Recollection(text, rec_kind, ts, round(score, 4)))
     scored.sort(key=lambda r: (-r.score, -r.ts))
     return scored[:limit]
@@ -210,65 +315,36 @@ def _is_historical_query(query: str) -> bool:
     return bool(llm._HISTORY_RE.search(query.lower()))
 
 
-def _items(state, now: float, *, historical: bool = False, said: bool = False) -> list[tuple[Recollection, float]]:
-    """(unscored Recollection, importance) for everything recall can search."""
-    items: list[tuple[Recollection, float]] = []
+def _scan_memory(state, now, historical):
+    items = []
     db = _state_db(state)
-
     memory = getattr(state, "semantic_memory", None)
     if memory is not None:
         facts = memory.facts()
         by_id = {f["id"]: f for f in facts if f.get("id")}
         for f in facts:
-            label = f["predicate"].replace("_", " ")
-            ts = f.get("last_used_at") or f.get("created_at") or 0.0
-            status = f.get("status") or "confirmed"
-            imp = float(f.get("importance", 0.6))
-            text = f"{label}: {f['value']}"
-            if status == "disputed":
-                older = by_id.get(f.get("conflicts_with"))
-                text += f" (not settled, also {older['value']})" if older else " (not settled)"
-                imp *= 0.5
-            elif status == "proposed":
-                text += " (inferred, not confirmed)"
-                imp *= 0.4
-            items.append((Recollection(text, "fact", ts), imp))
+            older = by_id.get(f.get("conflicts_with"))
+            items.append(_fact_item(f, older["value"] if older else None))
         history = getattr(memory, "history", None)
         if callable(history):
-            from nikki.ai.semantic_memory import history_line
-
-            hist_factor = 1.1 if historical else _HISTORY_WEIGHT
-            for h in history():
-                ts = h.get("ended_at") or h.get("created_at") or 0.0
-                weight = hist_factor * float(h.get("importance", 0.6))
-                items.append((Recollection(history_line(h, labelled=False), "fact", ts), weight))
+            items.extend(_history_item(h, historical) for h in history())
     elif db is not None:
         try:
             for row in db.query(
-                "SELECT kind, predicate, value, content, status, importance, created_at, last_used_at "
-                "FROM memories WHERE superseded_by IS NULL AND (expires_at IS NULL OR expires_at > ?) "
+                "SELECT id, kind, predicate, value, content, status, importance, created_at, last_used_at "
+                "FROM memories WHERE subject = 'user' AND superseded_by IS NULL AND (expires_at IS NULL OR expires_at > ?) "
                 "AND status != 'proposed' ORDER BY rowid ASC",
                 (now,),
             ):
-                ts = float(row.get("last_used_at") or row.get("created_at") or 0.0)
-                text = _memory_text(row)
-                imp = float(row.get("importance") if row.get("importance") is not None else 0.6)
-                if (row.get("status") or "confirmed") == "disputed":
-                    text += " (not settled)"
-                    imp *= 0.5
-                items.append(
-                    (
-                        Recollection(text, str(row.get("kind") or "fact"), ts),
-                        imp,
-                    )
-                )
+                items.append(_fact_item(row))
         except Exception:
             pass
 
     episodic = getattr(state, "episodic_memory", None)
     if episodic is not None:
         for e in episodic.entries_since(90 * 86400, now):
-            items.append((Recollection(str(e.get("content", "")), "episode", e.get("created_at", 0.0)), e.get("importance", 0.4)))
+            key = _episode_key(e.get("content"), e.get("created_at"))
+            items.append((Recollection(str(e.get("content", "")), "episode", e.get("created_at", 0.0), key=key), e.get("importance", 0.4)))
     elif db is not None:
         try:
             cutoff = now - 90 * 86400
@@ -278,13 +354,21 @@ def _items(state, now: float, *, historical: bool = False, said: bool = False) -
             ):
                 items.append(
                     (
-                        Recollection(str(row.get("content", "")), "episode", float(row.get("created_at") or 0.0)),
+                        Recollection(
+                            str(row.get("content", "")), "episode", float(row.get("created_at") or 0.0),
+                            key=_episode_key(row.get("content"), row.get("created_at")),
+                        ),
                         float(row.get("importance") if row.get("importance") is not None else 0.4),
                     )
                 )
         except Exception:
             pass
 
+    return items
+
+
+def _items(state, now: float, *, historical: bool = False, said: bool = False, hits=None):
+    items = _scan_memory(state, now, historical) if hits is None else list(_indexed_items(hits, now, historical))
     journal = getattr(state, "journal", None)
     if journal is not None:
         for e in journal.since(14 * 86400, now=now, kinds=_JOURNAL_KINDS):
@@ -366,13 +450,23 @@ def _reminder_items(state, now: float) -> list[tuple[Recollection, float]]:
 
 
 def recall(state, query: str, now: float | None = None, limit: int = 6, stores: tuple[str, ...] | None = None) -> list[Recollection]:
-    """The best-matching recollections for `query`, highest score first. Only
-    items sharing a keyword with the query are returned."""
+    """Rank visible memories and other stores, enforcing explicit phrases even on fallback."""
+    if not isinstance(query, str) or not query.strip() or limit <= 0:
+        return []
     now = time.time() if now is None else now
+    query = query[:memory_fts.MAX_QUERY_CHARS]
+    request = topic_request(query)
+    if request:
+        query = request.get("query", request["topic"])
     wanted = _keywords(query)
-    if not wanted:
+    parsed = memory_fts.build_query(query, _stopwords())
+    if not wanted and not parsed:
         return []
     fuzzy = embed.enabled()
+    hits = _candidates(state, query, now, stores, limit) if parsed else None
+    lexical = {_hit_key(h): h.relevance for h in hits or ()}
+    if not wanted and not lexical and not (parsed and parsed.phrases):
+        return []
     if fuzzy:
         embed_model.ensure_background()
     floor = embed.floor()
@@ -384,14 +478,22 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
             q_vec = np.asarray(embed.embed(query), dtype=np.float32)
             sqlite_vecs = _load_sqlite_vector_map(db, _vector_model_name(), int(q_vec.size))
     scored: list[Recollection] = []
-    seen_items: set[tuple[str, str]] = set()
-    for rec, importance in _items(state, now, historical=_is_historical_query(query), said=bool(stores and "said" in stores)):
+    # History labels can mention a replacement that isn't in the original
+    # row (e.g. "before PostgreSQL" matches an earlier MongoDB decision).
+    historical = _is_historical_query(query)
+    items = _items(
+        state, now, historical=historical, said=bool(stores and "said" in stores),
+        hits=None if fuzzy or historical else hits,
+    )
+    for rec, importance in items:
         if stores is not None and rec.store not in stores:
             continue
-        if (rec.store, rec.text) in seen_items:
+        if parsed and parsed.phrases and not memory_fts.matches_phrases(parsed, rec.text):
             continue
-        seen_items.add((rec.store, rec.text))
         overlap = len(_keywords(rec.text) & wanted)
+        lex = lexical.get(rec.key, 0.0)
+        if parsed and parsed.phrases and not lex:
+            lex = memory_fts.coverage(parsed, rec.text)
         sim = 0.0
         if fuzzy:
             cached_vec = sqlite_vecs.get((rec.store, rec.text)) if q_vec is not None else None
@@ -401,14 +503,20 @@ def recall(state, query: str, now: float | None = None, limit: int = 6, stores: 
                     sim = max(sim, embed.relevance(query, rec.text))
             else:
                 sim = embed.relevance(query, rec.text)
-        if not overlap and sim < floor:
+        if not overlap and sim < floor and lex <= 0.0:
             continue
         age_days = max(0.0, (now - rec.ts) / 86400.0) if rec.ts else 365.0
         weight = (0.3 + 0.7 * 0.5 ** (age_days / _RECENCY_HALF_LIFE_DAYS)) * (0.5 + importance)
-        score = max((overlap / len(wanted)) * weight, 0.6 * sim * weight)
+        kw_score = (overlap / len(wanted)) * weight if wanted else 0.0
+        score = max(kw_score, 0.6 * sim * weight, _FTS_WEIGHT * lex * weight)
         scored.append(Recollection(rec.text, rec.store, rec.ts, round(score, 4)))
     scored.sort(key=lambda r: (-r.score, -r.ts))
-    return scored[:limit]
+    distinct = {}
+    for rec in scored:
+        distinct.setdefault((rec.store, rec.text), rec)
+        if len(distinct) == limit:
+            break
+    return list(distinct.values())
 
 
 @dataclass(frozen=True)

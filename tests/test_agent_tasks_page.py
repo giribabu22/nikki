@@ -16,6 +16,8 @@ from nikki.agent.task_runner import TaskRunner
 from nikki.ui.ui_agent_tasks import AgentTasksPage, limits_text
 from test_agent_task_runner import FakeBrowser, Script, call, finish
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 SHOP = "https://shop.example.test"
 
 

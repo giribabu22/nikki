@@ -124,7 +124,12 @@ class WindowsPermissionsDialog(QDialog):
         btn_bar.addStretch()
 
         deny_all_btn = QPushButton("Essentials only")
-        deny_all_btn.setToolTip("Turns off the camera and screen viewing; keeps the rest")
+        deny_all_btn.setToolTip(
+            "Switches on only "
+            + ", ".join(permissions.PERMISSION_METADATA[k]["title"].lower()
+                        for k in permissions.PERMISSION_METADATA if k in permissions.ESSENTIAL_PERMISSIONS)
+            + ". Everything else is switched off"
+        )
         deny_all_btn.clicked.connect(self._deny_optional)
         btn_bar.addWidget(deny_all_btn)
 
@@ -145,10 +150,7 @@ class WindowsPermissionsDialog(QDialog):
 
     def _deny_optional(self) -> None:
         for key, chk in self._checkboxes.items():
-            if key in ("camera_access", "screen_inspection"):
-                chk.setChecked(False)
-            else:
-                chk.setChecked(True)
+            chk.setChecked(key in permissions.ESSENTIAL_PERMISSIONS)
 
     def _on_confirm(self) -> None:
         res = {key: chk.isChecked() for key, chk in self._checkboxes.items()}

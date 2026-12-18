@@ -19,7 +19,7 @@ from nikki.automation import ui_automation, ui_policy
 from nikki.core import audit, debug_log, settings
 from nikki.perception import win32_windows
 from nikki.interaction import tts
-from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent, outcome_of, respond
+from nikki.core.intents import ActionResult, REGISTRY, Risk, audit_intent, outcome_of, permission_refusal, respond
 
 _MAX_PLANNER_STEPS = 5
 _HANDOFF_TOOLS = frozenset({"run_task", "run_web_task"})
@@ -1202,6 +1202,17 @@ class AIPlanner:
     def execute_tool(self, tool_name: str, args: dict[str, Any]) -> ActionResult:
         """Executes a single tool through the Intent Registry or agenda/thread subsystems."""
         journal = getattr(self.state, "journal", None)
+        from nikki.agent import gateway, tool_registry
+
+        spec = tool_registry.get(tool_name)
+        if spec is not None:
+            denial = gateway.authorize(spec)
+            if denial is not None:
+                audit.record("tool", tool_name, actor="ai_planner", risk=spec.risk.value,
+                             args={}, outcome="refused", detail=denial.code)
+                self._say(denial.reason)
+                return ActionResult(intent=tool_name, ok=False, speech=denial.reason,
+                                    data={"error": denial.code, "permission": denial.permission})
 
         if tool_name == "ask_user":
             q = args.get("question", "")
@@ -1250,6 +1261,8 @@ class AIPlanner:
                                     data={"for_model": {"error": "not_available"}})
             if client.is_mcp_tool(tool_name):
                 output = client.call_tool_sync(tool_name, args)
+                if output.startswith("Action blocked:"):
+                    return ActionResult(intent=tool_name, ok=False, speech=output)
                 if output.startswith("CONFIRMATION_REQUIRED:"):
                     prompt = output.split("CONFIRMATION_REQUIRED:", 1)[1].strip()
                     if getattr(self.state, "threads", None):
@@ -1278,6 +1291,10 @@ class AIPlanner:
         matched = REGISTRY.match(command_text)
         if matched:
             intent, match_info = matched
+            refusal = permission_refusal(intent, command_text, "ai_planner")
+            if refusal is not None:
+                respond(self.state, refusal, source="ai_planner")
+                return refusal
             if intent.risk == Risk.HIGH:
                 audit_intent(intent, command_text, "ai_planner", "refused")
                 return ActionResult(intent=intent.name, ok=False, speech="This action is restricted.")
@@ -1374,6 +1391,10 @@ class AIPlanner:
     def _dispatch_matched(self, intent: Any, command_text: str, match_info: dict[str, Any]) -> ActionResult | None:
         if not intent.handler:
             return None
+        refusal = permission_refusal(intent, command_text, "ai_planner")
+        if refusal is not None:
+            respond(self.state, refusal, source="ai_planner")
+            return refusal
         from nikki.core import speech_arbiter
 
         orchestrator = getattr(self.state, "orchestrator", None)

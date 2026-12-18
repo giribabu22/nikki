@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 from nikki.agent.task_runner import _model_brief
 
 _PATH = Path(__file__).resolve().parent.parent / "scripts" / "measure_agent.py"
@@ -82,6 +84,7 @@ def test_model_sees_what_it_typed_but_history_does_not():
     assert _model_brief("browser_fill", {"ref": "e1", "text": "y" * 60}).endswith('..."' + ")")
 
 
+@pytest.mark.usefixtures("web_task_permission")
 def test_scripted_fixture_run_is_measured():
     report = measure.run_task("fixture", "scripted", None, 8, False)
     assert report.view["status"] == "completed" and report.view["verdict"] == "verified"

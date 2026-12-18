@@ -146,6 +146,44 @@ def test_auto_lets_whisper_decide_and_an_english_only_model_stays_english(stt_st
     assert english_only.kwargs["language"] == "en"
 
 
+class _PerLanguage(_Detecting):
+    def __init__(self, probabilities, heard):
+        super().__init__(probabilities)
+        self.heard = heard
+        self.asked = []
+
+    def transcribe(self, samples, **kwargs):
+        self.asked.append(kwargs["language"])
+        text, lp = self.heard[kwargs["language"]]
+        seg = SimpleNamespace(text=text, no_speech_prob=0.02, avg_logprob=lp, compression_ratio=1.2)
+        return [seg], SimpleNamespace(language=kwargs["language"])
+
+
+def test_mixed_english_heard_as_unsure_hindi_is_read_again_in_english(stt_state):
+    stt_state.setattr(stt, "STT_LANGUAGE", "en,te,hi")
+    model = _PerLanguage([("hi", 0.8), ("en", 0.15), ("te", 0.05)], {
+        "hi": ("ये लिए तुने चेख्छा सर तास्क मेनेसर", -0.95),
+        "en": ("did you check the task manager, Srinivas", -0.35),
+    })
+    assert stt._transcribe_whisper(_audio(), model) == "did you check the task manager, Srinivas"
+    assert model.asked == ["hi", "en"]
+    assert stt.last_confidence == "high"
+
+
+def test_sure_telugu_is_kept_without_a_second_pass(stt_state):
+    stt_state.setattr(stt, "STT_LANGUAGE", "en,te,hi")
+    model = _PerLanguage([("te", 0.9), ("en", 0.1)], {"te": (TELUGU, -0.3), "en": ("hello nikki", -0.2)})
+    assert stt._transcribe_whisper(_audio(), model) == TELUGU
+    assert model.asked == ["te"]
+
+
+def test_unsure_telugu_stays_telugu_when_english_is_no_clearer(stt_state):
+    stt_state.setattr(stt, "STT_LANGUAGE", "en,te,hi")
+    model = _PerLanguage([("te", 0.9), ("en", 0.1)], {"te": (TELUGU, -0.8), "en": ("how are you today", -0.75)})
+    assert stt._transcribe_whisper(_audio(), model) == TELUGU
+    assert model.asked == ["te", "en"]
+
+
 def test_a_failed_detection_falls_back_to_the_first_listed_language(stt_state):
     stt_state.setattr(stt, "STT_LANGUAGE", "hi,en")
 

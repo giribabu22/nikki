@@ -40,6 +40,7 @@ def on(monkeypatch):
     monkeypatch.setattr(rr, "router_model", lambda refresh=False: "fake")
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_tool_call_becomes_a_decision_with_its_arguments():
     d = _decide("put on something relaxing", _tool("play_music", query="relaxing"))
     assert (d.kind, d.tool, d.args) == ("tool", "play_music", {"query": "relaxing"})
@@ -49,6 +50,7 @@ def test_no_tool_call_is_chat():
     assert _decide("i had a long day", _chat).kind == "chat"
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_tool_written_as_text_is_still_read():
     fn = lambda *a: {"content": 'get_weather(city="pune")'}
     d = _decide("is it raining in pune", fn)
@@ -69,6 +71,7 @@ def test_no_router_model_means_no_decision(monkeypatch):
     assert rr.decide("play music") is None
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_the_model_offered_is_never_given_internal_or_scheduling_tools():
     names = {t["function"]["name"] for t in rr.route_tools()}
     assert "run_task" in names and "play_music" in names
@@ -216,6 +219,7 @@ def test_several_tool_calls_become_several_steps_in_order():
     assert [p.intent for p in rr.plan_all("open notepad and snap it right", d)] == ["OPEN_APP", "WINDOW_SNAP"]
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_invented_tools_are_dropped_and_steps_are_capped_at_three():
     d = _decide("x", _calls(("format_disk", {}), *[("get_weather", {"city": c}) for c in "abcd"]))
     assert d.tool == "get_weather" and len(d.steps()) == 3

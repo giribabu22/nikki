@@ -6,7 +6,8 @@ any of it.
 - morning_briefing(state): a spoken summary assembled from the *existing*
   read-only accessors on reminders.py/meetings.py, plus battery (psutil,
   same read as battery.py) and weather (info.weather_line, if
-  config.HOME_LOCATION is set). Triggered on demand via "brief me", and
+  config.HOME_LOCATION is set; with the network_lookup permission off it
+  says weather is unavailable and where to turn it on). Triggered on demand via "brief me", and
   automatically once a day by DailyAnnouncer (see below).
 - evening_recap(state): a spoken summary of what fired/got joined today,
   reading reminders.fired_today() and meetings.joined_today() -- both of
@@ -71,8 +72,12 @@ SESSION_TRACKER_FILE = DATA_DIR / "session_tracker.json"
 LONG_SESSION_FILE = DATA_DIR / "long_session.json"
 
 
+def _weather_place() -> str:
+    return HOME_LOCATION if HOME_LOCATION != _INITIAL_HOME_LOCATION else config.home_location()
+
+
 def _weather_line() -> str | None:
-    place = HOME_LOCATION if HOME_LOCATION != _INITIAL_HOME_LOCATION else config.home_location()
+    place = _weather_place()
     if not place:
         return None
     return info.weather_line(place)
@@ -127,6 +132,8 @@ def morning_briefing(state, now: datetime | None = None) -> str:
     weather_line = _weather_line()
     if weather_line:
         parts.append(f"Weather: {weather_line}.")
+    elif _weather_place() and not info.lookup_allowed():
+        parts.append(info.lookup_off_line("Weather"))
 
     battery = psutil.sensors_battery()
     if battery is not None and not battery.power_plugged and battery.percent < 30:

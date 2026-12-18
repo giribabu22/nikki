@@ -71,11 +71,24 @@ class ToolExecutor:
     ) -> str:
         """Execute a tool with permissions check, risk gating, and timeout enforcement."""
 
-        is_allowed, reason = PermissionManager.validate_tool_call(tool_name, arguments)
-        if not is_allowed:
+        def refusal() -> str:
+            try:
+                from nikki.agent import gateway
+
+                allowed, reason = PermissionManager.validate_tool_call(tool_name, arguments)
+                if allowed:
+                    denial = gateway.tool_denial(tool_name)
+                    if denial is None:
+                        return ""
+                    reason = denial.reason
+            except Exception as exc:
+                reason = f"the permission check failed ({type(exc).__name__})"
             debug_log.log("mcp", action="blocked", reason=reason, tool=tool_name)
             _audit(tool_name, arguments, None, "blocked", reason, confirmed)
             return f"Action blocked: {reason}"
+
+        if blocked := refusal():
+            return blocked
 
         risk_mode = RiskEngine.evaluate(tool_name, arguments)
 
@@ -91,6 +104,9 @@ class ToolExecutor:
                     debug_log.log("mcp", action="ui_cancelled", tool=tool_name)
                     _audit(tool_name, arguments, risk_mode, "cancelled", None, confirmed)
                     return f"Action '{tool_name}' was cancelled in the confirmation dialog."
+
+                if blocked := refusal():
+                    return blocked
 
         timeout_s = _OPERATION_TIMEOUTS.get(tool_name, _DEFAULT_TIMEOUT_S)
 

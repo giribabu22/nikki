@@ -100,6 +100,7 @@ def test_parse_ics_handles_unfolding_utc_all_day_rrule_and_cancelled():
     assert design["link"] == "https://meet.google.com/abc-defg-hij"
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_webcal_source_is_normalized_cached_and_read_only(monkeypatch):
     calendar_ics.clear_cache()
     calls = []

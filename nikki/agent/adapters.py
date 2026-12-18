@@ -137,8 +137,10 @@ LOCAL_SCHEMAS: dict[str, dict] = {
     "app_close": _fn("app_close", "Close an application window (asks first).", {"app": {"type": "string"}}, ["app"]),
     "app_controls": _fn("app_controls", "List controls in an application window.", {"window": {"type": "string"}}, ["window"]),
     "app_click": _fn(
-        "app_click", "Click a button or control in an application window.",
-        {"window": {"type": "string"}, "control": {"type": "string"}},
+        "app_click", "Click a control, or set an exact named control to a desired state and verify it.",
+        {"window": {"type": "string"}, "control": {"type": "string"},
+         "desired_state": {"type": "string", "enum": ["checked", "unchecked", "selected", "expanded", "collapsed"],
+                           "description": "Use for checkboxes, tabs, list or radio items, trees and dropdowns. Skips input if already set."}},
         ["window", "control"],
     ),
     "app_type": _fn(
@@ -422,6 +424,7 @@ class BrowserAdapter:
 
 class WindowsAdapter:
     name = "windows"
+    point_tools = frozenset({"mouse_click", "mouse_double_click", "mouse_right_click", "mouse_triple_click"})
     element_tools = frozenset({
         "app_focus", "app_close", "app_click", "app_type", "window_manage", "app_hotkey", "app_send_keys",
     })
@@ -445,6 +448,8 @@ class WindowsAdapter:
         self._client = client
         self.tools = tuple(tools)
         self.local = tuple(n for n in local if n in LOCAL_SCHEMAS)
+        self._observed_hwnd = None
+        self._observed_elements = ()
 
     def _mcp(self) -> Any:
         if self._client is None:
@@ -455,6 +460,9 @@ class WindowsAdapter:
 
     def handles(self, tool: str) -> bool:
         return tool in self.tools or tool in self.local
+
+    def provider_of(self, tool: str) -> Any:
+        return self._mcp().provider_of(tool)
 
     def tool_schemas(self, names: Optional[Iterable[str]] = None) -> list[dict]:
         wanted = list(names) if names is not None else [*self.local, *self.tools]
@@ -470,6 +478,30 @@ class WindowsAdapter:
             if schema:
                 out.append(schema)
         return out
+
+    def inspect_state(self, args) -> tuple[Optional[dict], ToolOutcome]:
+        from nikki.agent import apps
+        from nikki.agent.browser_session import AgentError
+
+        try:
+            target = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
+                                            str(args["desired_state"]), inspect_only=True)
+        except AgentError as exc:
+            return None, ToolOutcome(False, exc.message, {}, exc.code)
+        return target, ToolOutcome(True, "Located control.")
+
+    def inspect_click(self, args) -> tuple[Optional[dict], ToolOutcome]:
+        from nikki.agent import apps
+        from nikki.agent.browser_session import AgentError
+
+        try:
+            point = apps.click_target(str(args.get("window") or ""), args.get("x"), args.get("y"))
+            if self._observed_hwnd == point["hwnd"]:
+                apps.check_observed_point(point, self._observed_elements)
+        except AgentError as exc:
+            return None, ToolOutcome(False, exc.message, {}, exc.code)
+        return {**point, "role": point["control_type"], "type": point["process"],
+                "tag": "desktop_control"}, ToolOutcome(True, "Located control.")
 
     def inspect(self, window: str) -> tuple[Optional[dict], ToolOutcome]:
         from nikki.agent import apps
@@ -564,7 +596,7 @@ class WindowsAdapter:
 
                 if action.tool == "app_open":
                     data = apps.open_app(str(args.get("app") or ""))
-                    return ToolOutcome(True, f"Opened {data['app']}.", data)
+                    return ToolOutcome(True, data.get("evidence") or f"Opened {data['app']}.", data)
                 if action.tool == "app_focus":
                     data = apps.focus_app(str(args.get("app") or ""))
                     return ToolOutcome(True, f"Focused {data['app']}.", data)
@@ -577,6 +609,10 @@ class WindowsAdapter:
                     msg = summary if summary else f"Found {data['count']} control(s) in {data['window']}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_click":
+                    if "desired_state" in args:
+                        data = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
+                                                      str(args["desired_state"]), expected_target=action.control_target)
+                        return ToolOutcome(True, data["evidence"], data)
                     data = apps.app_click(str(args.get("window") or ""), str(args.get("control") or ""))
                     return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
                 if action.tool == "app_type":
@@ -628,6 +664,8 @@ class WindowsAdapter:
                 if action.tool == "app_snapshot":
                     win = str(args.get("window") or "")
                     data = apps.app_snapshot(win)
+                    self._observed_hwnd = data.get("hwnd")
+                    self._observed_elements = tuple(data.get("elements") or ())
                     return ToolOutcome(True, _snapshot_for_model(data, win), data)
                 if action.tool == "app_screenshot":
                     win = str(args.get("window") or "")
@@ -651,6 +689,12 @@ class WindowsAdapter:
                     else:
                         msg = f"Screenshot of {label} was empty."
                     return ToolOutcome(True, msg, data)
+                if action.tool in self.point_tools and action.point_target is not None:
+                    button = "right" if action.tool == "mouse_right_click" else str(args.get("button") or "left")
+                    clicks = {"mouse_double_click": 2, "mouse_triple_click": 3}.get(action.tool, args.get("clicks", 1))
+                    data = apps.mouse_click(args.get("x"), args.get("y"), button=button, clicks=clicks,
+                                            window=str(args.get("window") or ""), expected_target=action.point_target)
+                    return ToolOutcome(True, data["evidence"], data)
                 if action.tool in ("mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info"):
                     window = str(args.get("window") or "")
                     if action.tool == "screen_info":

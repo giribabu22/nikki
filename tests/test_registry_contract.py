@@ -55,7 +55,10 @@ def test_intent_lookup_tracks_registration_without_polluting_model_offers(monkey
     assert reg.tier(reg.spec_for(name), {}) == "high"
     intent = Intent(name, category="Memory")
     monkeypatch.setitem(REGISTRY._intents, name, intent)
-    assert reg.spec_for(name).permission == "personal_info"
+    assert reg.spec_for(name).permission == ""
+    from nikki.agent import gateway
+
+    assert gateway.intent_denial(intent).code == "invalid_permission"
     monkeypatch.setitem(REGISTRY._intents, name, replace(intent, risk=Risk.HIGH))
     assert reg.tier(reg.spec_for(name), {}) == "high"
     assert reg.all_specs() == original and name not in reg.names()
@@ -119,11 +122,14 @@ def test_discovery_includes_extended_specs_and_has_no_duplicates():
 
 def test_duplicate_and_invalid_declarations_are_rejected():
     row = ("example", reg.R, "none", reg.LOW)
+    with pytest.raises(ValueError, match="adapter"):
+        reg._specs("missing", [row])
     with pytest.raises(ValueError, match="example"):
         reg._specs("windows", [row, row])
     with pytest.raises(ValueError, match="example"):
         reg._merge_specs(reg._specs("windows", [row]), reg._specs("intent", [row]))
-    for bad in [("", reg.R, "none", reg.LOW), ("test", reg.R, "typo", reg.LOW),
+    for bad in [row[:3], (*row, ""), (*row, "slow", "extra"),
+                ("", reg.R, "none", reg.LOW), ("test", reg.R, "typo", reg.LOW),
                 ("test", "read", "none", reg.LOW), ("test", reg.R, "none", "low")]:
         with pytest.raises(ValueError):
             reg._specs("windows", [bad])
@@ -178,6 +184,15 @@ def test_overrides_cannot_lower_security():
     assert reg.tier(replace(read, permission="comms_send", tier_override="low"), {}) == "high"
     assert reg.tier(replace(read, action_class=ActionClass.FORBIDDEN), {}) == "forbidden"
     assert reg.tier(replace(reg.spec_for("kill_process"), tier_override="low"), {}) == "high"
+    assert reg.tier(replace(read, tier_override="typo"), {}) == "high"
+    assert reg.tier(replace(read, permission="unknown"), {}) == "high"
+    assert reg.tier(replace(read, adapter=""), {}) == "high"
+
+
+def test_missing_registration_never_inherits_the_read_command_exception(monkeypatch):
+    monkeypatch.delitem(REGISTRY._intents, "TERMINAL_EXECUTE", raising=False)
+    unknown = reg.spec_for("TERMINAL_EXECUTE")
+    assert reg.tier(unknown, {"command": "git status"}) == "high"
 
 
 def test_local_specs_ignore_metadata_in_mcp_registrations():

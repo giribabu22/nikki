@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from nikki.ai import intelligence, llm, planner
@@ -102,6 +103,7 @@ def test_wants_action_excludes_meta_chat_and_allows_file_tasks():
     assert commands._wants_action("remind me in 5 minutes to drink water") is True
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_planner_handles_dict_args_and_text_tool_calls(monkeypatch):
     monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
     state = NikkiState()

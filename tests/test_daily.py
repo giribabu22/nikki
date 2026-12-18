@@ -78,6 +78,7 @@ def test_morning_briefing_includes_weather_when_configured(monkeypatch, tmp_path
     assert "Sunny in Testville" in text
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_morning_briefing_skips_weather_when_fetch_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "meetings.json")
     monkeypatch.setattr(meetings, "_warned_no_file", True)
@@ -290,6 +291,7 @@ def test_announcer_persists_across_restarts_same_day(tmp_path):
     assert bus2.published == []
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_weather_line_is_cached_and_rejects_error_pages(monkeypatch):
     from nikki.companion import info
 

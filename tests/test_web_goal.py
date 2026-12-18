@@ -80,6 +80,7 @@ def run(monkeypatch):
     return SimpleNamespace(say=say, said=said, opened=opened, started=started, allowed=allowed)
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_site_search_opens_the_sites_own_results(run):
     name, res = run.say("open amazon and search for wireless earbuds")
     assert name == "WEB_GOAL" and res.ok
@@ -87,19 +88,31 @@ def test_a_site_search_opens_the_sites_own_results(run):
     assert run.said == ["Searching Amazon for wireless earbuds."]
 
 
-def test_a_job_on_a_site_goes_to_the_agent(run):
+def test_a_job_on_a_site_goes_to_the_agent(run, network_lookup_permission):
     name, res = run.say("go to flipkart and find the cheapest iphone 15 and tell me the price")
     assert name == "WEB_GOAL" and res.ok
     assert run.started == ["go to flipkart and find the cheapest iphone 15 and tell me the price"]
     assert run.opened == []
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_with_web_tasks_off_a_job_falls_back_to_the_sites_search(run):
     run.allowed["on"] = False
     run.say("find the cheapest iphone 15 on flipkart")
     assert run.started == []
     assert run.opened == ["https://www.flipkart.com/search?q=cheapest+iphone+15"]
     assert "Web tasks are switched off" in run.said[0]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_denied_site_lookup_neither_starts_nor_falls_back(run, enabled, monkeypatch):
+    from nikki.core import permissions
+
+    monkeypatch.setattr(permissions, "_cache", dict(permissions.DEFAULT_PERMISSIONS))
+    run.allowed["on"] = enabled
+    _, result = run.say("find the cheapest iphone 15 on flipkart")
+    assert not result.ok and result.data["permission"] == "network_lookup"
+    assert not run.started and not run.opened
 
 
 def test_opening_a_site_by_name(run):
@@ -118,7 +131,7 @@ def test_planner_web_commands_are_not_taken(run):
     ("open youtube and play lofi music", "lofi music"),
     ("youtube cat videos", "cat videos"),
 ])
-def test_youtube_plays_what_was_asked(monkeypatch, text, query):
+def test_youtube_plays_what_was_asked(monkeypatch, text, query, network_lookup_permission):
     got = []
     monkeypatch.setattr(web_actions, "open_youtube_search", lambda browser, q: got.append(q))
     monkeypatch.setattr(commands, "_action_done", lambda *a, **k: None)

@@ -88,7 +88,7 @@ def test_planner_tool_definitions_instruct_context_resolution():
     assert "conversation" in tools_by_name["set_reminder"].lower()
 
 
-def test_planner_stores_and_passes_browser_instance(chat_state):
+def test_planner_stores_and_passes_browser_instance(chat_state, network_lookup_permission):
     """AIPlanner preserves and passes the browser instance to REGISTRY dispatch paths."""
     fake_browser = MagicMock(name="FakeBrowser")
     planner = AIPlanner(chat_state, browser=fake_browser)
@@ -109,7 +109,7 @@ def test_planner_stores_and_passes_browser_instance(chat_state):
         assert mock_dispatch.call_args[1].get("browser") is fake_browser
 
 
-def test_contextual_music_request_in_conversation(chat_state, monkeypatch):
+def test_contextual_music_request_in_conversation(chat_state, monkeypatch, network_lookup_permission):
     """User talks about music, asks 'play his new song' mid-conversation,
     and Nikki resolves the artist, executes playback, and responds naturally.
     """
@@ -211,7 +211,7 @@ def test_contextual_task_reminder_in_conversation(chat_state, monkeypatch):
     assert any("proposal" in p.lower() or "reminder" in p.lower() for p in performed)
 
 
-def test_command_intents_resolve_contextual_song_defense_in_depth(chat_state, monkeypatch):
+def test_command_intents_resolve_contextual_song_defense_in_depth(chat_state, monkeypatch, network_lookup_permission):
     """When _handle_play_music is called directly with a pronoun query,
     _resolve_contextual_song resolves the artist from conversation context.
     """

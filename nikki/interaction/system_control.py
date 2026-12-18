@@ -589,7 +589,13 @@ def send_keys_to_target(target_app: str, text: str, press_enter: bool = True, *,
         win32_windows.focus_app(target_app)
         time.sleep(0.15)
     try:
-        pyautogui.write(text, interval=0.01)
+        if expected_window is None:
+            pyautogui.write(text, interval=0.01)
+        else:
+            for char in text:
+                if not still_focused():
+                    return False
+                pyautogui.write(char, interval=0.01, _pause=False)
         if press_enter:
             time.sleep(0.05)
             if expected_window is not None and not still_focused():
@@ -600,16 +606,28 @@ def send_keys_to_target(target_app: str, text: str, press_enter: bool = True, *,
         return False
 
 
-def send_hotkey(target_app: str, keys: list[str]) -> bool:
+def send_hotkey(target_app: str, keys: list[str], *, expected_window=None) -> bool:
     """Focus target app and trigger a key combination (e.g. ['ctrl', 'c'])."""
     import time
     from nikki.perception import win32_windows
 
-    if target_app:
-        win32_windows.focus_app(target_app)
+    if expected_window is not None:
+        from nikki.agent.window_guard import foreground_window
+
+        active = foreground_window()
+        if not active or (active.hwnd, active.pid) != (expected_window.hwnd, expected_window.pid):
+            if not win32_windows.focus_window(expected_window.hwnd):
+                return False
+            time.sleep(0.1)
+            active = foreground_window()
+            if not active or (active.hwnd, active.pid) != (expected_window.hwnd, expected_window.pid):
+                return False
+    elif target_app:
+        if not win32_windows.focus_app(target_app):
+            return False
         time.sleep(0.15)
     try:
-        pyautogui.hotkey(*keys)
+        pyautogui.hotkey(*keys, interval=0.04 if expected_window is not None and len(keys) > 1 else 0)
         return True
     except Exception:
         return False

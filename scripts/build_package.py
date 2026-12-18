@@ -2,6 +2,7 @@
 
 Usage:
   python scripts/build_package.py --format check
+  python scripts/build_package.py --format check --slim        # also audit dist/Nikki_Slim
   python scripts/build_package.py --format pyinstaller         # full bundle
   python scripts/build_package.py --format pyinstaller --slim  # lightweight bundle
   python scripts/build_package.py --format zip
@@ -31,6 +32,106 @@ SPEC_PATH = ROOT / "packaging" / "nikki.spec"
 MANIFEST_PATH = ROOT / "packaging" / "Package.appxmanifest"
 INNO_SCRIPT = ROOT / "packaging" / "installer.iss"
 
+SLIM_EXCLUDED_PACKAGES = (
+    "cv2",
+    "mediapipe",
+    "playwright",
+    "torch",
+    "torchaudio",
+    "torchvision",
+    "transformers",
+    "omnivoice",
+    "numba",
+    "llvmlite",
+    "jax",
+    "jaxlib",
+    "matplotlib",
+    "pandas",
+    "sklearn",
+    "PySide6.QtWebEngineCore",
+)
+SLIM_FORBIDDEN_PATHS = (
+    "cv2",
+    "mediapipe",
+    "playwright",
+    "torch",
+    "torchaudio",
+    "torchvision",
+    "transformers",
+    "omnivoice",
+    "numba",
+    "llvmlite",
+    "jax",
+    "jaxlib",
+    "matplotlib",
+    "pandas",
+    "sklearn",
+    "speech_recognition/pocketsphinx-data",
+    "PySide6/Qt6WebEngineCore.dll",
+    "PySide6/QtWebEngineProcess.exe",
+    "PySide6/translations",
+)
+SLIM_BUNDLE_BUDGET_MB = 450
+SLIM_SETUP_BUDGET_MB = 130
+
+
+def _budget_mb(env_name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(env_name, "") or default)
+    except ValueError:
+        return default
+
+
+def _tree_size(path: Path) -> int:
+    total = 0
+    for p in path.rglob("*"):
+        try:
+            if p.is_file() and not p.is_symlink():
+                total += p.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def audit_slim_bundle(dist_dir: Path) -> list[str]:
+    """Fail the slim build if a heavy package slipped in or the bundle grew past its budget."""
+    errors: list[str] = []
+    if not dist_dir.is_dir():
+        return [f"Slim bundle not found: {dist_dir}"]
+    internal = dist_dir / "_internal"
+    if not internal.is_dir():
+        internal = dist_dir
+    for rel in SLIM_FORBIDDEN_PATHS:
+        if (internal / rel).exists():
+            errors.append(f"Slim bundle contains {rel}: it must be an on-demand pack, not bundled")
+    budget = _budget_mb("NIKKI_SLIM_BUNDLE_BUDGET_MB", SLIM_BUNDLE_BUDGET_MB)
+    size_mb = _tree_size(dist_dir) / (1024 * 1024)
+    if size_mb > budget:
+        errors.append(f"Slim bundle is {size_mb:.0f} MB, over the {budget} MB budget")
+    print(f"Slim bundle size: {size_mb:.0f} MB (budget {budget} MB)")
+    return errors
+
+
+def audit_slim_setup(setup_exe: Path) -> list[str]:
+    if not setup_exe.is_file():
+        return [f"Slim installer not found: {setup_exe}"]
+    budget = _budget_mb("NIKKI_SLIM_SETUP_BUDGET_MB", SLIM_SETUP_BUDGET_MB)
+    size_mb = setup_exe.stat().st_size / (1024 * 1024)
+    print(f"Slim installer size: {size_mb:.1f} MB (budget {budget} MB)")
+    if size_mb > budget:
+        return [f"Slim installer is {size_mb:.1f} MB, over the {budget} MB budget"]
+    return []
+
+
+def _report(errors: list[str]) -> int:
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+def _slim_dist_ok(dist_dir: Path, slim: bool) -> int:
+    return _report(audit_slim_bundle(dist_dir)) if slim else 0
+
 
 def validate_packaging_files(root: Path = ROOT) -> list[str]:
     """Validate spec, MSIX manifest XML, asset/license exclusions, and required bundled files."""
@@ -52,6 +153,10 @@ def validate_packaging_files(root: Path = ROOT) -> list[str]:
                         errors.append(f"{spec_path.name} references {gpl_pkg} before excludes")
                     if gpl_pkg not in excludes_part:
                         errors.append(f"{spec_path.name} does not exclude {gpl_pkg}")
+                if spec_path == slim_spec:
+                    for heavy in SLIM_EXCLUDED_PACKAGES:
+                        if f'"{heavy}"' not in excludes_part:
+                            errors.append(f"{spec_path.name} does not exclude heavy package {heavy}")
                 for restricted in ("nikki/assets/3d/michelle", "nikki/assets/3d/clonex", "nikki/assets/3d/mira"):
                     if restricted not in txt:
                         errors.append(f"{spec_path.name} missing restricted asset filter: {restricted}")
@@ -252,6 +357,7 @@ def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = Fa
     if rc == 0:
         dist_name = "Nikki_Slim" if slim else "Nikki_App"
         populate_bundle_extras(root / "dist" / dist_name, slim=slim, portable=portable, root=root)
+        rc = _slim_dist_ok(root / "dist" / dist_name, slim)
     return rc
 
 
@@ -278,6 +384,9 @@ def build_zip(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
             return rc
     else:
         populate_bundle_extras(dist_dir, slim=slim, portable=True, root=root)
+        rc = _slim_dist_ok(dist_dir, slim)
+        if rc != 0:
+            return rc
     version_str = f"v{_get_version_str()}"
     suffix = "_Slim" if slim else ""
     out_zip = root / "dist" / f"Nikki_{version_str}{suffix}_Portable_{_platform_tag()}"
@@ -304,6 +413,9 @@ def build_targz(root: Path = ROOT, rebuild: bool = False, slim: bool = False) ->
             return rc
     else:
         populate_bundle_extras(dist_dir, slim=slim, portable=True, root=root)
+        rc = _slim_dist_ok(dist_dir, slim)
+        if rc != 0:
+            return rc
     version_str = f"v{_get_version_str()}"
     suffix = "_Slim" if slim else ""
     out_tar = root / "dist" / f"Nikki_{version_str}{suffix}_{_platform_tag()}.tar.gz"
@@ -331,6 +443,9 @@ def build_deb(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> i
             return rc
     else:
         populate_bundle_extras(dist_dir, slim=slim, portable=False, root=root)
+        rc = _slim_dist_ok(dist_dir, slim)
+        if rc != 0:
+            return rc
 
     version = _get_version_str()
     machine = platform.machine().lower()
@@ -481,6 +596,9 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
             return rc
     else:
         populate_bundle_extras(dist_dir, slim=slim, portable=False, root=root)
+        rc = _slim_dist_ok(dist_dir, slim)
+        if rc != 0:
+            return rc
     iscc = find_iscc()
     if iscc is None:
         print(
@@ -503,6 +621,8 @@ def build_inno(root: Path = ROOT, rebuild: bool = False, slim: bool = False) -> 
         base_name = "Nikki_Slim_Setup" if slim else "Nikki_Setup"
         src_exe = root / "dist" / f"{base_name}.exe"
         versioned_exe = root / "dist" / f"{base_name}_{version_str}.exe"
+        if slim and _report(audit_slim_setup(src_exe)):
+            return 1
         if src_exe.is_file():
             shutil.copy2(src_exe, versioned_exe)
             print(f"Versioned installer created at: {versioned_exe}")
@@ -565,7 +685,7 @@ def main(argv: list[str] | None = None) -> int:
         default="check",
     )
     parser.add_argument("--rebuild", action="store_true", help="Force rebuild pyinstaller binaries even if dist/Nikki exists.")
-    parser.add_argument("--slim", action="store_true", help="Build lightweight bundle (AI downloads on first run, ~250 MB).")
+    parser.add_argument("--slim", action="store_true", help="Build lightweight bundle (add-ons and models download on use); fails if it goes over its size budget.")
     args = parser.parse_args(argv)
     errors = validate_packaging_files()
     if errors:
@@ -573,6 +693,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
     if args.format == "check":
+        if args.slim and (ROOT / "dist" / "Nikki_Slim").is_dir():
+            rc = _slim_dist_ok(ROOT / "dist" / "Nikki_Slim", True)
+            if rc != 0:
+                return rc
         print("Packaging spec, MSIX manifest, Inno script, and bundle inputs validated.")
         return 0
     if args.format == "pyinstaller":

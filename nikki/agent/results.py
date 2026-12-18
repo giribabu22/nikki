@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from time import time
 
-from nikki.agent.schemas import COMMITTING, ToolOutcome, Verdict, Verification
+from nikki.agent.schemas import COMMITTING, DESKTOP_EFFECTS, ToolOutcome, Verdict, Verification
 from nikki.core.lifecycle import State, lifecycle
 from nikki.core.redact import redact_text
 
@@ -42,6 +42,9 @@ _ERRORS = {
     "cancelled": "cancelled",
     "ui_cancelled": "cancelled",
     "duplicate": "duplicate",
+    "stale_target": "stale_target",
+    "ambiguous": "ambiguous",
+    "not_found": "not_found",
     "unknown": "unknown_error",
     "element_unknown": "unknown_error",
 }
@@ -76,9 +79,13 @@ class Receipt:
     verification: str = "pending"
     attempt: int = 1
     retry_of: str = ""
+    delivered: bool | None = None
+    changed: bool | None = None
 
     def finish(self, outcome, check):
         self.completed_at = time()
+        self.delivered = outcome.data.get("delivered", outcome.data.get("sent"))
+        self.changed = outcome.data.get("changed")
         self.evidence = redact_text(check.evidence or "")[:300]
         self.verification = check.verdict.value
         error = str(outcome.error or "").strip().lower()
@@ -89,6 +96,9 @@ class Receipt:
         elif code == "cancelled":
             self.status, self.error_code = Status.CANCELLED, code
             self.summary = "The action was cancelled."
+        elif self.name in DESKTOP_EFFECTS and error in {"execution_failure", "mouse_failed", "hotkey_failed", "send_keys_failed", "unknown_delivery"}:
+            self.status, self.error_code = Status.UNVERIFIED, "unknown_delivery"
+            self.summary = "The action may have reached the app. I stopped to avoid repeating it."
         elif outcome.data.get("partial"):
             self.status, self.error_code = Status.PARTIAL, "verification_failure"
             self.summary = "Only part of the requested change was confirmed."
@@ -99,6 +109,8 @@ class Receipt:
                 "permission_denied": "I don't have permission to perform that action.",
                 "application_unavailable": "I couldn't open the requested application.",
                 "duplicate": "I stopped to avoid repeating an earlier action.",
+                "stale_target": "The target changed. I didn't click it.",
+                "ambiguous": "Several controls matched. I didn't choose between them.",
             }.get(code, "The action failed. I couldn't confirm completion.")
             if self.name == "browser_search" and error in _SEARCH_ERRORS and outcome.for_model:
                 self.summary = redact_text(outcome.for_model)[:300]
@@ -113,7 +125,10 @@ class Receipt:
             self.summary = "I attempted the action but couldn't verify the result."
         if self.status != Status.SUCCEEDED:
             self.error_details = self.summary
-            self.verification = (Verdict.UNCERTAIN if self.status in (Status.PARTIAL, Status.UNVERIFIED) else Verdict.FAILED).value
+            uncertain = self.status in (Status.PARTIAL, Status.UNVERIFIED) or (
+                self.name in DESKTOP_EFFECTS and self.status == Status.TIMED_OUT
+            )
+            self.verification = (Verdict.UNCERTAIN if uncertain else Verdict.FAILED).value
         return Verification(Verdict(self.verification), self.evidence or self.summary)
 
 
@@ -127,7 +142,7 @@ def execute(runner, adapter, action, decision, event_id, invoke, interrupt):
     if prior:
         receipt.attempt = len(prior) + 1
         receipt.retry_of = prior[0]
-        if guarded:
+        if guarded or action.tool in DESKTOP_EFFECTS:
             return receipt, ToolOutcome(False, "Already attempted", error="duplicate")
     if runner._cancel.is_set():
         return receipt, ToolOutcome(False, "Cancelled", error="cancelled")

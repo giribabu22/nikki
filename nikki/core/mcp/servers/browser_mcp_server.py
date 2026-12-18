@@ -70,6 +70,8 @@ def fetch_webpage_summary(url: str, max_chars: int = 2500) -> str:
     """Fetch a public HTTP/HTTPS webpage and return its title and readable text summary."""
     if not os_permissions.is_granted("browser_tabs"):
         return "Blocked URL: browser_tabs permission is disabled in Nikki permissions."
+    if not os_permissions.lookup_allowed():
+        return "Blocked URL: enable 'Look things up online' in Nikki Hub Settings."
     target = (url or "").strip()
     ok, reason = _check_resolved_host(target)
     if not ok:
@@ -81,6 +83,8 @@ def fetch_webpage_summary(url: str, max_chars: int = 2500) -> str:
     resp = None
     try:
         for _ in range(_MAX_REDIRECTS + 1):
+            if not os_permissions.lookup_allowed():
+                return "Blocked URL: enable 'Look things up online' in Nikki Hub Settings."
             resp = requests.get(
                 current,
                 headers=headers,

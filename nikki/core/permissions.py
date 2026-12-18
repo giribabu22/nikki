@@ -77,7 +77,12 @@ DEFAULT_PERMISSIONS: dict[str, bool] = {
     "mic_access": True,
     "camera_access": False,
     "screen_inspection": True,
+    "network_lookup": False,
 }
+
+ESSENTIAL_PERMISSIONS = frozenset({
+    "win_control", "browser_tabs", "personal_info", "files_read", "files_write", "mic_access",
+})
 
 PERMISSION_METADATA: dict[str, dict[str, str]] = {
     "win_control": {
@@ -140,6 +145,12 @@ PERMISSION_METADATA: dict[str, dict[str, str]] = {
         "icon": "🖥️",
         "category": "Vision",
     },
+    "network_lookup": {
+        "title": "Look things up online",
+        "description": "Allow weather, headlines, exchange rates, gold prices, definitions, translations, Wikipedia, time and public IP lookups. Also required for online searches, page summaries, remote calendars and update checks. Browser and calendar permissions still apply.",
+        "icon": "📡",
+        "category": "Online lookups",
+    },
 }
 
 _cache: dict[str, bool] | None = None
@@ -151,11 +162,13 @@ def get_all_permissions() -> dict[str, bool]:
     if _cache is not None:
         return dict(_cache)
     data = load_json(PERMISSIONS_FILE, default=None)
-    if isinstance(data, dict) and "permissions" in data:
+    if isinstance(data, dict) and isinstance(data.get("permissions"), dict):
         merged = dict(DEFAULT_PERMISSIONS)
-        merged.update(data["permissions"])
+        merged.update({k: v is True for k, v in data["permissions"].items() if k in DEFAULT_PERMISSIONS})
         _cache = merged
         return dict(merged)
+    if PERMISSIONS_FILE.exists():
+        return dict.fromkeys(DEFAULT_PERMISSIONS, False)
     _cache = dict(DEFAULT_PERMISSIONS)
     return dict(DEFAULT_PERMISSIONS)
 
@@ -163,7 +176,15 @@ def get_all_permissions() -> dict[str, bool]:
 def is_granted(permission_name: str) -> bool:
     """Check whether a specific OS permission is granted."""
     perms = get_all_permissions()
-    return perms.get(permission_name, False)
+    return perms.get(permission_name) is True
+
+
+def lookup_allowed() -> bool:
+    """Guard direct lookups, including callers outside intent dispatch."""
+    try:
+        return is_granted("network_lookup") is True
+    except Exception:
+        return False
 
 
 def set_permission(permission_name: str, granted: bool) -> None:

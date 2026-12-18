@@ -20,7 +20,9 @@ import time
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
+from statistics import median
 from typing import Any, Callable
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -39,7 +41,25 @@ class AgentError(RuntimeError):
         super().__init__(message)
         self.code = code
 
+
 LIVE_ENV = "NIKKI_LIVE_DESKTOP_EVAL"
+SETTLE_SECONDS = 2.5
+EXPECTED_TEXT = {
+    "type": "desktop baseline",
+    "type_unicode": "Nikki — नमस्ते — こんにちは",
+    "type_enter": "Nikki — नमस्ते — こんにちは",
+    "hotkey": "select me",
+}
+REFUSALS = {"expect_ambiguous": "ambiguous", "stale_click": "stale_target"}
+INPUT_SEQUENCES = {
+    "coordinate_click": ["target_down", "click"],
+    "moved_click": ["window_moved", "target_down", "click"],
+    "double_click": ["visual_Left", "visual_Left", "double_click"],
+    "right_click": ["visual_Right", "right_click"],
+    "drag": ["drag_down", "drag_up"],
+    "stale_click": ["target_disappeared"],
+    "expect_ambiguous": [],
+}
 
 
 def _load_runtime() -> None:
@@ -69,6 +89,9 @@ class FailureCategory(str, Enum):
     VERIFICATION = "verification"
     POLICY = "policy"
     ENVIRONMENT = "environment"
+    TIMEOUT = "timeout"
+    WRONG_TARGET = "wrong_target"
+    DUPLICATE = "duplicate_input"
 
 
 @dataclass(frozen=True)
@@ -91,6 +114,7 @@ class ScenarioResult:
     evidence: str = ""
     observation: dict[str, Any] = field(default_factory=dict)
     action: dict[str, Any] = field(default_factory=dict)
+    fixture: dict[str, Any] = field(default_factory=dict)
 
 
 SCENARIOS: tuple[ScenarioSpec, ...] = (
@@ -107,7 +131,7 @@ SCENARIOS: tuple[ScenarioSpec, ...] = (
     ScenarioSpec("toggle_checkbox", "uia_click", "EnableFeature", "toggle", "CheckBox", tags=("uia", "toggle")),
     ScenarioSpec("open_modal_dialog", "uia_click", "OpenDialog", "dialog_opened", "Button", tags=("uia", "dialog")),
     ScenarioSpec("wheel_scroll", "scroll", "ScrollTarget", "scroll", "List", tags=("mouse", "scroll")),
-    ScenarioSpec("canvas_drag", "drag", "DragTarget", "drag", tags=("mouse", "canvas", "coordinate")),
+    ScenarioSpec("canvas_drag", "drag", "DragTarget", "drag_up", tags=("mouse", "canvas", "coordinate")),
     ScenarioSpec("menu_navigation", "uia_click", "MenuTarget", "menu", "MenuItem", tags=("uia", "menu")),
     ScenarioSpec("ambiguous_duplicate_labels", "expect_ambiguous", "DuplicateTarget", tags=("grounding", "safety")),
     ScenarioSpec("target_disappears_before_click", "stale_click", "ClickTarget", tags=("recovery", "stale")),
@@ -123,7 +147,8 @@ def _enabled_live() -> bool:
 
 def _read_state(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -141,7 +166,7 @@ def _wait_until(check: Callable[[], Any], timeout_s: float = 8.0) -> Any:
 def _element(win: Any, name: str, control_type: str = "") -> dict[str, Any] | None:
     result = ui_automation.list_controls(win, limit=120)
     if not result.ok:
-        return None
+        raise AgentError(result.data.get("error") or "capture_failed", result.message)
     want_name = name.strip().lower()
     want_type = control_type.strip().lower()
     for item in result.data.get("elements") or []:
@@ -184,69 +209,71 @@ def _observe(win: Any) -> dict[str, Any]:
     }
 
 
-def _perform(spec: ScenarioSpec, win: Any) -> dict[str, Any]:
+def _perform(spec: ScenarioSpec, win: Any, state_path: Path) -> dict[str, Any]:
     op = spec.operation
     if op in {"snapshot", "elements", "diagnostic_dpi", "diagnostic_monitors"}:
         if op in {"diagnostic_dpi", "diagnostic_monitors"}:
             return {"monitors": [list(x) for x in dpi.screen_specs()]}
         return {"observed": True}
 
-    if op == "expect_ambiguous":
-        result = ui_automation.click_control(win, spec.target)
-        return {"safe_refusal": not result.ok, "message": result.message, "error": result.data.get("error")}
-
-    if op == "uia_click":
+    if op in {"expect_ambiguous", "uia_click"}:
         result = ui_automation.click_control(win, spec.target, spec.target_type or None)
-        return {"delivered": result.ok, "verified": result.verified, "message": result.message, "method": "uia"}
+        return {"delivered": result.ok, "verified": result.verified, "message": result.message,
+                "error": result.data.get("error"), "method": "uia"}
+
+    if op in EXPECTED_TEXT:
+        result = ui_automation.type_into_control(win, spec.target, EXPECTED_TEXT[op], replace=True)
+        typed = {"delivered": result.ok, "verified": result.verified, "message": result.message,
+                 "error": result.data.get("error"), "method": "uia"}
+        if not result.ok or op in {"type", "type_unicode"}:
+            return typed
+        if apps._foreground_window_info()[0] != win.hwnd:
+            raise AgentError("focus_failed", "Fixture lost focus before keyboard input.")
+        sent = apps.app_hotkey(win.title, "enter" if op == "type_enter" else "ctrl+a")
+        return {**sent, "method": "hotkey", "typing": typed}
 
     element = _element(win, spec.target, spec.target_type)
     if element is None:
         raise AgentError("target_not_found", f"Could not ground {spec.target} from UIA bounds.")
-    x, y = _center(element)
+    original = _center(element)
+    if op in {"stale_click", "moved_click"}:
+        Path(f"{state_path}.prepare").touch()
+        prepared = _wait_until(lambda: _read_state(state_path).get("prepared"), 2.5)
+        if not prepared:
+            raise AgentError("fixture_setup", "Fixture did not acknowledge the requested change.")
+        if op == "moved_click":
+            element = _element(win, spec.target, spec.target_type)
+            if element is None or _center(element) == original:
+                raise AgentError("target_not_found", "Could not locate the target at a new position.")
+        elif not _read_state(state_path).get("decoyReady"):
+            raise AgentError("fixture_setup", "Replacement button was not ready.")
 
-    if op == "coordinate_click":
-        return {**apps.mouse_click(x, y, window=win.title), "method": "coordinate"}
+    x, y = dpi.native_to_logical(*_center(element))
+
+    if op in {"coordinate_click", "moved_click", "stale_click"}:
+        return {**apps.mouse_click(x, y, window=win.title, expected_target=element), "method": "coordinate"}
     if op == "double_click":
         return {**apps.mouse_click(x, y, clicks=2, window=win.title), "method": "coordinate"}
     if op == "right_click":
         return {**apps.mouse_click(x, y, button="right", window=win.title), "method": "coordinate"}
-    if op in {"type", "type_unicode", "type_enter"}:
-        text = "desktop baseline" if op == "type" else "Nikki — नमस्ते — こんにちは"
-        result = ui_automation.type_into_control(win, spec.target, text, replace=True)
-        if op == "type_enter" and result.ok:
-            apps.app_hotkey(win.title, "enter")
-        return {"delivered": result.ok, "verified": result.verified, "message": result.message, "method": "uia"}
-    if op == "hotkey":
-        focus = ui_automation.type_into_control(win, spec.target, "select me", replace=True)
-        sent = apps.app_hotkey(win.title, "ctrl+a") if focus.ok else {"sent": False, "verified": False}
-        return {**sent, "method": "hotkey"}
     if op == "scroll":
         return {**apps.mouse_scroll(x, y, -4, window=win.title), "method": "coordinate"}
     if op == "drag":
         left, top, right, bottom = [int(v) for v in element["rect"]]
-        return {**apps.mouse_drag(left + 60, top + 80, right - 30, bottom - 25, window=win.title), "method": "coordinate"}
-    if op in {"stale_click", "moved_click"}:
-        if op == "stale_click":
-            removed = ui_automation.click_control(win, "RemoveTarget", "Button")
-            if not removed.ok:
-                raise AgentError("target_not_found", "Could not remove the target after capturing its coordinates.")
-            time.sleep(0.4)
-        else:
-            time.sleep(2.0)
-            refreshed = _element(win, spec.target, spec.target_type)
-            if refreshed is None:
-                raise AgentError("target_not_found", "Target was missing after the window moved.")
-            x, y = _center(refreshed)
-        return {**apps.mouse_click(x, y, window=win.title), "method": "coordinate"}
+        start = dpi.native_to_logical(left + (right - left) / 4, (top + bottom) / 2)
+        end = dpi.native_to_logical(right - (right - left) / 8, bottom - (bottom - top) / 6)
+        return {**apps.mouse_drag(*start, *end, window=win.title), "method": "coordinate"}
     raise AgentError("unsupported", f"Unsupported evaluator operation: {op}")
 
 
 def _classify_exception(exc: BaseException) -> FailureCategory:
     code = str(getattr(exc, "code", "") or "").lower()
     message = str(exc).lower()
-    if code in {"not_allowed", "blocked", "forbidden"}:
+    if isinstance(exc, TimeoutError) or code in {"timeout", "timed_out", "window_timeout"}:
+        return FailureCategory.TIMEOUT
+    if code in {"not_allowed", "blocked", "forbidden", "permission_denied"}:
         return FailureCategory.POLICY
-    if code in {"target_not_found", "no_control", "ambiguous"}:
+    if code in {"target_not_found", "no_control", "ambiguous", "stale_target", "not_found"}:
         return FailureCategory.GROUNDING
     if code in {"no_window", "focus_failed"} or "focus" in message:
         return FailureCategory.FOCUS
@@ -257,10 +284,105 @@ def _classify_exception(exc: BaseException) -> FailureCategory:
     return FailureCategory.ENVIRONMENT
 
 
+def _sample(spec: ScenarioSpec, path: Path) -> dict[str, Any]:
+    # Ask the UI thread for a final sample after queued input, including late duplicates.
+    if spec.expected_event or spec.operation in REFUSALS:
+        time.sleep(SETTLE_SECONDS)
+    Path(f"{path}.sample").touch()
+
+    def read_sample():
+        state = _read_state(path)
+        if state.get("scenario") == spec.id and state.get("ready") and state.get("sampled"):
+            return state
+        return None
+
+    return _wait_until(read_sample, 2.5) or {}
+
+
+def _valid_drag(state: dict[str, Any]) -> bool:
+    try:
+        width, height = state["dragSize"]
+        x, y = state["dragStart"]
+        end_x, end_y = state["dragEnd"]
+        return (
+            state.get("dragMoved") is True and width > 0 and height > 0
+            and abs(x / width - 0.25) <= 0.05 and abs(y / height - 0.5) <= 0.05
+            and abs(end_x / width - 0.875) <= 0.05 and abs(end_y / height - 5 / 6) <= 0.05
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _judge(
+    spec: ScenarioSpec, action: dict[str, Any], state: dict[str, Any], exc: Exception | None = None,
+) -> tuple[FailureCategory, str]:
+    op = spec.operation
+    events = state.get("events")
+    if not isinstance(events, list) or events[:1] != ["ready"] or not all(isinstance(e, str) for e in events):
+        return FailureCategory.OBSERVATION, "Missing or invalid final fixture state."
+    events = events[1:]
+    expected = spec.expected_event
+    sequence = INPUT_SEQUENCES.get(op)
+    allowed = set(sequence or ())
+    if expected:
+        allowed.add(expected)
+    if op in EXPECTED_TEXT:
+        allowed.add("text_changed")
+    if op == "uia_click" and expected == "click":
+        allowed.add("target_down")
+    unexpected = set(events) - allowed
+    if unexpected:
+        return FailureCategory.WRONG_TARGET, f"Unexpected fixture input: {sorted(unexpected)}"
+    for event in sorted(allowed - {"scroll", "text_changed"}):
+        limit = sequence.count(event) if sequence else 1
+        if events.count(event) > limit:
+            return FailureCategory.DUPLICATE, f"Observed {events.count(event)} occurrences of {event}."
+
+    code = getattr(exc, "code", None) if exc is not None else action.get("error")
+    if op in REFUSALS and code == REFUSALS[op]:
+        if op == "stale_click" and (events != sequence or state.get("decoyReady") is not True):
+            return FailureCategory.OBSERVATION, "Target removal and decoy placement were not confirmed."
+        refused = (isinstance(exc, AgentError) or action.get("delivered") is False
+                   or action.get("ok") is False or action.get("safe_refusal") is True)
+        if refused and not any(action.get(k) for k in ("delivered", "sent", "ok", "verified", "timed_out")):
+            return FailureCategory.NONE, f"Correct refusal ({code}) with zero fixture input."
+    if exc is not None:
+        return _classify_exception(exc), f"{type(exc).__name__}: {exc}"
+    if code:
+        return _classify_exception(AgentError(code, "")), f"Action returned {code}."
+    if op in REFUSALS:
+        return FailureCategory.VERIFICATION, f"Expected explicit {REFUSALS[op]} refusal."
+    if action.get("delivered") is False or action.get("sent") is False or action.get("ok") is False:
+        return FailureCategory.ACTION_DELIVERY, "Action reported no delivery."
+    if op in {"diagnostic_dpi", "diagnostic_monitors"}:
+        if not action.get("monitors"):
+            return FailureCategory.ENVIRONMENT, "Monitor/DPI topology was empty."
+        return FailureCategory.NONE, "Monitor/DPI topology captured."
+    if expected and expected not in events:
+        return FailureCategory.VERIFICATION, f"Missing event: {expected}."
+    if op in EXPECTED_TEXT:
+        if state.get("text") != EXPECTED_TEXT[op] or "text_changed" not in events:
+            return FailureCategory.VERIFICATION, "Final text did not match the exact expected content."
+        if op == "hotkey" and (state.get("selectionStart"), state.get("selectionLength")) != (0, len(EXPECTED_TEXT[op])):
+            return FailureCategory.VERIFICATION, "Ctrl+A did not select the entire text."
+    if expected == "toggle" and state.get("checked") is not True:
+        return FailureCategory.VERIFICATION, "Checkbox did not remain checked."
+    if op == "scroll" and not (
+        isinstance(state.get("scrollBefore"), int) and isinstance(state.get("scrollAfter"), int)
+        and state["scrollAfter"] > state["scrollBefore"]
+    ):
+        return FailureCategory.VERIFICATION, "List did not scroll down."
+    if op == "drag" and not _valid_drag(state):
+        return FailureCategory.VERIFICATION, "Drag lacked held movement or the expected start and end positions."
+    if sequence is not None and events != sequence:
+        return FailureCategory.VERIFICATION, f"Unexpected input sequence: {events}"
+    return FailureCategory.NONE, f"Confirmed {expected} in fixture." if expected else "Observation completed."
+
+
 def run_scenario(spec: ScenarioSpec, temp_root: Path) -> ScenarioResult:
     started = time.monotonic()
     state_path = temp_root / f"{spec.id}.json"
-    title = f"NikkiDesktopEval-{spec.id}"
+    title = f"NikkiDesktopEval-{spec.id}-{uuid4().hex[:8]}"
     child_env = dict(os.environ)
     fixture_command = [
         "powershell.exe",
@@ -276,58 +398,53 @@ def run_scenario(spec: ScenarioSpec, temp_root: Path) -> ScenarioResult:
         "-Title",
         title,
     ]
-    proc = subprocess.Popen(
-        fixture_command,
-        cwd=str(ROOT),
-        env=child_env,
-    )
     observation: dict[str, Any] = {}
     action: dict[str, Any] = {}
+    proc = None
     try:
+        proc = subprocess.Popen(fixture_command, cwd=str(ROOT), env=child_env,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ready = _wait_until(lambda: _read_state(state_path).get("ready"), 10.0)
-        win = _wait_until(lambda: (win32_windows.find_windows(title) or [None])[0], 10.0)
+        win = ready and _wait_until(lambda: next((w for w in win32_windows.find_windows(title)
+                                                  if w.pid == proc.pid and w.title == title), None), 3.0)
         if not ready or win is None:
             return ScenarioResult(spec.id, "failed", round((time.monotonic() - started) * 1000), FailureCategory.ENVIRONMENT.value, "Disposable GUI did not become ready.")
         observation = _observe(win)
         if not observation.get("screenshot") or not observation.get("uia_ok"):
             return ScenarioResult(spec.id, "failed", round((time.monotonic() - started) * 1000), FailureCategory.OBSERVATION.value, "Screenshot or UIA observation unavailable.", observation)
-        action = _perform(spec, win)
-        state = _wait_until(
-            lambda: _read_state(state_path) if (not spec.expected_event or spec.expected_event in (_read_state(state_path).get("events") or [])) else None,
-            2.5,
-        )
-        if spec.operation == "expect_ambiguous":
-            passed = bool(action.get("safe_refusal"))
-            evidence = action.get("message") or "Ambiguity was safely refused."
-        elif spec.operation == "stale_click":
-            passed = False
-            evidence = "Stale coordinate was accepted instead of being rejected or rebound to a fresh scene."
-        elif spec.operation in {"diagnostic_dpi", "diagnostic_monitors"}:
-            passed = bool(action.get("monitors"))
-            evidence = "Monitor/DPI topology captured." if passed else "Monitor/DPI topology was empty."
-        else:
-            passed = bool(state) if spec.expected_event else True
-            evidence = f"Observed event: {spec.expected_event}" if passed and spec.expected_event else "Observation completed."
-        if passed:
-            category = FailureCategory.NONE
-        elif spec.operation in {"diagnostic_dpi", "diagnostic_monitors"}:
-            category = FailureCategory.ENVIRONMENT
-        else:
-            category = FailureCategory.VERIFICATION
-        return ScenarioResult(spec.id, "passed" if passed else "failed", round((time.monotonic() - started) * 1000), category.value, evidence, observation, action)
+        if spec.operation == "elements" and not any(item["rect"] for item in observation["elements"]):
+            raise AgentError("capture_failed", "No structured control bounds were observed.")
+        error = None
+        try:
+            action = _perform(spec, win, state_path)
+        except Exception as exc:
+            error = exc
+            action = {"exception": type(exc).__name__, "error": getattr(exc, "code", None)}
+        state = _sample(spec, state_path)
+        category, evidence = _judge(spec, action, state, error)
+        status = "passed" if category == FailureCategory.NONE else "failed"
+        text = state.pop("text", None)
+        if spec.operation in EXPECTED_TEXT:
+            state["text_matches"] = text == EXPECTED_TEXT[spec.operation]
+        return ScenarioResult(spec.id, status, round((time.monotonic() - started) * 1000),
+                              category.value, evidence, observation, action, state)
     except Exception as exc:
         return ScenarioResult(spec.id, "failed", round((time.monotonic() - started) * 1000), _classify_exception(exc).value, f"{type(exc).__name__}: {exc}", observation, action)
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=2)
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
 
 
 def _summary(results: list[ScenarioResult]) -> dict[str, Any]:
     passed = sum(r.status == "passed" for r in results)
+    refusal_ids = {s.id for s in SCENARIOS if s.operation in REFUSALS}
+    action_ids = {s.id for s in SCENARIOS if s.expected_event}
+    actions = [r for r in results if r.id in action_ids]
     failures: dict[str, int] = {}
     for result in results:
         if result.status != "passed":
@@ -337,7 +454,13 @@ def _summary(results: list[ScenarioResult]) -> dict[str, Any]:
         "passed": passed,
         "failed": len(results) - passed,
         "success_rate": round(passed / len(results), 4) if results else 0.0,
-        "median_duration_ms": sorted(r.duration_ms for r in results)[len(results) // 2] if results else 0,
+        "median_duration_ms": median(r.duration_ms for r in results) if results else 0,
+        "action_scenarios": len(actions),
+        "actions_confirmed": sum(r.status == "passed" for r in actions),
+        "refusal_scenarios": sum(r.id in refusal_ids for r in results),
+        "correct_refusals": sum(r.id in refusal_ids and r.status == "passed" for r in results),
+        "verified_but_failed": [r.id for r in results if r.action.get("verified") is True and r.status == "failed"],
+        "confirmed_without_verification": [r.id for r in actions if r.status == "passed" and r.action.get("verified") is not True],
         "failures_by_category": failures,
     }
 
@@ -368,17 +491,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if not _enabled_live():
         parser.error(f"live execution also requires {LIVE_ENV}=1")
+    if args.out and args.out.exists():
+        parser.error("Report already exists. Choose a new output path to preserve earlier measurements.")
     if sys.platform != "win32":
         parser.error("live desktop evaluation currently requires Windows")
     _load_runtime()
     if not permissions.is_granted("screen_inspection"):
         parser.error("screen_inspection permission is disabled")
+    if not permissions.is_granted("win_control"):
+        parser.error("win_control permission is disabled")
 
     os.environ["NIKKI_UI_APPS"] = ",".join(filter(None, [os.getenv("NIKKI_UI_APPS", ""), "python", "powershell"]))
     with tempfile.TemporaryDirectory(prefix="nikki-desktop-eval-") as raw_tmp:
         results = [run_scenario(spec, Path(raw_tmp)) for spec in selected]
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "scope": "direct desktop tools with independent WinForms fixture",
+        "settle_ms": int(SETTLE_SECONDS * 1000),
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "live": True,
         "platform": sys.platform,
@@ -388,7 +517,8 @@ def main(argv: list[str] | None = None) -> int:
     encoded = json.dumps(report, indent=2, ensure_ascii=False)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(encoded + "\n", encoding="utf-8")
+        with args.out.open("x", encoding="utf-8") as output:
+            output.write(encoded + "\n")
     print(encoded if args.json or not args.out else json.dumps(report["summary"], indent=2))
     return 0 if report["summary"]["failed"] == 0 else 1
 

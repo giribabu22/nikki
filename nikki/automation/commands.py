@@ -44,7 +44,7 @@ def _config_owner_name() -> str:
     return config.owner_name()
 from nikki.ai.semantic_memory import extract_passive_facts, passive_memory_enabled
 from nikki.core.state import NikkiState
-from nikki.core.intents import ActionResult, REGISTRY, _note_action, audit_intent, outcome_of, respond, Risk
+from nikki.core.intents import ActionResult, REGISTRY, _note_action, audit_intent, outcome_of, permission_refusal, respond, Risk
 from nikki.automation import active_context, command_intents, learning_intents, planning_intents, web_goal
 from nikki.agent import intents as agent_intents
 
@@ -1363,6 +1363,10 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
                         tts.say("The request changed. Please ask again.")
                         return "no"
                     request["approved_question"] = thread.question
+                refusal = permission_refusal(intent, orig_text, source, confirmed=True)
+                if refusal is not None:
+                    respond(state, refusal, source=source)
+                    return "no"
                 res = intent.handler(state, orig_text, browser=browser, match_info=match_info, source=source, **request)
                 audit_intent(intent, orig_text, source, outcome_of(res), confirmed=True)
                 if intent.risk == Risk.HIGH:
@@ -2110,6 +2114,10 @@ def _continue_open_work(state: NikkiState, spoken_text: str, text: str, browser:
     intent = REGISTRY.get("WORK_CONTINUE")
     if intent is None:
         return False
+    refusal = permission_refusal(intent, spoken_text, source)
+    if refusal is not None:
+        respond(state, refusal, source=source)
+        return True
     with _trace_scope(state, f"I picked your work back up because you said {speech_arbiter.quote_snippet(spoken_text)}.",
                       source="work_state"):
         intent.handler(state, spoken_text, match_info=found, browser=browser, source=source)
@@ -2576,6 +2584,14 @@ def handle(
     matched_live = REGISTRY.match(text)
     live_name = matched_live[0].name if (matched_live is not None and not _keyword_overreach(text)) else ""
     if live_name:
+        from nikki.agent import tool_registry
+
+        if (tool_registry.intent_permission(live_name) == "network_lookup"
+                or live_name in tool_registry.ONLINE_SEARCH_TOOLS):
+            refusal = permission_refusal(matched_live[0], spoken_text, source)
+            if refusal is not None:
+                respond(state, refusal, source=source)
+                return
         if (streaming_clause and live_name in _IMMEDIATE_STREAM_INTENTS) or (
             not streaming_clause and (live_name in _LIVE_AGENT_INTENTS or live_name in _PREFERENCE_INTENTS)
         ):

@@ -21,7 +21,7 @@ from nikki.perception import audio_level, proactive_vision as pv
 from nikki.ui.ui_app_window import NikkiAppWindow
 
 
-def test_calendar_ics_blocks_ssrf_and_respects_personal_info(monkeypatch):
+def test_calendar_ics_blocks_ssrf_and_respects_personal_info(monkeypatch, network_lookup_permission):
     calendar_ics.clear_cache()
     calls = []
     monkeypatch.setattr(calendar_ics.requests, "get", lambda *a, **k: calls.append(a) or SimpleNamespace(text="", status_code=200, raise_for_status=lambda: None))

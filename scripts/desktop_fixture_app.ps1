@@ -11,6 +11,10 @@ $script:State = [ordered]@{
     scenario = $Scenario
     ready = $false
     events = [System.Collections.ArrayList]::new()
+    sampled = $false
+    dragStart = $null
+    dragEnd = $null
+    dragMoved = $false
     text = ""
     checked = $false
     selected = "Alpha"
@@ -52,6 +56,7 @@ $click.Name = "ClickTarget"
 $click.AccessibleName = "ClickTarget"
 $click.Location = [System.Drawing.Point]::new(18, 78)
 $click.Size = [System.Drawing.Size]::new(125, 36)
+$click.Add_MouseDown({ Save-State "target_down" })
 $click.Add_Click({ Save-State "click" })
 $form.Controls.Add($click)
 
@@ -63,6 +68,7 @@ $visual.TextAlign = "MiddleCenter"
 $visual.BackColor = [System.Drawing.Color]::LightBlue
 $visual.Location = [System.Drawing.Point]::new(165, 78)
 $visual.Size = [System.Drawing.Size]::new(140, 36)
+$visual.Add_MouseDown({ param($sender, $event) Save-State "visual_$($event.Button)" })
 $visual.Add_DoubleClick({ Save-State "double_click" })
 $visual.Add_MouseClick({ param($sender, $event) if ($event.Button -eq "Right") { Save-State "right_click" } })
 $form.Controls.Add($visual)
@@ -117,7 +123,25 @@ $dragLabel.Text = "DragTarget"
 $dragLabel.Location = [System.Drawing.Point]::new(72, 12)
 $dragLabel.AutoSize = $true
 $drag.Controls.Add($dragLabel)
-$drag.Add_MouseUp({ Save-State "drag" })
+$drag.Add_MouseDown({
+    param($sender, $event)
+    if ($event.Button -ne "Left") { return }
+    $script:State.dragStart = @($event.X, $event.Y)
+    Save-State "drag_down"
+})
+$drag.Add_MouseMove({
+    param($sender, $event)
+    $start = $script:State.dragStart
+    if ($start -and $event.Button -eq "Left" -and ($event.X -ne $start[0] -or $event.Y -ne $start[1])) {
+        $script:State.dragMoved = $true
+    }
+})
+$drag.Add_MouseUp({
+    param($sender, $event)
+    if ($event.Button -ne "Left") { return }
+    $script:State.dragEnd = @($event.X, $event.Y)
+    Save-State "drag_up"
+})
 $form.Controls.Add($drag)
 
 $dialogButton = [System.Windows.Forms.Button]::new()
@@ -127,7 +151,6 @@ $dialogButton.AccessibleName = "OpenDialog"
 $dialogButton.Location = [System.Drawing.Point]::new(326, 78)
 $dialogButton.Size = [System.Drawing.Size]::new(110, 36)
 $dialogButton.Add_Click({
-    Save-State "dialog_opened"
     $dialog = [System.Windows.Forms.Form]::new()
     $dialog.Text = "Fixture Dialog"
     $dialog.ClientSize = [System.Drawing.Size]::new(260, 110)
@@ -137,7 +160,8 @@ $dialogButton.Add_Click({
     $ok.Location = [System.Drawing.Point]::new(80, 45)
     $ok.Add_Click({ $dialog.Close() })
     $dialog.Controls.Add($ok)
-    $dialog.Show($form)
+    $dialog.Add_Shown({ Save-State "dialog_opened" })
+    [void]$dialog.ShowDialog($form)
 })
 $form.Controls.Add($dialogButton)
 
@@ -164,39 +188,56 @@ if ($Scenario -eq "ambiguous_duplicate_labels") {
     $dup1.Text = "DuplicateTarget"
     $dup1.Location = [System.Drawing.Point]::new(326, 128)
     $dup1.Size = [System.Drawing.Size]::new(105, 32)
+    $dup1.Add_MouseDown({ Save-State "duplicate_down" })
     $dup1.Add_Click({ Save-State "duplicate_1" })
     $form.Controls.Add($dup1)
     $dup2 = [System.Windows.Forms.Button]::new()
     $dup2.Text = "DuplicateTarget"
     $dup2.Location = [System.Drawing.Point]::new(438, 128)
     $dup2.Size = [System.Drawing.Size]::new(105, 32)
+    $dup2.Add_MouseDown({ Save-State "duplicate_down" })
     $dup2.Add_Click({ Save-State "duplicate_2" })
     $form.Controls.Add($dup2)
 }
 
-if ($Scenario -eq "target_disappears_before_click") {
-    $removeButton = [System.Windows.Forms.Button]::new()
-    $removeButton.Text = "RemoveTarget"
-    $removeButton.Name = "RemoveTarget"
-    $removeButton.AccessibleName = "RemoveTarget"
-    $removeButton.Location = [System.Drawing.Point]::new(326, 128)
-    $removeButton.Size = [System.Drawing.Size]::new(110, 32)
-    $removeButton.Add_Click({ $form.Controls.Remove($click); $click.Dispose(); Save-State "target_disappeared" })
-    $form.Controls.Add($removeButton)
-}
-
-if ($Scenario -eq "window_moves_before_click") {
-    $timer = [System.Windows.Forms.Timer]::new()
-    $timer.Interval = 1400
-    $timer.Add_Tick({
+$timer = [System.Windows.Forms.Timer]::new()
+$timer.Interval = 75
+$timer.Add_Tick({
+    if (-not $script:State.prepared -and [System.IO.File]::Exists("$StatePath.prepare")) {
+        $script:State.prepared = $true
+        if ($Scenario -eq "target_disappears_before_click") {
+            $decoy = [System.Windows.Forms.Button]::new()
+            $decoy.Text = "Decoy"
+            $decoy.Bounds = $click.Bounds
+            $decoy.Add_MouseDown({ Save-State "decoy_down" })
+            $decoy.Add_Click({ Save-State "decoy_click" })
+            $decoy.Add_KeyDown({ Save-State "decoy_key" })
+            $form.Controls.Remove($click)
+            $click.Dispose()
+            $form.Controls.Add($decoy)
+            $script:State.decoyReady = $decoy.Visible -and $click.IsDisposed
+            Save-State "target_disappeared"
+        } elseif ($Scenario -eq "window_moves_before_click") {
+            $form.Location = [System.Drawing.Point]::new(430, 210)
+            Save-State "window_moved"
+        }
+    }
+    if ([System.IO.File]::Exists("$StatePath.sample")) {
         $timer.Stop()
-        $form.Location = [System.Drawing.Point]::new(430, 210)
-        Save-State "window_moved"
-    })
+        $script:State.selectionStart = $entry.SelectionStart
+        $script:State.selectionLength = $entry.SelectionLength
+        $script:State.scrollAfter = $list.TopIndex
+        $script:State.dragSize = @($drag.ClientSize.Width, $drag.ClientSize.Height)
+        $script:State.sampled = $true
+        Save-State
+    }
+})
+$form.Add_Shown({
+    $script:State.scrollBefore = $list.TopIndex
+    $script:State.ready = $true
+    Save-State "ready"
     $timer.Start()
-}
-
-$form.Add_Shown({ $script:State.ready = $true; Save-State "ready" })
+})
 $shutdown = [System.Windows.Forms.Timer]::new()
 $shutdown.Interval = 30000
 $shutdown.Add_Tick({ $shutdown.Stop(); $form.Close() })

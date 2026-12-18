@@ -201,7 +201,7 @@ def test_scroll_hover_wait_and_windows_tools_are_verified(v):
 
     assert v.step(wact("list_windows"), ok(windows=["notepad"]), ActionClass.READ).verdict == Verdict.VERIFIED
     assert v.step(wact("app_inspect", window="notepad"), ok(summary="Editor"), ActionClass.READ).verdict == Verdict.VERIFIED
-    assert v.step(wact("window_manage", app="notepad", action="snap", side="left"), ok(app="notepad", action="snap"), ActionClass.NAVIGATE).verdict == Verdict.VERIFIED
+    assert v.step(wact("window_manage", app="notepad", action="snap", side="left"), ok(app="notepad", action="snap"), ActionClass.NAVIGATE).verdict == Verdict.UNCERTAIN
     assert v.step(wact("app_hotkey", window="notepad", keys=["ctrl", "s"]), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
     assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=True), ActionClass.INPUT).verdict == Verdict.UNCERTAIN
     assert v.step(wact("app_send_keys", window="notepad", text="hello"), ok(window="notepad", sent=False), ActionClass.INPUT).verdict == Verdict.FAILED
@@ -218,12 +218,12 @@ def test_app_hotkey_and_send_keys_honor_verified_flag(v):
         return AgentAction("windows", tool, args)
 
     res_ok = v.step(
-        wact("app_hotkey", window="notepad", keys=["ctrl", "s"]),
-        ok(window="notepad", verified=True, evidence="Foreground window changed after input."),
+        wact("app_hotkey", window="notepad", keys=["ctrl", "c"]),
+        ok(window="notepad", verified=True, evidence="Clipboard contents changed."),
         ActionClass.CONSEQUENTIAL,
     )
     assert res_ok.verdict == Verdict.VERIFIED
-    assert "Foreground window" in res_ok.evidence
+    assert "Clipboard contents" in res_ok.evidence
 
     res_unverified = v.step(
         wact("app_hotkey", window="notepad", keys=["ctrl", "c"]),

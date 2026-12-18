@@ -96,7 +96,8 @@ def test_unknown_tools_are_treated_as_destructive():
 
 
 def test_permissions_gate_by_the_spec():
-    assert reg.allowed("get_weather", {})
+    assert not reg.allowed("get_weather", {})
+    assert reg.allowed("get_weather", {"network_lookup": True})
     assert not reg.allowed("kill_process", {"win_control": False})
     assert reg.allowed("kill_process", {"win_control": True})
     assert not reg.allowed("browser_click", {"browser_agent": False})
@@ -131,6 +132,9 @@ def test_the_planner_does_not_offer_tools_whose_switch_is_off(monkeypatch):
     base.update(personal_info=False, win_control=False)
     offered = {t["function"]["name"] for t in planner.tool_definitions("")}
     assert "set_reminder" not in offered and "focus_window" not in offered
+    assert "get_weather" not in offered
+    base.update(network_lookup=True)
+    offered = {t["function"]["name"] for t in planner.tool_definitions("")}
     assert "get_weather" in offered
 
 

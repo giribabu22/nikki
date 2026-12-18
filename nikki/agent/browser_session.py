@@ -1262,10 +1262,13 @@ class AgentBrowser:
 
     async def search(self, query: str) -> dict:
         from urllib.parse import quote_plus
+        from nikki.core.permissions import lookup_allowed
 
         q = str(query or "").strip()
         if not q:
             raise AgentError("empty_query", "Search for what?")
+        if not lookup_allowed():
+            raise AgentError("permission_denied", "Enable 'Look things up online' in Nikki Hub Settings.")
         from nikki.agent import search as web_search
 
         cfg = web_search.load_config()
@@ -1285,6 +1288,8 @@ class AgentBrowser:
                     cfg.provider,
                     exc.message,
                 )
+        if not lookup_allowed():
+            raise AgentError("permission_denied", "Enable 'Look things up online' in Nikki Hub Settings.")
         engine = self.search_url.replace("{q}", quote_plus(q))
         where = await self.open(engine)
         links = await self.page().evaluate(page_scripts.LINKS_JS)

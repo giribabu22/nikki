@@ -26,7 +26,8 @@ def test_respond_uses_nikkis_actual_mood(monkeypatch):
     assert said == [("Hi.", "playful")]
 
 
-def test_a_crashing_handler_is_not_silent(monkeypatch):
+def test_a_crashing_handler_is_not_silent(monkeypatch, reviewed_intents):
+    reviewed_intents("BOOM")
     said = _speech(monkeypatch)
     reg = IntentRegistry()
 

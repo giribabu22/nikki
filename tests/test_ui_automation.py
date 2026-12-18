@@ -8,6 +8,7 @@ helper thread's deadline/recovery."""
 import contextlib
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -70,6 +71,7 @@ class Control:
         self.parent = None
         self.children = []
         self.patterns = patterns
+        self._runtime_id = (id(self),)
         for child in children:
             self.add(child)
 
@@ -83,6 +85,9 @@ class Control:
 
     def GetParentControl(self):
         return self.parent
+
+    def GetRuntimeId(self):
+        return self._runtime_id
 
 
 class FakeUIA:
@@ -161,6 +166,28 @@ def _fast_and_fresh(monkeypatch):
     if ui._helper is not None:
         ui._helper.stop()
     ui._helper = None
+
+
+def test_retiring_helper_discards_queued_input(monkeypatch):
+    Desk(monkeypatch, Control("Window"))
+    started, release = threading.Event(), threading.Event()
+    helper = ui._Helper()
+
+    def blocked():
+        started.set()
+        return release.wait(3)
+
+    running = helper.submit(blocked)
+    try:
+        assert started.wait(1)
+        click = Mock()
+        queued = helper.submit(click)
+        helper.stop()
+        assert queued.cancelled()
+    finally:
+        release.set()
+    assert running.result(timeout=1)
+    click.assert_not_called()
 
 
 def test_list_controls_keeps_named_actionable_controls(monkeypatch):
@@ -504,6 +531,86 @@ def test_newline_differences_still_verify(monkeypatch):
     vp = RichEdit("")
     Desk(monkeypatch, Control("Window", "w", [Control("Document", "Text editor", Value=vp)]))
     assert ui.type_into_control("notepad", None, "a\nb").verified
+
+
+def test_trailing_newlines_are_part_of_typed_text():
+    assert ui._same_text("文\r\n", "文\n")
+    assert not ui._same_text("文\r\n", "文")
+    assert not ui._same_text("文", "文\n")
+
+
+@pytest.mark.parametrize("condition", ["collapsed", "partial", "full", "password", "replaced", "blur", "denied"])
+def test_select_all_only_repairs_a_collapsed_selection_on_the_same_field(monkeypatch, condition):
+    pattern = Mock()
+    document, selection = pattern.DocumentRange, Mock()
+    document.CompareEndpoints.return_value = -1
+    document.Compare.side_effect = lambda other: other is document
+    selection.CompareEndpoints.return_value = -1 if condition == "partial" else 0
+    pattern.GetSelection.return_value = [document if condition == "full" else selection]
+    document.Select.side_effect = lambda: setattr(pattern.GetSelection, "return_value", [document])
+    field = Control("Edit", "Body", Text=pattern)
+    root = Control("Window", "Editor", [field])
+    desk = Desk(monkeypatch, root)
+    desk.uia.focused = field
+    root.NativeWindowHandle = 101
+    field.ProcessId = 42
+    field.GetTopLevelControl = lambda: root
+    field.GetRuntimeId = lambda: (10, 11)
+    field.HasKeyboardFocus = True
+    before = ui.text_selection(desk.info())
+    assert before.ok
+    document.Select.assert_not_called()
+
+    field.IsPassword = condition == "password"
+    field.HasKeyboardFocus = condition != "blur"
+    if condition == "replaced":
+        field.GetRuntimeId = lambda: (10, 12)
+    if condition == "denied":
+        monkeypatch.setattr(ui.ui_policy, "check",
+                            lambda win, read_only, **kw: None if read_only else ("denied", "Blocked"))
+    after = ui.text_selection(desk.info(), select_if_empty=before.data["identity"])
+    assert bool(after.verified) == (condition in {"collapsed", "full"})
+    assert document.Select.call_count == int(condition == "collapsed")
+    document.GetText.assert_not_called()
+
+
+@pytest.mark.parametrize("condition", ["empty", "full", "partial", "blur", "password", "changed", "oversize", "ignored"])
+def test_native_edit_selection_requires_stable_identity_and_readback(monkeypatch, condition):
+    con = pytest.importorskip("win32con")
+    gui = pytest.importorskip("win32gui")
+    process = pytest.importorskip("win32process")
+    field = Control("Edit", "Body")
+    desk = Desk(monkeypatch, Control("Window", "Editor", [field]))
+    field.NativeWindowHandle = 12
+    field.GetRuntimeId = lambda: (10, 11)
+    field.HasKeyboardFocus = condition != "blur"
+    monkeypatch.setattr(gui, "GetForegroundWindow", lambda: 101)
+    monkeypatch.setattr(gui, "GetAncestor", lambda *_: 101)
+    monkeypatch.setattr(process, "GetWindowThreadProcessId", lambda _: (1, 42))
+    monkeypatch.setattr(gui, "GetClassName", lambda _: "WindowsForms10.EDIT.app.0.test")
+    monkeypatch.setattr(gui, "GetWindowLong", lambda *_: con.ES_PASSWORD if condition == "password" else 0)
+    offsets = {"full": 9 << 16, "partial": 3 << 16}.get(condition, 0)
+    messages = []
+
+    def send(hwnd, message, start, end, flags, timeout):
+        nonlocal offsets
+        assert hwnd == 12 and timeout == 100
+        messages.append(message)
+        if message == con.WM_GETTEXTLENGTH:
+            return 1, 65536 if condition == "oversize" else 9
+        if message == con.EM_GETSEL:
+            if condition == "changed" and messages.count(message) > 1:
+                return 1, 2 << 16
+            return 1, offsets
+        assert message == con.EM_SETSEL and (start, end) == (0, 9)
+        if condition != "ignored":
+            offsets = end << 16
+        return 1, 0
+
+    monkeypatch.setattr(gui, "SendMessageTimeout", send)
+    result = ui._native_edit_selection(desk.info(), field, (10, 11), True)
+    assert bool(result.verified) == (condition in {"full", "empty"})
+    assert messages.count(con.EM_SETSEL) == int(condition in {"empty", "ignored"})
 
 
 def test_read_main_text_area(monkeypatch):

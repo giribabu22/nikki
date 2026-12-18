@@ -382,6 +382,10 @@ def rank_candidates_with_steer(candidates: list[dict], hints: list[str]) -> list
 def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: Optional[set[str]] = None,
         urls: Optional[list[str]] = None, steer: Optional[Any] = None) -> ResearchResult:
     pages = max(1, min(int(pages), 6))
+    from nikki.core.permissions import lookup_allowed
+
+    if not lookup_allowed():
+        return ResearchResult("", False, [], pages, "Enable 'Look things up online' in Nikki Hub Settings.")
     seen_steer: set[str] = set()
     active_hints: list[str] = extract_steer_notes(ctx, steer, seen=seen_steer)
     candidates: list[dict] = []
@@ -509,6 +513,8 @@ def run(ctx: SkillContext, goal: str, pages: int = DEFAULT_PAGES, goal_origins: 
         if url in by_url:
             by_url[url]["tried"] = True
         ctx.progress(f"Reading {len(sources) + 1} of {wanted} pages…")
+        if not lookup_allowed():
+            return ResearchResult("", False, [], pages, "Enable 'Look things up online' in Nikki Hub Settings.")
         opened = ctx.act("browser_open", {"url": url})
         if opened is None or not opened.ok:
             continue

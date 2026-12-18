@@ -39,6 +39,7 @@ _LIVE_E2E = os.environ.get("NIKKI_LIVE_E2E", "").strip() == "1"
 _SKIP_LIVE_REASON = "Set NIKKI_LIVE_E2E=1 to run live Skydive E2E tests"
 
 
+@pytest.mark.usefixtures("web_task_permission")
 def test_e2e_offline_local_api_ws_approval_and_audit(tmp_path, monkeypatch):
     from nikki.core import audit as audit_mod
 
@@ -295,6 +296,7 @@ def test_live_e2e_playwright_canvas_click_at(tmp_path):
 
 
 @pytest.mark.skipif(not _LIVE_E2E, reason=_SKIP_LIVE_REASON)
+@pytest.mark.usefixtures("web_task_permission", "network_lookup_permission")
 def test_live_e2e_playwright_research_second_result(tmp_path, monkeypatch):
     import json
     import threading
@@ -489,6 +491,7 @@ def test_live_e2e_playwright_form_fill_and_tabs(tmp_path):
 
 
 @pytest.mark.skipif(not (_LIVE_E2E and os.getenv("NIKKI_LIVE_LLM") == "1"), reason="Set NIKKI_LIVE_E2E=1 and NIKKI_LIVE_LLM=1 to test autonomous real-LLM browser execution")
+@pytest.mark.usefixtures("web_task_permission", "network_lookup_permission")
 def test_live_e2e_real_llm_browser_task(tmp_path, monkeypatch):
     """True autonomous test: NO Script() — Nikki's live LLM drives the real Playwright browser."""
     import json

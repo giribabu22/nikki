@@ -162,6 +162,7 @@ def _intent_state(running):
     return SimpleNamespace(muted=False, bus=None, gestures=gestures, hand_play=SimpleNamespace(running=False)), order
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_calibrate_needs_gesture_control_running(monkeypatch):
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_k: said.append(text))
@@ -171,6 +172,7 @@ def test_calibrate_needs_gesture_control_running(monkeypatch):
     assert order == [] and "start gesture control" in said[0]
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_calibrate_explains_first_then_starts(monkeypatch):
     events = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_k: events.append("say"))

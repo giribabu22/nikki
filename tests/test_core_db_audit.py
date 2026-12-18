@@ -122,6 +122,12 @@ def audited(db):
     audit.reset_shared_for_tests(None)
 
 
+@pytest.fixture
+def reviewed_registry(reviewed_intents):
+    reviewed_intents("DO_THING")
+    return _registry
+
+
 def _registry(risk, handler):
     from nikki.core.intents import Intent, IntentRegistry
 
@@ -130,12 +136,12 @@ def _registry(risk, handler):
     return reg
 
 
-def test_every_dispatched_intent_is_audited(audited):
+def test_every_dispatched_intent_is_audited(audited, reviewed_registry):
     from types import SimpleNamespace
 
     from nikki.core.intents import ActionResult, Risk
 
-    reg = _registry(Risk.LOW, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
+    reg = reviewed_registry(Risk.LOW, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
     reg.dispatch(SimpleNamespace(), "do the thing", source="voice")
     row = audited.recent()[0]
     assert (row["kind"], row["name"], row["actor"], row["risk"], row["outcome"]) == (
@@ -144,7 +150,7 @@ def test_every_dispatched_intent_is_audited(audited):
     assert "do the thing" in row["args"]
 
 
-def test_a_crashing_handler_is_audited_as_an_error(audited):
+def test_a_crashing_handler_is_audited_as_an_error(audited, reviewed_registry):
     from types import SimpleNamespace
 
     from nikki.core.intents import Risk
@@ -152,17 +158,17 @@ def test_a_crashing_handler_is_audited_as_an_error(audited):
     def boom(*a, **k):
         raise ValueError("no window")
 
-    _registry(Risk.LOW, boom).dispatch(SimpleNamespace(), "do the thing", source="voice")
+    reviewed_registry(Risk.LOW, boom).dispatch(SimpleNamespace(), "do the thing", source="voice")
     row = audited.recent()[0]
     assert row["outcome"] == "error" and "no window" in row["detail"]
 
 
-def test_a_confirmation_request_is_audited(audited):
+def test_a_confirmation_request_is_audited(audited, reviewed_registry):
     from types import SimpleNamespace
 
     from nikki.core.intents import ActionResult, Risk
 
-    reg = _registry(Risk.MEDIUM, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
+    reg = reviewed_registry(Risk.MEDIUM, lambda *a, **k: ActionResult(intent="DO_THING", ok=True))
     reg.dispatch(SimpleNamespace(), "do the thing", source="planner")
     row = audited.recent()[0]
     assert (row["actor"], row["risk"], row["outcome"]) == ("planner", "medium", "asked to confirm")

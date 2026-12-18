@@ -3,7 +3,7 @@ from __future__ import annotations
 from nikki.agent.skills import play_media, site_search
 
 
-def test_site_search_skill_opens_search_url():
+def test_site_search_skill_opens_search_url(network_lookup_permission):
     opened = []
     ok, speech = site_search.run("amazon", "earbuds", kind="site_search", open_url=opened.append)
     assert ok
@@ -19,7 +19,7 @@ def test_site_search_skill_opens_home_for_open():
     assert "Flipkart" in speech
 
 
-def test_play_media_skill_routes_youtube_and_yt_music(monkeypatch):
+def test_play_media_skill_routes_youtube_and_yt_music(monkeypatch, network_lookup_permission):
     from nikki.automation import web_actions
 
     called = []

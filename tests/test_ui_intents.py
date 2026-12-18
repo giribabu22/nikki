@@ -212,6 +212,12 @@ def test_window_not_open(desk):
     assert desk.spoken[-1] == "I don't see vs code open."
 
 
+@pytest.fixture
+def reviewed_registry(reviewed_intents):
+    reviewed_intents("X")
+    return _registry
+
+
 def _registry(**intent_kwargs):
     ran = []
     registry = IntentRegistry()
@@ -222,28 +228,28 @@ def _registry(**intent_kwargs):
     return registry, state, ran
 
 
-def test_plain_medium_intent_still_runs_by_voice_without_asking(desk):
-    registry, state, ran = _registry()
+def test_plain_medium_intent_still_runs_by_voice_without_asking(desk, reviewed_registry):
+    registry, state, ran = reviewed_registry()
     assert registry.dispatch(state, "do x", source="voice").intent == "X"
     assert ran == [1]
 
 
-def test_confirm_voice_asks_by_voice(desk):
-    registry, state, ran = _registry(confirm_voice=True)
+def test_confirm_voice_asks_by_voice(desk, reviewed_registry):
+    registry, state, ran = reviewed_registry(confirm_voice=True)
     assert registry.dispatch(state, "do x", source="voice").intent == "CONFIRM_REQUIRED"
     assert ran == []
 
 
-def test_confirm_prompt_none_skips_the_question(desk):
-    registry, state, ran = _registry(confirm_voice=True, confirm_prompt=lambda t, m: None)
+def test_confirm_prompt_none_skips_the_question(desk, reviewed_registry):
+    registry, state, ran = reviewed_registry(confirm_voice=True, confirm_prompt=lambda t, m: None)
     assert registry.dispatch(state, "do x", source="voice").intent == "X"
 
 
-def test_failing_confirm_prompt_still_asks(desk):
+def test_failing_confirm_prompt_still_asks(desk, reviewed_registry):
     def broken(_t, _m):
         raise RuntimeError("boom")
 
-    registry, state, ran = _registry(confirm_voice=True, confirm_prompt=broken)
+    registry, state, ran = reviewed_registry(confirm_voice=True, confirm_prompt=broken)
     res = registry.dispatch(state, "do x", source="voice")
     assert res.intent == "CONFIRM_REQUIRED" and ran == []
 

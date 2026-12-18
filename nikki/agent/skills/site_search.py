@@ -23,6 +23,10 @@ def run(
         return True, f"Opening {name}."
     url = web_goal.search_url(site_key, query) if query else ""
     if url:
+        from nikki.core.permissions import lookup_allowed
+
+        if not lookup_allowed():
+            return False, "Enable 'Look things up online' in Nikki Hub Settings."
         opener(url)
         verb = "Searching" if kind == "site_search" else "Opening"
         prep = "for" if kind == "site_search" else "on"

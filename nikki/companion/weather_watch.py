@@ -64,6 +64,10 @@ def _fetch_condition(place: str) -> str | None:
     the watcher just tries again next poll)."""
     import requests
 
+    from nikki.companion.info import lookup_allowed
+
+    if not lookup_allowed() or not place.strip():
+        return None
     try:
         resp = requests.get(f"https://wttr.in/{requests.utils.quote(place)}?format=%C", timeout=8)
         resp.raise_for_status()

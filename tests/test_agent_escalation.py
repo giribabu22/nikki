@@ -8,6 +8,8 @@ from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import StepChoice, TaskRunner
 from test_agent_task_runner import FakeBrowser, Script, call, finish, run
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 
 @pytest.fixture
 def store(tmp_path):

@@ -246,6 +246,15 @@ def register(cmd_mod: Any) -> None:
         kind, key, query, goal = info.get("kind"), info.get("site", ""), info.get("query", ""), info.get("goal") or text
         site = SITES.get(key)
         name = site.name if site else key
+        if query and kind in ("site_search", "task", "play"):
+            from nikki.agent.gateway import permission_speech
+            from nikki.core.permissions import lookup_allowed
+
+            if not lookup_allowed():
+                speech = permission_speech("network_lookup")
+                _say(speech)
+                return ActionResult(intent="WEB_GOAL", ok=False, speech=speech,
+                                    data={"error": "permission_denied", "permission": "network_lookup"})
         if kind == "task":
             if control.enabled():
                 ok, speech = control.start(state, goal, None)

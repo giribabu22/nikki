@@ -567,7 +567,15 @@ class GoldPage(_LazyPage):
         car = data["carat"].upper()
         self._where.setText(f"{data['location']}  ·  {car}")
         self._price.setText(f"{_money(data['current_price'])} /g")
-        self._source.setText("Live rate" if data.get("price_is_live") else "Live rate unavailable, showing the usual rate")
+        if data.get("price_is_live"):
+            self._source.setText("Live rate")
+        elif data.get("live_blocked"):
+            from nikki.core.permissions import PERMISSION_METADATA
+
+            title = PERMISSION_METADATA["network_lookup"]["title"]
+            self._source.setText(f"Live rate off: turn on '{title}' in Settings. Showing the usual rate")
+        else:
+            self._source.setText("Live rate unavailable, showing the usual rate")
         score = data.get("smart_buy_score") or {}
         self._score.setText(f"{score.get('score', '--')}")
         self._category.setText(f"Buy score  ·  {score.get('category', '')}")

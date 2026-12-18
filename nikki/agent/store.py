@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from nikki.agent.schemas import DESKTOP_EFFECTS
 from nikki.core import audit
 from nikki.core.db import Database
 from nikki.core.db import shared as shared_database
@@ -305,6 +306,17 @@ class AgentStore:
             row = conn.execute("SELECT * FROM agent_action_events WHERE id = ?", (event_id,)).fetchone()
             if not row or row["status"] != "started":
                 raise ValueError("Action event is missing or already claimed")
+            if row["tool_name"] in DESKTOP_EFFECTS:
+                unresolved = [item["id"] for item in conn.execute(
+                    "SELECT id, tool_name FROM agent_action_events WHERE task_id=? "
+                    "AND status IN ('executing','requires_verification','partially_succeeded','timed_out') ORDER BY seq",
+                    (row["task_id"],),
+                ) if item["tool_name"] in DESKTOP_EFFECTS]
+                if unresolved:
+                    return unresolved
+                if not guarded:
+                    conn.execute("UPDATE agent_action_events SET status='executing' WHERE id=?", (event_id,))
+                    return []
             prior = [item["id"] for item in conn.execute(
                 "SELECT id FROM agent_action_events WHERE task_id=? AND adapter=? AND arguments_hash=? "
                 "AND id != ? AND status IN ('executing','done','failed','requires_verification',"

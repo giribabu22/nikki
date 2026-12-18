@@ -183,7 +183,7 @@ def test_a_crashing_check_is_reported_not_raised(monkeypatch):
     assert result.status == deps_check.FAIL and "disk gone" in result.detail
 
 
-def test_every_download_source_is_checked(monkeypatch):
+def test_every_download_source_is_checked(monkeypatch, network_lookup_permission):
     asked = []
     results = deps_check.check_sources(head=lambda url: asked.append(url) or 200)
     assert all(r.status == deps_check.OK for r in results)

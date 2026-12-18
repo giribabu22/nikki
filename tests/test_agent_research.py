@@ -16,6 +16,8 @@ from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import TaskRunner
 from nikki.core.mcp.servers import agent_browser_server as srv
 
+pytestmark = pytest.mark.usefixtures("web_task_permission", "network_lookup_permission")
+
 GOAL = "compare pricing of event platforms for a 300 guest meetup"
 
 

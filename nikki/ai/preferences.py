@@ -739,7 +739,7 @@ def answer(
         groups.setdefault(p.key, []).append(p)
     ordered = sorted(groups.values(), key=lambda g: (_DOMAIN_ORDER.get(g[0].domain, 9), g[0].key))
     sentences = []
-    for group in ordered[:4]:
+    for group in ordered[:6]:
         group_label = _LABELS.get(group[0].category, group[0].category.replace("_", " ")) or "that"
         text, dispute = _group_sentence(group_label, group, scope, now)
         if dispute is not None:

@@ -505,6 +505,7 @@ def test_c6_synchronized_auras_across_states():
     assert res_speak["avatarStatus"] == "idle"
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_c7_safe_tools_execute_properly(e2e_state, monkeypatch):
     """Low-risk safe tools execute directly via AI planner."""
     import requests

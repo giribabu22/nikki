@@ -715,6 +715,8 @@ def plan_learn(
         targets = (named or same_slot + family) + retracts + opposite
         reason, outcome = "replaced", "updated"
     else:
+        same_slot = [r for r in same_slot if r.get("expires_at") is None]
+        family = [r for r in family if r.get("expires_at") is None]
         confirmed_old = [r for r in same_slot + opposite if _status(r) == "confirmed"]
         if not explicit and confirmed_old:
             keeper, outcome = confirmed_old[-1], "kept_existing"

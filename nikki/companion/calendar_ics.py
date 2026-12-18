@@ -325,6 +325,8 @@ def read_ics_text(source: str | None = None, *, cache_ttl_s: float = _CACHE_TTL_
         return ""
     lower = resolved.lower()
     if lower.startswith(("http://", "https://")):
+        if not permissions.lookup_allowed():
+            return ""
         ok, _ = permissions.validate_public_http_url(resolved, resolve_dns=True)
         if not ok:
             return ""
@@ -337,6 +339,8 @@ def read_ics_text(source: str | None = None, *, cache_ttl_s: float = _CACHE_TTL_
             current = resolved
             resp = None
             for _ in range(4):
+                if not permissions.lookup_allowed():
+                    return ""
                 try:
                     resp = requests.get(current, timeout=6, allow_redirects=False)
                 except TypeError:

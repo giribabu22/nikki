@@ -16,6 +16,7 @@ def test_app_tools_and_risky_click_policy(monkeypatch):
     from nikki.perception import win32_windows
 
     monkeypatch.setattr(app_launcher, "open_app", lambda name: name == "Notepad")
+    monkeypatch.setattr(apps, "_find_window", lambda name: SimpleNamespace(hwnd=7, title=name, process="notepad.exe"))
     monkeypatch.setattr(win32_windows, "focus_app", lambda name: True)
     monkeypatch.setattr(win32_windows, "close_app", lambda name: True)
     monkeypatch.setattr(
@@ -130,7 +131,7 @@ def test_open_app_waits_for_window_readiness(monkeypatch):
 
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [])
     not_ready = apps.open_app("Notepad", wait_s=0.0)
-    assert not_ready["opened"] and not_ready["verified"] and not_ready["window_ready"] is False
+    assert not_ready["delivered"] and not_ready["verified"] is None and not_ready["window_ready"] is False
 
 
 def test_app_controls_sanitizes_and_builds_summary(monkeypatch):
@@ -256,19 +257,20 @@ def test_window_manage_hotkey_and_send_keys(monkeypatch):
     win = WindowInfo(22, "Calculator", "calculatorapp.exe", 999, "ApplicationFrameWindow", False)
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [win] if "calc" in q.lower() else [])
     monkeypatch.setattr(window_controller, "snap_target", lambda target, side="left": (True, f"Snapped {target} {side}"))
+    monkeypatch.setattr(apps, "_window_matches", lambda w, action, side: w == win and (action, side) == ("snap", "right"))
 
     managed = apps.window_manage("Calculator", "snap", side="right")
     assert managed["verified"] and managed["side"] == "right"
 
     # Without any observable UI delta, verified must be False with explanatory evidence.
     hotkeys = []
-    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k: hotkeys.append((t, k)) or True)
+    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k, expected_window: hotkeys.append((t, k, expected_window)) or True)
     hk_unchanged = apps.app_hotkey("Calculator", "ctrl+c")
     assert hk_unchanged["verified"] is False
     assert "no observable" in hk_unchanged["evidence"].lower()
-    assert hotkeys == [("Calculator", ["ctrl", "c"])]
+    assert hotkeys == [("Calculator", ["ctrl", "c"], win)]
 
-    # When UIA text changes after sending keys, verified becomes True.
+    # Seeing different text does not prove that the requested calculation ran.
     texts = iter(["0", "50"])
     monkeypatch.setattr(
         ui_automation,
@@ -279,11 +281,11 @@ def test_window_manage_hotkey_and_send_keys(monkeypatch):
     monkeypatch.setattr(
         system_control,
         "send_keys_to_target",
-        lambda t, txt, press_enter=False: typed.append((t, txt, press_enter)) or True,
+        lambda t, txt, expected_window, press_enter=False: typed.append((t, txt, press_enter, expected_window)) or True,
     )
     sk = apps.app_send_keys("Calculator", "42+8", press_enter=True)
-    assert sk["verified"] is True and sk["press_enter"] is True
-    assert typed == [("Calculator", "42+8", True)]
+    assert sk["changed"] and sk["verified"] is None and sk["press_enter"] is True
+    assert typed == [("Calculator", "42+8", True, win)]
 
     browser_win = WindowInfo(33, "Chrome", "chrome.exe", 111, "Chrome_WidgetWin_1", False)
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: [browser_win])
@@ -309,23 +311,23 @@ def test_app_hotkey_and_send_keys_verification_edges(monkeypatch):
     fg_calls = iter([(55, "Other"), (101, "Untitled - Notepad")])
     monkeypatch.setattr(apps, "_foreground_window_info", lambda: next(fg_calls))
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: win)
-    monkeypatch.setattr(system_control, "send_keys_to_target", lambda t, txt, press_enter=False: True)
+    monkeypatch.setattr(system_control, "send_keys_to_target", lambda t, txt, expected_window, press_enter=False: True)
     res_focus_only = apps.app_send_keys("Notepad", "abc")
-    assert res_focus_only["verified"] is False
+    assert res_focus_only["verified"] is None
     assert "no observable" in res_focus_only["evidence"].lower()
 
-    # 2. Title change (e.g. dirty marker added) verifies send_keys.
+    # 2. A title change alone is insufficient.
     titles = iter([win, WindowInfo(101, "*Untitled - Notepad", "notepad.exe", 888, "Notepad", False)])
     monkeypatch.setattr(apps, "_foreground_window_info", lambda: (101, "Untitled - Notepad"))
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: next(titles))
     res_title = apps.app_send_keys("Notepad", "abc")
-    assert res_title["verified"] is True
+    assert res_title["changed"] and res_title["verified"] is None
     assert "title" in res_title["evidence"].lower()
 
     # 3. Window closing after Ctrl+W verifies app_hotkey.
     present = iter([win, None])
     monkeypatch.setattr(win32_windows, "window_info", lambda hwnd: next(present))
-    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k: True)
+    monkeypatch.setattr(system_control, "send_hotkey", lambda t, k, expected_window: True)
     res_closed = apps.app_hotkey("Notepad", "ctrl+w")
     assert res_closed["verified"] is True
     assert "closed" in res_closed["evidence"].lower()
@@ -338,12 +340,83 @@ def test_app_hotkey_and_send_keys_verification_edges(monkeypatch):
     assert res_copy["verified"] is True
     assert "clipboard" in res_copy["evidence"].lower()
 
-    # 5. New dialog / foreground switch (not target hwnd) verifies hotkey.
+    # 5. Save As still needs a destination.
     fg_dialog = iter([(101, "Untitled - Notepad"), (202, "Save As")])
     monkeypatch.setattr(apps, "_foreground_window_info", lambda: next(fg_dialog))
     res_dialog = apps.app_hotkey("Notepad", "ctrl+s")
-    assert res_dialog["verified"] is True
+    assert res_dialog["changed"] and res_dialog["verified"] is False
     assert "foreground" in res_dialog["evidence"].lower()
+
+
+def test_same_window_decoy_rejected_before_pointer_dispatch(monkeypatch):
+    from unittest.mock import Mock
+    from nikki.agent import mouse_motion
+    from nikki.agent.browser_session import AgentError
+
+    pag = Mock()
+    win = SimpleNamespace(hwnd=123)
+    target = {"hwnd": 123, "name": "Save", "control_type": "Button", "rect": (0, 0, 20, 20)}
+    monkeypatch.setattr(apps, "_pyautogui", lambda: pag)
+    monkeypatch.setattr(apps, "_prepare_mouse_points", lambda *args: ([(5, 5, 5, 5)], win))
+    monkeypatch.setattr(apps, "_capture_ui_state", lambda w: {})
+    monkeypatch.setattr(mouse_motion, "current_position", lambda *_: (1, 1))
+    monkeypatch.setattr(mouse_motion, "smooth_move", lambda *args, **kw: True)
+    monkeypatch.setattr(apps, "_check_point_target", lambda *args: (123, "Editor"))
+    monkeypatch.setattr(apps, "inspect_point", lambda *args: {**target, "name": "Cancel"})
+    with pytest.raises(AgentError) as error:
+        apps.mouse_click(5, 5, window="Editor", expected_target=target)
+    assert error.value.code == "stale_target"
+    pag.click.assert_not_called()
+
+
+def test_adapter_rejects_control_replaced_since_snapshot(monkeypatch):
+    target = {"hwnd": 123, "name": "Save", "control_type": "Button", "rect": (0, 0, 20, 20)}
+    monkeypatch.setattr(apps, "app_snapshot", lambda w: {"hwnd": 123, "elements": [target]})
+    monkeypatch.setattr(apps, "click_target", lambda *_: {
+        **target, "name": "Delete", "point": (5, 5), "title": "Editor", "process": "notepad.exe"})
+    adapter = WindowsAdapter()
+    assert adapter.snapshot("Editor").ok
+    element, outcome = adapter.inspect_click({"x": 5, "y": 5, "window": "Editor"})
+    assert element is None and outcome.error == "stale_target"
+
+
+def test_point_lookup_timeout_does_not_count_as_a_stale_refusal(monkeypatch):
+    from nikki.agent.browser_session import AgentError
+
+    monkeypatch.setattr(apps.ui_automation, "point_target",
+                        lambda *_: SimpleNamespace(ok=False, data={"error": "timeout"}))
+    with pytest.raises(AgentError) as exc:
+        apps.inspect_point(object(), 3, 4)
+    assert exc.value.code == "timeout"
+
+
+def test_hotkey_focus_change_blocks_input(monkeypatch):
+    from unittest.mock import Mock
+    from nikki.agent import window_guard
+    from nikki.interaction import system_control
+
+    keys = Mock()
+    monkeypatch.setattr(system_control, "pyautogui", keys)
+    monkeypatch.setattr(window_guard, "foreground_window", lambda: SimpleNamespace(hwnd=1, pid=92))
+    assert not system_control.send_hotkey("Notepad", ["enter"], expected_window=SimpleNamespace(hwnd=1, pid=40))
+    keys.hotkey.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["a", "abc"])
+def test_focus_loss_stops_typing_and_enter(monkeypatch, text):
+    from unittest.mock import Mock
+    from nikki.agent import window_guard
+    from nikki.interaction import system_control
+    from nikki.perception import win32_windows
+
+    keys = Mock()
+    win = SimpleNamespace(hwnd=1, pid=40)
+    monkeypatch.setattr(system_control, "pyautogui", keys)
+    monkeypatch.setattr(win32_windows, "focus_window", lambda hwnd: True)
+    monkeypatch.setattr(window_guard, "foreground_window", Mock(side_effect=[win, win, None]))
+    assert not system_control.send_keys_to_target("Notepad", text, press_enter=True, expected_window=win)
+    keys.write.assert_called_once_with("a", interval=0.01, _pause=False)
+    keys.press.assert_not_called()
 
 
 def test_mouse_primitives_dpi_validation_and_guardrails(monkeypatch):
@@ -372,18 +445,18 @@ def test_mouse_primitives_dpi_validation_and_guardrails(monkeypatch):
 
     # DPI mapping: (800, 400) @ 1.25 -> native (1000, 500)
     clicked = apps.mouse_click(800, 400, button="right", clicks=2, window="Notepad")
-    assert clicked["verified"] is True
+    assert clicked["delivered"] and clicked["verified"] is None
     assert clicked["native_x"] == 1000 and clicked["native_y"] == 500
     assert calls[-1] == ("click", {"x": 1000, "y": 500, "clicks": 2, "button": "right"})
 
     dragged = apps.mouse_drag(100, 100, 200, 200, window="Notepad")
-    assert dragged["verified"] is True
+    assert dragged["delivered"] and dragged["verified"] is None
     assert dragged["native_from"] == [125, 125] and dragged["native_to"] == [250, 250]
     assert calls[-2:] == [("moveTo", (125, 125)), ("dragTo", (250, 250, "left"))]
 
     scrolled = apps.mouse_scroll(400, 200, -3, window="Notepad")
-    assert scrolled["verified"] is True and scrolled["delta"] == -3
-    assert calls[-1] == ("scroll", (-3, 500, 250))
+    assert scrolled["delivered"] and scrolled["verified"] is None and scrolled["delta"] == -3
+    assert calls[-1] == ("scroll", (-360 if apps.sys.platform == "win32" else -3, 500, 250))
 
     # Validation checks
     for bad_x, bad_y in ((-1, 10), (1600, 400), (True, 10), (float("nan"), 10)):

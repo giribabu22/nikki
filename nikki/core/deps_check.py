@@ -200,10 +200,15 @@ def _sources() -> dict[str, str]:
 
 def check_sources(head=None) -> list[Check]:
     import requests
+    from nikki.core.permissions import lookup_allowed
 
     head = head or (lambda url: requests.head(url, allow_redirects=True, timeout=15).status_code)
     checks = []
     for label, url in _sources().items():
+        if not lookup_allowed():
+            checks.append(Check("Online sources", SKIP, "Enable 'Look things up online' in Nikki Hub Settings.",
+                                required=False))
+            break
         try:
             code = head(url)
         except Exception as exc:

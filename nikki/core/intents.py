@@ -234,6 +234,11 @@ class IntentRegistry:
         if request_id is not None and intent.name in {"REMIND_ONESHOT", "REMIND_APP", "REMIND_RECURRING", "TIMER_SET"}:
             request["request_id"] = request_id
 
+        refusal = permission_refusal(intent, text, source, confirmed=confirmed)
+        if refusal is not None:
+            respond(state, refusal, source=source)
+            return refusal
+
         q = None
         if intent.risk == Risk.HIGH or intent.explicit_confirmation or (
             intent.risk == Risk.MEDIUM and (source != "voice" or intent.confirm_voice) and not confirmed
@@ -295,6 +300,22 @@ def outcome_of(res: Any) -> str:
     if ok is None:
         return "done"
     return "ok" if ok else "failed"
+
+
+def permission_refusal(intent: Intent, text: str, source: str, confirmed: bool = False) -> ActionResult | None:
+    try:
+        from nikki.agent import gateway
+
+        denial = gateway.intent_denial(intent)
+    except Exception as exc:
+        debug_log.log("intent", action="permission_check_failed", intent=intent.name, error=str(exc))
+        code, permission, reason = "permission_check_failed", "", "I couldn't check my permissions, so I didn't do that."
+    else:
+        if denial is None:
+            return None
+        code, permission, reason = denial.code, denial.permission, denial.reason
+    audit_intent(intent, text, source, "refused", detail=code, confirmed=confirmed)
+    return ActionResult(intent=intent.name, ok=False, speech=reason, data={"error": code, "permission": permission})
 
 
 def audit_intent(

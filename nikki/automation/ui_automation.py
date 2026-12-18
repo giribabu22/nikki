@@ -40,7 +40,8 @@ import queue
 import re
 import threading
 import time
-from concurrent.futures import Future
+import unicodedata
+from concurrent.futures import Future, wait
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
@@ -78,6 +79,16 @@ ACTIONABLE_TYPES = frozenset({
 })
 _TEXT_TARGETS = ("Document", "Edit")
 _CLICK_PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse")
+_STATE_PATTERNS = {
+    "Toggle": ("ToggleState", ("unchecked", "checked")),
+    "SelectionItem": ("IsSelected", ("unselected", "selected")),
+    "ExpandCollapse": ("ExpandCollapseState", ("collapsed", "expanded")),
+}
+_STATE_METHODS = {
+    "checked": ("Toggle", "Toggle"), "unchecked": ("Toggle", "Toggle"),
+    "selected": ("SelectionItem", "Select"),
+    "expanded": ("ExpandCollapse", "Expand"), "collapsed": ("ExpandCollapse", "Collapse"),
+}
 _ELEMENT_PATTERNS = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "Value", "Text")
 _WINDOW_CHROME = frozenset({"close", "minimize", "maximize", "minimise", "maximise", "restore"})
 _SCROLLBAR_PARTS = frozenset({"line up", "line down", "line left", "line right", "page up", "page down",
@@ -107,6 +118,7 @@ class UIElementNode:
     rect: tuple[int, int, int, int] | None
     enabled: bool
     patterns: tuple[str, ...] = ()
+    runtime_id: tuple[int, ...] = ()
 
     @property
     def center(self) -> tuple[int, int] | None:
@@ -157,12 +169,14 @@ class _Helper:
                 if job is None:
                     return
                 fn, fut = job
-                if not fut.set_running_or_notify_cancel():
-                    continue
                 try:
-                    fut.set_result(fn())
+                    if fut.set_running_or_notify_cancel():
+                        fut.set_result(fn())
                 except BaseException as exc:
                     fut.set_exception(exc)
+                finally:
+                    # The worker can sit idle indefinitely. Release the input and result now.
+                    del job, fn, fut
 
     def submit(self, fn: Callable[[], UIResult]) -> Future:
         fut: Future = Future()
@@ -170,13 +184,27 @@ class _Helper:
         return fut
 
     def stop(self) -> None:
-        """Exit after the current job -- for a hung helper, whenever the
-        hung call finally returns."""
+        """Discard queued actions. A running COM call can still finish."""
+        while True:
+            try:
+                job = self._jobs.get_nowait()
+            except queue.Empty:
+                break
+            if job is not None:
+                job[1].cancel()
         self._jobs.put(None)
 
 
 _helper: _Helper | None = None
 _helper_lock = threading.Lock()
+
+
+def _retire_helper(helper: _Helper) -> None:
+    global _helper
+    with _helper_lock:
+        if _helper is helper:
+            _helper = None
+            helper.stop()
 
 
 def _explain(exc: BaseException) -> str:
@@ -192,29 +220,38 @@ def _explain(exc: BaseException) -> str:
     return "Something went wrong reading that window."
 
 
-def _call(fn: Callable[[], UIResult], timeout: float, what: str) -> UIResult:
+def _call(fn: Callable[[], UIResult], timeout: float, what: str,
+          pending: Callable[[], UIResult | None] | None = None) -> UIResult:
     global _helper
     with _helper_lock:
         if _helper is None:
             _helper = _Helper()
         helper = _helper
-    fut = helper.submit(fn)
+        fut = helper.submit(fn)
     try:
-        return fut.result(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while pending is not None and not fut.done() and time.monotonic() < deadline:
+            wait([fut], timeout=min(_VERIFY_POLL_S, max(0, deadline - time.monotonic())))
+            if not fut.done():
+                observed = pending()
+                if observed is not None:
+                    _retire_helper(helper)
+                    return observed
+        return fut.result(timeout=max(0, deadline - time.monotonic()))
     except FutureTimeout:
-        with _helper_lock:
-            if _helper is helper:
-                _helper = None
-        helper.stop()
+        fut.cancel()
+        _retire_helper(helper)
         debug_log.log("ui_automation", action="timeout", what=what, timeout_s=timeout)
         return UIResult(False, "That app isn't responding.", data={"error": "timeout"})
     except Exception as exc:
         debug_log.log("ui_automation", action="error", what=what, error=repr(exc))
-        return UIResult(False, _explain(exc), data={"error": type(exc).__name__})
+        code = "unknown_delivery" if what in {"click_control", "type_into_control", "set_control_state"} else type(exc).__name__
+        return UIResult(False, _explain(exc), data={"error": code})
 
 
 def _with_window(window: str | int | WindowInfo, timeout: float, what: str,
-                 fn: Callable[[WindowInfo], UIResult], read_only: bool = False) -> UIResult:
+                 fn: Callable[[WindowInfo], UIResult], read_only: bool = False,
+                 pending: Callable[[], UIResult | None] | None = None) -> UIResult:
     if not available():
         return UIResult(False, "UI Automation isn't installed -- pip install uiautomation.",
                         data={"error": "unavailable"})
@@ -226,7 +263,7 @@ def _with_window(window: str | int | WindowInfo, timeout: float, what: str,
         code, message = refusal
         debug_log.log("ui_automation", action="refused", what=what, reason=code, app=win.process)
         return UIResult(False, message, data={"error": code, "process": win.process})
-    return _call(lambda: fn(win), timeout, what)
+    return _call(lambda: fn(win), timeout, what, pending)
 
 
 def _resolve(window: str | int | WindowInfo) -> WindowInfo | None:
@@ -254,7 +291,8 @@ def _type_name(control: Any) -> str:
 
 
 def _root(win: WindowInfo) -> Any:
-    if win32_windows.window_info(win.hwnd) is None:
+    current = win32_windows.window_info(win.hwnd)
+    if current is None or current.pid != win.pid:
         raise _WindowGone
     root = _uia().ControlFromHandle(win.hwnd)
     if root is None:
@@ -337,12 +375,15 @@ def _to_element_node(node: _Node) -> UIElementNode:
         rect=_bounding_rect(node.control),
         enabled=node.info.enabled,
         patterns=_supported_patterns(node.control),
+        runtime_id=tuple(node.control.GetRuntimeId() or ()),
     )
 
 
 def _norm(text: str) -> str:
     text = _SHORTCUT_SUFFIX.sub("", text or "").replace("&", "")
-    return " ".join(w for w in re.split(r"[^a-z0-9]+", text.lower()) if w)
+    text = unicodedata.normalize("NFC", text).casefold()
+    return " ".join("".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
+                            for c in text).split())
 
 
 def _score(query: str, name: str) -> float:
@@ -381,7 +422,8 @@ def _pick(nodes: list[_Node], name: str, control_type: str | None,
         return None, []
     scored.sort(key=lambda item: (-item[0], item[1].order))
     best = scored[0][0]
-    top = [node for score, node in scored if best - score <= _AMBIGUOUS_MARGIN]
+    margin = 0 if best == 1.0 else _AMBIGUOUS_MARGIN
+    top = [node for score, node in scored if best - score <= margin]
     if patterns:
         capable = [n for n in top if any(_pattern(n.control, p) is not None for p in patterns)]
         top = capable or top
@@ -532,9 +574,187 @@ def _wait_for(check: Callable[[], bool]) -> bool:
 
 def _same_text(a: str, b: str) -> bool:
     def norm(s: str) -> str:
-        return (s or "").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+        return (s or "").replace("\r\n", "\n").replace("\r", "\n")
 
     return norm(a) == norm(b)
+
+
+def _native_edit_selection(win: WindowInfo, field: Any, identity: tuple[int, ...], repair: bool) -> UIResult:
+    """WinForms Edit can expose ValuePattern without TextPattern. Read offsets only."""
+    import win32con
+    import win32gui
+    import win32process
+
+    hwnd = field.NativeWindowHandle
+
+    def matches() -> bool:
+        return bool(hwnd and win32gui.GetForegroundWindow() == win.hwnd
+                    and win32gui.GetAncestor(hwnd, win32con.GA_ROOT) == win.hwnd
+                    and win32process.GetWindowThreadProcessId(hwnd)[1] == win.pid
+                    and re.fullmatch(r"(?:Edit|WindowsForms\d+\.EDIT\..+)", win32gui.GetClassName(hwnd), re.I)
+                    and not win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.ES_PASSWORD
+                    and field.HasKeyboardFocus and tuple(field.GetRuntimeId()) == identity)
+
+    def send(message: int, end: int = 0) -> int:
+        ok, result = win32gui.SendMessageTimeout(hwnd, message, 0, end, win32con.SMTO_ABORTIFHUNG, 100)
+        if not ok:
+            raise TimeoutError("Edit control timed out")
+        return result
+
+    if not matches():
+        return UIResult(False, "No matching edit field.")
+    length = send(win32con.WM_GETTEXTLENGTH)
+    # The packed EM_GETSEL return value uses two 16-bit offsets.
+    if not 0 < length < 0xffff:
+        return UIResult(False, "Selection unavailable or document empty.")
+    offsets = send(win32con.EM_GETSEL)
+    corrected = False
+    if (repair and offsets >= 0 and offsets & 0xffff == offsets >> 16
+            and ui_policy.check(win, read_only=False, include_launch_policy=True) is None
+            and matches() and send(win32con.EM_GETSEL) == offsets and send(win32con.WM_GETTEXTLENGTH) == length):
+        send(win32con.EM_SETSEL, length)
+        corrected = True
+        offsets = send(win32con.EM_GETSEL)
+    selected = offsets == length << 16 and send(win32con.WM_GETTEXTLENGTH) == length and matches()
+    return UIResult(True, "Checked selection.", verified=selected,
+                    data={"identity": identity, "corrected": corrected, "method": "win32"})
+
+
+def text_selection(window: WindowInfo, *, select_if_empty: tuple[int, ...] = ()) -> UIResult:
+    """Compare selection endpoints without reading or recording document text."""
+    def run(win: WindowInfo) -> UIResult:
+        field = _uia().GetFocusedControl()
+        if (not field or field.ProcessId != win.pid or field.IsPassword
+                or _type_name(field) not in _TEXT_TARGETS
+                or field.GetTopLevelControl().NativeWindowHandle != win.hwnd):
+            return UIResult(False, "Focus changed.")
+        identity = tuple(field.GetRuntimeId() or ())
+        if not identity or (select_if_empty and identity != select_if_empty):
+            return UIResult(False, "No matching text field.")
+        pattern = _pattern(field, "Text")
+        if pattern is None:
+            if _type_name(field) == "Edit" and os.name == "nt":
+                return _native_edit_selection(win, field, identity, bool(select_if_empty))
+            return UIResult(False, "Selection information unavailable.")
+        document = pattern.DocumentRange
+        selection = pattern.GetSelection()
+        if len(selection) != 1 or document.CompareEndpoints(0, document, 1) == 0:
+            return UIResult(False, "Selection unavailable or document empty.")
+        corrected = False
+        if (select_if_empty and selection[0].CompareEndpoints(0, selection[0], 1) == 0
+                and field.HasKeyboardFocus and ui_policy.check(win, read_only=False, include_launch_policy=True) is None):
+            document.Select()
+            corrected = True
+            selection = pattern.GetSelection()
+        selected = len(selection) == 1 and document.Compare(selection[0]) and field.HasKeyboardFocus
+        return UIResult(True, "Checked selection.", verified=selected,
+                        data={"identity": identity, "corrected": corrected, "method": "uia"})
+
+    return _with_window(window, READ_TIMEOUT_S, "selection", run, read_only=True)
+
+
+def _state(pattern: Any, kind: str) -> str | None:
+    attr, labels = _STATE_PATTERNS[kind]
+    try:
+        value = getattr(pattern, attr)
+        if isinstance(value, int) and value in (0, 1):
+            return labels[value]
+    except Exception:
+        pass
+    return None  # Indeterminate, partially expanded, leaf or unavailable.
+
+
+def _states(control: Any, patterns: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(state for kind in _STATE_PATTERNS if kind in patterns
+                 if (state := _state(_pattern(control, kind), kind)))
+
+
+def control_state(window: WindowInfo, name: str, desired: str, *, inspect_only: bool = False,
+                  expected: dict | None = None) -> UIResult:
+    """Resolve one exact label and use only the requested UIA pattern, never Invoke or a coordinate."""
+    def fail(code: str, message: str) -> UIResult:
+        return UIResult(False, message, data={"error": code})
+
+    if desired not in _STATE_METHODS or not name.strip():
+        return fail("invalid_state", "Specify an exact control name and a supported state.")
+    kind, method = _STATE_METHODS[desired]
+    label = unicodedata.normalize("NFC", name.strip()).casefold()
+
+    def run(win: WindowInfo) -> UIResult:
+        matches = [n for n in _walk(win) if unicodedata.normalize("NFC", n.info.name).casefold() == label]
+        if len(matches) != 1:
+            return _not_found(name, matches[:5], win)
+        node = matches[0]
+        refusal = _click_refusal(node, name, allow_destructive=False)
+        if refusal:
+            return refusal
+        control = node.control
+        if node.info.is_password or control.IsOffscreen:
+            return fail("unavailable", "The control is hidden or protected.")
+        pattern = _pattern(control, kind)
+        before = _state(pattern, kind)
+        if before is None:
+            return fail("unsupported_state", "The control doesn't expose a definite state for this operation.")
+        runtime_id = tuple(control.GetRuntimeId() or ())
+
+        def same_control() -> bool:
+            current = win32_windows.window_info(win.hwnd)
+            return bool(current and current.pid == win.pid and runtime_id
+                        and control.ProcessId == win.pid and control.GetTopLevelControl().NativeWindowHandle == win.hwnd
+                        and tuple(control.GetRuntimeId() or ()) == runtime_id
+                        and (control.Name or "").strip() == node.info.name and control.IsEnabled
+                        and not control.IsPassword and not control.IsOffscreen)
+
+        target = {"hwnd": win.hwnd, "pid": win.pid, "title": win.title, "type": win.process,
+                  "role": node.info.control_type, "name": node.info.name, "tag": "desktop_control",
+                  "automation_id": node.info.automation_id, "runtime_id": runtime_id,
+                  "rect": _bounding_rect(control), "state": before}
+        if not same_control() or (expected is not None and target != expected):
+            return fail("stale_target", "The control or its state changed. No input sent.")
+        if inspect_only:
+            return UIResult(True, "Located control.", verified=True, data=target)
+        data = {"before": before, "desired_state": desired, "state": before, "delivered": False, "changed": False}
+        if before == desired:
+            return UIResult(True, f"Already {desired}. No input needed.", verified=True, data=data)
+        denied = ui_policy.check(win, read_only=False, include_launch_policy=True)
+        if denied:
+            return fail(*denied)
+        if not same_control() or _state(pattern, kind) != before:
+            return fail("stale_target", "The target changed before dispatch.")
+        getattr(pattern, method)()
+        data["delivered"] = True
+
+        def confirmed() -> bool:
+            data["state"] = _state(pattern, kind) if same_control() else None
+            return data["state"] == desired
+
+        verified = _wait_for(confirmed)
+        data["changed"] = data["state"] != before if data["state"] is not None else None
+        message = f"Confirmed {desired}." if verified else "Input sent. The requested state wasn't confirmed."
+        return UIResult(True, message, verified=verified, data=data)
+
+    return _with_window(window, READ_TIMEOUT_S if inspect_only else ACTION_TIMEOUT_S,
+                        "inspect_control_state" if inspect_only else "set_control_state", run, read_only=inspect_only)
+
+
+def point_target(window: WindowInfo, x: int, y: int) -> UIResult:
+    """Read the exposed control under a native screen point without invoking it."""
+    def run(win: WindowInfo) -> UIResult:
+        control = _uia().ControlFromPoint(x, y)
+        if (control is None or control.ProcessId != win.pid or not control.IsEnabled
+                or control.IsPassword or control.IsOffscreen):
+            return UIResult(False, "I can't confirm this control.", data={"error": "stale_target"})
+        rect = _bounding_rect(control)
+        if not rect or not (rect[0] <= x < rect[2] and rect[1] <= y < rect[3]):
+            return UIResult(False, "That control moved.", data={"error": "stale_target"})
+        return UIResult(True, "Located control.", data={
+            "hwnd": win.hwnd, "pid": win.pid, "name": (control.Name or "").strip(),
+            "control_type": _type_name(control), "automation_id": control.AutomationId or "",
+            "rect": rect, "runtime_id": tuple(control.GetRuntimeId() or ()),
+            "states": _states(control, tuple(_STATE_PATTERNS)),
+        })
+
+    return _with_window(window, READ_TIMEOUT_S, "point_target", run, read_only=True)
 
 
 def list_controls(window: str | int | WindowInfo, limit: int = _LIST_LIMIT) -> UIResult:
@@ -542,10 +762,28 @@ def list_controls(window: str | int | WindowInfo, limit: int = _LIST_LIMIT) -> U
     tabs, fields, list items, ...), in tree order, at most `limit`."""
 
     def run(win: WindowInfo) -> UIResult:
-        nodes = [n for n in _walk(win) if n.info.control_type in ACTIONABLE_TYPES
+        tree = _walk(win)
+        nodes = [n for n in tree if n.info.control_type in ACTIONABLE_TYPES
                  and _norm(n.info.name) not in _SCROLLBAR_PARTS]
         shown = [asdict(n.info) for n in nodes[:limit]]
         elements = [asdict(_to_element_node(n)) for n in nodes[:limit]]
+        for node, item, element in zip(nodes, shown, elements):
+            if not node.info.is_password and (states := _states(node.control, element["patterns"])):
+                item["states"] = states
+        for node in tree:
+            if len(elements) >= limit:
+                break
+            info = node.info
+            if info.is_password or not info.name:
+                continue
+            rect = _bounding_rect(node.control)
+            if rect and not getattr(node.control, "IsOffscreen", False):
+                elements.append({
+                    **asdict(info),
+                    "rect": rect,
+                    "patterns": _supported_patterns(node.control),
+                    "runtime_id": tuple(node.control.GetRuntimeId() or ()),
+                })
         return UIResult(True, f"I can see {len(nodes)} controls in {_short(win.title)}.",
                         verified=True,
                         data={"window": win.title, "process": win.process, "controls": shown,
@@ -645,6 +883,32 @@ def _click_refusal(node: _Node, name: str, allow_destructive: bool) -> UIResult 
     return None
 
 
+def _new_modal(win: WindowInfo, previous: frozenset[int]) -> bool:
+    try:
+        import win32con
+        import win32gui
+        import win32process
+
+        active = win32gui.GetForegroundWindow()
+        if active and active not in previous:
+            pid = win32process.GetWindowThreadProcessId(active)[1]
+            if pid == win.pid:
+                owner = win32gui.GetWindow(active, win32con.GW_OWNER)
+                if owner == win.hwnd and not win32gui.IsWindowEnabled(win.hwnd):
+                    return True
+        for hwnd in win32_windows.list_windows():
+            if hwnd.hwnd in previous or hwnd.pid != win.pid:
+                continue
+            if not win32gui.IsWindowVisible(hwnd.hwnd):
+                continue
+            owner = win32gui.GetWindow(hwnd.hwnd, win32con.GW_OWNER)
+            if owner == win.hwnd and not win32gui.IsWindowEnabled(win.hwnd):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def click_control(window: str | int | WindowInfo, name: str, control_type: str | None = None,
                   allow_destructive: bool = False) -> UIResult:
     """Press, toggle, select or expand a control through its automation
@@ -657,7 +921,19 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
     user said that word and confirmed -- and only on an exact-name match,
     so "click clothes" can never land on "Close"."""
 
+    invoking = None
+
+    def modal_result() -> UIResult | None:
+        if invoking is None:
+            return None
+        win, previous, info = invoking
+        if _new_modal(win, previous):
+            return UIResult(True, "The app opened a dialog.", verified=True,
+                            data={"window": win.title, "control": asdict(info), "how": "invoke", "dialog_opened": True})
+        return None
+
     def run(win: WindowInfo) -> UIResult:
+        nonlocal invoking
         nodes = _walk(win)
         node, candidates = _pick(nodes, name, control_type, _CLICK_PATTERNS)
         opened_menu = None
@@ -668,6 +944,7 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
         refusal = _click_refusal(node, name, allow_destructive)
         if refusal is None:
             before = _snapshot(win, node.control)
+            invoking = (win, before[1], node.info)
             how = _activate(node.control)
             if how is None:
                 refusal = UIResult(False, f"I found {node.info.name}, but it isn't something I can click.",
@@ -694,7 +971,7 @@ def click_control(window: str | int | WindowInfo, name: str, control_type: str |
             return UIResult(True, f"Clicked {label}.", verified=True, data=data)
         return UIResult(True, f"I clicked {label}, but I couldn't see anything change.", data=data)
 
-    return _with_window(window, ACTION_TIMEOUT_S, "click_control", run)
+    return _with_window(window, ACTION_TIMEOUT_S, "click_control", run, pending=modal_result)
 
 
 def type_into_control(window: str | int | WindowInfo, name: str | None, text: str,

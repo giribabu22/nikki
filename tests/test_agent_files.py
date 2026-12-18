@@ -17,6 +17,8 @@ from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import StepChoice, TaskRunner
 from nikki.core.mcp.servers import agent_browser_server as srv
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):

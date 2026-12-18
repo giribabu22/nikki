@@ -128,6 +128,10 @@ def _results(items: list[dict], title_key: str, url_key: str, text_key: str) -> 
 
 
 def _get_json(get: Callable[..., Any], url: str, what: str, **kwargs: Any) -> dict:
+    from nikki.core.permissions import lookup_allowed
+
+    if not lookup_allowed():
+        raise SearchError("permission_denied", "Enable 'Look things up online' in Nikki Hub Settings.")
     try:
         resp = get(url, timeout=10, **kwargs)
     except Exception as exc:

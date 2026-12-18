@@ -42,7 +42,9 @@ _book_opened: bool | None = None
 _play_result: bool | None = None
 
 
-def open_youtube_search(browser: Browser, query: str) -> None:
+def open_youtube_search(browser: Browser, query: str) -> bool:
+    if query and not _search_allowed():
+        return False
     tts.say(f"Opening YouTube and looking for {query}" if query else "Opening YouTube")
     page = browser.new_page()
     if query:
@@ -53,11 +55,15 @@ def open_youtube_search(browser: Browser, query: str) -> None:
             tts.say("I opened the results but couldn't auto-click the first video.")
     else:
         page.goto("https://www.youtube.com/")
+    return True
 
 
 def play_song(browser: Browser, spoken_text: str) -> bool:
     global _music_page, _current_song, _last_seen_title, _songs_played, _play_result
 
+    if not _search_allowed():
+        _play_result = False
+        return False
     match = _SONG_PATTERN.search(spoken_text)
     song = match.group(1) if match else spoken_text
     song = song.strip(" .,;:!?")
@@ -252,8 +258,19 @@ def join_meet(browser: Browser, link: str | None = None, *, report_failure: bool
     return False
 
 
+def _search_allowed() -> bool:
+    from nikki.core.permissions import lookup_allowed
+
+    if lookup_allowed():
+        return True
+    tts.say("Enable 'Look things up online' in Nikki Hub Settings.")
+    return False
+
+
 def open_book_search(browser: Browser, book: str) -> bool:
     global _book_opened
+    if not _search_allowed():
+        return False
     tts.say(f"Looking for the book {book}")
     page = browser.new_page(f"https://www.google.com/search?tbm=bks&q={quote_plus(book)}")
     try:
@@ -329,6 +346,8 @@ def apply_large_target_page(page) -> None:
 
 def browse_open(browser: Browser, target: str, *, large_target: bool = False) -> str:
     url = _normalize_url(target)
+    if url.startswith("https://duckduckgo.com/?q=") and not _search_allowed():
+        return ""
     page = active_browse_page(browser, create=True)
     page.goto(url)
     if large_target:
@@ -342,6 +361,8 @@ def browse_open(browser: Browser, target: str, *, large_target: bool = False) ->
 
 
 def browse_search(browser: Browser, query: str, *, large_target: bool = False) -> str:
+    if not _search_allowed():
+        return ""
     q = (query or "").strip()
     if not q:
         tts.say("Search for what?")

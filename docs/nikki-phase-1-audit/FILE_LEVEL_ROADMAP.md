@@ -1,7 +1,7 @@
 # File-Level Implementation Roadmap
 
 - **Date:** 2026-12-16.
-- **Status:** a plan for Phase 2. Nothing here has been implemented, and no file was edited in Phase 1.
+- **Status** reflects the original Phase 2 plan with implementation notes under individual items. See the [Phase 3 memory roadmap](PHASE_3_ROADMAP.md) for R14.
 - **Approach:** minimum change, strangler-style, one green commit per item. Each item keeps the public behaviour that existing tests rely on.
 
 **Rank columns:**
@@ -22,7 +22,7 @@
 | 6 | R5 | Deterministic answers for stored facts and preferences | Med–High | S | Low | None | P1 |
 | 7 | R6 | Reminders and user turns in recall; named-entity follow-ups | High | M | Low | None | P1 |
 | 8 | R7 | Work-state continuity ("continue where we stopped") | High | M | Low | None | P1 |
-| 9 | R14 | FTS5 lexical index over facts, turns, journal, reminders | Med | M | Low | Low (disk) | P1 |
+| 9 | R14 | FTS5 recall over SQLite facts and episodes, integrated with other recall sources | Med | M | Low | Low (disk) | P1 |
 | 10 | R3b | "Unchecked" verdict instead of default `ok`; outcome eval | Med | S | Low | None | P2 |
 | 11 | R9 | Agent step checkpoints + startup reconcile | Med | M | Med | None | P2 |
 | 12 | R10 | Research pre-flight: search provider health | Med | S | Low | None | P2 |
@@ -149,8 +149,12 @@
 
 ### R14. FTS5 lexical index
 
-- **Files:** `nikki/core/db.py` (FTS5 virtual tables + triggers or rebuild), `nikki/mind/recall.py` (query FTS first when embeddings are off).
-- **Tests:** rebuild-from-source test; Scenario B recall by "memory implementation".
+**Implemented on 2026-12-17, awaiting review.** The [Phase 3 report](PHASE_3_ROADMAP.md) records verification and limits. The original proposal also mentioned turns, journal and reminders. Those retain their existing access and retention rules through the recall adapters. FTS stores postings only for SQLite facts and episodes.
+
+- `nikki/core/db.py` and `nikki/core/memory_fts.py` install, synchronize and repair the optional index.
+- `nikki/ai/semantic_memory.py` and `nikki/ai/episodic_memory.py` prepare lazy imports and synchronize after writes.
+- `nikki/mind/recall.py` ranks candidates alongside the other stores. `nikki/automation/command_intents.py` handles read-only topic requests.
+- `tests/test_memory_fts.py` exercises migration, ranking, visibility, failure recovery, concurrency and spoken requests. `scripts/benchmark_memory_fts.py` compares the scan and FTS paths.
 
 ## P2: Honest automation and measured CPU behaviour
 

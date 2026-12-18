@@ -205,3 +205,32 @@ def get_default_server_configs() -> Dict[str, MCPServerConfig]:
     }
     configs.update(load_external_server_configs())
     return configs
+
+_BUNDLED_SERVER_TOOLS: Dict[str, Tuple[str, ...]] = {
+    "windows_automation_server": (
+        "get_wifi_details", "ping_host", "flush_dns_cache", "search_files", "read_file",
+        "create_folder_backup", "organize_downloads", "detailed_system_summary",
+        "list_matching_processes", "kill_process", "set_display_brightness",
+    ),
+    "dev_tools_server": (
+        "get_git_status", "get_git_diff_summary", "run_project_tests", "diagnose_terminal_error",
+        "open_editor_file",
+    ),
+    "browser_mcp_server": ("get_open_browser_tabs", "fetch_webpage_summary", "open_url_in_browser"),
+    "office_server": ("read_docx", "fill_docx", "read_xlsx", "write_xlsx", "read_pdf"),
+    "comms_server": ("email_list", "email_read", "email_draft", "email_send", "calendar_create_event"),
+}
+BUNDLED_MODULE: Dict[str, str] = {
+    tool: f"nikki.core.mcp.servers.{server}" for server, tools in _BUNDLED_SERVER_TOOLS.items() for tool in tools
+}
+
+
+def bundled_provider(tool: str, config: Optional[MCPServerConfig]) -> bool:
+    module = BUNDLED_MODULE.get(tool)
+    if not module or config is None:
+        return False
+    if str(getattr(config, "transport", "stdio") or "stdio") != "stdio" or getattr(config, "env", None):
+        return False
+    if str(getattr(config, "command", "")) != sys.executable:
+        return False
+    return list(getattr(config, "args", []) or []) in (["-m", module], ["--mcp-server", module])

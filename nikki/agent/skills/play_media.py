@@ -18,12 +18,21 @@ def run(
     Returns `(ok, speech, already_spoke)`."""
     from nikki.automation import web_actions, web_goal
 
+    from nikki.agent.gateway import permission_speech
+    from nikki.core.permissions import lookup_allowed
+
     key = web_goal._site_key(site_key)
-    if key in ("youtube music", "yt music"):
-        web_actions.play_song(browser, query)
+    music = key in ("youtube music", "yt music")
+    refusal = permission_speech("network_lookup")
+    if (music or (key == "youtube" and query)) and not lookup_allowed():
+        return False, refusal, False
+    if music:
+        if not web_actions.play_song(browser, query) and not lookup_allowed():
+            return False, refusal, True
         return True, f"Playing {query} on YouTube Music.", True
     if key == "youtube":
-        web_actions.open_youtube_search(browser, query)
+        if web_actions.open_youtube_search(browser, query) is False:
+            return False, refusal, True
         return True, f"Opening {query} on YouTube.", True
     ok, speech = site_search.run(key, query, kind="play", open_url=open_url)
     return ok, speech, False

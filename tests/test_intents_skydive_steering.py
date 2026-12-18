@@ -156,7 +156,7 @@ def test_quick_controls_cursor_speed_overlay_and_mic_mute(skydive_env, monkeypat
     assert ("mute_changed", {"muted": False}) in bus_events
 
 
-def test_streaming_clause_handle_calls_early_start_or_append_and_prewarm(skydive_env, monkeypatch):
+def test_streaming_clause_handle_calls_early_start_or_append_and_prewarm(skydive_env, monkeypatch, network_lookup_permission):
     events: list[tuple] = []
     monkeypatch.setattr(control, "prewarm", lambda state=None: events.append(("prewarm", state)), raising=False)
     monkeypatch.setattr(

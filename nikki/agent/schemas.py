@@ -72,6 +72,12 @@ class ActionClass(str, Enum):
 
 COMMITTING = frozenset({ActionClass.CONSEQUENTIAL, ActionClass.DESTRUCTIVE, ActionClass.SYSTEM})
 
+DESKTOP_EFFECTS = frozenset({
+    "app_open", "app_focus", "app_close", "window_manage", "app_click", "app_type",
+    "app_send_keys", "app_hotkey", "app_scroll", "mouse_click", "mouse_double_click",
+    "mouse_right_click", "mouse_triple_click", "mouse_drag", "mouse_scroll",
+})
+
 
 class Verdict(str, Enum):
     VERIFIED = "verified"
@@ -98,6 +104,8 @@ class AgentAction:
     tool: str
     args: Mapping[str, Any] = field(default_factory=dict)
     reason: str = ""
+    point_target: Mapping[str, Any] | None = None
+    control_target: Mapping[str, Any] | None = None
 
 
 @dataclass

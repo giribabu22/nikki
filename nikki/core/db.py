@@ -368,7 +368,14 @@ def _statements(script: str) -> list[str]:
 
 
 def ensure_memory_schema(db: Database) -> int:
-    return db.ensure_schema(MEMORY_COMPONENT, MEMORY_MIGRATIONS)
+    version = db.ensure_schema(MEMORY_COMPONENT, MEMORY_MIGRATIONS)
+    try:
+        from nikki.core import memory_fts
+
+        memory_fts.ensure(db)
+    except Exception as exc:
+        _log.warning("Memory search index setup skipped (%s)", type(exc).__name__)
+    return version
 
 
 def ensure_workflow_schema(db: Database) -> int:

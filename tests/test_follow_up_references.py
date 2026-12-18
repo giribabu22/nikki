@@ -53,7 +53,7 @@ def _old_turns(conv, turns, at):
 
 
 @pytest.fixture
-def fake_intent():
+def fake_intent(reviewed_intents):
     added: list[str] = []
 
     def make(name, words, risk=Risk.LOW):
@@ -63,6 +63,7 @@ def fake_intent():
             calls.append(text)
             return ActionResult(intent=name, ok=True, detail=text, is_action=True)
 
+        reviewed_intents(name)
         REGISTRY.register(Intent(name=name, risk=risk, priority=120, matcher=list(words), handler=handler))
         added.append(name)
         return calls

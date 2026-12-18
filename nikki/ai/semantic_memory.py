@@ -38,6 +38,7 @@ from pathlib import Path
 from nikki.core import debug_log
 from nikki.core.config import DATA_DIR
 from nikki.core.db import Database, ensure_memory_schema, mark_migrated, resolve_store_db
+from nikki.core.memory_fts import memory_transaction
 from nikki.ai.memory_record import MemoryRecord, is_stale
 from nikki.ai.memory_reconcile import (
     EXPLICIT_SOURCES,
@@ -435,13 +436,18 @@ class SemanticMemoryStore:
         else:
             self._facts = [_normalized(e) for e in self._load()]
 
+    def prepare_recall(self) -> None:
+        """Finish lazy migration before searching SQLite without listing the store."""
+        with self._lock:
+            self._ensure_imported_locked()
+
     def _ensure_imported_locked(self) -> None:
         if self._db is None or self._imported_legacy:
             return
         if self._path.exists():
             entries = [_normalized(e) for e in self._load()]
             if entries:
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     for entry in entries:
                         if not entry["value"]:
                             continue
@@ -476,7 +482,7 @@ class SemanticMemoryStore:
             if row.get("slot") is None or found.slot:
                 reslotted.append((found.slot, found.scope, row["id"]))
         if reslotted:
-            with self._db.transaction() as conn:
+            with memory_transaction(self._db) as conn:
                 conn.executemany("UPDATE memories SET slot = ?, scope = ? WHERE id = ?", reslotted)
         self._imported_legacy = True
 
@@ -526,7 +532,7 @@ class SemanticMemoryStore:
         with self._lock:
             if self._db is not None:
                 self._ensure_imported_locked()
-                with self._db.transaction() as conn:
+                with memory_transaction(self._db) as conn:
                     if predicates is None:
                         rows = self._db_rows(conn, subject)
                     else:

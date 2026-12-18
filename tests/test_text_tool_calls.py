@@ -108,6 +108,7 @@ def test_the_runner_nudges_then_fails_instead_of_claiming_success(tmp_path):
     store.close()
 
 
+@pytest.mark.usefixtures("web_task_permission")
 def test_a_nudged_model_that_then_acts_carries_on(tmp_path):
     from nikki.agent.approvals import ApprovalBroker
     from nikki.agent.policy_file import AgentPolicy
@@ -128,6 +129,7 @@ def test_a_nudged_model_that_then_acts_carries_on(tmp_path):
     store.close()
 
 
+@pytest.mark.usefixtures("web_task_permission")
 def test_a_plain_text_final_answer_is_done_but_never_verified(tmp_path):
     from nikki.agent.approvals import ApprovalBroker
     from nikki.agent.policy_file import AgentPolicy

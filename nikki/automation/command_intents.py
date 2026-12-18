@@ -1945,9 +1945,18 @@ def register_all_intents(cmd_mod: Any) -> None:
                 pass
         return text
 
+    def _music_refused(intent, speech=""):
+        return ActionResult(intent=intent, ok=False, speech=speech,
+                            data={"error": "permission_denied", "permission": "network_lookup"})
+
     def _handle_play_music(state, text, browser=None, **_kw):
+        from nikki.agent.gateway import permission_speech
+
+        if not info.lookup_allowed():
+            return _music_refused("play_music", permission_speech("network_lookup"))
         effective_text = _resolve_contextual_song(state, text)
-        web_actions.play_song(browser, effective_text)
+        if not web_actions.play_song(browser, effective_text) and not info.lookup_allowed():
+            return _music_refused("play_music")
         cmd_mod._action_done(state, "play_music", effective_text)
         return ActionResult(intent="play_music", detail=effective_text, is_action=False)
 
@@ -1965,7 +1974,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             low = web_goal.clean(text)
             query = re.sub(r"\b(?:on|in|from|at|open|go to|search|play|watch|for|and|the)\b|\byoutube\b", " ", low)
             query = re.sub(r"\s+", " ", query).strip()
-        play_media.run("youtube", query, browser=browser)
+        ok, speech, spoke = play_media.run("youtube", query, browser=browser)
+        if not ok:
+            return _music_refused("youtube_search", "" if spoke else speech)
         cmd_mod._action_done(state, "youtube_search", query)
         return ActionResult(intent="youtube_search", detail=query, is_action=False)
 
@@ -3035,11 +3046,28 @@ def register_all_intents(cmd_mod: Any) -> None:
             bus.publish("open_day_view")
         return ActionResult(intent="CONTINUE_FROM_YESTERDAY")
 
+    def _match_recall_about(text):
+        from nikki.mind.recall import topic_request
+
+        return topic_request(text)
+
     def _handle_recall_about(state, text, match_info=None, **_kw):
         from nikki.mind import recall
 
-        topic = _topic(match_info or {})
-        tts.say(recall.describe_recollections(topic, recall.recall(state, topic, limit=20)) if topic else "About what?")
+        info = match_info or _match_recall_about(text) or {}
+        topic = info.get("topic", "")[:512]
+        if info.get("last_task"):
+            store = work_state.store_for(state)
+            try:
+                rows = store.list_tasks(limit=50) if store else []
+            except Exception:
+                rows = []
+            for row in rows:
+                if re.search(r"\bimplement(?:ation|ing|ed)?\b", row.get("user_request") or "", re.I):
+                    tts.say(work_state.describe(work_state.from_row(store, row)))
+                    return ActionResult(intent="RECALL_ABOUT")
+        found = recall.recall(state, info.get("query", topic), limit=20) if topic else []
+        tts.say(recall.describe_recollections(topic, found) if topic else "About what?")
         return ActionResult(intent="RECALL_ABOUT")
 
     def _handle_correct_last(state, text, match_info=None, **_kw):
@@ -3096,7 +3124,7 @@ def register_all_intents(cmd_mod: Any) -> None:
         return ActionResult(intent="FORGET_ABOUT")
 
     REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))
-    REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=re.compile(r"\bwhat do you (?:remember|know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_recall_about))
+    REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=_match_recall_about, handler=_handle_recall_about))
     REGISTRY.register(Intent(name="CORRECT_LAST_FACT", description="Correct the last thing I remembered", risk=Risk.MEDIUM, priority=72, category="Memory", matcher=re.compile(r"^(?:no,? )?(?:that's wrong|that is wrong|correction)[,:]? (?:it's |it is |i meant )?(?P<value>.+)$"), handler=_handle_correct_last))
     REGISTRY.register(Intent(name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71, category="Memory", matcher=re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_forget_about))
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))

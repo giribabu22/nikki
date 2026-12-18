@@ -6,6 +6,7 @@ out loud."""
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from nikki.automation import commands
 from nikki.companion import meetings
 from nikki.core import guard
@@ -177,6 +178,7 @@ def test_reaction_time_threshold_scales_with_competitive_trait(monkeypatch, tmp_
     assert 1.5 <= captured["threshold"] <= 3.0
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_target_shoot_window_scales_with_competitive_trait(monkeypatch, tmp_path):
     _patch_common(monkeypatch, tmp_path)
     state = _state(tmp_path)
@@ -239,6 +241,7 @@ def test_unmute_clears_pending_focus_expiry(monkeypatch, tmp_path):
     assert state.focus_until is None
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_guard_mode_on_requires_presence_enabled(monkeypatch, tmp_path):
     said = _patch_common(monkeypatch, tmp_path)
     monkeypatch.setattr(presence, "enabled", lambda: False)
@@ -248,6 +251,7 @@ def test_guard_mode_on_requires_presence_enabled(monkeypatch, tmp_path):
     assert any("NIKKI_PRESENCE_SCAN" in line for line in said.lines)
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_guard_mode_on_when_presence_enabled(monkeypatch, tmp_path):
     said = _patch_common(monkeypatch, tmp_path)
     monkeypatch.setattr(presence, "enabled", lambda: True)

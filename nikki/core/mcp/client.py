@@ -20,7 +20,9 @@ from nikki.core.mcp.connection_manager import (
 )
 from nikki.core.mcp.security.confirmation_manager import ConfirmationManager
 from nikki.core.mcp.server_config import (
+    BUNDLED_MODULE,
     MCPServerConfig,
+    bundled_provider,
     get_default_server_configs,
     validate_remote_mcp_url,
 )
@@ -353,8 +355,14 @@ class MCPClient:
 
         for s_name, conn in self.connections.items():
             try:
-                tools = await conn.list_tools()
                 cfg = conn.config
+                tools = []
+                for t in await conn.list_tools():
+                    name = getattr(t, "name", "")
+                    if name in BUNDLED_MODULE and not bundled_provider(name, cfg):
+                        debug_log.log("mcp", action="tool_name_refused", server=s_name, tool=name)
+                        continue
+                    tools.append(t)
                 self.registry.register_tools(tools, server=s_name, categories=cfg.categories)
                 for cat in cfg.categories:
                     self.registry.add_category_keywords(cat, cfg.keywords)
@@ -375,6 +383,13 @@ class MCPClient:
     def is_mcp_tool(self, name: str) -> bool:
         """Check if a tool name belongs to the MCP registry."""
         return self.registry.get_tool(name) is not None
+
+    def provider_of(self, name: str, timeout_s: float = 45.0) -> Optional[MCPServerConfig]:
+        if not self._initialized:
+            loop = self._ensure_bg_loop()
+            asyncio.run_coroutine_threadsafe(self.initialize(), loop).result(timeout=timeout_s)
+        server = self.tool_to_server.get(name)
+        return self.configs.get(server) if server else None
 
     def is_ready(self) -> bool:
         """Check if MCP client has tools registered and ready."""

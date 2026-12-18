@@ -155,6 +155,43 @@ _SHOW_TOOLS = frozenset({
     "overlay_checklist",
     "overlay_text",
 })
+SHOW_TOOLS = _SHOW_TOOLS
+MAX_SPOKEN_CHARS = 280
+
+_GUIDANCE_RE = re.compile(
+    r"\b(?:show me|guide me|walk me through|teach me|point (?:to|at|out)|highlight|where (?:is|are|do|can|should)|"
+    r"how (?:do|can|should) i|which (?:button|menu|option|tab|setting)|step[- ]by[- ]step|tutorial|coach|"
+    r"help me (?:find|learn|understand))\b",
+    re.IGNORECASE,
+)
+
+
+def wants_guidance(goal: str) -> bool:
+    return bool(_GUIDANCE_RE.search(str(goal or "")))
+
+
+def _clip_spoken(text: str) -> str:
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= MAX_SPOKEN_CHARS:
+        return clean
+    return clean[: MAX_SPOKEN_CHARS - 1].rsplit(" ", 1)[0] + "…"
+
+
+def spoken_text(tool: str, args: Mapping[str, Any]) -> str:
+    if tool not in _SHOW_TOOLS or not isinstance(args, Mapping):
+        return ""
+    if tool == "overlay_text":
+        return _clip_spoken(str(args.get("text") or ""))
+    if tool == "overlay_checklist":
+        items = _normalize_checklist_items(args.get("items")) or []
+        todo = [i["label"].rstrip(" .") for i in items if not i["done"]]
+        if not todo:
+            return ""
+        title = str(args.get("title") or "").strip().rstrip(" .:")
+        body = ". ".join(todo) + "."
+        return _clip_spoken(f"{title}: {body}" if title else body)
+    label = args.get("label")
+    return _clip_spoken(label) if isinstance(label, str) else ""
 
 
 def _setting_bool(name: str, default: bool) -> bool:
@@ -598,9 +635,10 @@ class OverlayAdapter:
                 "duration_ms": duration_ms,
             }
             self._publish("coaching_overlay_show", **payload)
+            shown = title or "; ".join(i["label"] for i in items[:3])
             return ToolOutcome(
                 True,
-                f"Displayed checklist '{item_id}' with {len(items)} item(s).",
+                f"Showed a {len(items)}-step checklist on screen: {shown[:120]}",
                 {**payload, "event": "coaching_overlay_show", "verified": True},
             )
 
@@ -639,6 +677,6 @@ class OverlayAdapter:
         self._publish("coaching_overlay_show", **payload)
         return ToolOutcome(
             True,
-            f"Displayed text overlay '{item_id}' at ({x}, {y}).",
+            f"Showed on screen: {text[:120]}",
             {**payload, "event": "coaching_overlay_show", "verified": True},
         )

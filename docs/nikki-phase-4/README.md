@@ -3,7 +3,7 @@
 - **Date:** 2026-12-17
 - **Task:** P4-R1 only. Audit and architecture planning. No application code, setting or data file was changed. The only new files are the documents in this folder.
 - **Code audited:** `main` at `ac10bd54`, read as the working tree (see below).
-- **Status:** P4-R1 approved. P4-R2 is closed (U0g formally deferred). P4-R3 is approved with follow-up items. P4-R2 and P4-R3 are committed together. P4-R4 has not started. Current state and open follow-ups: [PHASE_4_IMPLEMENTATION_PLAN.md §8](PHASE_4_IMPLEMENTATION_PLAN.md#8-status-and-follow-ups). The findings below describe the code as audited for P4-R1.
+- **Status:** P4-R1 approved. P4-R2 is closed (U0g formally deferred). P4-R3 is approved with follow-up items. P4-R2 and P4-R3 are committed together. P4-R4 (gateway) and P4-R5 (permission enforcement) are implemented and awaiting owner approval. Current state and open follow-ups: [PHASE_4_IMPLEMENTATION_PLAN.md §8](PHASE_4_IMPLEMENTATION_PLAN.md#8-status-and-follow-ups). The findings below describe the code as audited for P4-R1.
 
 ## Documents
 
@@ -15,6 +15,8 @@
 | 4 | [EXECUTION_SECURITY_MODEL.md](EXECUTION_SECURITY_MODEL.md) | Low/Medium/High/Forbidden tiers, approval policy per tier and per source, evidence rules for verification, gaps G1–G12 |
 | 5 | [FILE_LEVEL_ROADMAP.md](FILE_LEVEL_ROADMAP.md) | Deliverable 19: items U0–U12 with exact files, changes and tests |
 | 6 | [PHASE_4_IMPLEMENTATION_PLAN.md](PHASE_4_IMPLEMENTATION_PLAN.md) | Deliverables 20–22: task sequence P4-R2…R10, testing strategy, the measured baseline, dependencies, risks, open decisions D1–D5, known limitations |
+| 7 | [P4-R4_GATEWAY_PROPOSAL.md](P4-R4_GATEWAY_PROPOSAL.md) | P4-R4: audit, design and implementation report for the shared execution gateway |
+| 8 | [P4-R5_PERMISSION_ENFORCEMENT.md](P4-R5_PERMISSION_ENFORCEMENT.md) | P4-R5: permission audit, contract, intent mapping decisions and results |
 
 These documents build on [../nikki-phase-1-audit/](../nikki-phase-1-audit/README.md) (2026-12-16). Phase 1 material is linked, not repeated.
 

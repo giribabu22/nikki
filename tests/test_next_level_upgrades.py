@@ -47,7 +47,7 @@ def test_diagnose_terminal_error_handles_screen_inspection_types(monkeypatch):
     assert "ModuleNotFoundError" in out_term
 
 
-def test_browser_mcp_server_ssrf_and_tools(monkeypatch):
+def test_browser_mcp_server_ssrf_and_tools(monkeypatch, network_lookup_permission):
     assert not PermissionManager.validate_http_url("file:///C:/Windows/win.ini")[0]
     assert not PermissionManager.validate_http_url("http://localhost:9379/v1")[0]
     assert not PermissionManager.validate_http_url("http://127.0.0.1:8000")[0]

@@ -75,7 +75,10 @@ def open_app(app_name: str, wait_s: Optional[float] = None) -> dict:
             if win is not None:
                 break
 
-    out: dict[str, Any] = {"app": name, "opened": True, "verified": True, "window_ready": win is not None}
+    out = {"app": name, "opened": True, "delivered": True, "verified": True if win else None,
+           "window_ready": win is not None}
+    if win is None:
+        out["evidence"] = "Launch requested, but the application window didn't appear."
     if win is not None:
         out.update({"hwnd": win.hwnd, "title": win.title, "process": win.process})
     return out
@@ -83,16 +86,22 @@ def open_app(app_name: str, wait_s: Optional[float] = None) -> dict:
 
 def focus_app(app_name: str) -> dict:
     name = _require(app_name, "no_app", "Which app should I focus?")
-    if not win32_windows.focus_app(name):
-        raise AgentError("focus_failed", f"I couldn't find an open window for '{name}'.")
-    return {"app": name, "window": name, "focused": True, "verified": True}
+    win = _find_window(name)
+    if not win or not win32_windows.focus_window(win.hwnd):
+        raise AgentError("focus_failed", f"I couldn't focus '{name}'.")
+    focused = _foreground_window_info()[0] == win.hwnd
+    return {"app": name, "window": name, "delivered": True, "focused": focused,
+            "verified": True if focused else None, "evidence": "Window focused." if focused else "Focus not confirmed."}
 
 
 def close_app(app_name: str) -> dict:
     name = _require(app_name, "no_app", "Which app should I close?")
-    if not win32_windows.close_app(name):
+    win = _find_window(name)
+    if not win or not win32_windows.close_window(win.hwnd):
         raise AgentError("close_failed", f"I couldn't close '{name}'.")
-    return {"app": name, "closed": True, "verified": True}
+    closed = ui_automation._wait_for(lambda: win32_windows.window_info(win.hwnd) is None)
+    return {"app": name, "delivered": True, "closed": closed, "verified": True if closed else None,
+            "evidence": "Window closed." if closed else "Close requested, but the window is still open."}
 
 
 def _normalize_control(item: Any) -> dict[str, Any]:
@@ -126,6 +135,8 @@ def _format_controls_summary(
         label = f"- {ctype}: {safe_name or '(unnamed)'}"
         if aid:
             label += f" [id={aid}]"
+        if item.get("states"):
+            label += f" [state={', '.join(item['states'])}]"
         lines.append(label)
         if len(lines) >= _SUMMARY_CONTROL_LIMIT:
             break
@@ -160,6 +171,23 @@ def app_controls(window: str) -> dict:
     }
 
 
+def app_control_state(window: str, control: str, desired_state: str, *, inspect_only: bool = False,
+                      expected_target: dict | None = None) -> dict:
+    target = _require(window, "no_window", "Which window contains the control?")
+    ctrl = _require(control, "no_control", "Which control should I use?")
+    matches = win32_windows.find_windows(target)
+    if len(matches) != 1:
+        raise AgentError("ambiguous" if matches else "no_window", "I need one matching window.")
+    with ui_policy.agent_policy_scope():
+        result = ui_automation.control_state(matches[0], ctrl, desired_state, inspect_only=inspect_only,
+                                             expected=expected_target)
+    if not result.ok:
+        raise AgentError(result.data.get("error") or "unknown_delivery", result.message)
+    if inspect_only:
+        return result.data
+    return {**result.data, "window": target, "control": ctrl, "verified": result.verified, "evidence": result.message}
+
+
 def app_click(window: str, control: str) -> dict:
     target = _require(window, "no_window", "Which window should I click in?")
     ctrl = _require(control, "no_control", "Which button or control should I click?")
@@ -167,8 +195,13 @@ def app_click(window: str, control: str) -> dict:
     with ui_policy.agent_policy_scope():
         res = ui_automation.click_control(target, ctrl, allow_destructive=allow_risky)
     if not res.ok:
-        raise AgentError("click_failed", res.message or f"Couldn't click '{ctrl}' in '{target}'.")
-    return {"window": target, "control": ctrl, "verified": bool(res.verified), "data": dict(res.data or {})}
+        raise AgentError((res.data or {}).get("error") or "click_failed", res.message or "Couldn't click that control.")
+    if res.data.get("dialog_opened"):
+        return {"window": target, "control": ctrl, "delivered": True, "verified": None,
+                "changed": True, "evidence": "The application opened a dialog that needs review."}
+    return {"window": target, "control": ctrl, "delivered": True, "verified": True if res.verified else None,
+            "changed": bool(res.verified), "data": dict(res.data or {}),
+            "evidence": "Control responded." if res.verified else "Control invoked, but its effect couldn't be confirmed."}
 
 
 def app_type(window: str, control: str, text: str, replace: bool = False) -> dict:
@@ -182,10 +215,11 @@ def app_type(window: str, control: str, text: str, replace: bool = False) -> dic
         else:
             res = ui_automation.type_into_control(target, ctrl, str(text))
     if not res.ok:
-        raise AgentError("type_failed", res.message or f"Couldn't type into '{ctrl}' in '{target}'.")
+        raise AgentError((res.data or {}).get("error") or "type_failed", res.message or f"Couldn't type into '{ctrl}' in '{target}'.")
     return {
         "window": target,
         "control": ctrl,
+        "delivered": True,
         "verified": bool(res.verified),
         "length": len(str(text)),
         "replace": bool(replace),
@@ -293,6 +327,30 @@ def app_inspect(window: str, include_ocr: bool = True) -> dict:
     }
 
 
+def _window_matches(win: Any, action: str, side: str) -> bool:
+    if action == "focus":
+        return _foreground_window_info()[0] == win.hwnd
+    if action == "close":
+        return win32_windows.window_info(win.hwnd) is None
+    geo = win32_windows.window_geometry(win.hwnd)
+    if not geo:
+        return False
+    if action == "snap":
+        try:
+            import win32api
+            import win32con
+            import win32gui
+
+            left, top, right, bottom = win32api.SystemParametersInfo(win32con.SPI_GETWORKAREA)
+            half = (right - left) // 2
+            x = left + half if side == "right" else left
+            return win32gui.GetWindowRect(win.hwnd) == (x, top, x + half, bottom)
+        except Exception:
+            return False
+    return {"minimize": geo.minimized, "maximize": geo.maximized,
+            "restore": geo.visible and not geo.minimized and not geo.maximized}.get(action, False)
+
+
 def window_manage(app: str, action: str, side: str = "") -> dict:
     from nikki.automation import window_controller
     from nikki.core import permissions
@@ -323,12 +381,15 @@ def window_manage(app: str, action: str, side: str = "") -> dict:
     ok, msg = handler()
     if not ok:
         raise AgentError("window_manage_failed", msg)
+    confirmed = win is not None and ui_automation._wait_for(lambda: _window_matches(win, act, side))
     return {
         "app": target,
         "action": act,
         "side": side or ("left" if act == "snap" else ""),
         "message": msg,
-        "verified": True,
+        "delivered": True,
+        "verified": True if confirmed else None,
+        "evidence": msg if confirmed else "The requested window state wasn't confirmed.",
     }
 
 
@@ -525,6 +586,53 @@ def _prepare_mouse_points(
     return mapped, target_win
 
 
+def inspect_point(win: Any, nx: int, ny: int) -> dict:
+    result = ui_automation.point_target(win, nx, ny)
+    if not result.ok:
+        raise AgentError(result.data.get("error") or "capture_failed", "I couldn't confirm the control at that point.")
+    return result.data
+
+
+def click_target(window: str, x: Any, y: Any) -> dict:
+    _, _, nx, ny = _validate_and_map_point(x, y, _pyautogui())
+    point = _check_point_target(nx, ny)
+    win = win32_windows.window_info(point[0]) if point else None
+    requested = _find_window(window) if window else win
+    if not win or not requested or win.hwnd != requested.hwnd:
+        raise AgentError("stale_target", "The requested window isn't under that point.")
+    return {**inspect_point(win, nx, ny), "title": win.title, "process": win.process, "point": (nx, ny)}
+
+
+def check_observed_point(point: dict, elements: tuple) -> None:
+    x, y = point["point"]
+    candidates = []
+    for item in elements:
+        if item.get("rect"):
+            left, top, right, bottom = item["rect"]
+            if left <= x < right and top <= y < bottom:
+                candidates.append(((right - left) * (bottom - top), item))
+    if not candidates:
+        return
+    expected = min(candidates, key=lambda entry: entry[0])[1]
+    name = ui_policy.visible_name(point, point["title"], point["process"])
+    if (expected.get("name") != name or expected.get("control_type") != point["control_type"]
+            or tuple(expected["rect"]) != tuple(point["rect"])):
+        raise AgentError("stale_target", "The control changed since the last observation.")
+
+
+def _check_control(win: Any, nx: int, ny: int, expected: dict) -> None:
+    actual = inspect_point(win, nx, ny)
+    for key in ("hwnd", "pid", "name", "automation_id", "control_type", "rect", "runtime_id"):
+        if key in expected and actual.get(key) != expected[key]:
+            raise AgentError("stale_target", "That control changed before the click. Refresh the window.")
+
+
+def _pointer_result(win: Any, before: dict | None) -> dict:
+    evidence = _wait_for_ui_delta(win, before) if before is not None else ""
+    return {"delivered": True, "changed": bool(evidence) if before is not None else None,
+            "verified": None, "evidence": evidence or "Input sent. The expected result couldn't be confirmed."}
+
+
 def mouse_click(
     x: int,
     y: int,
@@ -532,6 +640,7 @@ def mouse_click(
     button: str = "left",
     clicks: int = 1,
     window: str = "",
+    expected_target: dict | None = None,
     speed: Any = None,
     cancel_ev: Any = None,
 ) -> dict:
@@ -546,8 +655,9 @@ def mouse_click(
     pag = _pyautogui()
     [(lx, ly, nx, ny)], target_win = _prepare_mouse_points([(x, y)], window, pag)
 
+    if expected_target and target_win is None:
+        target_win = win32_windows.window_info(expected_target.get("hwnd", 0))
     before = _capture_ui_state(target_win) if target_win is not None else None
-    fg_before = _foreground_window_info()
     try:
         sx, sy = current_position(pag, nx, ny)
         moved = smooth_move(pag, sx, sy, nx, ny, speed=speed, cancel_ev=cancel_ev)
@@ -556,18 +666,19 @@ def mouse_click(
         point = _check_point_target(nx, ny, target_win)
         if target_win is not None and (point is None or point[0] != target_win.hwnd):
             raise AgentError("focus_failed", "The target window moved before the click.")
+        if expected_target is not None:
+            if target_win is None:
+                raise AgentError("stale_target", "The original window is unavailable.")
+            _check_control(target_win, nx, ny, expected_target)
+            if _check_point_target(nx, ny) != point:
+                raise AgentError("stale_target", "The target window changed before the click.")
+        if cancel_ev is not None and cancel_ev.is_set():
+            raise AgentError("cancelled", "Click cancelled.")
         pag.click(x=nx, y=ny, clicks=clicks, button=btn)
     except (AgentError, MouseOverrideError):
         raise
     except Exception as exc:
         raise AgentError("mouse_failed", f"Couldn't click at ({lx}, {ly}): {type(exc).__name__}.") from exc
-
-    changed = False
-    if target_win is not None and before is not None:
-        after = _capture_ui_state(target_win)
-        changed = bool(_state_delta(before, after, target_win.hwnd))
-    else:
-        changed = _foreground_window_info() != fg_before
 
     return {
         "x": lx,
@@ -578,8 +689,7 @@ def mouse_click(
         "clicks": clicks,
         "window": str(window or "").strip(),
         "hwnd": target_win.hwnd if target_win is not None else None,
-        "changed": changed,
-        "verified": True,
+        **_pointer_result(target_win, before),
     }
 
 
@@ -601,11 +711,16 @@ def mouse_drag(
         window,
         pag,
     )
+    before = _capture_ui_state(target_win) if target_win is not None else None
     try:
         sx, sy = current_position(pag, nx1, ny1)
         moved = smooth_move(pag, sx, sy, nx1, ny1, speed=speed, cancel_ev=cancel_ev)
         if not moved:
             raise AgentError("cancelled", "Mouse movement was cancelled.")
+        for px, py in ((nx1, ny1), (nx2, ny2)):
+            point = _check_point_target(px, py, target_win)
+            if target_win is not None and (point is None or point[0] != target_win.hwnd):
+                raise AgentError("focus_failed", "The target moved before the drag.")
         drag_dur = max(0.15, speed_duration(math.hypot(nx2 - nx1, ny2 - ny1), speed=speed))
         pag.dragTo(nx2, ny2, duration=drag_dur, button="left")
     except (AgentError, MouseOverrideError):
@@ -625,8 +740,25 @@ def mouse_drag(
         "native_to": [nx2, ny2],
         "window": str(window or "").strip(),
         "hwnd": target_win.hwnd if target_win is not None else None,
-        "verified": True,
+        **_pointer_result(target_win, before),
     }
+
+
+def _scroll_position(win: Any, nx: int, ny: int) -> tuple[int, int] | None:
+    if not win or not permissions.is_granted("screen_inspection"):
+        return None
+    try:
+        import win32con
+        import win32gui
+        import win32process
+
+        hwnd = win32gui.WindowFromPoint((nx, ny))
+        if win32process.GetWindowThreadProcessId(hwnd)[1] != win.pid:
+            return None
+        info = win32gui.GetScrollInfo(hwnd, win32con.SB_VERT, win32con.SIF_POS)
+        return hwnd, info[4]
+    except Exception:
+        return None
 
 
 def mouse_scroll(
@@ -645,6 +777,7 @@ def mouse_scroll(
 
     pag = _pyautogui()
     [(lx, ly, nx, ny)], target_win = _prepare_mouse_points([(x, y)], window, pag)
+    before = _capture_ui_state(target_win) if target_win is not None else None
     try:
         sx, sy = current_position(pag, nx, ny)
         moved = smooth_move(pag, sx, sy, nx, ny, speed=speed, cancel_ev=cancel_ev)
@@ -653,12 +786,22 @@ def mouse_scroll(
         point = _check_point_target(nx, ny, target_win)
         if target_win is not None and (point is None or point[0] != target_win.hwnd):
             raise AgentError("focus_failed", "The target window moved before scrolling.")
-        pag.scroll(delta, x=nx, y=ny)
+        initial = _scroll_position(target_win, nx, ny)
+        # PyAutoGUI's Windows backend passes the argument directly to mouse_event.
+        if sys.platform == "win32":
+            from win32con import WHEEL_DELTA
+            pag.scroll(delta * WHEEL_DELTA, x=nx, y=ny)
+        else:
+            pag.scroll(delta, x=nx, y=ny)
     except (AgentError, MouseOverrideError):
         raise
     except Exception as exc:
         raise AgentError("mouse_failed", f"Couldn't scroll at ({lx}, {ly}): {type(exc).__name__}.") from exc
 
+    effect = _pointer_result(target_win, before)
+    final = _scroll_position(target_win, nx, ny)
+    if initial and final and initial[0] == final[0] and (initial[1] - final[1]) * delta > 0:
+        effect.update(changed=True, verified=True, evidence="The scroll position moved in the requested direction.")
     return {
         "x": lx,
         "y": ly,
@@ -667,7 +810,7 @@ def mouse_scroll(
         "delta": delta,
         "window": str(window or "").strip(),
         "hwnd": target_win.hwnd if target_win is not None else None,
-        "verified": True,
+        **effect,
     }
 
 
@@ -701,10 +844,7 @@ def app_scroll(window: str, delta: int, *, speed: Any = None, cancel_ev: Any = N
         raise AgentError("no_window", "The target has no visible bounds.")
     left, top, right, bottom = rect
     x, y = dpi.native_to_logical((left + right) / 2, (top + bottom) / 2)
-    before = _capture_ui_state(win)
-    result = mouse_scroll(round(x), round(y), delta, window=target, speed=speed, cancel_ev=cancel_ev)
-    evidence = _wait_for_ui_delta(win, before)
-    return {**result, "changed": bool(evidence), "verified": bool(evidence), "evidence": evidence}
+    return mouse_scroll(round(x), round(y), delta, window=target, speed=speed, cancel_ev=cancel_ev)
 
 
 def app_wait(window: str, *, timeout_s: float = 10.0) -> dict:
@@ -889,11 +1029,22 @@ def app_hotkey(window: str, keys: list[str] | str) -> dict:
     key_list = _parse_keys(keys)
     check_clipboard = "ctrl" in key_list and bool(set(key_list) & {"c", "x"})
     before = _capture_ui_state(win, check_clipboard=check_clipboard)
-    if not system_control.send_hotkey(target, key_list):
+    select_all = key_list == ["ctrl", "a"]
+    selection = ui_automation.text_selection(win) if select_all else None
+    if not system_control.send_hotkey(target, key_list, expected_window=win):
         raise AgentError("hotkey_failed", f"Couldn't send {'+'.join(key_list)} to '{target}'.")
+    if selection and selection.ok:
+        after = ui_automation.text_selection(win, select_if_empty=selection.data["identity"])
+        if after.verified:
+            return {"window": target, "keys": key_list, "hwnd": win.hwnd, "sent": True, "delivered": True,
+                    "selection_method": after.data["method"], "selection_corrected": after.data["corrected"],
+                    "changed": not selection.verified, "verified": True, "evidence": "The entire document is selected."}
     evidence = _wait_for_ui_delta(win, before, check_clipboard=check_clipboard)
-    verified = bool(evidence)
-    if not verified:
+    verified = (check_clipboard and evidence.startswith("Clipboard contents changed")) or (
+        key_list in (["ctrl", "w"], ["alt", "f4"]) and evidence.startswith("Target window closed")
+    )
+    changed = bool(evidence)
+    if not evidence:
         evidence = f"No observable UI state change was detected after sending {'+'.join(key_list)} to '{target}'."
     return {
         "window": target,
@@ -901,7 +1052,7 @@ def app_hotkey(window: str, keys: list[str] | str) -> dict:
         "hwnd": win.hwnd,
         "verified": verified,
         "evidence": evidence,
-        "sent": True,
+        "sent": True, "delivered": True, "changed": changed,
     }
 
 
@@ -912,18 +1063,18 @@ def app_send_keys(window: str, text: str, press_enter: bool = False) -> dict:
     if text is None or str(text) == "":
         raise AgentError("no_text", "What text should I send?")
     before = _capture_ui_state(win)
-    if not system_control.send_keys_to_target(target, str(text), press_enter=bool(press_enter)):
+    if not system_control.send_keys_to_target(target, str(text), press_enter=bool(press_enter), expected_window=win):
         raise AgentError("send_keys_failed", f"Couldn't send keys to '{target}'.")
     evidence = _wait_for_ui_delta(win, before)
-    verified = bool(evidence)
-    if not verified:
+    changed = bool(evidence)
+    if not changed:
         evidence = f"No observable UI state change was detected after sending keys to '{target}'."
     return {
         "window": target,
         "length": len(str(text)),
         "press_enter": bool(press_enter),
         "hwnd": win.hwnd,
-        "verified": verified,
+        "verified": None, "delivered": True, "changed": changed,
         "evidence": evidence,
         "sent": True,
     }
@@ -1005,9 +1156,12 @@ def app_snapshot(window: str = "") -> dict:
             win_title = str(raw_data.get("window") or win.title)
             process = str(raw_data.get("process") or win.process)
             truncated = bool(raw_data.get("truncated"))
-            for control, element in zip(raw_items, raw_data.get("elements") or []):
+            for i, element in enumerate(raw_data.get("elements") or []):
+                if not isinstance(element, dict):
+                    continue
+                control = raw_items[i] if i < len(raw_items) else element
                 name = ui_policy.visible_name(control, win_title, process)
-                if name is None or control.get("is_password") or not isinstance(element, dict):
+                if name is None or control.get("is_password"):
                     continue
                 aid = "" if stem == "notepad" and control.get("control_type") == "TabItem" else (
                     ui_policy.scrub_text(element.get("automation_id", ""), win_title)[:80]

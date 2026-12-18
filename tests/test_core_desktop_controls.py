@@ -82,14 +82,12 @@ def test_app_scroll_targets_window_center_and_reports_observed_change(monkeypatc
     monkeypatch.setattr(apps, "_require_writable_window", lambda *_args: ("Notepad", win))
     monkeypatch.setattr(apps.win32_windows, "visible_rect", lambda _hwnd: (100, 200, 500, 600))
     monkeypatch.setattr(apps.dpi, "native_to_logical", lambda x, y: (x / 2, y / 2))
-    monkeypatch.setattr(apps, "_capture_ui_state", lambda _win: {"before": True})
-    monkeypatch.setattr(apps, "_wait_for_ui_delta", lambda _win, _before: "Content changed.")
     calls = []
     monkeypatch.setattr(
         apps,
         "mouse_scroll",
         lambda x, y, delta, **kwargs: calls.append((x, y, delta, kwargs))
-        or {"x": x, "y": y, "delta": delta, "verified": True},
+        or {"x": x, "y": y, "delta": delta, "changed": True, "verified": None, "evidence": "Content changed."},
     )
 
     result = apps.app_scroll("Notepad", -3, speed="normal")
@@ -204,7 +202,8 @@ def test_core_desktop_tools_dispatch_and_verify(monkeypatch):
     verifier = Verifier()
     for action, outcome in zip(actions, outcomes):
         action_class = ActionClass.READ if action.tool in {"app_wait", "screen_info"} else ActionClass.INPUT
-        assert verifier.step(action, outcome, action_class).verdict == Verdict.VERIFIED
+        expected = Verdict.VERIFIED if outcome.data.get("verified") else Verdict.UNCERTAIN
+        assert verifier.step(action, outcome, action_class).verdict == expected
     uncertain = ToolOutcome(True, "moved", {"verified": False})
     assert verifier.step(actions[0], uncertain, ActionClass.INPUT).verdict == Verdict.UNCERTAIN
 

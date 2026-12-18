@@ -1,7 +1,8 @@
 """What Nikki says while a web task runs: milestones only, never a
-running commentary. The approval question is spoken by the voice
-presenter (approvals.py), so it isn't repeated here; "done" is said only
-for a VERIFIED task (verifier.speech_for)."""
+running commentary, plus whatever the agent puts on screen as guidance,
+read once. The approval question is spoken by the voice presenter
+(approvals.py), so it isn't repeated here; "done" is said only for a
+VERIFIED task (verifier.speech_for)."""
 from __future__ import annotations
 
 import re
@@ -67,6 +68,7 @@ class MilestoneSpeaker:
         self._opened = False
         self._fills = 0
         self._told_fill = False
+        self._shown: set[str] = set()
         self.progress = ""
 
     def _reset(self, task_id: Optional[str]) -> None:
@@ -74,6 +76,7 @@ class MilestoneSpeaker:
         self._opened = False
         self._fills = 0
         self._told_fill = False
+        self._shown = set()
         self.progress = ""
 
     def __call__(self, event: dict) -> None:
@@ -96,6 +99,13 @@ class MilestoneSpeaker:
         if kind == "step":
             tool = event.get("tool")
             ok = event.get("verdict") in ("verified", "uncertain")
+            shown = str(event.get("say") or "").strip()
+            if shown and ok:
+                key = shown.casefold()
+                if key in self._shown:
+                    return ""
+                self._shown.add(key)
+                return shown
             if tool == "browser_open" and ok and not self._opened:
                 self._opened = True
                 return "Opening the site."

@@ -8,6 +8,7 @@ Covers:
 5. Mock multi-step planner loops with tool call resolution and final speech.
 6. Graceful behavior in no-key offline mode.
 """
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -51,6 +52,7 @@ def test_planner_tool_definitions_valid():
     assert "propose_later" in names
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_planner_executes_low_risk_tool(monkeypatch):
     """M6.2: Low-risk tools execute directly without confirmation thread."""
     import requests
@@ -217,6 +219,43 @@ def test_handing_a_job_to_the_browser_agent_ends_the_planner_turn(monkeypatch):
     assert ran == [("run_task", {"goal": "find a hotel in goa"})]
     assert post.call_count == 1
     assert result.ok and result.final_speech == ""
+
+
+@pytest.mark.parametrize("said", [
+    "Proud of you",
+    "What's your name",
+    "I'm not very sure",
+    "ये लिए तुने तुने चेख्छा सर तास्क मेनेसर ग़े बूत है",
+])
+def test_chat_handed_to_the_task_agent_falls_back_to_a_chat_reply(monkeypatch, said):
+    monkeypatch.setenv("NIKKI_LLM_API_KEY", "test-key")
+    planner = AIPlanner(NikkiState())
+    ran = []
+    monkeypatch.setattr(planner, "execute_tool", lambda name, args: ran.append((name, args)))
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"choices": [{"message": {"role": "assistant", "tool_calls": [{
+        "id": "c", "function": {"name": "run_task", "arguments": json.dumps({"goal": said})}}]}}]}
+
+    with patch("requests.post", side_effect=[resp]) as post:
+        result = planner.plan_and_run(said)
+
+    assert ran == []
+    assert post.call_count == 1
+    assert result.ok is False and not result.steps
+
+
+@pytest.mark.parametrize("said,goal,expected", [
+    ("find me a good hotel in goa", "find a hotel in goa", True),
+    ("can you get me tickets for the match on saturday", "can you get me tickets for the match on saturday", True),
+    ("टास्क मैनेजर खोलो", "open task manager", True),
+    ("Proud of you", "Proud of you", False),
+    ("my sister is looking for a job", "my sister is looking for a job", False),
+    ("anything", "", False),
+])
+def test_handoff_is_a_task(said, goal, expected):
+    from nikki.ai.planner import handoff_is_a_task
+
+    assert handoff_is_a_task(said, {"goal": goal}) is expected
 
 
 def test_ask_user_speaks_through_the_orchestrator_when_state_has_one():

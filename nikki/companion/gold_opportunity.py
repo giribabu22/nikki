@@ -203,11 +203,13 @@ def calculate_gold_total(
     loc = location or cfg.get("location", "Hyderabad")
     carat_clean = carat.lower()
 
+    live_blocked = False
     if price_per_gram is None:
         live_p = fetch_live_hyderabad_gold_price(carat=carat_clean, location=loc)
         if live_p is not None:
             rate = live_p
         else:
+            live_blocked = not _lookup_allowed()
             base_24k = float(cfg.get("baseline_price", BASELINE_PRICE))
             rate = convert_gold_price(base_24k, to_carat=carat_clean)
     else:
@@ -261,6 +263,10 @@ def calculate_gold_total(
         f"and {g_pct:g}% GST (₹{gst_amount:,.2f}), the total estimated cost is ₹{grand_total:,.2f} "
         f"(approx. ₹{effective_per_gram:,.2f} per gram all-inclusive)."
     )
+    if live_blocked:
+        from nikki.companion.info import lookup_off_line
+
+        spoken_summary = f"{lookup_off_line('Live gold rates', 'are')} This estimate uses a placeholder rate. {spoken_summary}"
 
     return {
         "location": loc,
@@ -332,6 +338,12 @@ def generate_mock_gold_history(
     return records[:-1] + hourly_records + [records[-1]]
 
 
+def _lookup_allowed() -> bool:
+    from nikki.companion.info import lookup_allowed
+
+    return lookup_allowed()
+
+
 def fetch_live_hyderabad_gold_price(carat: str = "24k", location: str = "Hyderabad") -> Optional[float]:
     """Fetches live gold rate per gram in INR specifically for Hyderabad (or specified Indian city).
     Attempts live fetch from financial endpoints, with graceful fallback to market baseline.
@@ -339,6 +351,8 @@ def fetch_live_hyderabad_gold_price(carat: str = "24k", location: str = "Hyderab
     import re
     import requests
 
+    if not _lookup_allowed():
+        return None
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     city_slug = location.strip().lower().replace(" ", "-")
     url = f"https://www.goodreturns.in/gold-rates/{city_slug}.html"
@@ -806,9 +820,11 @@ def analyze_gold_opportunity(
     tgt = target_price if target_price is not None else float(cfg.get("target_price", 8500.0))
 
     price_is_live = False
+    live_blocked = False
     if override_current_price is None:
         live_price = fetch_live_hyderabad_gold_price(carat=car, location=loc)
         price_is_live = live_price is not None
+        live_blocked = not price_is_live and not _lookup_allowed()
         if price_is_live:
             override_current_price = live_price
         else:
@@ -852,6 +868,7 @@ def analyze_gold_opportunity(
         "currency_suffix": currency_suffix,
         "current_price": history[-1]["price"],
         "price_is_live": price_is_live,
+        "live_blocked": live_blocked,
         "history_is_simulated": True,
         "target_price": tgt,
         "time_based_lows": time_lows,
@@ -894,6 +911,10 @@ def gold_opportunity_summary_text(
 
     if analysis["price_is_live"]:
         text = f"Current Gold Price in {loc} ({car.upper()}) is {sym}{p}{suf}. "
+    elif analysis.get("live_blocked"):
+        from nikki.companion.info import lookup_off_line
+
+        text = f"{lookup_off_line('Live gold rates', 'are')} {sym}{p}{suf} is only a placeholder. "
     else:
         text = (
             f"I couldn't fetch today's live rate in {loc}, so {sym}{p}{suf} is only a placeholder. "

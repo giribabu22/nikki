@@ -63,6 +63,7 @@ def _names(tools):
     return {t["function"]["name"] for t in tools}
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_ui_tools_hidden_when_the_feature_is_off(monkeypatch):
     monkeypatch.setenv("NIKKI_UI_AUTOMATION", "false")
     offered = _names(tool_definitions())

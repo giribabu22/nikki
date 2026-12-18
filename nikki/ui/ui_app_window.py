@@ -19,7 +19,7 @@ import time
 from unittest.mock import NonCallableMock
 
 import numpy as np
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -597,7 +597,7 @@ class NikkiAppWindow(QMainWindow):
     _PERMISSION_ICONS = {
         "win_control": ("window", "blue"), "browser_tabs": ("tasks", "teal"), "browser_agent": ("tasks", "orange"),
         "personal_info": ("lock", "purple"), "mic_access": ("mic", "green"), "camera_access": ("camera", "orange"),
-        "screen_inspection": ("screen", "pink"),
+        "screen_inspection": ("screen", "pink"), "network_lookup": ("search", "blue"),
     }
 
     def _build_settings_tab(self, pal: theme.Palette) -> QWidget:
@@ -639,7 +639,11 @@ class NikkiAppWindow(QMainWindow):
             row.switch.setChecked(current_perms.get(p_key, False))
             row.switch.toggled.connect(lambda val, k=p_key: perms_mod.set_permission(k, val))
             self._perm_chks[p_key] = row.switch
+            if p_key == "network_lookup":
+                self._lookup_row = row
+                row.switch.toggled.connect(self._refresh_lookup_status)
             perm_rows.append(row)
+        self._refresh_lookup_status()
         explain = LinkRow("info", "grey", "Explain each permission", "What each one lets Nikki do")
         explain.clicked.connect(self._on_open_permissions_dialog)
         layout.addLayout(group(perm_rows + [explain]))
@@ -888,6 +892,7 @@ class NikkiAppWindow(QMainWindow):
         open_setup = getattr(self._bubble, "_show_setup", None) if self._bubble is not None else None
         dlg = ui_onboarding.OnboardingWizard(self, open_setup=open_setup)
         dlg.exec()
+        self._refresh_permissions()
         self._refresh_device_lists()
         self._check_all_model_statuses()
 
@@ -2427,6 +2432,7 @@ class NikkiAppWindow(QMainWindow):
                     sem_mem.remember("lives_in", city, source="profile", confidence=1.0)
                 except Exception:
                     pass
+        self._refresh_lookup_status()
         self._refresh_companion_continuity()
         QMessageBox.information(self, "Profile Saved", f"Profile updated for {name} ({city}).")
 
@@ -2441,10 +2447,23 @@ class NikkiAppWindow(QMainWindow):
         from nikki.ui.ui_permissions_dialog import WindowsPermissionsDialog
         dlg = WindowsPermissionsDialog(parent=self)
         if dlg.exec():
-            from nikki.core import permissions as perms_mod
-            current_perms = perms_mod.get_all_permissions()
-            for key, chk in getattr(self, "_perm_chks", {}).items():
-                chk.setChecked(current_perms.get(key, False))
+            self._refresh_permissions()
+
+    def _refresh_permissions(self) -> None:
+        current = permissions.get_all_permissions()
+        for key, chk in self._perm_chks.items():
+            with QSignalBlocker(chk):
+                chk.setChecked(current.get(key, False))
+        self._refresh_lookup_status()
+
+    def _refresh_lookup_status(self) -> None:
+        if not permissions.lookup_allowed():
+            status = "Off. Weather is unavailable until you turn on online lookups."
+        elif not config.home_location().strip():
+            status = "On. For automatic weather, save Your city above. You can also ask for a specific city."
+        else:
+            status = "On. Weather can use your saved city."
+        self._lookup_row.sub.setText(status + " " + permissions.PERMISSION_METADATA["network_lookup"]["description"])
 
     def _refresh_device_lists(self) -> None:
         self._refresh_mic_devices()

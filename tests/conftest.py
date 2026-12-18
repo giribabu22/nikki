@@ -236,3 +236,35 @@ def _cleanup_qt_windows():
                 app.processEvents()
             except RuntimeError:
                 pass
+
+
+@pytest.fixture
+def web_task_permission(monkeypatch):
+    from nikki.core import permissions
+
+    monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "browser_agent": True})
+
+
+@pytest.fixture
+def camera_permission(monkeypatch):
+    from nikki.core import permissions
+
+    monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "camera_access": True})
+
+
+@pytest.fixture
+def network_lookup_permission(monkeypatch):
+    from nikki.core import permissions
+
+    monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "network_lookup": True})
+
+
+@pytest.fixture
+def reviewed_intents(monkeypatch):
+    from nikki.agent import tool_registry
+
+    def review(*names, permission="none"):
+        for name in names:
+            monkeypatch.setitem(tool_registry._INTENT_PERMISSIONS, name, permission)
+
+    return review

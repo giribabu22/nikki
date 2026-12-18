@@ -96,7 +96,7 @@ The strongest controls are in the agent layer. The intent layer, which handles e
 |---|---|---|---|
 | AI-first router | `qwen2.5:7b` loaded, or ≥ 5,500 MB free GPU memory. CPU models only with `NIKKI_AI_FIRST_SMALL` | **No model**, so branch 15 never runs | `request_router.py:20-23, 137-149, 258-260` |
 | Chat | LiteRT Gemma (local mode) or SmolLM2-360M Q8 via Ollama, or cloud | SmolLM2-360M on CPU | `ai/smol_brain.py:26`, `ai/local_brain.py` |
-| Embeddings | MiniLM ONNX | **Off** on the low profile (`embed_model.py:122`); recall is keyword or hashed only | `nikki/mind/embed_model.py:122` |
+| Embeddings | MiniLM ONNX | **Off** on the low profile. Local FTS5 and keyword recall need no model. | `nikki/mind/embed_model.py`, `nikki/mind/recall.py` |
 | Context window (LiteRT) | — | 2,048 tokens on the low profile | `nikki/ai/local_llm_server.py:49` |
 
 ## 6. Where state lives
@@ -118,7 +118,34 @@ The strongest controls are in the agent layer. The intent layer, which handles e
 
 **In memory only:** the agenda (`nikki/ai/agenda.py:81`), open questions (`nikki/ai/threads.py`, which has no persistence), the router's recent decisions (`request_router.py:86`) and the turn trace (`core/orchestrator.py`).
 
-Reminders, to-dos, facts and conversation live in four stores with three formats. Recall reads most of them but **not reminders** (`nikki/mind/recall.py:194-277`).
+### R14 memory retrieval
+
+`nikki/mind/recall.py` supplies both the topic inspector and LLM context. It searches SQLite facts (including decisions and lessons) and episodes through `nikki/core/memory_fts.py`. The existing adapters still read reminders, journal entries, digests, notes, tasks, projects and beliefs. User utterances require an explicit `said` store request. A conversation saved as an episode is searchable. Raw turns and journal files are never copied to the index.
+
+#### Storage and upgrade
+
+`Database` uses WAL where available, a reentrant lock, a ten-second busy timeout and `BEGIN IMMEDIATE` for writes. After the normal memory migrations, `ensure_memory_schema` probes FTS5 and checks a separate `schema_versions` entry, `memory_fts` v2. The memory schema stays at v2. The first install, including an upgrade from the draft v1 index, builds both indexes and records the version in one transaction. A rollback preserves the source rows and previous derived state.
+
+| Source | FTS5 table | Indexed columns in BM25 weight order |
+|---|---|---|
+| `memories` | `memories_fts` | predicate (1), value (2), content (0.5) |
+| `episodic_memories` | `episodic_fts` | kind (0.5), content (1) |
+
+The source IDs are text primary keys. FTS rowids join to SQLite rowids, with text IDs retained for identity. Each source has insert, indexed-column/rowid update and delete triggers. They append only a source tag and rowid to `memory_fts_queue(seq, tbl, rid)` in the same transaction as the change. Direct triggers on virtual tables could block saves and forget operations when FTS is broken. An external-content delete also needs the original tokens. Keeping old text in the queue would retain forgotten content.
+
+On engines supporting `contentless_delete`, the index stores postings without a second text copy. A sync deletes affected postings, reindexes any surviving source rows and clears the queue atomically. Older FTS5 engines use external content and rebuild the affected table on sync. Native stores sync immediately after commit. Search and startup drain pending changes from interrupted syncs and direct SQL writes. A search pins a read snapshot across both sources and falls back if another commit arrived between sync and that snapshot. Metadata such as status, importance, expiry and conflict links comes from live rows.
+
+#### Search, privacy and recovery
+
+- Native stores finish lazy JSON migration before the first lookup. Ordinary searches take up to 200 candidates by default, increasing the bound for larger requested result counts. More than 200 similar matches can hide a useful lower-ranked row. Explicit history and opt-in fuzzy modes retain the scan to match rendered replacement names or vector-only hits.
+- Input is limited to 512 characters, 16 unquoted terms and four quoted phrases. Unicode tokens become bound MATCH values. Terms use OR and prefix matches with light plural normalization. Quoted phrases require ordered adjacent tokens. With mixed input, phrases are mandatory and other words contribute to ranking. Prefixes can overmatch. There is no general synonym model. Topic requests handle a few common question forms, and optional embeddings still support paraphrases.
+- FTS relevance combines visible token coverage (80%) with relative BM25 strength (20% of the coverage score). Final scoring takes the strongest of exact overlap, 0.9 times lexical relevance and 0.6 times optional cosine similarity, then applies importance and a 30-day recency half-life with a floor. The best result per store and rendered text survives.
+- Only the user's facts qualify. The semantic path labels superseded, expired, disputed and inferred rows and reduces their ordinary importance. Direct and vector searches exclude expired, superseded and proposed rows. Episode recall retains its 90-day window. Existing preference, follow-up and work-state logic remains authoritative. The last implementation task lookup checks up to 50 recent R7 tasks without resuming them.
+- No evidence, credentials from configuration, vectors or approval records are added as search fields. Postings can reveal words. Protect the database, WAL and backups as private data. FTS secure deletion is requested where available. A failed sync can leave postings until recovery. Live joins exclude missing rows. This does not provide forensic erasure.
+- Opening checks object presence, FTS integrity and source consistency. A missing object triggers a rebuild. A failed search due to database corruption gets one rebuild attempt. Operational failures, unavailable FTS, JSON stores and unsupported store combinations retain the safe scan. Only exception types are logged. A silent change to otherwise valid postings may require an explicit rebuild. Source database corruption requires normal backup recovery.
+- For repair, call `memory_fts.rebuild(db)` on an open healthy source database. For rollback, stop other clients, make a SQLite backup, run `memory_fts.disable(db)` on an FTS-capable connection, close it and deploy the previous code. This removes derived objects and resets their version. A later R14 open reinstalls them. A runtime missing the module can leave inaccessible virtual tables until a capable runtime returns.
+
+See [Phase 3 results and benchmark method](PHASE_3_ROADMAP.md).
 
 ## 7. Background work
 

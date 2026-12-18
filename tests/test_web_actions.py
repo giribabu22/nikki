@@ -82,7 +82,7 @@ class _RecordingBrowser:
         return self._page
 
 
-def test_open_youtube_search_url_encodes_special_characters(monkeypatch):
+def test_open_youtube_search_url_encodes_special_characters(monkeypatch, network_lookup_permission):
     monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
     page = _RecordingPage()
     browser = _RecordingBrowser(page)
@@ -90,7 +90,7 @@ def test_open_youtube_search_url_encodes_special_characters(monkeypatch):
     assert page.urls == ["https://www.youtube.com/results?search_query=rock+%26+roll"]
 
 
-def test_play_song_url_encodes_special_characters(monkeypatch):
+def test_play_song_url_encodes_special_characters(monkeypatch, network_lookup_permission):
     monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
     page = _RecordingPage()
     browser = _RecordingBrowser(page)
@@ -98,7 +98,7 @@ def test_play_song_url_encodes_special_characters(monkeypatch):
     assert page.urls == ["https://music.youtube.com/search?q=Salt+%26+Pepper%27s+Diner"]
 
 
-def test_open_book_search_url_encodes_special_characters(monkeypatch):
+def test_open_book_search_url_encodes_special_characters(monkeypatch, network_lookup_permission):
     monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
     page = _RecordingPage()
     browser = _RecordingBrowser(page)
@@ -171,14 +171,14 @@ class _TrackListPage(_RecordingPage):
         return "watch?v=abc123"
 
 
-def test_play_song_reports_failure_when_nothing_can_be_played(monkeypatch):
+def test_play_song_reports_failure_when_nothing_can_be_played(monkeypatch, network_lookup_permission):
     said = []
     monkeypatch.setattr(web_actions.tts, "say", lambda text, *a, **k: said.append(text))
     assert web_actions.play_song(_RecordingBrowser(_RecordingPage()), "play lofi") is False
     assert said[-1] == 'I couldn\'t find "lofi" on YouTube Music.'
 
 
-def test_play_song_falls_back_to_the_first_track_link(monkeypatch):
+def test_play_song_falls_back_to_the_first_track_link(monkeypatch, network_lookup_permission):
     monkeypatch.setattr(web_actions.tts, "say", lambda *a, **k: None)
     page = _TrackListPage()
     assert web_actions.play_song(_RecordingBrowser(page), "play lofi") is True

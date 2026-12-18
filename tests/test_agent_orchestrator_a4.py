@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from nikki.agent import files as agent_files
 from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.policy_file import AgentPolicy
@@ -9,6 +11,8 @@ from nikki.agent.schemas import ToolOutcome
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import TaskRunner
 from test_agent_task_runner import FakeBrowser, Script, call, finish, run
+
+pytestmark = pytest.mark.usefixtures("web_task_permission")
 
 
 class FakeFilesAdapter:
@@ -78,7 +82,7 @@ def test_file_goal_only_sees_file_tools_and_runs_through_same_loop(tmp_path, mon
     store.close()
 
 
-def test_web_goal_only_sees_browser_tools_when_multiple_adapters_exist(tmp_path):
+def test_web_goal_only_sees_browser_tools_when_multiple_adapters_exist(tmp_path, network_lookup_permission):
     store = AgentStore(tmp_path / "a.db", key=b"k" * 32)
     files = FakeFilesAdapter()
     script = Script(
@@ -156,7 +160,9 @@ def test_apps_and_hybrid_goals_select_domain_tools_and_prompts(tmp_path):
         max_steps=6,
     )
     view_app = run(runner, goal="open Notepad and type hello")
-    assert view_app["status"] == "completed"
+    assert view_app["status"] == "failed"
+    assert view_app["verdict"] == "uncertain"
+    assert view_app["summary"] != "Typed into Notepad."
     assert seen_tools[0] == {"move_file", "finish"}
     assert app_script.messages[0][0]["content"] == APPS_SYSTEM_PROMPT
     assert "No page is open yet." not in app_script.messages[0][1]["content"]

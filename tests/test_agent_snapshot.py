@@ -88,7 +88,7 @@ def test_read_returns_main_text(h):
     assert "sold laptops since 2001" in data["text"]
 
 
-def test_search_picks_external_results(h):
+def test_search_picks_external_results(h, network_lookup_permission):
     data = h.run(h.browser.search("event platforms pricing"))
     urls = [r["url"] for r in data["results"]]
     assert urls == [

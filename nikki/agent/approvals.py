@@ -50,6 +50,8 @@ def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
     if not element:
         return {}
     fp = {k: element.get(k) for k in FINGERPRINT_KEYS}
+    if element.get("tag") == "desktop_control":
+        fp.update({key: element.get(key) for key in ("hwnd", "pid", "rect", "runtime_id", "automation_id", "title", "state", "states")})
     merged = set(element.get("danger") or []) | set(danger_reasons(dict(element)))
     fp["danger"] = sorted(merged)
     return fp

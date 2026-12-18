@@ -20,18 +20,24 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
-from nikki.agent import net_guard, results
+from nikki.agent import gateway, net_guard
+from nikki.agent.gateway import Step
 from nikki.core.lifecycle import State, lifecycle
 from nikki.agent.adapters import FINISH_SCHEMA, FINISH_TOOL, to_outcome
-from nikki.agent.approvals import ApprovalBroker, Outcome
+from nikki.agent.approvals import ApprovalBroker
 from nikki.agent.mouse_motion import MouseOverrideError
-from nikki.agent.policy import ELEMENT_TOOLS, READ_TOOLS, SUBMIT_TOOLS, PolicyContext, classify, takeover_reason
+from nikki.agent.overlay_tools import SHOW_TOOLS as _OVERLAY_SHOW_TOOLS
+from nikki.agent.overlay_tools import spoken_text as _overlay_speech
+from nikki.agent.overlay_tools import wants_guidance as _wants_guidance
+from nikki.agent.policy import READ_TOOLS, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
 from nikki.agent.policy_file import load as load_policy
 from nikki.agent.schemas import (
     COMMITTING,
+    DESKTOP_EFFECTS,
     TERMINAL,
     ActionClass,
+    ActionRequest,
     AgentAction,
     DesktopObservation,
     PlanStep,
@@ -97,6 +103,8 @@ APPS_SYSTEM_PROMPT = (
     "Make exactly one tool call per reply. "
     "Use list_windows or app_open to find or launch an app, and app_controls or app_inspect to read its controls and text "
     "before clicking or typing into a control. Never invent control names or type passwords, card numbers or codes. "
+    "For checkboxes, list items, tabs and dropdowns use app_click with the exact label and desired_state "
+    "(checked, unchecked, selected, expanded or collapsed). If unavailable, stop without a coordinate fallback. "
     "Never repeat a step that failed; try another way. Copy names and text accurately. "
     "When the goal is done, or can't be done, call finish with a short summary for the user."
 )
@@ -179,7 +187,6 @@ _COORD_KV_RE = re.compile(
     r'\bx\s*[:=]\s*(?P<x>\d{1,5})\s*[,;\s]+\s*y\s*[:=]\s*(?P<y>\d{1,5})\b',
     re.IGNORECASE,
 )
-_MOUSE_TOOLS = frozenset({"mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll", "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll"})
 _VALID_PLAN_ADAPTERS = frozenset({"browser", "user_browser", "windows", "files", "shell"})
 _MAX_REPLANS = 2
 _FILE_MUTATE_TOOLS = frozenset({
@@ -215,6 +222,16 @@ def _overlay_enabled() -> bool:
         return settings.get_bool("NIKKI_OVERLAY_ENABLED")
     except Exception:
         return True
+
+
+_OVERLAY_CAP = 2
+_OVERLAY_GUIDED_CAP = 6
+_OVERLAY_REFUSAL_LIMIT = 3
+OVERLAY_RULE = (
+    "The overlay_* tools only draw hints on the user's screen, and Nikki reads each one aloud. "
+    "Use them only to show the user where to look or click, one or two at most; never use them to reply, "
+    "to think out loud, or instead of doing the task. Answers go in finish."
+)
 
 
 def _preflight_enabled() -> bool:
@@ -550,6 +567,23 @@ def _split_goal_clauses(goal: str) -> list[str]:
     return parts[:6]
 
 
+def _missing_desktop_effect(goal: str, steps: list[dict], resume_state: dict | None) -> bool:
+    """Reject incomplete action sequences, including on resume. Tool counts alone cannot prove typing."""
+    confirmed = list((resume_state or {}).get("desktop_effects", ()))
+    confirmed.extend(s["tool"] for s in steps
+                     if s.get("tool") in DESKTOP_EFFECTS and s.get("verdict") == "verified")
+    required = [c for c in _split_goal_clauses(goal) if _ACTION_LEAD_RE.match(c) and not _READ_BRIEF_RE.match(c)]
+    typing = sum(bool(re.match(r"^(?:type|fill)\b", c, re.IGNORECASE)) for c in required)
+    # An already open app can be used directly without another launch.
+    if len(required) > 1 and required[0].lower().startswith("open ") and "app_open" not in confirmed:
+        target = required[0][5:].strip().casefold()
+        if any(s.get("verdict") == "verified" and s.get("tool") in DESKTOP_EFFECTS
+               and s.get("window", "").casefold() == target for s in steps):
+            required = required[1:]
+    return (not steps or len(confirmed) < len(required)
+            or sum(tool in {"app_type", "app_send_keys"} for tool in confirmed) < typing)
+
+
 def _infer_step_adapter(
     clause: str,
     plan_domain: str,
@@ -740,17 +774,16 @@ def _extract_coordinates(
     if hint_text:
         for m in _COORD_PAIR_RE.finditer(hint_text):
             lbl = str(m.group("label") or "").strip(" :-@")
+            lbl = re.sub(r"\s+(?:button\s+)?(?:is\s+)?at$", "", lbl, flags=re.I)
+            lbl = re.sub(r"^the\s+", "", lbl, flags=re.I)
             _add(lbl, (int(m.group("x")), int(m.group("y"))), from_image=True)
         for m in _COORD_KV_RE.finditer(hint_text):
             _add("", (int(m.group("x")), int(m.group("y"))), from_image=True)
 
-    target_low = str(target_hint or "").strip().lower()
-    if target_low and len(candidates) > 1:
-        candidates.sort(
-            key=lambda c: (
-                0 if target_low in c["label"].lower() or (c["label"] and c["label"].lower() in target_low) else 1
-            )
-        )
+    target_low = str(target_hint or "").strip().casefold()
+    if target_low:
+        matches = [c for c in candidates if c["label"].casefold() == target_low]
+        return matches if len(matches) == 1 else []
     return candidates[:3]
 
 
@@ -992,6 +1025,10 @@ class TaskRunner:
             )
             if row is None or row.get("status") == "completed":
                 raise ValueError("No resumable task found.")
+            prior_events = self.store.events(str(row["id"])) if hasattr(self.store, "events") else []
+            if any(e.get("tool_name") in DESKTOP_EFFECTS and e.get("status") in
+                   {"executing", "requires_verification", "partially_succeeded", "timed_out"} for e in prior_events):
+                raise ValueError("A previous desktop action may have run. Check the app before starting a new task.")
             self._disarm_idle_close()
             self._reset_view()
             self._cancel.clear()
@@ -1004,7 +1041,6 @@ class TaskRunner:
             plan = row.get("plan") if isinstance(row.get("plan"), dict) else (
                 self.store.load_plan(self.task_id) if hasattr(self.store, "load_plan") else None
             ) or {}
-            prior_events = self.store.events(self.task_id) if hasattr(self.store, "events") else []
             prior_count = int(plan.get("step_count") or len(prior_events) or 0)
             self.step_count = prior_count
             base_budget = int(self.max_steps or default_max_steps())
@@ -1019,6 +1055,8 @@ class TaskRunner:
                 ]
             resume_state = {
                 "plan": dict(plan),
+                "desktop_effects": [e["tool_name"] for e in prior_events
+                                    if e.get("tool_name") in DESKTOP_EFFECTS and e.get("verdict") == "verified"],
                 "summaries": prior_summaries,
                 "last_url": str(plan.get("last_url") or ""),
             }
@@ -1249,6 +1287,8 @@ class TaskRunner:
             has_user_browser=has_user_browser,
             has_windows=has_windows,
         )
+        if "overlay" in self.adapters and _overlay_enabled():
+            prompt = f"{prompt} {OVERLAY_RULE}"
         return [{"role": "system", "content": prompt}, {"role": "user", "content": "\n".join(lines)}]
 
     def _record_step(self, tool: str, args: Mapping[str, Any], summary: str, cls: str, verdict: Optional[str], receipt=None) -> dict:
@@ -1260,8 +1300,14 @@ class TaskRunner:
             "class": cls,
             "verdict": verdict,
         }
+        if tool in DESKTOP_EFFECTS and args.get("window"):
+            step["window"] = str(args["window"])
         if receipt:
             step["result"] = dict(vars(receipt))
+        if verdict in (Verdict.VERIFIED.value, Verdict.UNCERTAIN.value) and str(tool).startswith("overlay_"):
+            say = _overlay_speech(tool, args)
+            if say:
+                step["say"] = say
         with self._lock:
             self.steps.append(step)
         self._emit("step", **step)
@@ -1511,7 +1557,7 @@ class TaskRunner:
             brief = (
                 f"Use coordinate mouse_click fallback ({coords_hint})"
                 if coords_hint
-                else "Inspect screenshot/controls and fall back to mouse_click or app_hotkey"
+                else "Refresh the controls and ask for clarification if the target remains unclear"
             )
         elif tool == "app_type":
             adp = "windows"
@@ -1543,7 +1589,7 @@ class TaskRunner:
             "completed_steps": [
                 f"{s['index']}. {s['brief']} -> {s['verdict'] or 'done'}"
                 for s in self.steps
-                if s.get("verdict") in ("verified", "uncertain")
+                if s.get("verdict") == "verified"
             ][-8:],
             "notes": [str(n)[:120] for n in notes[-6:] if str(n).strip()],
             "last_url": str(page_url or ""),
@@ -1932,6 +1978,9 @@ class TaskRunner:
         repeats: deque = deque(maxlen=_SAME_ACTION_LIMIT)
         model_misses = 0
         arg_retries = 0
+        overlays_shown = 0
+        overlay_refusals = 0
+        overlay_cap = _OVERLAY_GUIDED_CAP if _wants_guidance(self.goal) else _OVERLAY_CAP
         action_misses = 0
         vision_hint = ""
         vision_checked_key: Optional[tuple[str, bool]] = None
@@ -2104,8 +2153,7 @@ class TaskRunner:
                     )
                 elif last_failed_tool == "app_click":
                     fallback_hint = (
-                        "UIA app_click failed. Use mouse_click(x, y) if coordinates are visible, "
-                        "or try app_hotkey / app_send_keys."
+                        "I couldn't identify a unique matching control. Refresh the window or ask for clarification."
                     )
             elif browser is not None and "browser_click_at" in offered:
                 b_refs = page_data.get("refs")
@@ -2174,9 +2222,6 @@ class TaskRunner:
             model_misses = 0
 
             if choice.final is not None:
-                self.summary = choice.final
-                self._complete_plan_on_finish(choice.success, choice.final)
-                self._save_plan(goal_domain, "finished", plan_notes, page_url)
                 self._set(TaskStatus.VERIFYING)
                 verification = self.verifier.task(self.steps, choice.success)
                 self.verdict = verification.verdict.value
@@ -2184,9 +2229,22 @@ class TaskRunner:
                 if choice.from_text and choice.success and verification.verdict == Verdict.VERIFIED:
                     self.verdict = Verdict.UNCERTAIN.value
                     evidence = "The model replied in plain text instead of calling finish"
+                incomplete = choice.success and plan_domain == "apps" and _missing_desktop_effect(
+                    self.goal, self.steps, resume_state
+                )
+                if incomplete:
+                    self.verdict = Verdict.UNCERTAIN.value
+                    evidence = "I couldn't confirm every requested desktop action."
+                self.summary = choice.final
+                if choice.success and self.verdict != Verdict.VERIFIED.value:
+                    self.summary = "I couldn't verify the requested result."
+                self._complete_plan_on_finish(choice.success and self.verdict == Verdict.VERIFIED.value, evidence)
+                if incomplete:
+                    self._save_plan(goal_domain, "needs_review", plan_notes, page_url)
+                    self._finish(TaskStatus.FAILED, evidence, self.verdict)
+                    return
+                self._save_plan(goal_domain, "finished", plan_notes, page_url)
                 if choice.success:
-                    if self.verdict != Verdict.VERIFIED.value:
-                        self.summary = "I couldn't verify the requested result."
                     self._set(TaskStatus.COMPLETED, evidence)
                     self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary)
                 else:
@@ -2243,61 +2301,113 @@ class TaskRunner:
                 self._finish(TaskStatus.FAILED, f"I kept repeating the same step ({_brief(tool, args)}), so I stopped.")
                 return
 
-            adapter = self._adapter_for(tool)
-            if adapter is None:
-                last_result = f"'{tool}' isn't available right now."
-                continue
-            adapter_name = str(getattr(adapter, "name", "") or ("overlay" if tool.startswith("overlay_") else "windows"))
-            action = AgentAction(adapter_name, tool, args)
-
-            element = None
-            target_key = str(args.get("ref") or args.get("window") or args.get("app") or "")
-            needs_element = (
-                tool in ELEMENT_TOOLS
-                or (tool == "browser_press" and args.get("ref"))
-                or tool in getattr(adapter, "element_tools", ())
-                or (tool in _MOUSE_TOOLS and bool(args.get("window")))
-            )
-            if needs_element and hasattr(adapter, "inspect"):
-                element, inspected = adapter.inspect(target_key)
-                if element is None:
-                    action_misses += 1
-                    if tool == "app_click":
-                        last_failed_tool = tool
-                        last_failed_control = str(args.get("control") or "")
-                        last_failed_window = str(args.get("window") or "")
-                    if adapter is browser:
-                        page, page_data = self._refresh_page(adapter)
-                    elif adapter is desktop_adapter and auto_observe_desktop:
-                        desktop_dirty = True
-                    summaries.append(f"{_model_brief(tool, args)}: {_first_line(inspected.for_model)}")
-                    p_status, p_msg = self._handle_plan_failure(
-                        self._active_plan_step(),
-                        tool,
-                        args,
-                        inspected.error or inspected.for_model or "element_not_found",
-                        offered,
-                        desktop_data,
-                        desktop_vision_hint,
-                        plan_notes,
-                        goal_domain,
-                        page_url,
-                        repeats,
-                    )
-                    if p_status == "failed":
+            if tool in _OVERLAY_SHOW_TOOLS:
+                if overlays_shown >= overlay_cap:
+                    overlay_refusals += 1
+                    if overlay_refusals >= _OVERLAY_REFUSAL_LIMIT:
+                        self._finish(
+                            TaskStatus.FAILED,
+                            "I kept drawing on the screen instead of doing the task, so I stopped.",
+                        )
                         return
-                    if p_status in ("replanned", "escalated"):
-                        last_result = p_msg
-                        continue
-                    last_result = _sanitize(tool, inspected.for_model or "That element is gone.", self._budget.result_chars)
+                    summaries.append(f"{_model_brief(tool, args)}: refused, already showed enough on screen")
+                    last_result = (
+                        f"You already showed {overlays_shown} hint(s) on screen; that is the limit. "
+                        "Overlays don't answer the user or do the task. Call a tool that does the goal, "
+                        "or call finish with your answer."
+                    )
                     continue
-                page_url = str(element.get("url") or page_url)
-            origin = str((element or {}).get("origin") or net_guard.origin(page_url))
-            decision = classify(action, element, PolicyContext(page_url, frozenset(trusted)), policy)
-            event_id = self.store.add_event(self.task_id, adapter_name, tool, args, decision.action_class.value, origin=origin)
+                overlays_shown += 1
 
-            if not decision.allowed:
-                self.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category)
+            refreshed: dict[str, Any] = {}
+
+            def _observe(adapter_: Any, action_: AgentAction, outcome_: ToolOutcome) -> Optional[dict]:
+                if adapter_ is browser and action_.tool not in READ_TOOLS and action_.tool not in (
+                    "browser_read", "mybrowser_snapshot", "mybrowser_screenshot", "browser_wait", "mybrowser_wait"
+                ) and (outcome_.ok or outcome_.error == "stale_ref"):
+                    refreshed["page"] = self._refresh_page(adapter_)
+                    return refreshed["page"][1]
+                return None
+
+            try:
+                gw = gateway.run_action(
+                    ActionRequest(tool, args, "agent", task_id=str(self.task_id or "")),
+                    self,
+                    policy=policy,
+                    page_url=page_url,
+                    trusted=trusted,
+                    invoke=_call_adapter,
+                    interrupt=MouseOverrideError,
+                    observe=_observe,
+                    preflight=self._preflight_sensitive_window if _preflight_enabled() else None,
+                )
+            except MouseOverrideError as exc:
+                if repeats:
+                    repeats.pop()
+                pause_s = _mouse_override_pause_s()
+                if not self._wait_for_mouse_override(exc, pause_s):
+                    self._save_plan(goal_domain, "cancelled", plan_notes, page_url)
+                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+                    return
+                if auto_observe_desktop:
+                    desktop_dirty = True
+                summaries.append(f"{_model_brief(tool, args)}: paused because user moved the mouse")
+                last_result = (
+                    f"You moved the mouse near ({exc.x}, {exc.y}), so I paused for {pause_s:.1f}s and resumed. "
+                    "Re-check the screen before acting again."
+                )
+                continue
+
+            if gw.step == Step.UNAVAILABLE:
+                last_result = gw.reason
+                continue
+            adapter = gw.adapter
+
+            if gw.step == Step.ELEMENT_MISSING:
+                inspected = gw.inspected
+                if tool == "app_click" and "desired_state" in args:
+                    self._finish(TaskStatus.FAILED, "I couldn't identify a unique control with that state. No input sent.")
+                    return
+                if inspected.error == "stale_target":
+                    self._finish(TaskStatus.FAILED, "The target changed. I didn't click it.", Verdict.UNCERTAIN.value)
+                    return
+                action_misses += 1
+                if tool == "app_click":
+                    last_failed_tool = tool
+                    last_failed_control = str(args.get("control") or "")
+                    last_failed_window = str(args.get("window") or "")
+                if adapter is browser:
+                    page, page_data = self._refresh_page(adapter)
+                elif adapter is desktop_adapter and auto_observe_desktop:
+                    desktop_dirty = True
+                summaries.append(f"{_model_brief(tool, args)}: {_first_line(inspected.for_model)}")
+                p_status, p_msg = self._handle_plan_failure(
+                    self._active_plan_step(),
+                    tool,
+                    args,
+                    inspected.error or inspected.for_model or "element_not_found",
+                    offered,
+                    desktop_data,
+                    desktop_vision_hint,
+                    plan_notes,
+                    goal_domain,
+                    page_url,
+                    repeats,
+                )
+                if p_status == "failed":
+                    return
+                if p_status in ("replanned", "escalated"):
+                    last_result = p_msg
+                    continue
+                last_result = _sanitize(tool, inspected.for_model or "That element is gone.", self._budget.result_chars)
+                continue
+
+            action, decision = gw.action, gw.decision
+            adapter_name = action.adapter
+            if gw.element is not None:
+                page_url = str(gw.element.get("url") or page_url)
+
+            if gw.step == Step.REFUSED:
                 self._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
                 summaries.append(f"{_model_brief(tool, args)}: not allowed ({decision.reason})")
                 p_status, p_msg = self._handle_plan_failure(
@@ -2321,112 +2431,61 @@ class TaskRunner:
                 last_result = f"Not allowed: {decision.reason} Find another way, or finish."
                 continue
 
-            if tool.startswith(("mouse_", "app_")) and _preflight_enabled():
-                fg_status = self._preflight_sensitive_window()
-                if fg_status is not None and fg_status.blocked and tool not in ("app_open", "app_focus", "list_windows"):
-                    self.store.finish_event(event_id, "refused", result_summary=fg_status.reason, error="sensitive_window")
-                    self._record_step(tool, args, f"Blocked: {fg_status.reason}", decision.action_class.value, None)
-                    summaries.append(f"{_model_brief(tool, args)}: blocked ({fg_status.reason})")
-                    last_result = (
-                        f"Refused {tool}: {fg_status.reason} "
-                        f"Wait until '{fg_status.app or 'that sensitive window'}' is not in front, or finish."
-                    )
-                    continue
-
-            if decision.needs_approval:
-                if self.broker.was_rejected(self.task_id, action, origin, element):
-                    self.store.finish_event(event_id, "rejected")
-                    summaries.append(f"{_model_brief(tool, args)}: the user already said no")
-                    last_result = "The user already said no to exactly that. Find another way, or finish."
-                    continue
-                self._set(TaskStatus.WAITING_APPROVAL, decision.reason)
-                req = self.broker.request(self.task_id, action, origin, element, decision.reason)
-                self.pending_approval = req.approval_id
-                self._emit("approval", approval_id=req.approval_id, summary=decision.reason, site=req.site)
-                outcome = self.broker.wait(req.approval_id, cancel=self._interrupt)
-                self.pending_approval = None
-                self._emit("approval_closed", approval_id=req.approval_id, outcome=outcome.value)
-                if self._cancel.is_set():
-                    self.store.finish_event(event_id, "cancelled")
-                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
-                    return
-                if outcome == Outcome.CANCELLED and self._pause.is_set():
-                    self.store.finish_event(event_id, "paused")
-                    summaries.append(f"{_model_brief(tool, args)}: paused before approval")
-                    last_result = "The task was paused before the user answered. Ask again only if it's still needed."
-                    if not self._wait_while_paused():
-                        self._finish(TaskStatus.CANCELLED, "You stopped the task.")
-                        return
-                    continue
-                if outcome == Outcome.REJECTED:
-                    self.store.finish_event(event_id, "rejected")
-                    self._set(TaskStatus.RUNNING, "You said no.")
-                    self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
-                    if decision.action_class in COMMITTING:
-                        self._finish(TaskStatus.CANCELLED, "You said no, so I stopped there.")
-                        return
-                    summaries.append(f"{_model_brief(tool, args)}: the user said no")
-                    last_result = "The user said no to that. Don't try it again; find another way, or finish."
-                    continue
-                if outcome != Outcome.APPROVED:
-                    self.store.finish_event(event_id, outcome.value)
-                    self._pause_reason = "You didn't answer my question, so I paused."
-                    self._pause.set()
-                    summaries.append(f"{_model_brief(tool, args)}: no answer")
-                    last_result = "The user didn't answer in time."
-                    if not self._wait_while_paused():
-                        self._finish(TaskStatus.CANCELLED, "You stopped the task.")
-                        return
-                    continue
-                self._set(TaskStatus.RUNNING, "You said yes.")
-                fresh = element
-                if needs_element and hasattr(adapter, "inspect"):
-                    fresh, _ = adapter.inspect(target_key)
-                used = self.broker.consume(req.approval_id, action, origin, fresh)
-                if used != Outcome.APPROVED:
-                    self.store.finish_event(event_id, "changed" if used == Outcome.CHANGED else "expired")
-                    if adapter is browser:
-                        page, page_data = self._refresh_page(adapter)
-                    summaries.append(f"{_model_brief(tool, args)}: the page changed after approval")
-                    last_result = "The page changed after the user approved, so I didn't act. Look again; I'll ask again."
-                    continue
-                if self._pause.is_set() or self._cancel.is_set():
-                    self.store.finish_event(event_id, "paused")
-                    continue
-
-            if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:
-                action = AgentAction(adapter_name, tool, {**args, "allow_submit": True})
-            before = self.verifier.before(action)
-            try:
-                receipt, outcome = results.execute(
-                    self, adapter, action, decision, event_id, _call_adapter, MouseOverrideError
-                )
-            except MouseOverrideError as exc:
-                self.store.finish_event(event_id, "paused", result_summary=str(exc), error="mouse_override")
-                if repeats:
-                    repeats.pop()
-                pause_s = _mouse_override_pause_s()
-                if not self._wait_for_mouse_override(exc, pause_s):
-                    self._save_plan(goal_domain, "cancelled", plan_notes, page_url)
-                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
-                    return
-                if auto_observe_desktop:
-                    desktop_dirty = True
-                summaries.append(f"{_model_brief(tool, args)}: paused because user moved the mouse")
+            if gw.step == Step.BLOCKED:
+                self._record_step(tool, args, f"Blocked: {gw.reason}", decision.action_class.value, None)
+                summaries.append(f"{_model_brief(tool, args)}: blocked ({gw.reason})")
                 last_result = (
-                    f"You moved the mouse near ({exc.x}, {exc.y}), so I paused for {pause_s:.1f}s and resumed. "
-                    "Re-check the screen before acting again."
+                    f"Refused {tool}: {gw.reason} "
+                    f"Wait until '{gw.blocked_app or 'that sensitive window'}' is not in front, or finish."
                 )
                 continue
-            looked = False
-            if adapter is browser and tool not in READ_TOOLS and tool not in ("browser_read", "mybrowser_snapshot", "mybrowser_screenshot", "browser_wait", "mybrowser_wait") and (outcome.ok or outcome.error == "stale_ref"):
-                page, page_data = self._refresh_page(adapter)
-                looked = True
+
+            if gw.step == Step.ALREADY_REJECTED:
+                summaries.append(f"{_model_brief(tool, args)}: the user already said no")
+                last_result = "The user already said no to exactly that. Find another way, or finish."
+                continue
+            if gw.step == Step.CANCELLED:
+                self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+                return
+            if gw.step == Step.PAUSED_BEFORE_APPROVAL:
+                summaries.append(f"{_model_brief(tool, args)}: paused before approval")
+                last_result = "The task was paused before the user answered. Ask again only if it's still needed."
+                if not self._wait_while_paused():
+                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+                    return
+                continue
+            if gw.step == Step.REJECTED:
+                self._record_step(tool, args, f"You said no: {decision.reason}", decision.action_class.value, None)
+                if decision.action_class in COMMITTING:
+                    self._finish(TaskStatus.CANCELLED, "You said no, so I stopped there.")
+                    return
+                summaries.append(f"{_model_brief(tool, args)}: the user said no")
+                last_result = "The user said no to that. Don't try it again; find another way, or finish."
+                continue
+            if gw.step == Step.NO_ANSWER:
+                self._pause_reason = "You didn't answer my question, so I paused."
+                self._pause.set()
+                summaries.append(f"{_model_brief(tool, args)}: no answer")
+                last_result = "The user didn't answer in time."
+                if not self._wait_while_paused():
+                    self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+                    return
+                continue
+            if gw.step == Step.CHANGED:
+                if adapter is browser:
+                    page, page_data = self._refresh_page(adapter)
+                summaries.append(f"{_model_brief(tool, args)}: the page changed after approval")
+                last_result = "The page changed after the user approved, so I didn't act. Look again; I'll ask again."
+                continue
+            if gw.step == Step.PAUSED:
+                continue
+
+            receipt, outcome, verification = gw.receipt, gw.outcome, gw.verification
+            looked = "page" in refreshed
+            if looked:
+                page, page_data = refreshed["page"]
                 if page_data.get("url"):
                     page_url = str(page_data["url"])
-            verification = results.complete(
-                self, receipt, action, decision, outcome, page_data if looked else None, before
-            )
             step = self._record_step(
                 tool, args, _first_line(outcome.for_model) or (outcome.error or ""), decision.action_class.value,
                 verification.verdict.value, receipt,
@@ -2439,6 +2498,18 @@ class TaskRunner:
                 if approved_origin:
                     trusted.add(approved_origin)
 
+            if tool in DESKTOP_EFFECTS and (
+                verification.verdict == Verdict.UNCERTAIN
+                or outcome.error in {"ambiguous", "stale_target", "duplicate"}
+                or (tool == "app_click" and "desired_state" in args and not outcome.ok)
+            ):
+                reason = receipt.summary
+                if verification.verdict == Verdict.UNCERTAIN:
+                    reason += " Check the app before trying again."
+                self._complete_plan_on_finish(False, reason)
+                self._save_plan(goal_domain, "needs_review", plan_notes, page_url)
+                self._finish(TaskStatus.FAILED, reason, verification.verdict.value)
+                return
             step_ok = bool(outcome.ok and verification.verdict != Verdict.FAILED)
             if step_ok:
                 undo_entry = _undo_entry_for(adapter_name, tool, args)
@@ -2544,19 +2615,25 @@ class _SkillContext:
 
     def act(self, tool: str, args: dict) -> Optional[ToolOutcome]:
         r = self.runner
-        adapter = r._adapter_for(tool)
-        if adapter is None:
+        gw = gateway.run_action(
+            ActionRequest(tool, dict(args), "agent_skill", task_id=str(r.task_id or "")),
+            r,
+            policy=self.policy,
+            page_url=self.page_url,
+            trusted=self.trusted,
+            invoke=_call_adapter,
+            interrupt=MouseOverrideError,
+            allow_approval=False,
+            inspect_elements=False,
+            capture_before=False,
+        )
+        if gw.step == Step.UNAVAILABLE:
             return None
-        action = AgentAction(adapter.name, tool, dict(args))
-        decision = classify(action, None, PolicyContext(self.page_url, frozenset(self.trusted)), self.policy)
-        origin = net_guard.origin(self.page_url)
-        event_id = r.store.add_event(r.task_id, adapter.name, tool, args, decision.action_class.value, origin=origin)
-        if not decision.allowed or decision.needs_approval:
-            r.store.finish_event(event_id, "refused", result_summary=decision.reason, error=decision.category or "needs_approval")
+        decision = gw.decision
+        if gw.step != Step.EXECUTED:
             r._record_step(tool, args, f"Not allowed: {decision.reason}", decision.action_class.value, None)
             return None
-        receipt, outcome = results.execute(r, adapter, action, decision, event_id, _call_adapter, MouseOverrideError)
-        verification = results.complete(r, receipt, action, decision, outcome)
+        receipt, outcome, verification = gw.receipt, gw.outcome, gw.verification
         r._record_step(tool, args, _first_line(outcome.for_model), decision.action_class.value,
                        verification.verdict.value, receipt)
         if outcome.data.get("url"):

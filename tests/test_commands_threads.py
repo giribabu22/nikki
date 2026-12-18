@@ -62,6 +62,7 @@ def _closed(env):
     return env.bus.named("thread_closed")
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_weather_without_a_place_asks_and_the_next_tap_answers(env):
     commands.handle("what's the weather today", None, env.state)
     assert env.said == ["Weather where? Tell me a city."]
@@ -73,6 +74,7 @@ def test_weather_without_a_place_asks_and_the_next_tap_answers(env):
     assert _closed(env) == [{"thread": threads.WEATHER_PLACE, "outcome": "answered"}]
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_remembered_home_skips_the_question(env):
     env.state.semantic_memory.remember("lives_in", "Pune")
     commands.handle("what's the weather today", None, env.state)
@@ -80,12 +82,14 @@ def test_a_remembered_home_skips_the_question(env):
     assert env.state.threads.active() is None
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_remember_that_i_live_in_feeds_the_weather_question(env):
     commands.handle("remember that I live in Chennai", None, env.state)
     commands.handle("what's the weather today", None, env.state)
     assert env.weather == ["Chennai"]
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_new_request_instead_of_an_answer_moves_on(env, monkeypatch):
     told_time = []
     monkeypatch.setattr(commands.system_control, "say_current_time", lambda: told_time.append(1))
@@ -96,6 +100,7 @@ def test_a_new_request_instead_of_an_answer_moves_on(env, monkeypatch):
     assert _closed(env) == [{"thread": threads.WEATHER_PLACE, "outcome": "ignored"}]
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_never_mind_drops_the_question(env):
     commands.handle("what's the weather today", None, env.state)
     commands.handle("never mind", None, env.state)

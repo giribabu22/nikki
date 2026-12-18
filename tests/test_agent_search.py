@@ -40,6 +40,7 @@ BRAVE = {"web": {"results": [
 ]}}
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_brave_results_are_filtered_numbered_and_clipped():
     get, calls = recorder(Resp(200, BRAVE))
     out = search.api_search("nestjs docker", search.SearchConfig("brave"), get=get, key="k123")
@@ -68,6 +69,7 @@ def test_brave_without_key_says_where_to_add_it():
     (Resp(200, bad_json=True), "search_bad_reply"),
     (ConnectionError("down"), "search_unreachable"),
 ])
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_brave_failures_become_search_errors(resp, code):
     get, _ = recorder(resp)
     with pytest.raises(search.SearchError) as err:
@@ -75,6 +77,7 @@ def test_brave_failures_become_search_errors(resp, code):
     assert err.value.code == code
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_searxng_uses_json_format_on_its_own_address():
     data = {"results": [{"title": "Result", "url": "https://example.org/a", "content": "snippet"}]}
     get, calls = recorder(Resp(200, data))

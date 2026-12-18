@@ -26,6 +26,7 @@ except ImportError:
     GoogleTranslator = None
 
 from nikki.core import config
+from nikki.core.permissions import lookup_allowed
 from nikki.interaction import tts
 
 
@@ -34,6 +35,9 @@ _TRANSLATE_TARGET = os.getenv("NIKKI_TRANSLATE_TARGET", "en")
 
 
 def open_search(query: str) -> None:
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return
     tts.say(f"Opening a search for {query}")
     webbrowser.open(f"https://www.google.com/search?q={requests.utils.quote(query)}")
 
@@ -81,8 +85,48 @@ def site_label(site: str) -> str:
 
 
 def open_site_search(query: str, site: str) -> None:
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return
     tts.say(f"Opening {site_label(site)} for {query}")
     webbrowser.open(site_search_url(site, query))
+
+
+def _say_lookup_refused() -> None:
+    from nikki.agent.gateway import permission_speech
+
+    tts.say(permission_speech("network_lookup"))
+
+
+def lookup_off_line(what: str, verb: str = "is") -> str:
+    from nikki.core.permissions import PERMISSION_METADATA
+
+    title = PERMISSION_METADATA["network_lookup"]["title"]
+    return (f"{what} {verb} unavailable because the '{title}' permission is off. "
+            "You can turn it on in the Nikki Hub, under Settings.")
+
+
+def _local_zone(place: str):
+    try:
+        from zoneinfo import ZoneInfo, available_timezones
+    except ImportError:
+        return None
+    key = place.strip().replace(" ", "_").lower()
+    if not key:
+        return None
+    try:
+        zones = available_timezones()
+    except Exception:
+        return None
+    exact = [z for z in zones if z.lower() == key]
+    by_city = [z for z in zones if z.lower().rsplit("/", 1)[-1] == key]
+    found = exact if len(exact) == 1 else by_city
+    if len(found) != 1:
+        return None
+    try:
+        return ZoneInfo(found[0])
+    except Exception:
+        return None
 
 
 _WEATHER_TTL_S = 600.0
@@ -98,6 +142,8 @@ def weather_line(place: str) -> str | None:
     answers an unknown place (or an outage) with a 200 and an error page, so
     HTML or a multi-line body is treated as a failed fetch instead of being
     read out as the weather."""
+    if not lookup_allowed() or not place.strip():
+        return None
     key = place.strip().lower()
     cached = _weather_cache.get(key)
     if cached is not None and time.monotonic() - cached[0] < _WEATHER_TTL_S:
@@ -115,6 +161,12 @@ def weather_line(place: str) -> str | None:
 
 
 def weather(place: str) -> str | None:
+    if not lookup_allowed():
+        tts.say(lookup_off_line("Weather"))
+        return None
+    if not place.strip():
+        tts.say("Weather needs a city. Tell me one or save Your city in Nikki Hub Settings.")
+        return None
     text = weather_line(place)
     if text is None:
         tts.say(f"Sorry, I couldn't reach the weather service for {place}.")
@@ -127,6 +179,9 @@ def who_is(query: str) -> str | None:
     """Wikipedia's REST summary API -- a stable, documented, no-key JSON
     endpoint. Trims the extract to at most 2 sentences so Nikki gives a
     crisp JARVIS-style summary rather than a full encyclopedia dump."""
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     query = query.strip()
     if not query:
         tts.say("Who?")
@@ -159,12 +214,24 @@ def who_is(query: str) -> str | None:
 
 
 def time_in(place: str) -> str | None:
-    """Time lookup: worldtimeapi.org is the primary source (a proper JSON
-    API, more reliable than scraping Google's HTML). Falls back to a
-    Google search page for place names the API doesn't recognise."""
+    """Time in a place. A place that names one zone in the local time-zone
+    database (a city such as Tokyo, or an IANA name such as Asia/Tokyo) is
+    answered on this PC. Anything else is looked up online, which needs the
+    network_lookup permission: worldtimeapi.org first, then a Google search
+    page for place names the API doesn't recognise."""
     place = place.strip()
     if not place:
         tts.say("Time in where?")
+        return None
+    zone = _local_zone(place)
+    if zone is not None:
+        from datetime import datetime
+
+        time_str = datetime.now(zone).strftime("%I:%M %p")
+        tts.say(f"It's {time_str} in {place}.")
+        return time_str
+    if not lookup_allowed():
+        tts.say(lookup_off_line(f"The time in {place}"))
         return None
     try:
         resp = requests.get(
@@ -186,6 +253,9 @@ def time_in(place: str) -> str | None:
                     pass
     except requests.RequestException:
         pass
+    if not lookup_allowed():
+        tts.say(lookup_off_line(f"The time in {place}"))
+        return None
     if BeautifulSoup is None:
         tts.say("Time lookup requires beautifulsoup4 to be installed.")
         return None
@@ -214,12 +284,18 @@ def news_today() -> str | None:
     """Fetch top 3 global headlines from public English RSS feeds (or GNews if API key/mock provides JSON)."""
     import xml.etree.ElementTree as ET
 
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     headlines: list[str] = []
     rss_urls = (
         "https://feeds.bbci.co.uk/news/world/rss.xml",
         "https://news.google.com/rss?hl=en&gl=US&ceid=US:en",
     )
     for url in rss_urls:
+        if not lookup_allowed():
+            _say_lookup_refused()
+            return None
         try:
             resp = requests.get(url, headers=_HEADERS, timeout=6)
             if resp.status_code != 200:
@@ -261,6 +337,9 @@ def news_today() -> str | None:
 
 
 def translate(word: str, target: str | None = None) -> str | None:
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     word = word.strip()
     if not word:
         tts.say("Translate what?")
@@ -287,6 +366,9 @@ def translate(word: str, target: str | None = None) -> str | None:
 def define(word: str) -> str | None:
     """dictionaryapi.dev is free, no API key, and returns clean JSON --
     unlike who_is/time_in above, this isn't scraping Google's HTML."""
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     word = word.strip()
     try:
         resp = requests.get(f"https://api.dictionaryapi.dev/api/v2/entries/en/{requests.utils.quote(word)}", timeout=8)
@@ -388,11 +470,18 @@ def open_gold_dashboard() -> None:
 def currency_rate(from_currency: str, to_currency: str = "INR") -> str | None:
     """Live currency exchange rate via exchangerate.host (free, no API key).
     Example: currency_rate('USD') -> 'One US dollar is 83.4 Indian rupees.'"""
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     from_currency = from_currency.strip().upper()
     to_currency = to_currency.strip().upper()
     if not from_currency:
         tts.say("Which currency do you want the rate for?")
         return None
+    for code in (from_currency, to_currency):
+        if len(code) != 3 or not (code.isascii() and code.isalpha()):
+            tts.say(f"I don't recognise the currency code {code}.")
+            return None
     try:
         resp = requests.get(
             f"https://open.er-api.com/v6/latest/{from_currency}",
@@ -417,6 +506,9 @@ def currency_rate(from_currency: str, to_currency: str = "INR") -> str | None:
 
 def my_ip() -> str | None:
     """Report the machine's public IP address via ipify.org (free, no key)."""
+    if not lookup_allowed():
+        _say_lookup_refused()
+        return None
     try:
         resp = requests.get("https://api.ipify.org?format=json", headers=_HEADERS, timeout=6)
         resp.raise_for_status()

@@ -46,11 +46,11 @@ BRAIN_LOADING = "loading"
 BRAIN_INSTALLED_OFF = "installed_off"
 BRAIN_NONE = "none"
 
-ACCESS_KEYS = ("win_control", "browser_tabs", "personal_info", "screen_inspection")
+ACCESS_KEYS = ("win_control", "browser_tabs", "personal_info", "screen_inspection", "network_lookup")
 
 WORKS_WITHOUT_BRAIN = (
     ("⏰", "Timers & reminders", "\"Set a timer for 10 minutes\", \"remind me to stretch at 5\""),
-    ("🌤️", "Weather", "\"What's the weather today?\""),
+    ("🌤️", "Weather", "\"What's the weather today?\" (after you allow online lookups)"),
     ("🎵", "Music", "\"Play lo-fi beats on YouTube\", \"pause the music\""),
     ("🪟", "Apps & windows", "\"Open Notepad\", \"minimize this window\""),
     ("⚡", "PC health", "\"How's my CPU and RAM?\", \"check my battery\""),
@@ -471,7 +471,7 @@ class OnboardingWizard(QDialog):
         head.setStyleSheet("font-weight: 700;")
         tl.addWidget(head)
         for line in ("\"Hi Nikki, what can you do?\"", "\"Set a timer for 5 minutes\"",
-                     "\"What's the weather?\"", "\"Play some music\""):
+                     "\"Weather in Tokyo\" (requires online lookups)", "\"Play some music\""):
             lbl = QLabel(f"   🗨️ {line}")
             lbl.setStyleSheet("color: #e2e8f0; font-style: italic;")
             tl.addWidget(lbl)

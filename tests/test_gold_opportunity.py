@@ -205,6 +205,7 @@ def test_summary_states_the_live_price_and_that_the_history_is_simulated(monkeyp
     assert gold_opportunity.SIMULATION_NOTE in summary
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price():
     analysis = analyze_gold_opportunity()
     summary = gold_opportunity_summary_text()

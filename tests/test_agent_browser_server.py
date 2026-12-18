@@ -492,6 +492,7 @@ def test_screenshot_annotate_draws_set_of_mark_boxes(h):
     assert img.format == "JPEG" and img.width > 0 and img.height > 0
 
 
+@pytest.mark.usefixtures("network_lookup_permission")
 def test_search_falls_back_to_browser_when_searxng_unreachable(h, monkeypatch):
     from nikki.agent import search as web_search
 

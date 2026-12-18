@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from nikki.agent.schemas import ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, Verification
+from nikki.agent.schemas import DESKTOP_EFFECTS, ActionClass, AgentAction, TaskStatus, ToolOutcome, Verdict, Verification
 
 _SUCCESS_URL = re.compile(r"(thank|confirm|success|complete|receipt|order-received|submitted|/sent\b|/done\b)", re.IGNORECASE)
 _SUCCESS_TEXT = re.compile(
@@ -295,15 +295,11 @@ class Verifier:
             if before.get("size") is not None and dest.stat().st_size != before["size"]:
                 return Verification(Verdict.FAILED, "the moved file's size changed")
             return Verification(Verdict.VERIFIED, f"moved to {dest}")
-        if (outcome.data or {}).get("verified") is not None or action.tool in (
+        if action.tool in DESKTOP_EFFECTS or (outcome.data or {}).get("verified") is not None or action.tool in (
             "find_files", "copy_file", "move_any", "rename_file", "recycle_file",
             "write_file", "edit_file",
-            "app_open", "app_focus", "app_close", "app_controls", "app_click", "app_type",
-            "list_windows", "app_inspect", "window_manage", "app_hotkey", "app_send_keys",
-            "app_snapshot", "app_screenshot",
-            "mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll",
-            "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll",
-            "app_wait", "screen_info",
+            "list_windows", "app_inspect", "app_controls", "app_snapshot", "app_screenshot",
+            "mouse_move", "app_wait", "screen_info",
             "clipboard_read", "clipboard_write",
             "shell_exec", "package_install",
         ):
@@ -316,22 +312,22 @@ class Verifier:
 
     def _local_adapter(self, action: AgentAction, outcome: ToolOutcome, decision_class: ActionClass) -> Verification:
         data = outcome.data or {}
-        if action.tool in ("app_hotkey", "app_send_keys"):
-            if data.get("sent") is False:
-                return Verification(Verdict.FAILED, str(data.get("evidence") or "keys were not delivered"))
-            if data.get("verified") is True:
-                return Verification(
-                    Verdict.VERIFIED,
-                    str(data.get("evidence") or f"sent input to {data.get('window') or 'window'}"),
-                )
-            if data.get("verified") is False:
-                return Verification(
-                    Verdict.UNCERTAIN,
-                    str(data.get("evidence") or "input delivery could not be confirmed"),
-                )
-            if data.get("sent") is True:
-                return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "input sent but UI state change not confirmed"))
-            return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "input delivery not confirmed"))
+        if action.tool in DESKTOP_EFFECTS:
+            evidence = data.get("evidence")
+            if action.tool == "app_click" and "desired_state" in action.args:
+                desired = action.args["desired_state"]
+                if (data.get("verified") is not True or not desired or data.get("state") != desired
+                        or data.get("desired_state") != desired):
+                    return Verification(Verdict.UNCERTAIN, "The requested control state wasn't confirmed.")
+                if data.get("before") == desired and data.get("delivered") is False and data.get("changed") is False:
+                    return Verification(Verdict.VERIFIED, f"Already {desired}. No input needed.")
+            if data.get("delivered") is False or data.get("sent") is False:
+                return Verification(Verdict.FAILED, str(evidence or "Input was not delivered."))
+            # A receipt, a UI change or the requested action name alone cannot prove the effect.
+            if (data.get("verified") is not True or data.get("window_ready") is False
+                    or (action.tool.startswith("mouse_") and data.get("changed") is False)):
+                return Verification(Verdict.UNCERTAIN, str(evidence or "The expected result wasn't confirmed."))
+            return Verification(Verdict.VERIFIED, str(evidence or "Confirmed the expected result."))
         if action.tool == "shell_exec":
             if data.get("timed_out"):
                 return Verification(Verdict.FAILED, str(data.get("error") or "shell command timed out"))
@@ -375,32 +371,12 @@ class Verifier:
                 Verdict.UNCERTAIN,
                 str(data.get("error") or data.get("evidence") or "package install was not verified"),
             )
-        if action.tool in ("app_wait", "screen_info", "mouse_move", "mouse_right_click",
-                           "mouse_triple_click", "app_scroll"):
+        if action.tool in ("app_wait", "screen_info", "mouse_move"):
             confirmed = data.get("verified") is True
-            if action.tool in ("mouse_right_click", "mouse_triple_click", "app_scroll"):
-                confirmed = data.get("changed") is True
             return Verification(
                 Verdict.VERIFIED if confirmed else Verdict.UNCERTAIN,
                 "observed expected result" if confirmed else "expected result was not observed",
             )
-        if action.tool in ("mouse_click", "mouse_double_click", "mouse_drag", "mouse_scroll"):
-            if data.get("verified") is True:
-                if action.tool == "mouse_drag":
-                    return Verification(
-                        Verdict.VERIFIED,
-                        f"dragged from ({data.get('x1')}, {data.get('y1')}) to ({data.get('x2')}, {data.get('y2')})",
-                    )
-                if action.tool == "mouse_scroll":
-                    return Verification(
-                        Verdict.VERIFIED,
-                        f"scrolled {data.get('delta')} at ({data.get('x')}, {data.get('y')})",
-                    )
-                verb = "double-clicked" if action.tool == "mouse_double_click" else "clicked"
-                return Verification(Verdict.VERIFIED, f"{verb} at ({data.get('x')}, {data.get('y')})")
-            if data.get("verified") is False:
-                return Verification(Verdict.UNCERTAIN, str(data.get("evidence") or "mouse action was not confirmed"))
-            return Verification(Verdict.UNCERTAIN, "mouse action not confirmed")
         if action.tool in ("write_file", "edit_file"):
             if action.tool == "edit_file" and data.get("replacements") == 0:
                 return Verification(Verdict.FAILED, "no replacements were applied")
@@ -435,11 +411,6 @@ class Verifier:
             return Verification(Verdict.VERIFIED, str(data.get("evidence") or "verified"))
         if data.get("verified") is False:
             return Verification(Verdict.FAILED, str(data.get("evidence") or "action was not confirmed"))
-        if action.tool == "window_manage":
-            target = data.get("window") or data.get("app") or data.get("focused")
-            if target or data.get("action"):
-                return Verification(Verdict.VERIFIED, f"{data.get('action') or 'managed'} {target or 'window'}")
-            return Verification(Verdict.UNCERTAIN, "window action not confirmed")
         if decision_class == ActionClass.READ:
             if any(
                 data.get(k) is not None
@@ -470,7 +441,7 @@ class Verifier:
                 return Verification(Verdict.UNCERTAIN, f"step {s.get('index', i + 1)} didn't run: {what}")
         last: dict[str, dict] = {}
         for s in steps:
-            if s.get("class") in _CHANGE_CLASSES and s.get("verdict") is not None:
+            if (s.get("class") in _CHANGE_CLASSES or s.get("tool") in DESKTOP_EFFECTS) and s.get("verdict") is not None:
                 last[s.get("brief") or s.get("tool", "")] = s
         weak = [s for s in last.values() if s.get("verdict") != Verdict.VERIFIED.value]
         if weak:

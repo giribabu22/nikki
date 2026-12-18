@@ -19,6 +19,8 @@ from nikki.core import permissions
 from nikki.core.bus import EventBus
 from test_agent_task_runner import FakeBrowser, FakeDesktop, Script, call, finish, wait_for
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 
 def _flush_bus() -> None:
     try:
@@ -202,7 +204,9 @@ def test_mouse_override_supports_early_resume_and_cancel(skydive_env, monkeypatc
     assert wait_for(lambda: runner.view()["status"] == "paused")
     assert runner.resume() is True
     assert runner.join(5)
-    assert runner.view()["status"] == "completed"
+    assert runner.view()["status"] == "failed"
+    assert runner.view()["verdict"] == "uncertain"
+    assert runner.view()["summary"] != "Done"
 
     runner2 = skydive_env.make_runner(
         Script(call("mouse_click", x=50, y=50, window="CustomApp"), finish("Done")),

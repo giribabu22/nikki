@@ -12,6 +12,8 @@ from nikki.agent.schemas import ToolOutcome
 from nikki.agent.store import AgentStore
 from nikki.agent.task_runner import Busy, PromptBudget, StepChoice, TaskRunner, origins_named_in, parse_message
 
+pytestmark = pytest.mark.usefixtures("web_task_permission")
+
 SHOP = "https://shop.example.test"
 
 
@@ -413,7 +415,7 @@ def test_origins_named_in_goal():
     }
 
 
-def test_a_human_check_pauses_and_hands_over(env):
+def test_a_human_check_pauses_and_hands_over(env, network_lookup_permission):
     class Challenged(FakeBrowser):
         def call(self, action):
             if action.tool == "browser_search":
@@ -864,6 +866,60 @@ def test_upfront_plan_uses_custom_text_model_and_persists_across_resume(tmp_path
         assert all(s["status"] == "done" for s in view2["plan_steps"])
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("result", [
+    ToolOutcome(True, "Pressed", {"delivered": True, "verified": None, "changed": False}),
+    ToolOutcome(False, "Timed out", {}, "timeout"),
+    ToolOutcome(False, "UIA call interrupted", {}, "unknown_delivery"),
+])
+def test_uncertain_desktop_effect_stops_before_replay_and_survives_resume(env, result):
+    desktop = FakeDesktop()
+    calls = []
+
+    def invoke(action):
+        calls.append(action.tool)
+        return result
+
+    desktop.call = invoke
+    script = Script(call("app_click", window="CustomApp", control="Save"),
+                    call("mouse_click", x=42, y=42, window="CustomApp"), finish("Saved."))
+    runner = TaskRunner(step_model=script, adapters={"windows": desktop}, store=env.store,
+                        broker=env.broker, policy_loader=lambda: AgentPolicy(desktop_needs_approval=False))
+    tid = runner.start("click Save in CustomApp", task_type="apps")
+    assert runner.join(5)
+    assert calls == ["app_click"]
+    view = runner.view()
+    assert view["status"] == "failed" and view["verdict"] == "uncertain"
+    assert all(s["status"] != "done" for s in env.store.load_plan(tid)["plan_steps"])
+    with pytest.raises(ValueError, match="may have run"):
+        runner.resume_task(tid)
+    assert runner.view()["summary"] == view["summary"]
+    assert runner.view()["status"] == view["status"]
+
+
+def test_missing_or_ambiguous_label_has_no_coordinate_suggestion():
+    from nikki.agent.task_runner import _extract_coordinates
+
+    cancel = {"name": "Cancel", "rect": [10, 20, 30, 40]}
+    assert _extract_coordinates({"elements": [cancel]}, "", "Save") == []
+    first = {"name": "Save", "rect": [20, 20, 40, 40]}
+    second = {"name": "Save", "rect": [90, 20, 110, 40]}
+    assert _extract_coordinates({"elements": [first, second]}, "", "Save") == []
+
+
+@pytest.mark.parametrize("choices", [[], [call("app_snapshot", window="CustomApp")],
+                                    [call("app_open", app="Notepad")],
+                                    [call("app_open", app="Notepad"), call("app_focus", window="Notepad")]])
+def test_model_finish_does_not_prove_an_unperformed_desktop_change(env, choices):
+    runner = TaskRunner(step_model=Script(*choices, finish("Typed it.")), adapters={"windows": FakeDesktop()},
+                        store=env.store, broker=env.broker,
+                        policy_loader=lambda: AgentPolicy(desktop_needs_approval=False))
+    runner.start("open Notepad and type hello", task_type="apps")
+    assert runner.join(5)
+    assert runner.view()["status"] == "failed"
+    assert runner.view()["verdict"] == "uncertain"
+    assert "Typed it." not in runner.view()["summary"]
 
 
 def test_desktop_auto_snapshot_refreshes_before_reasoning(env):

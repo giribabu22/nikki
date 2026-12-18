@@ -106,7 +106,7 @@ def test_click_at_moves_then_clicks(monkeypatch):
 
 
 @pytest.fixture
-def voice(monkeypatch):
+def voice(monkeypatch, camera_permission):
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_k: said.append(text))
     monkeypatch.setattr(commands.history, "record", lambda *_a, **_k: None)

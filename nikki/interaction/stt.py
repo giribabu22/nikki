@@ -120,6 +120,21 @@ def _has_nvidia_gpu() -> bool:
     return shutil.which("nvidia-smi") is not None
 
 
+def _stub_av() -> None:
+    """faster-whisper imports PyAV (FFmpeg, ~67 MB) only to decode audio
+    files; Nikki always passes it raw samples, so the slim build leaves PyAV
+    out and this stand-in satisfies the import."""
+    import importlib.util
+    import types
+
+    try:
+        if importlib.util.find_spec("av") is not None:
+            return
+    except (ImportError, ValueError):
+        pass
+    sys.modules.setdefault("av", types.ModuleType("av"))
+
+
 def _load_whisper():
     """The local model, loaded on first use: on the CPU in int8 by default
     (STT_DEVICE "cpu" -- no GPU, no torch), or with NIKKI_STT_DEVICE=cuda on
@@ -138,6 +153,7 @@ def _load_whisper():
                 except (ImportError, OSError):
                     pass
                 _add_cuda_library_dirs()
+            _stub_av()
             from faster_whisper import WhisperModel
         except (ImportError, OSError) as exc:
             _whisper_failed = f"faster-whisper isn't installed ({exc})"

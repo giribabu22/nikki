@@ -134,6 +134,15 @@ class BrowserUnavailable(RuntimeError):
     the browser, so that one command fails instead of the whole worker."""
 
 
+def _toast(title: str, text: str) -> None:
+    try:
+        from nikki.ui import ui_toast
+
+        ui_toast.post(title, text, "download", "blue", 6000)
+    except Exception:
+        pass
+
+
 class LazyBrowser:
     """Stands in for Browser until something actually needs a page. The
     real launch (a visible Chromium window, a few seconds) happens on the
@@ -158,6 +167,9 @@ class LazyBrowser:
             raise BrowserUnavailable("Permission to access or automate browser tabs has not been granted. Enable it in Nikki Control Hub.")
         if self._browser is None:
             try:
+                from nikki.core import packs
+
+                packs.ensure("browser", _toast)
                 with lifecycle.operation("browser", State.INITIALIZING, State.RUNNING):
                     self._browser = self._factory()
             except Exception as exc:

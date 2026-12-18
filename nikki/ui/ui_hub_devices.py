@@ -151,6 +151,48 @@ def _camera(win, col: QVBoxLayout) -> None:
     ]))
 
 
+_PACK_ICONS = {"camera": ("camera", "orange"), "gestures": ("hand", "teal"), "browser": ("open", "blue")}
+
+
+def _pack_status(name: str) -> str:
+    from nikki.core import packs
+
+    pack = packs.PACKS[name]
+    if packs.installed(name):
+        return f"Installed. Used for {pack.purpose}."
+    return f"Not downloaded (about {packs.download_mb(name)} MB). Used for {pack.purpose}."
+
+
+def _addons(win, col: QVBoxLayout) -> None:
+    from nikki.core import packs
+    from nikki.ui import ui_packs
+
+    col.addWidget(section("Add-ons"))
+    rows = []
+    win._pack_rows = {}
+    for name, pack in packs.PACKS.items():
+        icon, tone = _PACK_ICONS.get(name, ("download", "grey"))
+        row = Row(icon, tone, pack.title, _pack_status(name))
+        button = _button("Download", "text", "download")
+        button.setVisible(not packs.installed(name))
+
+        def refresh(_ok=True, _msg="", name=name, row=row, button=button) -> None:
+            row.sub.setText(_pack_status(name))
+            button.setVisible(not packs.installed(name))
+            button.setEnabled(True)
+
+        def start(_checked=False, name=name, row=row, button=button, refresh=refresh) -> None:
+            button.setEnabled(False)
+            row.sub.setText("Downloading…")
+            ui_packs.download(name, refresh)
+
+        button.clicked.connect(start)
+        row.trail(button)
+        win._pack_rows[name] = row
+        rows.append(row)
+    col.addLayout(group(rows))
+
+
 def build(win) -> QWidget:
     body = QWidget()
     col = QVBoxLayout(body)
@@ -161,5 +203,7 @@ def build(win) -> QWidget:
     _speaker(win, col)
     col.addSpacing(8)
     _camera(win, col)
+    col.addSpacing(8)
+    _addons(win, col)
     col.addStretch()
     return scroll_page(body)

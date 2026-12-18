@@ -101,20 +101,45 @@ mp = None
 def _mediapipe():
     global mp
     if mp is None:
+        from nikki.core import packs
+
+        packs.activate()
+        _stub_matplotlib()
         import mediapipe
 
         mp = mediapipe
     return mp
 
 
-def mediapipe_installed() -> bool:
-    """mediapipe is an optional extra (it pulls in jax + matplotlib, ~350 MB):
-    the camera features that need it check first and say they're off,
-    rather than dying on an ImportError in their thread."""
+def _stub_matplotlib() -> None:
     import importlib.util
+    import sys
+    import types
 
     try:
-        return mp is not None or importlib.util.find_spec("mediapipe") is not None
+        if importlib.util.find_spec("matplotlib") is not None:
+            return
+    except (ImportError, ValueError):
+        pass
+    package = types.ModuleType("matplotlib")
+    package.__path__ = []
+    pyplot = types.ModuleType("matplotlib.pyplot")
+    package.pyplot = pyplot
+    sys.modules.setdefault("matplotlib", package)
+    sys.modules.setdefault("matplotlib.pyplot", pyplot)
+
+
+def mediapipe_installed() -> bool:
+    """mediapipe comes in the gestures add-on (nikki/core/packs.py), downloaded
+    the first time it is needed: the camera features that need it check first
+    and stop with "no_mediapipe", which the UI turns into a download offer,
+    rather than dying on an ImportError in their thread."""
+    from nikki.core import packs
+
+    if mp is not None:
+        return True
+    try:
+        return packs.installed("gestures")
     except (ImportError, ValueError):
         return False
 

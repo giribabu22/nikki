@@ -1056,10 +1056,14 @@ class MenuMixin:
         line = {
             "no_camera": "I couldn't open the camera, so gesture control is off.",
             "camera_lost": "I couldn't get the camera back, so gesture control is off.",
-            "no_mediapipe": "Gesture control needs the mediapipe package, and it isn't installed, so it's off.",
         }.get(reason)
         if line:
             threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+        if reason == "no_mediapipe":
+            from nikki.ui import ui_packs
+
+            threading.Thread(target=tts.say, args=("Gesture control needs a one-time download first.",), daemon=True).start()
+            ui_packs.offer(None, "gestures", self.worker.state.gestures.start)
         self._sync_gesture_action()
 
     def _on_gesture_notice(self, event: str) -> None:

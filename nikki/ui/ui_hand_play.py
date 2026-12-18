@@ -112,8 +112,11 @@ class HandPlayMixin:
         if reason == "no_camera":
             threading.Thread(target=tts.say, args=("I couldn't open the camera for hand play.",), daemon=True).start()
         elif reason == "no_mediapipe":
-            line = "Hand play needs the mediapipe package, and it isn't installed."
-            threading.Thread(target=tts.say, args=(line,), daemon=True).start()
+            from nikki.ui import ui_packs
+
+            mode = self.worker.state.hand_play.mode
+            threading.Thread(target=tts.say, args=("Hand play needs a one-time download first.",), daemon=True).start()
+            ui_packs.offer(None, "gestures", lambda: self._pick_hand_play_mode(mode))
         self._sync_hand_play_menu()
         self.update()
 

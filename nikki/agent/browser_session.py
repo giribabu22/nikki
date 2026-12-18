@@ -326,6 +326,9 @@ class AgentBrowser:
         return {"server": raw, "bypass": "<-loopback>"}
 
     async def _launch(self) -> None:
+        from nikki.core import packs
+
+        await asyncio.to_thread(packs.ensure, "browser", lambda title, text: print(f"Nikki: {title}: {text}", flush=True))
         from playwright.async_api import async_playwright
 
         if self.where_mode == "docker":

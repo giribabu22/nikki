@@ -2,9 +2,12 @@
 """PyInstaller spec for the slim Nikki bundle (installer well under 1 GB).
 
 Bundled: the app, Qt, speech recognition (faster-whisper on CTranslate2) and
-onnxruntime. Not bundled, fetched after install by the in-app setup with no
-Python needed: the GPL voice front end (espeak-ng and its Python wrapper) as checked
-wheels from PyPI, and the voice, speech and memory model files."""
+onnxruntime. Not bundled, fetched after install with no Python needed: the GPL
+voice front end (espeak-ng and its Python wrapper) and the voice, speech and
+memory model files by the in-app setup, and the camera (OpenCV), gestures
+(MediaPipe) and browser (Playwright) add-ons the first time they are used
+(nikki/core/packs.py). PyAV is left out: Nikki gives faster-whisper raw
+samples, never files to decode (interaction/stt.py stubs the import)."""
 
 import os
 import re
@@ -28,7 +31,7 @@ datas = [
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "scripts" / "bootstrap_dependencies.py"), "scripts"),
 ]
-for _pkg in ("mediapipe", "speech_recognition", "mcp", "faster_whisper"):
+for _pkg in ("speech_recognition", "mcp", "faster_whisper"):
     datas += _safe_collect_data(_pkg)
 
 hiddenimports = [
@@ -38,10 +41,7 @@ hiddenimports = [
     "PySide6.QtQuick",
     "PySide6.QtQml",
     "PySide6.QtSvg",
-    "mediapipe",
-    "cv2",
     "sounddevice",
-    "playwright",
     "requests",
     "bs4",
     "lxml",
@@ -56,7 +56,6 @@ hiddenimports = [
     "ctranslate2",
     "onnxruntime",
     "tokenizers",
-    "av",
     "joblib",
     "attrs",
     "dlinfo",
@@ -89,6 +88,15 @@ if sys.platform == "win32":
     ]
 
 excludes = [
+    "cv2",
+    "mediapipe",
+    "playwright",
+    "greenlet",
+    "pyee",
+    "av",
+    "hf_xet",
+    "tkinter",
+    "_tkinter",
     "phonemizer",
     "espeakng_loader",
     "torch",
@@ -124,6 +132,12 @@ UNUSED_QT_PATTERNS = [
 ]
 
 UNWANTED_ASSET_PATTERNS = [
+    "speech_recognition/pocketsphinx-data",
+    "pyside6/translations/",
+    "_tcl_data",
+    "_tk_data",
+    "tcl86t.dll",
+    "tk86t.dll",
     "nikki/assets/art/",
     "nikki/assets/3d/clonex",
     "nikki/assets/3d/mira",
@@ -135,6 +149,9 @@ UNWANTED_ASSET_PATTERNS = [
     "nikki/assets/3d/nikki_model.qml",
     "nikki/assets/sprites/nikki-model.glb",
 ]
+
+if sys.platform == "win32":
+    UNWANTED_ASSET_PATTERNS += ["speech_recognition/flac-linux", "speech_recognition/flac-mac"]
 
 a = Analysis(
     [str(ROOT / "main.py")],

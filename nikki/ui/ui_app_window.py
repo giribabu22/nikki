@@ -1766,6 +1766,13 @@ class NikkiAppWindow(QMainWindow):
                 "Camera & Vision Access is currently disabled. Enable it in Settings & Security below to preview your camera.",
             )
             return
+        from nikki.core import packs
+
+        if not packs.installed("camera"):
+            from nikki.ui import ui_packs
+
+            ui_packs.offer(self, "camera", self._start_camera_preview)
+            return
         cam_idx = self._cam_combo.currentData() or 0
         b_text = self._cam_backend_combo.currentText()
         backend = b_text.split()[0].lower()

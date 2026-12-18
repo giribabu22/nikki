@@ -31,6 +31,9 @@ class _LazyCV2:
     def _load(self):
         real = self.__dict__["_real"]
         if real is None:
+            from nikki.core import packs
+
+            packs.activate()
             import cv2 as real_cv
             self.__dict__["_real"] = real_cv
             return real_cv

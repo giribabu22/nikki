@@ -1620,6 +1620,13 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
     def set_presence_scan(self, on: bool) -> None:
         monitor = getattr(self, "_presence", None)
         if on and monitor is None:
+            from nikki.core import packs
+
+            if not packs.installed("camera"):
+                from nikki.ui import ui_packs
+
+                ui_packs.offer(None, "camera", lambda: self.set_presence_scan(True))
+                return
             self._presence = presence.PresenceMonitor(
                 detector=lambda: presence._detect_face_once(
                     gestures=self.worker.state.hand_play if self.worker.state.hand_play.running else self.worker.state.gestures

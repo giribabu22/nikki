@@ -77,30 +77,48 @@ def test_mic_popup_answer_is_applied_immediately(isolated, monkeypatch):
     wiz.deleteLater()
 
 
-def test_camera_allowed_through_popup(isolated, monkeypatch):
+def test_onboarding_is_four_pages_and_never_asks_for_the_camera(isolated, monkeypatch):
     _app()
-    wiz = OnboardingWizard(ask=lambda *_a: True)
-    wiz._go(3)
-    assert permissions.is_granted("camera_access")
-    assert wiz._cam_check_btn.isEnabled()
+    from nikki.interaction import stt
+
+    monkeypatch.setattr(stt, "list_microphones", lambda: [])
+    asked = []
+    wiz = OnboardingWizard(ask=lambda _p, title, *_r: asked.append(title) or True)
+    assert wiz._stack.count() == 4 == len(wiz.PAGE_TITLES)
+    for index in range(4):
+        wiz._go(index)
+    assert not any("camera" in title for title in asked)
+    assert not permissions.is_granted("camera_access")
+    assert "Finish" in wiz._next_btn.text()
+    wiz.deleteLater()
+
+
+def test_low_ram_pc_is_steered_to_a_cloud_brain(isolated, monkeypatch):
+    _app()
+    from nikki.core import resources
+
+    monkeypatch.setattr(resources, "tiny_machine", lambda: True)
+    monkeypatch.setattr(resources, "total_ram_gb", lambda: 2.0)
+    wiz = OnboardingWizard(ask=lambda *_a: False)
+    wiz._on_brain_checked(ui_onboarding.BRAIN_NONE, "basic mode")
+    assert wiz._ollama_get_btn.isHidden()
     wiz.deleteLater()
 
 
 def test_collect_includes_access_toggles_and_popup_answers(isolated, monkeypatch):
     _app()
-    from nikki.interaction import stt, tts
+    from nikki.interaction import stt
 
     monkeypatch.setattr(stt, "list_microphones", lambda: [(3, "USB Mic")])
-    monkeypatch.setattr(tts, "list_speakers", lambda: [(5, "Headphones")])
     wiz = OnboardingWizard(ask=lambda *_a: True)
     wiz._go(1)
     wiz._mic_combo.setCurrentIndex(wiz._mic_combo.findData("USB Mic"))
-    wiz._go(2)
-    wiz._speaker_combo.setCurrentIndex(wiz._speaker_combo.findData("Headphones"))
+    wiz._go(3)
     wiz._access_boxes["screen_inspection"].setChecked(False)
     choices = wiz.collect()
     assert choices["mic"] == "USB Mic"
-    assert choices["speaker"] == "Headphones"
+    assert "speaker" not in choices
+    assert "camera_access" not in choices["permissions"]
     assert choices["permissions"]["mic_access"] is True
     assert choices["permissions"]["screen_inspection"] is False
     wiz.deleteLater()

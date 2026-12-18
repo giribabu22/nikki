@@ -76,8 +76,6 @@ def test_wizard_offers_windows_settings_when_windows_blocks_the_mic(isolated, mo
     assert opened == [wp.MICROPHONE]
     assert not wiz._mic_win_row[1].isHidden()
     assert "desktop apps" in wiz._mic_win_row[0].text()
-    wiz._go(3)
-    assert wiz._cam_win_row[1].isHidden()
     wiz.deleteLater()
 
 

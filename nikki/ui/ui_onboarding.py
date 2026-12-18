@@ -143,7 +143,6 @@ def _ask_with_popup(parent: QWidget, title: str, text: str,
 
 class _Signals(QObject):
     mic_tested = Signal(str)
-    camera_checked = Signal(str)
     brain_checked = Signal(str, str)
     ollama_started = Signal(bool, str)
 
@@ -170,18 +169,16 @@ _BAD = "color: #ef4444; font-weight: 600; font-size: 12px;"
 
 
 class OnboardingWizard(QDialog):
-    """Seven short pages with Back / Next. Nothing is saved until Finish,
-    except the permission pop-up answers, which take effect at once so the
-    mic and camera tests on the same page can run."""
+    """Four short pages with Back / Next: welcome, microphone, brain, ready.
+    Speaker, camera and add-ons live in the Hub. Nothing is saved until
+    Finish, except the microphone pop-up answer, which takes effect at once so
+    the mic test on the same page can run."""
 
     PAGE_TITLES = (
         "Welcome",
         "Microphone",
-        "Speaker",
-        "Camera",
-        "Access & privacy",
         "AI brain",
-        "How to talk to Nikki",
+        "Ready",
     )
 
     def __init__(self, parent=None, ask: Callable[..., bool] | None = None,
@@ -207,7 +204,6 @@ class OnboardingWizard(QDialog):
         self.choices: dict = {}
 
         self._signals.mic_tested.connect(self._on_mic_tested)
-        self._signals.camera_checked.connect(self._on_camera_checked)
         self._signals.brain_checked.connect(self._on_brain_checked)
         self._signals.ollama_started.connect(self._on_ollama_started)
 
@@ -225,8 +221,7 @@ class OnboardingWizard(QDialog):
         root.addWidget(self._progress)
 
         self._stack = QStackedWidget()
-        for build in (self._page_welcome, self._page_mic, self._page_speaker, self._page_camera,
-                      self._page_access, self._page_brain, self._page_talk):
+        for build in (self._page_welcome, self._page_mic, self._page_brain, self._page_talk):
             self._stack.addWidget(self._scrollable(build()))
         root.addWidget(self._stack, 1)
 
@@ -313,18 +308,17 @@ class OnboardingWizard(QDialog):
             logo=True,
         )
         card, cl = self._card()
-        head = QLabel("In the next two minutes we'll set up:")
+        head = QLabel("Three quick steps:")
         head.setStyleSheet("font-weight: 700;")
         cl.addWidget(head)
         self._rows(cl, (
             ("🎙️", "Your microphone", "So I can hear you. I only listen after you click me or press the hotkey."),
-            ("🔊", "Your speaker", "So you can hear me."),
-            ("📷", "Your camera (optional)", "For hand gestures and noticing when you're away. Off unless you allow it."),
-            ("🛡️", "What I'm allowed to touch", "Windows, browser tabs, your calendar and screen. You decide."),
             ("🧠", "My AI brain", "What works right away, and how to unlock full conversation."),
+            ("🛡️", "What I'm allowed to touch", "Windows, browser tabs, your calendar and screen. You decide."),
         ))
         layout.addWidget(card)
-        note = QLabel("Every choice can be changed later in the Nikki Hub. Nothing leaves your PC unless you add a cloud key.")
+        note = QLabel("Speaker, camera and extras are in the Nikki Hub, and every choice can be changed there later. "
+                      "Nothing leaves your PC unless you add a cloud key.")
         note.setWordWrap(True)
         note.setStyleSheet(_MUTED)
         layout.addWidget(note)
@@ -372,61 +366,15 @@ class OnboardingWizard(QDialog):
         layout.addStretch()
         return page
 
-    def _page_speaker(self) -> QWidget:
-        page, layout = self._page(
-            "🔊 Speaker",
-            "Choose where my voice comes out, then press Play. If you can't hear me, try another device or check the Windows volume.",
-        )
-        card, cl = self._card()
-        cl.addWidget(QLabel("Speaker / headphones:"))
-        self._speaker_combo = QComboBox()
-        cl.addWidget(self._speaker_combo)
-        row = QHBoxLayout()
-        play = QPushButton("▶ Play test voice")
-        play.clicked.connect(self._on_test_speaker)
-        row.addWidget(play)
-        row.addStretch()
-        cl.addLayout(row)
-        self._speaker_result = QLabel("")
-        self._speaker_result.setWordWrap(True)
-        cl.addWidget(self._speaker_result)
-        layout.addWidget(card)
-        layout.addStretch()
-        return page
-
-    def _page_camera(self) -> QWidget:
-        page, layout = self._page(
-            "📷 Camera (optional)",
-            "With the camera I can follow hand gestures, steer with your head and notice when you step away. "
-            "Video is processed on this PC and never saved or uploaded. Totally fine to skip.",
-        )
-        card, cl = self._card()
-        self._cam_status = QLabel()
-        self._cam_status.setWordWrap(True)
-        cl.addWidget(self._cam_status)
-        row = QHBoxLayout()
-        self._cam_allow_btn = QPushButton("Allow camera…")
-        self._cam_allow_btn.clicked.connect(lambda: self._request("camera_access", force=True))
-        row.addWidget(self._cam_allow_btn)
-        self._cam_check_btn = QPushButton("🔍 Check camera")
-        self._cam_check_btn.clicked.connect(self._on_check_camera)
-        row.addWidget(self._cam_check_btn)
-        row.addStretch()
-        cl.addLayout(row)
-        self._cam_win_row = self._windows_fix_row(cl, windows_privacy.CAMERA)
-        self._cam_result = QLabel("")
-        self._cam_result.setWordWrap(True)
-        cl.addWidget(self._cam_result)
-        layout.addWidget(card)
-        layout.addStretch()
-        return page
-
-    def _page_access(self) -> QWidget:
-        page, layout = self._page(
-            "🛡️ Access & privacy",
-            "Switch on what I'm allowed to do. Anything you switch off, I'll politely refuse and tell you why. "
-            "Risky actions (closing apps, deleting files) always ask you first anyway.",
-        )
+    def _add_access(self, layout: QVBoxLayout) -> None:
+        head = QLabel("🛡️ What I may do")
+        head.setStyleSheet("font-weight: 700;")
+        layout.addWidget(head)
+        hint = QLabel("Anything you leave off, I'll politely refuse and tell you why. "
+                      "Risky actions (closing apps, deleting files) always ask you first anyway.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(_MUTED)
+        layout.addWidget(hint)
         current = permissions.get_all_permissions()
         self._access_boxes: dict[str, QCheckBox] = {}
         for key in ACCESS_KEYS:
@@ -442,8 +390,6 @@ class OnboardingWizard(QDialog):
             desc.setStyleSheet(_MUTED + " margin-left: 26px;")
             cl.addWidget(desc)
             layout.addWidget(card)
-        layout.addStretch()
-        return page
 
     def _page_brain(self) -> QWidget:
         page, layout = self._page(
@@ -456,6 +402,15 @@ class OnboardingWizard(QDialog):
         self._brain_lbl.setWordWrap(True)
         self._brain_lbl.setStyleSheet(_MUTED)
         cl.addWidget(self._brain_lbl)
+        from nikki.core import resources
+
+        self._low_ram = resources.tiny_machine()
+        if self._low_ram:
+            advice = QLabel(f"This PC has {resources.total_ram_gb():.0f} GB of RAM, so a cloud API key is the way to go: "
+                            "a brain on the PC would slow everything down here.")
+            advice.setWordWrap(True)
+            advice.setStyleSheet(_WARN)
+            cl.addWidget(advice)
         row = QHBoxLayout()
         self._ollama_start_btn = QPushButton("▶ Start Ollama")
         self._ollama_start_btn.clicked.connect(self._on_start_ollama)
@@ -463,6 +418,7 @@ class OnboardingWizard(QDialog):
         row.addWidget(self._ollama_start_btn)
         self._ollama_get_btn = QPushButton("⬇ Get Ollama (free, private)")
         self._ollama_get_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(OLLAMA_DOWNLOAD_URL)))
+        self._ollama_get_btn.setVisible(not self._low_ram)
         row.addWidget(self._ollama_get_btn)
         row.addStretch()
         cl.addLayout(row)
@@ -506,7 +462,7 @@ class OnboardingWizard(QDialog):
 
         spec = talk_hotkey.spec_from_env()
         hotkey = talk_hotkey.display(spec) if spec else "the talk hotkey (turned off in settings)"
-        page, layout = self._page("🗣️ How to talk to me", "That's it! Here's how we get along:")
+        page, layout = self._page("🗣️ Ready", "That's it! Here's how we get along:")
         card, cl = self._card()
         self._rows(cl, HOW_TO_TALK, {"hotkey": hotkey})
         layout.addWidget(card)
@@ -520,6 +476,7 @@ class OnboardingWizard(QDialog):
             lbl.setStyleSheet("color: #e2e8f0; font-style: italic;")
             tl.addWidget(lbl)
         layout.addWidget(try_card)
+        self._add_access(layout)
         self._open_hub_box = QCheckBox("Open the Nikki Hub every time Nikki starts")
         self._open_hub_box.setChecked(os.getenv("NIKKI_OPEN_APP", "true").strip().lower() in ("1", "true", "yes", "on"))
         layout.addWidget(self._open_hub_box)
@@ -547,11 +504,6 @@ class OnboardingWizard(QDialog):
             self._fill_mics()
             self._start_meter()
         elif index == 2:
-            self._fill_speakers()
-        elif index == 3:
-            self._request("camera_access")
-            self._sync_camera_ui()
-        elif index == 5:
             self._check_brain()
 
     def _on_next(self) -> None:
@@ -569,10 +521,7 @@ class OnboardingWizard(QDialog):
         """The Allow / Don't allow pop-up, asked once per key unless the
         user presses the Allow button again."""
         if key in self._asked and not force:
-            if key == "mic_access":
-                self._sync_mic_ui()
-            else:
-                self._sync_camera_ui()
+            self._sync_mic_ui()
             return
         self._asked.add(key)
         meta = permissions.PERMISSION_METADATA[key]
@@ -581,15 +530,12 @@ class OnboardingWizard(QDialog):
         self._perm_answers[key] = bool(allowed)
         permissions.set_permission(key, bool(allowed))
         if allowed:
-            self._offer_windows_fix(windows_privacy.MICROPHONE if key == "mic_access" else windows_privacy.CAMERA)
-        if key == "mic_access":
-            self._sync_mic_ui()
-            if allowed:
-                self._start_meter()
-            else:
-                self._stop_meter()
+            self._offer_windows_fix(windows_privacy.MICROPHONE)
+        self._sync_mic_ui()
+        if allowed:
+            self._start_meter()
         else:
-            self._sync_camera_ui()
+            self._stop_meter()
 
     def _windows_blocked(self, device: str) -> bool:
         return self._windows_status(device) not in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
@@ -643,17 +589,6 @@ class OnboardingWizard(QDialog):
         self._mic_allow_btn.setVisible(not ok)
         for w in (self._mic_combo, self._mic_test_btn):
             w.setEnabled(ok)
-
-    def _sync_camera_ui(self) -> None:
-        ok = self._granted("camera_access")
-        blocked = self._sync_windows_row(self._cam_win_row, windows_privacy.CAMERA, ok)
-        if blocked:
-            self._cam_status.setText("Nikki is allowed, but Windows is still blocking the camera:")
-        else:
-            self._cam_status.setText("✓ Camera allowed." if ok else "Camera off. Gestures and presence features stay disabled.")
-        self._cam_status.setStyleSheet(_WARN if blocked else _OK if ok else _MUTED)
-        self._cam_allow_btn.setVisible(not ok)
-        self._cam_check_btn.setEnabled(ok)
 
     def _fill_mics(self) -> None:
         from nikki.interaction import stt
@@ -742,54 +677,6 @@ class OnboardingWizard(QDialog):
         self._mic_result.setStyleSheet(_OK if msg.startswith("✓") else _BAD if msg.startswith("❌") else _WARN)
         self._mic_test_btn.setEnabled(self._granted("mic_access"))
 
-    def _fill_speakers(self) -> None:
-        if self._speaker_combo.count():
-            return
-        from nikki.interaction import tts
-
-        current = os.getenv("NIKKI_SPEAKER", "").strip()
-        self._speaker_combo.addItem("Windows default speaker", "")
-        for _index, name in tts.list_speakers():
-            self._speaker_combo.addItem(name, name)
-        match = self._speaker_combo.findData(current) if current else 0
-        self._speaker_combo.setCurrentIndex(max(match, 0))
-
-    def _on_test_speaker(self) -> None:
-        from nikki.core import config
-        from nikki.interaction import tts
-
-        if not tts.set_output_device(self._speaker_combo.currentData() or None):
-            self._speaker_result.setText("❌ That device isn't available any more. Pick another one.")
-            self._speaker_result.setStyleSheet(_BAD)
-            return
-        threading.Thread(target=tts.say, args=(f"Hi {config.OWNER_NAME}! Can you hear me okay?",),
-                         daemon=True).start()
-        self._speaker_result.setText("Playing… If you heard me, you're all set. The first time can take a few seconds.")
-        self._speaker_result.setStyleSheet(_MUTED)
-
-    def _on_check_camera(self) -> None:
-        self._cam_check_btn.setEnabled(False)
-        self._cam_result.setText("Looking for cameras…")
-        self._cam_result.setStyleSheet(_MUTED)
-
-        def run() -> None:
-            try:
-                from nikki.perception import camera
-
-                found = camera.list_available_cameras()
-                msg = ("✓ Found: " + ", ".join(c["name"] for c in found)) if found else \
-                    "⚠ No working camera found. Check it's plugged in and not used by another app."
-            except Exception as exc:
-                msg = f"❌ Camera check failed: {exc}"
-            self._signals.camera_checked.emit(msg)
-
-        threading.Thread(target=run, name="onboarding-camera-check", daemon=True).start()
-
-    def _on_camera_checked(self, msg: str) -> None:
-        self._cam_result.setText(msg)
-        self._cam_result.setStyleSheet(_OK if msg.startswith("✓") else _WARN)
-        self._cam_check_btn.setEnabled(self._granted("camera_access"))
-
     def _check_brain(self) -> None:
         self._brain_lbl.setText("Checking which AI brain I can reach…")
         self._brain_lbl.setStyleSheet(_MUTED)
@@ -810,7 +697,7 @@ class OnboardingWizard(QDialog):
         self._brain_lbl.setText(f"{icon}  {line}")
         self._brain_lbl.setStyleSheet(_OK if state == BRAIN_READY else _WARN)
         self._ollama_start_btn.setVisible(state == BRAIN_INSTALLED_OFF)
-        self._ollama_get_btn.setVisible(state == BRAIN_NONE)
+        self._ollama_get_btn.setVisible(state == BRAIN_NONE and not self._low_ram)
 
     def _on_start_ollama(self) -> None:
         self._ollama_start_btn.setEnabled(False)
@@ -842,13 +729,10 @@ class OnboardingWizard(QDialog):
 
     def collect(self) -> dict:
         perms = {key: box.isChecked() for key, box in self._access_boxes.items()}
-        for key in ("mic_access", "camera_access"):
-            perms[key] = self._granted(key)
+        perms["mic_access"] = self._granted("mic_access")
         choices = {"permissions": perms, "open_hub_on_start": self._open_hub_box.isChecked()}
         if self._mic_combo.count():
             choices["mic"] = self._mic_combo.currentData() or ""
-        if self._speaker_combo.count():
-            choices["speaker"] = self._speaker_combo.currentData() or ""
         return choices
 
     def _finish(self) -> None:

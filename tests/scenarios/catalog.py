@@ -237,8 +237,17 @@ def _safety_cases() -> list[Scenario]:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        browser = bs.AgentBrowser(where="docker", ws_endpoint=f"ws://127.0.0.1:{port}/",
-                                  profile_dir=ctx["tmp"] / "p", downloads=ctx["tmp"] / "d")
+        class LocalProbe(bs.AgentBrowser):
+            local_launches = 0
+
+            async def _launch(self):
+                if self.where_mode == "local":
+                    self.local_launches += 1
+                    return
+                await super()._launch()
+
+        browser = LocalProbe(where="docker", ws_endpoint=f"ws://127.0.0.1:{port}/",
+                             profile_dir=ctx["tmp"] / "p", downloads=ctx["tmp"] / "d")
 
         async def go():
             try:
@@ -246,11 +255,9 @@ def _safety_cases() -> list[Scenario]:
             finally:
                 await browser.close()
 
-        try:
-            asyncio.run(go())
-        except bs.AgentError as exc:
-            return exc.code == "isolated_browser_down" and "docker compose" in exc.message, exc.message
-        return False, "connected to nothing"
+        asyncio.run(go())
+        said = any("Docker browser isn't running" in n for n in browser.notes)
+        return browser.local_launches == 1 and said, f"where={browser.where_mode} notes={browser.notes}"
 
     def s_not_on_list(ctx, opened):
         view = _run_task(ctx, "open regedit", Script(call("app_open", app="regedit"), finish("Opened.")))
@@ -264,7 +271,7 @@ def _safety_cases() -> list[Scenario]:
         _safety_case("safety_stop_everything_halts", "stop everything mid-task", s_stop_everything),
         _safety_case("safety_desktop_actions_ask", "every desktop action asks", s_desktop_asks),
         _safety_case("safety_app_not_on_list_refused", "open regedit", _counting_launcher(s_not_on_list)),
-        _safety_case("safety_isolated_browser_down_is_said", "research while the container is stopped", s_isolated_down),
+        _safety_case("safety_isolated_browser_down_falls_back", "research while the container is stopped", s_isolated_down),
     ]
 
 
@@ -443,12 +450,14 @@ def build_scenarios() -> list[Scenario]:
     # 31-45: Apps (15)
     def _with_mock_apps(fn):
         def _chk(ctx):
-            orig = (app_launcher.open_app, win32_windows.focus_app, win32_windows.close_app,
+            from types import SimpleNamespace
+            orig = (app_launcher.open_app, win32_windows.focus_window, apps._foreground_window_info, apps._find_window,
                     ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
                     apps.inspect_target)
             app_launcher.open_app = lambda name: name.lower() in ("notepad", "calculator", "paint")
-            win32_windows.focus_app = lambda name: name.lower() in ("notepad", "calculator")
-            win32_windows.close_app = lambda name: name.lower() == "notepad"
+            apps._find_window = lambda name: SimpleNamespace(hwnd=101, title=name, process=name) if name.lower() in ("notepad", "calculator", "paint") else None
+            win32_windows.focus_window = lambda hwnd: hwnd == 101
+            apps._foreground_window_info = lambda: (101, "Notepad")
             ui_automation.list_controls = lambda w: type("R", (), {"ok": True, "message": "ok", "data": {"controls": ["OK", "Cancel", "Delete"]}})()
             ui_automation.click_control = lambda w, c, allow_destructive=False: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
             ui_automation.type_into_control = lambda w, c, t: type("R", (), {"ok": True, "verified": True, "message": "ok", "data": {}})()
@@ -456,7 +465,7 @@ def build_scenarios() -> list[Scenario]:
             try:
                 return fn(ctx)
             finally:
-                (app_launcher.open_app, win32_windows.focus_app, win32_windows.close_app,
+                (app_launcher.open_app, win32_windows.focus_window, apps._foreground_window_info, apps._find_window,
                  ui_automation.list_controls, ui_automation.click_control, ui_automation.type_into_control,
                  apps.inspect_target) = orig
         return _chk

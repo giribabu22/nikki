@@ -11,6 +11,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import math
 import os
 import re
@@ -26,6 +27,8 @@ from nikki.agent.danger import danger_reasons
 from nikki.agent.egress_proxy import EgressProxy
 from nikki.core import default_browser
 from nikki.core.child_env import child_env
+
+log = logging.getLogger(__name__)
 
 _BUNDLED = ("chromium", "bundled", "playwright")
 _NAV_TIMEOUT_MS = 20_000
@@ -361,7 +364,10 @@ class AgentBrowser:
                 self._remote = await self._pw.chromium.connect(self.ws_endpoint, timeout=8000)
             except Exception as exc:
                 await self._stop_playwright()
-                raise isolated_connect_error(exc) from exc
+                log.warning("isolated browser unreachable (%s); using the local browser", isolated_connect_error(exc).code)
+                self.where_mode = "local"
+                self.notes.append("My Docker browser isn't running, so I used the browser on this PC instead.")
+                return await self._launch()
             self._remote.on("disconnected", lambda *_: self._mark_gone())
             self.downloads.mkdir(parents=True, exist_ok=True)
             ctx_opts: dict[str, Any] = {

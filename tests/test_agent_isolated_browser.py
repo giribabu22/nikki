@@ -34,9 +34,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def test_container_down_stops_with_how_to_start_it(tmp_path):
-    browser = bs.AgentBrowser(where="docker", ws_endpoint=f"ws://127.0.0.1:{_free_port()}/",
-                              profile_dir=tmp_path / "p", downloads=tmp_path / "d")
+class _LocalProbe(bs.AgentBrowser):
+    local_launches = 0
+
+    async def _launch(self):
+        if self.where_mode == "local":
+            self.local_launches += 1
+            return
+        await super()._launch()
+
+
+def test_container_down_falls_back_to_the_local_browser(tmp_path):
+    browser = _LocalProbe(where="docker", ws_endpoint=f"ws://127.0.0.1:{_free_port()}/",
+                          profile_dir=tmp_path / "p", downloads=tmp_path / "d")
 
     async def go():
         try:
@@ -44,10 +54,9 @@ def test_container_down_stops_with_how_to_start_it(tmp_path):
         finally:
             await browser.close()
 
-    with pytest.raises(bs.AgentError) as err:
-        asyncio.run(go())
-    assert err.value.code == "isolated_browser_down"
-    assert "docker compose" in err.value.message and "Hub" in err.value.message
+    asyncio.run(go())
+    assert browser.where_mode == "local" and browser.local_launches == 1
+    assert any("Docker browser isn't running" in n for n in browser.notes)
     assert browser._pw is None and browser._remote is None
 
 

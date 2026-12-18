@@ -5,11 +5,12 @@ Why this is lighter than the old Selenium setup:
     (the old repo vendored one at chromedriver-sel/chromedriver and it broke
     every time the browser auto-updated). Playwright installs and manages its
     own browser build via `playwright install`.
-  - On Windows it drives the Microsoft Edge that's already installed
-    (Playwright's "msedge" channel), so no browser is downloaded at all --
-    Playwright's own Chromium build is ~440 MB per version, and old versions
-    pile up under ms-playwright. NIKKI_BROWSER_CHANNEL picks another
-    (chrome, or chromium for Playwright's own build); if Edge can't be
+  - It drives the OS default browser when that is Chromium-based (Chrome,
+    Edge, Brave, Vivaldi), and Edge on Windows when the default is Firefox,
+    so no browser is downloaded at all -- Playwright's own Chromium build is
+    ~440 MB per version, and old versions pile up under ms-playwright.
+    NIKKI_BROWSER_CHANNEL picks another (msedge, chrome, a browser .exe path,
+    or chromium for Playwright's own build); if the chosen browser can't be
     started, Playwright's Chromium is tried before giving up.
   - `page.wait_for_selector(...)` / `.click()` already auto-wait for the
     element to exist *and* be actionable, so the old
@@ -31,6 +32,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from nikki.core import default_browser
 from nikki.core.child_env import child_env
 from nikki.core.lifecycle import State, lifecycle
 from nikki.core.config import BROWSER_PROFILE_DIR
@@ -42,15 +44,16 @@ _BUNDLED = ("chromium", "bundled", "playwright")
 
 
 def browser_channel() -> str | None:
-    """The installed browser to drive (a Playwright channel name), or None
-    for Playwright's own Chromium. NIKKI_BROWSER_CHANNEL decides; unset is
-    Edge on Windows (always installed there) and the bundled build elsewhere."""
-    raw = os.getenv("NIKKI_BROWSER_CHANNEL", "").strip().lower()
-    if raw in _BUNDLED:
+    """The installed browser to drive (a Playwright channel name or a browser
+    executable path), or None for Playwright's own Chromium. NIKKI_BROWSER_CHANNEL
+    decides; unset or "default" follows the OS default browser, falling back to
+    Edge on Windows when the default can't be driven (Firefox, Safari)."""
+    raw = os.getenv("NIKKI_BROWSER_CHANNEL", "").strip()
+    if raw.lower() in _BUNDLED:
         return None
-    if raw:
-        return raw
-    return "msedge" if sys.platform == "win32" else None
+    if raw.lower() in default_browser.FOLLOW_OS:
+        return default_browser.resolve()
+    return raw if default_browser.is_path(raw) else raw.lower()
 
 
 def profile_dir(channel: str | None) -> Path:
@@ -59,13 +62,13 @@ def profile_dir(channel: str | None) -> Path:
     original folder stays Playwright Chromium's and Edge gets a sibling."""
     if channel is None:
         return BROWSER_PROFILE_DIR
-    return BROWSER_PROFILE_DIR.with_name(f"{BROWSER_PROFILE_DIR.name}-{channel}")
+    return BROWSER_PROFILE_DIR.with_name(f"{BROWSER_PROFILE_DIR.name}-{default_browser.slug(channel)}")
 
 
 def _launch(playwright, channel: str | None):
     options = {"user_data_dir": str(profile_dir(channel)), "headless": False, "viewport": None}
     if channel is not None:
-        options["channel"] = channel
+        options.update(default_browser.launch_options(channel))
     else:
         from nikki.core import browser_install
 

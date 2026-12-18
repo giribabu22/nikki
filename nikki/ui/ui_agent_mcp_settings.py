@@ -86,10 +86,15 @@ class AgentMCPSettings(QGroupBox):
         layout.addWidget(agent_title)
         agent_form = QFormLayout()
         self.browser_combo = QComboBox()
-        for label, value in (("Microsoft Edge", "msedge"), ("Google Chrome", "chrome"),
+        from nikki.core import default_browser
+
+        for label, value in ((f"My default browser: {default_browser.describe()}", "default"),
+                             ("Microsoft Edge", "msedge"), ("Google Chrome", "chrome"),
                              ("Playwright Chromium", "chromium")):
             self.browser_combo.addItem(label, value)
-        browser_value = settings.get_str("NIKKI_AGENT_BROWSER_CHANNEL") or "msedge"
+        browser_value = (settings.get_str("NIKKI_AGENT_BROWSER_CHANNEL") or "default").lower()
+        if browser_value in default_browser.FOLLOW_OS:
+            browser_value = "default"
         self.browser_combo.setCurrentIndex(max(0, self.browser_combo.findData(browser_value)))
         self.browser_combo.setAccessibleName("Browser used for agent tasks")
         agent_form.addRow("Task browser", self.browser_combo)
@@ -206,7 +211,7 @@ class AgentMCPSettings(QGroupBox):
 
     def _save_runtime(self) -> None:
         values = {
-            "NIKKI_AGENT_BROWSER_CHANNEL": self.browser_combo.currentData() or "msedge",
+            "NIKKI_AGENT_BROWSER_CHANNEL": self.browser_combo.currentData() or "default",
             "NIKKI_AGENT_SANDBOX": self.sandbox_combo.currentData() or "local",
             "NIKKI_AGENT_MAX_TABS": self.max_tabs_spin.value(),
             "NIKKI_AGENT_IDLE_CLOSE_MIN": self.browser_idle_spin.value(),

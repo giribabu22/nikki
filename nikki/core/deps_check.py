@@ -138,7 +138,9 @@ def _launches(channel: str | None) -> tuple[bool, str]:
         with sync_playwright() as p:
             options = {"headless": True, "timeout": 30000}
             if channel:
-                options["channel"] = channel
+                from nikki.core import default_browser
+
+                options.update(default_browser.launch_options(channel))
             browser = p.chromium.launch(**options)
             version = browser.version
             browser.close()

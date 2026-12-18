@@ -1,4 +1,5 @@
-"""The agent's own browser: one visible Edge (or Chromium) window with its
+"""The agent's own browser: one visible window of the OS default browser
+(Edge when the default can't be driven, or Playwright's Chromium) with its
 own profile, driven through Playwright's async API inside the
 agent_browser MCP server process.
 
@@ -23,6 +24,7 @@ from nikki.agent import net_guard, page_scripts
 from nikki.core.lifecycle import State, lifecycle
 from nikki.agent.danger import danger_reasons
 from nikki.agent.egress_proxy import EgressProxy
+from nikki.core import default_browser
 from nikki.core.child_env import child_env
 
 _BUNDLED = ("chromium", "bundled", "playwright")
@@ -128,21 +130,24 @@ def _env_int(name: str, default: int) -> int:
 
 
 def agent_channel() -> Optional[str]:
-    raw = os.getenv("NIKKI_AGENT_BROWSER_CHANNEL", "").strip().lower()
-    if raw in _BUNDLED:
+    raw = os.getenv("NIKKI_AGENT_BROWSER_CHANNEL", "").strip()
+    if raw.lower() in _BUNDLED:
         return None
-    if raw:
-        return raw
-    return "msedge" if sys.platform == "win32" else None
+    if raw.lower() in default_browser.FOLLOW_OS:
+        return default_browser.resolve()
+    return raw if default_browser.is_path(raw) else raw.lower()
 
 
-def agent_profile_dir() -> Path:
+def agent_profile_dir(channel: Optional[str] = None) -> Path:
     raw = os.getenv("NIKKI_AGENT_PROFILE_DIR", "").strip()
     if raw:
         return Path(raw)
     from nikki.core.config import BROWSER_PROFILE_DIR
 
-    return BROWSER_PROFILE_DIR.with_name(f"{BROWSER_PROFILE_DIR.name}-agent")
+    base = BROWSER_PROFILE_DIR.with_name(f"{BROWSER_PROFILE_DIR.name}-agent")
+    if channel is None or channel == "msedge":
+        return base
+    return base.with_name(f"{base.name}-{default_browser.slug(channel)}")
 
 
 def downloads_dir() -> Path:
@@ -253,7 +258,7 @@ class AgentBrowser:
         self._dns_ok: dict[str, tuple[bool, str]] = {}
         self.channel = agent_channel() if channel == "env" else channel
         self.headless = _env_bool("NIKKI_AGENT_HEADLESS") if headless is None else headless
-        self.profile_dir = Path(profile_dir) if profile_dir else agent_profile_dir()
+        self.profile_dir = Path(profile_dir) if profile_dir else agent_profile_dir(self.channel)
         self.downloads = Path(downloads) if downloads else downloads_dir()
         self.max_tabs = max_tabs or _env_int("NIKKI_AGENT_MAX_TABS", 5)
         self.resolve_dns = resolve_dns
@@ -413,7 +418,7 @@ class AgentBrowser:
             return await self._launcher(self._pw, options, channel)
         opts = dict(options)
         if channel is not None:
-            opts["channel"] = channel
+            opts.update(default_browser.launch_options(channel))
         else:
             from nikki.core import browser_install
 

@@ -8,6 +8,7 @@ import types
 import pytest
 
 from nikki.automation import browser
+from nikki.core import default_browser
 
 
 @pytest.mark.parametrize(
@@ -15,16 +16,31 @@ from nikki.automation import browser
     [
         ("", "win32", "msedge"),
         ("", "linux", None),
+        ("default", "win32", "msedge"),
         ("chrome", "win32", "chrome"),
         ("CHROMIUM", "win32", None),
         ("bundled", "win32", None),
         ("msedge-beta", "linux", "msedge-beta"),
+        (r"C:\Apps\Brave\brave.exe", "win32", r"C:\Apps\Brave\brave.exe"),
     ],
 )
 def test_browser_channel(monkeypatch, env, platform, expected):
     monkeypatch.setenv("NIKKI_BROWSER_CHANNEL", env)
-    monkeypatch.setattr(browser.sys, "platform", platform)
+    monkeypatch.setattr(default_browser.sys, "platform", platform)
+    monkeypatch.setattr(default_browser, "detect", lambda: None)
     assert browser.browser_channel() == expected
+
+
+def test_empty_follows_the_os_default_browser(monkeypatch):
+    monkeypatch.setenv("NIKKI_BROWSER_CHANNEL", "")
+    monkeypatch.setattr(default_browser, "detect", lambda: default_browser.DefaultBrowser("Google Chrome", "chrome"))
+    assert browser.browser_channel() == "chrome"
+
+
+def test_an_explicit_choice_beats_the_os_default(monkeypatch):
+    monkeypatch.setenv("NIKKI_BROWSER_CHANNEL", "msedge")
+    monkeypatch.setattr(default_browser, "detect", lambda: default_browser.DefaultBrowser("Google Chrome", "chrome"))
+    assert browser.browser_channel() == "msedge"
 
 
 def test_each_channel_gets_its_own_profile_and_chromium_keeps_the_original():

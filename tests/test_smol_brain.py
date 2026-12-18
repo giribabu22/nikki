@@ -329,3 +329,21 @@ def test_the_ollama_nikki_starts_keeps_one_request_and_on_8_gb_one_model(monkeyp
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
     env = om.server_env({"OLLAMA_NUM_PARALLEL": "2"})
     assert env == {"OLLAMA_NUM_PARALLEL": "2", "OLLAMA_MAX_LOADED_MODELS": "1"}
+
+
+def test_smollm_is_off_by_default_on_a_tiny_machine(monkeypatch):
+    from nikki.core import resources
+
+    monkeypatch.delenv("NIKKI_SMOLLM", raising=False)
+    monkeypatch.setattr(resources, "tiny_machine", lambda: True)
+    assert smol_brain.enabled() is False
+    monkeypatch.setenv("NIKKI_SMOLLM", "true")
+    assert smol_brain.enabled() is True
+
+
+def test_smollm_stays_on_by_default_on_a_bigger_machine(monkeypatch):
+    from nikki.core import resources
+
+    monkeypatch.delenv("NIKKI_SMOLLM", raising=False)
+    monkeypatch.setattr(resources, "tiny_machine", lambda: False)
+    assert smol_brain.enabled() is True

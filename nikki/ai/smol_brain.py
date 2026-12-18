@@ -10,7 +10,9 @@ ready() is False and llm.py uses the other brains exactly as before.
 SmolLM can't call tools, so tool calls (the planner, the browser agent) go
 to the best installed Ollama model that can: tools_model().
 
-NIKKI_SMOLLM=false turns it off; NIKKI_SMOLLM_MODEL picks another Ollama tag;
+NIKKI_SMOLLM=false turns it off. Unset, it is off on a machine under ~6 GB of
+RAM, where Ollama and the model would not fit next to the app; the cloud brain
+answers there. NIKKI_SMOLLM_MODEL picks another Ollama tag;
 NIKKI_TOOLS_MODEL picks the tool-calling model.
 """
 from __future__ import annotations
@@ -37,7 +39,12 @@ _rechecking = False
 
 
 def enabled() -> bool:
-    return os.getenv("NIKKI_SMOLLM", "true").strip().lower() not in ("0", "false", "no", "off")
+    raw = os.getenv("NIKKI_SMOLLM", "").strip().lower()
+    if raw:
+        return raw not in ("0", "false", "no", "off")
+    from nikki.core import resources
+
+    return not resources.tiny_machine()
 
 
 def model_tag() -> str:

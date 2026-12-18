@@ -32,7 +32,7 @@ def _s(name, kind, default, group, summary, privacy=""):
 
 _TABLE = [
     _s("NIKKI_LLM_BACKEND", "str", "cloud", "Brain", "cloud, local (on-device first) or hybrid (cloud first, on-device when it fails)", "cloud"),
-    _s("NIKKI_SMOLLM", "bool", True, "Brain", "SmolLM through Ollama answers first (after Gemma when NIKKI_LLM_BACKEND=local); installs Ollama and the model when missing"),
+    _s("NIKKI_SMOLLM", "bool", True, "Brain", "SmolLM through Ollama answers first (after Gemma when NIKKI_LLM_BACKEND=local); installs Ollama and the model when missing; unset is off under ~6 GB RAM"),
     _s("NIKKI_SMOLLM_MODEL", "str", None, "Brain", "Ollama tag for the default brain (default smollm2:360m-instruct-q8_0 in ai/smol_brain.py)"),
     _s("NIKKI_LOW_MEMORY", "bool", None, "Brain", "Run Ollama with one model loaded and a small tools model; default: on when the PC has under 12 GB of RAM"),
     _s("NIKKI_TOOLS_MODEL", "str", None, "Brain", "Ollama model for tool calls and web tasks; default: the best installed one that can call tools"),
@@ -165,7 +165,7 @@ _TABLE = [
     _s("NIKKI_PERFORMANCE_PROFILE", "str", "", "System",
        "low, balanced or high; empty picks from installed RAM (core/resources.py)"),
     _s("NIKKI_AGENT_BROWSER_CHANNEL", "str", "", "Agent",
-       "Browser the task agent drives: msedge, chrome or chromium; empty is Edge on Windows"),
+       "Browser the task agent drives: empty or default follows your default browser; or msedge, chrome, a browser .exe path, chromium"),
     _s("NIKKI_AGENT_HEADLESS", "bool", False, "Agent", "Hide the agent's browser window (testing only)"),
     _s("NIKKI_AGENT_BROWSER", "str", "local", "Agent",
        "Where the agent's browser runs: local (on this PC) or docker (isolated container, see infrastructure/docker)"),

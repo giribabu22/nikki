@@ -33,6 +33,15 @@ log = logging.getLogger(__name__)
 _BUNDLED = ("chromium", "bundled", "playwright")
 _NAV_TIMEOUT_MS = 20_000
 _DEFAULT_SEARCH_URL = "https://html.duckduckgo.com/html/?q={q}"
+_FALLBACK_SEARCH_URLS = (
+    "https://www.bing.com/search?q={q}",
+    "https://search.brave.com/search?q={q}",
+)
+_ENGINE_FAMILIES = {
+    "duckduckgo.com": ("duckduckgo.com",),
+    "bing.com": ("bing.com", "microsoft.com", "msn.com"),
+    "brave.com": ("brave.com", "brave.app"),
+}
 DEFAULT_ISOLATED_WS = "ws://127.0.0.1:3100/"
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 ISOLATED_DOWN = (
@@ -1290,27 +1299,43 @@ class AgentBrowser:
                 )
         if not lookup_allowed():
             raise AgentError("permission_denied", "Enable 'Look things up online' in Nikki Hub Settings.")
-        engine = self.search_url.replace("{q}", quote_plus(q))
-        where = await self.open(engine)
-        links = await self.page().evaluate(page_scripts.LINKS_JS)
-        self.last_results = pick_results(links, engine)
-        if not self.last_results:
-            from nikki.agent.policy import looks_like_human_check
+        from nikki.agent.policy import looks_like_human_check
 
+        engines = [self.search_url]
+        if self.search_url in (_DEFAULT_SEARCH_URL, *_FALLBACK_SEARCH_URLS):
+            engines += [u for u in (_DEFAULT_SEARCH_URL, *_FALLBACK_SEARCH_URLS) if u != self.search_url]
+        failure: Optional[AgentError] = None
+        where: dict = {}
+        for template in engines:
+            engine = template.replace("{q}", quote_plus(q))
+            where = await self.open(engine)
+            links = await self.page().evaluate(page_scripts.LINKS_JS)
+            self.last_results = pick_results(links, engine)
+            if self.last_results:
+                if template != self.search_url:
+                    logging.getLogger(__name__).info("search page %s worked after %s failed", template, self.search_url)
+                    self.search_url = template
+                return {**where, "query": q, "results": self.last_results}
             text = await self.page().evaluate(page_scripts.READ_JS, 1500)
             page_text = " ".join([str(where.get("title", "")), str((text or {}).get("text", ""))])
             if looks_like_human_check(page_text):
-                raise AgentError(
+                failure = AgentError(
                     "human_check",
                     "The search page wants proof that a person is searching. "
                     "Solve it in my browser window, then tell me to carry on.",
                 )
-            if isinstance(self.last_status, int) and self.last_status >= 400:
-                raise AgentError(
+            elif isinstance(self.last_status, int) and self.last_status >= 400:
+                lead = "Every search site I tried turned my browser away (last was " if len(engines) > 1 \
+                    else "The search site turned my browser away ("
+                failure = AgentError(
                     "search_refused",
-                    f"The search site turned my browser away (HTTP {self.last_status}), so I couldn't search. "
+                    f"{lead}HTTP {self.last_status}), so I couldn't search. "
                     "NIKKI_AGENT_SEARCH_URL can point me at another search page.",
                 )
+            else:
+                return {**where, "query": q, "results": self.last_results}
+        if failure is not None:
+            raise failure
         return {**where, "query": q, "results": self.last_results}
 
 
@@ -1381,6 +1406,26 @@ def render_snapshot(where: dict, headings: list, refs: list[dict], total: int, a
     return "\n".join(lines)
 
 
+def _bing_target(value: str) -> str:
+    import base64
+
+    if not value.startswith("a1"):
+        return ""
+    body = value[2:]
+    try:
+        decoded = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    return decoded if decoded.startswith(("http://", "https://")) else ""
+
+
+def _same_family(host: str, engine_host: str) -> bool:
+    for root, owned in _ENGINE_FAMILIES.items():
+        if engine_host == root or engine_host.endswith("." + root):
+            return any(host == o or host.endswith("." + o) for o in owned)
+    return False
+
+
 def pick_results(links: list[dict], engine_url: str) -> list[dict]:
     from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -1394,8 +1439,15 @@ def pick_results(links: list[dict], engine_url: str) -> list[dict]:
         except ValueError:
             continue
         qs = parse_qs(parts.query)
+        target = ""
         if "uddg" in qs:
-            href = unquote(qs["uddg"][0])
+            target = unquote(qs["uddg"][0])
+        elif "u" in qs and (parts.hostname or "").lower().endswith("bing.com"):
+            target = _bing_target(qs["u"][0])
+            if not target:
+                continue
+        if target:
+            href = target
             try:
                 parts = urlsplit(href)
             except ValueError:
@@ -1403,14 +1455,24 @@ def pick_results(links: list[dict], engine_url: str) -> list[dict]:
         host = (parts.hostname or "").lower()
         if not net_guard.check(href, allow_blank=False)[0]:
             continue
-        if host == engine_host or "duckduckgo." in host:
+        if host == engine_host or "duckduckgo." in host or _same_family(host, engine_host):
             continue
         key = href.split("#")[0].rstrip("/")
         text = str(link.get("text", "")).strip()
-        if key in seen or len(text) < 3:
+        if len(text) < 3:
+            continue
+        if key in seen:
+            for row in out:
+                if row["url"].split("#")[0].rstrip("/") == key and _looks_like_cite(row["title"]) \
+                        and not _looks_like_cite(text):
+                    row["title"] = text
+            continue
+        if len(out) >= _MAX_RESULTS:
             continue
         seen.add(key)
         out.append({"i": len(out) + 1, "title": text, "url": href})
-        if len(out) >= _MAX_RESULTS:
-            break
     return out
+
+
+def _looks_like_cite(text: str) -> bool:
+    return "http://" in text or "https://" in text

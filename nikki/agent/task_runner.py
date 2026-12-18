@@ -31,6 +31,7 @@ from nikki.agent.overlay_tools import spoken_text as _overlay_speech
 from nikki.agent.overlay_tools import wants_guidance as _wants_guidance
 from nikki.agent.policy import READ_TOOLS, takeover_reason
 from nikki.agent.policy_file import AgentPolicy
+from nikki.agent.skills import job_search
 from nikki.agent.policy_file import load as load_policy
 from nikki.agent.schemas import (
     COMMITTING,
@@ -1235,7 +1236,7 @@ class TaskRunner:
         desktop_page: str = "",
         fallback_hint: str = "",
     ) -> list[dict]:
-        lines = [f'The user\'s goal: "{self.goal}"', f"Step {self.step_count + 1} of at most {self.budget}."]
+        lines = [f'The user\'s goal: "{job_search.ascii_money(self.goal)}"', f"Step {self.step_count + 1} of at most {self.budget}."]
         remembered = self._preference_lines()
         if remembered:
             lines.append("The user's remembered preferences (the goal wins if it says otherwise): " + "; ".join(remembered))
@@ -1525,7 +1526,7 @@ class TaskRunner:
     ) -> PlanStep:
         if self._should_use_text_model():
             prompt = (
-                f'Goal: "{self.goal}".\n'
+                f'Goal: "{job_search.ascii_money(self.goal)}".\n'
                 f'Failed step: "{failed_step.brief}" (adapter={failed_step.adapter}, tool={tool}, error={failed_step.error}).\n'
                 f"Available tools: {', '.join(sorted(offered - {FINISH_TOOL}))}.\n"
                 + (f"{coords_hint}\n" if coords_hint else "")
@@ -1657,7 +1658,7 @@ class TaskRunner:
             obs = _desktop_observation(page_data)
             win_label = obs.window_title or obs.foreground_app or "desktop"
             prompt = (
-                f'Goal: "{self.goal}". Window: {win_label}. '
+                f'Goal: "{job_search.ascii_money(self.goal)}". Window: {win_label}. '
                 f"UIA has {ctrl_count} control(s), misses={action_misses}. "
                 "Describe visible buttons, text fields, dialogs, or errors that help reach the goal, "
                 "and give approximate (x, y) pixel coordinates for clickable targets if visible."
@@ -1721,7 +1722,7 @@ class TaskRunner:
             else ""
         )
         prompt = (
-            f'Goal: "{self.goal}". URL: {url_str or "unknown"}. '
+            f'Goal: "{job_search.ascii_money(self.goal)}". URL: {url_str or "unknown"}. '
             f"DOM has {ref_count} actionable ref(s), misses={action_misses}.{som_note} "
             "Describe visible buttons, forms, dialogs, or errors that help reach the goal."
             + coord_note
@@ -1901,12 +1902,20 @@ class TaskRunner:
             msg += f" {coords_hint}."
         return "replanned", msg
 
-    def _run_research(self, trusted: set[str], policy: AgentPolicy, started: float) -> None:
+    def _wants_job_search(self) -> bool:
+        return (not self.research_urls and "browser" in self.adapters
+                and job_search.is_job_search(self.goal))
+
+    def _run_research(self, trusted: set[str], policy: AgentPolicy, started: float, jobs: bool = False) -> None:
         from nikki.agent.skills import research
 
         ctx = _SkillContext(self, policy, trusted, started)
         try:
-            result = research.run(ctx, self.goal, self.research_pages, origins_named_in(self.goal), urls=self.research_urls)
+            if jobs:
+                result = job_search.run(ctx, self.goal, max(3, self.research_pages))
+            else:
+                result = research.run(ctx, self.goal, self.research_pages, origins_named_in(self.goal),
+                                      urls=self.research_urls)
         except _TimeUp:
             self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
             return
@@ -2066,6 +2075,9 @@ class TaskRunner:
                     self._emit("plan", steps=[asdict(s) for s in self.plan_steps], replan=False)
             plan_state = self._save_plan(goal_domain, "starting", plan_notes, page_url)
         self._set(TaskStatus.RUNNING)
+        if self._wants_job_search():
+            self._run_research(trusted, policy, started, jobs=True)
+            return
         if self.task_type == "research":
             self._run_research(trusted, policy, started)
             return

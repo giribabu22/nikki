@@ -593,15 +593,20 @@ class WindowsAdapter:
                 "mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info",
             ):
                 from nikki.agent import apps
+                from nikki.agent.drivers import NotSupported, get_driver
+
+                driver = get_driver()
+                if not driver.available:
+                    raise NotSupported(driver.platform, action.tool)
 
                 if action.tool == "app_open":
-                    data = apps.open_app(str(args.get("app") or ""))
+                    data = driver.open_app(str(args.get("app") or ""))
                     return ToolOutcome(True, data.get("evidence") or f"Opened {data['app']}.", data)
                 if action.tool == "app_focus":
-                    data = apps.focus_app(str(args.get("app") or ""))
+                    data = driver.focus(str(args.get("app") or ""))
                     return ToolOutcome(True, f"Focused {data['app']}.", data)
                 if action.tool == "app_close":
-                    data = apps.close_app(str(args.get("app") or ""))
+                    data = driver.close_app(str(args.get("app") or ""))
                     return ToolOutcome(True, f"Closed {data['app']}.", data)
                 if action.tool == "app_controls":
                     data = apps.app_controls(str(args.get("window") or ""))
@@ -613,19 +618,16 @@ class WindowsAdapter:
                         data = apps.app_control_state(str(args.get("window") or ""), str(args.get("control") or ""),
                                                       str(args["desired_state"]), expected_target=action.control_target)
                         return ToolOutcome(True, data["evidence"], data)
-                    data = apps.app_click(str(args.get("window") or ""), str(args.get("control") or ""))
+                    data = driver.click_control(str(args.get("window") or ""), str(args.get("control") or ""))
                     return ToolOutcome(True, f"Clicked {data['control']} in {data['window']}.", data)
                 if action.tool == "app_type":
                     win = str(args.get("window") or "")
                     ctrl = str(args.get("control") or "")
                     txt = str(args.get("text") or "")
-                    if "replace" in inspect.signature(apps.app_type).parameters:
-                        data = apps.app_type(win, ctrl, txt, replace=bool(args.get("replace", False)))
-                    else:
-                        data = apps.app_type(win, ctrl, txt)
+                    data = driver.type_into(win, ctrl, txt, replace=bool(args.get("replace", False)))
                     return ToolOutcome(True, f"Typed into {data['control']} in {data['window']}.", data)
                 if action.tool == "list_windows":
-                    data = apps.list_windows()
+                    data = driver.list_windows()
                     summary = str(data.get("summary") or "").strip()
                     if not summary:
                         wins = data.get("windows") or []
@@ -638,7 +640,7 @@ class WindowsAdapter:
                     msg = summary or f"Inspected {data.get('window', args.get('window'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "window_manage":
-                    data = apps.window_manage(
+                    data = driver.manage_window(
                         str(args.get("app") or ""), str(args.get("action") or ""), str(args.get("side") or "")
                     )
                     summary = str(data.get("summary") or "").strip()
@@ -647,23 +649,20 @@ class WindowsAdapter:
                 if action.tool == "app_hotkey":
                     raw_keys = args.get("keys")
                     keys = raw_keys if isinstance(raw_keys, list) else str(raw_keys or "")
-                    data = apps.app_hotkey(str(args.get("window") or ""), keys)
+                    data = driver.hotkey(str(args.get("window") or ""), keys)
                     summary = str(data.get("summary") or "").strip()
                     msg = summary or str(data.get("evidence") or "").strip() or f"Pressed hotkey in {data.get('window', args.get('window'))}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_send_keys":
                     win = str(args.get("window") or "")
                     txt = str(args.get("text") or "")
-                    if "press_enter" in inspect.signature(apps.app_send_keys).parameters:
-                        data = apps.app_send_keys(win, txt, press_enter=bool(args.get("press_enter", False)))
-                    else:
-                        data = apps.app_send_keys(win, txt)
+                    data = driver.send_keys(win, txt, press_enter=bool(args.get("press_enter", False)))
                     summary = str(data.get("summary") or "").strip()
                     msg = summary or str(data.get("evidence") or "").strip() or f"Sent keys to {data.get('window', win)}."
                     return ToolOutcome(True, msg, data)
                 if action.tool == "app_snapshot":
                     win = str(args.get("window") or "")
-                    data = apps.app_snapshot(win)
+                    data = driver.observe(win).raw
                     self._observed_hwnd = data.get("hwnd")
                     self._observed_elements = tuple(data.get("elements") or ())
                     return ToolOutcome(True, _snapshot_for_model(data, win), data)
@@ -698,9 +697,9 @@ class WindowsAdapter:
                 if action.tool in ("mouse_move", "mouse_right_click", "mouse_triple_click", "app_scroll", "app_wait", "screen_info"):
                     window = str(args.get("window") or "")
                     if action.tool == "screen_info":
-                        data = apps.screen_info()
+                        data = driver.screen_info()
                     elif action.tool == "app_wait":
-                        data = apps.app_wait(window, timeout_s=args.get("timeout_s", 10))
+                        data = driver.wait(window, timeout_s=args.get("timeout_s", 10))
                     elif action.tool == "app_scroll":
                         data = apps.app_scroll(window, args.get("delta"))
                     else:
@@ -714,7 +713,7 @@ class WindowsAdapter:
                     btn = "left" if args.get("button") is None else str(args.get("button"))
                     clicks = 1 if args.get("clicks") is None else args.get("clicks")
                     win = str(args.get("window") or "")
-                    data = apps.mouse_click(args.get("x"), args.get("y"), button=btn, clicks=clicks, window=win)
+                    data = driver.click_point(args.get("x"), args.get("y"), button=btn, clicks=clicks, window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -723,7 +722,7 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_double_click":
                     win = str(args.get("window") or "")
-                    data = apps.mouse_click(args.get("x"), args.get("y"), button="left", clicks=2, window=win)
+                    data = driver.click_point(args.get("x"), args.get("y"), button="left", clicks=2, window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -732,7 +731,7 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_drag":
                     win = str(args.get("window") or "")
-                    data = apps.mouse_drag(args.get("x1"), args.get("y1"), args.get("x2"), args.get("y2"), window=win)
+                    data = driver.drag(args.get("x1"), args.get("y1"), args.get("x2"), args.get("y2"), window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -741,7 +740,7 @@ class WindowsAdapter:
                     )
                 if action.tool == "mouse_scroll":
                     win = str(args.get("window") or "")
-                    data = apps.mouse_scroll(args.get("x"), args.get("y"), args.get("delta"), window=win)
+                    data = driver.scroll(args.get("x"), args.get("y"), args.get("delta"), window=win)
                     where = f" in {data['window']}" if data.get("window") else ""
                     return ToolOutcome(
                         True,
@@ -765,15 +764,15 @@ class WindowsAdapter:
                     )
                 return ToolOutcome(ok, _shell_for_model(data), data, err)
             if action.tool == "clipboard_read":
-                from nikki.agent import apps
+                from nikki.agent.drivers import get_driver
 
-                data = apps.clipboard_read()
+                data = get_driver().clipboard_read()
                 preview = data["text"][:160] if data["text"] else "(empty)"
                 return ToolOutcome(True, f"Clipboard: {preview}", data)
             if action.tool == "clipboard_write":
-                from nikki.agent import apps
+                from nikki.agent.drivers import get_driver
 
-                data = apps.clipboard_write(str(args.get("text") or ""))
+                data = get_driver().clipboard_write(str(args.get("text") or ""))
                 return ToolOutcome(True, f"Copied {data['length']} character(s) to the clipboard.", data)
             if action.tool == "package_install":
                 from nikki.agent import apps

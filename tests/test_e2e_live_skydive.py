@@ -299,7 +299,6 @@ def test_live_e2e_playwright_canvas_click_at(tmp_path):
 @pytest.mark.usefixtures("web_task_permission", "network_lookup_permission")
 def test_live_e2e_playwright_research_second_result(tmp_path, monkeypatch):
     import json
-    import threading
     from nikki.agent import search as web_search
     from nikki.agent.adapters import BrowserAdapter
     from nikki.core.mcp.servers import agent_browser_server as srv
@@ -495,7 +494,6 @@ def test_live_e2e_playwright_form_fill_and_tabs(tmp_path):
 def test_live_e2e_real_llm_browser_task(tmp_path, monkeypatch):
     """True autonomous test: NO Script() — Nikki's live LLM drives the real Playwright browser."""
     import json
-    import threading
     from nikki.agent import search as web_search
     from nikki.agent.adapters import BrowserAdapter
     from nikki.ai import llm

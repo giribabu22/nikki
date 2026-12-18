@@ -368,7 +368,7 @@ class NikkiAppWindow(QMainWindow):
 
         self._cam_timer = QTimer(self)
         self._cam_timer.timeout.connect(self._fetch_camera_frame)
-        self._cam_capture: cv2.VideoCapture | None = None
+        self._cam_capture = None
         self._cam_preview_running = False
 
         self._mic_level_timer = QTimer(self)

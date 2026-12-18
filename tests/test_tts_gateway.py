@@ -84,6 +84,6 @@ def test_with_a_voice_the_announcement_waits_for_playback(monkeypatch):
 
     done = tts.say("Queued only", mood="calm", priority="ambient", record_as="recorded form", wait=False)
 
-    assert lines == []  # nothing announced yet
+    assert lines == []
     assert done.said == ("Queued only", "recorded form", "calm", "ambient")
-    done.set()  # release the in-flight count
+    done.set()

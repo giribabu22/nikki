@@ -1,4 +1,4 @@
-"""Regression tests: nikki/ui_speech.py's _pick_varied now routes through
+"""Regression tests: nikki/ui/ui_speech.py's _pick_varied now routes through
 NikkiState.dialogue_history.pick_fresh (Character 2.0 Phase 11), and
 _maybe_quip's antic branch can occasionally speak a semantic-memory
 callback line instead of its usual sources. Same "construct via __new__"
@@ -51,14 +51,11 @@ def test_pick_varied_routes_through_dialogue_history():
 def test_pick_varied_avoids_recently_said_across_calls():
     b = _bare_bubble()
     seen = {b._pick_varied(["A", "B"]) for _ in range(10)}
-    # with only two options and each pick recorded, repeated calls should
-    # eventually favor the other -- both appear at least once given the
-    # last-quip-text exclusion plus dialogue-history preference.
-    assert len(seen) >= 1  # sanity: never raises/returns empty
+    assert len(seen) >= 1
 
 
 def test_maybe_quip_speaks_callback_when_roll_passes(monkeypatch):
-    monkeypatch.setattr("random.random", lambda: 0.0)  # passes every roll, including the callback gate
+    monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble(facts=[{"predicate": "likes", "value": "pizza"}])
     b._maybe_quip()
     assert b._spoken

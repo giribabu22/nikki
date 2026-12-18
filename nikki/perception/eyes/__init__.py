@@ -38,6 +38,7 @@ from nikki.perception.eyes.gaze_target import (
     VirtualGazeCursor,
 )
 from nikki.perception.eyes.iris_features import IrisFeatures, compute_iris_features, normalized_iris_position
+from nikki.perception.eyes.wink_detector import WinkBlinkDetector, WinkEvent
 
 __all__ = [
     "EyeState",
@@ -65,4 +66,6 @@ __all__ = [
     "GAZE_EXIT",
     "DwellEvent",
     "GazeDwellDetector",
+    "WinkBlinkDetector",
+    "WinkEvent",
 ]

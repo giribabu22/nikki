@@ -1,5 +1,4 @@
-"""Tests for nikki/games.py -- voice mini-games (pure logic, fake I/O)."""
-import random
+"""Tests for nikki/companion/games.py -- voice mini-games (pure logic, fake I/O)."""
 
 from nikki.companion import games
 
@@ -39,7 +38,7 @@ def test_parse_number_words_and_digits():
     assert games.parse_number("no idea") is None
     assert games.parse_number(None) is None
     assert games.parse_number("") is None
-    assert games.parse_number("twenty") is None  # out of the 1-10 range words
+    assert games.parse_number("twenty") is None
 
 
 def test_guess_the_number_first_guess_win():
@@ -51,7 +50,6 @@ def test_guess_the_number_first_guess_win():
 
 def test_guess_the_number_hint_flow():
     said = []
-    # Target is 7; first guess "1" gets a "Higher." hint, then "7" wins.
     won = games.guess_the_number(Scripted(["1", "7"]), said.append, rng=FixedRng(number=7))
     assert won is True
     assert any("Higher." in s for s in said)
@@ -67,7 +65,6 @@ def test_guess_the_number_never_hears():
 
 def test_rock_paper_scissors_player_wins():
     said = []
-    # Player says rock; pet always plays scissors; rock beats scissors.
     won = games.rock_paper_scissors(Scripted(["rock"]), said.append, rng=FixedRng(choice="scissors"))
     assert won is True
     assert any("I play scissors" in s for s in said)
@@ -93,9 +90,6 @@ def test_rock_paper_scissors_gives_up_after_missed_moves():
     won = games.rock_paper_scissors(Scripted(["um", "hmm", "pass"]), said.append, rng=FixedRng(choice="rock"))
     assert won is False
     assert any("tie" in s for s in said)
-
-
-# -- camera-based Rock Paper Scissors (nikki/vision_games.read_gesture) ----
 
 
 def test_rock_paper_scissors_camera_player_wins():
@@ -128,7 +122,6 @@ def test_rock_paper_scissors_camera_no_clear_read_is_a_tie():
 
 
 def test_rock_paper_scissors_camera_unrecognized_shape_is_a_tie():
-    # e.g. classify_hand() returned "gun" -- not a valid RPS move.
     said = []
     won = games.rock_paper_scissors_camera(lambda: "gun", said.append, rng=FixedRng(choice="rock"))
     assert won is False
@@ -144,7 +137,6 @@ class FixedSampleRng(FixedRng):
 
 def test_trivia_all_correct():
     said = []
-    # First 2 _TRIVIA entries: Mars, Pacific.
     won = games.trivia(Scripted(["it's mars", "the pacific ocean"]), said.append, rng=FixedSampleRng(), rounds=2)
     assert won == 2
     assert any("Correct!" in s for s in said)
@@ -160,8 +152,6 @@ def test_trivia_wrong_answer_reveals_it():
 
 def test_word_guess_win():
     said = []
-    # FixedRng.choice always returns "scissors" by default; override to a
-    # real word from _WORDS so the reveal logic below has something to guess.
     rng = FixedRng(choice="python")
     replies = ["p", "y", "t", "h", "o", "n"]
     won = games.word_guess(Scripted(replies), said.append, rng=rng, max_tries=6)
@@ -185,8 +175,6 @@ def test_word_guess_ignores_repeated_letter():
     assert any("Already tried" in s for s in said)
 
 
-# -- Phase 10 games ---------------------------------------------------------
-
 def test_parse_number_sequence():
     assert games.parse_number_sequence("one, three, one") == [1, 3, 1]
     assert games.parse_number_sequence("two two") == [2, 2]
@@ -198,9 +186,6 @@ def test_parse_number_sequence():
 
 def test_memory_cards_perfect_run():
     said = []
-    # FixedRng.choice returns 4 (from _MEMORY_POOL) every time, so the
-    # sequence grows [4,4] -> [4,4,4] -> [4,4,4,4]... and the player repeats
-    # each one back in full.
     rng = FixedRng(choice=4)
     replies = ["four four", "four four four", "four four four four"]
     rounds = games.memory_cards(Scripted(replies), said.append, rng=rng, max_rounds=3)
@@ -211,8 +196,6 @@ def test_memory_cards_perfect_run():
 def test_memory_cards_wrong_answer_stops_run():
     said = []
     rng = FixedRng(choice=4)
-    # Round 1 correct ([4,4]), then round 2: sequence is [4,4,4] but player
-    # says "three three" -- run stops at 1 round.
     rounds = games.memory_cards(Scripted(["four four", "three three"]), said.append, rng=rng, max_rounds=3)
     assert rounds == 1
     assert any("Not quite" in s for s in said)
@@ -221,8 +204,6 @@ def test_memory_cards_wrong_answer_stops_run():
 def test_memory_cards_missed_hear_gets_one_retry():
     said = []
     rng = FixedRng(choice=4)
-    # Round 1: silence, retry catches "four four". Round 2: silence again,
-    # retry catches "four four four". Both rounds complete.
     rounds = games.memory_cards(Scripted([None, "four four", None, "four four four"]), said.append, rng=rng, max_rounds=2)
     assert rounds == 2
     assert any("didn't catch" in s for s in said)
@@ -327,9 +308,6 @@ def test_target_shoot_custom_window():
     assert any("too slow" in s for s in said)
 
 
-# -- camera-based Quick Draw (nikki/vision_games.watch_for_gesture) --------
-
-
 def test_target_shoot_camera_win_inside_window():
     said = []
     won = games.target_shoot_camera(lambda max_wait_s: 1.0, said.append)
@@ -373,4 +351,4 @@ def test_target_shoot_camera_passes_window_slack_to_watch_fn():
         return 1.0
 
     games.target_shoot_camera(watch_fn, lambda *_: None, window=(0.4, 2.0))
-    assert captured["max_wait_s"] == 3.0  # high (2.0) + 1.0s slack
+    assert captured["max_wait_s"] == 3.0

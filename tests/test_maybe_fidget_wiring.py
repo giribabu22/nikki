@@ -60,7 +60,7 @@ def test_hop_bounces_without_a_clip():
 def test_look_around_chains_two_turns():
     b = _bare_bubble(director.LOOK_AROUND)
     b._maybe_fidget()
-    assert b._set_action_calls == ["turn"]  # the second "turn" is chained via on_done
+    assert b._set_action_calls == ["turn"]
 
 
 def test_look_at_user_turns_to_the_cursor():
@@ -82,7 +82,7 @@ def test_nothing_due_is_a_noop():
     b._maybe_fidget()
     assert b._set_action_calls == []
     assert b._bounce_start is None
-    assert b._asked == ["content"]  # it did ask, with her mood
+    assert b._asked == ["content"]
 
 
 def test_seated_glance_turns_her_without_standing_up(monkeypatch):
@@ -90,9 +90,9 @@ def test_seated_glance_turns_her_without_standing_up(monkeypatch):
     monkeypatch.setattr(ui_director.QTimer, "singleShot", staticmethod(lambda ms, fn: timers.append(fn)))
     b = _bare_bubble(director.GLANCE, _sitting=True)
     b._maybe_fidget()
-    assert b._set_action_calls == []  # no standing turn clip
+    assert b._set_action_calls == []
     assert b._facing == -1
-    timers[0]()  # ...and looks back
+    timers[0]()
     assert b._facing == 1
 
 

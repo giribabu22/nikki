@@ -7,7 +7,7 @@ import pytest
 
 from nikki.automation import commands
 from nikki.perception.eyes import calibration as cal
-from nikki.perception.eyes.calibration import CALIBRATION_TARGETS, CalibrationSession, GazeCalibration
+from nikki.perception.eyes.calibration import CALIBRATION_TARGETS, CalibrationSession
 from nikki.perception.gestures import GestureController
 from nikki.ui import bubble, ui_gaze_calibration
 
@@ -90,9 +90,6 @@ def test_missing_or_corrupt_file_means_uncalibrated(tmp_path):
     assert not cal.load_calibration(bad).is_calibrated
 
 
-# -- GestureController wiring ------------------------------------------------------
-
-
 class _Bus:
     def __init__(self):
         self.events = []
@@ -159,15 +156,13 @@ def test_cancel(controller):
     assert controller.bus.events[-1] == ("gaze_calibration_done", {"ok": False, "reason": "cancelled"})
 
 
-# -- the voice command and the spoken result --------------------------------------
-
-
 def _intent_state(running):
     order = []
     gestures = SimpleNamespace(running=running, start_gaze_calibration=lambda: order.append("start"))
     return SimpleNamespace(muted=False, bus=None, gestures=gestures, hand_play=SimpleNamespace(running=False)), order
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_calibrate_needs_gesture_control_running(monkeypatch):
     said = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_k: said.append(text))
@@ -177,6 +172,7 @@ def test_calibrate_needs_gesture_control_running(monkeypatch):
     assert order == [] and "start gesture control" in said[0]
 
 
+@pytest.mark.usefixtures("camera_permission")
 def test_calibrate_explains_first_then_starts(monkeypatch):
     events = []
     monkeypatch.setattr(commands.tts, "say", lambda text, **_k: events.append("say"))

@@ -10,8 +10,6 @@ from nikki.ui import ui_shared
 
 
 def test_colors_has_an_entry_for_every_status():
-    # Every Bubble.status value _apply_status can be given must have a tray
-    # dot color -- a missing entry would KeyError at runtime.
     for status in ("idle", "listening", "thinking", "speaking", "reacting"):
         assert status in ui_shared._COLORS
         assert isinstance(ui_shared._COLORS[status], QColor)

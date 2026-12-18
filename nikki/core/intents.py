@@ -11,8 +11,8 @@ Every action in Nikki has:
   - A handler returning an ActionResult(intent, ok, speech, emotion, data, detail, is_action, follow_up)
 
 Safety & Confirmation:
-  - When a MEDIUM or HIGH risk intent is triggered from a non-voice source
-    (gestures, AI planner), Nikki asks first via a "confirm" thread (yes/no).
+  - HIGH risk always asks. MEDIUM risk asks for non-voice sources
+    (gestures, AI planner) via a "confirm" thread (yes/no).
   - An intent with confirm_voice=True asks even when spoken (M9: clicking
     and typing inside apps, where a misheard command acts on someone's
     work). Its confirm_prompt, if set, words the question from the request
@@ -27,10 +27,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
+import contextlib
 from typing import Any, Callable
 
-from nikki.ai import threads
-from nikki.core import debug_log
+from nikki.core import debug_log, speech_arbiter
 from nikki.interaction import tts
 from nikki.perception.gesture_event import (
     GESTURE_CLICK,
@@ -59,12 +59,12 @@ class ActionResult:
     intent: str
     ok: bool = True
     speech: str = ""
-    emotion: str = ""  # mood override for speech delivery
+    emotion: str = ""
     data: dict[str, Any] = field(default_factory=dict)
-    detail: str = ""  # detail string for action_done bus events (e.g. app name, reminder text)
-    is_action: bool = False  # if True, announces action_done on the bus
-    follow_up: tuple[str, str, dict] | None = None  # (kind, question, context) to open a thread
-    record_as: str | None = None  # recorded in history/journal instead of speech when speech is private
+    detail: str = ""
+    is_action: bool = False
+    follow_up: tuple[str, str, dict] | None = None
+    record_as: str | None = None
 
 
 @dataclass
@@ -78,9 +78,9 @@ class Intent:
     handler: Callable[..., ActionResult | None] | None = None
     confirm_voice: bool = False
     confirm_prompt: Callable[[str, dict[str, Any]], str | None] | None = None
+    # Require a direct answer to this action's question, even in a pre-approved workflow.
+    explicit_confirmation: bool = False
 
-
-# ── Multimodal Gesture -> Intent Mapping ─────────────────────────────────────
 
 GESTURE_TO_INTENT: dict[str, str] = {
     GESTURE_NOD: "CONFIRM",
@@ -103,8 +103,6 @@ def gesture_to_intent(gesture: str | GestureEvent) -> str | None:
     return GESTURE_TO_INTENT.get(g_name.upper())
 
 
-# ── Response Delivery (M1 moved to M4) ───────────────────────────────────────
-
 def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
     """Handle an ActionResult: speak in Nikki's current mood, publish action_done
     on the bus for actions with lasting effect, and open follow-up threads."""
@@ -113,43 +111,52 @@ def respond(state: Any, result: ActionResult, source: str = "voice") -> None:
 
     bus = getattr(state, "bus", None)
 
-    # 1. Action announcement: only for actions with lasting effect (is_action=True or detail present)
     if result.is_action and bus is not None:
         bus.publish("action_done", intent=result.intent, detail=result.detail, ok=result.ok)
 
-    # 2. Spoken response in her current mood
     if result.speech:
-        # Delivery mood: the result's own emotion wins, else her current
-        # mood (NikkiState.mood -- there is no "current_mood" attribute).
         mood = result.emotion or getattr(state, "mood", None)
+        orchestrator = getattr(state, "orchestrator", None)
+        say = orchestrator.say if orchestrator is not None else tts.say
         try:
             if result.record_as is None:
-                tts.say(result.speech, mood=mood)
+                say(result.speech, mood=mood)
             else:
-                tts.say(result.speech, mood=mood, record_as=result.record_as)
+                say(result.speech, mood=mood, record_as=result.record_as)
         except Exception as exc:
             debug_log.log("intent", action="respond_failed", error=str(exc))
 
-    # 3. Follow-up thread
     if result.follow_up and getattr(state, "threads", None):
         kind, question, ctx = result.follow_up
         state.threads.open(kind, question, context=ctx)
 
 
-# ── Intent Registry ──────────────────────────────────────────────────────────
+def _note_action(state: Any, intent: Intent, text: str, res: ActionResult | None, source: str) -> None:
+    try:
+        from nikki.ai import references
+
+        references.note_action(state, intent.name, text, res, source=source, risk=intent.risk.value)
+    except Exception as exc:
+        debug_log.log("intent", action="reference_note_failed", intent=intent.name, error=str(exc))
 
 class IntentRegistry:
     def __init__(self) -> None:
         self._intents: dict[str, Intent] = {}
+        self._sorted_intents: list[Intent] | None = None
+        self._compiled_matchers: dict[str, tuple[re.Pattern | None, Any]] = {}
 
     def register(self, intent: Intent) -> None:
         self._intents[intent.name] = intent
+        self._sorted_intents = None
+        self._compiled_matchers.pop(intent.name, None)
 
     def get(self, name: str) -> Intent | None:
         return self._intents.get(name)
 
-    def list_intents(self) -> list[Intent]:
-        return list(self._intents.values())
+    def _get_sorted_intents(self) -> list[Intent]:
+        if self._sorted_intents is None:
+            self._sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
+        return self._sorted_intents
 
     def match(self, text: str) -> tuple[Intent, dict[str, Any]] | None:
         """Find the highest-priority matching intent for spoken/input text."""
@@ -157,15 +164,11 @@ class IntentRegistry:
         if not cleaned:
             return None
 
-        # Sort candidate intents by priority descending
-        sorted_intents = sorted(self._intents.values(), key=lambda i: i.priority, reverse=True)
-
-        for candidate in sorted_intents:
+        for candidate in self._get_sorted_intents():
             matcher = candidate.matcher
             if matcher is None:
                 continue
 
-            # Callable matcher
             if callable(matcher):
                 res = matcher(cleaned)
                 if res is True:
@@ -173,18 +176,28 @@ class IntentRegistry:
                 elif isinstance(res, dict):
                     return candidate, res
 
-            # Regex pattern matcher
             elif isinstance(matcher, re.Pattern):
                 m = matcher.search(cleaned)
                 if m:
                     return candidate, m.groupdict()
 
-            # Sequence of keyword phrases matcher
             elif isinstance(matcher, (list, tuple, set)):
-                for phrase in matcher:
-                    # Match on word boundaries so short words ('no', 'hi') don't match inside other words ('nonexistentapp')
-                    if re.search(r"\b" + re.escape(phrase.lower()) + r"\b", cleaned):
-                        return candidate, {"matched_phrase": phrase}
+                entry = self._compiled_matchers.get(candidate.name)
+                if entry is None or entry[1] is not matcher:
+                    sorted_phrases = sorted(matcher, key=len, reverse=True)
+                    pat = re.compile(
+                        r"\b(" + "|".join(re.escape(p.lower()) for p in sorted_phrases) + r")\b"
+                    ) if sorted_phrases else None
+                    entry = (pat, matcher)
+                    self._compiled_matchers[candidate.name] = entry
+
+                pat = entry[0]
+                if pat is not None:
+                    m = pat.search(cleaned)
+                    if m:
+                        matched_str = m.group(1)
+                        orig_phrase = next((p for p in matcher if p.lower() == matched_str), matched_str)
+                        return candidate, {"matched_phrase": orig_phrase}
 
         return None
 
@@ -195,10 +208,11 @@ class IntentRegistry:
         if intent.confirm_prompt is None:
             return default
         try:
-            return intent.confirm_prompt(text, match_info)
+            question = intent.confirm_prompt(text, match_info)
+            return (question or default) if intent.risk == Risk.HIGH else question
         except Exception as exc:
             debug_log.log("intent", action="confirm_prompt_failed", intent=intent.name, error=str(exc))
-            return default  # never skip the question because wording it failed
+            return default
 
     def dispatch(
         self,
@@ -207,30 +221,38 @@ class IntentRegistry:
         browser: Any = None,
         source: str = "voice",
         confirmed: bool = False,
+        *,
+        request_id: str | None = None,
     ) -> ActionResult | None:
-        """Match and execute an intent from text.
-
-        If a MEDIUM or HIGH risk intent comes from a non-voice source
-        (e.g. gesture or AI planner) and has not been pre-confirmed,
-        it requests confirmation via a thread instead of executing directly.
-        """
+        """Match and execute, reserving sensitive approvals for their own thread."""
         matched = self.match(text)
         if not matched:
             return None
 
         intent, match_info = matched
+        request = {}
+        if request_id is not None and intent.name in {"REMIND_ONESHOT", "REMIND_APP", "REMIND_RECURRING", "TIMER_SET"}:
+            request["request_id"] = request_id
 
-        # Safety gate: non-voice execution of MEDIUM/HIGH risk requires
-        # confirmation, and so does voice for confirm_voice intents.
+        refusal = permission_refusal(intent, text, source, confirmed=confirmed)
+        if refusal is not None:
+            respond(state, refusal, source=source)
+            return refusal
+
         q = None
-        if intent.risk in (Risk.MEDIUM, Risk.HIGH) and (source != "voice" or intent.confirm_voice) and not confirmed:
+        if intent.risk == Risk.HIGH or intent.explicit_confirmation or (
+            intent.risk == Risk.MEDIUM and (source != "voice" or intent.confirm_voice) and not confirmed
+        ):
             q = self.confirm_question(intent, text, match_info)
+        orchestrator = getattr(state, "orchestrator", None)
+        trace = getattr(orchestrator, "trace", None)
         if q is not None:
             thread_ctx = {
                 "pending_intent": intent.name,
                 "text": text,
                 "source": source,
                 "match_info": match_info,
+                **request,
             }
             res = ActionResult(
                 intent="CONFIRM_REQUIRED",
@@ -239,24 +261,77 @@ class IntentRegistry:
                 emotion="curious",
                 follow_up=("confirm", q, thread_ctx),
             )
-            respond(state, res, source=source)
+            audit_intent(intent, text, source, "asked to confirm")
+            reason = f"I asked for confirmation because you requested {speech_arbiter.quote_snippet(text)}."
+            scope = trace.reason_scope(reason, source="confirm") if trace is not None else contextlib.nullcontext()
+            with scope:
+                respond(state, res, source=source)
             return res
 
-        # Execute handler
         if intent.handler:
-            try:
-                res = intent.handler(state, text, browser=browser, match_info=match_info, source=source)
-                if res:
-                    respond(state, res, source=source)
-                return res
-            except Exception as exc:
-                debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
-                failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
-                respond(state, failed, source=source)  # never fail silently
-                return failed
+            if intent.name == "WHY_SAID_THAT":
+                reason = "I said that because you asked why I spoke earlier."
+            else:
+                desc = (intent.description or intent.name.replace("_", " ")).strip().rstrip(".").lower()
+                reason = f"I said that because you asked {speech_arbiter.quote_snippet(text)} and I handled {desc}."
+            scope = trace.reason_scope(reason, source=intent.name) if trace is not None else contextlib.nullcontext()
+            with scope:
+                try:
+                    res = intent.handler(state, text, browser=browser, match_info=match_info, source=source, **request)
+                    audit_intent(intent, text, source, outcome_of(res), confirmed=confirmed)
+                    _note_action(state, intent, text, res, source)
+                    if res:
+                        respond(state, res, source=source)
+                    return res
+                except Exception as exc:
+                    debug_log.log("intent", action="handler_failed", intent=intent.name, error=str(exc))
+                    audit_intent(intent, text, source, "error", detail=str(exc), confirmed=confirmed)
+                    failed = ActionResult(intent=intent.name, ok=False, speech="Sorry, that one didn't work.")
+                    respond(state, failed, source=source)
+                    return failed
 
         return None
 
 
-# Global intent registry instance
+def outcome_of(res: Any) -> str:
+    if res is None:
+        return "no result"
+    ok = getattr(res, "ok", None)
+    if ok is None:
+        return "done"
+    return "ok" if ok else "failed"
+
+
+def permission_refusal(intent: Intent, text: str, source: str, confirmed: bool = False) -> ActionResult | None:
+    try:
+        from nikki.agent import gateway
+
+        denial = gateway.intent_denial(intent)
+    except Exception as exc:
+        debug_log.log("intent", action="permission_check_failed", intent=intent.name, error=str(exc))
+        code, permission, reason = "permission_check_failed", "", "I couldn't check my permissions, so I didn't do that."
+    else:
+        if denial is None:
+            return None
+        code, permission, reason = denial.code, denial.permission, denial.reason
+    audit_intent(intent, text, source, "refused", detail=code, confirmed=confirmed)
+    return ActionResult(intent=intent.name, ok=False, speech=reason, data={"error": code, "permission": permission})
+
+
+def audit_intent(
+    intent: Intent, text: str, source: str, outcome: str, detail: str | None = None, confirmed: bool = False
+) -> None:
+    from nikki.core import audit
+
+    audit.record(
+        "intent",
+        intent.name,
+        actor="user" if source == "voice" or source == "text" else source,
+        risk=intent.risk.value if isinstance(intent.risk, Risk) else str(intent.risk),
+        args={"text": text[:200], "source": source, "confirmed": confirmed},
+        outcome=outcome,
+        detail=detail,
+    )
+
+
 REGISTRY = IntentRegistry()

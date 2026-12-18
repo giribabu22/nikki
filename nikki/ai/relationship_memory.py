@@ -48,8 +48,6 @@ MILESTONE_LINES = {
     "first_shared_routine": "I'm starting to learn your routines -- I like that.",
 }
 
-# See module docstring: the Nth "conversation" event stands in for a single
-# long one, since per-conversation duration isn't tracked anywhere.
 _CONVERSATIONS_FOR_LONG_CONVERSATION = 5
 
 
@@ -74,7 +72,7 @@ class RelationshipMemory:
                     if name in data:
                         reached[name] = float(data[name])
                 except (TypeError, ValueError):
-                    pass  # one bad entry shouldn't poison the rest
+                    pass
         return reached
 
     def _save(self) -> None:

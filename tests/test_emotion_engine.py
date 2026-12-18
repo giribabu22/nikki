@@ -21,8 +21,6 @@ def _engine(**ctx):
     return engine, changes
 
 
-# -- the rule table ------------------------------------------------------------
-
 def test_every_reaction_is_a_real_mood_with_a_sane_shape():
     for event, rule in emotion_rules.EMOTION_RULES.items():
         if rule.reaction is None:
@@ -36,8 +34,6 @@ def test_settle_moods_are_real_moods():
     for start, end in SETTLE.items():
         assert start in moods.MOODS and end in moods.MOODS
 
-
-# -- reactions: immediate, layered over the baseline ---------------------------
 
 def test_a_caused_reaction_shows_immediately_over_the_baseline():
     engine, changes = _engine()
@@ -64,30 +60,30 @@ def test_drift_waits_under_a_live_reaction():
 
 def test_a_weaker_reaction_cannot_stomp_a_stronger_one():
     engine, changes = _engine()
-    engine.feel("game_win", now=0.0)  # excited 0.7
-    assert engine.feel("user_interrupted", now=1.0) is None  # curious 0.45
+    engine.feel("game_win", now=0.0)
+    assert engine.feel("user_interrupted", now=1.0) is None
     assert engine.mood == "excited"
     assert debug_log.recent_events(1)[0]["kind"] == "suppressed"
 
 
 def test_a_cue_too_weak_to_change_the_feeling_is_still_acknowledged():
-    engine, _ = _engine(affection_level="stranger")  # a stranger's hello is milder than a win
+    engine, _ = _engine(affection_level="stranger")
     heard = []
     engine.add_listener(lambda old, new: heard.append(new))
     engine.feel("game_win", now=0.0)
     engine.feel("user_greeted", now=1.0)
     ack = heard[-1]
     assert ack.acknowledged and ack.cause == "user_greeted" and ack.mood == "excited"
-    assert engine.state.cause == "game_win" and not engine.state.acknowledged  # the state itself is unchanged
+    assert engine.state.cause == "game_win" and not engine.state.acknowledged
 
 
 def test_the_same_feeling_again_refreshes_instead_of_restarting():
     engine, _ = _engine()
     first = engine.feel("petted", now=0.0)
-    again = engine.feel("chase_start", now=50.0)  # playful, a different mood
+    again = engine.feel("chase_start", now=50.0)
     assert again.mood == "playful"
     third = engine.express("playful", 0.4, cause="conversation", reason="r", hold_s=10.0, now=60.0)
-    assert third.until >= again.until  # the longer hold is kept
+    assert third.until >= again.until
     assert first.mood == "happy"
 
 
@@ -101,20 +97,20 @@ def test_intensity_decays_over_the_hold():
 
 
 def test_a_strong_reaction_settles_through_a_softer_mood_then_returns_to_baseline():
-    engine, changes = _engine(affection_level="stranger")  # no banter: a stranger's tease annoys her
+    engine, changes = _engine(affection_level="stranger")
     engine.set_baseline("happy", now=0.0)
     hold = emotion_rules.rule_for("teased").hold_s
     engine.feel("teased", now=0.0)
     assert engine.mood == "grumpy"
     assert engine.tick(now=hold - 1) is False
     assert engine.tick(now=hold + 1) is True
-    assert engine.mood == "content" and engine.state.settling  # grumpy -> content, not straight to cheerful
+    assert engine.mood == "content" and engine.state.settling
     engine.tick(now=hold + 200)
     assert engine.mood == "happy" and not engine.state.reacting
 
 
 def test_settling_is_skipped_when_the_baseline_is_already_the_softer_mood():
-    engine, _ = _engine(affection_level="stranger")  # baseline content == grumpy's settle mood
+    engine, _ = _engine(affection_level="stranger")
     engine.feel("teased", now=0.0)
     engine.tick(now=1000.0)
     assert engine.mood == "content" and not engine.state.reacting
@@ -145,8 +141,6 @@ def test_a_broken_listener_or_context_never_stops_a_feeling():
     engine.set_baseline("content", now=0.0)
     assert engine.feel("user_thanked", now=0.0).mood == "grateful"
 
-
-# -- context shapes the reaction -------------------------------------------------
 
 def test_a_hello_after_a_long_absence_is_excited():
     engine, _ = _engine(absence_s=7200.0)
@@ -194,8 +188,6 @@ def test_presence_edges_map_to_the_user_leaving():
     assert engine.feel("idle_state", now=0.0, idle=True).mood == "sleepy"
 
 
-# -- social cues -------------------------------------------------------------------
-
 @pytest.mark.parametrize(
     "text,cue",
     [
@@ -230,8 +222,6 @@ def test_every_cue_has_an_emotion_rule():
         assert emotion_rules.rule_for(cue) is not None, cue
 
 
-# -- the brain: feeling -> gesture ------------------------------------------------------
-
 def _signals(cause, mood, tier=state_machine.IDLE, level="friend", last=None, now=100.0, settling=False):
     return character_brain.EmotionSignals(
         cause=cause, mood=mood, intensity=0.7, current_tier=tier, affection_level=level,
@@ -255,7 +245,7 @@ def test_strangers_get_a_wave_and_friends_get_familiar_variety():
     stranger = character_brain.decide_emotional_response(_signals("user_greeted", "happy", level="stranger", last={"wave": 0.0}))
     friend = character_brain.decide_emotional_response(_signals("user_greeted", "happy", level="friend", last={"wave": 90.0}))
     assert stranger.animation_hint == "wave"
-    assert friend.animation_hint == "hop"  # the familiar variant, since the wave was just used
+    assert friend.animation_hint == "hop"
 
 
 def test_a_flourish_is_not_repeated_back_to_back():
@@ -273,10 +263,8 @@ def test_settling_and_baseline_changes_never_gesture():
 
 
 def test_a_gesture_respects_the_priority_tiers():
-    # mid-conversation: a conversation gesture plays, an ambient one waits
     assert character_brain.decide_emotional_response(_signals("user_greeted", "happy", tier=state_machine.CONVERSATION))
     assert character_brain.decide_emotional_response(_signals("ignored", "grumpy", tier=state_machine.CONVERSATION)) is None
-    # a scripted flourish (celebration) is never interrupted
     assert character_brain.decide_emotional_response(_signals("user_greeted", "happy", tier=state_machine.REACTING)) is None
 
 
@@ -288,10 +276,8 @@ def _check(**overrides):
 
 def test_checking_on_you_backs_off_and_stops():
     assert character_brain.decide_check_on_user(_check()) is not None
-    # each unanswered check doubles the wait
     assert character_brain.decide_check_on_user(_check(last_check_at=9_000.0, unanswered=1)) is None
     assert character_brain.decide_check_on_user(_check(now=20_000.0, last_check_at=18_000.0, unanswered=1)) is not None
-    # three unanswered: stops until you're back
     assert character_brain.decide_check_on_user(_check(now=1e9, unanswered=3)) is None
 
 
@@ -300,8 +286,6 @@ def test_no_check_when_you_are_clearly_gone_or_she_is_busy():
     assert character_brain.decide_check_on_user(_check(idle=False)) is None
     assert character_brain.decide_check_on_user(_check(tier_ok=False)) is None
 
-
-# -- cursor play -------------------------------------------------------------------------
 
 def test_waving_the_cursor_around_her_is_play():
     detector = CursorPlayDetector()
@@ -316,12 +300,10 @@ def test_a_parked_or_passing_cursor_is_not_play():
     assert not any(passing.feed(i * 0.1, 500 + i * 80, 500, near=i < 5) for i in range(20))
 
 
-# -- lip sync ------------------------------------------------------------------------------
-
 def test_the_mouth_moves_with_the_words_and_closes_between_them():
     perf = performance.build_performance("Hello there friend", 1.5, mood="happy")
     samples = [performance.mouth_open(perf, t / 100) for t in range(150)]
     assert any(samples) and not all(samples)
     first = perf.words[0]
-    assert performance.mouth_open(perf, first.start_s) is False  # closed at the word edge
+    assert performance.mouth_open(perf, first.start_s) is False
     assert performance.mouth_open(perf, -0.1) is False and performance.mouth_open(perf, 1.5) is False

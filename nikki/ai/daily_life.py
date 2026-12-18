@@ -1,6 +1,6 @@
 """Daily-life goal scheduler (Phase 3 of the Character 2.0 plan).
 
-Re-evaluates the current autonomous goal (nikki/goals.py) on the *existing*
+Re-evaluates the current autonomous goal (nikki/ai/goals.py) on the *existing*
 60s background tick -- no new timer, per the plan's own performance rules
 ("reuse existing polling infrastructure where possible"). A goal holds for
 at least its own randomly-picked duration before the next tick is even
@@ -8,7 +8,7 @@ allowed to replace it, so this doesn't flip goals every tick; cooldowns
 (goals.py) additionally keep the same goal from repeating too soon after it
 ends.
 
-Distinct from nikki/daily.py (DailyAnnouncer/SessionTracker/
+Distinct from nikki/companion/daily.py (DailyAnnouncer/SessionTracker/
 LaptopUptimeWatcher -- the morning-briefing/break-nudge daily-help
 features): this is about which of the plan's Explore/Observe/Rest/Nap/Play/
 ... goals Nikki is currently "pursuing", nothing calendar- or
@@ -49,8 +49,12 @@ class DailyLifeScheduler:
         now = time.monotonic() if now is None else now
         if now - self._goal_started_at < self._current_duration:
             return None
-        picked = pick_goal(signals, self._last_fired, now, rng=self._rng)
-        if picked is None or picked.name == self._current_goal:
+        picked = pick_goal(signals, self._last_fired, now, rng=self._rng, incumbent=self._current_goal)
+        if picked is None:
+            return None
+        if picked.name == self._current_goal:
+            self._goal_started_at = now
+            self._current_duration = self._rng.uniform(*picked.duration_s) * duration_factor
             return None
         old = self._current_goal
         self._current_goal = picked.name

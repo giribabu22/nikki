@@ -54,7 +54,7 @@ Phase 0 events:
 Phase 9: the reaction *response* events (proximity/music/presence/
 notification/drag/teased/click/double_click/meeting_started) are consumed by
 one dispatcher in ui.py that consults the declarative table in
-nikki/reactions.py -- later phases add rows to that table, never new
+nikki/avatar/reactions.py -- later phases add rows to that table, never new
 if-branches in ui.py.
 """
 from __future__ import annotations
@@ -98,8 +98,6 @@ class EventBus(QObject):
         with self._lock:
             callbacks = list(self._subscribers.get(event_name, ()))
         for callback in callbacks:
-            # One failing subscriber must not starve the others subscribed to
-            # the same event, or raise out of publish() / Qt's signal delivery.
             try:
                 callback(**payload)
             except Exception as exc:

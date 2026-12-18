@@ -14,12 +14,7 @@ from __future__ import annotations
 import random
 
 from nikki.ai.needs import Needs
-from nikki.ai.personality import Personality
 
-# The activity registry. Each entry is data: name, spoken lines, a (min,
-# max) duration in seconds (the pet "holds" the activity for this long),
-# and a base weight. No new sprites -- activities reuse the existing
-# sit/idle poses via ui.py's flourish mechanism.
 ACTIVITIES = [
     {
         "name": "reading",
@@ -65,8 +60,6 @@ def activity_weights(traits: dict[str, float], needs: Needs) -> dict[str, float]
             weight *= _trait_factor(traits, "explorer", boost=False)
             weight *= _trait_factor(traits, "curious", boost=True)
         elif name == "light exercise":
-            # Ranges 0.3 (drained) -> 1.4 (full): low Energy makes it
-            # unlikely, full Energy actively favors it over the baseline.
             weight *= 0.3 + 1.1 * (energy / 100.0)
         weights[name] = max(0.05, weight)
     return weights

@@ -1,4 +1,4 @@
-"""Tests for nikki/music_sense.py -- pycaw music detection (logic only)."""
+"""Tests for nikki/companion/music_sense.py -- pycaw music detection (logic only)."""
 import sys
 
 from nikki.companion import music_sense
@@ -12,7 +12,7 @@ def test_available_false_when_not_windows(monkeypatch):
 def test_sessions_empty_when_pycaw_missing(monkeypatch):
     """Simulate a box without pycaw by making its submodule import fail."""
     monkeypatch.setattr(music_sense.os, "name", "nt")
-    monkeypatch.setitem(sys.modules, "pycaw.pycaw", None)  # forces ImportError
+    monkeypatch.setitem(sys.modules, "pycaw.pycaw", None)
     assert list(music_sense._sessions()) == []
 
 

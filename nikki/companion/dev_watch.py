@@ -143,7 +143,7 @@ class DevWatcher:
         seeded = self._last_status_content is not None
         self._last_status_content = content
         if not seeded:
-            return  # first read just seeds -- don't replay whatever the last build happened to be
+            return
         outcome = classify_build_status(content)
         if outcome and self._bus is not None:
             self._bus.publish(f"build_{outcome}")
@@ -169,4 +169,4 @@ class DevWatcher:
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

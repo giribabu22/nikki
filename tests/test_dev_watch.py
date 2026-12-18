@@ -1,12 +1,10 @@
-"""Tests for nikki/dev_watch.py -- build success/failure and
+"""Tests for nikki/companion/dev_watch.py -- build success/failure and
 downloads-completed reactions.
 
 Covers the pure classification/diff functions, the watcher's seeding
 behavior (no replay of pre-existing state), and the opt-in gates."""
 from nikki.companion.dev_watch import DevWatcher, classify_build_status, is_partial_download, new_completed_downloads
 
-
-# -- pure classification -----------------------------------------------------
 
 def test_classify_build_status_success_words():
     for text in ("success", "SUCCESS", " Succeeded ", "passed", "pass", "ok", "green", "0"):
@@ -42,8 +40,6 @@ def test_new_completed_downloads_empty_when_nothing_new():
     assert new_completed_downloads(before, before) == []
 
 
-# -- watcher: build status ----------------------------------------------------
-
 class _FakeBus:
     def __init__(self):
         self.events = []
@@ -66,7 +62,7 @@ def test_build_status_change_publishes_success(tmp_path):
     status_file.write_text("running")
     bus = _FakeBus()
     watcher = DevWatcher(bus, status_path_fn=lambda: str(status_file))
-    watcher.check()  # seed
+    watcher.check()
     status_file.write_text("success")
     watcher.check()
     assert ("build_success", {}) in bus.events
@@ -77,7 +73,7 @@ def test_build_status_change_publishes_failure(tmp_path):
     status_file.write_text("running")
     bus = _FakeBus()
     watcher = DevWatcher(bus, status_path_fn=lambda: str(status_file))
-    watcher.check()  # seed
+    watcher.check()
     status_file.write_text("failed")
     watcher.check()
     assert ("build_failure", {}) in bus.events
@@ -88,7 +84,7 @@ def test_build_status_unchanged_content_publishes_nothing(tmp_path):
     status_file.write_text("success")
     bus = _FakeBus()
     watcher = DevWatcher(bus, status_path_fn=lambda: str(status_file))
-    watcher.check()  # seed
+    watcher.check()
     watcher.check()
     assert bus.events == []
 
@@ -108,8 +104,6 @@ def test_build_status_missing_file_is_inert(tmp_path):
     watcher.check()
     assert bus.events == []
 
-
-# -- watcher: downloads --------------------------------------------------------
 
 def test_downloads_disabled_by_default_is_inert(tmp_path):
     (tmp_path / "file.pdf").write_text("x")
@@ -147,20 +141,13 @@ def test_downloads_new_file_publishes_download_completed(tmp_path):
         downloads_dir_fn=lambda: str(tmp_path),
         downloads_enabled_fn=lambda: True,
     )
-    watcher.check()  # seed (empty dir)
+    watcher.check()
     (tmp_path / "report.pdf").write_text("x")
     watcher.check()
     assert ("download_completed", {"text": "report.pdf"}) in bus.events
 
 
-# -- start()/stop() lifecycle -------------------------------------------
-
-
 def test_stop_resets_thread_so_a_later_start_actually_restarts():
-    # Regression: stop() used to set the shutdown Event but never reset
-    # self._thread to None or join it -- a later start() call saw
-    # self._thread is not None and silently no-opped, leaving the watcher
-    # permanently dead until process restart even though it looked "on".
     watcher = DevWatcher(status_path_fn=lambda: "")
     watcher.start()
     assert watcher._thread is not None
@@ -182,7 +169,7 @@ def test_downloads_partial_file_does_not_publish(tmp_path):
         downloads_dir_fn=lambda: str(tmp_path),
         downloads_enabled_fn=lambda: True,
     )
-    watcher.check()  # seed
+    watcher.check()
     (tmp_path / "movie.mp4.crdownload").write_text("x")
     watcher.check()
     assert bus.events == []

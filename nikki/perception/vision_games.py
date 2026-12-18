@@ -1,5 +1,5 @@
 """Camera-based gesture reading for Rock Paper Scissors and Quick Draw --
-reuses the same MediaPipe Hands + cv2 pattern as nikki/gestures.py (hand-
+reuses the same MediaPipe Hands + cv2 pattern as nikki/perception/gestures.py (hand-
 gesture mouse control), just classifying a static hand SHAPE per frame
 instead of tracking fingertip position for cursor movement.
 
@@ -14,15 +14,19 @@ from __future__ import annotations
 
 import time
 
-import cv2
-import mediapipe as mp
+cv2 = None
+
+
+def _get_cv2():
+    global cv2
+    if cv2 is None:
+        import cv2 as _cv2
+        cv2 = _cv2
+    return cv2
+
 
 from nikki.perception.camera import open_camera
 
-# (tip, pip) landmark indices per non-thumb finger, MediaPipe's hand model.
-# The thumb is deliberately left out -- it doesn't fold the same way the
-# other four do, and rock/paper/scissors/gun are already fully distinguished
-# by these four alone (0 extended / 4 extended / index+middle / index only).
 _FINGERS = {
     "index": (8, 6),
     "middle": (12, 10),
@@ -30,9 +34,6 @@ _FINGERS = {
     "pinky": (20, 18),
 }
 
-# True while a camera game is actively reading frames -- checked by
-# presence.py's ambient scan (via its skip_if gate, wired in ui.py) so a
-# background presence check doesn't fight a game for the one webcam.
 camera_busy = False
 
 
@@ -75,7 +76,9 @@ class _CameraSession:
     functions below so neither duplicates the setup/teardown."""
 
     def __init__(self) -> None:
-        self._hands = mp.solutions.hands.Hands(
+        from nikki.perception.gestures import _mediapipe
+
+        self._hands = _mediapipe().solutions.hands.Hands(
             max_num_hands=1, min_detection_confidence=0.7, min_tracking_confidence=0.7
         )
         self._cam = open_camera()
@@ -86,8 +89,9 @@ class _CameraSession:
         ok, frame = self._cam.read()
         if not ok:
             return None
-        frame = cv2.flip(frame, 1)
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        _cv = _get_cv2()
+        frame = _cv.flip(frame, 1)
+        rgb = _cv.cvtColor(frame, _cv.COLOR_BGR2RGB)
         result = self._hands.process(rgb)
         if not result.multi_hand_landmarks:
             return None
@@ -105,6 +109,10 @@ def read_gesture(timeout_s: float = 6.0, stable_frames: int = 4, now_fn=None) ->
     misread, same idea as gestures.py's click debounce) or timeout_s
     elapses. Returns the settled shape, or None on timeout."""
     global camera_busy
+    from nikki.perception.gestures import mediapipe_installed
+
+    if not mediapipe_installed():
+        return None
     now = now_fn or time.monotonic
     session = _CameraSession()
     camera_busy = True
@@ -132,6 +140,10 @@ def watch_for_gesture(max_wait_s: float = 3.0, target: str = "gun", now_fn=None)
     a reaction-time game) -- and returns the elapsed seconds from the call,
     or None if it never appears within max_wait_s."""
     global camera_busy
+    from nikki.perception.gestures import mediapipe_installed
+
+    if not mediapipe_installed():
+        return None
     now = now_fn or time.monotonic
     session = _CameraSession()
     camera_busy = True

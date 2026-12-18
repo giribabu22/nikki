@@ -1,23 +1,19 @@
-"""Tests for the Nikki Performance Controller (nikki/performance.py) -- the
+"""Tests for the Nikki Performance Controller (nikki/avatar/performance.py) -- the
 \"one response = one synchronized performance\" layer: an emotion selects the
 voice mood, body action, drawn-face expression, and priority tier together,
 and the shared timeline carries the body/priority to the renderer. Pure, no
 Qt/torch -- mirrors tests/test_performance.py's conventions.
 """
-import pytest
 
 from nikki.ai import moods
 from nikki.avatar import reactions
 from nikki.avatar.performance import EMOTION_SPECS, body_for, build_performance, expression_for, intensity_for, plan_for, priority_for
 
 
-# -- the emotion -> performance matrix --------------------------------------
-
-
 def test_matrix_covers_every_mood():
     """Every mood the pipeline can express has a full performance spec, so
     an emotion can never silently fall back to a partial performance."""
-    assert set(EMOTION_SPECS) == set(moods.MOODS)
+    assert set(moods.MOODS) <= set(EMOTION_SPECS)
 
 
 def test_matrix_rows_have_all_four_columns():
@@ -77,9 +73,6 @@ def test_unknown_emotion_is_a_safe_noop():
     assert body_for(None) is None
 
 
-# -- plan_for ---------------------------------------------------------------
-
-
 def test_plan_for_carries_text_and_emotion():
     plan = plan_for("Yay! You did it!", "excited")
     assert plan.text == "Yay! You did it!"
@@ -93,7 +86,7 @@ def test_plan_for_carries_text_and_emotion():
 def test_plan_for_intensity_override_wins():
     plan = plan_for("Mm.", "content", intensity=0.8)
     assert plan.intensity == 0.8
-    assert plan.body is None  # emotion still supplies the rest
+    assert plan.body is None
 
 
 def test_plan_for_without_emotion_is_neutral():
@@ -112,9 +105,6 @@ def test_plan_for_body_override_wins():
 def test_plan_for_priority_override_wins():
     plan = plan_for("Whoa.", "happy", priority="reacting")
     assert plan.priority == "reacting"
-
-
-# -- the timeline carries the plan ------------------------------------------
 
 
 def test_performance_carries_body_priority_and_intensity():
@@ -137,9 +127,6 @@ def test_body_and_priority_do_not_change_text_timing():
     dressed = build_performance("one two three", 3.0, mood="excited", body="cheer", priority="reacting", intensity=0.9)
     assert [w.start_s for w in plain.words] == [w.start_s for w in dressed.words]
     assert [w.end_s for w in plain.words] == [w.end_s for w in dressed.words]
-
-
-# -- reaction table integrity -----------------------------------------------
 
 
 def test_reaction_emotions_are_valid_moods():

@@ -1,4 +1,4 @@
-"""Tests for the daily-help read-only accessors added to nikki/meetings.py:
+"""Tests for the daily-help read-only accessors added to nikki/companion/meetings.py:
 today_agenda() and joined_today(). Both read data/meetings.json without
 mutating it, unlike check_and_join_due()."""
 from datetime import date, datetime
@@ -68,5 +68,5 @@ def test_joined_today_lists_only_meetings_joined_today(monkeypatch, tmp_path):
 
 def test_joined_today_empty_without_meetings_file(monkeypatch, tmp_path):
     monkeypatch.setattr(meetings, "MEETINGS_FILE", tmp_path / "missing.json")
-    monkeypatch.setattr(meetings, "_warned_no_file", True)  # skip the spoken hint
+    monkeypatch.setattr(meetings, "_warned_no_file", True)
     assert meetings.joined_today() == []

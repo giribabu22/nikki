@@ -11,14 +11,14 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # runnable from anywhere
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pyaudio
 
 from nikki.interaction import stt
 
-_SPEECH_ENERGY = 300.0  # a voice at normal distance comfortably clears this
+_SPEECH_ENERGY = 300.0
 
 
 def _inputs(audio):

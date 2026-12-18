@@ -1,6 +1,6 @@
 """Weather-driven visuals & ambient reactions -- "opens a tiny umbrella when
 it's raining" / "wears sunglasses on sunny days" -- built on the same
-wttr.in fetch nikki/info.py's morning-briefing weather lookup already uses,
+wttr.in fetch nikki/companion/info.py's morning-briefing weather lookup already uses,
 just polled in the background and classified into a condition Nikki can
 react to visually, instead of weather only ever being a spoken lookup on
 request.
@@ -24,10 +24,13 @@ from __future__ import annotations
 import os
 import threading
 
+from nikki.core import config
 from nikki.core.config import HOME_LOCATION
 
+_INITIAL_HOME_LOCATION = HOME_LOCATION
+
 _POLL_MIN_DEFAULT = 30.0
-_UNSET = object()  # distinguishes "never polled yet" from a real None (unclassified) condition
+_UNSET = object()
 
 _RAIN_WORDS = ("rain", "drizzle", "shower", "thunderstorm", "sleet")
 _SNOW_WORDS = ("snow", "blizzard", "flurr")
@@ -61,6 +64,10 @@ def _fetch_condition(place: str) -> str | None:
     the watcher just tries again next poll)."""
     import requests
 
+    from nikki.companion.info import lookup_allowed
+
+    if not lookup_allowed() or not place.strip():
+        return None
     try:
         resp = requests.get(f"https://wttr.in/{requests.utils.quote(place)}?format=%C", timeout=8)
         resp.raise_for_status()
@@ -82,6 +89,7 @@ class WeatherWatcher:
         fetch_fn=_fetch_condition,
     ) -> None:
         self._bus = bus
+        self._place_override = place
         self._place = HOME_LOCATION if place is None else place
         self._poll_s = (poll_min if poll_min is not None else poll_minutes()) * 60.0
         self._fetch_fn = fetch_fn
@@ -89,12 +97,21 @@ class WeatherWatcher:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _active_place(self) -> str:
+        if self._place_override is not None:
+            return self._place_override
+        if self._place != _INITIAL_HOME_LOCATION:
+            return self._place
+        if HOME_LOCATION != _INITIAL_HOME_LOCATION:
+            return HOME_LOCATION
+        return config.home_location()
+
     def subscribe_to(self, bus) -> None:
         self._bus = bus
 
     def start(self) -> None:
-        if self._thread is not None or not self._place:
-            return  # no configured location -- nothing to poll
+        if self._thread is not None or not self._active_place():
+            return
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -106,11 +123,12 @@ class WeatherWatcher:
         self._thread = None
 
     def check(self) -> None:
-        if not self._place:
+        place = self._active_place()
+        if not place:
             return
-        text = self._fetch_fn(self._place)
+        text = self._fetch_fn(place)
         if text is None:
-            return  # a failed fetch just tries again next poll
+            return
         condition = classify_condition(text)
         if condition == self._condition:
             return
@@ -129,4 +147,4 @@ class WeatherWatcher:
             try:
                 self.check()
             except Exception:
-                pass  # one bad poll must never kill the watcher thread
+                pass

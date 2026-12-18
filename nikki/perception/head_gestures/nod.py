@@ -46,21 +46,10 @@ from typing import Sequence
 
 from nikki.perception.gesture_confidence import clamp01, weighted_blend
 from nikki.perception.gesture_event import GESTURE_NOD, SOURCE_HEAD, GestureEvent
-from nikki.perception.gesture_state import CONFIDENCE_CANDIDATE
 from nikki.perception.head_motion_history import HeadMotionSample
 
-# A nod must clear this confidence to count as detected -- reusing
-# gesture_state's own CONFIDENCE_CANDIDATE tier (0.8, the plan's "candidate"
-# confidence band) rather than picking a new, unrelated number, so nod
-# detection sits at the same trust level the rest of this architecture
-# already treats as "strong candidate."
-NOD_CONFIDENCE_THRESHOLD = HEAD_NOD_CONFIDENCE_THRESHOLD  # config, default CONFIDENCE_CANDIDATE (0.8)
+NOD_CONFIDENCE_THRESHOLD = HEAD_NOD_CONFIDENCE_THRESHOLD
 
-# Soft-score blend weights (amplitude, duration, symmetry, baseline_return)
-# -- see NodConfig fields below for what each measures. Amplitude weighted
-# highest (the most direct "did the head actually move enough" signal),
-# baseline-return next (a real nod comes back to neutral), duration and
-# symmetry as secondary shape checks.
 DEFAULT_WEIGHTS = (0.35, 0.15, 0.2, 0.3)
 
 
@@ -76,17 +65,9 @@ class NodConfig:
     min_duration_s: float = 0.15
     max_duration_s: float = 2.0
     ideal_duration_s: float = 0.5
-    # A down-then-up excursion smaller than this is treated as noise/
-    # jitter, not a deliberate nod.
     min_excursion_deg: float = 6.0
     ideal_excursion_deg: float = 15.0
-    # The head must have moved at least this fast (peak instantaneous
-    # degrees/second, anywhere in the window) at some point -- filters out
-    # a slow, deliberate "look down at your phone, look back up", which can
-    # otherwise satisfy every other gate.
     min_peak_velocity_deg_per_s: float = 20.0
-    # Pitch motion must dominate yaw/roll motion by at least this multiple,
-    # so a head shake or head-tilt-while-turning isn't misread as a nod.
     purity_margin: float = 1.3
     weights: tuple[float, float, float, float] = DEFAULT_WEIGHTS
 
@@ -103,7 +84,7 @@ class NodEvaluation:
 
     is_nod: bool
     confidence: float
-    reason: str  # "" when is_nod is True; a short machine-readable tag otherwise
+    reason: str
     duration: float
     pitch_amplitude: float
     peak_velocity: float
@@ -153,9 +134,6 @@ def evaluate_nod(samples: Sequence[HeadMotionSample], config: NodConfig = DEFAUL
 
     peak_velocity = _peak_velocity(samples, "pitch")
 
-    # The turning point (deepest dip) must be strictly interior -- if it's
-    # at the very first or last sample, pitch only ever moved one way
-    # (monotonic down-only or up-only), not down-then-up.
     if min_idx == 0 or min_idx == len(pitches) - 1:
         return NodEvaluation(False, 0.0, "no_reversal", duration, pitch_amplitude, peak_velocity)
 

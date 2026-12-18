@@ -121,7 +121,7 @@ class NotificationMonitor:
             pass
         listener = _make_listener()
         if listener is None:
-            return  # no access / no winrt / not Windows -- quietly do nothing
+            return
         try:
             while not self._stop.wait(_POLL_INTERVAL_S):
                 self._poll_once(listener)
@@ -152,7 +152,7 @@ class NotificationMonitor:
                     new_summaries.append(text)
         except Exception:
             return
-        self._seen_ids = current_ids  # dropped notifications stop being "seen" too; fine, they won't recur
+        self._seen_ids = current_ids
         if new_summaries:
             with self._lock:
                 self._pending.extend(new_summaries)

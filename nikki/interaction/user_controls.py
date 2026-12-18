@@ -24,13 +24,6 @@ from nikki.core.save import load_json, save_json_atomic
 
 USER_CONTROLS_FILE = DATA_DIR / "user_controls.json"
 
-# factor semantics match personality.py's convention throughout this
-# codebase: for a *frequency* factor, LOWER means MORE OFTEN (it multiplies
-# a delay/interval), matching e.g. personality.talkative_quip_interval_
-# factor(). autonomous_behavior instead multiplies a *duration* directly
-# (how long an autonomous goal holds), so higher there means MORE
-# autonomous activity, not less -- same direction the plan's "autonomous
-# behavior" slider implies.
 PRESETS: dict[str, dict[str, float]] = {
     "quiet": {"speech_frequency": 1.6, "interaction_frequency": 0.5, "autonomous_behavior": 0.7},
     "balanced": {"speech_frequency": 1.0, "interaction_frequency": 1.0, "autonomous_behavior": 1.0},
@@ -59,7 +52,7 @@ class UserControls:
                     if key in data:
                         self._data[key] = _clamp(float(data[key]))
                 except (TypeError, ValueError):
-                    pass  # one bad value shouldn't poison the rest
+                    pass
         self._save()
 
     def _save(self) -> None:
@@ -84,8 +77,6 @@ class UserControls:
     def set_autonomous_behavior(self, value: float) -> None:
         self._data["autonomous_behavior"] = _clamp(value)
         self._save()
-
-    # -- knob multipliers (read-only; applied where the knobs are read) --
 
     def quip_interval_factor(self) -> float:
         """Multiplies the idle-quip delay -- lower means Nikki speaks up

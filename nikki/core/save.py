@@ -67,7 +67,7 @@ def load_jsonl(path: Path, default: list):
         try:
             entries.append(json.loads(line))
         except (ValueError, json.JSONDecodeError, TypeError):
-            continue  # one torn/corrupt line must not lose the rest of the log
+            continue
     return entries
 
 
@@ -138,9 +138,9 @@ def save_json_atomic(path: Path, data) -> None:
             os.replace(tmp_name, path)
         except Exception:
             try:
-                os.unlink(tmp_name)  # don't leave a stray temp on failure
+                os.unlink(tmp_name)
             except OSError:
                 pass
             raise
     except OSError:
-        pass  # best-effort persistence; never crash the pet over a save
+        pass

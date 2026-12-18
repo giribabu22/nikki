@@ -1,0 +1,3 @@
+Price list
+Laptop A 700
+Laptop B 950

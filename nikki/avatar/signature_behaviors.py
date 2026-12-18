@@ -6,7 +6,7 @@ layered on top of, never replacing, the existing pinned line pools those
 moments already use elsewhere (reactions.py's DOUBLE_CLICK_LINES,
 ui_menu.py's _FAREWELL_LINES, affection.py's _GREETINGS, ...).
 
-Draws its lines from nikki/character.py's signature_phrases (defined in
+Draws its lines from nikki/ai/character.py's signature_phrases (defined in
 Phase 1, unconsumed until now) rather than a new pool, so "recognizable"
 literally means recognizable -- the same five-category vocabulary Nikki's
 fixed identity already declared.
@@ -28,7 +28,7 @@ import random
 
 from nikki.ai import character
 
-CATEGORIES = ("greeting", "goodbye", "thinking", "surprise", "curiosity")
+CATEGORIES = ("greeting", "goodbye", "thinking", "surprise", "curiosity", "status", "proactive", "caring")
 
 _BASE_CHANCE = {
     "greeting": 0.35,
@@ -36,16 +36,20 @@ _BASE_CHANCE = {
     "thinking": 0.2,
     "surprise": 0.25,
     "curiosity": 0.5,
+    "status": 0.3,
+    "proactive": 0.3,
+    "caring": 0.4,
 }
 
-# category -> (trait, "boost"|"reduce") -- same personality.factor() shape
-# used throughout the codebase's other trait multipliers.
 _TRAIT_BIAS = {
     "greeting": ("talkative", "boost"),
     "goodbye": ("talkative", "boost"),
     "thinking": ("smart", "boost"),
     "surprise": ("mischievous", "boost"),
     "curiosity": ("curious", "boost"),
+    "status": ("helpful", "boost"),
+    "proactive": ("curious", "boost"),
+    "caring": ("helpful", "boost"),
 }
 
 

@@ -1,4 +1,4 @@
-"""Regression test: nikki/ui_reactions.py's _on_milestone_reached proposes the
+"""Regression test: nikki/ui/ui_reactions.py's _on_milestone_reached proposes the
 matching relationship_memory.milestone_line to the agenda (M2), and the
 brain holds it while Nikki is busy rather than dropping it. Same
 "construct via __new__" approach as the other ui_reactions.py regression

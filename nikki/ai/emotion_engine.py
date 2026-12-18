@@ -50,13 +50,8 @@ from nikki.ai import emotion_rules
 from nikki.ai.emotional_events import EmotionalEventTracker
 from nikki.core import debug_log
 
-# A live reaction only gives way to one at least this strong relative to
-# its own current (decayed) intensity.
 _PREEMPT_RATIO = 0.75
-# A decaying reaction never fades below this share of its peak before it
-# expires -- the last minute of "proud" still reads as proud.
 _DECAY_FLOOR = 0.25
-# Where a strong reaction passes through on its way back to baseline.
 SETTLE = {
     "shocked": "curious",
     "grumpy": "content",
@@ -66,12 +61,9 @@ SETTLE = {
 }
 _SETTLE_HOLD_S = 60.0
 _SETTLE_INTENSITY = 0.3
-_SETTLE_MIN_PEAK = 0.5  # only a reaction this strong needs settling down from
-# Teasing within this long of the last tease escalates instead of reading
-# as fresh banter.
+_SETTLE_MIN_PEAK = 0.5
 _TEASE_ESCALATION_S = 300.0
 _TEASE_EVENTS = ("teased", "user_teased")
-# Absence that makes a greeting a reunion.
 _REUNION_ABSENCE_S = 3600.0
 _SHORT_ABSENCE_S = 600.0
 _BEDTIME_HOURS = (*range(20, 24), *range(0, 6))
@@ -84,11 +76,9 @@ _RELATIONSHIP_WARMTH = {
     "best friend": 1.2,
 }
 _BANTER_LEVELS = ("friend", "close friend", "best friend")
-# Reactions that grow with closeness (missing you counts too).
 _WARM_EVENTS = frozenset({
     "praise", "user_praised", "user_greeted", "user_thanked", "welcomed_back", "petted", "ignored",
 })
-# Social attention a shy Nikki takes more quietly.
 _SHY_EVENTS = frozenset({"praise", "user_praised", "user_greeted", "user_thanked", "petted"})
 _COMPETITIVE_EVENTS = frozenset({"game_win", "game_loss", "user_accomplished", "build_success"})
 
@@ -113,7 +103,7 @@ class EmotionContext:
 
     hour: int = 12
     affection_level: str = "friend"
-    absence_s: float = 0.0  # how long the user was away before their latest return
+    absence_s: float = 0.0
     traits: dict[str, float] = field(default_factory=dict)
     activity: str | None = None
 
@@ -131,12 +121,9 @@ class EmotionalState:
     cause: str | None = None
     reason: str = ""
     since: float = 0.0
-    until: float | None = None  # reaction expiry; None = the baseline, which doesn't expire
+    until: float | None = None
     peak: float = 0.0
     settling: bool = False
-    # A notification-only state: `cause` was noticed but didn't change the
-    # feeling (a hello while still excited from a win). Listeners can still
-    # answer it -- she waves -- but the engine's state is unchanged.
     acknowledged: bool = False
 
     @property
@@ -156,11 +143,7 @@ class EmotionEngine:
         self._state = EmotionalState(mood=None, intensity=0.0, baseline=None)
         self._listeners: list[Callable[[EmotionalState, EmotionalState], None]] = []
         self._last_cause_at: dict[str, float] = {}
-        # The periodic drift's event bias (emotion_rules' mood_bias), owned
-        # here so every event reaches both layers through one subscription.
         self.bias = EmotionalEventTracker()
-
-    # -- reading ------------------------------------------------------------
 
     @property
     def state(self) -> EmotionalState:
@@ -189,8 +172,6 @@ class EmotionEngine:
 
     def add_listener(self, fn: Callable[[EmotionalState, EmotionalState], None]) -> None:
         self._listeners.append(fn)
-
-    # -- writing ------------------------------------------------------------
 
     def set_baseline(self, mood: str, reason: str = "drift", now: float | None = None) -> bool:
         """The ambient mood underneath any reaction -- the drift timer's or
@@ -273,8 +254,6 @@ class EmotionEngine:
             self._notify(old, new)
         return new.mood != old.mood
 
-    # -- internals ----------------------------------------------------------
-
     def _react(
         self, mood: str, intensity: float, hold_s: float, cause: str, reason: str, now: float
     ) -> EmotionalState | None:
@@ -283,8 +262,6 @@ class EmotionEngine:
             old = self._state
             current = self._effective_intensity(old, now)
             if old.reacting and old.mood == mood:
-                # The same feeling again: it lasts longer and comes back to
-                # full strength, but she doesn't re-enter it from scratch.
                 new = replace(
                     old, peak=max(current, intensity), since=now, until=max(old.until, now + hold_s),
                     cause=cause, reason=reason, settling=False, previous=old.previous,
@@ -325,16 +302,16 @@ class EmotionEngine:
                 now - self._last_cause_at.get(e, float("-inf")) < _TEASE_ESCALATION_S for e in _TEASE_EVENTS
             )
             if recent_tease:
-                intensity += 0.15  # it's still going: genuinely annoyed now
+                intensity += 0.15
             elif ctx.affection_level in _BANTER_LEVELS or traits.get("mischievous", 0.0) >= 0.6:
-                mood, intensity = "playful", 0.5  # from a friend, the first tease is a game
+                mood, intensity = "playful", 0.5
         elif event in ("user_greeted", "welcomed_back"):
             if ctx.absence_s >= _REUNION_ABSENCE_S:
                 mood, intensity = "excited", intensity + 0.2
             elif event == "welcomed_back" and ctx.absence_s < _SHORT_ABSENCE_S:
-                intensity *= 0.6  # back from making a coffee, not a reunion
+                intensity *= 0.6
         elif event == "user_said_goodnight" and ctx.hour not in _BEDTIME_HOURS:
-            mood, intensity, hold_s = "content", 0.4, 300.0  # a goodbye, not bedtime
+            mood, intensity, hold_s = "content", 0.4, 300.0
         if event in _WARM_EVENTS:
             intensity *= _RELATIONSHIP_WARMTH.get(ctx.affection_level, 1.0)
         if event in _SHY_EVENTS:
@@ -346,7 +323,7 @@ class EmotionEngine:
     def _safe_context(self) -> EmotionContext:
         try:
             return self._context_fn()
-        except Exception as exc:  # a broken store must not stop her feeling anything
+        except Exception as exc:
             debug_log.log("emotion", kind="context_error", error=f"{type(exc).__name__}: {exc}")
             return EmotionContext()
 

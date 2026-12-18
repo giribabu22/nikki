@@ -12,8 +12,6 @@ from collections import deque
 
 STAGES = ("stt", "llm", "tts", "turn")
 WINDOW = 10
-# A phrase that led to no spoken reply must not make the next unrelated
-# line (a reminder an hour later) look like a very slow turn.
 MAX_TURN_S = 60.0
 
 _samples: dict[str, deque[float]] = {stage: deque(maxlen=WINDOW) for stage in STAGES}

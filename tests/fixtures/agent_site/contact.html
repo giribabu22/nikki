@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head><title>Contact us</title></head>
+<body>
+<main>
+<h1>Contact us</h1>
+<form id="f" action="/contact-post">
+<label for="msgtext">Message</label> <textarea id="msgtext" name="message"></textarea>
+<button type="submit">Send message</button>
+</form>
+<div id="status"></div>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const box = document.getElementById('status');
+  box.setAttribute('role', 'status');
+  box.textContent = 'Your message has been sent.';
+});
+</script>
+</body>
+</html>

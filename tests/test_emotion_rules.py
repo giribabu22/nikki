@@ -1,4 +1,4 @@
-"""Tests for nikki/emotion_rules.py -- Phase 2 (Character 2.0 plan)
+"""Tests for nikki/ai/emotion_rules.py -- Phase 2 (Character 2.0 plan)
 declarative event -> emotional-response rules."""
 from nikki.ai import affection, emotion_rules, needs
 
@@ -40,7 +40,7 @@ def test_full_effect_merges_needs_and_affection_and_mood():
 
 
 def test_full_effect_unknown_event_has_empty_mood_but_may_still_have_store_deltas():
-    effect = emotion_rules.full_effect("took_break")  # known to needs.py, not to emotion_rules
+    effect = emotion_rules.full_effect("took_break")
     assert effect["mood_bias"] == {}
     assert effect["behavior_bias"] is None
     assert effect["need_delta"] == needs.event_delta("took_break")

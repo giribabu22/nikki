@@ -1,4 +1,4 @@
-"""Tests for nikki/personality.py -- the Phase 2 birth-chart traits."""
+"""Tests for nikki/ai/personality.py -- the Phase 2 birth-chart traits."""
 import json
 
 import pytest
@@ -41,7 +41,7 @@ def test_first_run_writes_file(tmp_path):
 def test_persistence_round_trip(tmp_path):
     path = tmp_path / "personality.json"
     a = Personality(path=path, seed=7)
-    b = Personality(path=path)  # loads the existing chart, does not re-roll
+    b = Personality(path=path)
     assert b.traits() == a.traits()
 
 
@@ -49,8 +49,8 @@ def test_no_public_mutation(tmp_path):
     p = Personality(path=tmp_path / "p.json", seed=42)
     before = p.traits()
     with pytest.raises(AttributeError):
-        p.lazy = 0.0  # __slots__: personality has no writable attrs
-    p.traits()["lazy"] = 1.0  # mutating the returned copy changes nothing
+        p.lazy = 0.0
+    p.traits()["lazy"] = 1.0
     assert p.traits() == before
 
 
@@ -95,13 +95,9 @@ def test_knob_factors_at_extremes(tmp_path):
     assert zero.reversal_chance_factor() == pytest.approx(1.0)
     assert one.reversal_chance_factor() == pytest.approx(2.0)
     assert zero.drag_annoy_factor() == pytest.approx(1.0)
-    # mischievous 2.0x * shy (reduce-style) 0.5x cancel out, same as wander-pause.
     assert one.drag_annoy_factor() == pytest.approx(1.0)
     assert zero.follow_frequency_factor() == pytest.approx(1.0)
     assert one.follow_frequency_factor() == pytest.approx(1.0)
-
-
-# -- previously-reserved traits (talkative/funny/helpful/competitive) ------
 
 
 def test_previously_reserved_factors_follow_traits(tmp_path):
@@ -122,7 +118,6 @@ def test_previously_reserved_factors_at_extremes(tmp_path):
     zero = Personality(path=zero_path)
     one = Personality(path=one_path)
 
-    # "reduce" style factors: 1.0x at trait 0, down to 0.5x at trait 1.
     assert zero.talkative_quip_interval_factor() == pytest.approx(1.0)
     assert one.talkative_quip_interval_factor() == pytest.approx(0.5)
     assert zero.helpful_break_interval_factor() == pytest.approx(1.0)
@@ -132,12 +127,8 @@ def test_previously_reserved_factors_at_extremes(tmp_path):
     assert zero.app_reaction_cooldown_factor() == pytest.approx(1.0)
     assert one.app_reaction_cooldown_factor() == pytest.approx(0.5)
 
-    # funny_joke_chance is its own small range, not a knob multiplier.
     assert zero.funny_joke_chance() == pytest.approx(0.15)
     assert one.funny_joke_chance() == pytest.approx(0.50)
-
-
-# -- personality presets (NIKKI_PERSONALITY_PRESET) -------------------------
 
 
 def test_preset_name_unset_is_none(monkeypatch):
@@ -161,18 +152,17 @@ def test_new_chart_pins_preset_traits(tmp_path, monkeypatch):
     t = p.traits()
     assert t["lazy"] == PRESETS["lazy"]["lazy"]
     assert t["explorer"] == PRESETS["lazy"]["explorer"]
-    # "lazy" doesn't define shy -- it's still a normal rolled value in bounds.
     assert "shy" not in PRESETS["lazy"]
     assert 0.0 <= t["shy"] <= 1.0
 
 
 def test_preset_never_overrides_an_existing_chart(tmp_path, monkeypatch):
     path = tmp_path / "personality.json"
-    Personality(path=path, seed=1)  # first run: pure random, no preset
+    Personality(path=path, seed=1)
     original = Personality(path=path).traits()
     monkeypatch.setenv("NIKKI_PERSONALITY_PRESET", "lazy")
     reloaded = Personality(path=path).traits()
-    assert reloaded == original  # a persisted chart never changes, preset or not
+    assert reloaded == original
 
 
 def test_no_preset_env_var_is_pure_random(tmp_path, monkeypatch):

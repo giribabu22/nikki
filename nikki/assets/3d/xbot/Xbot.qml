@@ -6,7 +6,6 @@ import QtQuick.Timeline
 Node {
     id: node
 
-    // Resources
     PrincipledMaterial {
         id: beta_Joints_MAT_material
         objectName: "Beta_Joints_MAT"
@@ -307,7 +306,6 @@ Node {
         ]
     }
 
-    // Nodes:
     Node {
         id: armature
         objectName: "Armature"
@@ -729,7 +727,6 @@ Node {
         }
     }
 
-    // Animations:
     Timeline {
         id: agree_timeline
         objectName: "agree"

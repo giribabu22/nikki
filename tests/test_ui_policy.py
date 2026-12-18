@@ -14,7 +14,8 @@ def _win(process, pid=4242, title="x"):
 
 def test_default_allowlist(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
-    assert ui_policy.allowed_apps() == {"notepad", "explorer", "code"}
+    assert ui_policy.allowed_apps() == set(ui_policy.DEFAULT_APPS)
+    assert {"notepad", "explorer", "code", "windowsterminal", "powershell", "cmd", "pwsh"} == set(ui_policy.DEFAULT_APPS)
 
 
 def test_allowlist_from_env(monkeypatch):
@@ -69,10 +70,10 @@ def test_names_app(monkeypatch):
     monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
     open_windows = {"paint": [_win("mspaint.exe")]}
     monkeypatch.setattr(win32_windows, "find_windows", lambda q: open_windows.get(q, []))
-    assert ui_policy.names_app("notepad")  # allowed, even when not open
+    assert ui_policy.names_app("notepad")
     assert ui_policy.names_app("File Explorer")
     assert ui_policy.names_app("vs code window")
-    assert ui_policy.names_app("paint")  # not allowed, but open: claimed so it can be refused
+    assert ui_policy.names_app("paint")
     assert not ui_policy.names_app("hindi")
     assert not ui_policy.names_app("")
 
@@ -127,3 +128,20 @@ def test_short_titles_are_not_redacted_inside_other_names():
     out = ui_policy.for_model({"window": "C: - File Explorer",
                                "controls": [{"name": "Copy", "control_type": "Button"}]}, "explorer.exe")
     assert out["controls"][0]["name"] == "Copy"
+
+
+def test_policy_allowed_apps_and_agent_scope(monkeypatch):
+    from nikki.agent.policy_file import AgentPolicy
+
+    monkeypatch.delenv("NIKKI_UI_APPS", raising=False)
+    pol = AgentPolicy(launch_apps=("Spotify", "Calculator", "Google Chrome", "consent"))
+    stems = ui_policy.policy_allowed_apps(pol)
+    assert "spotify" in stems and "calculatorapp" in stems
+    assert "chrome" not in stems and "consent" not in stems
+
+    assert ui_policy.check(_win("spotify.exe"))[0] == "not_allowed"
+    with ui_policy.agent_policy_scope(pol):
+        assert ui_policy.check(_win("spotify.exe")) is None
+        assert ui_policy.check(_win("chrome.exe"))[0] == "browser"
+        assert ui_policy.check(_win("consent.exe"))[0] == "blocked"
+    assert ui_policy.check(_win("spotify.exe"))[0] == "not_allowed"

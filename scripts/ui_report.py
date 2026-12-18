@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from nikki.ai import ui_report  # noqa: E402
-from nikki.ai.session_journal import SessionJournal  # noqa: E402
+from nikki.ai import ui_report
+from nikki.ai.session_journal import SessionJournal
 
 days = int(sys.argv[1]) if len(sys.argv) > 1 else 14
 rows = ui_report.report(SessionJournal(), days=days)

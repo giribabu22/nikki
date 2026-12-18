@@ -12,7 +12,7 @@ from nikki.perception.eyes.eye_landmarks import (
 )
 
 _EYE_WIDTH = 0.10
-_EYE_HEIGHT = 0.05  # open eye -- EAR = 0.05/0.10 = 0.5, well above threshold
+_EYE_HEIGHT = 0.05
 
 
 def _eye_coords(points, cx, cy, width=_EYE_WIDTH, height=_EYE_HEIGHT):
@@ -75,9 +75,7 @@ def test_normalized_iris_position_looking_toward_inner_edge():
 
 def test_normalized_iris_position_is_clamped_outside_the_bounding_box():
     lm = _landmarks()
-    # Push the iris landmark itself outside the eye's own bbox (eyelid
-    # occlusion / tracking noise) -- must clamp, not extrapolate negative.
-    lm[LEFT_IRIS_CENTER] = SimpleNamespace(x=0.10, y=0.5)  # well left of the left eye's bbox
+    lm[LEFT_IRIS_CENTER] = SimpleNamespace(x=0.10, y=0.5)
     x, _ = iris_features.normalized_iris_position(lm, LEFT_IRIS_CENTER, LEFT_EYE_EAR_POINTS)
     assert x == 0.0
 

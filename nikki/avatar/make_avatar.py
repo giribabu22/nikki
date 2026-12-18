@@ -5,7 +5,7 @@ built-in sheet).
 
 Run it to (re)generate the shipped skins into assets/skins/:
 
-    python -m nikki.make_avatar
+    python -m nikki.avatar.make_avatar
 
 Each character is a soft kawaii blob -- same design language as the original
 hand-drawn Nikki (flat colors, no outlines, big eyes, blush cheeks, tiny
@@ -89,16 +89,15 @@ from PySide6.QtGui import (
     QTransform,
 )
 
-FRAME_W, FRAME_H = 96, 104  # must match sprites.FRAME_SIZE -- the loader sizes the widget off this
-SKINS_DIR = Path(__file__).resolve().parent.parent / "assets" / "skins"
+from nikki.core.config import PROJECT_ROOT
 
-# Number of frames per action row. Rows 0-7 keep the same *meaning* as the
-# built-in sheet (sprites.py maps them the same way); rows 8-11 are new poses
-# sprites.py exposes as DANCE/CHEER/WAVE/GRUMPY.
+FRAME_W, FRAME_H = 96, 104
+SKINS_DIR = PROJECT_ROOT / "nikki" / "assets" / "skins"
+
 ROW_LAYOUT = {
     0: 12, 1: 12, 2: 12, 3: 8, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 6, 10: 6, 11: 6,
-    12: 8, 13: 6, 14: 6, 15: 8, 16: 8,  # Phase 12 gap-fill: sad/thank_you/tease/apology/stretch
-    17: 8, 18: 8, 19: 8, 20: 8, 21: 8, 22: 8, 23: 8, 24: 8,  # mood-idle poses (happy..shocked)
+    12: 8, 13: 6, 14: 6, 15: 8, 16: 8,
+    17: 8, 18: 8, 19: 8, 20: 8, 21: 8, 22: 8, 23: 8, 24: 8,
 }
 
 
@@ -116,8 +115,8 @@ class Character:
     belly: str
     cheek: str
     dark_line: str
-    ears: str  # "cat" | "bunny" | "chick" | "none"
-    tail: str  # "cat" | "bunny" | "none"
+    ears: str
+    tail: str
     beak: bool = False
 
 
@@ -209,21 +208,13 @@ def _draw_arms(
         _draw_arm(p, color, sx, sy, -140, length, width)
         _draw_arm(p, color, sx2, sy, 140, length, width)
     elif arms == "sulk":
-        # Hanging straight down at the sides reads as dejected (paired with
-        # the slumped body + frown); a wider outward angle reads as arms
-        # akimbo instead.
         _draw_arm(p, color, sx, sy, -180, length, width)
         _draw_arm(p, color, sx2, sy, 180, length, width)
     elif arms == "wave":
         _draw_arm(p, color, sx, sy, -140, length, width)
-        # The waving arm sweeps between a raised wave and a lower pump; cos
-        # (not sin) keeps the sweep closed at the loop boundary.
         sweep = 30 + 60 * (0.5 + 0.5 * math.cos(math.tau * wave_phase))
         _draw_arm(p, color, sx2, sy, sweep, length, width)
     elif arms == "clasped":
-        # Phase 12 gap-fill (thank_you): both arms angled inward, meeting
-        # low at the chest -- a grateful pose, distinct from "up"'s
-        # outward-diverging reach and "down"'s resting angle.
         _draw_arm(p, color, sx, sy, 70, length, width)
         _draw_arm(p, color, sx2, sy, -70, length, width)
 
@@ -247,7 +238,6 @@ def _draw_eye(p: QPainter, dark: QColor, ex: float, eye_y: float, shape: str) ->
         p.setBrush(QBrush(dark))
         p.drawEllipse(QRectF(ex - 3.5, eye_y - 2.0, 7, 4))
     elif shape in ("sleepy", "happy"):
-        # Closed happy arcs: used for sleep and for the cheer's ^ ^ eyes.
         pen = QPen(dark, 2.6, Qt.SolidLine, Qt.RoundCap)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
@@ -282,7 +272,6 @@ def _draw_character(
     body_cx = cx + lean
     body = QColor(ch.body)
 
-    # Tail draws first so it sits behind the body.
     if ch.tail == "cat":
         p.save()
         p.translate(body_cx + w * 0.44, bottom + dy - h * 0.14)
@@ -299,9 +288,6 @@ def _draw_character(
         p.drawEllipse(QRectF(-w * 0.06, -h * 0.09, w * 0.13, h * 0.20))
         p.restore()
 
-    # Feet (behind the body). "tucked" = no feet (sit/bow); otherwise the
-    # two feet ride on per-foot offsets so the walk cycle can place each one
-    # independently (smooth sine motion instead of two discrete poses).
     if feet != "tucked":
         foot_col = QColor(ch.dark_line)
         p.setBrush(QBrush(foot_col))
@@ -311,21 +297,17 @@ def _draw_character(
         _foot(p, body_cx - 8 + foot_off_l, fy - foot_lift_l, fw, fh)
         _foot(p, body_cx + 8 + foot_off_r, fy - foot_lift_r, fw, fh)
 
-    # Everything above the feet shares the body's (optional) tilt -- grumpy
-    # slumps the whole upper body instead of just the head.
     p.save()
     if tilt_deg:
         p.translate(body_cx, bottom + dy - h * 0.5)
         p.rotate(tilt_deg)
         p.translate(-body_cx, -(bottom + dy - h * 0.5))
 
-    # Body with soft top-to-bottom shading (matches the original's gradient).
     grad = QLinearGradient(0, body_top, 0, body_top + h)
     grad.setColorAt(0.0, QColor(ch.light))
     grad.setColorAt(1.0, body)
     p.setBrush(QBrush(grad))
     p.drawEllipse(QRectF(body_cx - w / 2, body_top, w, h))
-    # Dark crescent at the bottom for depth, then the belly patch over it.
     sh = QColor(ch.dark)
     sh.setAlpha(110)
     p.setBrush(QBrush(sh))
@@ -333,10 +315,8 @@ def _draw_character(
     p.setBrush(QBrush(QColor(ch.belly)))
     p.drawEllipse(QRectF(body_cx - w * 0.28, body_top + h * 0.42, w * 0.56, h * 0.40))
 
-    # Arms (cat/bunny only) -- behind the ears/face but over the body.
     _draw_arms(p, ch, body_cx, body_top + h * 0.48, w, arms, wave_phase)
 
-    # Ears / tuft.
     if ch.ears == "cat":
         _ear_triangle(p, ch, body_cx - w * 0.16, body_top + 2, w * 0.17, h * 0.30, ear_tilt)
         _ear_triangle(p, ch, body_cx + w * 0.16, body_top + 2, w * 0.17, h * 0.30, -ear_tilt)
@@ -346,22 +326,17 @@ def _draw_character(
     elif ch.ears == "chick":
         _tuft(p, ch, body_cx, body_top + 2)
 
-    # Face.
     eye_y = body_top + h * 0.44
     ex_l, ex_r = body_cx - 11.0, body_cx + 11.0
     dark = QColor(ch.dark_line)
     p.setPen(Qt.NoPen)
     if eyes == "wink":
-        # Phase 12 gap-fill (tease): asymmetric -- one eye open, one closed
-        # -- unlike every other `eyes` value, which draws the same shape on
-        # both sides.
         _draw_eye(p, dark, ex_l, eye_y, "open")
         _draw_eye(p, dark, ex_r, eye_y, "blink")
     else:
         _draw_eye(p, dark, ex_l, eye_y, eyes)
         _draw_eye(p, dark, ex_r, eye_y, eyes)
 
-    # Cheeks.
     cheek = QColor(ch.cheek)
     cheek.setAlpha(150)
     p.setPen(Qt.NoPen)
@@ -369,7 +344,6 @@ def _draw_character(
     p.drawEllipse(QRectF(ex_l - 10.0, eye_y + 2.5, 6, 3.5))
     p.drawEllipse(QRectF(ex_r + 4.0, eye_y + 2.5, 6, 3.5))
 
-    # Mouth.
     if mouth == "smile":
         pen = QPen(dark, 2.2, Qt.SolidLine, Qt.RoundCap)
         p.setPen(pen)
@@ -385,13 +359,11 @@ def _draw_character(
         p.setBrush(QBrush(dark))
         p.drawEllipse(QRectF(body_cx - 2.2, eye_y + 5.5, 4.4, 5.2))
 
-    # Phase 12 gap-fill (sad): a single teardrop under the left eye.
     if tear:
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(QColor(120, 170, 220, 200)))
         p.drawEllipse(QRectF(ex_l - 2.0, eye_y + 6.0, 4.0, 6.0))
 
-    # Chick beak + wings.
     if ch.beak:
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(QColor(243, 132, 43)))
@@ -404,7 +376,6 @@ def _draw_character(
         p.drawEllipse(QRectF(body_cx - w * 0.56, body_top + h * 0.52, w * 0.15, h * 0.26))
         p.drawEllipse(QRectF(body_cx + w * 0.41, body_top + h * 0.52, w * 0.15, h * 0.26))
 
-    # Floating 'z's while asleep.
     if zzz:
         zcol = QColor(70, 70, 95, 210)
         zpen = QPen(zcol, 2, Qt.SolidLine, Qt.RoundCap)
@@ -440,25 +411,15 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
     foot_off_l = foot_off_r = foot_lift_l = foot_lift_r = 0.0
     tear = False
 
-    if row == 0:  # idle -- full breathing cycle, 2 blinks, tail/ear sway
+    if row == 0:
         t = col / (ROW_LAYOUT[0] - 1)
         dy = -2.5 * math.sin(math.tau * t)
         tail_sway = 0.5 * math.sin(math.tau * t)
         ear_tilt = 0.05 * math.sin(math.tau * 2 * t)
         if col in (3, 9):
             eyes = "blink"
-        # No baked mouth: idle/walk/the held sit pose are the "mood-neutral"
-        # actions ui_animation.py's _draw_mood_mouth overlays live (moods.py
-        # BASE_CLIP only swaps the *resting* clip per mood -- these shared
-        # poses need their mouth supplied at paint time instead, or the
-        # overlay would double up with whatever's baked in here).
         mouth = None
-    elif row in (1, 2):  # walk -- smooth closed sine step cycle, one blink
-        # LOOP CLOSURE: the looping rows sample at a half-frame offset
-        # t=(col+0.5)/N and use even function forms (cos, |cos|, 0.5-0.5*cos)
-        # so frame N-1 blends exactly into frame 0. A raw sin() sampled at
-        # col/N starts at 0 and ends off-cycle -- frame N-1 != frame 0 --
-        # which reads as a visible hitch every loop.
+    elif row in (1, 2):
         t = (col + 0.5) / ROW_LAYOUT[1]
         foot_off_r = 8.0 * math.cos(math.tau * t)
         foot_off_l = -8.0 * math.cos(math.tau * t)
@@ -469,8 +430,8 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         tail_sway = 0.4 * math.cos(math.tau * t)
         if col == 7:
             eyes = "blink"
-        mouth = None  # see row 0's comment -- overlaid live instead
-    elif row == 3:  # turn -- squash down to a sliver and back, glancing aside
+        mouth = None
+    elif row == 3:
         t = col / (ROW_LAYOUT[3] - 1)
         scale = 1.0 - 0.55 * math.sin(math.pi * t)
         w *= scale
@@ -478,7 +439,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         lean = 2.5 * math.sin(math.pi * t)
         if scale < 0.8:
             eyes = "half"
-    elif row == 4:  # sit -- the sit-DOWN motion (held sitting = last frame)
+    elif row == 4:
         prog = col / (ROW_LAYOUT[4] - 1)
         w = 54.0 + (62.0 - 54.0) * prog
         h = 56.0 - (56.0 - 42.0) * prog
@@ -486,22 +447,16 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         dy = -1.5 * math.sin(math.pi * prog)
         feet = "tucked" if prog > 0.6 else "auto"
         if col == ROW_LAYOUT[4] - 1:
-            # Only the held last frame is "mood-neutral" (ui_animation.py's
-            # _sync_action reuses just this frame, action name "sitting",
-            # for the whole time the pet stays seated) -- the sit-DOWN
-            # transition itself isn't overlaid, so it keeps its baked smile.
             mouth = None
-    elif row in (5, 6):  # sleep -- deep slow breathing across all 16 frames
+    elif row in (5, 6):
         idx = col + (ROW_LAYOUT[5] if row == 6 else 0)
         t = idx / (ROW_LAYOUT[5] + ROW_LAYOUT[6] - 1)
         dy = -3.5 * math.sin(math.tau * t)
         ear_tilt = 0.08 * math.sin(math.tau * t)
         eyes, mouth = "sleepy", None
-        # 'z's only on cols 1/3/5 so the last sleep frame (col 7) matches the
-        # first (col 0) -- the combined 16-frame sleep clip must loop cleanly.
         if row == 6 and col in (1, 3, 5):
             zzz = 1 + (col % 3)
-    elif row == 7:  # bow -- sink down and compress, ears angle forward
+    elif row == 7:
         prog = col / (ROW_LAYOUT[7] - 1)
         dy = 8.0 + prog * 10.0
         h *= 1.0 - 0.30 * prog
@@ -509,24 +464,24 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         bottom = 96.0
         feet = "tucked"
         ear_tilt = 0.45 * prog
-    elif row == 8:  # dance -- bounce, side sway, arms up (music reaction)
-        t = (col + 0.5) / ROW_LAYOUT[8]  # half-frame offset closes the loop
+    elif row == 8:
+        t = (col + 0.5) / ROW_LAYOUT[8]
         dy = -3.5 * math.cos(math.tau * t)
         lean = 2.5 * math.cos(math.tau * 2 * t)
         tail_sway = 0.8 * math.cos(math.tau * 2 * t)
         ear_tilt = 0.10 * math.cos(math.tau * 2 * t)
         arms, mouth = "up", "o"
-    elif row == 9:  # cheer -- a jump with arms up (game-win celebration)
+    elif row == 9:
         t = col / (ROW_LAYOUT[9] - 1)
         dy = -8.0 * math.sin(math.pi * t)
         arms = "up"
         eyes, mouth = "happy", "o" if 1 <= col <= 3 else "smile"
-    elif row == 10:  # wave -- one arm waving, happy face (farewell/greeting)
-        t = (col + 0.5) / ROW_LAYOUT[10]  # half-frame offset closes the loop
+    elif row == 10:
+        t = (col + 0.5) / ROW_LAYOUT[10]
         arms, wave_phase = "wave", t
         dy = -1.5 * math.cos(math.tau * t)
         mouth = "smile"
-    elif row == 11:  # grumpy -- slumped, half-lidded, frowning (grumpy mood)
+    elif row == 11:
         t = col / (ROW_LAYOUT[11] - 1)
         dy = 1.5 - 0.8 * math.sin(math.tau * t)
         w *= 0.97
@@ -535,7 +490,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         eyes, mouth = "half", "frown"
         arms = "sulk"
         ear_tilt = 0.12
-    elif row == 12:  # sad -- slow droop, single teardrop (ignored reaction)
+    elif row == 12:
         prog = col / (ROW_LAYOUT[12] - 1)
         dy = 3.0 * prog
         h *= 1.0 - 0.12 * prog
@@ -543,16 +498,16 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         arms = "sulk"
         ear_tilt = 0.35 * prog
         tear = prog > 0.4
-    elif row == 13:  # thank_you -- grateful nod, hands clasped at chest
+    elif row == 13:
         t = col / (ROW_LAYOUT[13] - 1)
         dy = 2.0 * math.sin(math.pi * t)
         eyes, mouth = "happy", "smile"
         arms = "clasped"
-    elif row == 14:  # tease -- playful wink + head tilt
+    elif row == 14:
         t = col / (ROW_LAYOUT[14] - 1)
         lean = 3.0 * math.sin(math.pi * t)
         eyes, mouth = "wink", "smile"
-    elif row == 15:  # apology -- a soft, sad bow (bow's sink + sad's face)
+    elif row == 15:
         prog = col / (ROW_LAYOUT[15] - 1)
         dy = 6.0 * prog
         h *= 1.0 - 0.20 * prog
@@ -560,7 +515,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         arms = "sulk"
         ear_tilt = 0.35 * prog
         feet = "tucked" if prog > 0.6 else "auto"
-    elif row == 16:  # stretch -- reach up, back arch, one clean peak
+    elif row == 16:
         t = col / (ROW_LAYOUT[16] - 1)
         stretch = math.sin(math.pi * t)
         w *= 1.0 - 0.15 * stretch
@@ -568,7 +523,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         dy = -4.0 * stretch
         arms = "up"
         eyes, mouth = "half", "o"
-    elif row == 17:  # happy -- bigger bounce, wiggly ears, joyful eye-squint
+    elif row == 17:
         t = col / (ROW_LAYOUT[17] - 1)
         dy = -4.0 * math.sin(math.tau * t)
         lean = 1.0 * math.sin(math.tau * 2 * t)
@@ -576,14 +531,14 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         tail_sway = 0.6 * math.sin(math.tau * t)
         eyes = "happy" if col in (2, 6) else "open"
         mouth = "smile"
-    elif row == 18:  # curious -- head tilt + hold, peering, neutral mouth
+    elif row == 18:
         t = col / (ROW_LAYOUT[18] - 1)
         dy = -1.0 * math.sin(math.tau * t)
         tilt_deg = 8.0 * math.sin(math.pi * t)
         lean = 3.0 * math.sin(math.pi * t)
         ear_tilt = 0.15 * math.sin(math.pi * t)
         eyes, mouth = "open", None
-    elif row == 19:  # playful -- zippy side-to-side sway with a mid-loop wink
+    elif row == 19:
         t = col / (ROW_LAYOUT[19] - 1)
         dy = -3.5 * math.sin(math.tau * t)
         lean = 4.0 * math.sin(math.tau * 2 * t)
@@ -591,29 +546,24 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         ear_tilt = 0.15 * math.sin(math.tau * 2 * t)
         eyes = "wink" if col == 3 else "open"
         mouth = "smile"
-    elif row == 20:  # silly -- wobbly tilt, alternating wink/'o' mouth, flailing arms
+    elif row == 20:
         t = col / (ROW_LAYOUT[20] - 1)
         tilt_deg = 10.0 * math.sin(math.tau * 2 * t)
         dy = -3.0 * abs(math.sin(math.tau * 2 * t))
         lean = 3.0 * math.cos(math.tau * 2 * t)
-        # A single mid-loop wink (not col % 3 == 0): that would land on col 0
-        # AND col 6 but not col 7 -- since col 0/col 7 must match for the
-        # clip to loop cleanly, an asymmetric modulo breaks it.
         eyes = "wink" if col == 3 else "open"
         mouth = "o" if col in (2, 5) else "smile"
         arms = "up" if col in (1, 4, 6) else "down"
-    elif row == 21:  # nervous -- quick tiny shivers, shifty half-eyes, self-hug arms
+    elif row == 21:
         t = col / (ROW_LAYOUT[21] - 1)
         dy = -1.0 * math.sin(math.tau * 4 * t)
         lean = 1.5 * math.sin(math.tau * 3 * t)
         tilt_deg = 2.0 * math.sin(math.tau * 5 * t)
         ear_tilt = 0.08 * math.sin(math.tau * 4 * t)
         eyes = "half"
-        # col in (2, 5), not col % 2 == 0: the latter puts col 0 at "frown"
-        # and col 7 at None, breaking the loop's first/last-frame match.
         mouth = "frown" if col in (2, 5) else None
         arms = "sulk"
-    elif row == 22:  # proud -- puffed chest, chin/ears up, confident squint
+    elif row == 22:
         t = col / (ROW_LAYOUT[22] - 1)
         w *= 1.05
         dy = -3.0 - 1.0 * math.sin(math.tau * t)
@@ -622,14 +572,14 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
         eyes = "happy" if col in (2, 5) else "open"
         mouth = "smile"
         arms = "up" if col == 3 else "down"
-    elif row == 23:  # grateful -- gentle nod, hands clasped at chest
+    elif row == 23:
         t = col / (ROW_LAYOUT[23] - 1)
         dy = 2.0 * math.sin(math.pi * t)
         ear_tilt = 0.10 * math.sin(math.pi * t)
         arms = "clasped"
         eyes = "happy" if col in (3, 4) else "open"
         mouth = "smile"
-    elif row == 24:  # shocked -- periodic startle jolt, wide 'o' mouth throughout
+    elif row == 24:
         t = col / (ROW_LAYOUT[24] - 1)
         jolt = abs(math.sin(math.tau * 2 * t))
         dy = -3.0 * jolt
@@ -646,10 +596,7 @@ def _render_frame(ch: Character, row: int, col: int) -> QImage:
     )
     p.end()
 
-    if row == 2:  # walk-left = mirror of the right-facing cycle
-        # FastTransformation (not Smooth): a pure horizontal flip of a
-        # symmetric frame is pixel-exact -- smooth resampling would blur the
-        # mirror and break the pixel-perfect invariant the tests rely on.
+    if row == 2:
         img = img.transformed(QTransform().scale(-1, 1), Qt.FastTransformation)
     return img
 

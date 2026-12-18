@@ -30,9 +30,9 @@ def throttling(monkeypatch):
 
 def test_full_speed_opts_out_once_and_hands_back_after_the_last_holder(throttling):
     with power.full_speed():
-        with power.full_speed():  # hand play started while gesture control runs
+        with power.full_speed():
             assert throttling == [True]
-        assert throttling == [True]  # one loop still running
+        assert throttling == [True]
     assert throttling == [True, False]
 
 
@@ -80,16 +80,13 @@ def test_an_unsupported_windows_is_tried_once_then_left_alone(monkeypatch):
         pass
     with power.full_speed():
         pass
-    assert calls == [True]  # no hand-back for a setting that never applied, no retries
+    assert calls == [True]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows power throttling API")
 def test_the_real_setting_applies_and_reverts():
     assert power._set_throttling(True) is True
     assert power._set_throttling(False) is True
-
-
-# -- The loops use it ---------------------------------------------------------------
 
 
 class _Session:
@@ -102,7 +99,7 @@ def test_gesture_control_runs_at_full_speed(throttling, monkeypatch):
     monkeypatch.setattr(gestures, "_make_face_mesh", _Session)
     monkeypatch.setattr(gestures, "open_camera", lambda: None)
     monkeypatch.setattr(gestures, "_CAMERA_OPEN_ATTEMPTS", 1)
-    gestures.GestureController(mouse=object())._run()  # no camera: opens, gives up, stops
+    gestures.GestureController(mouse=object())._run()
     assert throttling == [True, False]
 
 
@@ -126,6 +123,5 @@ def test_hand_play_on_a_dead_camera_doesnt_spin_a_core(throttling, monkeypatch):
     controller.start()
     time.sleep(0.3)
     controller.stop()
-    # Paced at _READ_RETRY_S (30 ms): about ten reads, not hundreds of thousands.
     assert 0 < cam.reads <= 0.3 / hand_play._READ_RETRY_S + 5
     assert throttling == [True, False]

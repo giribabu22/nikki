@@ -8,7 +8,7 @@ Emotional Cause/Effect, Character Brain, ...) can be compared against this
 Two independent things happen on every log() call:
   1. The event is always appended to an in-memory ring buffer (`recent`),
      regardless of NIKKI_DEBUG -- cheap (a dict + deque append), and it's
-     what powers the live "show internal state" panel (nikki/ui_menu.py)
+     what powers the live "show internal state" panel (nikki/ui/ui_menu.py)
      without needing a restart or a file tail.
   2. It's only written to data/debug.log when NIKKI_DEBUG=true -- the
      opt-in, same pattern every other feature flag in config.py follows.
@@ -24,6 +24,7 @@ import time
 from collections import deque
 
 from nikki.core.config import DATA_DIR
+from nikki.core.redact import redact_data
 
 DEBUG_LOG_FILE = DATA_DIR / "debug.log"
 
@@ -45,7 +46,8 @@ def log(category: str, **fields) -> None:
     """Record one structured debug event. `category` is one of: mood, need,
     affection, state, reaction, memory, speech -- callers pass whatever
     fields make sense for that category (e.g. old=, new=, reason=)."""
-    entry = {"ts": time.time(), "category": category, **fields}
+    safe_fields = redact_data(fields)
+    entry = {"ts": time.time(), "category": category, **safe_fields}
     recent.append(entry)
     if ENABLED:
         line = " ".join(f"{k}={v}" for k, v in entry.items() if k != "ts")

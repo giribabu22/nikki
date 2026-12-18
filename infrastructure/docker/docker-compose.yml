@@ -1,0 +1,142 @@
+name: nikki
+
+services:
+  nikki-browser:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    container_name: nikki-browser
+    init: true
+    restart: unless-stopped
+    user: pwuser
+    working_dir: /home/pwuser
+    command: ["/bin/sh", "-c", "npx -y playwright@1.65.2 run-server --port 3100 --host 0.0.0.0"]
+    environment:
+      DISPLAY: "${NIKKI_NOVNC_DISPLAY:-}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:3100:3100"
+    shm_size: 1gb
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - nikki_x11:/tmp/.X11-unix
+    tmpfs:
+      - /tmp:size=512m
+
+  # Opt-in noVNC sidecar for human login/CAPTCHA takeover in nikki-browser:
+  # docker compose -f infrastructure/docker/docker-compose.yml --profile novnc up -d
+  nikki-novnc:
+    image: theasp/novnc:latest
+    container_name: nikki-novnc
+    profiles:
+      - novnc
+    init: true
+    restart: unless-stopped
+    environment:
+      DISPLAY_WIDTH: "1440"
+      DISPLAY_HEIGHT: "900"
+      RUN_XTERM: "no"
+      RUN_FLUXBOX: "yes"
+    ports:
+      - "127.0.0.1:6080:8080"
+    volumes:
+      - nikki_x11:/tmp/.X11-unix
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+
+  nikki-search:
+    image: searxng/searxng:2026.12.6-410179429
+    container_name: nikki-search
+    init: true
+    restart: unless-stopped
+    user: "977:977"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"; exec /usr/local/searxng/entrypoint.sh
+    environment:
+      SEARXNG_SETTINGS_PATH: /etc/nikki-searxng/settings.yml
+      SEARXNG_BASE_URL: http://localhost:8080/
+    configs:
+      - source: searxng_settings
+        target: /etc/nikki-searxng/settings.yml
+        mode: 0444
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m
+
+  # Opt-in Linux execution sandbox for agent shell_exec:
+  # docker compose -f infrastructure/docker/docker-compose.yml --profile sandbox up -d
+  nikki-sandbox:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/sandbox.Dockerfile
+    image: ${NIKKI_SANDBOX_IMAGE:-nikki-sandbox:latest}
+    container_name: nikki-sandbox
+    profiles:
+      - sandbox
+    init: true
+    restart: unless-stopped
+    user: "10001:10001"
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    environment:
+      HTTP_PROXY: "${NIKKI_AGENT_DOCKER_PROXY:-http://host.docker.internal:8899}"
+      HTTPS_PROXY: "${NIKKI_AGENT_DOCKER_PROXY:-http://host.docker.internal:8899}"
+      http_proxy: "${NIKKI_AGENT_DOCKER_PROXY:-http://host.docker.internal:8899}"
+      https_proxy: "${NIKKI_AGENT_DOCKER_PROXY:-http://host.docker.internal:8899}"
+      NO_PROXY: "localhost,127.0.0.1"
+      no_proxy: "localhost,127.0.0.1"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 1024m
+    cpus: 2
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=256m
+
+configs:
+  searxng_settings:
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "Nikki search"
+      search:
+        formats:
+          - html
+          - json
+      server:
+        limiter: false
+        public_instance: false
+        image_proxy: false
+      outgoing:
+        request_timeout: 6.0
+        max_request_timeout: 12.0
+      engines:
+        - name: startpage
+          disabled: false
+        - name: mojeek
+          disabled: false
+
+volumes:
+  nikki_x11:

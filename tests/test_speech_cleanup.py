@@ -7,7 +7,7 @@ from nikki.interaction import tts
 @pytest.mark.parametrize("text,spoken", [
     ("*peeks up at you* Hey, pal!", "Hey, pal!"),
     ("*stretches* Ahh, that's better.", "Ahh, that's better."),
-    ("*hums a little tune*", ""),  # all action, nothing to say: her body plays it
+    ("*hums a little tune*", ""),
     ("I�m just chilling", "I'm just chilling"),
     ("Hello_World and/or that", "Hello World and or that"),
     ("Nice 🎉 one", "Nice one"),

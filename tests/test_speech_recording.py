@@ -14,7 +14,7 @@ from nikki.interaction import tts
 def _no_voice_model(monkeypatch):
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
-    monkeypatch.setattr(tts, "last_said", tts.last_said)  # say() sets it; restore afterwards
+    monkeypatch.setattr(tts, "last_said", tts.last_said)
 
 
 @pytest.fixture
@@ -74,7 +74,6 @@ def test_record_spoken_feeds_conversation_and_publishes_nikki_said():
         bus=SimpleNamespace(publish=lambda name, **payload: published.append((name, payload))),
     )
     NikkiState.record_spoken(state, "Nice song!", "playful", "ambient")
-    # An ambient remark joins the conversation once the user answers it.
     state.conversation.add_user("thanks, it's my favorite")
     assert state.conversation.build_history() == [
         {"role": "assistant", "content": "Nice song!"},

@@ -18,7 +18,6 @@ import threading
 import time
 from unittest.mock import NonCallableMock
 
-import cv2
 import numpy as np
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPixmap
@@ -83,6 +82,8 @@ class _CameraPreviewWidget(QLabel):
     def update_frame(self, frame_bgr: np.ndarray) -> None:
         if frame_bgr is None or frame_bgr.size == 0:
             return
+        import cv2
+
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
         bytes_per_line = ch * w
@@ -1648,6 +1649,7 @@ class NikkiAppWindow(QMainWindow):
             self._sync_switches()
         if index == 1:
             self._start_mic_monitoring()
+            self._scan_cameras_once()
         else:
             if not hasattr(self, "_test_mic_btn") or self._test_mic_btn.isEnabled():
                 self._stop_mic_monitoring()
@@ -2435,7 +2437,14 @@ class NikkiAppWindow(QMainWindow):
     def _refresh_device_lists(self) -> None:
         self._refresh_mic_devices()
         self._refresh_speaker_devices()
-        self._refresh_camera_devices()
+        self._camera_scan_pending = True
+        if self.tabs.currentIndex() == 1:
+            self._scan_cameras_once()
+
+    def _scan_cameras_once(self) -> None:
+        if getattr(self, "_camera_scan_pending", False):
+            self._camera_scan_pending = False
+            self._refresh_camera_devices()
 
     def _on_quit_app(self) -> None:
         """Trigger complete exit of Nikki."""

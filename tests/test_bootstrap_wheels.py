@@ -261,5 +261,6 @@ def test_the_voice_only_dialog_downloads_by_itself(ok):
     assert module.ran == 1
     assert (dlg.result() == QDialog.DialogCode.Accepted) is ok
     if not ok:
-        assert "Retry" in dlg._dl_btn.text()
+        assert "Try again" in dlg._dl_btn.text()
+        assert "internet" in dlg._status_lbl.text()
     dlg.close()

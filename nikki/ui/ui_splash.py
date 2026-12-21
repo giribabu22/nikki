@@ -92,7 +92,11 @@ def _pump() -> None:
 
 def start(text: str = "Starting…") -> Splash | None:
     global _current
-    ui_logo.install(QApplication.instance() or QApplication([]))
+    app = QApplication.instance() or QApplication([])
+    from nikki.ui import theme as _theme
+
+    _theme.apply_app_theme(app)
+    ui_logo.install(app)
     _current = Splash()
     _current.place()
     _current.status.setText(text)

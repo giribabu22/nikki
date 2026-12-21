@@ -52,3 +52,55 @@ def test_light_material_palette_meets_wcag_aa(fg, bg):
 
     ratio = theme.contrast(LIGHT_M[fg], LIGHT_M[bg])
     assert ratio >= 4.5, f"{fg} on {bg} is {ratio:.2f}:1"
+
+
+MATERIAL_PAIRS = [
+    ("on_sc", "sc"), ("on_sc", "hover"), ("on_sc", "pressed"),
+    ("disabled_fg", "disabled_bg"), ("on_primary", "primary"),
+    ("on_primary", "primary_h"), ("on", "highest"), ("on", "con"), ("onv", "con"),
+]
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+@pytest.mark.parametrize("fg,bg", MATERIAL_PAIRS)
+def test_material_button_colours_are_readable(scheme, fg, bg):
+    from nikki.ui import ui_material
+
+    table = dict(ui_material.M) if scheme == "dark" else {**ui_material.M, **ui_material.LIGHT_M}
+    ratio = theme.contrast(table[fg], table[bg])
+    assert ratio >= 4.5, f"{scheme}: {fg} on {bg} is {ratio:.2f}:1"
+
+
+def test_white_on_ok_buttons_is_readable_in_both_themes():
+    from nikki.ui import ui_material
+
+    for table in (ui_material.M, ui_material.LIGHT_M):
+        for key in ("ok", "ok_h"):
+            if key in table:
+                assert theme.contrast("#ffffff", table[key]) >= 4.5, key
+
+
+def test_inputs_are_readable_even_when_windows_is_dark(monkeypatch):
+    monkeypatch.setenv("NIKKI_THEME", "light")
+    from PySide6.QtWidgets import QApplication, QLineEdit
+
+    app = QApplication.instance() or QApplication([])
+    app._nikki_theme_applied = False
+    theme.apply_app_theme(app)
+    field = QLineEdit()
+    field.setText("hello")
+    field.resize(200, 30)
+    field.show()
+    app.processEvents()
+    background = field.grab().toImage().pixelColor(10, 15).name()
+    assert theme.contrast(theme.LIGHT.text, background) >= 4.5
+
+
+@pytest.mark.parametrize("field", [f for f in theme.Palette.__dataclass_fields__])
+def test_light_palette_is_never_converted_a_second_time(field):
+    from nikki.ui import ui_material
+
+    value = getattr(theme.LIGHT, field).lower()
+    assert value not in ui_material._COLOR_MAP, f"LIGHT.{field} {value} would be remapped to a dark colour"
+    css = f"QFrame {{ background: {value}; color: {value}; }}"
+    assert ui_material.remap_css(css) == css

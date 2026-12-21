@@ -36,6 +36,13 @@ M = {
     "pink_c": "#4d1428",
     "gold": "#f2c14e",
     "gold_c": "#3d2f0a",
+    "hover": "#2a3f63",
+    "pressed": "#34507c",
+    "disabled_bg": "#262629",
+    "disabled_fg": "#a1a1a8",
+    "primary_h": "#5aa2ff",
+    "ok": "#1f8f55",
+    "ok_h": "#26a864",
 }
 
 LIGHT_M = {
@@ -66,6 +73,13 @@ LIGHT_M = {
     "pink_c": "#fde4ee",
     "gold": "#8a6200",
     "gold_c": "#fff3cc",
+    "hover": "#cfdff7",
+    "pressed": "#bcd0ee",
+    "disabled_bg": "#e9ebf1",
+    "disabled_fg": "#585d69",
+    "primary_h": "#0f4aa3",
+    "ok": "#146b3a",
+    "ok_h": "#0f5530",
 }
 
 
@@ -405,11 +419,11 @@ QListWidget::item:hover, QListView::item:hover, QTreeView::item:hover {{ backgro
 QHeaderView::section {{ background: {m['high']}; color: {m['onv']}; border: none; padding: 6px 10px; }}
 QPushButton {{ background: {m['sc']}; color: {m['on_sc']}; border: none; border-radius: 20px;
     padding: 10px 22px; font-weight: 600; min-height: 20px; }}
-QPushButton:hover {{ background: #3a3a3f; }}
-QPushButton:pressed {{ background: #45454b; }}
-QPushButton:disabled {{ background: #1f1f22; color: #5d5d63; }}
+QPushButton:hover {{ background: {m['hover']}; }}
+QPushButton:pressed {{ background: {m['pressed']}; }}
+QPushButton:disabled {{ background: {m['disabled_bg']}; color: {m['disabled_fg']}; }}
 QPushButton[variant="primary"] {{ background: {m['primary']}; color: {m['on_primary']}; }}
-QPushButton[variant="primary"]:hover {{ background: #5aa2ff; }}
+QPushButton[variant="primary"]:hover {{ background: {m['primary_h']}; }}
 QPushButton[variant="text"] {{ background: transparent; color: {m['primary']}; padding: 10px 12px; }}
 QPushButton[variant="text"]:hover {{ background: rgba(62, 145, 255, 0.12); }}
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox {{
@@ -514,8 +528,8 @@ QLabel#cardBody {{ font-size: 15px; color: {m['on']}; }}
 QPushButton[seg="true"] {{ background: transparent; color: {m['onv']}; border-radius: 18px; padding: 8px 18px; }}
 QPushButton[seg="true"]:checked {{ background: {m['primary']}; color: {m['on_primary']}; }}
 QPushButton[variant="danger"] {{ background: {m['red_c']}; color: {m['red']}; }}
-QPushButton[variant="ok"] {{ background: #1f8f55; color: #ffffff; }}
-QPushButton[variant="ok"]:hover {{ background: #26a864; }}
+QPushButton[variant="ok"] {{ background: {m['ok']}; color: #ffffff; }}
+QPushButton[variant="ok"]:hover {{ background: {m['ok_h']}; }}
 QPushButton[small="true"] {{ padding: 6px 14px; min-height: 16px; font-size: 13px; }}
 QFrame#bubbleMe {{ background: {m['primary']}; border: none; border-radius: 20px; }}
 QFrame#bubbleNikki {{ background: {m['high']}; border: none; border-radius: 20px; }}
@@ -525,7 +539,7 @@ QPushButton[chip="true"] {{ background: {m['con']}; color: {m['on']}; border: 1p
     border-radius: 17px; padding: 7px 14px; font-weight: 500; font-size: 13px; min-height: 18px; }}
 QPushButton[chip="true"]:hover {{ background: {m['high']}; }}
 QPushButton#sendButton {{ background: {m['primary']}; border-radius: 22px; padding: 0; min-height: 0; }}
-QPushButton#sendButton:hover {{ background: #5aa2ff; }}
+QPushButton#sendButton:hover {{ background: {m['primary_h']}; }}
 """
 
 

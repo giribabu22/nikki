@@ -336,12 +336,18 @@ class ModelDownloaderDialog(QDialog):
         return f"{n_ready}/{n_total} ready"
 
 
+def _friendly_step(message: str) -> str:
+    text = " ".join(message.split())
+    return text[:110] + "…" if len(text) > 110 else text or "Working…"
+
+
 class _BootstrapDialog(QDialog):
     """Shown on first launch of a slim frozen build to download pip packages."""
 
     _log_signal = Signal(str)
     _progress_signal = Signal(int)
     _finished_signal = Signal(bool, str)
+    _status_signal = Signal(str)
 
     def __init__(self, bootstrap_module, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -352,14 +358,15 @@ class _BootstrapDialog(QDialog):
         except Exception:
             self._voice_only = False
 
-        self.setWindowTitle("Nikki — Setting Up AI Components")
+        self.setWindowTitle("Nikki — Getting ready")
         self.setWindowIcon(ui_logo.app_icon())
-        self.resize(540, 480)
+        self.resize(540, 300)
         self.setMinimumWidth(440)
         self._build_ui()
 
         self._log_signal.connect(self._append_log)
         self._progress_signal.connect(self._bar.setValue)
+        self._status_signal.connect(self._status_lbl.setText)
         self._finished_signal.connect(self._on_finished)
 
     def _build_ui(self) -> None:
@@ -371,70 +378,70 @@ class _BootstrapDialog(QDialog):
             f"  border-radius: 6px; font-family: Consolas, monospace; font-size: 11px; }}"
         )
         root = QVBoxLayout(self)
-        root.setSpacing(12)
-        root.setContentsMargins(20, 20, 20, 16)
+        root.setSpacing(14)
+        root.setContentsMargins(24, 22, 24, 18)
 
-        icon_lbl = QLabel("🧠")
-        icon_lbl.setStyleSheet("font-size: 32px;")
-        title = QLabel("<b>Setting Up AI Components</b>")
-        title.setStyleSheet(f"font-size: 16px; color: {pal.text};")
+        title = QLabel("Downloading Nikki's voice" if self._voice_only else "Getting Nikki ready")
+        title.setStyleSheet(f"font-size: 19px; font-weight: 700; color: {pal.text};")
         desc = QLabel(
-            "Nikki is downloading her voice (about 10 MB) once. This takes a few seconds."
+            "One small download (about 10 MB) so Nikki can talk. It only happens once and takes a few seconds."
             if self._voice_only
-            else "Nikki needs to download her AI engine packages (voice, speech recognition) "
-            "once. This takes a few minutes and requires about 2–3 GB of disk space."
+            else "Nikki needs to download her speech and voice tools once (about 2 GB). "
+            "Keep this window open. It can take a few minutes."
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet(f"color: {pal.text_muted}; font-size: 12px;")
+        desc.setStyleSheet(f"color: {pal.text_muted}; font-size: 13px;")
+        root.addWidget(title)
+        root.addWidget(desc)
 
-        hdr = QHBoxLayout()
-        hdr.addWidget(icon_lbl)
-        hdr.addSpacing(8)
-        hdr_right = QVBoxLayout()
-        hdr_right.setSpacing(2)
-        hdr_right.addWidget(title)
-        hdr_right.addWidget(desc)
-        hdr.addLayout(hdr_right)
-        root.addLayout(hdr)
-
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {pal.border};")
-        root.addWidget(sep)
-
-        self._log = QTextEdit()
-        self._log.setReadOnly(True)
-        self._log.setMinimumHeight(220)
-        root.addWidget(self._log, stretch=1)
+        self._status_lbl = QLabel("Ready when you are.")
+        self._status_lbl.setWordWrap(True)
+        self._status_lbl.setStyleSheet(f"color: {pal.text}; font-size: 14px; font-weight: 600;")
+        root.addSpacing(6)
+        root.addWidget(self._status_lbl)
 
         self._bar = QProgressBar()
         self._bar.setRange(0, 100)
-        self._bar.setTextVisible(False)
-        self._bar.setFixedHeight(8)
+        self._bar.setTextVisible(True)
+        self._bar.setFixedHeight(18)
         self._bar.setStyleSheet(
-            f"QProgressBar {{ border: none; border-radius: 4px; background: {pal.control}; }}"
-            f"QProgressBar::chunk {{ border-radius: 4px; background: {pal.accent}; }}"
+            f"QProgressBar {{ border: none; border-radius: 9px; background: {pal.control}; color: {pal.text};"
+            f" text-align: center; font-size: 11px; font-weight: 600; }}"
+            f"QProgressBar::chunk {{ border-radius: 9px; background: {pal.accent}; }}"
         )
         root.addWidget(self._bar)
 
-        self._status_lbl = QLabel("Ready to download…")
-        self._status_lbl.setStyleSheet(f"color: {pal.text_muted}; font-size: 11px;")
-        self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._status_lbl)
+        self._details_btn = QPushButton("Show details")
+        self._details_btn.setFlat(True)
+        self._details_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._details_btn.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {pal.accent}; border: none; padding: 2px 0;"
+            f" text-align: left; font-size: 12px; }}"
+            f"QPushButton:hover {{ text-decoration: underline; }}"
+        )
+        self._details_btn.clicked.connect(self._toggle_details)
+        root.addWidget(self._details_btn, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self._log = QTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setMinimumHeight(150)
+        self._log.hide()
+        root.addWidget(self._log, stretch=1)
+        root.addStretch(1)
 
         btn_row = QHBoxLayout()
-        self._skip_btn = QPushButton("Skip (No Voice)" if self._voice_only else "Skip (Use Cloud AI Only)")
+        self._skip_btn = QPushButton("Skip (No Voice)" if self._voice_only else "Skip for now")
         self._skip_btn.setStyleSheet(
             f"QPushButton {{ background: transparent; color: {pal.text_muted}; border: 1px solid {pal.border};"
-            f" border-radius: 6px; padding: 8px 16px; font-size: 12px; }}"
+            f" border-radius: 8px; padding: 9px 18px; font-size: 13px; }}"
             f"QPushButton:hover {{ background: {pal.control}; color: {pal.text}; }}"
         )
         self._skip_btn.clicked.connect(self._on_skip)
 
-        self._dl_btn = QPushButton("⬇  Download Now (~10 MB)" if self._voice_only else "⬇  Download Now (~2 GB)")
+        self._dl_btn = QPushButton("Download (about 10 MB)" if self._voice_only else "Download (about 2 GB)")
         self._dl_btn.setStyleSheet(
             f"QPushButton {{ background: {pal.accent}; color: {pal.on_accent}; border: none;"
-            f" border-radius: 6px; padding: 8px 20px; font-size: 13px; font-weight: 600; }}"
+            f" border-radius: 8px; padding: 9px 22px; font-size: 14px; font-weight: 600; }}"
             f"QPushButton:hover {{ background: {pal.accent_hover}; }}"
             f"QPushButton:disabled {{ background: {pal.control}; color: {pal.text_muted}; }}"
         )
@@ -445,10 +452,17 @@ class _BootstrapDialog(QDialog):
         btn_row.addWidget(self._dl_btn)
         root.addLayout(btn_row)
 
+    def _toggle_details(self) -> None:
+        show = not self._log.isVisible()
+        self._log.setVisible(show)
+        self._details_btn.setText("Hide details" if show else "Show details")
+        self.resize(self.width(), 470 if show else 300)
+
     def _start(self) -> None:
         self._dl_btn.setEnabled(False)
         self._skip_btn.setEnabled(False)
-        self._status_lbl.setText("Downloading AI packages…")
+        self._status_lbl.setText("Starting the download…")
+        self._bar.setValue(0)
 
         def _run() -> None:
             try:
@@ -462,6 +476,7 @@ class _BootstrapDialog(QDialog):
                     if isinstance(pct, int):
                         self._progress_signal.emit(pct)
                     self._log_signal.emit(str(msg))
+                    self._status_signal.emit(_friendly_step(str(msg)))
 
                 ok = self._module.bootstrap(progress_cb=_handle_progress)
                 self._finished_signal.emit(ok, "Done!" if ok else "Some packages failed.")
@@ -484,17 +499,21 @@ class _BootstrapDialog(QDialog):
 
     def _on_finished(self, ok: bool, msg: str) -> None:
         self._bar.setValue(100 if ok else self._bar.value())
-        self._status_lbl.setText(msg)
         self._skip_btn.setEnabled(True)
         if ok:
-            self._dl_btn.setText("✓ Done — Continue")
+            self._status_lbl.setText("All set. Nikki is ready.")
+            self._dl_btn.setText("Continue")
             self._dl_btn.setEnabled(True)
             self._dl_btn.clicked.disconnect()
             self._dl_btn.clicked.connect(self.accept)
             if self._voice_only:
                 QTimer.singleShot(800, self.accept)
         else:
-            self._dl_btn.setText("↺ Retry")
+            self._status_lbl.setText("That didn't finish. Check your internet connection, then press Try again.")
+            if not self._log.isVisible():
+                self._toggle_details()
+            self._append_log(msg)
+            self._dl_btn.setText("Try again")
             self._dl_btn.setEnabled(True)
             self._dl_btn.clicked.disconnect()
             self._dl_btn.clicked.connect(self._start)
@@ -510,8 +529,9 @@ def _run_bootstrap_downloader(bootstrap_module) -> None:
     app = QApplication.instance()
     if app is None:
         app = QApplication(sys.argv)
-    from nikki.ui import ui_logo
+    from nikki.ui import theme as _theme, ui_logo
 
+    _theme.apply_app_theme(app)
     ui_logo.install(app)
     dlg = _BootstrapDialog(bootstrap_module)
     if dlg._voice_only:

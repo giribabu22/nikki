@@ -34,10 +34,10 @@ class Palette:
 
 
 LIGHT = Palette(
-    surface="#ffffff", surface_alt="#f8fafc", border="#c7d2fe",
-    text="#1e293b", text_muted="#64748b",
-    accent="#4f46e5", accent_hover="#4338ca", accent_pressed="#3730a3", on_accent="#ffffff",
-    control="#e2e8f0", control_hover="#cbd5e1",
+    surface="#fefefe", surface_alt="#f7f9fc", border="#c7d2fe",
+    text="#1d2a3b", text_muted="#5f6f86",
+    accent="#4e45e4", accent_hover="#4338ca", accent_pressed="#3730a3", on_accent="#fefefe",
+    control="#e1e7ef", control_hover="#cad4e0",
     user="#1d4ed8", user_bg="#eff6ff", user_border="#bfdbfe",
     nikki="#6d28d9", nikki_bg="#f5f3ff", nikki_border="#ddd6fe",
 )
@@ -105,3 +105,59 @@ def contrast(fg: str, bg: str) -> float:
     a, b = _luminance(fg), _luminance(bg)
     hi, lo = max(a, b), min(a, b)
     return (hi + 0.05) / (lo + 0.05)
+
+
+def app_stylesheet(pal: Palette) -> str:
+    fields = "QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox"
+    return (
+        f"{fields} {{ background: {pal.surface}; color: {pal.text}; border: 1px solid {pal.border};"
+        f" border-radius: 6px; padding: 4px 8px; selection-background-color: {pal.accent};"
+        f" selection-color: {pal.on_accent}; }}"
+        f"{fields.replace(', ', ':focus, ')}:focus {{ border: 1px solid {pal.accent}; }}"
+        f"QToolTip {{ background: {pal.surface}; color: {pal.text}; border: 1px solid {pal.border}; padding: 4px; }}"
+    )
+
+
+def qt_palette(pal: Palette):
+    from PySide6.QtGui import QColor, QPalette
+
+    roles = {
+        QPalette.ColorRole.Window: pal.surface_alt,
+        QPalette.ColorRole.WindowText: pal.text,
+        QPalette.ColorRole.Base: pal.surface,
+        QPalette.ColorRole.AlternateBase: pal.surface_alt,
+        QPalette.ColorRole.Text: pal.text,
+        QPalette.ColorRole.PlaceholderText: pal.text_muted,
+        QPalette.ColorRole.Button: pal.control,
+        QPalette.ColorRole.ButtonText: pal.text,
+        QPalette.ColorRole.BrightText: pal.on_accent,
+        QPalette.ColorRole.Highlight: pal.accent,
+        QPalette.ColorRole.HighlightedText: pal.on_accent,
+        QPalette.ColorRole.ToolTipBase: pal.surface,
+        QPalette.ColorRole.ToolTipText: pal.text,
+        QPalette.ColorRole.Link: pal.accent,
+    }
+    palette = QPalette()
+    for role, value in roles.items():
+        palette.setColor(role, QColor(value))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(pal.text_muted))
+    return palette
+
+
+def apply_app_theme(app) -> None:
+    if getattr(app, "_nikki_theme_applied", False):
+        return
+    app._nikki_theme_applied = True
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    dark = system_is_dark()
+    try:
+        QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)
+    except Exception:
+        pass
+    pal = DARK if dark else LIGHT
+    app.setStyle("Fusion")
+    app.setPalette(qt_palette(pal))
+    app.setStyleSheet(app_stylesheet(pal))

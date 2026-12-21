@@ -61,7 +61,7 @@ WORKS_WITHOUT_BRAIN = (
 
 NEEDS_BRAIN = (
     ("🧠", "Free conversation", "Open questions, advice, explaining things in her own words"),
-    ("🖥️", "Screen help", "\"Look at my screen and help with this error\" (needs a cloud key with vision)"),
+    ("🖥️", "Screen help", "\"Look at my screen and help with this error\" (needs an online AI that can see images)"),
     ("💼", "Mock interviews & planning", "Practice interviews, planning your day, writing help"),
 )
 
@@ -93,19 +93,19 @@ def brain_state() -> tuple[str, str]:
 
     if local_brain.enabled():
         if local_brain.ready():
-            return BRAIN_READY, "Her on-device brain is running. Everything works, fully private."
-        return BRAIN_LOADING, "Her on-device brain is still loading. Give it a minute; basic mode works meanwhile."
+            return BRAIN_READY, "Nikki's AI is running on this PC. Everything works, and nothing leaves your PC."
+        return BRAIN_LOADING, "Nikki's AI is still starting up. Give it a minute. Timers, music and apps work meanwhile."
     url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
     if url and ollama_manager.is_ollama_url(url):
         base = url.replace("/v1", "").rstrip("/")
         if ollama_manager.is_running(base):
-            return BRAIN_READY, "Connected to Ollama on this PC. Everything works, fully private."
+            return BRAIN_READY, "Connected to the free AI on this PC (Ollama). Everything works, and nothing leaves your PC."
         if ollama_manager.is_installed():
-            return BRAIN_INSTALLED_OFF, "Ollama is installed but not running. Start it below to switch the brain on."
-        return BRAIN_NONE, "No AI brain is installed yet, so Nikki runs in basic mode."
+            return BRAIN_INSTALLED_OFF, "The free AI (Ollama) is installed but not running. Press Start below to turn it on."
+        return BRAIN_NONE, "No AI is set up yet, so Nikki is in basic mode: timers, music and apps work, free conversation does not."
     if llm.available():
-        return BRAIN_READY, "Connected to a cloud AI brain with your API key."
-    return BRAIN_NONE, "No AI brain is connected yet, so Nikki runs in basic mode."
+        return BRAIN_READY, "Connected to an online AI with your account key."
+    return BRAIN_NONE, "No AI is connected yet, so Nikki is in basic mode: timers, music and apps work, free conversation does not."
 
 
 def finish(choices: dict, env_path: Path = ui_setup.ENV_PATH, template: Path = ui_setup.ENV_TEMPLATE,
@@ -177,7 +177,7 @@ class OnboardingWizard(QDialog):
     PAGE_TITLES = (
         "Welcome",
         "Microphone",
-        "AI brain",
+        "AI",
         "Ready",
     )
 
@@ -313,12 +313,12 @@ class OnboardingWizard(QDialog):
         cl.addWidget(head)
         self._rows(cl, (
             ("🎙️", "Your microphone", "So I can hear you. I only listen after you click me or press the hotkey."),
-            ("🧠", "My AI brain", "What works right away, and how to unlock full conversation."),
+            ("🧠", "My AI", "What works right away, and how to unlock full conversation."),
             ("🛡️", "What I'm allowed to touch", "Windows, browser tabs, your calendar and screen. You decide."),
         ))
         layout.addWidget(card)
         note = QLabel("Speaker, camera and extras are in the Nikki Hub, and every choice can be changed there later. "
-                      "Nothing leaves your PC unless you add a cloud key.")
+                      "Nothing leaves your PC unless you connect an online AI account.")
         note.setWordWrap(True)
         note.setStyleSheet(_MUTED)
         layout.addWidget(note)
@@ -393,9 +393,9 @@ class OnboardingWizard(QDialog):
 
     def _page_brain(self) -> QWidget:
         page, layout = self._page(
-            "🧠 My AI brain",
-            "My commands work on their own. To chat freely and answer anything, I need an AI brain: "
-            "a free one on your PC (Ollama) or a cloud API key.",
+            "🧠 My AI",
+            "I can already do timers, music and apps. To chat about anything, I need an AI: a free one that runs "
+            "on your PC (Ollama), or an account key from an online AI service.",
         )
         card, cl = self._card()
         self._brain_lbl = QLabel("Checking…")
@@ -406,24 +406,24 @@ class OnboardingWizard(QDialog):
 
         self._low_ram = resources.tiny_machine()
         if self._low_ram:
-            advice = QLabel(f"This PC has {resources.total_ram_gb():.0f} GB of RAM, so a cloud API key is the way to go: "
-                            "a brain on the PC would slow everything down here.")
+            advice = QLabel(f"This PC has {resources.total_ram_gb():.0f} GB of memory, so an online AI account is the better choice: "
+                            "running an AI on this PC would make everything slow.")
             advice.setWordWrap(True)
             advice.setStyleSheet(_WARN)
             cl.addWidget(advice)
         row = QHBoxLayout()
-        self._ollama_start_btn = QPushButton("▶ Start Ollama")
+        self._ollama_start_btn = QPushButton("▶ Start the free AI")
         self._ollama_start_btn.clicked.connect(self._on_start_ollama)
         self._ollama_start_btn.hide()
         row.addWidget(self._ollama_start_btn)
-        self._ollama_get_btn = QPushButton("⬇ Get Ollama (free, private)")
+        self._ollama_get_btn = QPushButton("⬇ Install the free AI (Ollama)")
         self._ollama_get_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(OLLAMA_DOWNLOAD_URL)))
         self._ollama_get_btn.setVisible(not self._low_ram)
         row.addWidget(self._ollama_get_btn)
         row.addStretch()
         cl.addLayout(row)
         row = QHBoxLayout()
-        key_btn = QPushButton("🔑 Add a cloud API key…")
+        key_btn = QPushButton("🔑 Use an online AI account…")
         key_btn.clicked.connect(self._on_add_key)
         key_btn.setEnabled(self._open_setup is not None)
         row.addWidget(key_btn)
@@ -435,7 +435,7 @@ class OnboardingWizard(QDialog):
         layout.addWidget(card)
 
         works, wl = self._card()
-        head = QLabel("✅ Works right now, even without a brain (basic mode)")
+        head = QLabel("✅ Works right now, without any AI")
         head.setWordWrap(True)
         head.setStyleSheet("font-weight: 800; color: #10b981;")
         wl.addWidget(head)
@@ -443,13 +443,12 @@ class OnboardingWizard(QDialog):
         layout.addWidget(works)
 
         needs, nl = self._card()
-        head = QLabel("🔒 Unlocks once a brain is connected")
+        head = QLabel("🔒 Needs an AI to be connected")
         head.setWordWrap(True)
         head.setStyleSheet("font-weight: 800; color: #f59e0b;")
         nl.addWidget(head)
         self._rows(nl, NEEDS_BRAIN)
-        hint = QLabel("Without a brain, anything outside my commands gets an honest \"my brain is offline\" reply, "
-                      "never a made-up answer.")
+        hint = QLabel("Without an AI, I'll tell you honestly that I can't answer that, instead of making something up.")
         hint.setWordWrap(True)
         hint.setStyleSheet(_MUTED)
         nl.addWidget(hint)
@@ -678,7 +677,7 @@ class OnboardingWizard(QDialog):
         self._mic_test_btn.setEnabled(self._granted("mic_access"))
 
     def _check_brain(self) -> None:
-        self._brain_lbl.setText("Checking which AI brain I can reach…")
+        self._brain_lbl.setText("Checking which AI I can reach…")
         self._brain_lbl.setStyleSheet(_MUTED)
         if os.environ.get("PYTEST_CURRENT_TEST"):
             return
@@ -687,7 +686,7 @@ class OnboardingWizard(QDialog):
             try:
                 state, line = brain_state()
             except Exception as exc:
-                state, line = BRAIN_NONE, f"Couldn't check the brain ({exc}). Basic mode still works."
+                state, line = BRAIN_NONE, f"Couldn't check the AI ({exc}). Timers, music and apps still work."
             self._signals.brain_checked.emit(state, line)
 
         threading.Thread(target=run, name="onboarding-brain-check", daemon=True).start()
@@ -701,7 +700,7 @@ class OnboardingWizard(QDialog):
 
     def _on_start_ollama(self) -> None:
         self._ollama_start_btn.setEnabled(False)
-        self._brain_lbl.setText("Starting Ollama…")
+        self._brain_lbl.setText("Starting the free AI…")
 
         def run() -> None:
             from nikki.ai import ollama_manager
@@ -719,7 +718,7 @@ class OnboardingWizard(QDialog):
         if ok:
             self._check_brain()
         else:
-            self._brain_lbl.setText(f"❌ Couldn't start Ollama: {msg}")
+            self._brain_lbl.setText(f"❌ Couldn't start the free AI: {msg}")
             self._brain_lbl.setStyleSheet(_BAD)
 
     def _on_add_key(self) -> None:

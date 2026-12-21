@@ -2006,6 +2006,9 @@ def _run_application() -> None:
     except Exception:
         pass
     app = QApplication.instance() or QApplication([])
+    from nikki.ui import theme as _app_theme
+
+    _app_theme.apply_app_theme(app)
     app.setQuitOnLastWindowClosed(False)
     from nikki.ui import ui_logo, ui_material
 

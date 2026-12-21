@@ -620,3 +620,9 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
   what you were working on.
 - **A Windows installer on GitHub.** The release now includes
   `Nikki_Slim_Setup_v4.1.0.exe` next to the portable zip.
+
+## 2026-12-21: v4.1.1, Intel Mac build
+
+- **Intel Macs get their own download again.** The x86_64 macOS build ran on
+  an Apple-silicon runner in 4.1.0, so only arm64 files were published. It now
+  runs on `macos-15-intel` and the release has `Nikki_v4.1.1_Slim_macOS_x86_64.dmg`.

@@ -218,6 +218,8 @@ def _short(text: str) -> bool:
 def match_task(text: str) -> dict | None:
     from nikki.agent import goals
 
+    if control.paint_request(text):
+        return {"goal": text.strip(), "kind": "nuace"}
     m = _FROM_PLANNER.match(text)
     if m:
         return {"goal": m.group("goal").strip(), "kind": "research" if m.group("kind") == "research" else ""}
@@ -587,7 +589,7 @@ def register(cmd_mod: Any) -> None:
         info = match_info or match_task(text.lower().strip()) or {}
         goal = info.get("goal") or text
         ok, speech = control.start(state, goal, info.get("kind") or None)
-        if not ok and control._perm_granted(control.FILES_PERMISSION) and files_tidy.can_handle(goal):
+        if not ok and not control.paint_request(goal) and control._perm_granted(control.FILES_PERMISSION) and files_tidy.can_handle(goal):
             ok, speech, _data = files_tidy.run_goal(goal, check_permission=True)
         if ok:
             cmd_mod._action_done(state, "agent_task", goal)

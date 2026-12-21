@@ -1,6 +1,6 @@
 # Nikki Feature Audit
 
-A hierarchical inventory of what the Nikki codebase contains, module by module, with the implementation status of each feature. It was written from the source on 2026-12-18 (app version `4.0.4`, [nikki/core/version.py](../nikki/core/version.py)).
+A hierarchical inventory of what the Nikki codebase contains, module by module, with the implementation status of each feature. It was written from the source on 2026-12-18 and brought up to date on 2026-12-21 for app version `4.1.0` ([nikki/core/version.py](../nikki/core/version.py)), up to commit `f4bb2350`.
 
 Companion documents:
 
@@ -40,7 +40,7 @@ Companion documents:
 | `nikki/ui` | 55 | 25,000 | Desktop pet widget, Hub, dialogs, overlays |
 | **Total** | **~300** | **~95,000** | |
 
-Tests: 401 test modules in [tests/](../tests/). Entry points: [main.py](../main.py) → [nikki/main.py](../nikki/main.py) (also the `nikki` console script in [pyproject.toml](../pyproject.toml)), and [start_nikki.bat](../start_nikki.bat).
+Tests: 410 test modules in [tests/](../tests/). Entry points: [main.py](../main.py) → [nikki/main.py](../nikki/main.py) (also the `nikki` console script in [pyproject.toml](../pyproject.toml)), and [start_nikki.bat](../start_nikki.bat).
 
 ### 1.2 Runtime shape
 
@@ -93,15 +93,15 @@ Every user request — a tap, the hotkey, typed chat, a menu pick, the wake word
 | Nikki Hub shell | [ui_hub_shell.py](../nikki/ui/ui_hub_shell.py) | 13 pages, built lazily on first show; nav sections "Your day", "More with Nikki", "Setup & privacy" | Implemented |
 | Hub pages | `ui_hub_chat`, `ui_hub_devices`, `ui_hub_brain`, `ui_hub_help`, `ui_hub_menu`, `ui_hub_pages` (Today/History/Gold), `ui_hub_routing`, `ui_hub_runtime`, `ui_agent_tasks`, `ui_interview_dashboard`, `ui_agent_mcp_settings` | Chat, devices, AI setup, help with "Try" buttons, menu-mirrored pages, Today, History, Gold, routing diagnostics, runtime/model choice, Tasks, Interview, MCP servers | Implemented |
 | Legacy app window | [ui_app_window.py](../nikki/ui/ui_app_window.py) | `NikkiAppWindow` hosts the Hub; also holds the System Doctor (diagnose and auto-fix), model downloads, LLM test, overlay colours, YOLO toggle | Implemented |
-| First run | [ui_onboarding.py](../nikki/ui/ui_onboarding.py), [ui_setup.py](../nikki/ui/ui_setup.py), [ui_permissions_dialog.py](../nikki/ui/ui_permissions_dialog.py), [ui_model_downloader.py](../nikki/ui/ui_model_downloader.py) | 7-page onboarding; setup form (name, city, key, privacy, calendar); permission consent; model and package downloader | Implemented |
+| First run | [ui_onboarding.py](../nikki/ui/ui_onboarding.py), [ui_setup.py](../nikki/ui/ui_setup.py), [ui_permissions_dialog.py](../nikki/ui/ui_permissions_dialog.py), [ui_model_downloader.py](../nikki/ui/ui_model_downloader.py) | 4-page onboarding (Welcome, Microphone, AI brain, Ready; speaker and camera moved to the Hub); setup form (name, city, key, privacy, calendar); permission consent; model and package downloader | Implemented |
 | Agent UI | [ui_task_chip.py](../nikki/ui/ui_task_chip.py), [ui_agent_approval.py](../nikki/ui/ui_agent_approval.py), [ui_confirmation_dialog.py](../nikki/ui/ui_confirmation_dialog.py), [ui_coaching_overlay.py](../nikki/ui/ui_coaching_overlay.py) | Floating live-control HUD; non-modal approval card with countdown; HIGH-risk confirmation card; click-through coaching overlay | Implemented |
 | Accessibility | [ui_accessibility_wizard.py](../nikki/ui/ui_accessibility_wizard.py), [ui_gaze_calibration.py](../nikki/ui/ui_gaze_calibration.py) | 4-step calibration wizard; 5-dot gaze calibration overlay | Implemented |
-| Chrome | `ui_chat_bar`, `ui_toast`, `ui_splash`, `ui_debug_hud`, `theme`, `ui_material`, `ui_rows`, `ui_polish`, `ui_logo`, `ui_menu_icons` | Floating chat bar with history; snackbar toasts; splash; debug HUD (`NIKKI_DEBUG`); WCAG-checked light/dark palettes | Implemented |
+| Chrome | `ui_chat_bar`, `ui_toast`, `ui_splash`, `ui_debug_hud`, `theme`, `ui_material`, `ui_rows`, `ui_polish`, `ui_logo`, `ui_menu_icons` | Floating chat bar with history; snackbar toasts; splash; debug HUD (`NIKKI_DEBUG`); WCAG-checked palettes, light by default (`NIKKI_THEME=dark` or `system`) | Implemented |
 
 Known gaps:
 
 - `talk_hotkey.make_hud_toggle_hotkey()` (default `ctrl+alt+h`) is defined but never instantiated. The HUD has no global toggle hotkey. **Partial.**
-- The Hub is constructed at startup because `NIKKI_OPEN_APP` defaults to `true`, and [ui_app_window.py](../nikki/ui/ui_app_window.py) imports `cv2` at module level.
+- The Hub is constructed at startup because `NIKKI_OPEN_APP` defaults to `true`. Since `7d22453d`, OpenCV loads on the first camera preview frame and the camera scan runs when Devices is first shown.
 
 ### 2.2 Command routing and automation — `nikki/automation`
 
@@ -113,7 +113,7 @@ Known gaps:
 | Apps | [app_launcher.py](../nikki/automation/app_launcher.py) | Start Menu `.lnk` index, Store apps via `Get-StartApps`, App Paths registry; macOS/Linux discovery; fuzzy match at 0.75 | Implemented |
 | Windows | [window_controller.py](../nikki/automation/window_controller.py), [nikki/perception/win32_windows.py](../nikki/perception/win32_windows.py) | Focus, maximize, minimize, restore, close, snap, Ctrl+S, terminal run/Ctrl+C, open file at line; user-browser tab control by keystrokes and UIA | Implemented |
 | Inside apps | [ui_automation.py](../nikki/automation/ui_automation.py), [ui_policy.py](../nikki/automation/ui_policy.py) | Windows UI Automation: list, read, click, type through control patterns (never the mouse); allowlist; blocks UAC/sign-in/lock screens; destructive-name refusal | **Opt-in** (`NIKKI_UI_AUTOMATION`) |
-| Web | [browser.py](../nikki/automation/browser.py), [web_actions.py](../nikki/automation/web_actions.py), [web_goal.py](../nikki/automation/web_goal.py) | Lazy Playwright browser (Edge, else bundled Chromium); YouTube/YouTube Music playback; Google Meet join; Google Books; hands-free browsing; parsing of web requests into play/search/open/agent job | Implemented |
+| Web | [browser.py](../nikki/automation/browser.py), [web_actions.py](../nikki/automation/web_actions.py), [web_goal.py](../nikki/automation/web_goal.py) | Lazy Playwright browser driving the OS default browser when it is Chromium-based ([default_browser.py](../nikki/core/default_browser.py)), else Edge or bundled Chromium; YouTube/YouTube Music playback; Google Meet join; Google Books; hands-free browsing; parsing of web requests into play/search/open/agent job | Implemented |
 | Files | [file_goal.py](../nikki/automation/file_goal.py) | Parse tidy/move/rename-by-date/undo requests | Implemented |
 | Misc | [calc.py](../nikki/automation/calc.py), [active_context.py](../nikki/automation/active_context.py) | Safe AST calculator; "what can we do here"; find on the current page | Implemented |
 | Evaluation | [routing_eval.py](../nikki/automation/routing_eval.py), [ai_routing_eval.py](../nikki/automation/ai_routing_eval.py) | Score routing against `tests/fixtures/routing_cases.jsonl` | Dev tooling |
@@ -161,6 +161,9 @@ Pure, bus-fed modules. Nothing here speaks or touches the UI ([package docstring
 | Browsers | [browser_session.py](../nikki/agent/browser_session.py), [user_browser.py](../nikki/agent/user_browser.py), [docker_services.py](../nikki/agent/docker_services.py), [search.py](../nikki/agent/search.py) | Own visible Edge/Chromium; user's own browser through the Playwright MCP extension; Docker isolated browser and SearXNG; search providers (browser page, Brave API, SearXNG) | Own browser Implemented; user browser **Opt-in** (`NIKKI_USER_BROWSER=extension`); Docker **Opt-in** |
 | Desktop | [apps.py](../nikki/agent/apps.py), [mouse_motion.py](../nikki/agent/mouse_motion.py), [overlay_tools.py](../nikki/agent/overlay_tools.py), [files.py](../nikki/agent/files.py), [everyday.py](../nikki/agent/everyday.py) | App/UIA/OCR actions; smooth cursor with physical-mouse override; coaching overlay; allowed-folder file ops with undo; multi-step everyday commands (max 3) with snapshot/verify/retry | Implemented |
 | Skills | [skills/research.py](../nikki/agent/skills/research.py), [files_tidy.py](../nikki/agent/skills/files_tidy.py), [play_media.py](../nikki/agent/skills/play_media.py), [site_search.py](../nikki/agent/skills/site_search.py) | Fixed recipes; research is N + 2 LLM calls with sanitized page text | Implemented |
+| Job search | [skills/job_search.py](../nikki/agent/skills/job_search.py) | Search words from the request and `data/profile.json`; postings ranked against the CV; draft notes saved for review; nothing is submitted. Browser search falls back DuckDuckGo → Bing → Brave | Implemented (`ec54dd34`) |
+| Paint evidence | [skills/paint.py](../nikki/agent/skills/paint.py) | Evidence and proposals for Paint drawings; no input or approval APIs | **Uncommitted** work in progress in the tree |
+| Computer drivers | [drivers/](../nikki/agent/drivers/) | `ComputerDriver` interface behind `WindowsAdapter`; `WindowsDriver`; macOS and Linux are stubs | **Partial** (`f4bb2350`) |
 | Storage | [store.py](../nikki/agent/store.py), [workflow_store.py](../nikki/agent/workflow_store.py), [tool_registry.py](../nikki/agent/tool_registry.py) | Tasks, events and approvals in `nikki.db` with HMAC'd arguments; saved workflows; tool contract | Implemented |
 
 ### 2.6 Voice and interaction — `nikki/interaction`
@@ -237,6 +240,7 @@ Pure, bus-fed modules. Nothing here speaks or touches the UI ([package docstring
 | Keystore, redaction, child-process env allowlist | [keystore.py](../nikki/core/keystore.py), [redact.py](../nikki/core/redact.py), [child_env.py](../nikki/core/child_env.py) | Implemented |
 | Reliability: app log, crash reporter (local; upload opt-in), supervisor auto-restart (5 per 30 min), single instance, lifecycle health | `app_log`, `crash_reporter`, `supervisor`, `single_instance`, `lifecycle` | Implemented |
 | Resource profile low/balanced/high from RAM; EcoQoS opt-out for camera loops | [resources.py](../nikki/core/resources.py), [power.py](../nikki/core/power.py) | Implemented |
+| Add-on packs: camera, gestures and browser support downloaded on first use as pinned, SHA-256-checked wheels ([packs.py](../nikki/core/packs.py), [ui_packs.py](../nikki/ui/ui_packs.py)); listed in Hub › Devices | Implemented (`74469a35`) |
 | Downloads: model downloader, dependency check (`python -m nikki.core.deps_check`), resumable SHA-256 fetch, Playwright Chromium fallback | `model_downloader`, `deps_check`, `fetch`, `browser_install` | Implemented |
 | Updater (HTTPS feed + SHA-256) | [updater.py](../nikki/core/updater.py) | **Opt-in** (`NIKKI_UPDATE_URL`) |
 | MCP client and servers | [nikki/core/mcp/](../nikki/core/mcp/) | See §2.11 |
@@ -307,4 +311,4 @@ Each item below is backed by a source reference.
 | 4 | `NIKKI_AIRCURSOR_SENSITIVITY` | Registry: float `1.0`; code reads a string `low`/`medium`/`high`. |
 | 5 | `.env.example` | Mentions `NIKKI_UI_LIVE_TESTS`, which is not in the registry. |
 | 6 | Registry vs code | `NIKKI_API_TOKEN` is read in code ([nikki/api/auth.py](../nikki/api/auth.py)) and kept in the keystore, but not registered. |
-| 7 | `.env` on this machine | `python-dotenv` reports parse failures at lines 70 and 73 while importing `commands.py`. The file was not changed. |
+| 7 | `.env` on this machine | `python-dotenv` reports a parse failure at line 73 (lines 70 and 73 on 2026-12-18) while importing `commands.py`. The file was not changed. |

@@ -1147,7 +1147,7 @@ def app_snapshot(window: str = "") -> dict:
         process = win.process
         truncated = False
         try:
-            res = ui_automation.list_controls(win)
+            res = ui_automation.list_controls(win, limit=120) if stem == "mspaint" else ui_automation.list_controls(win)
         except Exception:
             res = None
         if res is not None and getattr(res, "ok", False):
@@ -1166,7 +1166,8 @@ def app_snapshot(window: str = "") -> dict:
                 aid = "" if stem == "notepad" and control.get("control_type") == "TabItem" else (
                     ui_policy.scrub_text(element.get("automation_id", ""), win_title)[:80]
                 )
-                elements.append({**element, "name": name, "automation_id": aid})
+                elements.append({**element, "name": name, "automation_id": aid,
+                                 "states": tuple(control.get("states") or ())})
         safe = ui_policy.for_model({"window": win_title, "controls": raw_items}, process)
         foreground_app = str(safe.get("app") or stem)
         safe_controls = list(safe.get("controls") or [])
@@ -1206,6 +1207,9 @@ def app_snapshot(window: str = "") -> dict:
             pass
 
     payload = scene.for_model()
+    if stem == "mspaint":
+        for item, original in zip(payload["elements"], elements):
+            item["states"] = original["states"]
     if payload["active_window"]:
         payload["active_window"]["title"] = window_title
 

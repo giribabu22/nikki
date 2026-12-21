@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable, Mapping, Optional
 
 from nikki.agent import gateway, net_guard
@@ -828,7 +828,9 @@ class TaskRunner:
         budget: Optional[PromptBudget] = None,
         escalate_model: Optional[StepModel] = None,
         bus_publisher: Optional[Callable[..., Any]] = None,
+        adaptive_vision: Optional[Callable[[str], str]] = None,
     ) -> None:
+        self.adaptive_vision = adaptive_vision
         self.step_model = step_model
         self.prompt_budget = budget
         self._base_step_model = step_model
@@ -884,6 +886,7 @@ class TaskRunner:
             return policy
 
     def _reset_view(self) -> None:
+        self.adaptive = None
         self.escalated = False
         self.step_model = getattr(self, "_base_step_model", self.step_model)
         self.task_id: Optional[str] = None
@@ -1123,6 +1126,12 @@ class TaskRunner:
             if current == new:
                 return
             check_transition(current, new)
+            if self.adaptive is not None:
+                if new == TaskStatus.WAITING_APPROVAL:
+                    from nikki.agent.nuace import Phase
+                    self.adaptive.move(Phase.WAITING_FOR_APPROVAL)
+                elif new in TERMINAL:
+                    self.adaptive.finish(new, self.verdict)
             self.status = new
             self.reason = reason
             state = {
@@ -1944,6 +1953,80 @@ class TaskRunner:
         self._emit("finished", status=TaskStatus.COMPLETED.value, verdict=self.verdict, summary=self.summary,
                    sources=self.sources)
 
+    def _dispatch(self, tool, args, policy, trusted, observe, *, page_url="", invoke=_call_adapter):
+        return gateway.run_action(
+            ActionRequest(tool, args, "agent", task_id=str(self.task_id or "")), self,
+            policy=policy, page_url=page_url, trusted=trusted, invoke=invoke, observe=observe,
+            interrupt=MouseOverrideError,
+            preflight=self._preflight_sensitive_window if self.adaptive or _preflight_enabled() else None,
+        )
+
+    def _adaptive_step(self, policy, trusted, schemas, started):
+        """One proposal on the existing task thread, with the normal gateway and receipts."""
+        from nikki.agent.nuace import Blocked, Pending, Phase
+
+        task = self.adaptive
+        proposal = task.select()
+        tool, args = proposal.tool, proposal.args
+        adapter = self.adapters.get("windows")
+        if (tool not in schemas or tool not in getattr(adapter, "local", ())
+                or _validate_tool_args(tool, args, schemas)):
+            raise Blocked(f"The local {tool} capability is unavailable or invalid.")
+        self.step_count += 1
+        problem = None
+
+        def invoke(owner, action):
+            nonlocal problem
+            try:
+                if owner is not adapter:
+                    raise Blocked("The action provider changed.")
+                task.validate(proposal)
+                if self._interrupt.is_set() or self._steer:
+                    raise Blocked("Interrupted before delivery.")
+                if self.clock() - started - self._paused_total > self.time_cap_s:
+                    raise Blocked("The task timed out before input.")
+            except (Blocked, Pending) as exc:
+                problem = exc
+                return ToolOutcome(False, str(exc), {"delivered": False}, "stale_target")
+            task.move(Phase.EXECUTING)
+            task.event["dispatched"] = True
+            return _call_adapter(owner, action)
+
+        def observe(owner, action, outcome):
+            nonlocal problem
+            if task.event["dispatched"]:
+                try:
+                    task.compare(proposal, outcome, self._interrupt)
+                except Exception as exc:
+                    problem = exc if isinstance(exc, Blocked) else Blocked(
+                        f"Could not verify {tool} ({type(exc).__name__}). Check Paint before retrying.")
+                    outcome.data.update(verified=False, evidence=str(problem))
+
+        result = self._dispatch(tool, args, policy, trusted, observe, invoke=invoke)
+        if result.step in (Step.CANCELLED, Step.REJECTED, Step.ALREADY_REJECTED):
+            self._finish(TaskStatus.CANCELLED, "The action was cancelled or declined.")
+            return
+        if result.step in (Step.CHANGED, Step.PAUSED, Step.PAUSED_BEFORE_APPROVAL, Step.ELEMENT_MISSING):
+            raise Pending("The target or approval changed before delivery.")
+        if result.step != Step.EXECUTED:
+            raise Blocked(result.reason or f"Gateway stopped {tool} ({result.step.value}).")
+        verdict = result.verification.verdict
+        task.event["verdict"] = verdict.value
+        self._record_step(tool, args, result.receipt.summary, result.decision.action_class.value,
+                          verdict.value, result.receipt)
+        if self._cancel.is_set():
+            self._finish(TaskStatus.CANCELLED, "You stopped the task.")
+            return
+        if problem:
+            raise problem
+        if verdict != Verdict.VERIFIED:
+            raise Blocked(result.receipt.summary)
+        task.trace["recovered"] = task.trace["recoveries"]
+        self._save_plan("apps", tool, [], "")
+        if all(s.status == "done" for s in task.steps):
+            self._set(TaskStatus.VERIFYING)
+            self._finish(TaskStatus.COMPLETED, task.skill.summary, Verdict.VERIFIED.value)
+
     def _run(self, trusted: set[str], resume_state: Optional[dict] = None) -> None:
         from nikki.agent import goals
 
@@ -2001,7 +2084,27 @@ class TaskRunner:
         needs_takeover_refresh = False
         plan_notes: list[str] = []
         plan_state: dict[str, Any] = {}
-        if resume_state:
+        if self.task_type == "nuace":
+            from nikki.agent import drivers
+            from nikki.agent.nuace import AdaptiveTask, Blocked, Pending, Phase
+            from nikki.agent.skills.paint import Paint, understand
+
+            self.adaptive = AdaptiveTask(drivers.get_driver(), self._emit)
+            try:
+                if resume_state is not None:
+                    raise Blocked("Review the interrupted drawing before starting a new task.")
+                policy = replace(policy, desktop_needs_approval=True)
+                skill = Paint(understand(self.goal), policy, self.adaptive_vision)
+                self.plan_steps = self.adaptive.plan(skill)
+                if self.max_steps is None:
+                    self.budget = max(self.budget, sum(n.estimate for n in skill.graph) + 1 + self.adaptive.retries)
+                self._emit("plan", steps=[asdict(s) for s in self.plan_steps], replan=False)
+                self._save_plan("apps", "starting", [], "")
+            except Blocked as exc:
+                self.adaptive.move(Phase.BLOCKED)
+                self._finish(TaskStatus.FAILED, str(exc))
+                return
+        elif resume_state:
             prior_plan = resume_state.get("plan") or {}
             plan_notes = [str(n) for n in (prior_plan.get("notes") or []) if str(n).strip()][-4:]
             plan_notes.append(f"resumed at step {self.step_count}")
@@ -2075,7 +2178,7 @@ class TaskRunner:
                     self._emit("plan", steps=[asdict(s) for s in self.plan_steps], replan=False)
             plan_state = self._save_plan(goal_domain, "starting", plan_notes, page_url)
         self._set(TaskStatus.RUNNING)
-        if self._wants_job_search():
+        if self.adaptive is None and self._wants_job_search():
             self._run_research(trusted, policy, started, jobs=True)
             return
         if self.task_type == "research":
@@ -2113,6 +2216,25 @@ class TaskRunner:
                 self._save_plan(goal_domain, "time_up", plan_notes, page_url)
                 self._finish(TaskStatus.FAILED, f"The task took longer than {int(self.time_cap_s // 60)} minutes.")
                 return
+
+            if self.adaptive is not None:
+                try:
+                    try:
+                        if self._steer:
+                            raise Blocked("The goal changed. Review the drawing before continuing.")
+                        self._adaptive_step(policy, trusted, schemas_by_name, started)
+                    except Pending as exc:
+                        self.adaptive.recover(exc)
+                        self._replan_count += 1
+                        self._interrupt.wait(self.adaptive.delay)
+                except (Blocked, MouseOverrideError) as exc:
+                    self.adaptive.move(Phase.BLOCKED)
+                    self._complete_plan_on_finish(False, str(exc))
+                    self._save_plan("apps", "blocked", [], "")
+                    self._finish(TaskStatus.FAILED, str(exc), Verdict.UNCERTAIN.value)
+                if self.status in TERMINAL:
+                    return
+                continue
 
             if self._steer:
                 with self._lock:
@@ -2342,17 +2464,7 @@ class TaskRunner:
                 return None
 
             try:
-                gw = gateway.run_action(
-                    ActionRequest(tool, args, "agent", task_id=str(self.task_id or "")),
-                    self,
-                    policy=policy,
-                    page_url=page_url,
-                    trusted=trusted,
-                    invoke=_call_adapter,
-                    interrupt=MouseOverrideError,
-                    observe=_observe,
-                    preflight=self._preflight_sensitive_window if _preflight_enabled() else None,
-                )
+                gw = self._dispatch(tool, args, policy, trusted, _observe, page_url=page_url)
             except MouseOverrideError as exc:
                 if repeats:
                     repeats.pop()

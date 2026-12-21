@@ -102,7 +102,7 @@ def _goal_domain(goal: str) -> str:
 
 
 def _check_permission(goal: str, kind: Optional[str] = None) -> tuple[bool, str, str]:
-    domain = "web" if kind == "research" else _goal_domain(goal)
+    domain = "apps" if kind == "nuace" else "web" if kind == "research" else _goal_domain(goal)
     if domain == "files":
         return (True, "", "") if _perm_granted(FILES_PERMISSION) else (False, FILES_PERMISSION, FILES_REFUSAL)
     if domain == "apps":
@@ -371,21 +371,39 @@ def _apply_preferences(state: Any, runner: Any, goal: str) -> None:
     setter(found)
 
 
+def paint_request(text: str) -> bool:
+    """Keep a spoken Paint drawing together, including optional tool and save clauses."""
+    return bool(re.match(
+        r"^(?:(?:hey )?nikki[, ]+)?(?:(?:can|could|would) you )?(?:please )?"
+        r"(?:(?:open|launch|start|in|use|draw)\b(?=.*\bpaint\b)(?=.*\bdraw\b)|"
+        r"draw\b(?=.*\bpaint\b)|save the existing \w+ in paint\b)",
+        text.strip(), re.I))
+
+
 def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list[str]] = None) -> tuple[bool, str]:
     goal = str(goal or "").strip(" .?!")
     if not goal:
         return False, "What should I do?"
+    if kind != "research" and paint_request(goal):
+        kind = "nuace"
     ok_perm, focus_perm, refusal = _check_permission(goal, kind)
     if not ok_perm:
         _open_hub(state, "permissions", focus_perm)
         return False, refusal
-    if not _brain_can_act():
+    if kind == "nuace":
+        from nikki.agent.nuace import Blocked
+        from nikki.agent.skills.paint import understand
+        try:
+            understand(goal)
+        except Blocked as exc:
+            return False, str(exc)
+    elif not _brain_can_act():
         return False, NO_TOOLS_BRAIN
     runner = _runner()
     if runner.active:
         return False, f"I'm already working on '{runner.goal}'. Say 'stop the task' first if you want me to switch."
-    domain = _goal_domain(goal)
-    if kind in ("research", "interactive"):
+    domain = "apps" if kind == "nuace" else _goal_domain(goal)
+    if kind in ("research", "interactive", "nuace"):
         pass
     elif domain in ("files", "apps"):
         kind = "interactive"
@@ -402,6 +420,8 @@ def start(state: Any, goal: str, kind: Optional[str] = None, urls: Optional[list
     _tag_work(state, runner, goal)
     vis_source, vis_detail = _visibility_info(goal, kind, domain)
     _publish(state, "screen_visibility_changed", live=True, source=vis_source, detail=vis_detail)
+    if kind == "nuace":
+        return True, "I'll check Paint and ask before each action."
     if kind == "research":
         return True, "On it. I'll look that up in my browser and tell you what I find."
     if domain == "files":

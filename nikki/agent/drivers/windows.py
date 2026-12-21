@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import time
 from typing import Any
 
 from nikki.agent.drivers.base import ComputerDriver, Observation
@@ -15,6 +16,50 @@ def _apps() -> Any:
 class WindowsDriver(ComputerDriver):
     name = "windows"
     platform = "win32"
+
+    def adaptive_scene(self, process: str) -> dict:
+        """Avoid taking a screenshot of an unrelated or sensitive foreground app."""
+        from nikki.agent import window_guard
+        from nikki.agent.nuace import Blocked, Pending
+        from nikki.automation import ui_automation
+
+        if not process:
+            return {**self.list_windows(), "captured_at": time.time()}
+        foreground = window_guard.foreground_window()
+        if not foreground or foreground.process.lower() != process:
+            raise Pending("The requested application is not in front.")
+        if window_guard.classify_window(foreground).blocked:
+            raise Blocked("A protected window is in front.")
+        data = self.observe().raw
+        win = data.get("active_window") or {}
+        if win.get("hwnd") != foreground.hwnd or win.get("pid") != foreground.pid:
+            raise Pending("Focus changed during capture.")
+        data["uia"] = ui_automation.available()
+        if foreground.class_name == "#32770" and foreground.title == "Save As":
+            result = ui_automation.read_control(foreground, "File name:")
+            if result.ok and not result.data.get("truncated"):
+                data["filename"] = result.data.get("value")
+        return data
+
+    def check_target(self, window: str, hwnd: int, points: tuple) -> None:
+        """Re-hit-test both endpoints on the same non-interactive drawing surface."""
+        from nikki.agent.nuace import Pending
+        from nikki.agent import window_guard
+
+        apps = _apps()
+        target = apps._find_window(window)
+        front = window_guard.foreground_window()
+        if not target or not front or front.hwnd != hwnd or target.hwnd != hwnd:
+            raise Pending("The approved window changed.")
+        identity = None
+        for x, y in points:
+            point = apps.click_target(window, x, y)
+            current = (point["hwnd"], point["runtime_id"], point["rect"])
+            if (point["hwnd"] != hwnd or point["control_type"] not in
+                    {"Pane", "Document", "Custom", "Image", "Canvas", "Group"}
+                    or identity is not None and identity != current):
+                raise Pending("The drawing area is obstructed or changed.")
+            identity = current
 
     def observe(self, window: str = "", screenshot: bool = False) -> Observation:
         apps = _apps()

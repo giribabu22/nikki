@@ -1,6 +1,6 @@
 # Nikki User Capability Matrix
 
-What a user can do with Nikki, how to turn each capability on, what it needs, and how complete it is. Every row was checked against the source on 2026-12-18. Status labels follow [NIKKI_FEATURE_AUDIT.md](NIKKI_FEATURE_AUDIT.md#status-labels): **Implemented**, **Opt-in**, **Partial**, **Experimental**, **Optional extra**.
+What a user can do with Nikki, how to turn each capability on, what it needs, and how complete it is. Every row was checked against the source on 2026-12-18 and updated on 2026-12-21 for v4.1.0. Status labels follow [NIKKI_FEATURE_AUDIT.md](NIKKI_FEATURE_AUDIT.md#status-labels): **Implemented**, **Opt-in**, **Partial**, **Experimental**, **Optional extra**.
 
 Settings are `NIKKI_*` environment variables in `.env`, registered in [nikki/core/settings.py](../nikki/core/settings.py) and editable in Hub › Settings. Permissions are the 11 switches in [nikki/core/permissions.py](../nikki/core/permissions.py). Example phrases come from the in-app help list (`HELP_SECTIONS` in [nikki/automation/commands.py](../nikki/automation/commands.py)) or the intent registry.
 
@@ -46,7 +46,7 @@ Columns: **Capability** · **What it does** · **How to activate** · **Needs** 
 
 | Capability | What it does | How to activate | Needs | Settings | Status | Limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| SmolLM via Ollama | Small local model asked first | Default (`NIKKI_SMOLLM=true`) | Ollama (installed silently per-user on Windows if missing) and a model pull | `NIKKI_SMOLLM`, `NIKKI_SMOLLM_MODEL` | Implemented | First start downloads Ollama and a model in the background ([smol_brain.py](../nikki/ai/smol_brain.py)) |
+| SmolLM via Ollama | Small local model asked first | Default (`NIKKI_SMOLLM=true`) | Ollama (installed silently per-user on Windows if missing) and a model pull; skipped by default on PCs under ~6 GB RAM | `NIKKI_SMOLLM`, `NIKKI_SMOLLM_MODEL` | Implemented | First start downloads Ollama and a model in the background ([smol_brain.py](../nikki/ai/smol_brain.py)) |
 | Other OpenAI-compatible servers | Ollama, LM Studio, Gemini, any compatible server | Hub › AI setup | Server URL, optional key | `NIKKI_LLM_BASE_URL`, `NIKKI_LLM_MODEL`, `NIKKI_LLM_API_KEY` (keystore), `NIKKI_LLM_ALLOW_HTTP` | Implemented | Plain HTTP refused unless loopback or allowed |
 | Built-in brain (LiteRT Gemma) | Child-process server on the GPU | `NIKKI_LLM_BACKEND=local` | Extra `local-brain` (`litert-lm-api`) | `NIKKI_LOCAL_LLM_MODEL`, `_DEVICE`, `_PORT` | Optional extra; labelled experimental in the Hub | ~4 s warm, 15–30 s first reply ([local_brain.py](../nikki/ai/local_brain.py)) |
 | Role routing | Picks a model per role (chat, tools, work, research, cloud) | Automatic | — | `NIKKI_TOOLS_MODEL`, `NIKKI_LOW_MEMORY` (one model at a time), `NIKKI_AGENT_CLOUD_ESCALATE`, `NIKKI_HYBRID_LOCAL_FIRST` | Implemented | [router.py](../nikki/ai/router.py) |
@@ -131,10 +131,11 @@ Columns: **Capability** · **What it does** · **How to activate** · **Needs** 
 
 | Capability | What it does | How to activate | Needs | Settings | Status | Limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| Music and video | "play [song]", "stop music", "next track", "open youtube [search]" | Voice | Playwright; Edge or bundled Chromium | `NIKKI_BROWSER_CHANNEL` | Implemented | [web_actions.py](../nikki/automation/web_actions.py) |
+| Music and video | "play [song]", "stop music", "next track", "open youtube [search]" | Voice | `browser` add-on pack (Playwright); your default browser if Chromium-based, else Edge or bundled Chromium | `NIKKI_BROWSER_CHANNEL` | Implemented | [web_actions.py](../nikki/automation/web_actions.py) |
 | Books | "open the book [title]" | Voice | Playwright | — | Implemented | Google Books |
 | Your own browser tabs | "list browser tabs", "switch to the [name] tab", "new tab", "close this tab", "refresh", "zoom in" | Voice | `browser_tabs` permission (on) | — | Implemented | Keystrokes and UIA on your browser |
 | Hands-free browsing | "browse to [site]", "read this page", "scroll down", "click link [name]", "go back" | Voice | Playwright | `NIKKI_ACCESSIBILITY_MODE`, `NIKKI_LARGE_TARGET_MODE` | Implemented | |
+| Job search | "Find Full Stack Developer jobs in India with salaries above ₹12 LPA", "look for backend engineer jobs in Bangalore over 20 lpa" | Voice, as a web task | Agent browser; `browser_agent` permission; `data/profile.json` | — | Implemented | Drafts only, nothing submitted ([job_search.py](../nikki/agent/skills/job_search.py)) |
 | Research | "research [topic]", "compare [this] and [that]" | Voice | Agent browser; AI brain | `NIKKI_AGENT_RESEARCH_PAGES` (3), search provider | Implemented | Reads up to N pages, page text sanitized ([research.py](../nikki/agent/skills/research.py)) |
 | Web tasks | "go to [site] and [do something]", "start a task: [goal]", "find the cheapest iphone on flipkart" | Voice | `browser_agent` permission (**off** by default) | `NIKKI_AGENT_MAX_STEPS`, `NIKKI_AGENT_TIME_CAP_S` (600), `NIKKI_AGENT_HEADLESS`, `NIKKI_AGENT_MAX_TABS` | Implemented | Own browser profile; public http(s) only through the egress proxy; purchases, submits and passwords need approval or are refused |
 | Steering a task | "pause the task", "take control", "redirect the current task to…", "after that research…", "what are you doing", "open the second link" | Voice or the task chip | — | `NIKKI_HUD_PINNED` | Implemented | [nikki/agent/intents.py](../nikki/agent/intents.py) |
@@ -153,7 +154,7 @@ Columns: **Capability** · **What it does** · **How to activate** · **Needs** 
 
 | Capability | What it does | How to activate | Needs | Settings | Status | Limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| Gesture control | Head steers the cursor; thumb+index pinch = click/drag; thumb+middle = right click; thumb+pinky = zoom; two fingers = scroll; open palm = pause | "start gesture control" or menu | Extra `gestures` (MediaPipe, ~350 MB); camera; `camera_access` permission (**off**) | `NIKKI_GESTURE_CURSOR_SPEED`, `NIKKI_GESTURE_DEADZONE_DEG`, `NIKKI_CAMERA_*` | Optional extra | Pauses when someone else is in view ([gestures.py](../nikki/perception/gestures.py)) |
+| Gesture control | Head steers the cursor; thumb+index pinch = click/drag; thumb+middle = right click; thumb+pinky = zoom; two fingers = scroll; open palm = pause | "start gesture control" or menu | `gestures` add-on pack (MediaPipe, downloaded on first use with a prompt) or extra; camera; `camera_access` permission (**off**) | `NIKKI_GESTURE_CURSOR_SPEED`, `NIKKI_GESTURE_DEADZONE_DEG`, `NIKKI_CAMERA_*` | Optional extra | Pauses when someone else is in view ([gestures.py](../nikki/perception/gestures.py)) |
 | Hands-free clicks (AirCursor) | Dwell click; right wink = left click; long right wink = drag; left wink = right click; double blink = double click; eyes closed 1.5 s = pause; head tilt scroll | Part of gesture control | same | `NIKKI_AIRCURSOR_DWELL_SECONDS`, `_DWELL_RADIUS`, `_SENSITIVITY` | Optional extra | Registry defaults differ from code (audit §5); mouth click is off with no setting |
 | Head yes/no | Nod or shake to answer Nikki's question | While gesture control runs | same | `NIKKI_HEAD_NOD_*`, `NIKKI_HEAD_SHAKE_*` | Optional extra | |
 | Cursor tuning | "make the cursor faster/slower", "cursor is too jumpy", "recenter", "precision mode" | Voice | same | `data/gesture_tuning.json` | Optional extra | [gesture_tuning.py](../nikki/perception/gesture_tuning.py) |
@@ -218,7 +219,7 @@ Permissions are stored in `data/permissions.json` and changed in onboarding, Set
 | Large-target mode | 1.5× targets, also in web pages | "large target mode on" | Implemented | |
 | Calibration wizard | 4 steps: target size, recenter, speed preset, target test, gaze calibration | "accessibility wizard" | Implemented | Needs the gestures extra |
 | Hands-free control | Gestures, AirCursor, eye tracking, voice browsing | See §10 | Optional extra | |
-| Themes | Light/dark, WCAG-checked | `NIKKI_THEME` | Implemented | [theme.py](../nikki/ui/theme.py) |
+| Themes | Light (default), dark or follow Windows; WCAG-checked | `NIKKI_THEME` | Implemented | [theme.py](../nikki/ui/theme.py) |
 | Silent mode | Text instead of speech | Menu or voice | Implemented | |
 
 ## 15. Security and safety

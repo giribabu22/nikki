@@ -33,7 +33,7 @@ Risk handling for intents ([nikki/core/intents.py](../nikki/core/intents.py)): *
 | Field | Detail |
 | --- | --- |
 | User action | First start of Nikki |
-| Internal flow | `bubble.run()` checks `data/onboarding_done.json`. If missing, the 7-page onboarding runs: welcome → microphone → speaker → camera → access switches → AI brain → "talk to me". A setup form (name, city, AI key, privacy switches, calendar) is written to `data/setup_done.json`. |
+| Internal flow | `bubble.run()` checks `data/onboarding_done.json`. If missing, the 4-page onboarding runs: Welcome → Microphone → AI brain → Ready. The "what I may do" access switches are on the last page; speaker and camera are set up later in Hub › Devices. On a PC under 6 GB of RAM the brain page recommends a cloud key and hides "Get Ollama". A setup form (name, city, AI key, privacy switches, calendar) is written to `data/setup_done.json`. |
 | Modules | [ui_onboarding.py](../nikki/ui/ui_onboarding.py), [ui_setup.py](../nikki/ui/ui_setup.py), [ui_permissions_dialog.py](../nikki/ui/ui_permissions_dialog.py), [permissions.py](../nikki/core/permissions.py), [windows_privacy.py](../nikki/core/windows_privacy.py), [keystore.py](../nikki/core/keystore.py) |
 | Events / data | `data/permissions.json`, `.env` (through [settings.py](../nikki/core/settings.py)), `data/secrets.json` for the AI key |
 | Permissions | Sets the access switches `win_control`, `browser_tabs`, `personal_info`, `screen_inspection`, `network_lookup`; reads the Windows microphone/camera privacy state |

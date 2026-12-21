@@ -2592,7 +2592,8 @@ def handle(
             if refusal is not None:
                 respond(state, refusal, source=source)
                 return
-        if (streaming_clause and live_name in _IMMEDIATE_STREAM_INTENTS) or (
+        paint_task = live_name == "AGENT_TASK" and (matched_live[1] or {}).get("kind") == "nuace"
+        if (not streaming_clause and paint_task) or (streaming_clause and live_name in _IMMEDIATE_STREAM_INTENTS) or (
             not streaming_clause and (live_name in _LIVE_AGENT_INTENTS or live_name in _PREFERENCE_INTENTS)
         ):
             if _dispatch_intent(state, spoken_text, browser, source) is not None:

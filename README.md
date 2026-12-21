@@ -47,7 +47,7 @@ Download the latest **`v4.1.1`** build from [**GitHub Releases (`v4.1.1`)**](htt
 | :--- | :--- | :--- |
 | **Windows 10/11** | Installer `.exe` (`Nikki_Slim_Setup_v4.1.1.exe`) & Portable `.zip` (`Nikki_v4.1.1_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
 | **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_4.1.1_*.deb`) & `.tar.gz` (`Nikki_v4.1.1_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
-| **macOS** (Apple silicon `arm64`, Intel `x86_64`) | Disk Image `.dmg` (`Nikki_v4.1.1_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
+| **macOS** (Apple silicon `arm64` only; Intel Macs are not supported) | Disk Image `.dmg` (`Nikki_v4.1.1_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
 
 On a Mac or Linux PC, read **[Nikki on macOS and Linux](docs/MAC_AND_LINUX.md)** first: which file to pick, the one-time "Open Anyway" step on macOS, and what still works only on Windows.
 

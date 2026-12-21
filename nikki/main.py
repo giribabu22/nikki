@@ -96,8 +96,45 @@ def _extract_flag_module(argv: list[str], flag: str) -> str | None:
     return argv[idx + 1] if idx + 1 < len(argv) else None
 
 
+def _run_api_only() -> int:
+    import json
+    import threading
+
+    from nikki.core import app_log, keystore
+
+    app_log.setup()
+    keystore.migrate_env_key()
+    keystore.migrate_env_key(name=keystore.PASSPHRASE_KEY)
+    keystore.load_into_environ()
+    try:
+        from nikki.ai import local_brain
+
+        threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
+        local_brain.start()
+    except Exception as exc:
+        print(f"Nikki: local brain unavailable ({exc})", file=sys.stderr, flush=True)
+
+    from nikki.api.app import start_local_api, stop_local_api
+    from nikki.api.auth import load_or_create_token
+
+    srv = start_local_api(port=0)
+    if srv is None:
+        print("Nikki: local API could not start", file=sys.stderr, flush=True)
+        return 1
+    print(json.dumps({"ready": True, "port": srv.port, "token": load_or_create_token()}), flush=True)
+    try:
+        while sys.stdin.readline():
+            pass
+    finally:
+        stop_local_api(srv)
+    return 0
+
+
 def _dispatch_headless_subprocess() -> int | None:
     """Handle frozen/direct subprocess modes without booting GUI, QML, or single_instance."""
+    if "--api-only" in sys.argv:
+        return _run_api_only()
+
     if "--bootstrap" in sys.argv:
         try:
             from scripts import bootstrap_dependencies

@@ -30,7 +30,7 @@ _reexec_venv_if_needed()
 
 
 def _supervise_if_wanted() -> None:
-    if any(flag in sys.argv for flag in ("--bootstrap", "--local-brain-server", "--mcp-server", "-m", "-c", "--multiprocessing-fork")):
+    if any(flag in sys.argv for flag in ("--bootstrap", "--api-only", "--local-brain-server", "--mcp-server", "-m", "-c", "--multiprocessing-fork")):
         return
     from nikki.core import supervisor
 

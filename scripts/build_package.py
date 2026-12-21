@@ -370,7 +370,7 @@ def _get_version_str() -> str:
         from nikki.core.version import APP_VERSION
         return str(APP_VERSION)
     except Exception:
-        return "4.1.0"
+        return "4.1.1"
 
 
 def _platform_tag() -> str:

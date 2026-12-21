@@ -855,6 +855,7 @@ class WanderMixin:
         if move_y == 0 and dy != 0:
             move_y = 1 if dy > 0 else -1
         self.move(current.x() + move_x, current.y() + move_y)
+        self._stride_moved_px = math.hypot(move_x, move_y)
 
     def _maybe_reverse(self, distance: float, current: QPoint) -> None:
         """Occasionally changes its mind partway through a horizontal walk

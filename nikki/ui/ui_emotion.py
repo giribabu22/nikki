@@ -116,7 +116,7 @@ class EmotionMixin:
             return
         now = time.monotonic()
         if gesture == "wave":
-            self._play_clip_or_hop("wave", sprites.WAVE)
+            self._play_clip_or_hop("wave", sprites.gesture_clip("WAVE"))
         elif gesture == "hop":
             self._bounce_start = now
         elif gesture == "celebrate":
@@ -125,9 +125,9 @@ class EmotionMixin:
             if sprites.CHEER and self._gesture_clip_ok():
                 self._set_action("cheer", sprites.CHEER, on_done=lambda: self._set_action("idle", sprites.IDLE))
         elif gesture == "thank_you":
-            self._play_clip_or_hop("thank_you", sprites.THANK_YOU or sprites.HAPPY)
+            self._play_clip_or_hop("thank_you", sprites.THANK_YOU or sprites.HAPPY or sprites.gesture_clip("THANK_YOU"))
         elif gesture == "tease":
-            self._play_clip_or_hop("tease", sprites.TEASE)
+            self._play_clip_or_hop("tease", sprites.gesture_clip("TEASE"))
         elif gesture == "huff":
             if sprites.TURN and self._gesture_clip_ok():
 

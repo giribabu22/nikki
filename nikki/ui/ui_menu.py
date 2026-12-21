@@ -1218,11 +1218,11 @@ class MenuMixin:
         elif self._forced_action == "phone":
             self._set_action("phone", sprites.IDLE)
         elif self._forced_action == "ball":
-            self._set_action("ball", sprites.IDLE)
+            self._set_action("ball", sprites.PLAYFUL or sprites.IDLE)
         elif self._forced_action == "dance":
             self._set_action("dance", sprites.DANCE if sprites.DANCE else self._walk_clip())
-        elif self._forced_action == "wave" and sprites.WAVE:
-            self._set_action("wave", sprites.WAVE)
+        elif self._forced_action == "wave" and sprites.gesture_clip("WAVE"):
+            self._set_action("wave", sprites.gesture_clip("WAVE"))
         elif self._forced_action == "sleep" and sprites.SLEEPY:
             self._set_action("sleepy", sprites.SLEEPY)
         elif self._forced_action == "bow" and sprites.BOW:

@@ -54,8 +54,8 @@ APOLOGY_LINES = [
     "I didn't mean to be grumpy -- sorry about that.",
 ]
 _CLIP_ANIMATIONS = {
-    "wave": (("wave", "WAVE"),),
-    "happy": (("thank_you", "THANK_YOU"), ("happy", "HAPPY")),
+    "wave": (("wave", "WAVE"), ("bow", "BOW")),
+    "happy": (("happy", "HAPPY"), ("thank_you", "THANK_YOU")),
     "bow": (("bow", "BOW"),),
     "stretch": (("stretch", "STRETCH"),),
 }
@@ -811,14 +811,15 @@ class ReactionsMixin:
         applies (commands.py's "good job"/"well done"/"proud of you").
         Idle-gated -- a gesture layered on top of an already-spoken "thank
         you" line, not worth interrupting anything for."""
+        frames = sprites.gesture_clip("THANK_YOU")
         if (
-            sprites.THANK_YOU
+            frames
             and self._ambient_gate_open()
             and not self._is_wandering
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
             and self._admit_beat("thank_you", reactive=True)
         ):
-            self._set_action("thank_you", sprites.THANK_YOU)
+            self._set_action("thank_you", frames, on_done=lambda: self._set_action("idle", sprites.IDLE))
 
     def _on_chase_caught(self, **_ignored) -> None:
         """Character 2.0 Phase 12 gap-fill (tease): a mischievous-trait-
@@ -829,13 +830,14 @@ class ReactionsMixin:
         separate subscriber; this only adds the sprite flourish, never
         replaces the reaction table's own response)."""
         mischievous = self._personality.traits().get("mischievous", 0.0)
+        frames = sprites.gesture_clip("TEASE")
         if (
-            sprites.TEASE
+            frames
             and random.random() < 0.3 + 0.4 * mischievous
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
             and self._admit_beat("tease", reactive=True)
         ):
-            self._set_action("tease", sprites.TEASE)
+            self._set_action("tease", frames, on_done=lambda: self._set_action("idle", sprites.IDLE))
 
     def _on_teased(self, **_ignored) -> None:
         """Tracks when "teased" last fired -- the signal _maybe_fire_apology
@@ -856,13 +858,14 @@ class ReactionsMixin:
         self._last_teased_at = 0.0
         if not recent_enough or not self._chatter_allowed():
             return
+        frames = sprites.gesture_clip("APOLOGY")
         if (
-            sprites.APOLOGY
+            frames
             and not self._is_wandering
             and self._action not in _ONE_SHOT_GESTURE_ACTIONS
             and self._admit_beat("apology", reactive=True)
         ):
-            self._set_action("apology", sprites.APOLOGY)
+            self._set_action("apology", frames, on_done=lambda: self._set_action("idle", sprites.IDLE))
         if hasattr(self, "_queue_ambient_cause"):
             self._queue_ambient_cause("apology", "I apologized because I had been grumpy after being teased earlier.")
         self._say_ambient(random.choice(APOLOGY_LINES))

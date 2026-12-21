@@ -43,10 +43,9 @@ there are four poses the original doesn't have at all:
 
 Rows 12-16 (Character 2.0 Phase 12 gap-fill, see ANIMATION_ART_SPEC.md) are
 one-shot gestures, same shape as turn/sit/bow/cheer -- not loop-closed.
-They're new poses on the PROCEDURAL skins only: the built-in hand-drawn
-sheet still lacks them (that half genuinely needs an artist, per the spec
-doc), so sprites.SAD/THANK_YOU/TEASE/APOLOGY/STRETCH resolve empty there
-and every call site already falls back accordingly.
+The built-in hand-drawn sheet gets the same rows from make_classic_rows.py,
+which builds them out of her own idle/bow drawings (tilts, sways, bounces,
+small drawn effects) rather than from this file.
 
 Rows 17-24 close the mood/animation mismatch moods.BASE_CLIP had before:
 eight of the twelve moods (happy, curious, playful, silly, nervous, proud,
@@ -60,11 +59,9 @@ rows 8-16: the built-in hand-drawn "nikki" sheet (assets/sprites/) is
 intentionally NOT regenerated from this file -- an earlier pass here did
 replace it with a procedural character and that was wrong (it changed the
 built-in avatar's actual identity, not just its mood coverage), so it's
-been restored to the original hand-drawn art. sprites.HAPPY..SHOCKED
-resolve empty on "nikki" and ui_animation.py's _sync_action falls back to
-plain idle there, same fallback contract as GRUMPY/SAD/etc. always had --
-the runtime mood-mouth overlay (ui_animation.py's _draw_mood_mouth) is
-what actually carries mood on the built-in sheet instead.
+been restored to the original hand-drawn art. Its rows 8-24 come from
+make_classic_rows.py, built out of her own drawings, so her identity stays
+the same.
 
 Arms are drawn as stubby capsules off the body's sides for cat/bunny; the
 chick keeps its wings. Every new pose is fully parameterized -- add a

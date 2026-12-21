@@ -71,9 +71,30 @@ def test_on_praise_plays_thank_you_when_idle(monkeypatch):
 
 def test_on_praise_noop_without_thank_you_frames(monkeypatch):
     monkeypatch.setattr(sprites, "THANK_YOU", [])
+    monkeypatch.setattr(sprites, "BOW", [])
     b = _bare_bubble()
     b._on_praise()
     assert b._action == "idle"
+
+
+def test_on_praise_bows_on_the_classic_sheet(monkeypatch):
+    monkeypatch.setattr(sprites, "THANK_YOU", [])
+    monkeypatch.setattr(sprites, "BOW", ["r7_c0.png"])
+    b = _bare_bubble()
+    b._on_praise()
+    assert b._action == "thank_you"
+    assert b._action_frames is sprites.BOW
+    assert b._on_action_done is not None
+
+
+def test_on_chase_caught_turns_on_the_classic_sheet(monkeypatch):
+    monkeypatch.setattr(sprites, "TEASE", [])
+    monkeypatch.setattr(sprites, "TURN", ["r3_c0.png"])
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    b = _bare_bubble()
+    b._on_chase_caught()
+    assert b._action == "tease"
+    assert b._action_frames is sprites.TURN
 
 
 def test_on_praise_skipped_while_not_idle(monkeypatch):
@@ -102,6 +123,7 @@ def test_on_chase_caught_noop_when_roll_fails(monkeypatch):
 
 def test_on_chase_caught_noop_without_tease_frames(monkeypatch):
     monkeypatch.setattr(sprites, "TEASE", [])
+    monkeypatch.setattr(sprites, "TURN", [])
     monkeypatch.setattr("random.random", lambda: 0.0)
     b = _bare_bubble()
     b._on_chase_caught()
@@ -160,6 +182,7 @@ def test_maybe_fire_apology_requires_actually_leaving_grumpy(monkeypatch):
 
 def test_maybe_fire_apology_only_fires_once_per_teased_burst(monkeypatch):
     monkeypatch.setattr(sprites, "APOLOGY", [])
+    monkeypatch.setattr(sprites, "BOW", [])
     b = _bare_bubble(_last_teased_at=100.0)
     monkeypatch.setattr("time.monotonic", lambda: 150.0)
     b._maybe_fire_apology("grumpy", "content")

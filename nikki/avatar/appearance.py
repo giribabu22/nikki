@@ -35,12 +35,12 @@ APPEARANCE_FILE = DATA_DIR / "appearance.json"
 ACCESSORIES = (None, "hat", "bowtie")
 SIZE_SCALES = {"small": 0.75, "normal": 1.0, "large": 1.35}
 SPEED_SCALES = {"slow": 0.7, "normal": 1.0, "fast": 1.5}
-AVATAR_MODES = ("3d", "2d")
+AVATAR_MODES = ("2d", "3d")
 AVATAR_3D_MODELS = ("robot", "michelle", "human", "girl")
 CUSTOM_SIZE = "custom"
 CUSTOM_SCALE_RANGE = (0.5, 2.0)
 
-_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0, "avatar_mode": "3d", "avatar_3d_model": AVATAR_3D_MODELS[0]}
+_DEFAULTS = {"accessory": None, "size": "normal", "speed": "normal", "skin": DEFAULT_SKIN, "custom_scale": 1.0, "avatar_mode": "2d", "avatar_3d_model": AVATAR_3D_MODELS[0]}
 
 
 class Appearance:
@@ -54,11 +54,6 @@ class Appearance:
         self._path = path
         data = load_json(path, {})
         self._data = dict(_DEFAULTS)
-        if not (isinstance(data, dict) and "avatar_mode" in data):
-            from nikki.core import resources
-
-            if resources.tiny_machine():
-                self._data["avatar_mode"] = "2d"
         if isinstance(data, dict):
             for key in _DEFAULTS:
                 if key in data:
@@ -83,7 +78,7 @@ class Appearance:
         if self._data.get("speed") not in SPEED_SCALES:
             self._data["speed"] = "normal"
         if self._data.get("avatar_mode") not in AVATAR_MODES:
-            self._data["avatar_mode"] = "3d"
+            self._data["avatar_mode"] = "2d"
         if self._data.get("avatar_3d_model") not in AVATAR_3D_MODELS:
             self._data["avatar_3d_model"] = AVATAR_3D_MODELS[0]
         else:
@@ -169,7 +164,7 @@ class Appearance:
 
     @property
     def avatar_mode(self) -> str:
-        return self._data.get("avatar_mode", "3d")
+        return self._data.get("avatar_mode", "2d")
 
     @avatar_mode.setter
     def avatar_mode(self, mode: str) -> None:

@@ -519,10 +519,13 @@ class SpeechMixin:
         clip_attr = self._BODY_CLIP_ATTR.get(body)
         if not clip_attr:
             return
-        clip = getattr(sprites, clip_attr, None)
+        clip = sprites.gesture_clip(clip_attr)
         has_3d = getattr(self, "_avatar_3d", None) is not None
         if not clip:
             if not has_3d:
+                if self._admit_beat("hop", reactive=True):
+                    self._bounce_start = time.monotonic()
+                    self._bounce_intensity = intensity
                 return
             clip = sprites.IDLE
         if has_3d:

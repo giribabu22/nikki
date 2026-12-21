@@ -146,7 +146,7 @@ def test_only_listening_and_thinking_reach_the_scene_glow():
 def test_avatar_3d_model_persists_and_rejects_unknown(tmp_path):
     path = tmp_path / "appearance.json"
     a = Appearance(path=path)
-    assert a.avatar_mode == "3d"
+    assert a.avatar_mode == "2d"
     assert a.avatar_3d_model == "robot"
     a.set_avatar_3d_model("robot")
     a.set_avatar_3d_model("dragon")

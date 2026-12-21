@@ -8,8 +8,16 @@ just records calls" approach as the other ui_animation.py regression tests
 -- QPainter itself needs a live paint device, but the QColor/QPen/QBrush
 value objects _draw_mood_mouth builds don't need a QApplication, so a
 duck-typed recorder painter is enough to exercise the real method."""
+import pytest
+
 from nikki.ai import moods
+from nikki.avatar import sprites
 from nikki.ui import bubble as ui
+
+
+@pytest.fixture(autouse=True)
+def _generated_skin_face(monkeypatch):
+    monkeypatch.setattr(sprites, "face_layout", lambda: sprites.GENERATED_FACE)
 
 
 class _RecordingPainter:
@@ -143,3 +151,16 @@ def test_mouth_level_scales_2d_o_mouth_aperture():
     b_loud._draw_mood_mouth(_RectPainter(rects_l))
     assert rects_q and rects_l
     assert rects_l[0][0] > rects_q[0][0] and rects_l[0][1] > rects_q[0][1]
+
+
+def test_classic_face_keeps_her_drawn_mouth_until_she_talks(monkeypatch):
+    monkeypatch.setattr(sprites, "face_layout", lambda: sprites.CLASSIC_FACE)
+    quiet = _fake_bubble_sized("happy")
+    p_quiet = _RecordingPainter()
+    quiet._draw_mood_mouth(p_quiet)
+    assert p_quiet.calls == []
+    talking = _fake_bubble_sized("happy")
+    talking._mouth_open = True
+    p_talk = _RecordingPainter()
+    talking._draw_mood_mouth(p_talk)
+    assert "drawEllipse" in p_talk.calls

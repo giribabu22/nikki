@@ -1,5 +1,6 @@
 """Bubble mixin: the 3D avatar (nikki/avatar/avatar_3d.py) in place of the
-sprite sheet, when Appearance.avatar_mode is "3d" (the default).
+sprite sheet, when Appearance.avatar_mode is "3d" (picked from the Avatar menu;
+the classic 2D sheet is the default).
 
 Everything that makes her *her* -- wandering, reactions, moods, the body
 action each spoken line carries -- still runs on the sprite state machine

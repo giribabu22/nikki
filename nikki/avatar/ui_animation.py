@@ -57,6 +57,16 @@ _ACTION_FRAME_MS = {
     "thoughtful": 420,
 }
 
+_FADE_ACTION_MS = 140.0
+_FADE_FRAME_MS = 220.0
+_FADE_MIN_FRAME_MS = 200
+
+_STRIDE_ACTIONS = frozenset({"walk", "run", "walk_start", "sim_walk", "sim_run"})
+_STRIDE_PX_PER_FRAME = {"run": 11.0, "sim_run": 11.0}
+_STRIDE_WALK_PX_PER_FRAME = 8.0
+_STRIDE_FRAME_MS = (66.0, 190.0)
+_STRIDE_SMOOTHING = 0.25
+
 _MOOD_NEUTRAL_ACTIONS = {"idle", "walk", "run", "sitting"}
 _MOOD_CLIP_ACTIONS = _MOOD_NEUTRAL_ACTIONS | set(moods.BASE_CLIP.values())
 _GLOW_ALIAS = {
@@ -70,9 +80,6 @@ _GLOW_ALIAS = {
     "neutral": "content",
 }
 
-_FACE_EYE_Y_FRAC = 0.60
-_FACE_MOUTH_Y_FRAC = 0.685
-_HEAD_TOP_Y_FRAC = 0.20
 _HEAD_TOP_3D_FRAC = 0.09
 _FACE_3D_Y_FRAC = 0.17
 
@@ -117,6 +124,7 @@ class AnimationMixin:
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
         self._paint_hand_play_marker(painter)
         if self._avatar_3d is not None and self._drag_offset is None and not self._falling:
@@ -187,10 +195,38 @@ class AnimationMixin:
             return 0
         return int(-12.0 * self._bounce_intensity * math.sin(elapsed * 9.0) * math.exp(-3.5 * elapsed))
 
-    def _paint_sprite(self, painter: QPainter, tilt: float = 0.0, offset_y: int = 0) -> None:
+    def _current_frame_key(self) -> tuple[str, bool] | None:
+        if not self._action_frames:
+            return None
         frame_file = self._action_frames[self._frame_index % len(self._action_frames)]
-        directional_clip = self._action in ("walk", "dance")
-        frame = sprites.pixmap(frame_file, flipped=(not directional_clip) and self._facing < 0)
+        directional_clip = (
+            self._action in ("walk", "dance")
+            or self._action_frames is sprites.WALK_RIGHT
+            or self._action_frames is sprites.WALK_LEFT
+        )
+        return frame_file, (not directional_clip) and getattr(self, "_facing", 1) < 0
+
+    def _begin_fade(self, ms: float) -> None:
+        key = self._current_frame_key() if getattr(self, "_action_frames", None) else None
+        if key is None:
+            return
+        self._fade_from = key
+        self._fade_started = time.monotonic()
+        self._fade_ms = ms
+
+    def _fade_left(self) -> float:
+        start = getattr(self, "_fade_started", None)
+        if start is None or getattr(self, "_fade_from", None) is None:
+            return 0.0
+        done = (time.monotonic() - start) * 1000.0 / max(1.0, self._fade_ms)
+        if done >= 1.0:
+            self._fade_from = None
+            return 0.0
+        return 1.0 - done
+
+    def _paint_sprite(self, painter: QPainter, tilt: float = 0.0, offset_y: int = 0) -> None:
+        frame_file, flipped = self._current_frame_key()
+        frame = sprites.pixmap(frame_file, flipped=flipped)
         painter.save()
         if tilt:
             painter.translate(self.width() / 2, self.height() / 2)
@@ -199,6 +235,10 @@ class AnimationMixin:
         if offset_y:
             painter.translate(0, offset_y)
         painter.drawPixmap(self.rect(), frame)
+        left = self._fade_left()
+        if left > 0.0 and self._fade_from != (frame_file, flipped):
+            painter.setOpacity(left)
+            painter.drawPixmap(self.rect(), sprites.pixmap(*self._fade_from))
         painter.restore()
         self._paint_accessories(painter)
 
@@ -222,6 +262,10 @@ class AnimationMixin:
             self._draw_umbrella(painter)
         if self._playing_dead():
             self._draw_x_eyes(painter)
+        if self._action in ("phone", "check_phone"):
+            self._draw_phone(painter)
+        elif self._action in ("ball", "play_ball"):
+            self._draw_ball(painter)
         if self._celebrating():
             self._draw_confetti(painter)
         elif (
@@ -235,7 +279,8 @@ class AnimationMixin:
         painter.save()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(60, 40, 120)))
-        cx, top = w * 0.5, h * _HEAD_TOP_Y_FRAC
+        face = sprites.face_layout()
+        cx, top = w * 0.5, h * face.head_top
         brim_w, brim_h = w * 0.42, h * 0.05
         painter.drawRoundedRect(int(cx - brim_w / 2), int(top + h * 0.06), int(brim_w), int(brim_h), 3, 3)
         cap_w, cap_h = w * 0.24, h * 0.10
@@ -247,8 +292,9 @@ class AnimationMixin:
         painter.save()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(200, 40, 60)))
-        cx, cy = w * 0.5, h * 0.78
-        size = w * 0.12
+        face = sprites.face_layout()
+        cx, cy = w * 0.5, h * face.neck_y
+        size = w * 0.12 * face.feature
         left = QPolygon([
             QPoint(int(cx - size), int(cy - size * 0.6)),
             QPoint(int(cx), int(cy)),
@@ -272,7 +318,7 @@ class AnimationMixin:
         painter.setPen(QPen(QColor(30, 30, 30), max(2, int(w * 0.03))))
         painter.setBrush(Qt.NoBrush)
         band_w, band_h = w * 0.5, h * 0.35
-        cx, top = w * 0.5, h * _HEAD_TOP_Y_FRAC - h * 0.05
+        cx, top = w * 0.5, h * sprites.face_layout().head_top - h * 0.05
         painter.drawArc(int(cx - band_w / 2), int(top), int(band_w), int(band_h), 0, 180 * 16)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(30, 30, 30)))
@@ -287,9 +333,10 @@ class AnimationMixin:
         painter.save()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(20, 20, 20)))
-        cx, cy = w * 0.5, h * _FACE_EYE_Y_FRAC
-        lens_w, lens_h = w * 0.16, h * 0.09
-        gap = w * 0.04
+        face = sprites.face_layout()
+        cx, cy = w * 0.5, h * face.eye_y
+        lens_w, lens_h = w * 0.16 * face.feature, h * 0.09 * face.feature
+        gap = w * 0.04 * face.feature
         painter.drawRoundedRect(int(cx - gap / 2 - lens_w), int(cy - lens_h / 2), int(lens_w), int(lens_h), 3, 3)
         painter.drawRoundedRect(int(cx + gap / 2), int(cy - lens_h / 2), int(lens_w), int(lens_h), 3, 3)
         painter.setPen(QPen(QColor(20, 20, 20), max(1, int(w * 0.015))))
@@ -301,7 +348,7 @@ class AnimationMixin:
         painter.save()
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(QColor(40, 90, 200)))
-        cx, top = w * 0.78, h * _HEAD_TOP_Y_FRAC - h * 0.06
+        cx, top = w * 0.78, max(0.0, h * sprites.face_layout().head_top - h * 0.06)
         canopy_w, canopy_h = w * 0.42, h * 0.20
         painter.drawChord(int(cx - canopy_w / 2), int(top), int(canopy_w), int(canopy_h) * 2, 0, 180 * 16)
         painter.setPen(QPen(QColor(90, 60, 30), max(2, int(w * 0.025))))
@@ -315,35 +362,72 @@ class AnimationMixin:
         "neutral" (curious/sleepy) draws nothing, same as the fallback
         face, since it's meant to read as "no particular expression" rather
         than a fourth shape."""
+        face = sprites.face_layout()
+        talking = getattr(self, "_mouth_open", False)
+        if not talking and not face.mood_mouth:
+            return
         mood = getattr(self, "_performance_mood", None) or self.mood
-        mouth = FACE_MOUTH.get(mood, "neutral")
-        if getattr(self, "_mouth_open", False):
-            mouth = "o"
+        mouth = "o" if talking else FACE_MOUTH.get(mood, "neutral")
         if mouth == "neutral":
             return
         w, h = self.width(), self.height()
-        mouth_y_frac = 0.78 if self._action == "sitting" else _FACE_MOUTH_Y_FRAC
+        ink = QColor(*face.mouth_rgb)
+        mouth_y_frac = face.sit_mouth_y if self._action == "sitting" else face.mouth_y
         cx, cy = w * 0.5, h * mouth_y_frac
-        mw, mh = w * 0.14, h * 0.07
+        mw, mh = w * 0.14 * face.feature, h * 0.07 * face.feature
         painter.save()
         if mouth == "smile":
-            painter.setPen(QPen(QColor(20, 20, 20), max(1, int(w * 0.02))))
+            painter.setPen(QPen(ink, max(1, int(w * 0.02))))
             painter.setBrush(Qt.NoBrush)
             painter.drawArc(int(cx - mw / 2), int(cy - mh / 2), int(mw), int(mh), 200 * 16, 140 * 16)
         elif mouth == "frown":
-            painter.setPen(QPen(QColor(20, 20, 20), max(1, int(w * 0.02))))
+            painter.setPen(QPen(ink, max(1, int(w * 0.02))))
             painter.setBrush(Qt.NoBrush)
             painter.drawArc(int(cx - mw / 2), int(cy - mh / 2), int(mw), int(mh), 20 * 16, 140 * 16)
         elif mouth == "o":
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(QColor(20, 20, 20)))
-            if getattr(self, "_mouth_open", False):
+            painter.setBrush(QBrush(ink))
+            if talking:
                 level = min(max(float(getattr(self, "_mouth_level", 1.0) or 0.0), 0.0), 1.0)
-                dw = w * (0.04 + 0.025 * level)
-                dh = w * (0.025 + 0.045 * level)
+                dw = w * (0.04 + 0.025 * level) * face.feature
+                dh = w * (0.025 + 0.045 * level) * face.feature
             else:
-                dw = dh = w * 0.05
+                dw = dh = w * 0.05 * face.feature
             painter.drawEllipse(int(cx - dw / 2), int(cy - dh / 2), int(dw), int(dh))
+        painter.restore()
+
+    def _prop_x(self, frac: float) -> float:
+        return self.width() * (frac if self._facing >= 0 else 1.0 - frac)
+
+    def _draw_phone(self, painter: QPainter) -> None:
+        w, h = self.width(), self.height()
+        face = sprites.face_layout()
+        pw, ph = w * 0.11, h * 0.13
+        cx, cy = self._prop_x(face.hold_x), h * face.hold_y
+        painter.save()
+        painter.setPen(QPen(QColor(255, 255, 255), max(1, int(w * 0.012))))
+        painter.setBrush(QBrush(QColor(35, 35, 45)))
+        painter.drawRoundedRect(int(cx - pw / 2), int(cy - ph / 2), int(pw), int(ph), 3, 3)
+        glow = 150 + int(60 * math.sin(self._phase * 2.0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor(120, 190, 255, glow)))
+        inset = pw * 0.14
+        painter.drawRoundedRect(int(cx - pw / 2 + inset), int(cy - ph / 2 + inset * 1.4), int(pw - inset * 2), int(ph - inset * 3), 2, 2)
+        painter.restore()
+
+    def _draw_ball(self, painter: QPainter) -> None:
+        w, h = self.width(), self.height()
+        r = w * 0.075
+        cx = self._prop_x(0.80)
+        floor = h - r - 2
+        cy = floor - abs(math.sin(self._phase * 3.2)) * h * 0.22
+        painter.save()
+        painter.setPen(QPen(QColor(150, 30, 40), max(1, int(w * 0.012))))
+        painter.setBrush(QBrush(QColor(230, 70, 80)))
+        painter.drawEllipse(QPointF(cx, cy), r, r)
+        painter.setPen(QPen(QColor(255, 255, 255), max(1, int(w * 0.018))))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawArc(int(cx - r), int(cy - r * 0.35), int(r * 2), int(r * 0.7), 0, 180 * 16)
         painter.restore()
 
     def _draw_x_eyes(self, painter: QPainter) -> None:
@@ -354,9 +438,10 @@ class AnimationMixin:
         w, h = self.width(), self.height()
         painter.save()
         painter.setPen(QPen(QColor(20, 20, 20), max(2, int(w * 0.025))))
-        cx, cy = w * 0.5, h * _FACE_EYE_Y_FRAC
-        gap = w * 0.04
-        size = w * 0.07
+        face = sprites.face_layout()
+        cx, cy = w * 0.5, h * face.eye_y
+        gap = w * 0.04 * face.feature
+        size = w * 0.07 * face.feature
         for ex in (cx - gap / 2 - size, cx + gap / 2 + size):
             painter.drawLine(int(ex - size / 2), int(cy - size / 2), int(ex + size / 2), int(cy + size / 2))
             painter.drawLine(int(ex - size / 2), int(cy + size / 2), int(ex + size / 2), int(cy - size / 2))
@@ -599,6 +684,7 @@ class AnimationMixin:
         """
         if on_done is None and self._action == name and self._action_frames is frames:
             return
+        self._begin_fade(_FADE_ACTION_MS)
         self._action = name
         self._action_frames = frames or sprites.IDLE
         self._frame_index = 0
@@ -617,7 +703,7 @@ class AnimationMixin:
             "sim_dance": sprites.DANCE or walk,
             "stretch": sprites.STRETCH or sprites.IDLE,
             "yawn": sprites.STRETCH or sprites.SLEEPY or sprites.IDLE,
-            "wave": sprites.WAVE or sprites.IDLE,
+            "wave": sprites.gesture_clip("WAVE") or sprites.IDLE,
             "cheer": sprites.CHEER or sprites.IDLE,
             "celebrate": sprites.CHEER or sprites.IDLE,
             "jump": sprites.CHEER or sprites.IDLE,
@@ -631,11 +717,35 @@ class AnimationMixin:
             "turn_left": sprites.TURN or sprites.IDLE,
             "sim_turn_left": sprites.TURN or sprites.IDLE,
             "happy": sprites.HAPPY or sprites.IDLE,
-            "thank_you": sprites.GRATEFUL or sprites.IDLE,
+            "thank_you": sprites.gesture_clip("THANK_YOU") or sprites.IDLE,
+            "grateful": sprites.gesture_clip("GRATEFUL") or sprites.IDLE,
             "bow": sprites.BOW[-1:] if sprites.BOW else sprites.IDLE,
             "thoughtful": sprites.CURIOUS or sprites.IDLE,
-            "sad": sprites.SAD or sprites.IDLE,
-            "apology": sprites.APOLOGY or sprites.IDLE,
+            "curious": sprites.CURIOUS or sprites.IDLE,
+            "sad": sprites.gesture_clip("SAD") or sprites.IDLE,
+            "apology": sprites.gesture_clip("APOLOGY") or sprites.IDLE,
+            "tease": sprites.gesture_clip("TEASE") or sprites.IDLE,
+            "grumpy": sprites.GRUMPY or sprites.IDLE,
+            "playful": sprites.PLAYFUL or sprites.IDLE,
+            "silly": sprites.SILLY or sprites.IDLE,
+            "nervous": sprites.NERVOUS or sprites.IDLE,
+            "proud": sprites.PROUD or sprites.IDLE,
+            "shocked": sprites.SHOCKED or sprites.IDLE,
+            "surprised": sprites.SHOCKED or sprites.IDLE,
+            "ball": sprites.PLAYFUL or sprites.IDLE,
+            "play_ball": sprites.PLAYFUL or sprites.IDLE,
+            "phone": sprites.IDLE,
+            "check_phone": sprites.IDLE,
+            "balance": sprites.PLAYFUL or sprites.IDLE,
+            "sim_balance": sprites.PLAYFUL or sprites.IDLE,
+            "land": sprites.HAPPY or sprites.IDLE,
+            "land_soft": sprites.HAPPY or sprites.IDLE,
+            "sim_land_soft": sprites.HAPPY or sprites.IDLE,
+            "land_hard": sprites.SHOCKED or sprites.IDLE,
+            "sim_land_hard": sprites.SHOCKED or sprites.IDLE,
+            "sim_stumble_back": sprites.SHOCKED or sprites.IDLE,
+            "sim_stumble_side": sprites.SHOCKED or sprites.IDLE,
+            "agree": sprites.BOW or sprites.IDLE,
         }
         return mapping.get(name) or sprites.IDLE
 
@@ -832,15 +942,32 @@ class AnimationMixin:
         sprites.WALK_RIGHT/WALK_LEFT."""
         return sprites.WALK_RIGHT if self._facing >= 0 else sprites.WALK_LEFT
 
+    def _stride_frame_ms(self, duration: float) -> float:
+        moved = getattr(self, "_stride_moved_px", 0.0)
+        self._stride_moved_px = 0.0
+        speed = getattr(self, "_stride_speed", 0.0)
+        speed += (moved - speed) * _STRIDE_SMOOTHING
+        self._stride_speed = speed
+        if speed < 0.3:
+            return duration
+        stride_px = _STRIDE_PX_PER_FRAME.get(self._action, _STRIDE_WALK_PX_PER_FRAME) * self.width() / sprites.FRAME_SIZE[0]
+        low, high = _STRIDE_FRAME_MS
+        return max(low, min(high, stride_px / speed * _ANIM_TICK_MS))
+
     def _advance_animation(self) -> None:
         if not self._action_frames:
             return
         duration = _ACTION_FRAME_MS.get(self._action, 700)
+        stride = self._action in _STRIDE_ACTIONS
+        if stride:
+            duration = self._stride_frame_ms(duration)
         self._frame_elapsed_ms += _ANIM_TICK_MS
         if self._frame_elapsed_ms < duration:
             return
-        self._frame_elapsed_ms = 0.0
+        self._frame_elapsed_ms = min(self._frame_elapsed_ms - duration, duration) if stride else 0.0
         if self._frame_index + 1 < len(self._action_frames):
+            if duration >= _FADE_MIN_FRAME_MS:
+                self._begin_fade(min(_FADE_FRAME_MS, duration * 0.45))
             self._frame_index += 1
             return
         if self._on_action_done is not None:

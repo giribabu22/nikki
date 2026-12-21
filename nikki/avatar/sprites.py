@@ -27,6 +27,7 @@ startup default and the right-click Appearance > Avatar menu switches live.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -162,6 +163,46 @@ NERVOUS = _ROWS.get(21, [])
 PROUD = _ROWS.get(22, [])
 GRATEFUL = _ROWS.get(23, [])
 SHOCKED = _ROWS.get(24, [])
+
+
+STAND_INS: dict[str, str] = {
+    "WAVE": "BOW",
+    "THANK_YOU": "BOW",
+    "APOLOGY": "BOW",
+    "SAD": "BOW",
+    "GRATEFUL": "BOW",
+    "TEASE": "TURN",
+}
+
+
+def gesture_clip(attr: str) -> list[str]:
+    frames = globals().get(attr) or []
+    if frames:
+        return frames
+    stand_in = STAND_INS.get(attr)
+    return (globals().get(stand_in) or []) if stand_in else []
+
+
+@dataclass(frozen=True)
+class FaceLayout:
+    head_top: float
+    eye_y: float
+    mouth_y: float
+    sit_mouth_y: float
+    neck_y: float
+    feature: float
+    hold_x: float
+    hold_y: float
+    mood_mouth: bool
+    mouth_rgb: tuple[int, int, int]
+
+
+GENERATED_FACE = FaceLayout(head_top=0.20, eye_y=0.60, mouth_y=0.685, sit_mouth_y=0.78, neck_y=0.78, feature=1.0, hold_x=0.30, hold_y=0.74, mood_mouth=True, mouth_rgb=(20, 20, 20))
+CLASSIC_FACE = FaceLayout(head_top=0.06, eye_y=0.29, mouth_y=0.365, sit_mouth_y=0.43, neck_y=0.44, feature=0.7, hold_x=0.42, hold_y=0.50, mood_mouth=False, mouth_rgb=(150, 70, 80))
+
+
+def face_layout() -> FaceLayout:
+    return CLASSIC_FACE if _skin == BUILTIN_SKIN else GENERATED_FACE
 
 
 def pixmap(file_name: str, flipped: bool = False) -> QPixmap:

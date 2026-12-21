@@ -626,3 +626,4 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
 - **Intel Macs get their own download again.** The x86_64 macOS build ran on
   an Apple-silicon runner in 4.1.0, so only arm64 files were published. It now
   runs on `macos-15-intel` and the release has `Nikki_v4.1.1_Slim_macOS_x86_64.dmg`.
+  Intel Macs use onnxruntime 1.23.2, the last version built for them.

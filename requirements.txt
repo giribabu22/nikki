@@ -12,8 +12,7 @@ faster-whisper==1.2.1
 # (nikki/interaction/kokoro_voice.py). Its model files (~340 MB) download on
 # first use. phonemizer + espeakng-loader turn text into phonemes; both are
 # GPL-3.0 -- see THIRD_PARTY_NOTICES.md before bundling them in a build.
-onnxruntime==1.31.1; sys_platform != "darwin" or platform_machine != "x86_64"
-onnxruntime==1.23.2; sys_platform == "darwin" and platform_machine == "x86_64"
+onnxruntime==1.31.1
 tokenizers==0.22.2
 huggingface-hub==1.27.0
 phonemizer==3.6.0

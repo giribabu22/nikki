@@ -621,9 +621,9 @@ managed it once in 4, so web tasks on-device need e4b. The design is in
 - **A Windows installer on GitHub.** The release now includes
   `Nikki_Slim_Setup_v4.1.0.exe` next to the portable zip.
 
-## 2026-12-21: v4.1.1, Intel Mac build
+## 2026-12-21: v4.1.1, Apple silicon only on macOS
 
-- **Intel Macs get their own download again.** The x86_64 macOS build ran on
-  an Apple-silicon runner in 4.1.0, so only arm64 files were published. It now
-  runs on `macos-15-intel` and the release has `Nikki_v4.1.1_Slim_macOS_x86_64.dmg`.
-  Intel Macs use onnxruntime 1.23.2, the last version built for them.
+- **Intel Macs are no longer built.** The macOS build now targets Apple silicon
+  (arm64) only. GitHub's Intel runners and Homebrew are dropping Intel Macs, and
+  4.1.0 never shipped an Intel build either: its x86_64 job ran on an Apple-silicon
+  runner and published arm64 files under that name.

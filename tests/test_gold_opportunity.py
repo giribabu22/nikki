@@ -1,6 +1,7 @@
 """Tests for the Gold Opportunity analysis module."""
 
 import unittest
+from unittest import mock
 
 import pytest
 
@@ -115,7 +116,8 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertIn("drop_from_peaks", result)
         self.assertIn("moving_averages", result)
 
-        summary = gold_opportunity_summary_text()
+        with mock.patch.object(gold_opportunity, "fetch_live_hyderabad_gold_price", return_value=8123.0):
+            summary = gold_opportunity_summary_text()
         self.assertIn("Smart Buy Score is", summary)
 
 
@@ -189,7 +191,8 @@ class TestGoldOpportunity(unittest.TestCase):
         self.assertIn("72,565", calc["spoken_summary"])
 
     def test_summary_text_with_weight(self):
-        summary = gold_opportunity_summary_text(weight_grams=8.0, carat="22k")
+        with mock.patch.object(gold_opportunity, "fetch_live_hyderabad_gold_price", return_value=8123.0):
+            summary = gold_opportunity_summary_text(weight_grams=8.0, carat="22k")
         self.assertIn("8g of 22K jewellery", summary)
         self.assertIn(gold_opportunity.SIMULATION_NOTE, summary)
 
@@ -213,7 +216,8 @@ def test_a_failed_live_fetch_is_called_a_placeholder_not_presented_as_the_price(
     assert analysis["price_is_live"] is False
     assert "couldn't fetch today's live rate" in summary and "placeholder" in summary
     assert "Current Gold Price in" not in summary
-    assert gold_opportunity.SIMULATION_NOTE in summary
+    assert gold_opportunity.PLACEHOLDER_NOTE in summary
+    assert "Smart Buy Score" not in summary and gold_opportunity.SIMULATION_NOTE not in summary
 
 
 def test_the_gold_page_says_it_is_a_simulation():

@@ -11,6 +11,7 @@ Provides explicit consent management for:
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import socket
 import threading
@@ -290,7 +291,9 @@ def _notify_revoked(revoked: list[str]) -> None:
         try:
             fn(revoked)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning(
+                "permission revoke listener %s failed for %s", getattr(fn, "__qualname__", fn), revoked, exc_info=True
+            )
 
 
 def _save_permissions_locked(perms: dict[str, bool]) -> None:

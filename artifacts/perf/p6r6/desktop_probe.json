@@ -1,0 +1,44 @@
+[
+  {
+    "scenario": "6-desktop",
+    "check": "launch-via-pipeline",
+    "ok": true,
+    "evidence": "reply='Do you want me to Open an installed app or common folder? || Opening calculator.' pids=[27624] window=Calculator"
+  },
+  {
+    "scenario": "6-desktop",
+    "check": "interact-and-verify-final-ui-state",
+    "ok": false,
+    "evidence": "steps=[('Clear', False, False, \"I'm not set up to work inside Applicationframehost yet. Add applicationframehost to NIKKI_UI_APPS if you want me to.\"), ('Seven', False, False, \"I'm not set up to work inside Applicationframehost yet. Add applicationframehost to NIKKI_UI_APPS if you want me to.\"), ('Plus', False, False, \"I'm not set up to work inside Applicationframehost yet. Add applicationframehost to NIKKI_UI_APPS if you want me to.\"), ('Five', False, False, \"I'm not set up to work inside Applicationframehost yet. Add applicationframehost to NIKKI_UI_APPS if you want me to.\"), ('Equals', Fals"
+  },
+  {
+    "scenario": "8-permission-denial",
+    "check": "click-refused-when-win_control-off",
+    "ok": false,
+    "evidence": "click_ok=False message='Permission to control Windows OS windows has not been granted. You can enable it in the Nikki Control Hub.' display_after='Read Display is 0.'"
+  },
+  {
+    "scenario": "8-permission-denial",
+    "check": "spoken-click-refused-and-explained",
+    "ok": false,
+    "evidence": "reply=\"I don't have permission to do that. You can turn on 'Control app windows' in the Nikki Hub.\" display_after='Read Display is 0.'"
+  },
+  {
+    "scenario": "7-observe-not-assume",
+    "check": "missing-control-reported-not-claimed",
+    "ok": true,
+    "evidence": "ok=False message=\"I'm not set up to work inside Applicationframehost yet. Add applicationframehost to NIKKI_UI_APPS if you want me to.\""
+  },
+  {
+    "scenario": "7-observe-not-assume",
+    "check": "close-verified-by-observation",
+    "ok": true,
+    "evidence": "result={'app': 'calculator', 'delivered': True, 'closed': True, 'verified': True, 'evidence': 'Window closed.'} window_gone=True"
+  },
+  {
+    "scenario": "cleanup",
+    "check": "calculator-processes-terminated",
+    "ok": true,
+    "evidence": "started_by_probe_still_running=[]"
+  }
+]

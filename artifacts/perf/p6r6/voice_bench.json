@@ -1,0 +1,98 @@
+Nikki: using the Kokoro voice
+Nikki: speech recognition is local (small on cpu, loaded in 21.3s)
+{
+ "host_logical_cpus": 20,
+ "baseline": {
+  "rss_mb": 22.8,
+  "private_mb": 13.8
+ },
+ "after_import": {
+  "rss_mb": 48.7,
+  "private_mb": 643.3
+ },
+ "kokoro_files_present": true,
+ "devices": {
+  "outputs": 23,
+  "inputs": 15,
+  "default": [
+   1,
+   4
+  ],
+  "stt_list_microphones": 12
+ },
+ "kokoro_load": {
+  "seconds": 7.746,
+  "cpu_pct_of_host": 6.4,
+  "rss_mb": 465.4,
+  "private_mb": 1076.6
+ },
+ "kokoro_synthesis": [
+  {
+   "chars": 58,
+   "seconds": 4.353,
+   "audio_s": 3.22,
+   "rtf": 1.351,
+   "cpu_pct_of_host": 14.0
+  },
+  {
+   "chars": 43,
+   "seconds": 7.096,
+   "audio_s": 2.41,
+   "rtf": 2.944,
+   "cpu_pct_of_host": 8.5
+  },
+  {
+   "chars": 63,
+   "seconds": 9.819,
+   "audio_s": 3.46,
+   "rtf": 2.841,
+   "cpu_pct_of_host": 10.8
+  }
+ ],
+ "kokoro_peak": {
+  "rss_mb": 519.3,
+  "private_mb": 1144.1
+ },
+ "kokoro_unloaded": true,
+ "after_kokoro_unload": {
+  "rss_mb": 91.1,
+  "private_mb": 670.1
+ },
+ "stt_model": "small",
+ "whisper_load": {
+  "seconds": 28.61,
+  "cpu_pct_of_host": 6.3,
+  "loaded": true,
+  "rss_mb": 449.1,
+  "private_mb": 3017.3
+ },
+ "whisper_transcribe": {
+  "audio_s": 3.22,
+  "reference": "Good morning. Your stand-up meeting starts in ten minutes.",
+  "passes": [
+   {
+    "seconds": 14.184,
+    "cpu_pct_of_host": 11.1,
+    "text": "Good morning. Your stand-up meeting starts in 10 minutes."
+   },
+   {
+    "seconds": 12.251,
+    "cpu_pct_of_host": 12.4,
+    "text": "Good morning. Your stand-up meeting starts in 10 minutes."
+   }
+  ]
+ },
+ "whisper_peak": {
+  "rss_mb": 449.0,
+  "private_mb": 3016.3
+ },
+ "whisper_unloaded": true,
+ "after_whisper_unload": {
+  "rss_mb": 145.5,
+  "private_mb": 827.4
+ },
+ "idle_unload_defaults_s": {
+  "tts": 1200.0,
+  "stt": 900.0
+ }
+}

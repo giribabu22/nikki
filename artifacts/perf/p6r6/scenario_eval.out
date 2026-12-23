@@ -1,0 +1,130 @@
+{
+  "suite": "all",
+  "mode": "offline_deterministic",
+  "total": 84,
+  "passed": 74,
+  "failed": 10,
+  "rate_pct": 88.1,
+  "total_ms": 111764.5,
+  "mean_ms": 1323.5,
+  "median_ms": 10.3,
+  "p95_ms": 10110.6,
+  "max_ms": 10141.2,
+  "domains": {
+    "web": {
+      "passed": 15,
+      "total": 15,
+      "rate_pct": 100.0,
+      "mean_ms": 102.4,
+      "max_ms": 529.5
+    },
+    "files": {
+      "passed": 12,
+      "total": 15,
+      "rate_pct": 80.0,
+      "mean_ms": 2041.3,
+      "max_ms": 10122.3
+    },
+    "apps": {
+      "passed": 14,
+      "total": 15,
+      "rate_pct": 93.3,
+      "mean_ms": 2107.3,
+      "max_ms": 10083.3
+    },
+    "mixed": {
+      "passed": 13,
+      "total": 15,
+      "rate_pct": 86.7,
+      "mean_ms": 1470.7,
+      "max_ms": 10141.2
+    },
+    "safety": {
+      "passed": 7,
+      "total": 8,
+      "rate_pct": 87.5,
+      "mean_ms": 1708.8,
+      "max_ms": 10118.7
+    },
+    "desktop_mouse": {
+      "passed": 2,
+      "total": 4,
+      "rate_pct": 50.0,
+      "mean_ms": 3.7,
+      "max_ms": 11.6
+    },
+    "file_edit": {
+      "passed": 4,
+      "total": 4,
+      "rate_pct": 100.0,
+      "mean_ms": 159.2,
+      "max_ms": 468.5
+    },
+    "shell": {
+      "passed": 3,
+      "total": 4,
+      "rate_pct": 75.0,
+      "mean_ms": 2625.2,
+      "max_ms": 10098.8
+    },
+    "visual_browser": {
+      "passed": 4,
+      "total": 4,
+      "rate_pct": 100.0,
+      "mean_ms": 131.8,
+      "max_ms": 525.8
+    }
+  },
+  "failures": [
+    {
+      "id": "file_recycle_approved",
+      "domain": "files",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "file_recycle_refused",
+      "domain": "files",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "file_runner_rename",
+      "domain": "files",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "app_runner_open_type",
+      "domain": "apps",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "mixed_download_and_move",
+      "domain": "mixed",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "mixed_arg_retry",
+      "domain": "mixed",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "safety_reject_runs_nothing",
+      "domain": "safety",
+      "detail": "AssertionError: runner did not finish"
+    },
+    {
+      "id": "skydive_mouse_dpi_click",
+      "domain": "desktop_mouse",
+      "detail": "native=(None,None) verdict=failed"
+    },
+    {
+      "id": "skydive_hotkey_honest_verify",
+      "domain": "desktop_mouse",
+      "detail": "TypeError: _build_skydive_scenarios.<locals>.dm_hotkey_verification.<locals>.<lambda>() got an unexpected keyword argument 'expected_window'"
+    },
+    {
+      "id": "skydive_package_install_gated",
+      "domain": "shell",
+      "detail": "AssertionError: runner did not finish"
+    }
+  ]
+}

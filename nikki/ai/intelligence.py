@@ -45,6 +45,11 @@ _OFFLINE_STARTING_LINES = [
     "My on-device brain is loading into memory right now. Hang tight for a few seconds!",
 ]
 
+_OFFLINE_FAILED_LINES = [
+    "My local brain failed to start, so I can't think through that right now. Restarting it from Settings, AI usually helps.",
+    "My on-device model stopped and isn't coming back on its own, so I can't answer that yet. Try restarting it from Settings, AI.",
+]
+
 _OFFLINE_DISABLED_LINES = [
     "My local brain is offline right now, so I can't think through that just yet.",
     "I'm running in offline mode and my local model isn't active right now.",
@@ -328,8 +333,9 @@ class ProactiveSpeech(str):
 def honest_offline_response(state: Any = None) -> ConversationalResponse:
     """Generate an honest, natural offline status response instead of canned fake smalltalk."""
     evaluator = get_quality_evaluator(state)
-    is_starting = local_brain.enabled() and not local_brain.ready()
-    pool = _OFFLINE_STARTING_LINES if is_starting else _OFFLINE_DISABLED_LINES
+    has_failed = local_brain.failed()
+    is_starting = local_brain.enabled() and not local_brain.ready() and not has_failed
+    pool = _OFFLINE_STARTING_LINES if is_starting else (_OFFLINE_FAILED_LINES if has_failed else _OFFLINE_DISABLED_LINES)
     speech = evaluator.pick_fresh(pool)
     emotion = "curious" if is_starting else "sleepy"
     body = "stretch" if is_starting else "turn"

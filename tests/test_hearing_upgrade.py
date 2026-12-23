@@ -91,3 +91,54 @@ def test_each_listen_starts_from_the_quiet_room_threshold(monkeypatch):
     monkeypatch.setattr(stt.audio_duck, "enabled", lambda: False)
     assert stt.listen(timeout=0.1) is None
     assert seen["threshold"] == 120.0
+
+
+def _listen_volume_during(monkeypatch, tmp_path, **listen_kwargs):
+    spotify = _Volume(0.8)
+    _fake_audio(monkeypatch, tmp_path, [("Spotify.exe", spotify)])
+    seen = {}
+
+    class _Mic:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_listen(source, phrase_time_limit=None, timeout=None):
+        seen["level"] = spotify.level
+        raise stt.sr.WaitTimeoutError()
+
+    monkeypatch.setattr(stt.permissions, "is_granted", lambda _name: True)
+    monkeypatch.setattr(stt.windows_privacy, "is_blocked", lambda _what: False)
+    monkeypatch.setattr(stt, "_microphone", lambda: _Mic())
+    monkeypatch.setattr(stt._recognizer, "listen", fake_listen)
+    assert stt.listen(timeout=0.1, **listen_kwargs) is None
+    return seen["level"], spotify.level
+
+
+def test_foreground_listen_ducks_other_apps(monkeypatch, tmp_path):
+    during, after = _listen_volume_during(monkeypatch, tmp_path)
+    assert during == 0.8 * audio_duck.DUCK_LEVEL
+    assert after == 0.8
+
+
+def test_wake_word_listen_leaves_other_apps_alone(monkeypatch, tmp_path):
+    during, after = _listen_volume_during(monkeypatch, tmp_path, require_wake_word=True, duck=False)
+    assert during == 0.8
+    assert after == 0.8
+
+
+def test_wake_word_monitor_listens_without_ducking(monkeypatch):
+    calls = []
+
+    def fake_listen(**kwargs):
+        calls.append(kwargs)
+        monitor._stop.set()
+        return None
+
+    monkeypatch.setattr(stt, "listen", fake_listen)
+    monitor = stt.WakeWordMonitor(lambda _text: None)
+    monitor._run()
+    assert calls and calls[0]["duck"] is False
+    assert calls[0]["require_wake_word"] is True

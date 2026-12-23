@@ -27,6 +27,7 @@ import sys
 import sysconfig
 import threading
 import time
+from contextlib import nullcontext
 from typing import Any
 
 import numpy as np
@@ -1203,7 +1204,7 @@ class WakeWordMonitor:
                 if self._listen_fn is not None:
                     heard = self._listen_fn()
                 else:
-                    heard = listen(phrase_time_limit=4.0, timeout=0.8, require_wake_word=True)
+                    heard = listen(phrase_time_limit=4.0, timeout=0.8, require_wake_word=True, duck=False)
             except Exception:
                 heard = None
             finally:
@@ -1219,7 +1220,7 @@ class WakeWordMonitor:
 
 
 def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: float | None = None, source=None,
-           require_wake_word: bool = False) -> str | None:
+           require_wake_word: bool = False, duck: bool = True) -> str | None:
     """Listen on the configured microphone and return recognized text, or
     None (see last_status for why).
 
@@ -1245,6 +1246,10 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
     `source` replaces the microphone for this one listen -- the barge-in
     listener's audio (voice_interrupt.HandoffSource), which starts with
     what you said while she was still talking.
+
+    `duck` lowers other apps' sound while the mic is open. The background
+    wake-word monitor passes False: it reopens the mic every second, and
+    ducking each time made laptop sound pump low and high all day.
     """
     global last_status, last_confidence, last_avg_logprob
     last_status = None
@@ -1266,7 +1271,7 @@ def listen(phrase_time_limit: float = 4, timeout: float = 5, pause_threshold: fl
             _recognizer.energy_threshold = _baseline_threshold
         try:
             try:
-                with audio_duck.ducked(), (source if source is not None else _microphone()) as mic:
+                with (audio_duck.ducked() if duck else nullcontext()), (source if source is not None else _microphone()) as mic:
                     if getattr(mic, "stream", None) is not None:
                         mic.stream = _CancellableStream(mic.stream, _cancel_requested, _finish_requested)
                     audio = _recognizer.listen(mic, phrase_time_limit=phrase_time_limit, timeout=timeout)

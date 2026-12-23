@@ -127,6 +127,8 @@ class AnimationMixin:
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
 
         avatar_3d_ready = self._avatar_3d is not None and getattr(self._avatar_3d, "scene_ready", True)
+        if self._avatar_3d is not None and not avatar_3d_ready:
+            return
         self._paint_hand_play_marker(painter)
         if avatar_3d_ready and self._drag_offset is None and not self._falling:
             self._paint_ground_shadow(painter)

@@ -8,15 +8,15 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBox
 from nikki.ui.ui_rows import ExpandRow, LinkRow, Row, phrase_label, regroup, search_field, section
 
 TRY_SKYDIVE = (
-    ("screen", "blue", "Open Calculator and calculate 7 times 8", "Try a desktop task."),
-    ("screen", "teal", "Draw a circle around the search button", "Highlight a target without clicking."),
-    ("screen", "teal", "Draw an arrow pointing to the toolbar", "Point to a control."),
-    ("tasks", "teal", "Show a checklist to review settings and save changes", "Show steps on screen."),
-    ("palette", "teal", "Set overlay text color to yellow", "Change the coaching overlay color."),
-    ("flash", "green", "Set agent cursor speed to slow", "Watch the pointer at a slower speed."),
-    ("restart", "purple", "Undo last action", "Undo the last supported change."),
-    ("tasks", "blue", "Redirect the current task to Calculator", "Steer a running task."),
-    ("screen", "blue", "Show a text overlay that says Watch the floating task HUD", "Follow progress in the floating HUD."),
+    ("window", "blue", "Open Calculator", "Opens the app. Try the next two on it."),
+    ("window", "teal", "Snap Calculator to the left", "Moves its window to the left half of the screen."),
+    ("window", "teal", "Close Calculator", "Closes its window."),
+    ("screen", "blue", "Take a screenshot", "Saves a picture of your screen."),
+    ("speaker", "green", "Volume up", "Turns your PC's sound up a step. “Volume down” turns it down."),
+    ("flash", "orange", "Set brightness to 60", "Changes your screen brightness."),
+    ("palette", "teal", "Set overlay text color to yellow", "Changes the colour of the hints she shows on screen."),
+    ("flash", "green", "Set agent cursor speed to slow", "Her pointer moves slower during desktop tasks."),
+    ("screen", "grey", "Clear the overlay", "Removes any hints she has drawn on screen."),
 )
 
 
@@ -213,7 +213,8 @@ class _Block:
         for widget, text, phrases in self.rows:
             if not query:
                 for label, _ in phrases:
-                    label.show()
+                    if label is not None:
+                        label.show()
                 widget.setVisible(True)
                 if isinstance(widget, ExpandRow):
                     widget.set_open(False)
@@ -224,9 +225,12 @@ class _Block:
                 continue
             title_hit = query in text
             hits = [query in p for _, p in phrases]
-            for (label, _), hit in zip(phrases, hits):
-                label.setVisible(title_hit or hit)
             visible = title_hit or any(hits)
+            if visible and hasattr(widget, "fill"):
+                widget.fill()
+            for (label, _), hit in zip(phrases, hits):
+                if label is not None:
+                    label.setVisible(title_hit or hit)
             widget.setVisible(visible)
             if isinstance(widget, ExpandRow):
                 widget.set_open(visible)
@@ -255,12 +259,19 @@ def _expand(icon: str, tone: str, title: str, lines: list[str], count_word: str,
             on_try=None) -> tuple[ExpandRow, list]:
     sub = f"{len(lines)} {count_word}" if count_word else ""
     row = ExpandRow(icon, tone, title, sub)
-    phrases = []
-    for line in lines:
-        phrase, note = split_phrase(line)
-        widget = _phrase_line(phrase, note, on_try)
-        row.body_layout.addWidget(widget)
-        phrases.append((widget, f"{phrase} {note}".lower()))
+    entries = [split_phrase(line) for line in lines]
+    phrases: list = [(None, f"{phrase} {note}".lower()) for phrase, note in entries]
+
+    def fill() -> None:
+        if row.body_layout.count():
+            return
+        for i, (phrase, note) in enumerate(entries):
+            widget = _phrase_line(phrase, note, on_try)
+            row.body_layout.addWidget(widget)
+            phrases[i] = (widget, phrases[i][1])
+
+    row.fill = fill
+    row.toggled.connect(lambda on: fill() if on else None)
     return row, phrases
 
 

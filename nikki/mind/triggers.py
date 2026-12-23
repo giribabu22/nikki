@@ -630,8 +630,10 @@ def propose_logged(state, kind: str, text: str, urgency: float, ttl_s: float, ev
     if queue is None:
         return False
     stamp = time.time() if now is None else now
-    guards_ok, guard_reason = orchestrator.proactive_guards_ok(state, stamp, allow_during_focus=False)
-    if not guards_ok and (guard_reason != "quiet_hours" or now is not None):
+    guards_ok, _guard_reason = orchestrator.proactive_guards_ok(
+        state, stamp, allow_during_focus=False, ignore_quiet_hours=now is None
+    )
+    if not guards_ok:
         return False
     log = getattr(state, "suggestions", None)
     data: dict = {}

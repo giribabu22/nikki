@@ -27,6 +27,8 @@ HISTORY_FILE = DATA_DIR / "gold_price_history.json"
 
 BASELINE_PRICE = 8450.0
 
+PLACEHOLDER_NOTE = "Without a live rate I won't give a buy score or buying advice."
+
 SIMULATION_NOTE = (
     "Only the price itself is live; the history behind the trend and score is simulated, "
     "so this isn't real buying advice."
@@ -911,14 +913,21 @@ def gold_opportunity_summary_text(
 
     if analysis["price_is_live"]:
         text = f"Current Gold Price in {loc} ({car.upper()}) is {sym}{p}{suf}. "
-    elif analysis.get("live_blocked"):
-        from nikki.companion.info import lookup_off_line
-
-        text = f"{lookup_off_line('Live gold rates', 'are')} {sym}{p}{suf} is only a placeholder. "
     else:
-        text = (
-            f"I couldn't fetch today's live rate in {loc}, so {sym}{p}{suf} is only a placeholder. "
-        )
+        if analysis.get("live_blocked"):
+            from nikki.companion.info import lookup_off_line
+
+            text = f"{lookup_off_line('Live gold rates', 'are')} {sym}{p}{suf} is only a placeholder."
+        else:
+            text = f"I couldn't fetch today's live rate in {loc}, so {sym}{p}{suf} is only a placeholder."
+        if weight_grams is not None:
+            tot = analysis.get("purchase_calculation", {}).get("grand_total")
+            if tot:
+                text += (
+                    f" At that placeholder rate, {weight_grams:g}g of {car.upper()} jewellery with making & GST"
+                    f" would be about {sym}{tot:,.0f}."
+                )
+        return f"{text} {PLACEHOLDER_NOTE}"
     if drop_pct > 0:
         text += f"It dropped {drop_pct}% in the last 24 hours. "
     text += f"30-day low is {sym}{low_30d}{suf}. "
@@ -990,7 +999,7 @@ class GoldWatcher:
         )
         self._last_analysis = analysis
 
-        if analysis.get("has_active_alerts"):
+        if analysis.get("has_active_alerts") and analysis.get("price_is_live"):
             alerts = analysis.get("notifications", [])
             if self._bus is not None:
                 self._bus.publish("gold_alert", analysis=analysis, alerts=alerts)

@@ -103,6 +103,18 @@ def ready() -> bool:
     return enabled() and _ready.is_set()
 
 
+def failed() -> bool:
+    """True only on evidence the local brain cannot come up: its start
+    failed, or the server process Nikki launched has exited."""
+    if not enabled() or _ready.is_set():
+        return False
+    if lifecycle.get("local_model").state == State.FAILED:
+        return True
+    with _lock:
+        proc = _process
+    return proc is not None and proc.poll() is not None
+
+
 def mark_unhealthy() -> None:
     """A request to the server just failed at the transport level: stop
     routing to it until the next health check says otherwise."""

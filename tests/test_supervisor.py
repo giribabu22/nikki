@@ -70,6 +70,49 @@ def test_a_crash_restarts_her_and_tells_the_child_who_watches(logged):
     assert logged == ["Nikki crashed (0xC0000374) after 12.0 min; restarting (1/5)"]
 
 
+@pytest.mark.parametrize("code", [0xFFFFFFFF, -1, 0xCFFFFFFF, -805306369, 0xC000013A])
+def test_being_ended_from_outside_is_not_a_crash(code):
+    assert not supervisor.is_crash(code)
+
+
+def test_end_task_from_the_taskbar_is_not_undone(logged):
+    clock = _Clock()
+    spawn, calls = _spawner([0xCFFFFFFF], clock)
+    supervisor.run(spawn=spawn, clock=clock, sleep=lambda s: None)
+    assert len(calls) == 1
+    assert logged == []
+
+
+def test_a_crash_after_quit_was_chosen_is_not_restarted(logged, monkeypatch):
+    clock = _Clock()
+    calls = []
+
+    def spawn(cmd, env):
+        calls.append(env)
+        monkeypatch.setenv(supervisor.ENV_QUIT_MARKER, env[supervisor.ENV_QUIT_MARKER])
+        supervisor.note_quit()
+        return 0xC0000005
+
+    supervisor.run(spawn=spawn, clock=clock, sleep=lambda s: None)
+    assert len(calls) == 1
+
+
+def test_choosing_quit_marks_it_before_the_shutdown_starts(monkeypatch):
+    from types import SimpleNamespace
+
+    from nikki.ui import ui_menu
+
+    order = []
+    monkeypatch.setattr(supervisor, "note_quit", lambda: order.append("marked"))
+    monkeypatch.setattr(ui_menu.QApplication, "quit", staticmethod(lambda: order.append("qt quit")))
+    monkeypatch.setattr(ui_menu.threading, "Thread", lambda *a, **k: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr("nikki.ai.local_brain.stop", lambda: None)
+    stub = SimpleNamespace(hide=lambda: order.append("hide"), worker=SimpleNamespace(submit_quit=lambda: order.append("worker")))
+    ui_menu.MenuMixin._do_app_exit(stub)
+    assert order[0] == "marked"
+    assert "qt quit" in order
+
+
 def test_end_task_from_task_manager_is_not_undone(logged):
     clock = _Clock()
     spawn, calls = _spawner([1], clock)

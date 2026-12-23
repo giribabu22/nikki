@@ -49,6 +49,12 @@ _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\b(?:remove-item|ri)\b[^\n;&|]*-recurse[^\n;&|]*(?:[a-z]:\\(?:\s|$|\*)|\\windows\b|\\system32\b)",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"(?:^|[;&|(\s])(?:remove-item|ri|rm|del|erase|rd|rmdir)\b[^\n;&|]*?(?:\s|['\"])"
+        r"(?:[a-z]:[\\/]+users(?:[\\/]+[^\\/\s'\";&|]+)?|~|\$home|\$env:userprofile|%userprofile%"
+        r"|[a-z]:[\\/]+program\s*files(?:\s*\(x86\))?)[\\/]*\*?['\"]?(?=\s|$|[;&|)])",
+        re.IGNORECASE,
+    ),
     # Disk format / partitioning / boot configuration / shadow copy deletion
     re.compile(
         r"(?:^|[;&|]\s*|cmd(?:\.exe)?\s+/c\s+)format(?:\.com|\.exe)?(?:\s+[a-z]:|\s+/[a-z]|\s*$)",

@@ -1,0 +1,41 @@
+{
+ "files": {
+  "teal": [
+   "conversation.jsonl",
+   "nikki.db",
+   "history\\history.txt",
+   "history\\history_dated.jsonl",
+   "history\\word_frequency.json",
+   "journal\\2026-12-24.jsonl"
+  ],
+  "green": [
+   "conversation.jsonl",
+   "nikki.db",
+   "history\\history.txt",
+   "history\\history_dated.jsonl",
+   "history\\word_frequency.json",
+   "journal\\2026-12-24.jsonl"
+  ],
+  "hunter2swordfish": [
+   "conversation.jsonl",
+   "nikki.db",
+   "history\\history.txt",
+   "history\\history_dated.jsonl",
+   "history\\word_frequency.json"
+  ]
+ },
+ "live_rows": {
+  "teal": [
+   "nikki.db:memories_fts_data=1",
+   "nikki.db:audit_log=6"
+  ],
+  "green": [
+   "nikki.db:memories_fts_data=1",
+   "nikki.db:audit_log=3"
+  ],
+  "hunter2swordfish": [
+   "nikki.db:memories_fts_data=1",
+   "nikki.db:audit_log=3"
+  ]
+ }
+}

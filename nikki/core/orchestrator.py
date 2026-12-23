@@ -298,12 +298,14 @@ def _speak_with_reason(state: Any, text: str, *, reason: str, source: str) -> No
     (say if callable(say) else tts.say)(text)
 
 
-def proactive_guards_ok(state: Any, now: float | None = None, *, allow_during_focus: bool = False) -> tuple[bool, str]:
+def proactive_guards_ok(
+    state: Any, now: float | None = None, *, allow_during_focus: bool = False, ignore_quiet_hours: bool = False
+) -> tuple[bool, str]:
     """Check quiet-hours, mute, meeting, presence, and focus guards before any
     proactive Mind workflow launches."""
     stamp = time.time() if now is None else now
     dt = datetime.fromtimestamp(stamp)
-    if 0 <= dt.hour < 6:
+    if 0 <= dt.hour < 6 and not ignore_quiet_hours:
         return False, "quiet_hours"
     if state is None:
         return True, ""

@@ -657,9 +657,17 @@ _LIGHT_VOICE = _wants_light_voice()
 _KOKORO_VOICE = kokoro_voice.wanted()
 
 
+def _playback_available() -> bool:
+    try:
+        return importlib.util.find_spec("sounddevice") is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def voice_available() -> bool:
-    """Is there any voice to speak with -- Kokoro, OmniVoice or the light one?"""
-    return _KOKORO_VOICE or _HAS_OMNIVOICE or _LIGHT_VOICE
+    """Is there any voice to speak with -- Kokoro, OmniVoice or the light one --
+    and an audio output module to play it through?"""
+    return bool(_KOKORO_VOICE or _HAS_OMNIVOICE or _LIGHT_VOICE) and _playback_available()
 
 
 def voice_backend() -> str:

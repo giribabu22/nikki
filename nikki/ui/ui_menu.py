@@ -31,7 +31,7 @@ from nikki.ai import character, llm, mood_weighting, social_awareness
 from nikki.automation import ui_automation, ui_policy
 from nikki.avatar import animation_registry, signature_behaviors, sprites
 from nikki.companion import dev_watch, info, notifications
-from nikki.core import config, crash_reporter, debug_log, latency, permissions, resources, settings, single_instance, updater, version
+from nikki.core import config, crash_reporter, debug_log, latency, permissions, resources, settings, single_instance, supervisor, updater, version
 from nikki.interaction import face_auth, tts
 from nikki.perception import presence
 from nikki.core.config import AUTH_REQUIRED, HOME_LOCATION
@@ -922,6 +922,7 @@ class MenuMixin:
 
     def _do_app_exit(self) -> None:
         """Clean shutdown of all UI and background subsystems followed by process exit."""
+        supervisor.note_quit()
         try:
             if hasattr(self, "_talk_hotkey") and self._talk_hotkey:
                 self._talk_hotkey.stop()
@@ -960,6 +961,7 @@ class MenuMixin:
         if self._farewell_started:
             return
         self._farewell_started = True
+        supervisor.note_quit()
 
         visible = self.isVisible() or (getattr(self, "_avatar_3d_view", None) and self._avatar_3d_view.isVisible())
         if visible:

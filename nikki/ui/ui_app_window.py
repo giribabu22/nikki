@@ -2677,6 +2677,9 @@ class NikkiAppWindow(QMainWindow):
 
     def _on_quit_app(self) -> None:
         """Trigger complete exit of Nikki."""
+        from nikki.core import supervisor
+
+        supervisor.note_quit()
         if hasattr(self, "_companion") and self._companion:
             self._companion.request_quit()
         else:

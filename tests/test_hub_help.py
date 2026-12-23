@@ -94,9 +94,37 @@ def test_new_features_have_a_try_button_that_sends_them():
     win.deleteLater()
 
 
+def test_phrase_lines_are_built_only_when_a_section_opens():
+    win = _window()
+    page = _help_page(win)
+    rows = page.findChildren(ExpandRow)
+    assert rows and all(row.body_layout.count() == 0 for row in rows)
+    rows[0].set_open(True)
+    assert rows[0].body_layout.count() > 0
+    win.deleteLater()
+
+
+def test_every_one_click_example_starts_a_real_action():
+    from nikki.agent import intents as agent_intents
+    from nikki.automation import route_preview
+
+    chat_examples = {ui_hub_help.NEW_IN_NIKKI[1][2]}
+    for group in (ui_hub_help.NEW_IN_NIKKI, ui_hub_help.TRY_SAYING, ui_hub_help.TRY_SKYDIVE):
+        for _icon, _tone, prompt, _note in group:
+            if prompt in chat_examples:
+                continue
+            if agent_intents.match_quick_control(prompt.lower()) is not None:
+                continue
+            route = route_preview.preview(prompt, ai=False)
+            assert route.stage != "fallback", f"{prompt!r} starts nothing without the AI"
+            assert route.detail != "WEB_SEARCH" or "search" in prompt.lower(), f"{prompt!r} becomes a web search"
+
+
 def test_every_phrase_has_a_try_that_fills_the_chat_box():
     win = _window()
     page = _help_page(win)
+    for row in page.findChildren(ExpandRow):
+        row.set_open(True)
     buttons = {b.accessibleName(): b for b in page.findChildren(QPushButton)}
     for _title, lines in commands.HELP_SECTIONS:
         for line in lines:

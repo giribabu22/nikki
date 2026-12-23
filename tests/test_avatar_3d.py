@@ -429,3 +429,59 @@ def test_desktop_scene_camera_framing_preserves_scale_across_models():
     robot_text = (avatar_3d.SCENE_DIR / "robot" / "RobotDesktopScene.qml").read_text(encoding="utf-8")
     assert "compactDistance: 8.52" in robot_text
 
+
+
+def _painted_parts(scene_ready):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from nikki.avatar.ui_animation import AnimationMixin
+
+    QApplication.instance() or QApplication([])
+    drawn = []
+
+    class _Pet(AnimationMixin, QWidget):
+        status = "idle"
+        _use_sprites = True
+        _action_frames = [object()]
+        _drag_offset = None
+        _falling = False
+        _facing = 1
+
+        def _paint_hand_play_marker(self, _p):
+            drawn.append("marker")
+
+        def _paint_ground_shadow(self, _p):
+            drawn.append("shadow")
+
+        def _paint_sprite(self, _p, **_k):
+            drawn.append("2d sprite")
+
+        def _playing_dead(self):
+            return False
+
+        def _bounce_offset(self):
+            return 0
+
+        def _celebrating(self):
+            return False
+
+    pet = _Pet()
+    pet._avatar_3d = SimpleNamespace(scene_ready=scene_ready) if scene_ready is not None else None
+    pet.resize(96, 104)
+    pet.grab()
+    return drawn
+
+
+def test_no_2d_sprite_flashes_while_the_3d_model_loads():
+    assert "2d sprite" not in _painted_parts(scene_ready=False)
+    assert _painted_parts(scene_ready=False) == []
+
+
+def test_2d_sprite_still_draws_when_there_is_no_3d_model():
+    assert "2d sprite" in _painted_parts(scene_ready=None)
+
+
+def test_ready_3d_model_does_not_draw_the_2d_sprite():
+    assert "2d sprite" not in _painted_parts(scene_ready=True)

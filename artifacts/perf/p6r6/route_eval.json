@@ -1,0 +1,25 @@
+{
+ "router_model": "qwen2.5:7b-instruct",
+ "runs": {
+  "labelled_ai": {
+   "cases": 73,
+   "ok": 73,
+   "accuracy": 1.0,
+   "elapsed_s": 0.1,
+   "failures": [],
+   "summary": "routing: 73/73 correct (100%), 0 missed commands, 0 false triggers"
+  },
+  "labelled_no_ai": {
+   "cases": 73,
+   "ok": 71,
+   "accuracy": 0.9726,
+   "elapsed_s": 0.1,
+   "failures": [
+    "I created a new project yesterday | expect=free | got=did_you_mean:create a new project called",
+    "what are you doing | expect=free | got=did_you_mean:what can you do"
+   ],
+   "summary": "routing: 71/73 correct (97%), 0 missed commands, 2 false triggers\n  false  'I created a new project yesterday': wanted free, got did_you_mean:create a new project called\n  false  'what are you doing': wanted free, got did_you_mean:what can you do"
+  }
+ },
+ "data_dir": "C:\\Users\\durga\\AppData\\Local\\Temp\\p6r6-route-xdvk4mj_\\data"
+}

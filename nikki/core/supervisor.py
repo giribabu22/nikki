@@ -16,12 +16,14 @@ MAX_RESTARTS = 5
 WINDOW_S = 30 * 60
 PAUSE_S = 3.0
 _ABORT_CODES = {3}
+_ENDED_FROM_OUTSIDE = {0xFFFFFFFF, 0xCFFFFFFF, 0xC000013A}
 
 
 def is_crash(code: int) -> bool:
     if code in _ABORT_CODES:
         return True
-    return (code & 0xFFFFFFFF) >= 0xC0000000
+    status = code & 0xFFFFFFFF
+    return status >= 0xC0000000 and status not in _ENDED_FROM_OUTSIDE
 
 
 def describe(code: int) -> str:

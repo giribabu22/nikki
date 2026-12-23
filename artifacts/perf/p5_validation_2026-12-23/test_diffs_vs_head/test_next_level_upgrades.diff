@@ -1,0 +1,13 @@
+diff --git a/tests/test_next_level_upgrades.py b/tests/test_next_level_upgrades.py
+index 7faf0c32..ca975851 100644
+--- a/tests/test_next_level_upgrades.py
++++ b/tests/test_next_level_upgrades.py
+@@ -159,6 +159,8 @@ def test_app_window_next_level_controls(monkeypatch, tmp_path):
+ 
+     app = QApplication.instance() or QApplication([])
+     win = NikkiAppWindow()
++    win.tabs.setCurrentIndex(2)
++    win.tabs.setCurrentIndex(3)
+ 
+     idx_hybrid = win._llm_backend_combo.findData("hybrid")
+     idx_bal = win._response_length_combo.findData("balanced")

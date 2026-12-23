@@ -48,6 +48,7 @@ def test_devices_tab_offers_a_speaker_choice(monkeypatch):
     chosen = []
     monkeypatch.setattr(tts, "set_output_device", lambda target: chosen.append(target) or True)
     win = _window()
+    win.tabs.setCurrentIndex(1)
     win._refresh_speaker_devices()
     assert win._speaker_combo.findData("Headphones (USB)") > 0
     win._speaker_combo.setCurrentIndex(win._speaker_combo.findData("Headphones (USB)"))

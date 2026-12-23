@@ -200,7 +200,12 @@ def test_google_web_speech_hears_the_first_listed_language(stt_state):
     stt_state.setattr(stt, "STT_LANGUAGE", "te,en")
     assert stt._google_language() == {"language": "te-IN"}
     stt_state.setattr(stt, "STT_LANGUAGE", "en,te")
+    assert stt._google_language() == {"language": "en-IN"}
+    stt_state.setattr(stt, "STT_LANGUAGE", "en")
     assert stt._google_language() == {}
+    stt_state.setenv("NIKKI_STT_GOOGLE_LOCALE", "en-GB")
+    assert stt._google_language() == {"language": "en-GB"}
+    stt_state.delenv("NIKKI_STT_GOOGLE_LOCALE")
     stt_state.setattr(stt, "STT_LANGUAGE", "auto")
     assert stt._google_language() == {}
 
@@ -249,6 +254,7 @@ def test_the_hub_saves_the_languages_she_listens_for(stt_state):
 
     stt_state.setenv("NIKKI_STT_BACKEND", "whisper")
     win = _window()
+    win.tabs.setCurrentIndex(2)
     combo = win._stt_language_combo
     assert combo.currentText() == "English"
     combo.setCurrentIndex(combo.findText("English, Telugu and Hindi"))

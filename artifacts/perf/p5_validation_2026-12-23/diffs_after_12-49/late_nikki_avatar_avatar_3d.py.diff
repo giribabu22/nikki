@@ -1,0 +1,406 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/avatar/avatar_3d.py	2026-12-23 17:44:43.819293200 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/avatar/avatar_3d.py	2026-12-23 17:44:43.861624500 +0530
+@@ -8,8 +8,11 @@
+ import logging
+ import math
+ import random
++import threading
++import time
++from concurrent.futures import ThreadPoolExecutor
+ 
+-from PySide6.QtCore import Qt, QUrl
++from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+ from PySide6.QtGui import QColor, QMouseEvent
+ from PySide6.QtQuickWidgets import QQuickWidget
+ 
+@@ -20,6 +23,11 @@
+ logger = logging.getLogger(__name__)
+ 
+ SCENE_DIR = PROJECT_ROOT / "nikki" / "assets" / "3d"
++ASYNC_LOADER_FILE = SCENE_DIR / "AsyncAvatarLoader.qml"
++DEFAULT_SCENE_LOAD_TIMEOUT_S = 60.0
++DEFAULT_PREFETCH_TIMEOUT_S = 15.0
++DEFAULT_PREFETCH_WORKERS = 8
++_PREFETCH_SUFFIXES = frozenset({".qml", ".qad", ".mesh", ".png", ".jpg", ".jpeg"})
+ NIKKI_SCENE_FILE = SCENE_DIR / "mira" / "NikkiDesktopScene.qml"
+ CLONEX_SCENE_FILE = SCENE_DIR / "clonex" / "ClonexDesktopScene.qml"
+ MICHELLE_SCENE_FILE = SCENE_DIR / "michelle" / "MichelleDesktopScene.qml"
+@@ -360,6 +368,51 @@
+     return [key for key, _label in MODELS if _SCENES[key].is_file() and _BLENDED[key].is_file()]
+ 
+ 
++def prefetch_model_assets(
++    model_type: str,
++    cancel_event: threading.Event | None = None,
++    *,
++    max_workers: int = DEFAULT_PREFETCH_WORKERS,
++    timeout_s: float = DEFAULT_PREFETCH_TIMEOUT_S,
++) -> int:
++    """Warm OS file cache / AV scan state for a 3D model's assets off the UI thread.
++
++    Reads each asset file in bounded 64 KiB chunks so memory overhead stays tiny.
++    Respects ``cancel_event`` and ``timeout_s``; per-file I/O errors are ignored.
++    """
++    scene = _SCENES.get(canonical_model(model_type))
++    if scene is None:
++        return 0
++    model_dir = scene.parent
++    if not model_dir.is_dir():
++        return 0
++    deadline = time.monotonic() + max(0.0, float(timeout_s))
++    files = [
++        p for p in model_dir.rglob("*")
++        if p.is_file() and p.suffix.lower() in _PREFETCH_SUFFIXES
++    ]
++    if not files:
++        return 0
++
++    def _warm_file(path) -> int:
++        if cancel_event is not None and cancel_event.is_set():
++            return 0
++        if time.monotonic() >= deadline:
++            return 0
++        try:
++            with open(path, "rb") as fh:
++                while fh.read(65536):
++                    if (cancel_event is not None and cancel_event.is_set()) or time.monotonic() >= deadline:
++                        return 0
++            return 1
++        except OSError:
++            return 0
++
++    workers = max(1, min(int(max_workers), len(files)))
++    with ThreadPoolExecutor(max_workers=workers) as pool:
++        return sum(pool.map(_warm_file, files))
++
++
+ class Avatar3DView(QQuickWidget):
+     """Transparent 3D viewport that runs as a separate top-level window and
+     tracks the Bubble companion widget.
+@@ -373,7 +426,20 @@
+     Bubble underneath, so dragging and tapping still work.
+     """
+ 
+-    def __init__(self, companion, model_type: str = DEFAULT_MODEL, on_ready=None) -> None:
++    _prefetch_done = Signal(int)
++
++    def __init__(
++        self,
++        companion,
++        model_type: str = DEFAULT_MODEL,
++        on_ready=None,
++        on_error=None,
++        *,
++        async_load: bool = True,
++        load_timeout_s: float = DEFAULT_SCENE_LOAD_TIMEOUT_S,
++        prefetch: bool = True,
++        prefetch_timeout_s: float = DEFAULT_PREFETCH_TIMEOUT_S,
++    ) -> None:
+         super().__init__(parent=None)
+         self._companion = companion
+ 
+@@ -398,16 +464,109 @@
+ 
+         self.model_type = DEFAULT_MODEL
+         self._on_ready = on_ready
++        self._on_error = on_error
++        self._async_load = bool(async_load and ASYNC_LOADER_FILE.is_file())
++        self._load_timeout_s = max(0.05, float(load_timeout_s))
++        self._prefetch = bool(prefetch and self._async_load)
++        self._prefetch_timeout_s = max(0.05, float(prefetch_timeout_s))
++        self._prefetch_cancel = threading.Event()
++        self._prefetch_thread: threading.Thread | None = None
++        self._wrapper_loaded = False
++        self._wrapper_signals_connected = False
++        self._pending_target: QUrl | None = None
++        self._pending_model: str | None = None
++        self._load_generation = 0
++        self._scene_ready = False
++        self._load_error: str | None = None
++        self._closed = False
+         self._last_props: dict[str, object] = {}
+         self._last_action: str | None = None
+         self._last_status: str | None = None
+         self._last_facing: int = 1
+         self._ready_signaled = False
++        self._ready_logged = False
+         self._frame_swapped_connected = False
++        self._rendered_first_frame = False
++
++        self._prefetch_done.connect(self._on_prefetch_done, Qt.QueuedConnection)
++
++        self._start_timer = QTimer(self)
++        self._start_timer.setSingleShot(True)
++        self._start_timer.timeout.connect(self._begin_scene_load)
++
++        self._load_timer = QTimer(self)
++        self._load_timer.setSingleShot(True)
++        self._load_timer.timeout.connect(self._on_load_timeout)
+ 
+         self.statusChanged.connect(self._on_status_changed)
+         self.set_model(model_type)
+ 
++    @property
++    def scene_ready(self) -> bool:
++        return bool(self._scene_ready)
++
++    def is_scene_ready(self) -> bool:
++        return bool(self._scene_ready)
++
++    @property
++    def load_error(self) -> str | None:
++        return self._load_error
++
++    def _ensure_wrapper(self) -> bool:
++        if self._wrapper_loaded:
++            return True
++        if not ASYNC_LOADER_FILE.is_file():
++            self._async_load = False
++            return False
++        self.setSource(QUrl.fromLocalFile(str(ASYNC_LOADER_FILE)))
++        if self.status() == QQuickWidget.Error:
++            errs = [e.toString() for e in self.errors()]
++            logger.warning("Async 3D wrapper failed to load: %s", errs)
++            self._load_error = "; ".join(errs) or "Async 3D wrapper failed to load"
++            return False
++        wrap = super().rootObject()
++        if wrap is None:
++            self._load_error = "Async 3D wrapper root object is missing"
++            return False
++        if not self._wrapper_signals_connected:
++            wrap.sceneReady.connect(self._on_scene_ready)
++            wrap.sceneError.connect(self._on_scene_error)
++            self._wrapper_signals_connected = True
++        self._wrapper_loaded = True
++        return True
++
++    def cancel_load(self) -> None:
++        """Stop any pending or in-flight asynchronous 3D scene load."""
++        self._load_generation += 1
++        self._pending_target = None
++        self._pending_model = None
++        if hasattr(self, "_prefetch_cancel"):
++            self._prefetch_cancel.set()
++        if hasattr(self, "_start_timer") and self._start_timer.isActive():
++            self._start_timer.stop()
++        if hasattr(self, "_load_timer") and self._load_timer.isActive():
++            self._load_timer.stop()
++        if self._async_load and self._wrapper_loaded:
++            wrap = super().rootObject()
++            if wrap is not None:
++                try:
++                    wrap.setProperty("sceneSource", QUrl())
++                except Exception:
++                    pass
++
++    def closeEvent(self, event) -> None:
++        self._closed = True
++        self.cancel_load()
++        if self._frame_swapped_connected:
++            qw = self.quickWindow()
++            if qw is not None:
++                try:
++                    qw.frameSwapped.disconnect(self._on_frame_swapped)
++                except Exception:
++                    pass
++            self._frame_swapped_connected = False
++        super().closeEvent(event)
++
+     def sync_to_companion(self) -> None:
+         """Move and resize this window to exactly overlay the Bubble."""
+         c = self._companion
+@@ -433,32 +592,132 @@
+             qw.frameSwapped.connect(self._on_frame_swapped)
+             self._frame_swapped_connected = True
+ 
++    def _replay_scene_state(self) -> None:
++        root = self._root()
++        if root is None:
++            return
++        for name, value in self._last_props.items():
++            root.setProperty(name, value)
++        if self._last_action:
++            root.setProperty("action", self._last_action)
++        if self._last_status:
++            root.setProperty("avatarStatus", self._last_status)
++        root.setProperty("facing", 1 if self._last_facing >= 0 else -1)
++        root.setProperty("compact", True)
++        root.setProperty("lowPower", resources.is_low())
++
++    def _finalize_scene_ready(self) -> None:
++        if self._closed or self._scene_ready:
++            return
++        if self._load_timer.isActive():
++            self._load_timer.stop()
++        self._scene_ready = True
++        self._load_error = None
++        if not self._ready_logged:
++            self._ready_logged = True
++            print(f"Nikki 3D: Scene '{self.model_type}' compiled & Ready for rendering", flush=True)
++        self._replay_scene_state()
++        self._connect_frame_swapped()
++        if not self._ready_signaled:
++            self._ready_signaled = True
++            if callable(self._on_ready):
++                self._on_ready()
++
+     def _on_status_changed(self, status: QQuickWidget.Status) -> None:
++        if self._async_load:
++            if status == QQuickWidget.Error:
++                errs = [e.toString() for e in self.errors()]
++                self._on_scene_error("; ".join(errs) or "3D wrapper error")
++            return
+         if status == QQuickWidget.Ready:
+-            if not getattr(self, "_ready_logged", False):
+-                self._ready_logged = True
+-                print(f"Nikki 3D: Scene '{self.model_type}' compiled & Ready for rendering", flush=True)
+-            root = self._root()
+-            if root is not None:
+-                for name, value in self._last_props.items():
+-                    root.setProperty(name, value)
+-                if self._last_action:
+-                    root.setProperty("action", self._last_action)
+-                if self._last_status:
+-                    root.setProperty("avatarStatus", self._last_status)
+-                root.setProperty("facing", 1 if self._last_facing >= 0 else -1)
+-                root.setProperty("compact", True)
+-                root.setProperty("lowPower", resources.is_low())
+-            self._connect_frame_swapped()
+-            if not self._ready_signaled:
+-                self._ready_signaled = True
+-                if callable(self._on_ready):
+-                    self._on_ready()
++            self._finalize_scene_ready()
+         elif status == QQuickWidget.Error:
+             errs = [e.toString() for e in self.errors()]
++            msg = "; ".join(errs) or "3D scene error"
+             print(f"Nikki 3D: Scene error: {errs}", flush=True)
++            self._load_error = msg
++            if callable(self._on_error):
++                self._on_error(msg)
++
++    def _begin_scene_load(self) -> None:
++        if self._closed or self._pending_target is None:
++            return
++        gen = self._load_generation
++        model = self._pending_model or self.model_type
++        self._load_timer.start(int(self._load_timeout_s * 1000))
++        if self._prefetch:
++            cancel = threading.Event()
++            self._prefetch_cancel = cancel
++
++            def _worker() -> None:
++                try:
++                    prefetch_model_assets(
++                        model,
++                        cancel_event=cancel,
++                        timeout_s=min(self._prefetch_timeout_s, self._load_timeout_s),
++                    )
++                except Exception:
++                    logger.debug("3D asset prefetch skipped for %s", model, exc_info=True)
++                if not cancel.is_set() and not self._closed:
++                    try:
++                        self._prefetch_done.emit(gen)
++                    except RuntimeError:
++                        pass
++
++            thread = threading.Thread(target=_worker, name="nikki-3d-prefetch", daemon=True)
++            self._prefetch_thread = thread
++            thread.start()
++            return
++        self._apply_scene_source(gen)
++
++    def _on_prefetch_done(self, generation: int) -> None:
++        self._apply_scene_source(generation)
++
++    def _apply_scene_source(self, generation: int) -> None:
++        if self._closed or generation != self._load_generation or self._pending_target is None:
++            return
++        target = self._pending_target
++        self._pending_target = None
++        self._pending_model = None
++        wrap = super().rootObject()
++        if wrap is None:
++            self._on_scene_error("Async 3D wrapper root object is missing")
++            return
++        if wrap.property("sceneSource") != QUrl():
++            wrap.setProperty("sceneSource", QUrl())
++        wrap.setProperty("sceneSource", target)
++
++    def _on_scene_ready(self) -> None:
++        if self._closed or not self._async_load:
++            return
++        wrap = super().rootObject()
++        if wrap is None or wrap.property("sceneRoot") is None:
++            return
++        self._finalize_scene_ready()
++
++    def _on_scene_error(self, message: str = "") -> None:
++        if self._closed:
++            return
++        if self._load_timer.isActive():
++            self._load_timer.stop()
++        self._scene_ready = False
++        msg = message or "3D scene failed to load"
++        self._load_error = msg
++        logger.warning("3D scene '%s' failed to load: %s", self.model_type, msg)
++        print(f"Nikki 3D: Scene error: {msg}", flush=True)
++        if callable(self._on_error):
++            self._on_error(msg)
++
++    def _on_load_timeout(self) -> None:
++        if self._closed or self._scene_ready:
++            return
++        msg = f"3D scene '{self.model_type}' load timed out after {self._load_timeout_s:.1f}s"
++        self.cancel_load()
++        self._on_scene_error(msg)
+ 
+     def _on_frame_swapped(self) -> None:
++        if self._closed or not self._scene_ready:
++            return
+         if not getattr(self, "_rendered_first_frame", False):
+             self._rendered_first_frame = True
+             print("Nikki 3D: First frame rendered to display! 3D avatar is active and visible.", flush=True)
+@@ -475,20 +734,39 @@
+         if self.model_type not in installed_models():
+             logger.warning("3D model %r isn't installed", self.model_type)
+             return False
++        self.cancel_load()
++        self._scene_ready = False
++        self._load_error = None
+         self._ready_signaled = False
+-        self._frame_swapped_connected = False
++        self._ready_logged = False
++        self._rendered_first_frame = False
+         target = _SCENES[self.model_type]
+         print(f"Nikki 3D: Loading model '{self.model_type}' from {target.name}...", flush=True)
++        if self._async_load:
++            if not self._ensure_wrapper():
++                return False
++            self._pending_target = QUrl.fromLocalFile(str(target))
++            self._pending_model = self.model_type
++            self._start_timer.start(0)
++            return True
++        self._frame_swapped_connected = False
+         self.setSource(QUrl.fromLocalFile(str(target)))
+         if self.status() == QQuickWidget.Error:
+-            logger.warning("3D scene %s failed to load: %s", target.name, [e.toString() for e in self.errors()])
++            errs = [e.toString() for e in self.errors()]
++            logger.warning("3D scene %s failed to load: %s", target.name, errs)
++            self._load_error = "; ".join(errs) or "3D scene failed to load"
+             return False
+         if self.status() == QQuickWidget.Ready:
+-            self._on_status_changed(QQuickWidget.Ready)
++            self._finalize_scene_ready()
+         return True
+ 
+     def _root(self):
+         try:
++            if self._async_load:
++                if not self._scene_ready:
++                    return None
++                wrap = super().rootObject()
++                return wrap.property("sceneRoot") if wrap is not None else None
+             return self.rootObject()
+         except Exception:
+             return None

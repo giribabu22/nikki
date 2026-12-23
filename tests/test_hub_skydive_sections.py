@@ -169,6 +169,7 @@ def test_help_and_settings_expose_skydive_try_preview_reset_and_navigation(monke
         buttons[f"Try: {prompt}"].click()
         assert sent == [prompt]
 
+        win.tabs.setCurrentIndex(3)
         win._test_overlay_btn.click()
         assert overlay_events[-1]["kind"] == "text"
         win._overlay_text_color_input.setText("#123456")

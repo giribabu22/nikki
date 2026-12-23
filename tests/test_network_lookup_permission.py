@@ -81,6 +81,8 @@ class _Reply:
 def grants(monkeypatch):
     current = dict(permissions.DEFAULT_PERMISSIONS)
     monkeypatch.setattr(permissions, "_cache", current)
+    monkeypatch.setattr(permissions, "_cache_path", permissions.PERMISSIONS_FILE)
+    monkeypatch.setattr(permissions, "_cache_sig", permissions._file_sig(permissions.PERMISSIONS_FILE))
     return current
 
 
@@ -373,7 +375,7 @@ def test_weather_requires_a_nonempty_city(grants, net, said):
 
 def test_refused_weather_is_not_replanned(grants, state, net, said, monkeypatch):
     monkeypatch.setattr(commands.request_router, "enabled", lambda: True)
-    monkeypatch.setattr(commands.request_router, "route", lambda *a, **k: pytest.fail("replanned"))
+    monkeypatch.setattr(commands.request_router, "route_outcome", lambda *a, **k: pytest.fail("replanned"))
     commands.handle("weather in Paris", None, state, source="voice")
     assert _refused(said) and not net
 

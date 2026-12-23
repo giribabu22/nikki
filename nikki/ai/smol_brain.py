@@ -47,6 +47,19 @@ def enabled() -> bool:
     return not resources.tiny_machine()
 
 
+def should_preload() -> bool:
+    """Whether SmolLM should be preloaded/kept loaded right now.
+
+    Returns False when local_brain is in "local" mode and ready so SmolLM
+    stays unloaded while Gemma is healthy (P5-F01).
+    """
+    from nikki.ai import local_brain
+
+    if local_brain.mode() == "local" and local_brain.ready():
+        return False
+    return enabled()
+
+
 def model_tag() -> str:
     return os.getenv("NIKKI_SMOLLM_MODEL", "").strip() or DEFAULT_MODEL
 
@@ -205,6 +218,8 @@ def _recheck() -> None:
     try:
         while enabled() and not _ready.is_set():
             time.sleep(_RECHECK_S)
+            if not should_preload():
+                continue
             ok, _msg = ollama_manager.start_ollama()
             if ok and _installed(model_id(), ollama_manager.list_models()):
                 _ready.set()

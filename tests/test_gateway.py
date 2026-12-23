@@ -264,7 +264,7 @@ def test_trusted_mcp_tool_runs_on_nikkis_own_server(tmp_path, config):
     client = FakeMCP(config)
     host = Host(tmp_path, {"windows": WindowsAdapter(client, tools=("get_git_status",))})
     result = run(host, "get_git_status", {})
-    assert result.step == Step.EXECUTED and client.calls == [("get_git_status", True)]
+    assert result.step == Step.EXECUTED and client.calls == [("get_git_status", False)]
 
 
 @pytest.mark.parametrize("config", [

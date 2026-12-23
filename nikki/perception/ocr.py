@@ -27,7 +27,8 @@ _OCR_TIMEOUT_S = 10.0
 _MAX_OCR_DIM = (1600, 1600)
 _ORIG_SUBPROCESS_RUN = subprocess.run
 
-_PS_OCR_SCRIPT = r"""param([string]$ImgB64)
+_PS_OCR_SCRIPT = r"""$ImgB64 = [Console]::In.ReadToEnd().Trim()
+if ([string]::IsNullOrWhiteSpace($ImgB64)) { exit 0 }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
 [Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
@@ -283,15 +284,20 @@ def _recognize_powershell(image: Image.Image) -> OcrResult | None:
             [
                 "powershell",
                 "-NoProfile",
+                "-NonInteractive",
                 "-Command",
-                _PS_OCR_SCRIPT.replace("param([string]$ImgB64)", f"$ImgB64 = '{b64}'", 1),
+                _PS_OCR_SCRIPT,
             ],
+            input=b64,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_OCR_TIMEOUT_S,
             **kwargs,
         )
         if proc.returncode != 0:
+            debug_log.log("vision", action="local_ocr_failed", returncode=proc.returncode)
             return None
         return _parse_powershell_stdout(proc.stdout or "")
     except Exception as exc:

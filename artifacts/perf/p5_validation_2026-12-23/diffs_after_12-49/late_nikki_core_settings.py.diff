@@ -1,0 +1,38 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/core/settings.py	2026-12-23 17:44:46.394982300 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/core/settings.py	2026-12-23 17:44:46.436899900 +0530
+@@ -45,6 +45,13 @@
+     _s("NIKKI_AI_TOOLS", "bool", True, "Brain", "Let the model call Nikki's tools (reminders, notes, apps)"),
+     _s("NIKKI_AI_FIRST", "bool", True, "Brain", "A local model decides every request before the keyword commands; off: keywords first, as before"),
+     _s("NIKKI_ROUTER_MODEL", "str", None, "Brain", "Ollama model that decides requests; default: qwen2.5:7b-instruct when the GPU has room; off disables"),
++    _s("NIKKI_ROUTER_NUM_CTX", "int", None, "Brain", "Ollama context window tokens for the request router (min 1024; empty uses execution profile default)"),
++    _s("NIKKI_ROUTER_KEEP_ALIVE", "str", "", "Brain", "Ollama keep_alive duration for the request router (empty uses execution profile default)"),
++    _s("NIKKI_LLM_TURN_DEADLINE_S", "float", None, "Brain", "Overall deadline in seconds for one local LLM turn (empty uses timeout or 25.0s default in ai/llm.py)"),
++    _s("NIKKI_ROUTER_SHORTLIST", "bool", True, "Brain", "Deterministically shortlist candidate tools before sending them to the request router"),
++    _s("NIKKI_ROUTER_SHORTLIST_LIMIT", "int", 12, "Brain", "Maximum tools kept by the request router shortlist (min 4)"),
++    _s("NIKKI_PLANNER_SHORTLIST", "bool", True, "Brain", "Deterministically shortlist candidate tools before sending them to the planner"),
++    _s("NIKKI_PLANNER_SHORTLIST_LIMIT", "int", 16, "Brain", "Maximum tools kept by the planner shortlist (min 6)"),
+     _s("NIKKI_AI_FIRST_SMALL", "bool", False, "Brain", "Without GPU room, let qwen2.5:3b decide requests (less accurate)"),
+     _s("NIKKI_ACTION_CHECKS", "bool", True, "Brain", "After an action, check it really happened (window opened, music playing, reminder saved), retry once, then say so"),
+     _s("NIKKI_RESPONSE_LENGTH", "str", "short", "Brain", "short keeps spoken answers to 1-2 brief sentences by default; detailed allows longer replies"),
+@@ -64,6 +71,10 @@
+     _s("NIKKI_STT_DEVICE", "str", "cpu", "Voice",
+        "Where Whisper runs: cpu or cuda (NVIDIA GPU; finds cuBLAS in the CUDA toolkit, NVIDIA's pip wheels or Ollama; "
+        "falls back to cpu)", "senses"),
++    _s("NIKKI_STT_CPU_THREADS", "int", None, "Voice",
++       "Bounded CPU thread count for local Whisper inference (1-16; empty uses profile-aware cap)"),
++    _s("NIKKI_STT_IDLE_UNLOAD_S", "float", None, "Voice",
++       "Idle seconds before unloading the local Whisper model; 0 = never (default by performance profile)"),
+     _s("NIKKI_STT_LANGUAGE", "str", "en", "Voice",
+        "Languages she listens for: en, one code (te), several (en,te,hi: the first wins when unsure) or auto", "senses"),
+     _s("NIKKI_STT_PROMPT", "str", "", "Voice", "Names and words that help speech recognition hear you right", "senses"),
+@@ -75,6 +86,10 @@
+        "Kokoro model file: fp32 (faster on CPU, ~0.5 GB RAM) or int8 (smaller download, slower)"),
+     _s("NIKKI_VOICE_UNLOAD_MINUTES", "float", None, "Voice",
+        "Idle minutes before the voice model is unloaded; 0 = never (default by performance profile)"),
++    _s("NIKKI_TTS_CPU_THREADS", "int", None, "Voice",
++       "Bounded intra-op CPU thread count for Kokoro ONNX Runtime sessions (1-16; empty uses profile-aware cap)"),
++    _s("NIKKI_TTS_IDLE_UNLOAD_S", "float", None, "Voice",
++       "Idle seconds before unloading the voice model; 0 = never (overrides NIKKI_VOICE_UNLOAD_MINUTES)"),
+     _s("NIKKI_SILENT_MODE", "bool", False, "Voice",
+        "Silent mode: she still hears and does what you ask, but replies in text only and never speaks"),
+     _s("NIKKI_VOICE_INTERRUPT", "bool", True, "Voice", "Speak over her to interrupt (listens while she talks)", "senses"),

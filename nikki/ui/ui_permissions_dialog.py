@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -154,8 +155,16 @@ class WindowsPermissionsDialog(QDialog):
 
     def _on_confirm(self) -> None:
         res = {key: chk.isChecked() for key, chk in self._checkboxes.items()}
-        permissions.save_permissions(res)
-        permissions.mark_prompted()
+        try:
+            permissions.save_permissions(res)
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Couldn't save permissions",
+                f"Nikki could not save your permission settings ({type(exc).__name__}). "
+                "Existing saved permissions were kept; any turn-offs remain active for this session.",
+            )
+            return
         self.accept()
 
 

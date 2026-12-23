@@ -1,0 +1,129 @@
+{
+  "schema": "nikki-p6r4-benchmarks/1",
+  "voice_kokoro": {
+    "rss_start_mb": 18.88,
+    "kokoro_present": true,
+    "rss_after_imports_mb": 48.5,
+    "faster_whisper_imported": false,
+    "kokoro_loaded": true,
+    "load_ms": 3160.2,
+    "rss_after_load_mb": 458.14,
+    "synths": [
+      {
+        "iter": 0,
+        "ms": 1377.0,
+        "audio_s": 2.752,
+        "rtf": 0.5,
+        "rss_mb": 499.54
+      },
+      {
+        "iter": 1,
+        "ms": 1455.3,
+        "audio_s": 2.752,
+        "rtf": 0.529,
+        "rss_mb": 545.6
+      },
+      {
+        "iter": 2,
+        "ms": 1284.1,
+        "audio_s": 2.752,
+        "rtf": 0.467,
+        "rss_mb": 545.6
+      },
+      {
+        "iter": 3,
+        "ms": 1463.5,
+        "audio_s": 2.752,
+        "rtf": 0.532,
+        "rss_mb": 545.6
+      }
+    ],
+    "warm_drift_mb": 0.0,
+    "unloaded": true,
+    "rss_after_unload_mb": 83.42,
+    "released_mb": 462.18,
+    "released_pct": 84.7
+  },
+  "hub_lazy_tabs": {
+    "rss_before_mb": 94.11,
+    "shell_ms": 1050.4,
+    "rss_after_shell_mb": 134.51,
+    "tabs_initially_unbuilt": true,
+    "tab_open_ms": {
+      "0": 30.4,
+      "1": 375.7,
+      "2": 426.9,
+      "3": 113.4
+    },
+    "rss_after_tabs_mb": 167.47,
+    "rss_after_close_mb": 168.34
+  },
+  "execution_profiles": [
+    {
+      "label": "2 GB RAM / 0.8 GB free (no GPU)",
+      "source": "simulated",
+      "profile": "low",
+      "low_memory": true,
+      "max_loaded_models": 1,
+      "router_num_ctx": 6144,
+      "router_keep_alive": "0",
+      "allow_cpu_router": false,
+      "warm_router_on_startup": false
+    },
+    {
+      "label": "8 GB RAM / 3.0 GB free (no GPU)",
+      "source": "simulated",
+      "profile": "low",
+      "low_memory": true,
+      "max_loaded_models": 1,
+      "router_num_ctx": 6144,
+      "router_keep_alive": "0",
+      "allow_cpu_router": false,
+      "warm_router_on_startup": false
+    },
+    {
+      "label": "10 GB RAM / 5.0 GB free (no GPU)",
+      "source": "simulated",
+      "profile": "balanced",
+      "low_memory": false,
+      "max_loaded_models": 1,
+      "router_num_ctx": 8192,
+      "router_keep_alive": "3m",
+      "allow_cpu_router": true,
+      "warm_router_on_startup": false
+    },
+    {
+      "label": "16 GB RAM / 8.0 GB free (no GPU)",
+      "source": "simulated",
+      "profile": "balanced",
+      "low_memory": false,
+      "max_loaded_models": 1,
+      "router_num_ctx": 8192,
+      "router_keep_alive": "3m",
+      "allow_cpu_router": true,
+      "warm_router_on_startup": false
+    },
+    {
+      "label": "16 GB RAM / 1.5 GB free pressure",
+      "source": "simulated",
+      "profile": "low",
+      "low_memory": true,
+      "max_loaded_models": 1,
+      "router_num_ctx": 6144,
+      "router_keep_alive": "0",
+      "allow_cpu_router": false,
+      "warm_router_on_startup": false
+    },
+    {
+      "label": "Actual host (measured)",
+      "source": "actual_host",
+      "profile": "high",
+      "low_memory": false,
+      "max_loaded_models": 1,
+      "router_num_ctx": 8192,
+      "router_keep_alive": "5m",
+      "allow_cpu_router": true,
+      "warm_router_on_startup": true
+    }
+  ]
+}

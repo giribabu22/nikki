@@ -102,21 +102,23 @@ class Avatar3DMixin:
                 self,
                 model_type=model,
                 on_ready=self._on_avatar_3d_ready if hasattr(self, "_on_avatar_3d_ready") else None,
+                on_error=self._on_avatar_3d_error if hasattr(self, "_on_avatar_3d_error") else None,
             )
             from PySide6.QtQuickWidgets import QQuickWidget
-            loaded = (view.status() != QQuickWidget.Error)
+            loaded = (view.status() != QQuickWidget.Error) and not view.load_error
         else:
             loaded = view.set_model(model)
         if not loaded:
-            errors = [e.toString() for e in view.errors()]
+            errors = [view.load_error] if getattr(view, "load_error", None) else [e.toString() for e in view.errors()]
             debug_log.log(f"3D avatar '{model}' failed to load: {errors}; using the 2D sprites")
             print(f"Nikki: 3D avatar '{model}' failed to load ({errors}); using 2D sprites", flush=True)
             self._hide_avatar_3d()
             return
-        view.sync_to_companion()
-        view.show()
         self._avatar_3d = view
         self._avatar_driver = AvatarDriver(model)
+        view.sync_to_companion()
+        if getattr(view, "scene_ready", True) and self.isVisible():
+            view.show()
 
     def perch_dangle(self) -> float:
         """The share of her height that hangs below the seat when she sits on
@@ -130,6 +132,8 @@ class Avatar3DMixin:
 
     def _hide_avatar_3d(self) -> None:
         if self._avatar_3d_view is not None:
+            if hasattr(self._avatar_3d_view, "cancel_load"):
+                self._avatar_3d_view.cancel_load()
             self._avatar_3d_view.hide()
         self._avatar_3d = self._avatar_driver = None
 
@@ -145,7 +149,7 @@ class Avatar3DMixin:
 
     def _sync_avatar_3d(self) -> None:
         """One animation tick's worth of pet state -> the 3D scene."""
-        if self._avatar_3d is None or self._avatar_driver is None:
+        if self._avatar_3d is None or self._avatar_driver is None or not getattr(self._avatar_3d, "scene_ready", True):
             return
         dead = self._playing_dead()
         if self._falling:

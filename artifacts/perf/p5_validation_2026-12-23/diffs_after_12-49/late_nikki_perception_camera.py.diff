@@ -1,0 +1,126 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/perception/camera.py	2026-12-23 17:44:50.222587700 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/perception/camera.py	2026-12-23 17:44:50.268682800 +0530
+@@ -7,6 +7,7 @@
+ import os
+ import sys
+ import threading
++import time
+ from contextlib import contextmanager
+ 
+ os.environ.setdefault("OPENCV_LOG_LEVEL", "OFF")
+@@ -61,6 +62,44 @@
+ cv2: Any = _LazyCV2()
+ 
+ _BACKENDS = {"dshow": 700, "msmf": 1400, "any": 0}
++DEFAULT_CAMERA_CACHE_TTL_S = 60.0
++_CACHE_LOCK = threading.Lock()
++_PROBE_LOCK = threading.Lock()
++_CAMERA_CACHE: dict[str, Any] = {
++    "ts": 0.0,
++    "max_index": -1,
++    "cameras": None,
++    "gen": 0,
++}
++
++
++def clear_camera_cache() -> None:
++    """Invalidate cached camera discovery results."""
++    with _CACHE_LOCK:
++        _CAMERA_CACHE["ts"] = 0.0
++        _CAMERA_CACHE["max_index"] = -1
++        _CAMERA_CACHE["cameras"] = None
++        _CAMERA_CACHE["gen"] += 1
++
++
++def _safe_release(cam: Any) -> None:
++    if cam is None:
++        return
++    try:
++        cam.release()
++    except Exception:
++        pass
++
++
++def _cached_cameras_locked(max_index: int, ttl_s: float) -> list[dict] | None:
++    cached = _CAMERA_CACHE["cameras"]
++    if cached is None or ttl_s <= 0:
++        return None
++    if _CAMERA_CACHE["max_index"] < max_index:
++        return None
++    if (time.monotonic() - _CAMERA_CACHE["ts"]) >= ttl_s:
++        return None
++    return [dict(c) for c in cached if c["index"] <= max_index]
+ 
+ 
+ def use(index: int | None = None, backend: str | None = None) -> None:
+@@ -108,17 +147,13 @@
+                     return cam
+             except Exception:
+                 pass
+-            if cam:
+-                cam.release()
++            _safe_release(cam)
+ 
+     debug_log.log("camera", action="failed_all_indices")
+     return None
+ 
+ 
+-def list_available_cameras(max_index: int = 2) -> list[dict]:
+-    """Scan and list available cameras on system with resolution and working backend."""
+-    if not permissions.is_granted("camera_access"):
+-        return []
++def _probe_available_cameras(max_index: int) -> list[dict]:
+     found = []
+     backends = [("dshow", cv2.CAP_DSHOW), ("msmf", cv2.CAP_MSMF)] if sys.platform == "win32" else [("any", cv2.CAP_ANY)]
+     for i in range(max_index + 1):
+@@ -143,13 +178,48 @@
+             except Exception:
+                 pass
+             finally:
+-                if cam:
+-                    cam.release()
++                _safe_release(cam)
+         if not idx_found and i >= 1 and not found:
+             break
+     return found
+ 
+ 
++def list_available_cameras(
++    max_index: int = 2,
++    *,
++    refresh: bool = False,
++    ttl_s: float = DEFAULT_CAMERA_CACHE_TTL_S,
++) -> list[dict]:
++    """Scan and list available cameras on system with resolution and working backend.
++
++    Results are cached in a thread-safe TTL cache (default 60s) to avoid repeated
++    OpenCV probing across Hub and presence checks. Pass ``refresh=True`` or call
++    ``clear_camera_cache()`` to force a fresh probe.
++    """
++    if not permissions.is_granted("camera_access"):
++        return []
++    if not refresh:
++        with _CACHE_LOCK:
++            cached = _cached_cameras_locked(max_index, ttl_s)
++        if cached is not None:
++            return cached
++    with _PROBE_LOCK:
++        if not refresh:
++            with _CACHE_LOCK:
++                cached = _cached_cameras_locked(max_index, ttl_s)
++            if cached is not None:
++                return cached
++        with _CACHE_LOCK:
++            gen = _CAMERA_CACHE["gen"]
++        found = _probe_available_cameras(max_index)
++        with _CACHE_LOCK:
++            if _CAMERA_CACHE["gen"] == gen:
++                _CAMERA_CACHE["ts"] = time.monotonic()
++                _CAMERA_CACHE["max_index"] = max_index
++                _CAMERA_CACHE["cameras"] = [dict(c) for c in found]
++        return [dict(c) for c in found]
++
++
+ _CAMERA_LOCK = threading.Lock()
+ 
+ 

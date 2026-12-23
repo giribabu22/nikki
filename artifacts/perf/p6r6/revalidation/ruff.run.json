@@ -1,0 +1,17 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "ruff",
+    "check",
+    "nikki/core/install_check.py",
+    "tests/test_p6r6_production_validation.py",
+    "scripts/p6r6_evidence.py",
+    "scripts/p6r6_run_checks.py",
+    "scripts/p6r6_static_inventory.py",
+    "scripts/p6r6_live_validation.py"
+  ],
+  "returncode": 0,
+  "elapsed_s": 0.2504539489746094,
+  "started_epoch": 1798060638.5018363
+}

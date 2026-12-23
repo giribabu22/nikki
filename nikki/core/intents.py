@@ -223,6 +223,7 @@ class IntentRegistry:
         confirmed: bool = False,
         *,
         request_id: str | None = None,
+        require_confirmation: bool = False,
     ) -> ActionResult | None:
         """Match and execute, reserving sensitive approvals for their own thread."""
         matched = self.match(text)
@@ -241,9 +242,12 @@ class IntentRegistry:
 
         q = None
         if intent.risk == Risk.HIGH or intent.explicit_confirmation or (
-            intent.risk == Risk.MEDIUM and (source != "voice" or intent.confirm_voice) and not confirmed
+            intent.risk == Risk.MEDIUM and (source != "voice" or intent.confirm_voice or require_confirmation)
+            and not confirmed
         ):
             q = self.confirm_question(intent, text, match_info)
+            if require_confirmation and not q:
+                q = f"Do you want me to {intent.description or intent.name.lower()}?"
         orchestrator = getattr(state, "orchestrator", None)
         trace = getattr(orchestrator, "trace", None)
         if q is not None:

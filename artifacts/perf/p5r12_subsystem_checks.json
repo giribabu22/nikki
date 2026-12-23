@@ -1,0 +1,280 @@
+{
+  "startup_shutdown": {
+    "error": "TypeError: WarmupScheduler.__init__() takes 1 positional argument but 2 were given"
+  },
+  "shortlisting": {
+    "router_kill_switch_ok": true,
+    "router": [
+      {
+        "query": "open spotify",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4233,
+        "full_chars": 12793,
+        "reduction_pct": 66.9,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "set a timer for 5 minutes",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4416,
+        "full_chars": 12793,
+        "reduction_pct": 65.5,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "volume up",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4285,
+        "full_chars": 12793,
+        "reduction_pct": 66.5,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "turn on dark mode",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4416,
+        "full_chars": 12793,
+        "reduction_pct": 65.5,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "take a screenshot",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4205,
+        "full_chars": 12793,
+        "reduction_pct": 67.1,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "remember I like tea",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4416,
+        "full_chars": 12793,
+        "reduction_pct": 65.5,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "search the web for python",
+        "context": "",
+        "tools": 12,
+        "full_tools": 40,
+        "chars": 4577,
+        "full_chars": 12793,
+        "reduction_pct": 64.2,
+        "fallback": false,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "what time is it",
+        "context": "",
+        "tools": 40,
+        "full_tools": 40,
+        "chars": 12793,
+        "full_chars": 12793,
+        "reduction_pct": 0.0,
+        "fallback": true,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "tell me a joke",
+        "context": "",
+        "tools": 40,
+        "full_tools": 40,
+        "chars": 12793,
+        "full_chars": 12793,
+        "reduction_pct": 0.0,
+        "fallback": true,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      },
+      {
+        "query": "do it again",
+        "context": "open spotify",
+        "tools": 40,
+        "full_tools": 40,
+        "chars": 12793,
+        "full_chars": 12793,
+        "reduction_pct": 0.0,
+        "fallback": true,
+        "byte_stable": true,
+        "identity_ok": true,
+        "has_use_skill": false
+      }
+    ],
+    "planner": [
+      {
+        "query": "remind me to call Alex tomorrow at 9 am",
+        "full_tools": 20,
+        "short_tools": 5,
+        "full_chars": 7275,
+        "short_chars": 2284,
+        "reduction_pct": 68.6,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "open notepad and save the file",
+        "full_tools": 32,
+        "short_tools": 14,
+        "full_chars": 11611,
+        "short_chars": 5470,
+        "reduction_pct": 52.9,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "switch to the github tab in chrome",
+        "full_tools": 29,
+        "short_tools": 16,
+        "full_chars": 9583,
+        "short_chars": 5299,
+        "reduction_pct": 44.7,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "start a senior system design mock interview",
+        "full_tools": 18,
+        "short_tools": 7,
+        "full_chars": 6601,
+        "short_chars": 2530,
+        "reduction_pct": 61.7,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "what is my cpu and battery status",
+        "full_tools": 17,
+        "short_tools": 4,
+        "full_chars": 5989,
+        "short_chars": 1299,
+        "reduction_pct": 78.3,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "help me plan today and list my tasks",
+        "full_tools": 20,
+        "short_tools": 14,
+        "full_chars": 7297,
+        "short_chars": 5001,
+        "reduction_pct": 31.5,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "compare laptop prices online",
+        "full_tools": 50,
+        "short_tools": 3,
+        "full_chars": 16569,
+        "short_chars": 1496,
+        "reduction_pct": 91.0,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": false
+      },
+      {
+        "query": "xyzzy qqqqqqq",
+        "full_tools": 49,
+        "short_tools": 49,
+        "full_chars": 16186,
+        "short_chars": 16186,
+        "reduction_pct": 0.0,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": true
+      },
+      {
+        "query": "",
+        "full_tools": 49,
+        "short_tools": 49,
+        "full_chars": 16186,
+        "short_chars": 16186,
+        "reduction_pct": 0.0,
+        "subset_of_permitted": true,
+        "byte_stable": true,
+        "fallback": true
+      }
+    ]
+  },
+  "camera_cache": {
+    "ttl_s": 60.0,
+    "coalesce_threads": 5,
+    "coalesce_probe_calls": 1,
+    "cache_hit_extra_calls": 0,
+    "mutation_isolated": true,
+    "safe_release_called": 1,
+    "empty_list_cached": true,
+    "permission_denied_returns_empty": true
+  },
+  "http_pool": {
+    "n_requests": 50,
+    "fresh_median_ms": 5.934,
+    "fresh_mean_ms": 9.169,
+    "fresh_p95_ms": 21.839,
+    "pooled_median_ms": 3.387,
+    "pooled_mean_ms": 3.455,
+    "pooled_p95_ms": 4.812,
+    "speedup_median_x": 1.75,
+    "lru_cap_3_size": 3,
+    "concurrent_errors": [],
+    "closed_count": 4,
+    "size_after_close": 0
+  },
+  "execution_profiles": {
+    "error": "TypeError: execution_profile_for() got an unexpected keyword argument 'free_ram_gb'"
+  },
+  "ocr_1080p": {
+    "available": true,
+    "image_size": [
+      1920,
+      1080
+    ],
+    "elapsed_ms": 1972.3,
+    "text_len": 114,
+    "lines_matched": 3,
+    "lines_total": 12,
+    "sample": "Nikki line 1: statusc\ufffdz026 Nikki line Nikki line 7: Nikki line ICstatusc\ufffdz026 Nikki line Nikki line 12statusc\ufffdz026"
+  }
+}

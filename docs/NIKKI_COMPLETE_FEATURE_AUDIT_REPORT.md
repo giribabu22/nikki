@@ -43,6 +43,7 @@ Also read: entry points ([main.py](../main.py), [nikki/main.py](../nikki/main.py
 | Shortcuts against [talk_hotkey.py](../nikki/interaction/talk_hotkey.py) and [kill_hotkey.py](../nikki/interaction/kill_hotkey.py) | Pass |
 | Permission defaults against [permissions.py](../nikki/core/permissions.py) | Pass |
 | Re-check after the 15 commits that landed during the audit (v4.1.0: 4-page onboarding, add-on packs, light theme, default browser, job search, ComputerDriver, lazy OpenCV in the Hub) | Docs updated to match |
+| Test suite (2026-12-21, `pytest -q`, `test_every_intent.py` run on its own) | `test_every_intent.py`: all pass. Rest of the suite: about 7,300 pass, **10 fail**, and **5 error at teardown**. The teardown errors are agent-browser fixtures timing out on close. The failures: 2 TTS tests made real Kokoro downloads; 2 preference-recall tests ("Keep speech very short" missing from the chat prompt); 2 suggestion-flow tests (a real 39-item Downloads folder produced a tidy offer); 2 routing-eval timer tests; plus 1 each in dashboard, offline Skydive e2e and screen inspector. None comes from these docs. The suite was already failing before this audit (11 pre-existing failures recorded 2026-12-17) |
 | Placeholder text renders (no `<word>` read as inline HTML) | Pass |
 | No application source modified by this audit | Pass. The only files this audit created are the five Markdown files in `docs/`. Other modified and untracked files in the tree come from other tools working at the same time |
 
@@ -186,7 +187,7 @@ The user's stated target is a 2 GB laptop. The budget in `measure_memory.py` is 
 
 ## 11. Remaining gaps in this audit
 
-- Tests were not run; behaviour claims come from the source, not from test results.
+- The 15 failing or erroring tests (§3) were not investigated or fixed, since this audit is read-only.
 - macOS and Linux behaviour was not checked on a real machine.
 - Uncommitted work in the tree from other tools (for example [paint.py](../nikki/agent/skills/paint.py)) is noted but may change.
 - No live app session was driven; phrases were checked against the registry and the routing preview, which have no conversation context.

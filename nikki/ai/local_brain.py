@@ -40,11 +40,15 @@ _POLL_READY_S = 10.0
 _HEALTH_TIMEOUT_S = 1.0
 
 _lock = threading.Lock()
+_start_lock = threading.Lock()
 _process: subprocess.Popen | None = None
 _log_handle = None
 _ready = threading.Event()
 _recheck = threading.Event()
 _watcher: threading.Thread | None = None
+_starter: threading.Thread | None = None
+_starter_generation = -1
+_generation = 0
 
 
 def mode() -> str:
@@ -111,17 +115,30 @@ def mark_unhealthy() -> None:
 
 def _watch() -> None:
     while True:
+        _check_health()
+        _recheck.wait(_POLL_READY_S if _ready.is_set() else _POLL_LOADING_S)
+        _recheck.clear()
+
+
+def _check_health() -> None:
+    with _lock:
+        generation = _generation
         revision = lifecycle.get("local_model")
-        healthy = _healthy()
-        if revision.state not in (State.STOPPING, State.STOPPED) and healthy != _ready.is_set():
-            lifecycle.set("local_model", State.RUNNING if healthy else State.DEGRADED, expected=revision.revision)
+        if revision.state in (State.STOPPING, State.STOPPED):
+            return
+    healthy = _healthy()
+    with _lock:
+        if generation != _generation:
+            return
         if healthy != _ready.is_set():
+            updated = lifecycle.set("local_model", State.RUNNING if healthy else State.DEGRADED,
+                                    expected=revision.revision)
+            if updated is None:
+                return
             (_ready.set if healthy else _ready.clear)()
             debug_log.log("local_brain", action="health", status="ready" if healthy else "not_ready")
             if healthy:
                 print("Nikki: local brain ready", flush=True)
-        _recheck.wait(_POLL_READY_S if healthy else _POLL_LOADING_S)
-        _recheck.clear()
 
 
 def _ensure_watcher() -> None:
@@ -175,26 +192,76 @@ def _not_enough_memory(path) -> str | None:
 def start() -> bool:
     """Start the server in the background if local mode is on. Returns
     whether a server is (or is becoming) available. Safe to call twice."""
-    global _process, _log_handle
+    if not enabled():
+        return False
+    with _lock:
+        generation = _generation
+    return _start(generation)
+
+
+def start_in_background() -> bool:
+    """Schedule startup once; True means accepted, not that the model is ready."""
+    global _starter, _starter_generation
     if not enabled():
         return False
     with _lock:
         if _process is not None and _process.poll() is None:
             return True
-    with lifecycle.operation("local_model", State.INITIALIZING, State.INITIALIZING):
-        return _start_server()
+        if _starter is not None and _starter.is_alive() and _starter_generation == _generation:
+            return True
+        _starter_generation = _generation
+        _starter = threading.Thread(target=_start_quietly, args=(_generation,), name="local-brain-start", daemon=True)
+        _starter.start()
+    return True
 
 
-def _start_server():
+def _start_quietly(generation: int) -> None:
+    try:
+        _start(generation)
+    except Exception as exc:
+        print(f"Nikki: local brain not started -- {type(exc).__name__}: {exc}", flush=True)
+        debug_log.log("local_brain", action="start", status="error", error=type(exc).__name__)
+
+
+def _start(generation: int) -> bool:
+    with _start_lock:
+        with _lock:
+            if generation != _generation:
+                return False
+            if _process is not None and _process.poll() is None:
+                return True
+            state = lifecycle.get("local_model").state
+            initial = State.RECOVERING if state in (State.FAILED, State.DEGRADED) else State.INITIALIZING
+            revision = lifecycle.set("local_model", initial)
+        try:
+            return _start_server(generation)
+        except BaseException as exc:
+            lifecycle.set("local_model", State.FAILED, expected=revision, error=exc)
+            raise
+
+
+def _cancelled(generation: int | None) -> bool:
+    with _lock:
+        return generation is not None and generation != _generation
+
+
+def _start_server(generation: int | None = None):
     global _process, _log_handle
+    revision = lifecycle.get("local_model").revision
     if _healthy():
-        lifecycle.set("local_model", State.RUNNING)
+        if _cancelled(generation):
+            return False
+        if lifecycle.set("local_model", State.RUNNING, expected=revision) is None:
+            return False
         print(f"Nikki: using the local brain already running on {base_url()}", flush=True)
         _ensure_watcher()
         return True
     problem = _missing_requirement()
     if problem:
-        lifecycle.set("local_model", State.FAILED)
+        if _cancelled(generation):
+            return False
+        if lifecycle.set("local_model", State.FAILED, expected=revision) is None:
+            return False
         print(f"Nikki: local brain not started -- {problem}", flush=True)
         debug_log.log("local_brain", action="start", status="unavailable")
         return False
@@ -210,16 +277,24 @@ def _start_server():
         ]
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     with _lock:
+        if generation is not None and generation != _generation:
+            debug_log.log("local_brain", action="start", status="cancelled")
+            return False
         _rotate_log()
         _log_handle = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
         _log_handle.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} starting: {' '.join(cmd[1:])}\n")
-        _process = subprocess.Popen(
-            cmd,
-            stdout=_log_handle,
-            stderr=subprocess.STDOUT,
-            creationflags=flags,
-            env=child_env(nikki_settings=True),
-        )
+        try:
+            _process = subprocess.Popen(
+                cmd,
+                stdout=_log_handle,
+                stderr=subprocess.STDOUT,
+                creationflags=flags,
+                env=child_env(nikki_settings=True),
+            )
+        except BaseException:
+            _log_handle.close()
+            _log_handle = None
+            raise
     print(f"Nikki: loading the local brain ({model_id()} on {_device()}) in the background...", flush=True)
     debug_log.log("local_brain", action="start", status="started", model=model_id(), device=_device())
     _ensure_watcher()
@@ -242,8 +317,10 @@ def stop() -> None:
 
 
 def _stop_server():
-    global _process, _log_handle
+    global _process, _log_handle, _generation
     with _lock:
+        _generation += 1
+        _ready.clear()
         process, _process = _process, None
         handle, _log_handle = _log_handle, None
     if process is not None and process.poll() is None:

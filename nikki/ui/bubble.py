@@ -84,7 +84,7 @@ from nikki.automation import web_actions
 from nikki.avatar import reactions, sprites
 from nikki.companion import dev_watch, music_sense, notifications, reminders, session_watch, special_days, weather_watch
 from nikki.core import debug_log
-from nikki.interaction import audio_duck, face_auth, follow_up, stt, talk_hotkey, tts, voice_interrupt
+from nikki.interaction import audio_duck, face_auth, follow_up, speech_choices, stt, talk_hotkey, tts, voice_interrupt
 from nikki.perception import proactive_vision
 from nikki.perception import gestures, presence, vision_games, win32_windows, window_watch
 from nikki.perception.audio_level import LevelMeter
@@ -656,6 +656,8 @@ class BrowserWorker:
         return random.choice(_CLARIFY_LINES)
 
     def _needs_clarification(self, spoken: str | None) -> bool:
+        if getattr(self, "_speech_question", ""):
+            return True
         status = getattr(stt, "last_status", None)
         confidence = getattr(stt, "last_confidence", None)
         if not spoken:
@@ -663,7 +665,8 @@ class BrowserWorker:
         return confidence == "low"
 
     def _clarify_and_retry(self, timeout: float) -> str | None:
-        line = self._clarification_line()
+        line = getattr(self, "_speech_question", "") or self._clarification_line()
+        self._suppress_question_for(line)
         self.orchestrator.trace.expect_reason(
             line,
             "I asked you to repeat that because the audio came through unclear.",
@@ -673,7 +676,11 @@ class BrowserWorker:
         self.orchestrator.say(line)
         if self.state.muted or self._typed_pending():
             return None
-        return self._listen_once(timeout=timeout)
+        spoken = self._listen_once(timeout=timeout)
+        if getattr(self, "_speech_question", ""):
+            self.orchestrator.say("I'm still unsure. You can type the request instead.")
+            return None
+        return spoken
 
     def _suppress_question_for(self, text: str) -> None:
         key = " ".join((text or "").split()).lower()
@@ -717,7 +724,7 @@ class BrowserWorker:
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
-            if follow_up.is_quiet_closer(spoken):
+            if speech_choices.is_closer(spoken, self.state):
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
@@ -790,7 +797,7 @@ class BrowserWorker:
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
-            if follow_up.is_quiet_closer(spoken):
+            if speech_choices.is_closer(spoken, self.state):
                 self.orchestrator.say("Okay.")
                 return
             self._converse(spoken, browser)
@@ -820,10 +827,12 @@ class BrowserWorker:
                 return
             listened = True
             spoken = self._listen_once(timeout=follow_up.FOLLOW_UP_WAIT_S)
+            if self._needs_clarification(spoken) and not self.state.muted and not self._typed_pending():
+                spoken = self._clarify_and_retry(timeout=follow_up.FOLLOW_UP_WAIT_S)
             self.bus.publish("state_changed", status="thinking")
             if not spoken:
                 return
-            if follow_up.is_quiet_closer(spoken):
+            if speech_choices.is_closer(spoken, self.state):
                 self.orchestrator.trace.expect_reason("Okay.", "I said okay because you wrapped up the conversation.", "tap")
                 self.orchestrator.say("Okay.")
                 return
@@ -874,6 +883,8 @@ class BrowserWorker:
                 pass
         self.level_meter.start()
         handoff = voice_interrupt.claim_handoff()
+        self._speech_question = ""
+        previous = stt.last_alternatives
         try:
             if handoff is not None:
                 spoken = stt.listen(phrase_time_limit=_TAP_PHRASE_S, timeout=timeout, source=handoff)
@@ -882,7 +893,16 @@ class BrowserWorker:
         finally:
             self._listening = False
             self.level_meter.stop()
-        self.orchestrator.trace.heard(spoken, stt.last_status)
+        # Only use a freshly published list that contains this exact transcript.
+        # Failed listens, Whisper and other listeners can leave unrelated metadata.
+        alternatives = stt.last_alternatives
+        if (spoken and alternatives is not previous and any(item is spoken for item in alternatives)
+                and not self.state.muted and not follow_up.is_stop_interrupt(spoken)):
+            decision = speech_choices.choose(alternatives, speech_choices.Context.from_state(self.state),
+                                             preferred=spoken)
+            self._speech_question = decision.clarification
+            spoken = decision.text or None
+        self.orchestrator.trace.heard(spoken, "unclear" if self._speech_question else stt.last_status)
         return spoken
 
     def _respond(self, spoken: str, browser: Browser) -> None:
@@ -937,8 +957,10 @@ class BrowserWorker:
                     self.bus.publish("state_changed", status="listening")
                     wait_s = follow_up.FOLLOW_UP_WAIT_S if barge_in else follow_up.QUESTION_ANSWER_WAIT_S
                     spoken = self._listen_once(timeout=wait_s)
+                    if self._needs_clarification(spoken) and not self.state.muted and not self._typed_pending():
+                        spoken = self._clarify_and_retry(timeout=wait_s)
                     self.bus.publish("state_changed", status="thinking")
-                    if spoken and not follow_up.is_quiet_closer(spoken):
+                    if spoken and not speech_choices.is_closer(spoken, self.state):
                         self._converse(spoken, browser)
             else:
                 self._question_pending = False
@@ -1240,18 +1262,33 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         if sys.platform == "win32":
             win32_windows.raise_topmost(int(self.winId()))
         self.bring_to_top()
-        if self._avatar_3d is not None:
+        if self._avatar_3d is not None and getattr(self._avatar_3d, "scene_ready", True):
             self._avatar_3d.sync_to_companion()
             self._avatar_3d.show()
-            from PySide6.QtQuickWidgets import QQuickWidget
-            if self._avatar_3d.status() == QQuickWidget.Ready and not getattr(self._avatar_3d, "_ready_signaled", False):
+            if not getattr(self._avatar_3d, "_ready_signaled", False):
                 self._on_avatar_3d_ready()
-        else:
-            if hasattr(self.worker, "notify_ui_ready"):
-                self.worker.notify_ui_ready()
+        if hasattr(self.worker, "notify_ui_ready"):
+            self.worker.notify_ui_ready()
 
     def _on_avatar_3d_ready(self) -> None:
-        """Called as soon as the 3D viewport renders and swaps its first frame."""
+        """Called as soon as the 3D viewport finishes loading and is ready to render."""
+        if self._avatar_3d is not None and self.isVisible():
+            self._avatar_3d.sync_to_companion()
+            self._avatar_3d.show()
+            self.bring_to_top()
+            self.update()
+        if hasattr(self.worker, "notify_ui_ready"):
+            self.worker.notify_ui_ready()
+
+    def _on_avatar_3d_error(self, message: str = "") -> None:
+        """Fall back cleanly to the 2D sprites if asynchronous 3D loading fails or times out."""
+        debug_log.log(f"3D avatar failed to load asynchronously ({message}); using the 2D sprites")
+        print(f"Nikki: 3D avatar unavailable ({message}); using 2D sprites", flush=True)
+        self._hide_avatar_3d()
+        appearance = self.worker.state.appearance
+        sprites.set_skin(appearance.skin_name)
+        self._resize_keeping_feet(appearance.size_scale)
+        self.update()
         if hasattr(self.worker, "notify_ui_ready"):
             self.worker.notify_ui_ready()
 
@@ -1419,94 +1456,41 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
         worker.bus.subscribe("open_day_view", lambda **_k: self._show_day_view())
         worker.bus.subscribe("open_dashboard", lambda **_k: self._show_dashboard())
         worker.bus.subscribe("notes_updated", self._refresh_day_view)
-        from nikki.interaction import tts as _tts, stt as _stt
-
-        self._interview_dashboard = InterviewPage()
-        self._interview_dashboard.set_command_callback(worker.submit_command)
-
-        def _on_extend():
-            worker.state.interview_extend_event.set()
-
-        def _on_done():
-            worker.state.interview_done_event.set()
-            _stt.finish_listen()
-
-        def _on_repeat():
-            worker.state.interview_repeat_event.set()
-            _tts.stop_speaking()
-            _tts.clear_interrupt()
-            _stt.cancel_listen()
-
-        def _on_stop():
-            worker.state.interview_stop_event.set()
-            _tts.stop_speaking()
-            _tts.clear_interrupt()
-            _stt.cancel_listen()
-
-        def _on_skip():
-            worker.state.interview_skip_event.set()
-            _tts.stop_speaking()
-            _tts.clear_interrupt()
-            _stt.cancel_listen()
-
-        def _on_hint():
-            # The question keeps playing; the hint comes once the mic would open.
-            worker.state.interview_hint_event.set()
-            _stt.cancel_listen()
-
-        def _on_pause():
-            worker.state.interview_pause_event.set()
-            _tts.stop_speaking()
-            _tts.clear_interrupt()
-            _stt.cancel_listen()
-
-        def _on_typed(text):
-            worker.state.interview_typed_answers.put(text)
-            _stt.cancel_listen()
-
-        self._interview_dashboard.set_extend_requested_callback(_on_extend)
-        self._interview_dashboard.set_done_requested_callback(_on_done)
-        self._interview_dashboard.set_repeat_requested_callback(_on_repeat)
-        self._interview_dashboard.set_stop_requested_callback(_on_stop)
-        self._interview_dashboard.set_skip_requested_callback(_on_skip)
-        self._interview_dashboard.set_hint_requested_callback(_on_hint)
-        self._interview_dashboard.set_pause_requested_callback(_on_pause)
-        self._interview_dashboard.set_typed_answer_callback(_on_typed)
-        self._interview_dashboard.set_level_source(lambda: getattr(self.level_meter, "level", 0.0))
+        self._interview_dashboard = None
 
         def _on_interview_started(config, recall_hint, total):
-            self._interview_dashboard.on_interview_started(config, recall_hint, total)
+            self._ensure_interview_dashboard().on_interview_started(config, recall_hint, total)
             self.open_hub_page("interview")
             self.bring_to_top()
-            if self._avatar_3d is not None:
+            if self._avatar_3d is not None and getattr(self._avatar_3d, "scene_ready", True):
                 self._avatar_3d.raise_()
 
         def _on_interview_listening(**kwargs):
-            self._interview_dashboard.on_interview_listening(**kwargs)
+            self._ensure_interview_dashboard().on_interview_listening(**kwargs)
             self._apply_status("listening")
 
         def _on_interview_thinking(**kwargs):
-            self._interview_dashboard.on_interview_thinking(**kwargs)
+            self._ensure_interview_dashboard().on_interview_thinking(**kwargs)
             self._apply_status("thinking")
 
         def _on_interview_ended(**kwargs):
-            self._interview_dashboard.on_interview_ended(**kwargs)
+            self._ensure_interview_dashboard().on_interview_ended(**kwargs)
             self._apply_status("idle")
 
         def _on_interview_cancelled(**kwargs):
-            self._interview_dashboard.on_interview_cancelled(**kwargs)
+            self._ensure_interview_dashboard().on_interview_cancelled(**kwargs)
             self._apply_status("idle")
 
         worker.bus.subscribe("interview_started", _on_interview_started)
-        worker.bus.subscribe("interview_question", self._interview_dashboard.on_interview_question)
+        worker.bus.subscribe("interview_question", lambda **kw: self._ensure_interview_dashboard().on_interview_question(**kw))
         worker.bus.subscribe("interview_listening", _on_interview_listening)
-        worker.bus.subscribe("interview_awaiting_extension", self._interview_dashboard.on_interview_awaiting_extension)
-        worker.bus.subscribe("interview_answer", self._interview_dashboard.on_interview_answer)
+        worker.bus.subscribe("interview_awaiting_extension", lambda **kw: self._ensure_interview_dashboard().on_interview_awaiting_extension(**kw))
+        worker.bus.subscribe("interview_answer", lambda **kw: self._ensure_interview_dashboard().on_interview_answer(**kw))
         worker.bus.subscribe("interview_thinking", _on_interview_thinking)
-        worker.bus.subscribe("interview_feedback", self._interview_dashboard.on_interview_feedback)
-        worker.bus.subscribe("interview_hint", self._interview_dashboard.on_interview_hint)
-        worker.bus.subscribe("interview_paused", self._interview_dashboard.on_interview_paused)
-        worker.bus.subscribe("interview_resumed", self._interview_dashboard.on_interview_resumed)
+        worker.bus.subscribe("interview_feedback", lambda **kw: self._ensure_interview_dashboard().on_interview_feedback(**kw))
+        worker.bus.subscribe("interview_hint", lambda **kw: self._ensure_interview_dashboard().on_interview_hint(**kw))
+        worker.bus.subscribe("interview_paused", lambda **kw: self._ensure_interview_dashboard().on_interview_paused(**kw))
+        worker.bus.subscribe("interview_resumed", lambda **kw: self._ensure_interview_dashboard().on_interview_resumed(**kw))
         worker.bus.subscribe("interview_ended", _on_interview_ended)
         worker.bus.subscribe("interview_cancelled", _on_interview_cancelled)
         self._active_performance = None
@@ -1740,6 +1724,10 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
                 cleaned = follow_up.strip_wake_word(cleaned).strip()
                 if not cleaned:
                     return
+            from nikki.automation.commands import needs_complete_memory_turn
+
+            if needs_complete_memory_turn(state, cleaned):
+                return
             if clause_idx == 0 and hasattr(agent_control, "prewarm"):
                 agent_control.prewarm(state)
             if hasattr(agent_control, "early_start_or_append"):
@@ -1867,8 +1855,78 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             except Exception:
                 pass
 
+    def _ensure_interview_dashboard(self) -> InterviewPage:
+        """Lazily build and wire the Hub Interview page on first use."""
+        if self._interview_dashboard is not None:
+            return self._interview_dashboard
+        from nikki.interaction import stt as _stt, tts as _tts
+
+        worker = self.worker
+        page = InterviewPage()
+        page.set_command_callback(worker.submit_command)
+
+        def _on_extend():
+            worker.state.interview_extend_event.set()
+
+        def _on_done():
+            worker.state.interview_done_event.set()
+            _stt.finish_listen()
+
+        def _on_repeat():
+            worker.state.interview_repeat_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_stop():
+            worker.state.interview_stop_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_skip():
+            worker.state.interview_skip_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_hint():
+            # The question keeps playing; the hint comes once the mic would open.
+            worker.state.interview_hint_event.set()
+            _stt.cancel_listen()
+
+        def _on_pause():
+            worker.state.interview_pause_event.set()
+            _tts.stop_speaking()
+            _tts.clear_interrupt()
+            _stt.cancel_listen()
+
+        def _on_typed(text):
+            worker.state.interview_typed_answers.put(text)
+            _stt.cancel_listen()
+
+        page.set_extend_requested_callback(_on_extend)
+        page.set_done_requested_callback(_on_done)
+        page.set_repeat_requested_callback(_on_repeat)
+        page.set_stop_requested_callback(_on_stop)
+        page.set_skip_requested_callback(_on_skip)
+        page.set_hint_requested_callback(_on_hint)
+        page.set_pause_requested_callback(_on_pause)
+        page.set_typed_answer_callback(_on_typed)
+        page.set_level_source(lambda: getattr(self.level_meter, "level", 0.0))
+        self._interview_dashboard = page
+        return page
+
     def closeEvent(self, event) -> None:
         self.stop_live_controls()
+        view = getattr(self, "_avatar_3d_view", None)
+        if view is not None:
+            if hasattr(view, "cancel_load"):
+                view.cancel_load()
+            try:
+                view.close()
+            except Exception:
+                pass
         super().closeEvent(event)
 
     def set_avatar_visible(self, visible: bool) -> None:
@@ -1881,8 +1939,9 @@ class Bubble(DragMixin, WanderMixin, PerchMixin, AnimationMixin, SpeechMixin, Re
             if visible and getattr(self.worker.state.appearance, "avatar_mode", "3d") == "3d":
                 self._avatar_3d = self._avatar_3d_view
                 self._avatar_3d.sync_to_companion()
-                self._avatar_3d.show()
-                self._avatar_3d.raise_()
+                if getattr(self._avatar_3d, "scene_ready", True):
+                    self._avatar_3d.show()
+                    self._avatar_3d.raise_()
             else:
                 self._avatar_3d_view.hide()
         if not visible and hasattr(self, "_wander_timer"):
@@ -1939,6 +1998,36 @@ def _warm_up_speech() -> None:
         tts._ensure_worker()
 
 
+def _router_enabled() -> bool:
+    from nikki.ai import request_router
+
+    return request_router.enabled()
+
+
+def _warm_up_router() -> None:
+    from nikki.ai import request_router
+
+    request_router.warm()
+
+
+def _build_warmup_scheduler():
+    from nikki.core import warmup_scheduler
+
+    scheduler = warmup_scheduler.WarmupScheduler()
+    scheduler.add(warmup_scheduler.WarmupStage("speech", _warm_up_speech))
+    brain_prep = warmup_scheduler.consume_brain_prep_hook()
+    if brain_prep is not None:
+        scheduler.add(warmup_scheduler.WarmupStage("brain_setup", brain_prep))
+    scheduler.add(
+        warmup_scheduler.WarmupStage(
+            "router",
+            _warm_up_router,
+            skip_if=lambda: brain_prep is not None or not _router_enabled(),
+        )
+    )
+    return scheduler
+
+
 def _wire_bus_to_local_api(worker, server) -> None:
     bus = getattr(worker, "bus", None)
     app = getattr(server, "app", None)
@@ -1953,6 +2042,8 @@ def _wire_bus_to_local_api(worker, server) -> None:
 
 def start_local_api(worker=None):
     """Start the loopback API server for standalone bubble.run(), or wire bus if already running."""
+    if os.environ.get("NIKKI_LOCAL_API", "true").strip().lower() in ("0", "false", "no", "off"):
+        return None
     try:
         from nikki.api.app import get_local_api_server, start_local_api as _start_api
 
@@ -2030,21 +2121,12 @@ def _run_application() -> None:
     from nikki.core import settings
 
     open_hub = "--app" in sys.argv or "--hub" in sys.argv or settings.get_bool("NIKKI_OPEN_APP")
-    if open_hub:
-        ui_splash.step("Opening Nikki Hub…", 88)
-        from nikki.ui.ui_app_window import NikkiAppWindow
-
-        NikkiAppWindow.get_instance(bubble=bubble, worker=worker)
     ui_splash.finish()
 
     from nikki.ui import ui_onboarding
     if not ui_onboarding.needs_onboarding():
         from nikki.ui.ui_permissions_dialog import prompt_permissions_if_needed
         prompt_permissions_if_needed(parent=bubble)
-
-    if open_hub:
-        QTimer.singleShot(0, bubble.open_app_window)
-    QTimer.singleShot(400, _warm_up_speech)
 
     worker.start()
     print(f"Nikki: 3D avatar window visible at screen position ({bubble.x()}, {bubble.y()}) [size {bubble.width()}x{bubble.height()}]", flush=True)
@@ -2067,6 +2149,10 @@ def _run_application() -> None:
     if bubble._stop_hotkey.start():
         print(f"Nikki: press {talk_hotkey.display(bubble._stop_hotkey.spec)} anywhere to stop every task", flush=True)
     bubble.start_live_controls()
+    if open_hub:
+        QTimer.singleShot(0, bubble.open_app_window)
+    warmup = _build_warmup_scheduler()
+    bubble._warmup_scheduler = warmup
     key = talk_hotkey.display(bubble._talk_hotkey.spec) if bubble._talk_hotkey.status.startswith("on") else ""
     ui_toast.show("Nikki is ready", f"Press {key} or click her to talk." if key else "Click her to talk, or right-click for more.",
                   "check", "green")
@@ -2076,13 +2162,28 @@ def _run_application() -> None:
 
     worker.orchestrator.schedule.start()
 
+    def _shutdown_avatar_3d() -> None:
+        view = getattr(bubble, "_avatar_3d_view", None)
+        if view is not None:
+            if hasattr(view, "cancel_load"):
+                view.cancel_load()
+            try:
+                view.close()
+            except Exception:
+                pass
+
     api_server = start_local_api(worker)
+    app.aboutToQuit.connect(warmup.cancel)
     app.aboutToQuit.connect(bubble.stop_live_controls)
+    app.aboutToQuit.connect(_shutdown_avatar_3d)
     app.aboutToQuit.connect(lambda: stop_local_api(api_server))
     app.aboutToQuit.connect(worker.submit_quit)
+    QTimer.singleShot(400, warmup.start)
     try:
         lifecycle.set("application", State.RUNNING)
         app.exec()
     finally:
+        warmup.cancel()
         bubble.stop_live_controls()
+        _shutdown_avatar_3d()
         stop_local_api(api_server)

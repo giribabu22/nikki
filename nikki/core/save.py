@@ -21,19 +21,55 @@ store already had.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
+_log = logging.getLogger(__name__)
 
-def load_json(path: Path, default):
+
+def quarantine_corrupt_file(path: Path) -> Path | None:
+    """Move a corrupt file aside with a timestamped ``.corrupt.*`` name so
+    the original bytes are preserved for inspection/recovery. Never deletes
+    or overwrites an existing backup."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = path.with_name(f"{path.name}.corrupt.{stamp}")
+    counter = 1
+    while dest.exists():
+        dest = path.with_name(f"{path.name}.corrupt.{stamp}.{counter}")
+        counter += 1
+    try:
+        os.replace(path, dest)
+        _log.warning("quarantined corrupt file %s -> %s", path.name, dest.name)
+        return dest
+    except OSError as exc:
+        _log.warning("failed to quarantine corrupt file %s (%s)", path.name, type(exc).__name__)
+        return None
+
+
+def load_json(path: Path, default, *, quarantine: bool = False):
     """Read a JSON file, returning `default` on a missing, corrupt, or
-    otherwise unreadable file. Never raises. `default` should be the same
-    type the store would produce from an empty file (e.g. [] or {})."""
+    otherwise unreadable file. Never raises. When ``quarantine=True``, a
+    corrupt (non-UTF-8 or invalid JSON) file is moved aside rather than
+    silently discarded."""
+    path = Path(path)
     try:
         with path.open("r", encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError, json.JSONDecodeError, TypeError):
+    except FileNotFoundError:
+        return default
+    except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        _log.warning("corrupt JSON in %s (%s)", path.name, type(exc).__name__)
+        if quarantine:
+            quarantine_corrupt_file(path)
+        return default
+    except (OSError, TypeError) as exc:
+        _log.warning("could not read %s (%s)", path.name, type(exc).__name__)
         return default
 
 
@@ -88,13 +124,13 @@ def append_jsonl(path: Path, entry) -> None:
         pass
 
 
-def save_jsonl_atomic(path: Path, entries: list) -> None:
+def save_jsonl_atomic(path: Path, entries: list, *, strict: bool = False) -> None:
     """Rewrites the whole file, one object per line, atomically (same temp-
     file-then-os.replace pattern as save_json_atomic). Used for operations
     that must touch/remove existing records (prune, forget, touch-on-
     duplicate) -- those are already O(n) by nature and infrequent compared
     to plain appends, so a full rewrite there is the right tradeoff rather
-    than added complexity to avoid it."""
+    than added complexity to avoid it. Raises on I/O error when strict=True."""
     path = Path(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -114,16 +150,19 @@ def save_jsonl_atomic(path: Path, entries: list) -> None:
             except OSError:
                 pass
             raise
-    except OSError:
-        pass
+    except OSError as exc:
+        _log.warning("failed to save JSONL %s (%s)", path.name, type(exc).__name__)
+        if strict:
+            raise
 
 
-def save_json_atomic(path: Path, data) -> None:
+def save_json_atomic(path: Path, data, *, strict: bool = False) -> None:
     """Write `data` as JSON to `path` atomically: serialize into a temp file
     in the same directory (so the rename stays on one filesystem), then
     os.replace over the target. A crash before the rename leaves the old
     file untouched; after it, the new file is complete. Best-effort: I/O
-    failures are swallowed, never raised."""
+    failures are swallowed unless strict=True is requested by a caller
+    that must report persistence failures."""
     path = Path(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,5 +181,7 @@ def save_json_atomic(path: Path, data) -> None:
             except OSError:
                 pass
             raise
-    except OSError:
-        pass
+    except OSError as exc:
+        _log.warning("failed to save JSON %s (%s)", path.name, type(exc).__name__)
+        if strict:
+            raise

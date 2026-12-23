@@ -79,7 +79,10 @@ def test_a_plain_no_still_cancels(state, monkeypatch):
     ("no I am saying like we can talk something", "we can talk something"),
     ("no, I want to hear about space", "I want to hear about space"),
     ("no no I meant play some jazz", "play some jazz"),
+    ("no I meant calculator", "calculator"),
+    ("no, I mean the second one", "the second one"),
     ("no thanks", ""),
+    ("no I do", ""),
     ("no, not now", ""),
     ("no don't do that", ""),
 ])

@@ -16,8 +16,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -137,6 +139,69 @@ def _slim_dist_ok(dist_dir: Path, slim: bool) -> int:
     return _report(audit_slim_bundle(dist_dir)) if slim else 0
 
 
+INNO_REQUIRED_EXCLUDES = (".env", "\\data", "\\data\\*", "\\.browser_profile", "\\.browser_profile\\*")
+INNO_MUST_SHIP = (".env.example", "_internal\\.env.example", "_internal\\somepkg\\data\\file.json")
+INNO_INSTALL_DELETE_ALLOWED = ("{app}\\_internal",)
+
+
+def _inno_sections(text: str) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    current = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip().lower()
+            sections.setdefault(current, [])
+            continue
+        sections.setdefault(current, []).append(line)
+    return sections
+
+
+def _inno_excludes(pattern: str, rel_path: str) -> bool:
+    """Inno Setup's rule: a pattern starting with a backslash matches from the
+    bundle root, any other pattern matches the end of a path, at any depth.
+    A pattern that matches a folder drops everything inside it."""
+    parts = rel_path.split("\\")
+    prefixes = ["\\".join(parts[: i + 1]) for i in range(len(parts))]
+    if pattern.startswith("\\"):
+        return any(fnmatch.fnmatchcase(p, pattern[1:]) for p in prefixes)
+    return any(fnmatch.fnmatchcase(p, pattern) or fnmatch.fnmatchcase(p, "*\\" + pattern) for p in prefixes)
+
+
+def validate_inno_script(text: str, name: str = "installer.iss") -> list[str]:
+    """User data, .env and the browser profile must never ship in, or be removed by, an installer."""
+    errors: list[str] = []
+    sections = _inno_sections(text)
+    setup = {k.strip().lower(): v.strip() for k, _s, v in (line.partition("=") for line in sections.get("setup", []))}
+    if setup.get("privilegesrequired", "").lower() != "lowest":
+        errors.append(f"{name} must install per-user (PrivilegesRequired=lowest)")
+    if "{localappdata}" not in setup.get("defaultdirname", "").lower():
+        errors.append(f"{name} must install under {{localappdata}} so a standard user can update it")
+    file_lines = [line for line in sections.get("files", []) if line.lower().startswith("source:")]
+    if not file_lines:
+        errors.append(f"{name} has no [Files] Source entry")
+    for line in file_lines:
+        match = re.search(r'Excludes:\s*"([^"]*)"', line, re.IGNORECASE)
+        tokens = {t.strip().lower() for t in match.group(1).split(",")} if match else set()
+        for required in INNO_REQUIRED_EXCLUDES:
+            if required.lower() not in tokens:
+                errors.append(f"{name} must exclude {required} to protect user data and secrets")
+        for shipped in INNO_MUST_SHIP:
+            hit = sorted(t for t in tokens if t and _inno_excludes(t, shipped.lower()))
+            if hit:
+                errors.append(f"{name} Excludes {', '.join(hit)} would also drop {shipped}; anchor it with a leading backslash")
+    if sections.get("uninstalldelete"):
+        errors.append(f"{name} must not have [UninstallDelete]: uninstalling keeps the user's data")
+    for line in sections.get("installdelete", []):
+        match = re.search(r'Name:\s*"([^"]*)"', line, re.IGNORECASE)
+        target = match.group(1).strip().lower() if match else ""
+        if target not in {t.lower() for t in INNO_INSTALL_DELETE_ALLOWED}:
+            errors.append(f"{name} [InstallDelete] may only clear {INNO_INSTALL_DELETE_ALLOWED[0]}, not {target or line!r}")
+    return errors
+
+
 def validate_packaging_files(root: Path = ROOT) -> list[str]:
     """Validate spec, MSIX manifest XML, asset/license exclusions, and required bundled files."""
     errors: list[str] = []
@@ -184,6 +249,12 @@ def validate_packaging_files(root: Path = ROOT) -> list[str]:
         errors.append(f"Missing macOS icon: {icns}")
     elif icns.read_bytes()[:4] != b"icns":
         errors.append(f"Invalid macOS .icns header in {icns}")
+    for iss_name in ("installer.iss", "installer_slim.iss"):
+        iss_path = root / "packaging" / iss_name
+        if not iss_path.is_file():
+            errors.append(f"Missing Inno Setup script: {iss_path}")
+        else:
+            errors.extend(validate_inno_script(iss_path.read_text(encoding="utf-8"), iss_name))
     for rel in ("main.py", "nikki/assets", ".env.example", "THIRD_PARTY_NOTICES.md", "LICENSE"):
         if not (root / rel).exists():
             errors.append(f"Missing required bundle input: {rel}")

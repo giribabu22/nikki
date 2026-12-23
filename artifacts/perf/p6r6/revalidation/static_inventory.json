@@ -1,0 +1,5413 @@
+{
+  "modules": [
+    {
+      "path": "nikki/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/agent/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/agent/adapters.py",
+      "imports": [
+        "__future__",
+        "inspect",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.agent.drivers",
+        "nikki.agent.mcp_link",
+        "nikki.agent.overlay_tools",
+        "nikki.agent.schemas",
+        "nikki.core.mcp",
+        "nikki.core.mcp.server_config",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/approvals.py",
+      "imports": [
+        "PySide6.QtWidgets",
+        "__future__",
+        "dataclasses",
+        "enum",
+        "logging",
+        "nikki.agent",
+        "nikki.agent.danger",
+        "nikki.agent.schemas",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.ui.ui_confirmation_dialog",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "urllib.parse",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/agent/apps.py",
+      "imports": [
+        "PIL",
+        "PySide6.QtWidgets",
+        "__future__",
+        "base64",
+        "hashlib",
+        "io",
+        "math",
+        "nikki.agent.browser_session",
+        "nikki.agent.mouse_motion",
+        "nikki.agent.window_guard",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.redact",
+        "nikki.interaction",
+        "nikki.perception",
+        "os",
+        "pyperclip",
+        "re",
+        "subprocess",
+        "sys",
+        "time",
+        "typing",
+        "win32api",
+        "win32con",
+        "win32gui",
+        "win32process"
+      ]
+    },
+    {
+      "path": "nikki/agent/browser_session.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "asyncio",
+        "base64",
+        "io",
+        "json",
+        "logging",
+        "math",
+        "nikki.agent",
+        "nikki.agent.danger",
+        "nikki.agent.egress_proxy",
+        "nikki.agent.policy",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.config",
+        "nikki.core.lifecycle",
+        "nikki.core.permissions",
+        "os",
+        "pathlib",
+        "playwright.async_api",
+        "re",
+        "secrets",
+        "sys",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/computer_use_agent.py",
+      "imports": [
+        "__future__",
+        "argparse",
+        "base64",
+        "collections",
+        "dataclasses",
+        "json",
+        "logging",
+        "nikki.agent",
+        "nikki.agent.adapters",
+        "nikki.agent.approvals",
+        "nikki.agent.mcp_link",
+        "nikki.agent.overlay_tools",
+        "nikki.agent.policy",
+        "nikki.agent.schemas",
+        "nikki.agent.store",
+        "nikki.agent.task_runner",
+        "nikki.agent.verifier",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.lifecycle",
+        "nikki.core.mcp.client",
+        "nikki.perception",
+        "os",
+        "pathlib",
+        "sys",
+        "time",
+        "typing",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/agent/control.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "logging",
+        "nikki.agent",
+        "nikki.agent.approvals",
+        "nikki.agent.browser_session",
+        "nikki.agent.milestones",
+        "nikki.agent.nuace",
+        "nikki.agent.overlay_tools",
+        "nikki.agent.schemas",
+        "nikki.agent.skills.paint",
+        "nikki.agent.task_runner",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.mind",
+        "nikki.ui.ui_agent_approval",
+        "nikki.ui.ui_agent_tasks",
+        "nikki.ui.ui_task_chip",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/danger.py",
+      "imports": [
+        "__future__",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/agent/docker_services.py",
+      "imports": [
+        "__future__",
+        "json",
+        "nikki.core.child_env",
+        "nikki.core.config",
+        "nikki.core.redact",
+        "os",
+        "pathlib",
+        "subprocess",
+        "sys",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/drivers/__init__.py",
+      "imports": [
+        "__future__",
+        "nikki.agent.drivers.base",
+        "nikki.agent.drivers.stubs",
+        "nikki.agent.drivers.windows",
+        "sys",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/drivers/base.py",
+      "imports": [
+        "__future__",
+        "abc",
+        "dataclasses",
+        "nikki.agent.browser_session",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/drivers/stubs.py",
+      "imports": [
+        "__future__",
+        "nikki.agent.drivers.base"
+      ]
+    },
+    {
+      "path": "nikki/agent/drivers/windows.py",
+      "imports": [
+        "__future__",
+        "inspect",
+        "nikki.agent",
+        "nikki.agent.drivers.base",
+        "nikki.agent.nuace",
+        "nikki.automation",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/egress_proxy.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "base64",
+        "hmac",
+        "nikki.agent",
+        "socket",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/everyday.py",
+      "imports": [
+        "__future__",
+        "comtypes",
+        "ctypes",
+        "dataclasses",
+        "nikki.agent",
+        "nikki.agent.skills",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "nikki.perception",
+        "nikki.ui",
+        "os",
+        "pycaw.pycaw",
+        "pyperclip",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/agent/files.py",
+      "imports": [
+        "__future__",
+        "base64",
+        "ctypes",
+        "json",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.core",
+        "nikki.core.config",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/agent/gateway.py",
+      "imports": [
+        "__future__",
+        "contextvars",
+        "dataclasses",
+        "enum",
+        "json",
+        "nikki.agent",
+        "nikki.agent.approvals",
+        "nikki.agent.policy",
+        "nikki.agent.schemas",
+        "nikki.core",
+        "nikki.core.mcp.server_config",
+        "nikki.core.permissions",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/goals.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.automation",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/intents.py",
+      "imports": [
+        "__future__",
+        "inspect",
+        "nikki.agent",
+        "nikki.agent.skills",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "nikki.perception",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/mcp_link.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "json",
+        "nikki.core.mcp.connection_manager",
+        "nikki.core.mcp.server_config",
+        "nikki.core.redact",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/milestones.py",
+      "imports": [
+        "__future__",
+        "nikki.agent.verifier",
+        "re",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/mouse_motion.py",
+      "imports": [
+        "__future__",
+        "math",
+        "nikki.core",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/net_guard.py",
+      "imports": [
+        "__future__",
+        "ipaddress",
+        "socket",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/nuace.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "enum",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.agent.schemas",
+        "platform",
+        "psutil",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/agent/nuace_vision.py",
+      "imports": [
+        "http.client",
+        "json",
+        "nikki.agent.nuace"
+      ]
+    },
+    {
+      "path": "nikki/agent/overlay_tools.py",
+      "imports": [
+        "__future__",
+        "math",
+        "nikki.agent.schemas",
+        "nikki.core",
+        "os",
+        "re",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/agent/page_scripts.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/agent/policy.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "nikki.agent",
+        "nikki.agent.approvals",
+        "nikki.agent.browser_session",
+        "nikki.agent.danger",
+        "nikki.agent.overlay_tools",
+        "nikki.agent.policy_file",
+        "nikki.agent.schemas",
+        "nikki.agent.shell",
+        "nikki.automation",
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.core.mcp.security.risk_engine",
+        "os",
+        "pathlib",
+        "re",
+        "shlex",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/policy_file.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "logging",
+        "nikki.automation.app_launcher",
+        "nikki.core.config",
+        "pathlib",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/results.py",
+      "imports": [
+        "dataclasses",
+        "enum",
+        "nikki.agent.schemas",
+        "nikki.core.lifecycle",
+        "nikki.core.redact",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/agent/schemas.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "enum",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/search.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "logging",
+        "nikki.agent",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.permissions",
+        "pathlib",
+        "requests",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/shell.py",
+      "imports": [
+        "__future__",
+        "nikki.agent",
+        "nikki.core.child_env",
+        "nikki.core.redact",
+        "os",
+        "pathlib",
+        "re",
+        "shlex",
+        "subprocess",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/agent/skills/files_tidy.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.automation",
+        "nikki.automation.file_goal",
+        "pathlib",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/job_search.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "nikki.agent",
+        "nikki.agent.policy",
+        "nikki.agent.skills.research",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.permissions",
+        "pathlib",
+        "re",
+        "time",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/paint.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "base64",
+        "dataclasses",
+        "io",
+        "math",
+        "nikki.agent",
+        "nikki.agent.nuace",
+        "nikki.perception",
+        "os",
+        "pathlib",
+        "re",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/play_media.py",
+      "imports": [
+        "__future__",
+        "nikki.agent.gateway",
+        "nikki.agent.skills",
+        "nikki.automation",
+        "nikki.core.permissions",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/research.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "hashlib",
+        "json",
+        "nikki.agent",
+        "nikki.agent.policy",
+        "nikki.automation.web_goal",
+        "nikki.core.permissions",
+        "re",
+        "time",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/skills/site_search.py",
+      "imports": [
+        "__future__",
+        "nikki.automation",
+        "nikki.core.permissions",
+        "typing",
+        "webbrowser"
+      ]
+    },
+    {
+      "path": "nikki/agent/store.py",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "hmac",
+        "json",
+        "nikki.agent.schemas",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.db",
+        "nikki.core.redact",
+        "pathlib",
+        "secrets",
+        "sqlite3",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/agent/task_runner.py",
+      "imports": [
+        "__future__",
+        "base64",
+        "collections",
+        "dataclasses",
+        "inspect",
+        "json",
+        "logging",
+        "nikki.agent",
+        "nikki.agent.adapters",
+        "nikki.agent.approvals",
+        "nikki.agent.gateway",
+        "nikki.agent.mouse_motion",
+        "nikki.agent.nuace",
+        "nikki.agent.overlay_tools",
+        "nikki.agent.policy",
+        "nikki.agent.policy_file",
+        "nikki.agent.schemas",
+        "nikki.agent.skills",
+        "nikki.agent.skills.paint",
+        "nikki.agent.user_browser",
+        "nikki.agent.verifier",
+        "nikki.ai",
+        "nikki.ai.planner",
+        "nikki.automation.web_goal",
+        "nikki.core",
+        "nikki.core.lifecycle",
+        "nikki.core.mcp.security.sanitizer",
+        "nikki.mind",
+        "nikki.perception",
+        "os",
+        "re",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/tool_registry.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.agent",
+        "nikki.agent.schemas",
+        "nikki.core.intents",
+        "nikki.core.mcp.security.risk_engine",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/user_browser.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "json",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.agent.mcp_link",
+        "nikki.agent.schemas",
+        "nikki.core.child_env",
+        "nikki.core.mcp.server_config",
+        "os",
+        "re",
+        "shutil",
+        "subprocess",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/agent/verifier.py",
+      "imports": [
+        "__future__",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.agent.schemas",
+        "nikki.core.mcp.security.risk_engine",
+        "pathlib",
+        "re",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/agent/window_guard.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.automation",
+        "nikki.perception",
+        "os",
+        "re",
+        "typing",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/agent/workflow_store.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "json",
+        "nikki.agent.schemas",
+        "nikki.core.db",
+        "pathlib",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/ai/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/ai/affection.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "random",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ai/agenda.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "itertools",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/capabilities.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.core.intent_examples",
+        "nikki.core.intents",
+        "nikki.mind",
+        "numpy",
+        "re",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/character.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/ai/character_brain.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "logging",
+        "nikki.ai",
+        "nikki.ai.agenda",
+        "nikki.core",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/context.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.save",
+        "nikki.perception",
+        "os",
+        "psutil",
+        "random",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "win32api",
+        "win32gui",
+        "win32process"
+      ]
+    },
+    {
+      "path": "nikki/ai/conversation.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core.save",
+        "pathlib",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/daily_life.py",
+      "imports": [
+        "__future__",
+        "nikki.ai.goals",
+        "nikki.core",
+        "random",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/dialogue_classifier_shadow.py",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "joblib",
+        "json",
+        "math",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.mind",
+        "numpy",
+        "pathlib",
+        "re",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/dialogue_quality.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "random",
+        "re",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/emotion_engine.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.ai.emotional_events",
+        "nikki.core",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/emotion_rules.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai"
+      ]
+    },
+    {
+      "path": "nikki/ai/emotional_events.py",
+      "imports": [
+        "__future__",
+        "nikki.ai.emotion_rules",
+        "nikki.core",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/episodic_memory.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.ai.memory_record",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.db",
+        "nikki.core.memory_fts",
+        "nikki.core.save",
+        "pathlib",
+        "threading",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/ai/goals.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai.routine",
+        "random",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/history.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/intelligence.py",
+      "imports": [
+        "__future__",
+        "json",
+        "nikki.ai",
+        "nikki.ai.dialogue_quality",
+        "nikki.avatar",
+        "nikki.core",
+        "re",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/llm.py",
+      "imports": [
+        "__future__",
+        "base64",
+        "contextlib",
+        "datetime",
+        "json",
+        "nikki.ai",
+        "nikki.ai.character",
+        "nikki.ai.routine",
+        "nikki.ai.semantic_memory",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.mind",
+        "os",
+        "platform",
+        "psutil",
+        "re",
+        "requests",
+        "threading",
+        "time",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/ai/local_brain.py",
+      "imports": [
+        "__future__",
+        "atexit",
+        "importlib.util",
+        "nikki.ai.local_llm_server",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.config",
+        "nikki.core.lifecycle",
+        "os",
+        "pathlib",
+        "requests",
+        "subprocess",
+        "sys",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/local_llm_server.py",
+      "imports": [
+        "__future__",
+        "argparse",
+        "http.server",
+        "json",
+        "litert_lm",
+        "nikki.core",
+        "pathlib",
+        "psutil",
+        "random",
+        "sys",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/memory.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "json",
+        "nikki.ai.context",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.db",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/memory_reconcile.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "functools",
+        "re",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/ai/memory_record.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/mood_bias.py",
+      "imports": [
+        "__future__",
+        "nikki.ai.needs"
+      ]
+    },
+    {
+      "path": "nikki/ai/mood_weighting.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "nikki.ai.needs",
+        "random",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/moods.py",
+      "imports": [
+        "__future__",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/ai/needs.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ai/ollama_manager.py",
+      "imports": [
+        "__future__",
+        "json",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.config",
+        "nikki.core.fetch",
+        "os",
+        "pathlib",
+        "platform",
+        "psutil",
+        "requests",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tarfile",
+        "time",
+        "typing",
+        "urllib.parse",
+        "zstandard"
+      ]
+    },
+    {
+      "path": "nikki/ai/personality.py",
+      "imports": [
+        "__future__",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/ai/planner.py",
+      "imports": [
+        "__future__",
+        "ast",
+        "contextlib",
+        "dataclasses",
+        "json",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.ai.request_router",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.core.mcp",
+        "nikki.core.mcp.security.sanitizer",
+        "nikki.interaction",
+        "nikki.perception",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/preferences.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "re",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/references.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "datetime",
+        "nikki.ai",
+        "nikki.ai.semantic_memory",
+        "os",
+        "re",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/reflection.py",
+      "imports": [
+        "__future__",
+        "json",
+        "nikki.ai",
+        "nikki.ai.semantic_memory",
+        "nikki.core",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/relationship_memory.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/reply_guard.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "random",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ai/request_router.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "json",
+        "math",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.ai.planner",
+        "nikki.automation",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "os",
+        "re",
+        "requests",
+        "shutil",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/router.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "nikki.core",
+        "os",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/routine.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "os",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/ai/semantic_memory.py",
+      "imports": [
+        "__future__",
+        "nikki.ai.memory_reconcile",
+        "nikki.ai.memory_record",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.db",
+        "nikki.core.memory_fts",
+        "nikki.core.save",
+        "nikki.mind",
+        "numpy",
+        "os",
+        "pathlib",
+        "re",
+        "threading",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/ai/session_journal.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "collections.abc",
+        "dataclasses",
+        "datetime",
+        "nikki.ai.context",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind",
+        "pathlib",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ai/smalltalk.py",
+      "imports": [
+        "__future__",
+        "random",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ai/smol_brain.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.ui",
+        "os",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ai/social_awareness.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/ai/social_cues.py",
+      "imports": [
+        "__future__",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ai/talk_report.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.ai"
+      ]
+    },
+    {
+      "path": "nikki/ai/threads.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "nikki.core.config",
+        "nikki.core.db",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/ai/topic.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ai/ui_report.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "datetime",
+        "nikki.ai"
+      ]
+    },
+    {
+      "path": "nikki/api/__init__.py",
+      "imports": [
+        "nikki.api.app"
+      ]
+    },
+    {
+      "path": "nikki/api/app.py",
+      "imports": [
+        "__future__",
+        "anyio",
+        "asyncio",
+        "collections",
+        "fastapi",
+        "fastapi.responses",
+        "fastapi.security",
+        "inspect",
+        "json",
+        "logging",
+        "math",
+        "nikki.agent",
+        "nikki.agent.approvals",
+        "nikki.agent.gateway",
+        "nikki.agent.schemas",
+        "nikki.ai",
+        "nikki.ai.semantic_memory",
+        "nikki.api.auth",
+        "nikki.core",
+        "os",
+        "pydantic",
+        "queue",
+        "socket",
+        "threading",
+        "time",
+        "typing",
+        "uvicorn",
+        "weakref"
+      ]
+    },
+    {
+      "path": "nikki/api/auth.py",
+      "imports": [
+        "__future__",
+        "fastapi",
+        "fastapi.security",
+        "hmac",
+        "nikki.core",
+        "secrets",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/automation/active_context.py",
+      "imports": [
+        "__future__",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "nikki.perception",
+        "os",
+        "pyautogui",
+        "re",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/ai_routing_eval.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.automation.route_preview",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/app_launcher.py",
+      "imports": [
+        "__future__",
+        "difflib",
+        "json",
+        "os",
+        "pathlib",
+        "re",
+        "shlex",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time",
+        "typing",
+        "winreg"
+      ]
+    },
+    {
+      "path": "nikki/automation/browser.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.config",
+        "nikki.core.lifecycle",
+        "nikki.ui",
+        "os",
+        "pathlib",
+        "playwright.sync_api",
+        "sys",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/calc.py",
+      "imports": [
+        "__future__",
+        "ast",
+        "nikki.interaction",
+        "operator",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/automation/command_intents.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.agent",
+        "nikki.agent.gateway",
+        "nikki.agent.schemas",
+        "nikki.agent.skills",
+        "nikki.ai",
+        "nikki.ai.semantic_memory",
+        "nikki.automation",
+        "nikki.avatar",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.core.mcp",
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.interaction",
+        "nikki.mind",
+        "nikki.mind.recall",
+        "nikki.perception",
+        "nikki.perception.camera",
+        "random",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "webbrowser",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/automation/commands.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "datetime",
+        "difflib",
+        "functools",
+        "inspect",
+        "io",
+        "math",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.ai.planner",
+        "nikki.ai.semantic_memory",
+        "nikki.automation",
+        "nikki.automation.browser",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.intents",
+        "nikki.core.mcp",
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.core.state",
+        "nikki.interaction",
+        "nikki.mind",
+        "nikki.perception",
+        "os",
+        "queue",
+        "random",
+        "re",
+        "shutil",
+        "struct",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "typing",
+        "wave",
+        "winsound"
+      ]
+    },
+    {
+      "path": "nikki/automation/conversation_benchmark.py",
+      "imports": [
+        "__future__",
+        "ast",
+        "collections",
+        "dataclasses",
+        "hashlib",
+        "json",
+        "pathlib",
+        "re",
+        "statistics",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/file_goal.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.automation",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/learning_intents.py",
+      "imports": [
+        "__future__",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "nikki.mind",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/planning_intents.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.ai",
+        "nikki.companion",
+        "nikki.core.intents",
+        "nikki.interaction",
+        "nikki.mind",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/quiet.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/automation/route_preview.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.core.intents",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/routing_eval.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "nikki.automation",
+        "nikki.automation.route_preview",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/automation/silent_mode.py",
+      "imports": [
+        "__future__",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/automation/ui_automation.py",
+      "imports": [
+        "__future__",
+        "concurrent.futures",
+        "contextlib",
+        "dataclasses",
+        "difflib",
+        "importlib.util",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.perception",
+        "nikki.perception.win32_windows",
+        "os",
+        "queue",
+        "re",
+        "threading",
+        "time",
+        "typing",
+        "uiautomation",
+        "unicodedata",
+        "win32con",
+        "win32gui",
+        "win32process"
+      ]
+    },
+    {
+      "path": "nikki/automation/ui_intents.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.perception",
+        "nikki.perception.win32_windows",
+        "re",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/ui_policy.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "nikki.agent",
+        "nikki.automation.app_launcher",
+        "nikki.core",
+        "nikki.perception",
+        "nikki.perception.win32_windows",
+        "os",
+        "re",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/automation/web_actions.py",
+      "imports": [
+        "__future__",
+        "nikki.automation",
+        "nikki.automation.browser",
+        "nikki.core.config",
+        "nikki.core.permissions",
+        "nikki.interaction",
+        "nikki.perception",
+        "playwright.sync_api",
+        "pyautogui",
+        "re",
+        "time",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/automation/web_goal.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.agent",
+        "nikki.agent.gateway",
+        "nikki.agent.skills",
+        "nikki.core.intents",
+        "nikki.core.permissions",
+        "nikki.interaction",
+        "re",
+        "typing",
+        "urllib.parse",
+        "webbrowser"
+      ]
+    },
+    {
+      "path": "nikki/automation/window_controller.py",
+      "imports": [
+        "__future__",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.interaction.system_control",
+        "nikki.perception",
+        "nikki.perception.win32_windows",
+        "os",
+        "shutil",
+        "subprocess",
+        "time",
+        "typing",
+        "uiautomation",
+        "webbrowser",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/avatar/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/avatar/animation_registry.py",
+      "imports": [
+        "__future__",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/avatar/appearance.py",
+      "imports": [
+        "__future__",
+        "nikki.avatar",
+        "nikki.core.config",
+        "nikki.core.save"
+      ]
+    },
+    {
+      "path": "nikki/avatar/avatar_3d.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtQuickWidgets",
+        "__future__",
+        "concurrent.futures",
+        "logging",
+        "math",
+        "nikki.avatar",
+        "nikki.core",
+        "nikki.core.config",
+        "random",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/avatar/body_log.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "json",
+        "nikki.core.config",
+        "pathlib",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/avatar/director.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/avatar/expressions.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/avatar/make_avatar.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "dataclasses",
+        "json",
+        "math",
+        "nikki.core.config",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/avatar/make_classic_rows.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "dataclasses",
+        "json",
+        "math",
+        "nikki.core.config",
+        "pathlib",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/avatar/motion.py",
+      "imports": [
+        "__future__",
+        "math"
+      ]
+    },
+    {
+      "path": "nikki/avatar/performance.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "numpy"
+      ]
+    },
+    {
+      "path": "nikki/avatar/posture.py",
+      "imports": [
+        "__future__",
+        "math"
+      ]
+    },
+    {
+      "path": "nikki/avatar/reactions.py",
+      "imports": [
+        "__future__",
+        "logging",
+        "nikki.ai",
+        "random",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/avatar/signature_behaviors.py",
+      "imports": [
+        "__future__",
+        "nikki.ai",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/avatar/sprites.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "dataclasses",
+        "json",
+        "nikki.core.config",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/avatar/talk_gestures.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/avatar/ui_animation.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "math",
+        "nikki.ai",
+        "nikki.ai.moods",
+        "nikki.avatar",
+        "nikki.avatar.animation_registry",
+        "nikki.ui.ui_shared",
+        "random",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/companion/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/companion/activities.py",
+      "imports": [
+        "__future__",
+        "nikki.ai.needs",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/companion/battery.py",
+      "imports": [
+        "__future__",
+        "nikki.interaction",
+        "psutil",
+        "random",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/companion/calendar_ics.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core",
+        "pathlib",
+        "re",
+        "requests",
+        "threading",
+        "time",
+        "urllib.parse",
+        "zoneinfo"
+      ]
+    },
+    {
+      "path": "nikki/companion/daily.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "datetime",
+        "nikki.ai",
+        "nikki.ai.needs",
+        "nikki.ai.routine",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind",
+        "nikki.mind.digests",
+        "psutil",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/companion/dev_watch.py",
+      "imports": [
+        "__future__",
+        "os",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/companion/games.py",
+      "imports": [
+        "__future__",
+        "random",
+        "re",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/companion/gold_opportunity.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "json",
+        "nikki.companion.info",
+        "nikki.core.config",
+        "random",
+        "re",
+        "requests",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/companion/info.py",
+      "imports": [
+        "__future__",
+        "bs4",
+        "datetime",
+        "deep_translator",
+        "nikki.agent.gateway",
+        "nikki.companion.gold_opportunity",
+        "nikki.core",
+        "nikki.core.permissions",
+        "nikki.interaction",
+        "nikki.ui.ui_agent_tasks",
+        "os",
+        "re",
+        "requests",
+        "time",
+        "webbrowser",
+        "xml.etree.ElementTree",
+        "zoneinfo"
+      ]
+    },
+    {
+      "path": "nikki/companion/interview.py",
+      "imports": [
+        "__future__",
+        "concurrent.futures",
+        "dataclasses",
+        "datetime",
+        "json",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.interaction",
+        "random",
+        "re",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/companion/jokes.py",
+      "imports": [
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/companion/meetings.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.automation",
+        "nikki.automation.browser",
+        "nikki.companion",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.interaction"
+      ]
+    },
+    {
+      "path": "nikki/companion/music_sense.py",
+      "imports": [
+        "__future__",
+        "comtypes",
+        "os",
+        "pycaw.pycaw",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/companion/notes.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core",
+        "nikki.core.save",
+        "pathlib",
+        "re",
+        "threading",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/companion/notifications.py",
+      "imports": [
+        "__future__",
+        "comtypes",
+        "os",
+        "threading",
+        "winrt.windows.ui.notifications.management"
+      ]
+    },
+    {
+      "path": "nikki/companion/reminders.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "hashlib",
+        "json",
+        "logging",
+        "nikki.ai",
+        "nikki.core.config",
+        "nikki.core.db",
+        "nikki.core.save",
+        "nikki.mind",
+        "pathlib",
+        "re",
+        "shutil",
+        "sqlite3",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/companion/session_watch.py",
+      "imports": [
+        "__future__",
+        "ctypes",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "psutil",
+        "re",
+        "threading",
+        "time",
+        "win32evtlog",
+        "win32gui",
+        "win32process"
+      ]
+    },
+    {
+      "path": "nikki/companion/special_days.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.interaction",
+        "os"
+      ]
+    },
+    {
+      "path": "nikki/companion/weather_watch.py",
+      "imports": [
+        "__future__",
+        "nikki.companion.info",
+        "nikki.core",
+        "nikki.core.config",
+        "os",
+        "requests",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/core/app_log.py",
+      "imports": [
+        "__future__",
+        "logging",
+        "logging.handlers",
+        "nikki.core.config",
+        "nikki.core.redact",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/core/audit.py",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "hmac",
+        "json",
+        "nikki.core",
+        "nikki.core.db",
+        "nikki.core.redact",
+        "re",
+        "secrets",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/browser_install.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.redact",
+        "os",
+        "pathlib",
+        "playwright._impl._driver",
+        "subprocess",
+        "sys",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/bus.py",
+      "imports": [
+        "PySide6.QtCore",
+        "__future__",
+        "collections",
+        "collections.abc",
+        "nikki.core",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/child_env.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "nikki.core.redact",
+        "os"
+      ]
+    },
+    {
+      "path": "nikki/core/command_stance.py",
+      "imports": [
+        "__future__",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/config.py",
+      "imports": [
+        "__future__",
+        "dotenv",
+        "nikki.core",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile"
+      ]
+    },
+    {
+      "path": "nikki/core/crash_reporter.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "faulthandler",
+        "nikki.core",
+        "nikki.core.redact",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "platform",
+        "re",
+        "requests",
+        "sys",
+        "threading",
+        "traceback"
+      ]
+    },
+    {
+      "path": "nikki/core/day_replay.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "datetime",
+        "json",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.companion",
+        "nikki.core.intents",
+        "nikki.ui",
+        "pathlib",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/core/db.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "logging",
+        "nikki.core",
+        "nikki.core.config",
+        "os",
+        "pathlib",
+        "shutil",
+        "sqlite3",
+        "tempfile",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/debug_log.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "logging",
+        "nikki.core.config",
+        "nikki.core.redact",
+        "os",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/core/default_browser.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "os",
+        "pathlib",
+        "plistlib",
+        "shlex",
+        "shutil",
+        "subprocess",
+        "sys",
+        "typing",
+        "winreg"
+      ]
+    },
+    {
+      "path": "nikki/core/deps_check.py",
+      "imports": [
+        "__future__",
+        "argparse",
+        "dataclasses",
+        "faster_whisper.utils",
+        "importlib.metadata",
+        "nikki.ai",
+        "nikki.automation.browser",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.permissions",
+        "nikki.interaction",
+        "nikki.mind",
+        "os",
+        "packaging.requirements",
+        "pathlib",
+        "playwright.sync_api",
+        "requests",
+        "subprocess",
+        "sys",
+        "tomllib",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/env_file.py",
+      "imports": [
+        "__future__",
+        "os",
+        "pathlib",
+        "re",
+        "tempfile"
+      ]
+    },
+    {
+      "path": "nikki/core/fetch.py",
+      "imports": [
+        "__future__",
+        "hashlib",
+        "os",
+        "pathlib",
+        "requests",
+        "shutil",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/guard.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save"
+      ]
+    },
+    {
+      "path": "nikki/core/http_pool.py",
+      "imports": [
+        "__future__",
+        "atexit",
+        "collections",
+        "contextlib",
+        "requests",
+        "requests.adapters",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/install_check.py",
+      "imports": [
+        "__future__",
+        "ctypes",
+        "importlib.util",
+        "json",
+        "nikki.core",
+        "nikki.core.env_file",
+        "os",
+        "pathlib",
+        "platform",
+        "sqlite3",
+        "sys",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/core/intent_examples.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/core/intents.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "dataclasses",
+        "enum",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.perception.gesture_event",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/keystore.py",
+      "imports": [
+        "__future__",
+        "base64",
+        "ctypes",
+        "json",
+        "keyring",
+        "logging",
+        "nikki.core.config",
+        "nikki.core.env_file",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "warnings"
+      ]
+    },
+    {
+      "path": "nikki/core/language.py",
+      "imports": [
+        "__future__",
+        "os",
+        "unicodedata"
+      ]
+    },
+    {
+      "path": "nikki/core/latency.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/core/lifecycle.py",
+      "imports": [
+        "collections",
+        "contextlib",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "threading",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/__init__.py",
+      "imports": [
+        "__future__",
+        "importlib",
+        "nikki.core.mcp.client",
+        "nikki.core.mcp.connection_manager",
+        "nikki.core.mcp.schema_mapper",
+        "nikki.core.mcp.security",
+        "nikki.core.mcp.server_config",
+        "nikki.core.mcp.tool_executor",
+        "nikki.core.mcp.tool_registry",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/client.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "atexit",
+        "contextlib",
+        "mcp",
+        "mcp.client.sse",
+        "mcp.client.streamable_http",
+        "nikki.core",
+        "nikki.core.mcp.connection_manager",
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.core.mcp.server_config",
+        "nikki.core.mcp.tool_executor",
+        "nikki.core.mcp.tool_registry",
+        "nikki.core.redact",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/connection_manager.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "contextlib",
+        "mcp",
+        "mcp.client.stdio",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.mcp.server_config",
+        "nikki.core.redact",
+        "sys",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/schema_mapper.py",
+      "imports": [
+        "__future__",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/security/__init__.py",
+      "imports": [
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.core.mcp.security.permission_manager",
+        "nikki.core.mcp.security.risk_engine",
+        "nikki.core.mcp.security.sanitizer"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/security/confirmation_manager.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.mcp.security.risk_engine",
+        "nikki.ui.ui_confirmation_dialog",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/security/permission_manager.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/security/risk_engine.py",
+      "imports": [
+        "__future__",
+        "enum",
+        "nikki.agent.policy",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/security/sanitizer.py",
+      "imports": [
+        "__future__",
+        "nikki.core.redact",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/server_config.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "ipaddress",
+        "json",
+        "nikki.core",
+        "nikki.core.config",
+        "os",
+        "pathlib",
+        "sys",
+        "typing",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/agent_browser_server.py",
+      "imports": [
+        "__future__",
+        "json",
+        "mcp.server.mcpserver",
+        "nikki.agent.browser_session",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/browser_mcp_server.py",
+      "imports": [
+        "__future__",
+        "bs4",
+        "mcp.server.mcpserver",
+        "nikki.core",
+        "nikki.core.mcp.security.permission_manager",
+        "nikki.perception.screen_inspector",
+        "requests",
+        "socket",
+        "urllib.parse",
+        "webbrowser"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/comms_server.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "email",
+        "email.message",
+        "email.policy",
+        "hashlib",
+        "httpx",
+        "imaplib",
+        "json",
+        "mcp.server.mcpserver",
+        "nikki.core",
+        "nikki.core.mcp.server_config",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "re",
+        "smtplib",
+        "typing",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/dev_tools_server.py",
+      "imports": [
+        "__future__",
+        "json",
+        "mcp.server.mcpserver",
+        "nikki.automation.window_controller",
+        "nikki.core.child_env",
+        "nikki.core.redact",
+        "nikki.perception.screen_inspector",
+        "os",
+        "pathlib",
+        "re",
+        "shutil",
+        "subprocess",
+        "sys",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/office_server.py",
+      "imports": [
+        "PyPDF2",
+        "__future__",
+        "docx",
+        "io",
+        "json",
+        "mcp.server.mcpserver",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.core",
+        "openpyxl",
+        "os",
+        "pathlib",
+        "pypdf",
+        "re",
+        "tempfile",
+        "typing",
+        "xml.etree.ElementTree",
+        "xml.sax.saxutils",
+        "zipfile",
+        "zlib"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/servers/windows_automation_server.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "mcp.server.mcpserver",
+        "nikki.core",
+        "os",
+        "pathlib",
+        "psutil",
+        "re",
+        "shutil",
+        "subprocess",
+        "zipfile"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/tool_executor.py",
+      "imports": [
+        "__future__",
+        "asyncio",
+        "nikki.agent",
+        "nikki.core",
+        "nikki.core.mcp.connection_manager",
+        "nikki.core.mcp.security.confirmation_manager",
+        "nikki.core.mcp.security.permission_manager",
+        "nikki.core.mcp.security.risk_engine",
+        "nikki.core.mcp.security.sanitizer",
+        "nikki.core.mcp.servers",
+        "nikki.core.redact",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/mcp/tool_registry.py",
+      "imports": [
+        "__future__",
+        "nikki.core.mcp.schema_mapper",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/memory_fts.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "dataclasses",
+        "logging",
+        "re",
+        "sqlite3",
+        "time",
+        "typing",
+        "unicodedata"
+      ]
+    },
+    {
+      "path": "nikki/core/model_downloader.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "importlib",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.save",
+        "nikki.interaction",
+        "nikki.interaction.stt",
+        "nikki.interaction.tts",
+        "nikki.mind",
+        "pathlib",
+        "scripts",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/orchestrator.py",
+      "imports": [
+        "PySide6.QtCore",
+        "__future__",
+        "collections",
+        "contextlib",
+        "dataclasses",
+        "datetime",
+        "logging",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.core.lifecycle",
+        "nikki.core.speech_arbiter",
+        "nikki.interaction",
+        "nikki.mind",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/packs.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "hashlib",
+        "importlib",
+        "importlib.util",
+        "json",
+        "nikki.core.config",
+        "packaging.tags",
+        "packaging.utils",
+        "pathlib",
+        "sys",
+        "threading",
+        "typing",
+        "urllib.request",
+        "zipfile"
+      ]
+    },
+    {
+      "path": "nikki/core/permissions.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "ipaddress",
+        "nikki.core",
+        "nikki.core.save",
+        "os",
+        "socket",
+        "threading",
+        "time",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/core/power.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "ctypes",
+        "nikki.core",
+        "nikki.core.config",
+        "sys",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/profile.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.core.save"
+      ]
+    },
+    {
+      "path": "nikki/core/redact.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/resources.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "functools",
+        "nikki.core.child_env",
+        "os",
+        "psutil",
+        "shutil",
+        "subprocess",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/core/save.py",
+      "imports": [
+        "__future__",
+        "json",
+        "logging",
+        "os",
+        "pathlib",
+        "tempfile",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/core/settings.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core",
+        "nikki.core.env_file",
+        "os",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/single_instance.py",
+      "imports": [
+        "__future__",
+        "atexit",
+        "ctypes",
+        "nikki.core.config",
+        "os",
+        "psutil",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/core/speech_arbiter.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/core/state.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "datetime",
+        "nikki.ai.affection",
+        "nikki.ai.agenda",
+        "nikki.ai.conversation",
+        "nikki.ai.daily_life",
+        "nikki.ai.dialogue_quality",
+        "nikki.ai.emotion_engine",
+        "nikki.ai.episodic_memory",
+        "nikki.ai.memory",
+        "nikki.ai.mood_weighting",
+        "nikki.ai.needs",
+        "nikki.ai.personality",
+        "nikki.ai.reflection",
+        "nikki.ai.relationship_memory",
+        "nikki.ai.routine",
+        "nikki.ai.semantic_memory",
+        "nikki.ai.session_journal",
+        "nikki.ai.threads",
+        "nikki.avatar.appearance",
+        "nikki.companion.daily",
+        "nikki.companion.interview",
+        "nikki.companion.notes",
+        "nikki.companion.reminders",
+        "nikki.core.bus",
+        "nikki.core.config",
+        "nikki.interaction",
+        "nikki.interaction.user_controls",
+        "nikki.mind.beliefs",
+        "nikki.mind.day_plan",
+        "nikki.mind.digests",
+        "nikki.mind.learning",
+        "nikki.mind.projects",
+        "nikki.mind.suggestions",
+        "nikki.mind.tasks",
+        "nikki.mind.user_goals",
+        "nikki.perception.accessibility",
+        "nikki.perception.gestures",
+        "nikki.perception.hand_play",
+        "queue",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/state_machine.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/core/supervisor.py",
+      "imports": [
+        "PySide6.QtCore",
+        "__future__",
+        "collections.abc",
+        "nikki.core",
+        "os",
+        "pathlib",
+        "psutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/core/updater.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "hashlib",
+        "json",
+        "nikki.core",
+        "nikki.core.db",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "re",
+        "requests",
+        "shutil",
+        "sqlite3",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "time",
+        "urllib.parse"
+      ]
+    },
+    {
+      "path": "nikki/core/version.py",
+      "imports": [
+        "__future__",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/core/warmup_scheduler.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "dataclasses",
+        "logging",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/core/windows_privacy.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "os",
+        "sys",
+        "winreg"
+      ]
+    },
+    {
+      "path": "nikki/interaction/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/interaction/audio_duck.py",
+      "imports": [
+        "__future__",
+        "comtypes",
+        "contextlib",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "pycaw.pycaw"
+      ]
+    },
+    {
+      "path": "nikki/interaction/audio_lock.py",
+      "imports": [
+        "__future__",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/interaction/face_auth.py",
+      "imports": [
+        "__future__",
+        "json",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.interaction",
+        "nikki.perception.camera",
+        "numpy",
+        "os",
+        "sys",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/follow_up.py",
+      "imports": [
+        "__future__",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/kill_hotkey.py",
+      "imports": [
+        "PySide6.QtCore",
+        "__future__",
+        "ctypes",
+        "nikki.core",
+        "os",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/kokoro_voice.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "espeakng_loader",
+        "importlib.util",
+        "json",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.fetch",
+        "nikki.interaction",
+        "numpy",
+        "onnxruntime",
+        "os",
+        "pathlib",
+        "phonemizer.backend",
+        "phonemizer.backend.espeak.wrapper",
+        "phonemizer.logger",
+        "re",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/light_voice.py",
+      "imports": [
+        "__future__",
+        "importlib.util",
+        "numpy",
+        "pythoncom",
+        "sys",
+        "win32com.client",
+        "xml.sax.saxutils"
+      ]
+    },
+    {
+      "path": "nikki/interaction/speech_choices.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "difflib",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.interaction",
+        "re",
+        "time",
+        "unicodedata"
+      ]
+    },
+    {
+      "path": "nikki/interaction/streaming_stt.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.interaction.tts",
+        "numpy",
+        "os",
+        "queue",
+        "speech_recognition",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/stt.py",
+      "imports": [
+        "__future__",
+        "faster_whisper",
+        "gc",
+        "importlib.util",
+        "inspect",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.automation",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.interaction",
+        "numpy",
+        "os",
+        "pyaudio",
+        "re",
+        "shutil",
+        "speech_recognition",
+        "sys",
+        "sysconfig",
+        "threading",
+        "time",
+        "torch",
+        "types",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/stt_filter.py",
+      "imports": [
+        "__future__",
+        "re",
+        "unicodedata"
+      ]
+    },
+    {
+      "path": "nikki/interaction/system_control.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "ctypes",
+        "cv2",
+        "datetime",
+        "mss",
+        "nikki.agent.window_guard",
+        "nikki.companion",
+        "nikki.interaction",
+        "nikki.perception",
+        "numpy",
+        "os",
+        "pathlib",
+        "psutil",
+        "pyautogui",
+        "pyperclip",
+        "shutil",
+        "socket",
+        "subprocess",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/talk_hotkey.py",
+      "imports": [
+        "__future__",
+        "ctypes",
+        "os",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/tts.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "gc",
+        "importlib.util",
+        "inspect",
+        "nikki.avatar",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.interaction",
+        "numpy",
+        "omnivoice",
+        "onnxruntime",
+        "os",
+        "pathlib",
+        "queue",
+        "re",
+        "sounddevice",
+        "sys",
+        "threading",
+        "time",
+        "torch",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/interaction/user_controls.py",
+      "imports": [
+        "__future__",
+        "nikki.core.config",
+        "nikki.core.save"
+      ]
+    },
+    {
+      "path": "nikki/interaction/voice_delivery.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/interaction/voice_interrupt.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.interaction.tts",
+        "numpy",
+        "os",
+        "speech_recognition",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/main.py",
+      "imports": [
+        "PySide6.QtGui",
+        "__future__",
+        "asyncio",
+        "collections.abc",
+        "ctypes",
+        "importlib.util",
+        "inspect",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.api.app",
+        "nikki.core",
+        "nikki.ui",
+        "nikki.ui.bubble",
+        "nikki.ui.ui_model_downloader",
+        "os",
+        "runpy",
+        "scripts",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "traceback",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/mind/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/mind/activity.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai.session_journal"
+      ]
+    },
+    {
+      "path": "nikki/mind/beliefs.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "pathlib",
+        "threading",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/mind/day_plan.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "dataclasses",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind",
+        "nikki.mind.tasks",
+        "nikki.mind.work_prefs",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/mind/day_recap.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.ai.session_journal",
+        "nikki.mind",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/decide.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.agent",
+        "nikki.ai.session_journal",
+        "nikki.core.intents",
+        "nikki.mind",
+        "nikki.mind.tasks",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/mind/digests.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.ai.session_journal",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind",
+        "pathlib",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/embed.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "numpy",
+        "os",
+        "re",
+        "zlib"
+      ]
+    },
+    {
+      "path": "nikki/mind/embed_model.py",
+      "imports": [
+        "__future__",
+        "functools",
+        "huggingface_hub",
+        "nikki.core",
+        "nikki.mind",
+        "numpy",
+        "onnxruntime",
+        "os",
+        "threading",
+        "tokenizers"
+      ]
+    },
+    {
+      "path": "nikki/mind/insights.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.ai",
+        "nikki.ai.session_journal",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind"
+      ]
+    },
+    {
+      "path": "nikki/mind/learning.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/projects.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core",
+        "nikki.core.child_env",
+        "nikki.core.save",
+        "nikki.mind",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/recall.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "functools",
+        "nikki.ai",
+        "nikki.ai.episodic_memory",
+        "nikki.ai.memory_reconcile",
+        "nikki.ai.references",
+        "nikki.ai.semantic_memory",
+        "nikki.ai.session_journal",
+        "nikki.core",
+        "nikki.mind",
+        "nikki.mind.digests",
+        "numpy",
+        "re",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/situation.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.ai",
+        "nikki.ai.context",
+        "nikki.ai.session_journal",
+        "nikki.mind",
+        "nikki.mind.beliefs",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/suggestions.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/tasks.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/mind/triggers.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.intents",
+        "nikki.mind",
+        "nikki.mind.suggestions",
+        "pathlib",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/mind/user_goals.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.mind",
+        "pathlib",
+        "threading",
+        "time",
+        "uuid"
+      ]
+    },
+    {
+      "path": "nikki/mind/work_prefs.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.core.save",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/mind/work_state.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "functools",
+        "logging",
+        "nikki.agent",
+        "nikki.agent.schemas",
+        "nikki.ai",
+        "re",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/perception/accessibility.py",
+      "imports": [
+        "__future__",
+        "datetime",
+        "nikki.core.config",
+        "nikki.core.save",
+        "os",
+        "pathlib",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/perception/aircursor_settings.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "os"
+      ]
+    },
+    {
+      "path": "nikki/perception/audio_level.py",
+      "imports": [
+        "__future__",
+        "nikki.core",
+        "nikki.interaction",
+        "numpy",
+        "sounddevice",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/camera.py",
+      "imports": [
+        "__future__",
+        "contextlib",
+        "cv2",
+        "nikki.core",
+        "nikki.core.config",
+        "os",
+        "sys",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/camera_probe.py",
+      "imports": [
+        "__future__",
+        "cv2",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/perception/capture.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "importlib",
+        "io",
+        "nikki.core",
+        "nikki.perception",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/cursor_dwell.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "nikki.perception.aircursor_settings",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/cursor_play.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "math"
+      ]
+    },
+    {
+      "path": "nikki/perception/desktop_scene.py",
+      "imports": [
+        "__future__",
+        "base64",
+        "dataclasses",
+        "hashlib",
+        "nikki.automation.ui_automation",
+        "nikki.perception",
+        "nikki.perception.ocr",
+        "nikki.perception.yolo_controls",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/dpi.py",
+      "imports": [
+        "PySide6.QtGui",
+        "__future__",
+        "ctypes",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/__init__.py",
+      "imports": [
+        "nikki.perception.eyes.calibration",
+        "nikki.perception.eyes.eye_state",
+        "nikki.perception.eyes.gaze_confidence",
+        "nikki.perception.eyes.gaze_dwell",
+        "nikki.perception.eyes.gaze_estimator",
+        "nikki.perception.eyes.gaze_smoothing",
+        "nikki.perception.eyes.gaze_state",
+        "nikki.perception.eyes.gaze_target",
+        "nikki.perception.eyes.iris_features",
+        "nikki.perception.eyes.wink_detector"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/calibration.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.core.save",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/eye_landmarks.py",
+      "imports": [
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/eye_state.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "nikki.core.config",
+        "nikki.perception.eyes.eye_landmarks",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_confidence.py",
+      "imports": [
+        "__future__",
+        "math",
+        "nikki.perception.eyes.eye_state",
+        "nikki.perception.eyes.iris_features"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_dwell.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.perception.eyes.gaze_target",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_estimator.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.perception.eyes.eye_state",
+        "nikki.perception.eyes.iris_features"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_smoothing.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses",
+        "math",
+        "nikki.perception.eyes.gaze_estimator",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_state.py",
+      "imports": [
+        "__future__",
+        "enum"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/gaze_target.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/iris_features.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.perception.eyes.eye_landmarks",
+        "nikki.perception.eyes.eye_state",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/eyes/wink_detector.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.perception.aircursor_settings",
+        "nikki.perception.eyes.eye_state",
+        "nikki.perception.gesture_event",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/face_expression.py",
+      "imports": [
+        "__future__",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/perception/fusion.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/perception/gesture_confidence.py",
+      "imports": [
+        "__future__",
+        "math"
+      ]
+    },
+    {
+      "path": "nikki/perception/gesture_event.py",
+      "imports": [
+        "__future__",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/perception/gesture_state.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "enum"
+      ]
+    },
+    {
+      "path": "nikki/perception/gesture_tuning.py",
+      "imports": [
+        "__future__",
+        "nikki.core.config",
+        "nikki.core.save"
+      ]
+    },
+    {
+      "path": "nikki/perception/gestures.py",
+      "imports": [
+        "__future__",
+        "enum",
+        "importlib.util",
+        "math",
+        "mediapipe",
+        "nikki.core",
+        "nikki.core.bus",
+        "nikki.core.config",
+        "nikki.interaction.system_control",
+        "nikki.perception",
+        "nikki.perception.aircursor_settings",
+        "nikki.perception.camera",
+        "nikki.perception.cursor_dwell",
+        "nikki.perception.eyes",
+        "nikki.perception.fusion",
+        "nikki.perception.gesture_confidence",
+        "nikki.perception.gesture_event",
+        "nikki.perception.gesture_state",
+        "nikki.perception.gesture_tuning",
+        "nikki.perception.hand_frame",
+        "nikki.perception.head_gestures",
+        "nikki.perception.head_gestures.coordinator",
+        "nikki.perception.mouth_gesture",
+        "sys",
+        "threading",
+        "time",
+        "types",
+        "typing",
+        "winsound"
+      ]
+    },
+    {
+      "path": "nikki/perception/hand_frame.py",
+      "imports": [
+        "__future__",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/perception/hand_play.py",
+      "imports": [
+        "__future__",
+        "collections.abc",
+        "cv2",
+        "dataclasses",
+        "math",
+        "nikki.core",
+        "nikki.core.bus",
+        "nikki.interaction.system_control",
+        "nikki.perception",
+        "nikki.perception.camera",
+        "nikki.perception.gestures",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_gestures/__init__.py",
+      "imports": [
+        "nikki.perception.head_gestures.coordinator",
+        "nikki.perception.head_gestures.nod",
+        "nikki.perception.head_gestures.shake",
+        "nikki.perception.head_gestures.tilt_scroll"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_gestures/coordinator.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.perception.gesture_event",
+        "nikki.perception.gesture_state",
+        "nikki.perception.head_gestures.nod",
+        "nikki.perception.head_gestures.shake",
+        "nikki.perception.head_motion_history"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_gestures/nod.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.perception.gesture_confidence",
+        "nikki.perception.gesture_event",
+        "nikki.perception.head_motion_history",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_gestures/shake.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.core.config",
+        "nikki.perception.gesture_confidence",
+        "nikki.perception.gesture_event",
+        "nikki.perception.head_motion_history",
+        "statistics",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_gestures/tilt_scroll.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.perception.aircursor_settings",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_motion_history.py",
+      "imports": [
+        "__future__",
+        "collections",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/perception/head_pose.py",
+      "imports": [
+        "__future__",
+        "nikki.perception.camera",
+        "numpy"
+      ]
+    },
+    {
+      "path": "nikki/perception/icon_targets.py",
+      "imports": [
+        "__future__",
+        "nikki.perception",
+        "random"
+      ]
+    },
+    {
+      "path": "nikki/perception/mouth_gesture.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "math",
+        "nikki.perception.aircursor_settings",
+        "nikki.perception.gesture_event",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/ocr.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "asyncio",
+        "base64",
+        "dataclasses",
+        "importlib",
+        "importlib.util",
+        "io",
+        "json",
+        "nikki.core",
+        "os",
+        "subprocess",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/perception/presence.py",
+      "imports": [
+        "__future__",
+        "cv2",
+        "nikki.perception.camera",
+        "os",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/perception/proactive_vision.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.perception",
+        "nikki.perception.screen_inspector",
+        "os",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/perception/screen_inspector.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "nikki.automation",
+        "nikki.automation.ui_automation",
+        "nikki.core",
+        "nikki.perception",
+        "nikki.perception.win32_windows",
+        "os",
+        "re",
+        "typing",
+        "win32gui"
+      ]
+    },
+    {
+      "path": "nikki/perception/vision_games.py",
+      "imports": [
+        "__future__",
+        "cv2",
+        "nikki.perception.camera",
+        "nikki.perception.gestures",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/perception/win32_windows.py",
+      "imports": [
+        "__future__",
+        "ctypes",
+        "dataclasses",
+        "os",
+        "psutil",
+        "re",
+        "win32con",
+        "win32gui",
+        "win32process"
+      ]
+    },
+    {
+      "path": "nikki/perception/window_avoid.py",
+      "imports": [
+        "__future__",
+        "nikki.perception",
+        "os",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/perception/window_watch.py",
+      "imports": [
+        "__future__",
+        "nikki.perception",
+        "os",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/perception/yolo_controls.py",
+      "imports": [
+        "PIL",
+        "__future__",
+        "dataclasses",
+        "io",
+        "nikki.core",
+        "pathlib",
+        "threading",
+        "typing",
+        "ultralytics"
+      ]
+    },
+    {
+      "path": "nikki/ui/__init__.py",
+      "imports": []
+    },
+    {
+      "path": "nikki/ui/bubble.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "inspect",
+        "logging",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.ai.context",
+        "nikki.api.app",
+        "nikki.automation",
+        "nikki.automation.browser",
+        "nikki.automation.commands",
+        "nikki.avatar",
+        "nikki.avatar.ui_animation",
+        "nikki.companion",
+        "nikki.companion.battery",
+        "nikki.companion.meetings",
+        "nikki.core",
+        "nikki.core.bus",
+        "nikki.core.config",
+        "nikki.core.lifecycle",
+        "nikki.core.orchestrator",
+        "nikki.core.state",
+        "nikki.interaction",
+        "nikki.interaction.kill_hotkey",
+        "nikki.interaction.streaming_stt",
+        "nikki.mind",
+        "nikki.perception",
+        "nikki.perception.audio_level",
+        "nikki.perception.cursor_play",
+        "nikki.ui",
+        "nikki.ui.ui_agenda",
+        "nikki.ui.ui_app_window",
+        "nikki.ui.ui_avatar_3d",
+        "nikki.ui.ui_chat_bar",
+        "nikki.ui.ui_coaching_overlay",
+        "nikki.ui.ui_debug_hud",
+        "nikki.ui.ui_director",
+        "nikki.ui.ui_drag",
+        "nikki.ui.ui_emotion",
+        "nikki.ui.ui_gaze_calibration",
+        "nikki.ui.ui_hand_play",
+        "nikki.ui.ui_interview_dashboard",
+        "nikki.ui.ui_menu",
+        "nikki.ui.ui_perch",
+        "nikki.ui.ui_permissions_dialog",
+        "nikki.ui.ui_reactions",
+        "nikki.ui.ui_shared",
+        "nikki.ui.ui_speech",
+        "nikki.ui.ui_wander",
+        "os",
+        "queue",
+        "random",
+        "signal",
+        "sys",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/theme.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "dataclasses",
+        "os",
+        "winreg"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_accessibility_wizard.py",
+      "imports": [
+        "PySide6.QtWidgets",
+        "__future__",
+        "dataclasses"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_agenda.py",
+      "imports": [
+        "PySide6.QtCore",
+        "__future__",
+        "datetime",
+        "nikki.ai",
+        "nikki.companion",
+        "nikki.core",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_agent_approval.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "math",
+        "nikki.ui",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_agent_mcp_settings.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "json",
+        "nikki.core",
+        "nikki.core.mcp.server_config",
+        "pathlib",
+        "re",
+        "shlex",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_agent_tasks.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "base64",
+        "binascii",
+        "dataclasses",
+        "datetime",
+        "nikki.agent",
+        "nikki.agent.browser_session",
+        "nikki.core",
+        "nikki.ui",
+        "nikki.ui.ui_agent_mcp_settings",
+        "nikki.ui.ui_app_window",
+        "os",
+        "threading",
+        "time",
+        "typing",
+        "urllib.parse",
+        "weakref",
+        "webbrowser"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_app_window.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "cv2",
+        "datetime",
+        "huggingface_hub",
+        "importlib.util",
+        "logging",
+        "nikki.ai",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.env_file",
+        "nikki.core.mcp",
+        "nikki.core.model_downloader",
+        "nikki.interaction",
+        "nikki.interaction.user_controls",
+        "nikki.mind",
+        "nikki.perception",
+        "nikki.perception.audio_level",
+        "nikki.ui",
+        "nikki.ui.bubble",
+        "nikki.ui.ui_hub_devices",
+        "nikki.ui.ui_hub_shell",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_permissions_dialog",
+        "nikki.ui.ui_rows",
+        "numpy",
+        "os",
+        "pathlib",
+        "re",
+        "requests",
+        "scripts",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "unittest.mock"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_avatar_3d.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtQuickWidgets",
+        "__future__",
+        "nikki.avatar",
+        "nikki.avatar.avatar_3d",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.ui.ui_shared",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_chat_bar.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_coaching_overlay.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "math",
+        "nikki.core",
+        "os",
+        "re",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_confirmation_dialog.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_dashboard.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.mind"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_day_view.py",
+      "imports": [
+        "__future__",
+        "dataclasses",
+        "datetime",
+        "nikki.ai",
+        "nikki.companion"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_debug_hud.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_director.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "nikki.avatar",
+        "nikki.avatar.animation_registry",
+        "nikki.core",
+        "nikki.interaction",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_drag.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ai.moods",
+        "nikki.avatar",
+        "nikki.interaction",
+        "random",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_emotion.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "nikki.ai",
+        "nikki.avatar",
+        "nikki.avatar.animation_registry",
+        "nikki.core",
+        "nikki.ui.ui_shared",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_gaze_calibration.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hand_play.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.avatar",
+        "nikki.avatar.appearance",
+        "nikki.interaction",
+        "nikki.perception",
+        "nikki.perception.gestures",
+        "nikki.ui",
+        "nikki.ui.ui_shared",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_brain.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.ui",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_rows",
+        "os",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_chat.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "nikki.ui",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_rows",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_devices.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.core",
+        "nikki.ui",
+        "nikki.ui.ui_app_window",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_rows"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_help.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.automation.commands",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.save",
+        "nikki.ui",
+        "nikki.ui.ui_hub_shell",
+        "nikki.ui.ui_rows",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_menu.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui.ui_menu_icons",
+        "nikki.ui.ui_rows"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_pages.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.permissions",
+        "nikki.ui.ui_dashboard",
+        "nikki.ui.ui_day_view",
+        "nikki.ui.ui_hub_chat",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_rows",
+        "os",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_routing.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "json",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.core.config",
+        "nikki.ui",
+        "nikki.ui.ui_rows",
+        "threading",
+        "time",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_runtime.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.mcp.server_config",
+        "nikki.ui.ui_rows",
+        "os",
+        "sys",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_hub_shell.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "logging",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.ui",
+        "nikki.ui.ui_agent_tasks",
+        "nikki.ui.ui_hub_pages",
+        "nikki.ui.ui_interview_dashboard",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_polish",
+        "nikki.ui.ui_rows",
+        "os",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_interview_dashboard.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "dataclasses",
+        "nikki.companion.interview",
+        "nikki.core",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_rows",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_logo.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "ctypes",
+        "functools",
+        "nikki.core.config",
+        "nikki.ui.ui_shared",
+        "sys"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_material.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui",
+        "pathlib",
+        "re",
+        "tempfile"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_menu.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "nikki.agent",
+        "nikki.ai",
+        "nikki.ai.context",
+        "nikki.automation",
+        "nikki.avatar",
+        "nikki.avatar.avatar_3d",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.interaction",
+        "nikki.perception",
+        "nikki.ui",
+        "nikki.ui.ui_accessibility_wizard",
+        "nikki.ui.ui_app_window",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_model_downloader",
+        "nikki.ui.ui_shared",
+        "os",
+        "psutil",
+        "random",
+        "scripts.preview_3d",
+        "subprocess",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_menu_icons.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui.ui_material",
+        "re"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_model_downloader.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.core.model_downloader",
+        "nikki.ui",
+        "sys",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_onboarding.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "collections.abc",
+        "datetime",
+        "nikki.ai",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.env_file",
+        "nikki.core.save",
+        "nikki.interaction",
+        "nikki.perception.audio_level",
+        "nikki.ui",
+        "os",
+        "pathlib",
+        "threading"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_packs.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.core",
+        "nikki.ui",
+        "threading",
+        "typing"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_perch.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "nikki.avatar",
+        "nikki.perception",
+        "random",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_permissions_dialog.py",
+      "imports": [
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.core",
+        "nikki.ui"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_polish.py",
+      "imports": [
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui",
+        "re",
+        "unicodedata"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_reactions.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "math",
+        "nikki.ai",
+        "nikki.ai.context",
+        "nikki.avatar",
+        "nikki.avatar.animation_registry",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.mind",
+        "nikki.ui.ui_shared",
+        "random",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_rows.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "html",
+        "nikki.ui.ui_material",
+        "nikki.ui.ui_polish"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_setup.py",
+      "imports": [
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "nikki.core",
+        "nikki.core.config",
+        "nikki.core.env_file",
+        "nikki.core.save",
+        "nikki.ui",
+        "pathlib"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_shared.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "__future__",
+        "nikki.avatar"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_speech.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "nikki.ai",
+        "nikki.ai.moods",
+        "nikki.avatar",
+        "nikki.avatar.animation_registry",
+        "nikki.companion",
+        "nikki.core",
+        "nikki.interaction",
+        "nikki.ui",
+        "numpy",
+        "random",
+        "threading",
+        "time"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_splash.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.ui",
+        "nikki.ui.ui_material"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_task_chip.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtWidgets",
+        "__future__",
+        "nikki.agent",
+        "nikki.agent.milestones",
+        "nikki.core",
+        "nikki.ui",
+        "os",
+        "threading",
+        "typing",
+        "weakref"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_toast.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "collections.abc",
+        "nikki.ui.ui_material"
+      ]
+    },
+    {
+      "path": "nikki/ui/ui_wander.py",
+      "imports": [
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "__future__",
+        "datetime",
+        "math",
+        "nikki.ai",
+        "nikki.ai.moods",
+        "nikki.avatar",
+        "nikki.core",
+        "nikki.perception",
+        "random",
+        "time"
+      ]
+    }
+  ],
+  "parse_errors": [],
+  "review_candidates": [
+    {
+      "path": "nikki/ai/local_llm_server.py",
+      "line": 250,
+      "name": "log_message",
+      "reason": "pass-only function; may be intentional interface"
+    }
+  ],
+  "subsystem_edges": [
+    {
+      "from": "agent",
+      "to": "agent",
+      "count": 107
+    },
+    {
+      "from": "agent",
+      "to": "ai",
+      "count": 6
+    },
+    {
+      "from": "agent",
+      "to": "automation",
+      "count": 14
+    },
+    {
+      "from": "agent",
+      "to": "core",
+      "count": 61
+    },
+    {
+      "from": "agent",
+      "to": "interaction",
+      "count": 5
+    },
+    {
+      "from": "agent",
+      "to": "mind",
+      "count": 2
+    },
+    {
+      "from": "agent",
+      "to": "perception",
+      "count": 7
+    },
+    {
+      "from": "agent",
+      "to": "ui",
+      "count": 5
+    },
+    {
+      "from": "ai",
+      "to": "agent",
+      "count": 2
+    },
+    {
+      "from": "ai",
+      "to": "ai",
+      "count": 39
+    },
+    {
+      "from": "ai",
+      "to": "automation",
+      "count": 3
+    },
+    {
+      "from": "ai",
+      "to": "avatar",
+      "count": 1
+    },
+    {
+      "from": "ai",
+      "to": "companion",
+      "count": 2
+    },
+    {
+      "from": "ai",
+      "to": "core",
+      "count": 64
+    },
+    {
+      "from": "ai",
+      "to": "interaction",
+      "count": 3
+    },
+    {
+      "from": "ai",
+      "to": "mind",
+      "count": 5
+    },
+    {
+      "from": "ai",
+      "to": "perception",
+      "count": 2
+    },
+    {
+      "from": "ai",
+      "to": "ui",
+      "count": 1
+    },
+    {
+      "from": "api",
+      "to": "agent",
+      "count": 4
+    },
+    {
+      "from": "api",
+      "to": "ai",
+      "count": 2
+    },
+    {
+      "from": "api",
+      "to": "api",
+      "count": 2
+    },
+    {
+      "from": "api",
+      "to": "core",
+      "count": 2
+    },
+    {
+      "from": "automation",
+      "to": "agent",
+      "count": 9
+    },
+    {
+      "from": "automation",
+      "to": "ai",
+      "count": 9
+    },
+    {
+      "from": "automation",
+      "to": "automation",
+      "count": 15
+    },
+    {
+      "from": "automation",
+      "to": "avatar",
+      "count": 1
+    },
+    {
+      "from": "automation",
+      "to": "companion",
+      "count": 3
+    },
+    {
+      "from": "automation",
+      "to": "core",
+      "count": 27
+    },
+    {
+      "from": "automation",
+      "to": "interaction",
+      "count": 10
+    },
+    {
+      "from": "automation",
+      "to": "mind",
+      "count": 5
+    },
+    {
+      "from": "automation",
+      "to": "perception",
+      "count": 13
+    },
+    {
+      "from": "automation",
+      "to": "ui",
+      "count": 1
+    },
+    {
+      "from": "avatar",
+      "to": "ai",
+      "count": 5
+    },
+    {
+      "from": "avatar",
+      "to": "avatar",
+      "count": 4
+    },
+    {
+      "from": "avatar",
+      "to": "core",
+      "count": 8
+    },
+    {
+      "from": "avatar",
+      "to": "ui",
+      "count": 1
+    },
+    {
+      "from": "companion",
+      "to": "agent",
+      "count": 1
+    },
+    {
+      "from": "companion",
+      "to": "ai",
+      "count": 6
+    },
+    {
+      "from": "companion",
+      "to": "automation",
+      "count": 2
+    },
+    {
+      "from": "companion",
+      "to": "companion",
+      "count": 5
+    },
+    {
+      "from": "companion",
+      "to": "core",
+      "count": 24
+    },
+    {
+      "from": "companion",
+      "to": "interaction",
+      "count": 5
+    },
+    {
+      "from": "companion",
+      "to": "mind",
+      "count": 3
+    },
+    {
+      "from": "companion",
+      "to": "ui",
+      "count": 1
+    },
+    {
+      "from": "core",
+      "to": "agent",
+      "count": 7
+    },
+    {
+      "from": "core",
+      "to": "ai",
+      "count": 22
+    },
+    {
+      "from": "core",
+      "to": "automation",
+      "count": 3
+    },
+    {
+      "from": "core",
+      "to": "avatar",
+      "count": 1
+    },
+    {
+      "from": "core",
+      "to": "companion",
+      "count": 5
+    },
+    {
+      "from": "core",
+      "to": "core",
+      "count": 98
+    },
+    {
+      "from": "core",
+      "to": "interaction",
+      "count": 8
+    },
+    {
+      "from": "core",
+      "to": "mind",
+      "count": 11
+    },
+    {
+      "from": "core",
+      "to": "perception",
+      "count": 6
+    },
+    {
+      "from": "core",
+      "to": "ui",
+      "count": 2
+    },
+    {
+      "from": "interaction",
+      "to": "agent",
+      "count": 2
+    },
+    {
+      "from": "interaction",
+      "to": "ai",
+      "count": 2
+    },
+    {
+      "from": "interaction",
+      "to": "automation",
+      "count": 2
+    },
+    {
+      "from": "interaction",
+      "to": "avatar",
+      "count": 1
+    },
+    {
+      "from": "interaction",
+      "to": "companion",
+      "count": 1
+    },
+    {
+      "from": "interaction",
+      "to": "core",
+      "count": 16
+    },
+    {
+      "from": "interaction",
+      "to": "interaction",
+      "count": 10
+    },
+    {
+      "from": "interaction",
+      "to": "perception",
+      "count": 2
+    },
+    {
+      "from": "main.py",
+      "to": "agent",
+      "count": 1
+    },
+    {
+      "from": "main.py",
+      "to": "ai",
+      "count": 1
+    },
+    {
+      "from": "main.py",
+      "to": "api",
+      "count": 1
+    },
+    {
+      "from": "main.py",
+      "to": "core",
+      "count": 1
+    },
+    {
+      "from": "main.py",
+      "to": "ui",
+      "count": 3
+    },
+    {
+      "from": "mind",
+      "to": "agent",
+      "count": 4
+    },
+    {
+      "from": "mind",
+      "to": "ai",
+      "count": 17
+    },
+    {
+      "from": "mind",
+      "to": "companion",
+      "count": 1
+    },
+    {
+      "from": "mind",
+      "to": "core",
+      "count": 26
+    },
+    {
+      "from": "mind",
+      "to": "mind",
+      "count": 17
+    },
+    {
+      "from": "perception",
+      "to": "ai",
+      "count": 1
+    },
+    {
+      "from": "perception",
+      "to": "automation",
+      "count": 3
+    },
+    {
+      "from": "perception",
+      "to": "core",
+      "count": 25
+    },
+    {
+      "from": "perception",
+      "to": "interaction",
+      "count": 3
+    },
+    {
+      "from": "perception",
+      "to": "perception",
+      "count": 73
+    },
+    {
+      "from": "ui",
+      "to": "agent",
+      "count": 7
+    },
+    {
+      "from": "ui",
+      "to": "ai",
+      "count": 19
+    },
+    {
+      "from": "ui",
+      "to": "api",
+      "count": 1
+    },
+    {
+      "from": "ui",
+      "to": "automation",
+      "count": 5
+    },
+    {
+      "from": "ui",
+      "to": "avatar",
+      "count": 20
+    },
+    {
+      "from": "ui",
+      "to": "companion",
+      "count": 11
+    },
+    {
+      "from": "ui",
+      "to": "core",
+      "count": 48
+    },
+    {
+      "from": "ui",
+      "to": "interaction",
+      "count": 15
+    },
+    {
+      "from": "ui",
+      "to": "mind",
+      "count": 4
+    },
+    {
+      "from": "ui",
+      "to": "perception",
+      "count": 11
+    },
+    {
+      "from": "ui",
+      "to": "ui",
+      "count": 92
+    }
+  ],
+  "limits": "Static imports include deferred imports. Cycles are candidates, not proven runtime failures. Pass-only functions may be valid protocols."
+}

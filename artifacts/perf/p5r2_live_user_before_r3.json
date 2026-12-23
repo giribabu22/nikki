@@ -1,0 +1,3646 @@
+{
+  "schema": "nikki-perf-baseline/1",
+  "mode": "live",
+  "label": "user-before-r3",
+  "created": "2026-12-22T22:55:49+00:00",
+  "git": {
+    "commit": "689e0881",
+    "tracked_changes": 48,
+    "source": "external copy"
+  },
+  "system": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.15",
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "cpu_physical": 14,
+    "cpu_logical": 20,
+    "ram_total_gb": 31.7,
+    "ram_available_gb": 10.3,
+    "power_plan": "Balanced",
+    "battery": {
+      "percent": 0,
+      "plugged": true
+    }
+  },
+  "gpu": {
+    "available": true,
+    "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "memory_total": 8188.0,
+    "memory_used": 0.0,
+    "memory_free": 7956.0,
+    "pstate": "P8",
+    "clocks_sm": 210.0,
+    "clocks_max_sm": 3105.0,
+    "power_draw": 4.41,
+    "utilization_gpu": 0.0,
+    "temperature_gpu": 53.0,
+    "reasons_mask": 36,
+    "throttle": [
+      "sw_power_cap",
+      "sw_thermal"
+    ]
+  },
+  "gpu_performance": {
+    "active_reasons": [
+      "SW Power Cap",
+      "SW Thermal Slowdown"
+    ]
+  },
+  "ollama": {
+    "running": true,
+    "version": "0.32.5",
+    "models": []
+  },
+  "profile": "user",
+  "runs": [
+    {
+      "profile": "user",
+      "duration_s": 120.0,
+      "idle_from_s": 69.0,
+      "exit_code": null,
+      "ollama_before": {
+        "running": true,
+        "version": "0.32.5",
+        "models": []
+      },
+      "ollama_after": {
+        "running": true,
+        "version": "0.32.5",
+        "models": [
+          {
+            "name": "qwen2.5:7b-instruct",
+            "size_vram_mib": 4528,
+            "context_length": 4096
+          }
+        ]
+      },
+      "gpu_verdict": {
+        "state": "throttled",
+        "provisional": true,
+        "busy_samples": 1,
+        "throttled_samples": 1,
+        "example": {
+          "pstate": "P8",
+          "clocks_sm": 210.0,
+          "clocks_max_sm": 3105.0,
+          "power_draw": 4.31,
+          "utilization_gpu": 50.0,
+          "throttle": [
+            "sw_power_cap",
+            "sw_thermal"
+          ]
+        }
+      },
+      "safety": {
+        "env_unchanged": true,
+        "data_unchanged": true,
+        "data_changed": [],
+        "data_added": [],
+        "data_removed": [],
+        "env_copy_secrets_dropped": 3,
+        "markers_copied": [
+          "onboarding_done.json",
+          "setup_done.json",
+          "permissions.json",
+          "appearance.json"
+        ],
+        "app_wrote_isolated_env": false,
+        "processes_stopped": 5,
+        "ollama_models_unloaded": [
+          "qwen2.5:7b-instruct"
+        ],
+        "ollama_models_evicted": [],
+        "scratch": "removed"
+      },
+      "timeline": [
+        {
+          "t": 0.06,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "threads": 3,
+              "uss_mb": 0.5
+            },
+            "main": {
+              "rss_mb": 10.0,
+              "threads": 4,
+              "uss_mb": 3.6
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 10425.0,
+          "sys_cpu": 25.9
+        },
+        {
+          "t": 1.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 67.3,
+              "cpu_pct": 71.2,
+              "threads": 8
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 10369.0,
+          "sys_cpu": 22.5
+        },
+        {
+          "t": 2.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 98.7,
+              "cpu_pct": 78.2,
+              "threads": 31
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 10342.0,
+          "sys_cpu": 31.8
+        },
+        {
+          "t": 3.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 120.3,
+              "cpu_pct": 114.1,
+              "threads": 32
+            },
+            "local_llm": {
+              "rss_mb": 26.8,
+              "threads": 7
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 10136.0,
+          "sys_cpu": 32.9
+        },
+        {
+          "t": 4.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 136.3,
+              "cpu_pct": 126.6,
+              "threads": 32
+            },
+            "local_llm": {
+              "rss_mb": 184.9,
+              "cpu_pct": 98.5,
+              "threads": 10
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9981.0,
+          "sys_cpu": 38.9
+        },
+        {
+          "t": 5.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 165.7,
+              "cpu_pct": 107.8,
+              "threads": 32
+            },
+            "local_llm": {
+              "rss_mb": 279.6,
+              "cpu_pct": 86.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9801.0,
+          "sys_cpu": 37.6
+        },
+        {
+          "t": 6.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 272.9,
+              "cpu_pct": 225.8,
+              "threads": 33
+            },
+            "local_llm": {
+              "rss_mb": 424.7,
+              "cpu_pct": 87.2,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9542.0,
+          "sys_cpu": 52.5
+        },
+        {
+          "t": 7.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 279.1,
+              "cpu_pct": 128.6,
+              "threads": 33
+            },
+            "local_llm": {
+              "rss_mb": 347.7,
+              "cpu_pct": 90.9,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9559.0,
+          "sys_cpu": 40.9
+        },
+        {
+          "t": 8.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 287.1,
+              "cpu_pct": 114.1,
+              "threads": 33
+            },
+            "local_llm": {
+              "rss_mb": 339.9,
+              "cpu_pct": 90.6,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9577.0,
+          "sys_cpu": 49.6
+        },
+        {
+          "t": 9.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 298.6,
+              "cpu_pct": 120.2,
+              "threads": 33
+            },
+            "local_llm": {
+              "rss_mb": 338.3,
+              "cpu_pct": 48.4,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 11.1,
+          "sys_avail": 9295.0,
+          "sys_cpu": 39.6
+        },
+        {
+          "t": 10.05,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3,
+              "uss_mb": 0.5
+            },
+            "main": {
+              "rss_mb": 308.0,
+              "cpu_pct": 100.1,
+              "threads": 33,
+              "uss_mb": 251.3
+            },
+            "local_llm": {
+              "rss_mb": 377.0,
+              "cpu_pct": 116.5,
+              "threads": 26,
+              "uss_mb": 264.9
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 636.2,
+          "sys_avail": 9250.0,
+          "sys_cpu": 48.7
+        },
+        {
+          "t": 11.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 310.1,
+              "cpu_pct": 93.4,
+              "threads": 33
+            },
+            "local_llm": {
+              "rss_mb": 428.2,
+              "cpu_pct": 185.1,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 636.2,
+          "sys_avail": 9199.0,
+          "sys_cpu": 50.1
+        },
+        {
+          "t": 12.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 315.2,
+              "cpu_pct": 103.2,
+              "threads": 34
+            },
+            "local_llm": {
+              "rss_mb": 633.4,
+              "cpu_pct": 187.6,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 636.2,
+          "sys_avail": 8999.0,
+          "sys_cpu": 52.3
+        },
+        {
+          "t": 13.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 320.4,
+              "cpu_pct": 90.6,
+              "threads": 34
+            },
+            "local_llm": {
+              "rss_mb": 639.2,
+              "cpu_pct": 193.7,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 636.2,
+          "sys_avail": 9040.0,
+          "sys_cpu": 55.1
+        },
+        {
+          "t": 14.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 324.8,
+              "cpu_pct": 101.6,
+              "threads": 34
+            },
+            "local_llm": {
+              "rss_mb": 643.3,
+              "cpu_pct": 189.1,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 682.0,
+          "sys_avail": 9011.0,
+          "sys_cpu": 45.7
+        },
+        {
+          "t": 15.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 332.3,
+              "cpu_pct": 96.8,
+              "threads": 35
+            },
+            "local_llm": {
+              "rss_mb": 640.9,
+              "cpu_pct": 192.1,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 702.5,
+          "sys_avail": 9007.0,
+          "sys_cpu": 36.2
+        },
+        {
+          "t": 16.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 335.6,
+              "cpu_pct": 168.9,
+              "threads": 34
+            },
+            "local_llm": {
+              "rss_mb": 641.4,
+              "cpu_pct": 190.8,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 9012.0,
+          "sys_cpu": 36.9
+        },
+        {
+          "t": 17.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 344.4,
+              "cpu_pct": 228.0,
+              "threads": 34
+            },
+            "local_llm": {
+              "rss_mb": 650.6,
+              "cpu_pct": 195.2,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8999.0,
+          "sys_cpu": 34.7
+        },
+        {
+          "t": 18.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 351.2,
+              "cpu_pct": 196.4,
+              "threads": 35
+            },
+            "local_llm": {
+              "rss_mb": 654.8,
+              "cpu_pct": 183.9,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8973.0,
+          "sys_cpu": 46.0
+        },
+        {
+          "t": 19.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 359.5,
+              "cpu_pct": 253.9,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 659.6,
+              "cpu_pct": 206.9,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8936.0,
+          "sys_cpu": 53.9
+        },
+        {
+          "t": 20.06,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3,
+              "uss_mb": 0.5
+            },
+            "main": {
+              "rss_mb": 381.6,
+              "cpu_pct": 283.1,
+              "threads": 40,
+              "uss_mb": 296.9
+            },
+            "local_llm": {
+              "rss_mb": 664.1,
+              "cpu_pct": 110.6,
+              "threads": 27,
+              "uss_mb": 439.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8917.0,
+          "sys_cpu": 61.8
+        },
+        {
+          "t": 21.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 399.4,
+              "cpu_pct": 300.6,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 660.2,
+              "cpu_pct": 106.3,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8886.0,
+          "sys_cpu": 71.9
+        },
+        {
+          "t": 22.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 412.2,
+              "cpu_pct": 245.5,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 660.4,
+              "cpu_pct": 176.7,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8862.0,
+          "sys_cpu": 81.6
+        },
+        {
+          "t": 23.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 421.7,
+              "cpu_pct": 217.2,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 660.4,
+              "cpu_pct": 189.1,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 1.6,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8838.0,
+          "sys_cpu": 79.3
+        },
+        {
+          "t": 24.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 422.3,
+              "cpu_pct": 184.3,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 198.3,
+              "threads": 28
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8831.0,
+          "sys_cpu": 81.1
+        },
+        {
+          "t": 25.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 422.7,
+              "cpu_pct": 168.7,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 160.9,
+              "threads": 28
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8835.0,
+          "sys_cpu": 75.1
+        },
+        {
+          "t": 26.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 423.1,
+              "cpu_pct": 189.2,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 123.6,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8832.0,
+          "sys_cpu": 56.7
+        },
+        {
+          "t": 27.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 423.6,
+              "cpu_pct": 198.4,
+              "threads": 40
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 89.0,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8823.0,
+          "sys_cpu": 76.3
+        },
+        {
+          "t": 28.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 424.0,
+              "cpu_pct": 193.8,
+              "threads": 41
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 92.2,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8824.0,
+          "sys_cpu": 64.6
+        },
+        {
+          "t": 29.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.3,
+              "cpu_pct": 0.0,
+              "threads": 3
+            },
+            "main": {
+              "rss_mb": 425.6,
+              "cpu_pct": 151.5,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 670.2,
+              "cpu_pct": 90.6,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8822.0,
+          "sys_cpu": 54.1
+        },
+        {
+          "t": 30.04,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 425.8,
+              "cpu_pct": 52.4,
+              "threads": 39,
+              "uss_mb": 324.6
+            },
+            "local_llm": {
+              "rss_mb": 672.0,
+              "cpu_pct": 98.9,
+              "threads": 27,
+              "uss_mb": 446.8
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8811.0,
+          "sys_cpu": 50.2
+        },
+        {
+          "t": 31.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 425.9,
+              "cpu_pct": 62.1,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 673.7,
+              "cpu_pct": 89.8,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8833.0,
+          "sys_cpu": 33.5
+        },
+        {
+          "t": 32.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 426.1,
+              "cpu_pct": 62.5,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 673.7,
+              "cpu_pct": 103.1,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 3
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8857.0,
+          "sys_cpu": 37.4
+        },
+        {
+          "t": 33.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 431.4,
+              "cpu_pct": 79.7,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 675.1,
+              "cpu_pct": 98.4,
+              "threads": 27
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8861.0,
+          "sys_cpu": 30.4
+        },
+        {
+          "t": 34.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 440.0,
+              "cpu_pct": 73.5,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 79.7,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8875.0,
+          "sys_cpu": 36.4
+        },
+        {
+          "t": 35.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 445.0,
+              "cpu_pct": 90.6,
+              "threads": 39
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8881.0,
+          "sys_cpu": 17.3
+        },
+        {
+          "t": 36.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 446.9,
+              "cpu_pct": 93.7,
+              "threads": 49
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.0,
+          "sys_avail": 8858.0,
+          "sys_cpu": 20.3
+        },
+        {
+          "t": 37.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 710.5,
+              "cpu_pct": 109.4,
+              "threads": 65
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8540.0,
+          "sys_cpu": 31.7
+        },
+        {
+          "t": 38.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 796.0,
+              "cpu_pct": 106.1,
+              "threads": 65
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8495.0,
+          "sys_cpu": 30.2
+        },
+        {
+          "t": 39.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 796.6,
+              "cpu_pct": 112.3,
+              "threads": 65
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8518.0,
+          "sys_cpu": 33.9
+        },
+        {
+          "t": 40.02,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 801.6,
+              "cpu_pct": 106.2,
+              "threads": 65,
+              "uss_mb": 699.1
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26,
+              "uss_mb": 450.7
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8526.0,
+          "sys_cpu": 19.4
+        },
+        {
+          "t": 41.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 839.2,
+              "cpu_pct": 401.2,
+              "threads": 65
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8477.0,
+          "sys_cpu": 46.1
+        },
+        {
+          "t": 42.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 853.3,
+              "cpu_pct": 641.6,
+              "threads": 65
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8480.0,
+          "sys_cpu": 66.5
+        },
+        {
+          "t": 43.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 855.0,
+              "cpu_pct": 519.0,
+              "threads": 66
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8450.0,
+          "sys_cpu": 60.5
+        },
+        {
+          "t": 44.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 858.2,
+              "cpu_pct": 493.4,
+              "threads": 69
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8441.0,
+          "sys_cpu": 71.9
+        },
+        {
+          "t": 45.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 857.5,
+              "cpu_pct": 729.6,
+              "threads": 69
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8454.0,
+          "sys_cpu": 80.6
+        },
+        {
+          "t": 46.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 879.7,
+              "cpu_pct": 817.6,
+              "threads": 69
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 3.1,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8427.0,
+          "sys_cpu": 77.0
+        },
+        {
+          "t": 47.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 897.3,
+              "cpu_pct": 670.1,
+              "threads": 69
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8414.0,
+          "sys_cpu": 71.9
+        },
+        {
+          "t": 48.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 897.3,
+              "cpu_pct": 702.3,
+              "threads": 69
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8389.0,
+          "sys_cpu": 75.6
+        },
+        {
+          "t": 49.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 898.0,
+              "cpu_pct": 607.2,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8326.0,
+          "sys_cpu": 86.1
+        },
+        {
+          "t": 50.05,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 899.8,
+              "cpu_pct": 150.7,
+              "threads": 72,
+              "uss_mb": 795.5
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26,
+              "uss_mb": 450.7
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8364.0,
+          "sys_cpu": 42.0
+        },
+        {
+          "t": 51.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 900.0,
+              "cpu_pct": 279.0,
+              "threads": 72
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8327.0,
+          "sys_cpu": 67.3
+        },
+        {
+          "t": 52.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 900.7,
+              "cpu_pct": 844.2,
+              "threads": 73
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8329.0,
+          "sys_cpu": 91.3
+        },
+        {
+          "t": 53.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 900.7,
+              "cpu_pct": 888.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8377.0,
+          "sys_cpu": 85.3
+        },
+        {
+          "t": 54.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 900.7,
+              "cpu_pct": 798.8,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8352.0,
+          "sys_cpu": 80.7
+        },
+        {
+          "t": 55.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 921.6,
+              "cpu_pct": 867.3,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8330.0,
+          "sys_cpu": 76.4
+        },
+        {
+          "t": 56.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 962.0,
+              "cpu_pct": 741.8,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.5,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8338.0,
+          "sys_cpu": 74.3
+        },
+        {
+          "t": 57.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 962.0,
+              "cpu_pct": 814.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8333.0,
+          "sys_cpu": 78.5
+        },
+        {
+          "t": 58.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 980.3,
+              "cpu_pct": 750.7,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8320.0,
+          "sys_cpu": 78.7
+        },
+        {
+          "t": 59.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 998.5,
+              "cpu_pct": 664.6,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8294.0,
+          "sys_cpu": 58.5
+        },
+        {
+          "t": 60.14,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 998.4,
+              "cpu_pct": 836.8,
+              "threads": 68,
+              "uss_mb": 894.0
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26,
+              "uss_mb": 450.7
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8285.0,
+          "sys_cpu": 71.5
+        },
+        {
+          "t": 61.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 997.9,
+              "cpu_pct": 287.4,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8239.0,
+          "sys_cpu": 69.7
+        },
+        {
+          "t": 62.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.2,
+              "cpu_pct": 38.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 26
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8208.0,
+          "sys_cpu": 44.3
+        },
+        {
+          "t": 63.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.3,
+              "cpu_pct": 60.8,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8200.0,
+          "sys_cpu": 46.4
+        },
+        {
+          "t": 64.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.4,
+              "cpu_pct": 72.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8181.0,
+          "sys_cpu": 64.8
+        },
+        {
+          "t": 65.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.4,
+              "cpu_pct": 68.8,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.2,
+          "sys_avail": 8203.0,
+          "sys_cpu": 76.3
+        },
+        {
+          "t": 66.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.4,
+              "cpu_pct": 43.7,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8216.0,
+          "sys_cpu": 63.6
+        },
+        {
+          "t": 67.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.4,
+              "cpu_pct": 51.5,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8211.0,
+          "sys_cpu": 65.7
+        },
+        {
+          "t": 68.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.5,
+              "cpu_pct": 50.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8237.0,
+          "sys_cpu": 38.2
+        },
+        {
+          "t": 69.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 999.5,
+              "cpu_pct": 9.4,
+              "threads": 70
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8225.0,
+          "sys_cpu": 17.1
+        },
+        {
+          "t": 70.02,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 36.7,
+              "threads": 71,
+              "uss_mb": 895.9
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23,
+              "uss_mb": 450.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8224.0,
+          "sys_cpu": 30.2
+        },
+        {
+          "t": 71.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 16.0,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8218.0,
+          "sys_cpu": 12.5
+        },
+        {
+          "t": 72.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 7.8,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8212.0,
+          "sys_cpu": 12.3
+        },
+        {
+          "t": 73.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 3.1,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8223.0,
+          "sys_cpu": 12.2
+        },
+        {
+          "t": 74.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 3.1,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8247.0,
+          "sys_cpu": 9.9
+        },
+        {
+          "t": 75.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 1.6,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8255.0,
+          "sys_cpu": 10.0
+        },
+        {
+          "t": 76.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 9.4,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8247.0,
+          "sys_cpu": 12.8
+        },
+        {
+          "t": 77.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 15.6,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8252.0,
+          "sys_cpu": 9.3
+        },
+        {
+          "t": 78.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1000.3,
+              "cpu_pct": 12.5,
+              "threads": 71
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8218.0,
+          "sys_cpu": 12.9
+        },
+        {
+          "t": 79.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1029.6,
+              "cpu_pct": 25.0,
+              "threads": 76
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8178.0,
+          "sys_cpu": 17.1
+        },
+        {
+          "t": 80.05,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 1055.3,
+              "cpu_pct": 32.9,
+              "threads": 82,
+              "uss_mb": 927.8
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23,
+              "uss_mb": 450.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8109.0,
+          "sys_cpu": 25.9
+        },
+        {
+          "t": 81.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1110.7,
+              "cpu_pct": 31.1,
+              "threads": 101
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 7990.0,
+          "sys_cpu": 17.5
+        },
+        {
+          "t": 82.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1084.5,
+              "cpu_pct": 401.0,
+              "threads": 98
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8062.0,
+          "sys_cpu": 53.4
+        },
+        {
+          "t": 83.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1084.5,
+              "cpu_pct": 703.8,
+              "threads": 98
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8071.0,
+          "sys_cpu": 72.5
+        },
+        {
+          "t": 84.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1084.5,
+              "cpu_pct": 695.7,
+              "threads": 98
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8075.0,
+          "sys_cpu": 73.3
+        },
+        {
+          "t": 85.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1084.5,
+              "cpu_pct": 690.5,
+              "threads": 98
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8063.0,
+          "sys_cpu": 69.1
+        },
+        {
+          "t": 86.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1083.2,
+              "cpu_pct": 326.6,
+              "threads": 100
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8081.0,
+          "sys_cpu": 41.1
+        },
+        {
+          "t": 87.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1083.3,
+              "cpu_pct": 6.2,
+              "threads": 100
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8077.0,
+          "sys_cpu": 14.5
+        },
+        {
+          "t": 88.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1065.3,
+              "cpu_pct": 14.1,
+              "threads": 100
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8117.0,
+          "sys_cpu": 21.4
+        },
+        {
+          "t": 89.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.6,
+              "cpu_pct": 48.4,
+              "threads": 95
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8126.0,
+          "sys_cpu": 34.0
+        },
+        {
+          "t": 90.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 1066.5,
+              "cpu_pct": 13.9,
+              "threads": 91,
+              "uss_mb": 932.9
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23,
+              "uss_mb": 450.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8108.0,
+          "sys_cpu": 13.7
+        },
+        {
+          "t": 91.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.4,
+              "cpu_pct": 1.6,
+              "threads": 91
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8122.0,
+          "sys_cpu": 9.2
+        },
+        {
+          "t": 92.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.4,
+              "cpu_pct": 4.7,
+              "threads": 91
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8125.0,
+          "sys_cpu": 7.1
+        },
+        {
+          "t": 93.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.4,
+              "cpu_pct": 6.3,
+              "threads": 91
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8125.0,
+          "sys_cpu": 11.3
+        },
+        {
+          "t": 94.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.4,
+              "cpu_pct": 7.8,
+              "threads": 91
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8123.0,
+          "sys_cpu": 11.4
+        },
+        {
+          "t": 95.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.3,
+              "cpu_pct": 3.1,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8179.0,
+          "sys_cpu": 8.2
+        },
+        {
+          "t": 96.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.5,
+              "cpu_pct": 9.4,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8175.0,
+          "sys_cpu": 14.5
+        },
+        {
+          "t": 97.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 0.0,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8173.0,
+          "sys_cpu": 8.5
+        },
+        {
+          "t": 98.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 3.1,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8168.0,
+          "sys_cpu": 7.8
+        },
+        {
+          "t": 99.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 3.1,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8174.0,
+          "sys_cpu": 10.6
+        },
+        {
+          "t": 100.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.6,
+              "threads": 87,
+              "uss_mb": 933.1
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23,
+              "uss_mb": 450.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8160.0,
+          "sys_cpu": 10.3
+        },
+        {
+          "t": 101.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8169.0,
+          "sys_cpu": 8.0
+        },
+        {
+          "t": 102.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 3.1,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8177.0,
+          "sys_cpu": 8.6
+        },
+        {
+          "t": 103.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8184.0,
+          "sys_cpu": 9.9
+        },
+        {
+          "t": 104.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8151.0,
+          "sys_cpu": 8.9
+        },
+        {
+          "t": 105.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 3.1,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8132.0,
+          "sys_cpu": 10.6
+        },
+        {
+          "t": 106.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 7.8,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8140.0,
+          "sys_cpu": 6.8
+        },
+        {
+          "t": 107.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.7,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 1.6,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8152.0,
+          "sys_cpu": 8.0
+        },
+        {
+          "t": 108.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8155.0,
+          "sys_cpu": 8.4
+        },
+        {
+          "t": 109.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 87
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8193.0,
+          "sys_cpu": 13.0
+        },
+        {
+          "t": 110.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1,
+              "uss_mb": 0.4
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.5,
+              "threads": 87,
+              "uss_mb": 933.1
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23,
+              "uss_mb": 450.6
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2,
+              "uss_mb": 0.8
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8196.0,
+          "sys_cpu": 9.8
+        },
+        {
+          "t": 111.01,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8191.0,
+          "sys_cpu": 11.6
+        },
+        {
+          "t": 112.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 6.3,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8235.0,
+          "sys_cpu": 14.1
+        },
+        {
+          "t": 113.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.7,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8237.0,
+          "sys_cpu": 9.6
+        },
+        {
+          "t": 114.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8243.0,
+          "sys_cpu": 10.5
+        },
+        {
+          "t": 115.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.7,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8230.0,
+          "sys_cpu": 8.5
+        },
+        {
+          "t": 116.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.7,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8244.0,
+          "sys_cpu": 8.0
+        },
+        {
+          "t": 117.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 1.6,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8230.0,
+          "sys_cpu": 10.4
+        },
+        {
+          "t": 118.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 4.7,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8240.0,
+          "sys_cpu": 10.5
+        },
+        {
+          "t": 119.0,
+          "roles": {
+            "launcher": {
+              "rss_mb": 4.2,
+              "cpu_pct": 0.0,
+              "threads": 1
+            },
+            "main": {
+              "rss_mb": 1066.7,
+              "cpu_pct": 3.1,
+              "threads": 86
+            },
+            "local_llm": {
+              "rss_mb": 675.9,
+              "cpu_pct": 0.0,
+              "threads": 23
+            },
+            "other": {
+              "rss_mb": 7.8,
+              "cpu_pct": 0.0,
+              "threads": 2
+            }
+          },
+          "ollama_rss": 703.1,
+          "sys_avail": 8232.0,
+          "sys_cpu": 10.5
+        }
+      ],
+      "milestones": {
+        "first_output": 0.242,
+        "brain_status": 1.476,
+        "local_brain_launch": 2.43,
+        "local_api": 12.115,
+        "window_init": 17.18,
+        "window_shown": 18.884,
+        "local_brain_ready": 25.945,
+        "ready": 35.917,
+        "voice_prewarm": 36.353,
+        "mic_calibrated": 38.359,
+        "first_speech": 42.521
+      },
+      "metrics": {
+        "live.first_output_s": 0.242,
+        "live.brain_status_s": 1.476,
+        "live.local_brain_launch_s": 2.43,
+        "live.local_api_s": 12.115,
+        "live.window_init_s": 17.18,
+        "live.window_shown_s": 18.884,
+        "live.local_brain_ready_s": 25.945,
+        "live.ready_s": 35.917,
+        "live.voice_prewarm_s": 36.353,
+        "live.mic_calibrated_s": 38.359,
+        "live.first_speech_s": 42.521,
+        "live.main_rss_mb.idle_mean": 1055.554,
+        "live.main_rss_mb.peak": 1110.652,
+        "live.main_uss_mb.idle_mean": 924.572,
+        "live.main_cpu_pct.startup_mean": 144.925,
+        "live.main_cpu_pct.idle_mean": 62.922,
+        "live.main_cpu_pct.idle_p95": 690.495,
+        "live.main_cpu_pct.idle_max": 703.762,
+        "live.main_threads.startup_max": 40,
+        "live.main_threads.idle_max": 100,
+        "live.tree_rss_mb.idle_mean": 1743.418,
+        "live.tree_cpu_pct.idle_mean": 63.014,
+        "live.local_llm_rss_mb.idle_mean": 675.867,
+        "live.ollama_runner_rss_mb.idle_mean": 703.113,
+        "live.sys_available_mb.idle_min": 7990.5,
+        "live.vram_used_mib.idle_mean": 6337.0,
+        "live.vram_used_mib.peak": 6337.0,
+        "live.mcp_loaded_during_run": 1,
+        "live.mcp_loaded_by_ready": 1,
+        "live.mcp_first_import_s": 5.29,
+        "live.mcp_first_import_on_main": 1,
+        "live.ui_lag.startup_max_s": 14.479,
+        "live.ui_lag.post_ready_p95_s": 0.01,
+        "live.ui_lag.post_ready_max_s": 0.051
+      },
+      "imports": {
+        "fastapi": {
+          "t": 2.77,
+          "thread": "MainThread"
+        },
+        "torch": {
+          "t": 4.528,
+          "thread": "MainThread"
+        },
+        "onnxruntime": {
+          "t": 4.563,
+          "thread": "nikki-abilities-embed"
+        },
+        "nikki.core.mcp.client": {
+          "t": 5.283,
+          "thread": "MainThread"
+        },
+        "mcp": {
+          "t": 5.29,
+          "thread": "MainThread"
+        },
+        "uvicorn": {
+          "t": 8.182,
+          "thread": "MainThread"
+        },
+        "nikki.core.mcp.connection_manager": {
+          "t": 9.477,
+          "thread": "MainThread"
+        },
+        "sounddevice": {
+          "t": 13.61,
+          "thread": "MainThread"
+        },
+        "cv2": {
+          "t": 18.873,
+          "thread": "MainThread"
+        },
+        "mediapipe": {
+          "t": 25.528,
+          "thread": "MainThread"
+        },
+        "playwright": {
+          "t": 25.698,
+          "thread": "MainThread"
+        }
+      },
+      "ui_lag": {
+        "samples": 333,
+        "startup_max_s": 14.4786,
+        "post_ready_p50_s": 0.0005,
+        "post_ready_p95_s": 0.0102,
+        "post_ready_max_s": 0.0515,
+        "post_ready_over_100ms": 0
+      },
+      "main_thread": {},
+      "guard": {
+        "ok": true,
+        "checks": {
+          "package": true,
+          "writable_root": true,
+          "data_dir": true,
+          "env_path": true
+        },
+        "kind": "guard",
+        "t": 0.311
+      },
+      "probe_threads": 1,
+      "samples": 120,
+      "gpu_samples": 23
+    }
+  ],
+  "metrics": {
+    "live.brain_status_s": 1.476,
+    "live.first_output_s": 0.242,
+    "live.first_speech_s": 42.521,
+    "live.local_api_s": 12.115,
+    "live.local_brain_launch_s": 2.43,
+    "live.local_brain_ready_s": 25.945,
+    "live.local_llm_rss_mb.idle_mean": 675.867,
+    "live.main_cpu_pct.idle_max": 703.762,
+    "live.main_cpu_pct.idle_mean": 62.922,
+    "live.main_cpu_pct.idle_p95": 690.495,
+    "live.main_cpu_pct.startup_mean": 144.925,
+    "live.main_rss_mb.idle_mean": 1055.554,
+    "live.main_rss_mb.peak": 1110.652,
+    "live.main_threads.idle_max": 100,
+    "live.main_threads.startup_max": 40,
+    "live.main_uss_mb.idle_mean": 924.572,
+    "live.mcp_first_import_on_main": 1,
+    "live.mcp_first_import_s": 5.29,
+    "live.mcp_loaded_by_ready": 1,
+    "live.mcp_loaded_during_run": 1,
+    "live.mic_calibrated_s": 38.359,
+    "live.ollama_runner_rss_mb.idle_mean": 703.113,
+    "live.ready_s": 35.917,
+    "live.sys_available_mb.idle_min": 7990.5,
+    "live.tree_cpu_pct.idle_mean": 63.014,
+    "live.tree_rss_mb.idle_mean": 1743.418,
+    "live.ui_lag.post_ready_max_s": 0.051,
+    "live.ui_lag.post_ready_p95_s": 0.01,
+    "live.ui_lag.startup_max_s": 14.479,
+    "live.voice_prewarm_s": 36.353,
+    "live.vram_used_mib.idle_mean": 6337.0,
+    "live.vram_used_mib.peak": 6337.0,
+    "live.window_init_s": 17.18,
+    "live.window_shown_s": 18.884
+  },
+  "provisional": true
+}

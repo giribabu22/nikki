@@ -131,6 +131,7 @@ def test_hub_behavior_preset_new_switches_and_profile_sync(tmp_path, monkeypatch
     worker.conversation_mode = True
 
     win = NikkiAppWindow(worker=worker)
+    win.tabs.setCurrentIndex(3)
 
     # New Hub settings switches persist live
     win._app_awareness_chk.setChecked(True)

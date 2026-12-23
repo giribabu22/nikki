@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "win_control": true,
+    "browser_tabs": true,
+    "browser_agent": false,
+    "personal_info": true,
+    "files_read": true,
+    "files_write": true,
+    "comms_send": false,
+    "mic_access": true,
+    "camera_access": false,
+    "screen_inspection": true,
+    "network_lookup": false
+  },
+  "prompted": true
+}

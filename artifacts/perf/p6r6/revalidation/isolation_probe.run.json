@@ -1,0 +1,17 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "tests/test_p6r3_reliability_recovery.py",
+    "-x",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-a898b0b1f8b24223b6ff0cd2b7b23924",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\isolation_probe.xml"
+  ],
+  "returncode": 0,
+  "elapsed_s": 3.52988338470459,
+  "started_epoch": 1798060407.0148554
+}

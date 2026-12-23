@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from typing import Callable, Optional
 
@@ -20,9 +21,13 @@ def _default_summary() -> dict:
 
 
 def _default_servers() -> dict:
-    from nikki.core.mcp import MCPClient
+    client_module = sys.modules.get("nikki.core.mcp.client")
+    client = getattr(getattr(client_module, "MCPClient", None), "_instance", None)
+    if client is not None:
+        return client.server_status()
+    from nikki.core.mcp.server_config import get_default_server_configs
 
-    return MCPClient.get_instance().server_status()
+    return {name: "idle" if cfg.enabled else "disabled" for name, cfg in get_default_server_configs().items()}
 
 
 def _save_env(key: str, value: str) -> None:

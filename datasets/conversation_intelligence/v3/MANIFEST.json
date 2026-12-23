@@ -1,0 +1,49 @@
+{
+ "built_by": "scripts/conversation_dataset_v3.py build",
+ "counts": {
+  "excluded_pending_review": 91,
+  "fresh_unseen": 54,
+  "frozen_test": 71,
+  "train_candidate": 295,
+  "validation": 81
+ },
+ "dataset": "nikki-conversation-intelligence",
+ "derived_from": "v2",
+ "extra_counts": {
+  "correction_log.jsonl": 47,
+  "deferred_issues.jsonl": 9,
+  "review_queue.jsonl": 336,
+  "train_approved.jsonl": 105
+ },
+ "groups": {
+  "excluded_pending_review": 65,
+  "fresh_unseen": 41,
+  "frozen_test": 59,
+  "train_candidate": 241,
+  "validation": 62
+ },
+ "legacy_frozen_evaluation": {
+  "files": {
+   "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+   "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557",
+   "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a"
+  },
+  "unchanged_since_freeze": true
+ },
+ "purpose": "Step 3.3 corrected dataset (non-frozen splits only). Nothing has been human-approved or used to train any model.",
+ "review_policy": "0 synthetic rows marked human_approved. All 32 hi-en/te-en rows remain pending_native_speaker_review.",
+ "sha256": {
+  "correction_log.jsonl": "a1249ef7bdec404d5fe95e6ea097c7b48054b5b881cd9d9bf60701c1c84c6aae",
+  "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+  "excluded_pending_review.jsonl": "ced52ead681f60740c3c191aa12a4e3c312a641df924fff25bc3e22b2cb8ba67",
+  "fresh_unseen.jsonl": "61bd99cb51bb222bf6dea6b36e69c1915f3229a899f638c3ebc4bf9836b4d456",
+  "frozen_test.jsonl": "1e088a699b578e4190cc6eec634f8c8cc8a80a0636eb8dc74d658737dbc2e207",
+  "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+  "review_queue.jsonl": "fc4fc122999fa2d07bc64ebd34af3f21623555682cbf2bd9b44725d0e71d1402",
+  "train_approved.jsonl": "bd8c0732bf493c41ff585d814672118c7aa750335a303c7645d6470fcb17de7c",
+  "train_candidate.jsonl": "710a78cf567b87e1fe64d6d31ee6748b813740926dcf122e5e4f20c36b6126c0",
+  "validation.jsonl": "0d1db12d9053fe06bd04bbe176f4197bcedfe7013358fb06e9b1ee4990b308d6"
+ },
+ "v2_frozen_unchanged": true,
+ "version": "v3"
+}

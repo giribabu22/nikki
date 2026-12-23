@@ -57,6 +57,23 @@ def _request(env, element=PLACE_ORDER):
     return env.broker.request(env.task, CLICK, ORIGIN, element, "Click 'Place order' on shop.example.test")
 
 
+@pytest.mark.parametrize("via", ["api", "", "planner", "mcp"])
+def test_high_approval_rejects_nonlocal_authority(env, via):
+    req = env.broker.request(env.task, CLICK, ORIGIN, PLACE_ORDER, "Place order", tier="high")
+    assert not env.broker.decide(req.approval_id, True, via)
+    assert env.broker.is_pending(req.approval_id)
+    assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) != Outcome.APPROVED
+    assert env.broker.decide(req.approval_id, False, via)
+
+
+@pytest.mark.parametrize("via", ["voice", "dialog"])
+def test_high_approval_accepts_local_authority_once(env, via):
+    req = env.broker.request(env.task, CLICK, ORIGIN, PLACE_ORDER, "Place order", tier="high")
+    assert env.broker.decide(req.approval_id, True, via)
+    assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) == Outcome.APPROVED
+    assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) == Outcome.CONSUMED
+
+
 def test_rejected_action_never_runs_and_is_not_asked_again(env):
     shown = []
     env.broker.add_presenter(lambda req: (shown.append(req), env.broker.decide(req.approval_id, False, "dialog")))
@@ -81,7 +98,7 @@ def test_double_consume_fails(env):
     assert env.broker.decide(req.approval_id, True, "dialog")
     assert env.broker.wait(req.approval_id) == Outcome.APPROVED
     assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) == Outcome.APPROVED
-    assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) == Outcome.EXPIRED
+    assert env.broker.consume(req.approval_id, CLICK, ORIGIN, PLACE_ORDER) == Outcome.CONSUMED
 
 
 @pytest.mark.parametrize("change", [
@@ -171,7 +188,7 @@ def test_unclear_voice_answer_asks_again(env):
     req = _request(env)
     assert commands._resolve_open_thread("hmm maybe", env.state) is True
     assert env.broker.is_pending(req.approval_id)
-    assert env.state.threads.active().context == {"approval_id": req.approval_id}
+    assert env.state.threads.active().context == {"approval_id": req.approval_id, "reprompted": True}
 
 
 def test_dialog_presenter_decides_once(env):

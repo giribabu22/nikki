@@ -158,7 +158,7 @@ def test_listen_hears_what_was_said_over_her(monkeypatch):
     monkeypatch.setattr(stt, "_baseline_threshold", None)
     monkeypatch.setattr(stt._recognizer, "energy_threshold", 300)
     monkeypatch.setattr(stt, "_microphone", lambda: (_ for _ in ()).throw(AssertionError("opened the mic")))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "make it friday")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: captured.append(audio) or "make it friday")
 
     class _Quiet:
         def __enter__(self):

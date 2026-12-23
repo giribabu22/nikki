@@ -131,6 +131,9 @@ def test_hub_ui_hardening_and_defaults(tmp_path, monkeypatch):
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QLabel
 
+        for idx in (0, 2, 3):
+            win.tabs.setCurrentIndex(idx)
+
         win._append_chat_message("user", "<script>alert(1)</script> & Hello")
         assert win._chat_history.texts()[-1] == "<script>alert(1)</script> & Hello"
         shown = win._chat_history.widget().findChildren(QLabel, "bubbleText")

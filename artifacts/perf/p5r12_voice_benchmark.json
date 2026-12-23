@@ -1,0 +1,50 @@
+{
+  "rss_start_mb": 19.21,
+  "rss_after_tts_stt_import_mb": 48.72,
+  "kokoro_voice_loaded_on_import": true,
+  "faster_whisper_loaded_on_import": false,
+  "profile_matrix": {
+    "low": {
+      "kokoro_cpu_threads": 2,
+      "tts_idle_unload_s": 300.0,
+      "whisper_cpu_threads": 2,
+      "stt_idle_unload_s": 300.0,
+      "kokoro_prewarm": false
+    },
+    "balanced": {
+      "kokoro_cpu_threads": 4,
+      "tts_idle_unload_s": 1200.0,
+      "whisper_cpu_threads": 4,
+      "stt_idle_unload_s": 900.0,
+      "kokoro_prewarm": true
+    },
+    "high": {
+      "kokoro_cpu_threads": 4,
+      "tts_idle_unload_s": 0.0,
+      "whisper_cpu_threads": 4,
+      "stt_idle_unload_s": 0.0,
+      "kokoro_prewarm": true
+    }
+  },
+  "kokoro_offline_benchmark": {
+    "loaded": true,
+    "load_ms": 4484.3,
+    "rss_pre_load_mb": 48.98,
+    "rss_post_load_mb": 458.34,
+    "load_delta_mb": 409.36,
+    "synth_cold_ms": 2683.8,
+    "synth_cold_audio_s": 2.987,
+    "synth_cold_rtf": 0.898,
+    "synth_warm_ms": 2880.1,
+    "synth_warm_audio_s": 2.987,
+    "synth_warm_rtf": 0.964,
+    "rss_post_synth_mb": 572.55,
+    "refused_unload_while_busy": true,
+    "unloaded": true,
+    "rss_post_unload_mb": 83.41,
+    "released_mb": 489.14,
+    "kokoro_is_none": true
+  },
+  "whisper_active_guard_refused": true,
+  "whisper_unload_ok": true
+}

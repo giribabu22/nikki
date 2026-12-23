@@ -22,7 +22,7 @@ from nikki.core.db import Database
 from nikki.core.db import shared as shared_database
 from nikki.core.redact import redact_text
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 COMPONENT = "agent"
 _KEY_NAME = "agent_hmac_key"
 KEEP_TASKS = 200
@@ -57,9 +57,38 @@ ALTER TABLE agent_tasks ADD COLUMN last_activity_at REAL;
 CREATE INDEX ix_tasks_status ON agent_tasks(status, updated_at);
 """
 
+_SCHEMA_V3 = """
+ALTER TABLE action_approvals ADD COLUMN tier TEXT;
+ALTER TABLE action_approvals ADD COLUMN outcome TEXT;
+ALTER TABLE action_approvals ADD COLUMN outcome_at REAL;
+CREATE INDEX ix_approvals_open ON action_approvals(decision, consumed_at);
+"""
+
+APPROVAL_STATES = (
+    "pending", "approved", "denied", "cancelled", "expired", "revoked", "changed", "consumed", "completed", "failed",
+)
+_DECISION_STATES = {"rejected": "denied", "cancelled": "cancelled", "void": "cancelled", "expired": "expired",
+                    "revoked": "revoked", "changed": "changed"}
+
+
+def approval_state(row: Optional[dict], now: float) -> str:
+    if not row:
+        return "cancelled"
+    decision = row.get("decision")
+    if decision == "approved" and row.get("consumed_at") is not None:
+        outcome = row.get("outcome")
+        return outcome if outcome in ("completed", "failed") else "consumed"
+    if decision in ("pending", "approved"):
+        return decision if float(row.get("expires_at") or 0.0) > now else "expired"
+    return _DECISION_STATES.get(str(decision), "cancelled")
+
 _V1_TASK_COLUMNS = (
     "id, user_request, task_type, plan_json, status, result_summary, verdict, created_at, updated_at, completed_at"
 )
+_V1_APPROVAL_COLUMNS = (
+    "id, task_id, action_id, action_hash, summary, decision, decided_via, expires_at, consumed_at, created_at"
+)
+_V1_COLUMNS = {"agent_tasks": _V1_TASK_COLUMNS, "action_approvals": _V1_APPROVAL_COLUMNS}
 OPEN_STATUSES = (
     "created", "planning", "running", "paused", "waiting_approval", "waiting_user", "verifying",
     "interrupted", "recoverable",
@@ -129,7 +158,7 @@ class AgentStore:
         with self._lock:
             if self.database.version(COMPONENT) == 0 and self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
                 self.database.set_version(COMPONENT, 1)
-            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1, _SCHEMA_V2])
+            self.database.ensure_schema(COMPONENT, [_SCHEMA_V1, _SCHEMA_V2, _SCHEMA_V3])
 
     @property
     def schema_version(self) -> int:
@@ -144,13 +173,14 @@ class AgentStore:
     def create_task(self, user_request: str, task_type: str, plan: Any = None, status: str = "created") -> str:
         task_id = uuid.uuid4().hex
         now = self._now()
+        safe_request = redact_text(str(user_request)) if user_request is not None else ""
         with self._lock:
             self._db.execute(
                 "INSERT INTO agent_tasks (id, user_request, task_type, plan_json, status, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (task_id, _clip(user_request, 1000), task_type, canonical(plan) if plan is not None else None, status, now, now),
+                (task_id, _clip(safe_request, 1000), task_type, canonical(plan) if plan is not None else None, status, now, now),
             )
-        audit.record("task", _clip(user_request, 200), actor="user", args={"type": task_type}, outcome="started", task_id=task_id)
+        audit.record("task", _clip(safe_request, 200), actor="user", args={"type": task_type}, outcome="started", task_id=task_id)
         return task_id
 
     def update_task(self, task_id: str, **fields: Any) -> None:
@@ -378,14 +408,18 @@ class AgentStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def create_approval(self, task_id: str, action_id: str, action_hash: str, summary: str, ttl_s: float) -> str:
+    def create_approval(
+        self, task_id: str, action_id: str, action_hash: str, summary: str, ttl_s: float, tier: str = ""
+    ) -> str:
         approval_id = uuid.uuid4().hex
         now = self._now()
+        safe_summary = redact_text(str(summary)) if summary is not None else ""
         with self._lock:
             self._db.execute(
                 "INSERT INTO action_approvals (id, task_id, action_id, action_hash, summary, decision, expires_at,"
-                " created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
-                (approval_id, task_id, action_id, action_hash, _clip(summary, 500), now + float(ttl_s), now),
+                " created_at, tier) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+                (approval_id, task_id, action_id, action_hash, _clip(safe_summary, 500), now + float(ttl_s), now,
+                 str(tier or "") or None),
             )
         return approval_id
 
@@ -428,6 +462,40 @@ class AgentStore:
                 (decision, approval_id),
             )
 
+    def revoke_open_approvals(self, decision: str = "revoked", reason: str = "") -> list[str]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, task_id, summary FROM action_approvals WHERE consumed_at IS NULL"
+                " AND decision IN ('pending', 'approved')"
+            ).fetchall()
+            voided = []
+            for row in rows:
+                cur = self._db.execute(
+                    "UPDATE action_approvals SET decision = ? WHERE id = ? AND consumed_at IS NULL"
+                    " AND decision IN ('pending', 'approved')",
+                    (decision, row["id"]),
+                )
+                if cur.rowcount == 1:
+                    voided.append((row["id"], row["task_id"], row["summary"]))
+        for approval_id, task_id, summary in voided:
+            audit.record("approval", summary, actor="system", args={"reason": _clip(reason, 120) or decision},
+                         outcome=decision, task_id=task_id)
+        return [v[0] for v in voided]
+
+    def finish_approval(self, approval_id: str, outcome: str) -> bool:
+        if outcome not in ("completed", "failed"):
+            raise ValueError(f"unknown approval outcome: {outcome!r}")
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE action_approvals SET outcome = ?, outcome_at = ? WHERE id = ? AND decision = 'approved'"
+                " AND consumed_at IS NOT NULL AND outcome IS NULL",
+                (outcome, self._now(), approval_id),
+            )
+            return cur.rowcount == 1
+
+    def approval_state(self, approval_id: str) -> str:
+        return approval_state(self.get_approval(approval_id), self._now())
+
     def was_rejected(self, task_id: str, action_hash: str) -> bool:
         row = self._db.execute(
             "SELECT 1 FROM action_approvals WHERE task_id = ? AND action_hash = ? AND decision = 'rejected' LIMIT 1",
@@ -459,8 +527,8 @@ def import_legacy(store: AgentStore, old: Path) -> int:
             store._db.execute("ATTACH DATABASE ? AS legacy", (str(old),))
             try:
                 for table in ("agent_tasks", "agent_action_events", "action_approvals"):
-                    cols = _V1_TASK_COLUMNS if table == "agent_tasks" else "*"
-                    target = f"main.{table} ({cols})" if table == "agent_tasks" else f"main.{table}"
+                    cols = _V1_COLUMNS.get(table, "*")
+                    target = f"main.{table} ({cols})" if table in _V1_COLUMNS else f"main.{table}"
                     cur = store._db.execute(f"INSERT OR IGNORE INTO {target} SELECT {cols} FROM legacy.{table}")
                     moved += max(cur.rowcount, 0)
             finally:

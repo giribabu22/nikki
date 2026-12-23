@@ -243,6 +243,8 @@ def web_task_permission(monkeypatch):
     from nikki.core import permissions
 
     monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "browser_agent": True})
+    monkeypatch.setattr(permissions, "_cache_path", permissions.PERMISSIONS_FILE)
+    monkeypatch.setattr(permissions, "_cache_sig", permissions._file_sig(permissions.PERMISSIONS_FILE))
 
 
 @pytest.fixture
@@ -250,6 +252,8 @@ def camera_permission(monkeypatch):
     from nikki.core import permissions
 
     monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "camera_access": True})
+    monkeypatch.setattr(permissions, "_cache_path", permissions.PERMISSIONS_FILE)
+    monkeypatch.setattr(permissions, "_cache_sig", permissions._file_sig(permissions.PERMISSIONS_FILE))
 
 
 @pytest.fixture
@@ -257,6 +261,8 @@ def network_lookup_permission(monkeypatch):
     from nikki.core import permissions
 
     monkeypatch.setattr(permissions, "_cache", {**permissions.get_all_permissions(), "network_lookup": True})
+    monkeypatch.setattr(permissions, "_cache_path", permissions.PERMISSIONS_FILE)
+    monkeypatch.setattr(permissions, "_cache_sig", permissions._file_sig(permissions.PERMISSIONS_FILE))
 
 
 @pytest.fixture

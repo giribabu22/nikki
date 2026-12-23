@@ -11,8 +11,12 @@ Provides explicit consent management for:
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
+import threading
+import time
 import urllib.parse
+from contextlib import contextmanager
 
 from nikki.core import config
 from nikki.core.save import load_json, save_json_atomic
@@ -154,23 +158,99 @@ PERMISSION_METADATA: dict[str, dict[str, str]] = {
 }
 
 _cache: dict[str, bool] | None = None
+_cache_sig: tuple[int, int] | None = None
+_cache_path = None
+_inproc_lock = threading.RLock()
+_LOCK_TIMEOUT_S = 5.0
+_LOCK_STALE_S = 30.0
 
 
-def get_all_permissions() -> dict[str, bool]:
-    """Return all permissions with their current granted status."""
-    global _cache
-    if _cache is not None:
-        return dict(_cache)
+def _file_sig(path) -> tuple[int, int] | None:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return (int(info.st_mtime_ns), int(info.st_size))
+
+
+@contextmanager
+def _permissions_lock(timeout_s: float = _LOCK_TIMEOUT_S, stale_s: float = _LOCK_STALE_S):
+    """Serialize permission read-modify-write across processes using an atomic lock file."""
+    with _inproc_lock:
+        lock_path = PERMISSIONS_FILE.with_name(f"{PERMISSIONS_FILE.name}.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + max(0.05, float(timeout_s))
+        fd = None
+        while fd is None:
+            try:
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    age = time.time() - os.stat(lock_path).st_mtime
+                except OSError:
+                    continue
+                if age > stale_s:
+                    try:
+                        os.unlink(lock_path)
+                    except OSError:
+                        pass
+                    continue
+                if time.monotonic() >= deadline:
+                    raise OSError("Timed out waiting for permissions file lock")
+                time.sleep(0.01)
+        try:
+            try:
+                os.write(fd, str(os.getpid()).encode("ascii", errors="ignore"))
+            except OSError:
+                pass
+            yield
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
+
+
+def _load_from_disk() -> tuple[dict[str, bool], tuple[int, int] | None, bool]:
+    """Return (perms, file_sig, cacheable). Fails closed if the file exists but is unreadable."""
+    sig = _file_sig(PERMISSIONS_FILE)
     data = load_json(PERMISSIONS_FILE, default=None)
     if isinstance(data, dict) and isinstance(data.get("permissions"), dict):
         merged = dict(DEFAULT_PERMISSIONS)
         merged.update({k: v is True for k, v in data["permissions"].items() if k in DEFAULT_PERMISSIONS})
-        _cache = merged
-        return dict(merged)
+        return merged, sig, True
     if PERMISSIONS_FILE.exists():
-        return dict.fromkeys(DEFAULT_PERMISSIONS, False)
-    _cache = dict(DEFAULT_PERMISSIONS)
-    return dict(DEFAULT_PERMISSIONS)
+        return dict.fromkeys(DEFAULT_PERMISSIONS, False), sig, False
+    return dict(DEFAULT_PERMISSIONS), None, True
+
+
+def get_all_permissions() -> dict[str, bool]:
+    """Return all permissions, reloading automatically when another process updates the file."""
+    global _cache, _cache_sig, _cache_path
+    revoked: list[str] = []
+    with _inproc_lock:
+        sig = _file_sig(PERMISSIONS_FILE)
+        if _cache is not None and _cache_path == PERMISSIONS_FILE and _cache_sig == sig:
+            return dict(_cache)
+        previous = _cache if (_cache is not None and _cache_path == PERMISSIONS_FILE) else None
+        merged, loaded_sig, cacheable = _load_from_disk()
+        if previous is not None:
+            revoked = sorted(k for k, v in previous.items() if v is True and merged.get(k) is not True)
+        if cacheable:
+            _cache = dict(merged)
+            _cache_sig = loaded_sig
+            _cache_path = PERMISSIONS_FILE
+        else:
+            _cache = None
+            _cache_sig = None
+            _cache_path = None
+    if revoked:
+        _notify_revoked(revoked)
+    return dict(merged)
 
 
 def is_granted(permission_name: str) -> bool:
@@ -188,17 +268,65 @@ def lookup_allowed() -> bool:
 
 
 def set_permission(permission_name: str, granted: bool) -> None:
-    """Update a single permission and persist."""
-    perms = get_all_permissions()
-    perms[permission_name] = bool(granted)
-    save_permissions(perms)
+    """Update a single permission atomically without clobbering concurrent cross-process changes."""
+    with _permissions_lock():
+        perms, _sig, cacheable = _load_from_disk()
+        if not cacheable and PERMISSIONS_FILE.exists():
+            raise OSError("Permissions file is corrupt or unreadable; refusing to overwrite it.")
+        perms[permission_name] = bool(granted)
+        _save_permissions_locked(perms)
+
+
+_revoke_listeners: list = []
+
+
+def add_revoke_listener(fn) -> None:
+    if fn not in _revoke_listeners:
+        _revoke_listeners.append(fn)
+
+
+def _notify_revoked(revoked: list[str]) -> None:
+    for fn in list(_revoke_listeners):
+        try:
+            fn(revoked)
+        except Exception:
+            pass
+
+
+def _save_permissions_locked(perms: dict[str, bool]) -> None:
+    global _cache, _cache_sig, _cache_path
+    prev_mem = _cache if (_cache is not None and _cache_path == PERMISSIONS_FILE) else {}
+    disk_before, _sig, _cacheable = _load_from_disk()
+    before_union = {
+        k: (prev_mem.get(k) is True or disk_before.get(k) is True)
+        for k in set(DEFAULT_PERMISSIONS) | set(prev_mem) | set(disk_before)
+    }
+    revoked = sorted(k for k, v in before_union.items() if v is True and perms.get(k) is not True)
+    try:
+        save_json_atomic(PERMISSIONS_FILE, {"permissions": perms, "prompted": True}, strict=True)
+        _cache = dict(perms)
+        _cache_sig = _file_sig(PERMISSIONS_FILE)
+        _cache_path = PERMISSIONS_FILE
+    except OSError:
+        # Keep requested and prior revocations effective in this process, and
+        # never activate a grant whose persistence failed.
+        prev_effective = prev_mem if prev_mem else disk_before
+        _cache = {
+            k: (prev_effective.get(k) is True and disk_before.get(k) is True and perms.get(k) is True)
+            for k in before_union
+        }
+        _cache_sig = _file_sig(PERMISSIONS_FILE)
+        _cache_path = PERMISSIONS_FILE
+        raise
+    finally:
+        if revoked:
+            _notify_revoked(revoked)
 
 
 def save_permissions(perms: dict[str, bool]) -> None:
     """Save the full permission map atomically to disk."""
-    global _cache
-    _cache = dict(perms)
-    save_json_atomic(PERMISSIONS_FILE, {"permissions": perms, "prompted": True})
+    with _permissions_lock():
+        _save_permissions_locked(perms)
 
 
 def has_been_prompted() -> bool:
@@ -212,4 +340,4 @@ def has_been_prompted() -> bool:
 def mark_prompted() -> None:
     """Mark that permissions prompt has been presented."""
     perms = get_all_permissions()
-    save_json_atomic(PERMISSIONS_FILE, {"permissions": perms, "prompted": True})
+    save_permissions(perms)

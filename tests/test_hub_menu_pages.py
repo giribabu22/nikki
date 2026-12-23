@@ -73,7 +73,7 @@ def test_hub_rows_drive_the_same_menu_actions():
     bubble, win = _setup()
     _titles(ui_hub_shell.page(win, ui_hub_shell.CHARACTER_INDEX), LinkRow)["Dance"].click()
     assert bubble.calls
-    sit = _titles(win.tabs.widget(ui_hub_shell.SETTINGS_INDEX), SwitchRow)["Sit on windows"]
+    sit = _titles(ui_hub_shell.page(win, ui_hub_shell.SETTINGS_INDEX), SwitchRow)["Sit on windows"]
     action = next(a for a in ui_menu_icons.submenus(bubble._menu)["Settings"].actions() if a.text() == "Sit on windows")
     before = action.isChecked()
     sit.switch.toggle()

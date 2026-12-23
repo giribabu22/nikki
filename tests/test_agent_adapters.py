@@ -70,7 +70,7 @@ def test_windows_adapter_runs_only_its_tools_and_reads_failures():
     assert not failed.ok and failed.error == "failed"
     refused = adapter.call(AgentAction("windows", "kill_process", {"pid": 4}))
     assert not refused.ok and refused.error == "not_available"
-    assert calls == [("search_files", True), ("read_file", True)]
+    assert calls == [("search_files", False), ("read_file", False)]
     names = [s["function"]["name"] for s in adapter.tool_schemas()]
     assert "move_file" in names and "find_files" in names and "app_open" in names
 

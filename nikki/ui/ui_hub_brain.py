@@ -258,7 +258,7 @@ _STT_MODES = (
 
 
 def stt_mode_index() -> int:
-    backend = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
+    backend = os.getenv("NIKKI_STT_BACKEND", "google").strip().lower()
     model = os.getenv("NIKKI_STT_MODEL", "base.en").strip()
     device = os.getenv("NIKKI_STT_DEVICE", "cpu").strip().lower()
     if backend == "google":
@@ -294,7 +294,8 @@ def stt_language_status() -> str:
     if language.english_only(wanted):
         return "English only"
     heard = "any language" if wanted is None else ", ".join(language.name(code) for code in wanted)
-    return f"Listening for {heard} with Whisper {stt.STT_MODEL}; she answers in the language you use"
+    engine = "Google" if stt.STT_BACKEND == "google" else f"Whisper {stt.STT_MODEL}"
+    return f"Listening for {heard} with {engine}; she answers in the language you use"
 
 
 def _stt_languages(win) -> Row:

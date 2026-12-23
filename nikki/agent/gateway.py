@@ -1,6 +1,8 @@
 """The one per-action pipeline for agent actions: resolve, gate, approve, execute, verify, record."""
 from __future__ import annotations
 
+import contextvars
+import json
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Callable, Iterable, Mapping, Optional
@@ -24,6 +26,26 @@ MOUSE_TOOLS = frozenset({
     "mouse_right_click", "mouse_triple_click", "app_scroll",
 })
 _PREFLIGHT_EXEMPT = frozenset({"app_open", "app_focus", "list_windows"})
+
+_ACTIVE_APPROVAL: contextvars.ContextVar[Optional[tuple[str, str, str, str]]] = contextvars.ContextVar(
+    "nikki_active_approval",
+    default=None,
+)
+
+
+def _action_args_key(args: Optional[Mapping[str, Any]]) -> str:
+    return json.dumps(dict(args or {}), sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def active_approval_for(action: AgentAction) -> str:
+    """Return the consumed broker approval id bound to ``action``, or ``""``."""
+    proof = _ACTIVE_APPROVAL.get()
+    if proof is None:
+        return ""
+    approval_id, adapter, tool, args_key = proof
+    if adapter == action.adapter and tool == action.tool and args_key == _action_args_key(action.args):
+        return approval_id
+    return ""
 
 
 @dataclass(frozen=True)
@@ -232,7 +254,8 @@ def run_action(
             store.finish_event(event_id, "rejected")
             return GatewayResult(Step.ALREADY_REJECTED, **base)
         host._set(TaskStatus.WAITING_APPROVAL, decision.reason)
-        req = broker.request(host.task_id, action, origin, element, decision.reason)
+        req = broker.request(host.task_id, action, origin, element, decision.reason,
+                             action_id=event_id, tier=decision.tier)
         host.pending_approval = req.approval_id
         host._emit("approval", approval_id=req.approval_id, summary=decision.reason, site=req.site)
         answer = broker.wait(req.approval_id, cancel=host._interrupt)
@@ -262,24 +285,46 @@ def run_action(
         fresh = element
         if needs_element and (state_tool or hasattr(adapter, "inspect")):
             fresh, _ = inspect_target()
-        used = broker.consume(req.approval_id, action, origin, fresh)
+        fresh_url = str((fresh or {}).get("url") or "")
+        fresh_origin = str((fresh or {}).get("origin") or (net_guard.origin(fresh_url) if fresh_url else origin))
+        used = broker.consume(req.approval_id, action, fresh_origin, fresh)
         if used != Outcome.APPROVED:
-            state = "changed" if used == Outcome.CHANGED else "expired"
+            state = used.value if used in (Outcome.CHANGED, Outcome.REVOKED, Outcome.CONSUMED) else "expired"
             store.finish_event(event_id, state)
             return GatewayResult(Step.CHANGED, code=state, **base)
+        approval_id = req.approval_id
         if host._pause.is_set() or host._cancel.is_set():
+            broker.complete(approval_id, False)
             store.finish_event(event_id, "paused")
             return GatewayResult(Step.PAUSED, **base)
+    else:
+        approval_id = ""
 
     if tool in SUBMIT_TOOLS and decision.action_class == ActionClass.CONSEQUENTIAL:
         action = AgentAction(name, tool, {**args, "allow_submit": True})
         base["action"] = action
     before = host.verifier.before(action) if capture_before else None
+    approval_token = (
+        _ACTIVE_APPROVAL.set((approval_id, action.adapter, action.tool, _action_args_key(action.args)))
+        if approval_id
+        else None
+    )
     try:
         receipt, outcome = results.execute(host, adapter, action, decision, event_id, invoke, interrupt)
     except interrupt as exc:
+        if approval_id:
+            host.broker.complete(approval_id, False)
         store.finish_event(event_id, "paused", result_summary=str(exc), error="mouse_override")
         raise
+    except BaseException:
+        if approval_id:
+            host.broker.complete(approval_id, False)
+        raise
+    finally:
+        if approval_token is not None:
+            _ACTIVE_APPROVAL.reset(approval_token)
+    if approval_id:
+        host.broker.complete(approval_id, bool(getattr(outcome, "ok", False)))
     page = observe(adapter, action, outcome) if observe is not None else None
     verification = results.complete(host, receipt, action, decision, outcome, page, before)
     return GatewayResult(Step.EXECUTED, receipt=receipt, outcome=outcome, verification=verification, **base)

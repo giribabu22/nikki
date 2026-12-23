@@ -6,6 +6,7 @@ import pytest
 
 from nikki.ai.episodic_memory import EpisodicMemoryStore
 from nikki.ai.semantic_memory import SemanticMemoryStore
+from nikki.ai.threads import ThreadStore
 from nikki.automation import commands
 from nikki.interaction import tts
 from nikki.mind.beliefs import BeliefStore
@@ -24,7 +25,7 @@ def run(tmp_path, monkeypatch):
         semantic_memory=SemanticMemoryStore(tmp_path / "f.json"),
         episodic_memory=EpisodicMemoryStore(tmp_path / "e.json"),
         digests=DigestStore(tmp_path / "d"), beliefs=BeliefStore(tmp_path / "b.jsonl"),
-        notes=NotesStore(tmp_path / "n.json"), journal=None,
+        notes=NotesStore(tmp_path / "n.json"), journal=None, threads=ThreadStore(),
     )
 
     def go(text):
@@ -63,7 +64,11 @@ def test_forget_about_topic_clears_and_says_what_is_left(run):
     run.state.semantic_memory.remember("works_on", "the nikki planner")
     run.state.semantic_memory.remember("likes", "pizza")
     run.state.episodic_memory.record("conversation", "talked about nikki")
-    said = run("forget everything about nikki")
+    asked = run("forget everything about nikki")
+    assert asked.startswith("Permanently delete every fact, memory and guess I have about nikki?")
+    assert run.state.semantic_memory.facts_for("works_on") == ["the nikki planner"]
+    said = run("yes")
     assert "1 fact, 1 memory and 0 guesses about nikki" in said and "forget today" in said
     assert run.state.semantic_memory.facts_for("likes") == ["pizza"]
-    assert run("forget everything about nikki").startswith("I didn't have anything stored about nikki")
+    run("forget everything about nikki")
+    assert run("yes").startswith("I didn't have anything stored about nikki")

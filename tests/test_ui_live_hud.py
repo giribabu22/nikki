@@ -173,6 +173,7 @@ def test_app_window_skydive_settings_and_screen_visibility_notice(monkeypatch):
 
     win = NikkiAppWindow(worker=worker)
     try:
+        win.tabs.setCurrentIndex(3)
         # Cursor speed combo
         fast_idx = win._agent_cursor_speed_combo.findData("fast")
         assert fast_idx >= 0

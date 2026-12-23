@@ -3,6 +3,7 @@ a tool plan, or a conversational reply."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import inspect
 import queue
 import sys
@@ -19,12 +20,12 @@ from typing import Any
 from nikki.ai import character, history, llm, local_brain, smalltalk, social_cues, threads
 from nikki.automation import app_launcher, quiet, silent_mode
 from nikki.companion import daily, games, info, interview, jokes, reminders
-from nikki.core import config, debug_log, speech_arbiter
+from nikki.core import command_stance, config, debug_log, speech_arbiter
 from nikki.interaction import stt, stt_filter, system_control, tts
 from nikki.perception import hand_play
 from nikki.ai.planner import AIPlanner, PlanStep
 from nikki.agent import everyday
-from nikki.ai import request_router
+from nikki.ai import request_router, dialogue_classifier_shadow
 from nikki.automation.browser import Browser
 from nikki.core.config import AI_TOOLS, PROJECTS_DIR, OWNER_NAME
 
@@ -945,8 +946,15 @@ def _looks_like_command(text: str) -> bool:
     )
 
 
+def _is_bare_reply(text: str) -> bool:
+    """A short yes, no or "go ahead" -- an answer to some other question, never
+    the place, plan or note a free-text question was waiting for."""
+    words = re.sub(r"[^a-z0-9' ]+", " ", text.lower()).split()
+    return 0 < len(words) <= 4 and threads.parse_yes_no(text) is not None
+
+
 def _answer_weather_place(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
-    if _looks_like_command(text):
+    if _is_bare_reply(text) or _looks_like_command(text):
         return None
     info.weather(spoken_text.strip(" .,!?"))
     return "answered"
@@ -983,7 +991,7 @@ def _answer_break_offer(spoken_text: str, text: str, thread, state: NikkiState) 
 
 
 def _answer_plan_today(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
-    if _looks_like_command(text):
+    if _is_bare_reply(text) or _looks_like_command(text):
         return None
     _action_done(state, "plan_today", spoken_text.strip(" .,!?"))
     tts.perform("Got it, that's the plan. Let's get going.", "happy")
@@ -1166,7 +1174,7 @@ def _answer_practice_offer(spoken_text: str, text: str, thread, state: NikkiStat
 
 
 def _answer_note_capture(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
-    if _looks_like_command(text):
+    if _is_bare_reply(text) or _looks_like_command(text):
         return None
     body = spoken_text.strip(" .")
     if not body:
@@ -1178,7 +1186,7 @@ def _answer_note_capture(spoken_text: str, text: str, thread, state: NikkiState)
 
 
 def _answer_todo_capture(spoken_text: str, text: str, thread, state: NikkiState) -> str | None:
-    if _looks_like_command(text):
+    if _is_bare_reply(text) or _looks_like_command(text):
         return None
     body = spoken_text.strip(" .")
     if not body:
@@ -1299,6 +1307,11 @@ def _answer_confirm(spoken_text: str, text: str, thread, state: NikkiState) -> s
         return approvals.answer_by_voice(thread.context["approval_id"], yes, state)
     pending = REGISTRY.get(thread.context.get("pending_intent"))
     explicit = pending is not None and pending.explicit_confirmation
+    if pending is not None and pending.name in _MEMORY_DELETE_INTENTS:
+        if re.search(r"\b(?:cancel|stop|keep it|do not|don't|never mind|nevermind)\b", command_stance.normalize(text)):
+            _clear_remaining_plan(thread)
+            tts.say("Cancelled.")
+            return "no"
     if explicit or thread.context.get("pending_mcp_tool") == "run_project_tests":
         # Conversational yes/no parsing also accepts "please" inside another request.
         if yes is True and not re.fullmatch(r"(?:yes(?:,? please)?|go ahead)[.!]?", text):
@@ -1828,19 +1841,10 @@ def _resolve_open_thread(spoken_text: str, state: NikkiState) -> bool | str:
         _say(state, "Okay, never mind.", reason=f"I said that because you cancelled my {thread.kind.replace('_', ' ')} question.")
         return True
     if outcome is None and thread.kind == threads.CONFIRM:
-        retry_map = getattr(store, "_confirm_retries", None)
-        retry_key = thread.question
-        retries = int(retry_map.get(retry_key, 0)) if isinstance(retry_map, dict) else 0
-        if not _looks_like_command(text) and retries < 1:
-            if not isinstance(retry_map, dict):
-                retry_map = {}
-                setattr(store, "_confirm_retries", retry_map)
-            retry_map[retry_key] = retries + 1
+        if not _looks_like_command(text) and not thread.context.get("reprompted"):
+            store.open(thread.kind, thread.question, {**thread.context, "reprompted": True}, now=thread.opened_at)
             _say(state, thread.question, reason="I repeated the question because your answer was unclear.")
-            store.open(thread.kind, thread.question, dict(thread.context or {}))
             return True
-        if isinstance(retry_map, dict):
-            retry_map.pop(retry_key, None)
         _clear_remaining_plan(thread)
     store.finish(thread, outcome or "ignored")
     return outcome is not None
@@ -2175,7 +2179,10 @@ def _keyword_overreach(text: str) -> bool:
     if matched is None:
         return False
     name = matched[0].name
-    if name not in _NEGATION_OK and _NEGATED_RE.match(text.lower().strip()):
+    if name not in _NEGATION_OK and (
+        _NEGATED_RE.match(text.lower().strip())
+        or (matched[0].risk != Risk.LOW and command_stance.negated_request(text))
+    ):
         return True
     limit = _SHORT_ONLY_INTENTS.get(name)
     return limit is not None and len(text.split()) > limit
@@ -2397,7 +2404,15 @@ def _refresh_topic_hint(conv: Any) -> None:
         debug_log.log("stt", action="topic_hint", status="error")
 
 
-def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str):
+def _dispatch_intent(state: NikkiState, spoken_text: str, browser: Browser | None, source: str,
+                     require_confirmation: bool = False):
+    if require_confirmation:
+        if everyday.enabled():
+            return everyday.dispatch_checked(
+                state, spoken_text, browser=browser, source=source,
+                dispatch=functools.partial(REGISTRY.dispatch, require_confirmation=True),
+            )
+        return REGISTRY.dispatch(state, spoken_text, browser=browser, source=source, require_confirmation=True)
     if everyday.enabled():
         return everyday.dispatch_checked(state, spoken_text, browser=browser, source=source)
     return REGISTRY.dispatch(state, spoken_text, browser=browser, source=source)
@@ -2460,6 +2475,19 @@ def _try_early_start(state: NikkiState, spoken_text: str, *, finalize: bool, sou
     return False, False, ""
 
 
+def needs_complete_memory_turn(state, text: str) -> bool:
+    """Clause listeners lack the full negation, target and confirmation context."""
+    if _mentions_memory_deletion(text):
+        return True
+    store = getattr(state, "threads", None)
+    pending = store.active() if store is not None else None
+    return bool(pending and pending.context.get("pending_intent") in _MEMORY_DELETE_INTENTS)
+
+
+def _mentions_memory_deletion(text: str) -> bool:
+    return any(trigger.search(text.lower()) for trigger in _MEMORY_DELETE_INTENTS.values())
+
+
 def handle(
     spoken_text: str | None,
     browser: Browser,
@@ -2480,6 +2508,9 @@ def handle(
         return
 
     bus = getattr(state, "bus", None)
+
+    if streaming_clause and needs_complete_memory_turn(state, text):
+        return
 
     if state.muted:
         if _WAKE_RE.search(text) or _UNMUTE_TOGGLE_RE.match(text):
@@ -2566,6 +2597,15 @@ def handle(
     elif resolved:
         return
 
+    memory_deletion_mentioned = _mentions_memory_deletion(text)
+    if memory_deletion_mentioned and REGISTRY.match(text) is None:
+        if not llm.available() or not _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
+            line = "I've kept your memories."
+            if command_stance.memory_intention(text) == command_stance.REMEMBER:
+                line += " To save a fact, say 'remember that' followed by the fact."
+            _say(state, line)
+        return
+
     quick_match = agent_intents.match_quick_control(text)
     if quick_match is not None:
         res = agent_intents.handle_quick_control(state, spoken_text, quick_match)
@@ -2628,27 +2668,45 @@ def handle(
     if _continue_open_work(state, spoken_text, text, browser, source):
         return
 
-    if _is_contextual_action(text, conv) and llm.available() and _ai_tools_enabled():
+    if not memory_deletion_mentioned and _is_contextual_action(text, conv) and llm.available() and _ai_tools_enabled():
         history_msgs = conv.build_history() if conv is not None else []
         with _trace_scope(state, f"I resolved and executed your contextual action for {speech_arbiter.quote_snippet(spoken_text)}.", source="llm_planner"):
             if _plan_with_tools(state, spoken_text, history_msgs, browser=browser):
                 return
 
+    dialogue_classifier_shadow.observe(spoken_text, conv, source=source)
+
+    routed = request_router.SKIPPED
     if request_router.enabled():
         history_msgs = conv.build_history() if conv is not None else None
         with _trace_scope(state, f"My local model chose what to do with {speech_arbiter.quote_snippet(spoken_text)}.", source="ai_router"):
-            if request_router.route(state, spoken_text, history_msgs, browser=browser, source=source):
+            try:
+                routed = request_router.route_outcome(state, spoken_text, history_msgs, browser=browser, source=source)
+            except Exception as exc:
+                debug_log.log("ai_router", action="route_error", error=type(exc).__name__)
+                _say(state, "I couldn't verify how that request finished.")
                 return
+            if routed == request_router.HANDLED:
+                return
+    model_chose_chat = routed == request_router.CHAT
 
     tried_ai = False
-    if llm.available() and (_is_conversation(text) or _answers_her_question(text, conv)):
+    if llm.available() and (model_chose_chat or _is_conversation(text) or _answers_her_question(text, conv)):
         tried_ai = True
         with _trace_scope(state, f"I replied conversationally because you said {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
             if _ai_reply(state, spoken_text, conv, tools=False, browser=browser):
                 return
 
+    if model_chose_chat:
+        debug_log.log("ai_router", action="keyword_fallback_skipped", reason="model_chose_chat")
+        _report_offline(state, spoken_text)
+        return
+
     if not _keyword_overreach(text):
-        res = _dispatch_intent(state, spoken_text, browser, source)
+        if routed in (request_router.FAILED, request_router.HIGH_RISK):
+            res = _dispatch_intent(state, spoken_text, browser, source, require_confirmation=True)
+        else:
+            res = _dispatch_intent(state, spoken_text, browser, source)
         if res is not None:
             return
 
@@ -2664,7 +2722,8 @@ def handle(
 
     if not tried_ai:
         with _trace_scope(state, f"I replied using my AI brain because you asked {speech_arbiter.quote_snippet(spoken_text)}.", source="llm"):
-            if _ai_reply(state, spoken_text, conv, tools=_wants_action(text), browser=browser):
+            if _ai_reply(state, spoken_text, conv, tools=routed == request_router.SKIPPED and _wants_action(text),
+                         browser=browser):
                 return
 
     _report_offline(state, spoken_text)
@@ -2713,6 +2772,10 @@ def _muted_reminder_due() -> bool:
 
 
 command_intents.register_all_intents(sys.modules[__name__])
+_MEMORY_DELETE_INTENTS = {
+    intent.name: intent.matcher.trigger for intent in REGISTRY._get_sorted_intents()
+    if intent.category == "Memory" and intent.explicit_confirmation
+}
 planning_intents.register(sys.modules[__name__])
 learning_intents.register(sys.modules[__name__])
 agent_intents.register(sys.modules[__name__])

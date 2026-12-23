@@ -1,0 +1,15 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-252b9eacbde04e1fb24fcadac69d1549",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\full.xml"
+  ],
+  "returncode": 1,
+  "elapsed_s": 635.1575658321381,
+  "started_epoch": 1798060413.898458
+}

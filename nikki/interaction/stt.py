@@ -1,9 +1,11 @@
 """Speech-to-text. The SpeechRecognition package captures the phrase from the
 microphone (energy-based start and stop, with the calibrated threshold
-below); faster-whisper then turns it into text on this PC, so nothing you say
-leaves the machine. NIKKI_STT_BACKEND=google keeps the old Google Web Speech
-path, which is also what listen() falls back to if the local model can't be
-loaded at all.
+below); Google Web Speech then turns it into text, which is the default
+(NIKKI_STT_BACKEND=google): it is quick on any PC and follows ordinary
+conversation, names and mixed Hindi, Telugu and English better than a small
+local model. NIKKI_STT_BACKEND=whisper runs faster-whisper on this PC
+instead, so nothing you say leaves the machine; listen() also uses it only if
+that is chosen, and falls back to Google if the local model can't be loaded.
 
 How loud counts as speech (the recognizer's energy threshold) is calibrated
 ONCE, by calibrate() at startup while the room is quiet, then kept current
@@ -17,7 +19,9 @@ above the speaker's own voice, so it was never heard at all: in games
 """
 from __future__ import annotations
 
+import inspect
 import os
+import re
 import shutil
 import sys
 import sysconfig
@@ -28,7 +32,7 @@ from typing import Any
 import numpy as np
 import speech_recognition as sr
 
-from nikki.core import config, debug_log, language, latency, permissions, windows_privacy
+from nikki.core import config, debug_log, language, latency, permissions, resources, windows_privacy
 from nikki.core.config import MIC_DEVICE, OWNER_NAME, STT_BACKEND, STT_DEVICE, STT_LANGUAGE, STT_MODEL
 from nikki.interaction import audio_duck, audio_lock, follow_up, stt_filter, tts
 
@@ -62,6 +66,7 @@ _mic_lock = threading.Lock()
 last_status: str | None = None
 last_confidence: str | None = None
 last_avg_logprob: float | None = None
+last_alternatives: list[str] = []
 
 _device_index: int | None = None
 _device_resolved = False
@@ -79,6 +84,8 @@ _context_hint = ""
 _whisper_model = None
 _whisper_failed: str | None = None
 _whisper_lock = threading.Lock()
+_whisper_active = 0
+_last_whisper_use = 0.0
 _preload_started = False
 last_transcribe_s: float | None = None
 _cuda_dirs_added = False
@@ -136,13 +143,88 @@ def _stub_av() -> None:
     sys.modules.setdefault("av", types.ModuleType("av"))
 
 
+def whisper_cpu_threads() -> int:
+    """Bounded CPU thread count for local Whisper inference.
+
+    Honors NIKKI_STT_CPU_THREADS when set to a positive integer; otherwise
+    picks a profile-aware cap so speech recognition stays responsive without
+    starving the UI, avatar, or LLM on CPU-bound machines.
+    """
+    raw = os.getenv("NIKKI_STT_CPU_THREADS", "").strip()
+    if raw:
+        try:
+            value = int(raw)
+            if value > 0:
+                return min(value, 16)
+        except ValueError:
+            pass
+    cpus = os.cpu_count() or 2
+    half = max(1, cpus // 2)
+    cap = 2 if resources.execution_profile().name == "low" else 4
+    return min(cap, half)
+
+
+def idle_unload_s() -> float:
+    """Seconds the local Whisper model may sit unused before unloading
+    (0 = never). Reads NIKKI_STT_IDLE_UNLOAD_S (seconds), else a profile
+    default (low: 300s, balanced: 900s, high: 0s)."""
+    raw = os.getenv("NIKKI_STT_IDLE_UNLOAD_S", "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            return 0.0
+    minutes = {"low": 5, "balanced": 15, "high": 0}.get(resources.execution_profile().name, 15)
+    return float(minutes) * 60.0
+
+
+def unload_whisper(idle_s: float | None = None, *, force: bool = False) -> bool:
+    """Drop the cached local Whisper model if idle and not transcribing.
+
+    Never unloads mid-transcription. Returns True when a loaded model was
+    released, False otherwise.
+    """
+    global _whisper_model, _last_whisper_use, _preload_started
+    with _whisper_lock:
+        if _whisper_model is None or _whisper_active > 0:
+            return False
+        if not force:
+            threshold = idle_unload_s() if idle_s is None else max(0.0, float(idle_s))
+            if idle_s is None and threshold <= 0:
+                return False
+            if (time.monotonic() - _last_whisper_use) < threshold:
+                return False
+        _whisper_model = None
+        _last_whisper_use = 0.0
+        _preload_started = False
+    import gc
+
+    gc.collect()
+    debug_log.log("stt", action="unload_whisper", forced=force)
+    return True
+
+
+def _whisper_init_kwargs(cls, device: str, compute_type: str) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
+    if device == "cpu":
+        try:
+            params = inspect.signature(cls).parameters
+            if "cpu_threads" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            ):
+                kwargs["cpu_threads"] = whisper_cpu_threads()
+        except (TypeError, ValueError):
+            kwargs["cpu_threads"] = whisper_cpu_threads()
+    return kwargs
+
+
 def _load_whisper():
     """The local model, loaded on first use: on the CPU in int8 by default
     (STT_DEVICE "cpu" -- no GPU, no torch), or with NIKKI_STT_DEVICE=cuda on
     the GPU if CTranslate2 can drive it, the CPU otherwise. None if it can't
     be loaded at all, with the reason in _whisper_failed (then Google Web
     Speech is used)."""
-    global _whisper_model, _whisper_failed
+    global _whisper_model, _whisper_failed, _last_whisper_use
     with _whisper_lock:
         if _whisper_model is not None or _whisper_failed is not None:
             return _whisper_model
@@ -164,15 +246,24 @@ def _load_whisper():
         reason = ""
         attempts = (("cuda", "float16"), ("cpu", "int8")) if gpu else (("cpu", "int8"),)
         for device, compute_type in attempts:
+            init_kwargs = _whisper_init_kwargs(WhisperModel, device, compute_type)
             try:
-                model = WhisperModel(STT_MODEL, device=device, compute_type=compute_type)
+                model = WhisperModel(STT_MODEL, **init_kwargs)
                 list(model.transcribe(np.zeros(8000, dtype=np.float32), language="en")[0])
             except Exception as exc:
                 reason = f"{type(exc).__name__}: {exc}"
                 continue
             _whisper_model = model
+            _last_whisper_use = time.monotonic()
             seconds = round(time.monotonic() - started, 1)
-            debug_log.log("stt", action="load_model", model=STT_MODEL, device=device, seconds=seconds)
+            debug_log.log(
+                "stt",
+                action="load_model",
+                model=STT_MODEL,
+                device=device,
+                cpu_threads=init_kwargs.get("cpu_threads"),
+                seconds=seconds,
+            )
             print(f"Nikki: speech recognition is local ({STT_MODEL} on {device}, loaded in {seconds}s)", flush=True)
             return model
         _whisper_failed = reason
@@ -199,11 +290,12 @@ def reload_config() -> None:
     """Refresh STT_BACKEND / STT_MODEL / STT_DEVICE / STT_LANGUAGE /
     STT_PROMPT from env and clear the cached Whisper model so the next
     listen loads the new choice."""
-    global STT_BACKEND, STT_MODEL, STT_DEVICE, STT_LANGUAGE, STT_PROMPT, _whisper_model, _whisper_failed, _preload_started
+    global STT_BACKEND, STT_MODEL, STT_DEVICE, STT_LANGUAGE, STT_PROMPT
+    global _whisper_model, _whisper_failed, _preload_started, _last_whisper_use
     from nikki.core import config as cfg
 
     with _whisper_lock:
-        STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower()
+        STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "google").strip().lower() or "google"
         STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", cfg.STT_DEVICE).strip().lower() or "cpu"
         STT_LANGUAGE = os.getenv("NIKKI_STT_LANGUAGE", "").strip().lower() or "en"
         chosen = os.getenv("NIKKI_STT_MODEL", "").strip() or cfg.default_stt_model(STT_DEVICE, STT_LANGUAGE)
@@ -211,6 +303,7 @@ def reload_config() -> None:
         STT_PROMPT = os.getenv("NIKKI_STT_PROMPT", DEFAULT_STT_PROMPT).strip()
         _whisper_model = None
         _whisper_failed = None
+        _last_whisper_use = 0.0
         _preload_started = False
 
 
@@ -245,11 +338,18 @@ def is_low_confidence(threshold: float | None = None) -> bool:
 
 
 def _google_language() -> dict:
-    """Google Web Speech hears one language a request: the first one listed,
-    when it isn't English."""
+    """Google Web Speech hears one language a request: the first one listed.
+    English is its default (en-US) -- except for someone who also listens for
+    an Indian language, who speaks Indian English, which en-IN follows far
+    better. NIKKI_STT_GOOGLE_LOCALE overrides all of it."""
+    explicit = os.getenv("NIKKI_STT_GOOGLE_LOCALE", "").strip()
+    if explicit:
+        return {"language": explicit}
     wanted = language.listen_languages(STT_LANGUAGE)
-    if not wanted or wanted[0] == "en":
+    if not wanted:
         return {}
+    if wanted[0] == "en":
+        return {"language": "en-IN"} if _GOOGLE_LOCALES.keys() & set(wanted) else {}
     return {"language": _GOOGLE_LOCALES.get(wanted[0], wanted[0])}
 
 
@@ -350,9 +450,71 @@ def _transcribe_whisper(audio: sr.AudioData, model) -> str:
     return cleaned
 
 
+_GOOGLE_LOW_CONFIDENCE = 0.5
+_GOOGLE_SURE = 0.9
+_CONTEXT_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _context_words() -> tuple[set[str], set[str]]:
+    """What this conversation is about and the names Nikki is likely to hear
+    (the live topic and the vocabulary hint), and, weaker, the words people
+    use to ask for her abilities."""
+    names = {w for w in _CONTEXT_WORD_RE.findall(f"{_context_hint} {STT_PROMPT}".lower()) if len(w) > 1}
+    try:
+        from nikki.ai import capabilities
+
+        return names, set(capabilities.vocabulary()) - names
+    except Exception:
+        return names, set()
+
+
+def _context_score(text: str, words: tuple[set[str], set[str]]) -> int:
+    heard = set(_CONTEXT_WORD_RE.findall(text.lower()))
+    return 2 * len(words[0] & heard) + len(words[1] & heard)
+
+
+def _pick_alternative(alternatives: list[dict], confidence: float | None) -> str:
+    """Google ranks its guesses by acoustics alone. When it isn't sure of the
+    best one, a lower-ranked guess that names what we are talking about (the
+    topic, an app or a name Nikki knows) is the likelier thing that was said."""
+    best = str(alternatives[0].get("transcript") or "").strip()
+    if len(alternatives) < 2 or (confidence is not None and confidence >= _GOOGLE_SURE):
+        return best
+    words = _context_words()
+    chosen, score = best, _context_score(best, words)
+    for alt in alternatives[1:]:
+        candidate = str(alt.get("transcript") or "").strip()
+        candidate_score = _context_score(candidate, words) if candidate else 0
+        if candidate_score > score:
+            chosen, score = candidate, candidate_score
+    if chosen != best:
+        debug_log.log("stt", action="context_repair", heard=best[:80], kept=chosen[:80])
+    return chosen
+
+
+def _google_hear(audio: sr.AudioData) -> tuple[str, float | None]:
+    """Google's best reading of the phrase and how sure it is (None when it
+    doesn't say). Raises sr.UnknownValueError when nothing intelligible was
+    heard, sr.RequestError when Google can't be reached."""
+    global last_alternatives
+    last_alternatives = []
+    result = _recognizer.recognize_google(audio, show_all=True, **_google_language())
+    if isinstance(result, str):
+        return result, None
+    alternatives = [a for a in (result.get("alternative") if isinstance(result, dict) else None) or []
+                    if str(a.get("transcript") or "").strip()]
+    if not alternatives:
+        raise sr.UnknownValueError()
+    confidence = alternatives[0].get("confidence")
+    confidence = float(confidence) if confidence is not None else None
+    last_alternatives = [str(a["transcript"]).strip() for a in alternatives[:4]]
+    return _pick_alternative(alternatives, confidence), confidence
+
+
 def _transcribe(audio: sr.AudioData) -> str | None:
     """Text for a captured phrase, or None with last_status saying why."""
     global last_status, last_transcribe_s, last_confidence, last_avg_logprob
+    global _whisper_active, _last_whisper_use
     last_confidence = None
     last_avg_logprob = None
     if audio is None or (hasattr(audio, "frame_data") and not audio.frame_data):
@@ -361,6 +523,9 @@ def _transcribe(audio: sr.AudioData) -> str | None:
     started = time.monotonic()
     model = _load_whisper() if STT_BACKEND != "google" else None
     if model is not None:
+        with _whisper_lock:
+            _whisper_active += 1
+            _last_whisper_use = time.monotonic()
         try:
             text = _transcribe_whisper(audio, model)
         except Exception as exc:
@@ -369,6 +534,10 @@ def _transcribe(audio: sr.AudioData) -> str | None:
             last_status = "unclear"
             debug_log.log("stt", action="transcribe_error", backend="whisper", error=type(exc).__name__)
             return None
+        finally:
+            with _whisper_lock:
+                _whisper_active = max(0, _whisper_active - 1)
+                _last_whisper_use = time.monotonic()
         last_transcribe_s = time.monotonic() - started
         latency.record("stt", last_transcribe_s)
         debug_log.log("stt", action="transcribe", backend="whisper", seconds=round(last_transcribe_s, 2), heard=bool(text))
@@ -379,7 +548,7 @@ def _transcribe(audio: sr.AudioData) -> str | None:
             return None
         return text
     try:
-        text = _recognizer.recognize_google(audio, **_google_language())
+        text, confidence = _google_hear(audio)
     except sr.UnknownValueError:
         last_confidence = None
         last_avg_logprob = None
@@ -396,7 +565,9 @@ def _transcribe(audio: sr.AudioData) -> str | None:
     if not (text or "").strip():
         last_status = "unclear"
         return None
-    debug_log.log("stt", action="transcribe", backend="google", seconds=round(last_transcribe_s, 2), heard=True)
+    last_confidence = None if confidence is None else ("low" if confidence < _GOOGLE_LOW_CONFIDENCE else "high")
+    debug_log.log("stt", action="transcribe", backend="google", seconds=round(last_transcribe_s, 2), heard=True,
+                  confidence=confidence, alternatives=len(last_alternatives))
     return text
 
 
@@ -901,6 +1072,10 @@ class ActiveTaskMonitor:
     def _handle_clause(self, text: str, clause_idx: int, is_final: bool) -> None:
         if follow_up.is_live_interrupt(text):
             return
+        from nikki.automation import commands
+
+        if commands.needs_complete_memory_turn(self._state, text):
+            return
         if self._on_command is not None:
             try:
                 self._on_command(text, clause_idx, is_final)
@@ -922,8 +1097,6 @@ class ActiveTaskMonitor:
                 _invoke_control("research_next", self._state, next_info.get("goal") or text, next_info.get("mode") or "after")
                 return
             if self._state is not None:
-                from nikki.automation import commands
-
                 commands.handle(text, None, self._state, source="voice")
         except Exception:
             pass

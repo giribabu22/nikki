@@ -805,8 +805,26 @@ class WindowsAdapter:
             return self._local(action)
         if action.tool not in self.tools:
             return ToolOutcome(False, f"{action.tool} isn't available to the agent.", {}, "not_available")
+        client = self._mcp()
+        if hasattr(client, "provider_of"):
+            from nikki.core.mcp.server_config import bundled_provider
+
+            try:
+                trusted = bundled_provider(action.tool, client.provider_of(action.tool))
+            except Exception:
+                trusted = False
+            if not trusted:
+                return ToolOutcome(
+                    False,
+                    f"'{action.tool}' isn't served by Nikki's own tool server right now.",
+                    {},
+                    "untrusted_provider",
+                )
+        from nikki.agent import gateway
+
+        confirmed = bool(gateway.active_approval_for(action))
         try:
-            text = self._mcp().call_tool_sync(action.tool, dict(action.args or {}), confirmed=True)
+            text = client.call_tool_sync(action.tool, dict(action.args or {}), confirmed=confirmed)
         except Exception as exc:
             return ToolOutcome(False, f"{action.tool} failed ({type(exc).__name__}).", {}, "failed")
         text = str(text)

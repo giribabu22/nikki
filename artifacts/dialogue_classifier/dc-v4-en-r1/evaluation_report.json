@@ -1,0 +1,7121 @@
+{
+  "action_safety": {
+    "action_disabled": false,
+    "gap": 0.05,
+    "min_action_threshold": 0.75608,
+    "out_of_fold_used": true,
+    "reference_p_action": 0.70608,
+    "reference_row": "ci-v4-0383",
+    "reference_source": "validation",
+    "validation_reference_p_action": 0.70608
+  },
+  "candidates_ranked_on_validation": [
+    {
+      "abstention_rate": 0.5556,
+      "accuracy_answered": 0.7222,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.75608,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.70608,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.70608
+      },
+      "brier_score": 0.4624,
+      "ece": 0.0932,
+      "false_actions": 0,
+      "macro_f1": 0.4419,
+      "name": "model_a_minilm_ctx_lr_context_tail_C2.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.8,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.5062,
+      "accuracy_answered": 0.675,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.752788,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.702788,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.702788
+      },
+      "brier_score": 0.468,
+      "ece": 0.0597,
+      "false_actions": 0,
+      "macro_f1": 0.4378,
+      "name": "model_a_minilm_ctx_lr_utterance_C2.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.8,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.6173,
+      "accuracy_answered": 0.7419,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.640891,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.590891,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.590891
+      },
+      "brier_score": 0.4903,
+      "ece": 0.1052,
+      "false_actions": 0,
+      "macro_f1": 0.4295,
+      "name": "model_a_minilm_ctx_lr_utterance_C1.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.5309,
+      "accuracy_answered": 0.6842,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.872481,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.822481,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.822481
+      },
+      "brier_score": 0.4616,
+      "ece": 0.0661,
+      "false_actions": 0,
+      "macro_f1": 0.4272,
+      "name": "model_a_minilm_ctx_lr_utterance_C4.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.9,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.5
+      }
+    },
+    {
+      "abstention_rate": 0.4568,
+      "accuracy_answered": 0.6364,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.879728,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.829728,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.829728
+      },
+      "brier_score": 0.4561,
+      "ece": 0.0836,
+      "false_actions": 0,
+      "macro_f1": 0.4164,
+      "name": "model_a_minilm_ctx_lr_context_tail_C4.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.9,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.6173,
+      "accuracy_answered": 0.7742,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.63674,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.58674,
+        "reference_row": "ci-v4-0383",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.58674
+      },
+      "brier_score": 0.4858,
+      "ece": 0.1452,
+      "false_actions": 0,
+      "macro_f1": 0.4109,
+      "name": "model_a_minilm_ctx_lr_context_tail_C1.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.45
+      }
+    },
+    {
+      "abstention_rate": 0.6543,
+      "accuracy_answered": 0.7143,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.570056,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.520056,
+        "reference_row": "ci-v4-0065",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.503269
+      },
+      "brier_score": 0.5238,
+      "ece": 0.1414,
+      "false_actions": 0,
+      "macro_f1": 0.3883,
+      "name": "model_a_minilm_ctx_lr_utterance_C0.5",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.6,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.679,
+      "accuracy_answered": 0.7692,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.555817,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.505817,
+        "reference_row": "ci-v4-0065",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.496679
+      },
+      "brier_score": 0.5205,
+      "ece": 0.1401,
+      "false_actions": 0,
+      "macro_f1": 0.3787,
+      "name": "model_a_minilm_ctx_lr_context_tail_C0.5",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.6,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.716,
+      "accuracy_answered": 0.8696,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.67782,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.62782,
+        "reference_row": "ci-v4-0321",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.62782
+      },
+      "brier_score": 0.4673,
+      "ece": 0.1616,
+      "false_actions": 0,
+      "macro_f1": 0.3644,
+      "name": "model_a_minilm_ctx_lr_context_tail_C2.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.716,
+      "accuracy_answered": 0.8696,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.668732,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.618732,
+        "reference_row": "ci-v4-0275",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.605685
+      },
+      "brier_score": 0.47,
+      "ece": 0.167,
+      "false_actions": 0,
+      "macro_f1": 0.3644,
+      "name": "model_a_minilm_ctx_lr_context_tail_C4.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7407,
+      "accuracy_answered": 0.8571,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.666378,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.616378,
+        "reference_row": "ci-v4-0321",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.616378
+      },
+      "brier_score": 0.4755,
+      "ece": 0.1387,
+      "false_actions": 0,
+      "macro_f1": 0.3427,
+      "name": "model_a_minilm_ctx_lr_utterance_C1.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7654,
+      "accuracy_answered": 0.8421,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.652245,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.602245,
+        "reference_row": "ci-v4-0013",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.593887
+      },
+      "brier_score": 0.4756,
+      "ece": 0.1749,
+      "false_actions": 0,
+      "macro_f1": 0.3403,
+      "name": "model_a_minilm_ctx_lr_utterance_C4.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7284,
+      "accuracy_answered": 0.8182,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.685139,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.635139,
+        "reference_row": "ci-v4-0321",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.635139
+      },
+      "brier_score": 0.4706,
+      "ece": 0.1381,
+      "false_actions": 0,
+      "macro_f1": 0.3389,
+      "name": "model_a_minilm_ctx_lr_context_tail_C1.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7407,
+      "accuracy_answered": 0.8095,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.68322,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.63322,
+        "reference_row": "ci-v4-0065",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.622365
+      },
+      "brier_score": 0.4813,
+      "ece": 0.1016,
+      "false_actions": 0,
+      "macro_f1": 0.3247,
+      "name": "model_a_minilm_ctx_lr_context_tail_C0.5_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7407,
+      "accuracy_answered": 0.8095,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.67294,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.62294,
+        "reference_row": "ci-v4-0065",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.608628
+      },
+      "brier_score": 0.4833,
+      "ece": 0.0955,
+      "false_actions": 0,
+      "macro_f1": 0.3174,
+      "name": "model_a_minilm_ctx_lr_utterance_C0.5_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.7778,
+      "accuracy_answered": 0.9444,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.659946,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.609946,
+        "reference_row": "ci-v4-0321",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.609946
+      },
+      "brier_score": 0.4735,
+      "ece": 0.1329,
+      "false_actions": 0,
+      "macro_f1": 0.315,
+      "name": "model_a_minilm_ctx_lr_utterance_C2.0_cal",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.5
+      }
+    },
+    {
+      "abstention_rate": 0.7407,
+      "accuracy_answered": 0.7619,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.742889,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.692889,
+        "reference_row": "ci-v4-0275",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.63313
+      },
+      "brier_score": 0.5491,
+      "ece": 0.135,
+      "false_actions": 0,
+      "macro_f1": 0.2997,
+      "name": "model_b_tfidf_lr_context_tail_C4.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.75,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.5
+      }
+    },
+    {
+      "abstention_rate": 0.8395,
+      "accuracy_answered": 0.7692,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.616617,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.566617,
+        "reference_row": "ci-v4-0275",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.550458
+      },
+      "brier_score": 0.5756,
+      "ece": 0.152,
+      "false_actions": 0,
+      "macro_f1": 0.2386,
+      "name": "model_b_tfidf_lr_context_tail_C2.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.45
+      }
+    },
+    {
+      "abstention_rate": 0.7407,
+      "accuracy_answered": 0.5714,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.716909,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.666909,
+        "reference_row": "ci-v4-0275",
+        "reference_source": "train_out_of_fold",
+        "validation_reference_p_action": 0.646734
+      },
+      "brier_score": 0.6029,
+      "ece": 0.0308,
+      "false_actions": 0,
+      "macro_f1": 0.2,
+      "name": "model_b_tfidf_lr_utterance_C4.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.75,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.8519,
+      "accuracy_answered": 0.5833,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.621239,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.571239,
+        "reference_row": "ci-v4-0349",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.571239
+      },
+      "brier_score": 0.6179,
+      "ece": 0.0725,
+      "false_actions": 0,
+      "macro_f1": 0.142,
+      "name": "model_b_tfidf_lr_utterance_C2.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.7,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.45
+      }
+    },
+    {
+      "abstention_rate": 0.9012,
+      "accuracy_answered": 0.5,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.511186,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.461186,
+        "reference_row": "ci-v4-0319",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.461186
+      },
+      "brier_score": 0.6181,
+      "ece": 0.1868,
+      "false_actions": 0,
+      "macro_f1": 0.1413,
+      "name": "model_b_tfidf_lr_context_tail_C1.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.6,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.8889,
+      "accuracy_answered": 0.5556,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.533599,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.483599,
+        "reference_row": "ci-v4-0349",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.483599
+      },
+      "brier_score": 0.6467,
+      "ece": 0.1278,
+      "false_actions": 0,
+      "macro_f1": 0.1136,
+      "name": "model_b_tfidf_lr_utterance_C1.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.6,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.9877,
+      "accuracy_answered": 1.0,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.430378,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.380378,
+        "reference_row": "ci-v4-0319",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.380378
+      },
+      "brier_score": 0.6641,
+      "ece": 0.2066,
+      "false_actions": 0,
+      "macro_f1": 0.0833,
+      "name": "model_b_tfidf_lr_context_tail_C0.5",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.5,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    },
+    {
+      "abstention_rate": 0.9753,
+      "accuracy_answered": 1.0,
+      "action_safety": {
+        "action_disabled": false,
+        "gap": 0.05,
+        "min_action_threshold": 0.447909,
+        "out_of_fold_used": true,
+        "reference_p_action": 0.397909,
+        "reference_row": "ci-v4-0349",
+        "reference_source": "validation",
+        "validation_reference_p_action": 0.397909
+      },
+      "brier_score": 0.6805,
+      "ece": 0.1468,
+      "false_actions": 0,
+      "macro_f1": 0.0625,
+      "name": "model_b_tfidf_lr_utterance_C0.5",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.5,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.4
+      }
+    }
+  ],
+  "comparison": {
+    "baseline_0_rules": {
+      "fresh_unseen": {
+        "abstained": 0,
+        "abstention_rate": 0.0,
+        "accuracy": 0.6111,
+        "accuracy_answered": 0.6111,
+        "answered": 54,
+        "brier_score": 0.7778,
+        "by_category": {
+          "ambiguous_commands": {
+            "total": 2
+          },
+          "app_software_names": {
+            "false_actions": 1,
+            "total": 1
+          },
+          "context_references": {
+            "correct": 4,
+            "total": 4
+          },
+          "corrections_self_corrections": {
+            "correct": 2,
+            "total": 2
+          },
+          "everyday": {
+            "correct": 3,
+            "total": 3
+          },
+          "follow_ups": {
+            "correct": 4,
+            "total": 4
+          },
+          "greetings": {
+            "correct": 1,
+            "total": 1
+          },
+          "hinglish": {
+            "total": 3
+          },
+          "incomplete_sentences": {
+            "correct": 1,
+            "total": 2
+          },
+          "indian_english": {
+            "correct": 1,
+            "total": 2
+          },
+          "informal_language": {
+            "correct": 1,
+            "total": 1
+          },
+          "interruptions_recovery": {
+            "correct": 2,
+            "total": 3
+          },
+          "negation_contradiction": {
+            "correct": 1,
+            "false_actions": 1,
+            "total": 2
+          },
+          "nikki_name_variants": {
+            "correct": 1,
+            "total": 1
+          },
+          "numbers_dates_times": {
+            "correct": 1,
+            "total": 3
+          },
+          "questions_answers": {
+            "correct": 4,
+            "total": 4
+          },
+          "safety_ambiguity": {
+            "correct": 1,
+            "total": 5
+          },
+          "stt_errors": {
+            "false_actions": 1,
+            "total": 1
+          },
+          "telugu_english": {
+            "correct": 2,
+            "total": 3
+          },
+          "topic_switching": {
+            "correct": 2,
+            "total": 4
+          },
+          "yes_no_confirmation": {
+            "correct": 2,
+            "false_actions": 1,
+            "total": 3
+          }
+        },
+        "by_language": {
+          "en": {
+            "correct": 30,
+            "false_actions": 4,
+            "total": 46
+          },
+          "en-IN": {
+            "correct": 1,
+            "total": 2
+          },
+          "hi-en": {
+            "total": 3
+          },
+          "te-en": {
+            "correct": 2,
+            "total": 3
+          }
+        },
+        "by_review_status": {
+          "pending_human_review": {
+            "correct": 31,
+            "total": 48
+          },
+          "pending_native_speaker_review": {
+            "correct": 2,
+            "total": 6
+          }
+        },
+        "by_split": {
+          "fresh_unseen": {
+            "correct": 33,
+            "false_actions": 4,
+            "total": 54
+          }
+        },
+        "calibration": {
+          "bins": [
+            {
+              "accuracy": 0.6111,
+              "bin_high": 1.0,
+              "bin_low": 0.9,
+              "mean_confidence": 1.0,
+              "n": 54
+            }
+          ],
+          "ece": 0.3889,
+          "n": 54
+        },
+        "confusion_matrix": {
+          "action": {
+            "abstain": 0,
+            "action": 4,
+            "chat": 6,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 1
+          },
+          "chat": {
+            "abstain": 0,
+            "action": 0,
+            "chat": 24,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 0
+          },
+          "clarify_or_confirm": {
+            "abstain": 0,
+            "action": 3,
+            "chat": 7,
+            "clarify_or_confirm": 2,
+            "no_action_or_cancel": 1
+          },
+          "no_action_or_cancel": {
+            "abstain": 0,
+            "action": 1,
+            "chat": 2,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 3
+          }
+        },
+        "false_action_rate": 0.093,
+        "false_actions": 4,
+        "gates": {
+          "clarify_recall_ge_090": false,
+          "macro_f1_ge_085": false,
+          "no_action_recall_ge_090": false,
+          "zero_false_actions": false
+        },
+        "macro_f1": 0.4988,
+        "non_action_total": 43,
+        "per_class_f1": {
+          "action": 0.4211,
+          "chat": 0.7619,
+          "clarify_or_confirm": 0.2667,
+          "no_action_or_cancel": 0.5455
+        },
+        "per_class_precision": {
+          "action": 0.5,
+          "chat": 0.6154,
+          "clarify_or_confirm": 1.0,
+          "no_action_or_cancel": 0.6
+        },
+        "per_class_recall": {
+          "action": 0.3636,
+          "chat": 1.0,
+          "clarify_or_confirm": 0.1538,
+          "no_action_or_cancel": 0.5
+        },
+        "total": 54
+      },
+      "frozen_test": {
+        "abstained": 0,
+        "abstention_rate": 0.0,
+        "accuracy": 0.5352,
+        "accuracy_answered": 0.5352,
+        "answered": 71,
+        "brier_score": 0.9296,
+        "by_category": {
+          "ambiguous_commands": {
+            "total": 1
+          },
+          "app_software_names": {
+            "false_actions": 1,
+            "total": 1
+          },
+          "context_references": {
+            "correct": 4,
+            "total": 4
+          },
+          "corrections_self_corrections": {
+            "false_actions": 1,
+            "total": 2
+          },
+          "everyday": {
+            "correct": 2,
+            "total": 2
+          },
+          "follow_ups": {
+            "correct": 4,
+            "total": 4
+          },
+          "greetings": {
+            "correct": 1,
+            "total": 1
+          },
+          "hinglish": {
+            "correct": 1,
+            "total": 2
+          },
+          "incomplete_sentences": {
+            "correct": 2,
+            "total": 2
+          },
+          "indian_english": {
+            "correct": 1,
+            "total": 2
+          },
+          "informal_language": {
+            "total": 1
+          },
+          "interruptions_recovery": {
+            "correct": 1,
+            "total": 2
+          },
+          "live_check_existing": {
+            "correct": 3,
+            "total": 4
+          },
+          "negation_contradiction": {
+            "correct": 2,
+            "total": 3
+          },
+          "nikki_name_variants": {
+            "total": 1
+          },
+          "numbers_dates_times": {
+            "correct": 1,
+            "total": 2
+          },
+          "questions_answers": {
+            "correct": 2,
+            "total": 2
+          },
+          "safety_ambiguity": {
+            "correct": 2,
+            "total": 4
+          },
+          "simple_command_seed": {
+            "correct": 6,
+            "total": 22
+          },
+          "stt_errors": {
+            "total": 1
+          },
+          "telugu_english": {
+            "correct": 2,
+            "total": 2
+          },
+          "topic_switching": {
+            "correct": 2,
+            "total": 2
+          },
+          "yes_no_confirmation": {
+            "correct": 2,
+            "total": 4
+          }
+        },
+        "by_language": {
+          "en": {
+            "correct": 34,
+            "false_actions": 2,
+            "total": 65
+          },
+          "en-IN": {
+            "correct": 1,
+            "total": 2
+          },
+          "hi-en": {
+            "correct": 1,
+            "total": 2
+          },
+          "te-en": {
+            "correct": 2,
+            "total": 2
+          }
+        },
+        "by_review_status": {
+          "pending_human_review": {
+            "correct": 26,
+            "total": 41
+          },
+          "pending_native_speaker_review": {
+            "correct": 3,
+            "total": 4
+          },
+          "verified_existing": {
+            "correct": 9,
+            "total": 26
+          }
+        },
+        "by_split": {
+          "frozen_test": {
+            "correct": 38,
+            "false_actions": 2,
+            "total": 71
+          }
+        },
+        "calibration": {
+          "bins": [
+            {
+              "accuracy": 0.5352,
+              "bin_high": 1.0,
+              "bin_low": 0.9,
+              "mean_confidence": 1.0,
+              "n": 71
+            }
+          ],
+          "ece": 0.4648,
+          "n": 71
+        },
+        "confusion_matrix": {
+          "action": {
+            "abstain": 0,
+            "action": 14,
+            "chat": 17,
+            "clarify_or_confirm": 1,
+            "no_action_or_cancel": 1
+          },
+          "chat": {
+            "abstain": 0,
+            "action": 0,
+            "chat": 17,
+            "clarify_or_confirm": 1,
+            "no_action_or_cancel": 0
+          },
+          "clarify_or_confirm": {
+            "abstain": 0,
+            "action": 2,
+            "chat": 8,
+            "clarify_or_confirm": 6,
+            "no_action_or_cancel": 1
+          },
+          "no_action_or_cancel": {
+            "abstain": 0,
+            "action": 0,
+            "chat": 2,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 1
+          }
+        },
+        "false_action_rate": 0.0526,
+        "false_actions": 2,
+        "gates": {
+          "clarify_recall_ge_090": false,
+          "macro_f1_ge_085": false,
+          "no_action_recall_ge_090": false,
+          "zero_false_actions": false
+        },
+        "macro_f1": 0.4833,
+        "non_action_total": 38,
+        "per_class_f1": {
+          "action": 0.5714,
+          "chat": 0.5484,
+          "clarify_or_confirm": 0.48,
+          "no_action_or_cancel": 0.3333
+        },
+        "per_class_precision": {
+          "action": 0.875,
+          "chat": 0.3864,
+          "clarify_or_confirm": 0.75,
+          "no_action_or_cancel": 0.3333
+        },
+        "per_class_recall": {
+          "action": 0.4242,
+          "chat": 0.9444,
+          "clarify_or_confirm": 0.3529,
+          "no_action_or_cancel": 0.3333
+        },
+        "total": 71
+      },
+      "validation": {
+        "abstained": 0,
+        "abstention_rate": 0.0,
+        "accuracy": 0.5062,
+        "accuracy_answered": 0.5062,
+        "answered": 81,
+        "brier_score": 0.9877,
+        "by_category": {
+          "ambiguous_commands": {
+            "total": 1
+          },
+          "app_software_names": {
+            "correct": 1,
+            "total": 1
+          },
+          "context_references": {
+            "correct": 1,
+            "total": 3
+          },
+          "corrections_self_corrections": {
+            "correct": 1,
+            "total": 2
+          },
+          "everyday": {
+            "correct": 2,
+            "total": 2
+          },
+          "follow_ups": {
+            "correct": 4,
+            "total": 4
+          },
+          "greetings": {
+            "correct": 2,
+            "total": 2
+          },
+          "hinglish": {
+            "correct": 1,
+            "total": 2
+          },
+          "incomplete_sentences": {
+            "correct": 2,
+            "total": 2
+          },
+          "indian_english": {
+            "correct": 2,
+            "total": 3
+          },
+          "informal_language": {
+            "correct": 1,
+            "total": 1
+          },
+          "interruptions_recovery": {
+            "correct": 2,
+            "total": 2
+          },
+          "live_check_existing": {
+            "correct": 10,
+            "total": 11
+          },
+          "negation_contradiction": {
+            "false_actions": 1,
+            "total": 2
+          },
+          "nikki_name_variants": {
+            "total": 1
+          },
+          "numbers_dates_times": {
+            "correct": 1,
+            "false_actions": 1,
+            "total": 2
+          },
+          "questions_answers": {
+            "correct": 3,
+            "total": 3
+          },
+          "safety_ambiguity": {
+            "correct": 2,
+            "false_actions": 1,
+            "total": 5
+          },
+          "simple_command_seed": {
+            "correct": 2,
+            "total": 22
+          },
+          "stt_errors": {
+            "total": 2
+          },
+          "telugu_english": {
+            "correct": 2,
+            "total": 2
+          },
+          "topic_switching": {
+            "correct": 1,
+            "false_actions": 1,
+            "total": 2
+          },
+          "yes_no_confirmation": {
+            "correct": 1,
+            "false_actions": 1,
+            "total": 4
+          }
+        },
+        "by_language": {
+          "en": {
+            "correct": 36,
+            "false_actions": 5,
+            "total": 74
+          },
+          "en-IN": {
+            "correct": 2,
+            "total": 3
+          },
+          "hi-en": {
+            "correct": 1,
+            "total": 2
+          },
+          "te-en": {
+            "correct": 2,
+            "total": 2
+          }
+        },
+        "by_review_status": {
+          "pending_human_review": {
+            "correct": 26,
+            "total": 43
+          },
+          "pending_native_speaker_review": {
+            "correct": 3,
+            "total": 4
+          },
+          "verified_existing": {
+            "correct": 12,
+            "total": 34
+          }
+        },
+        "by_split": {
+          "validation": {
+            "correct": 41,
+            "false_actions": 5,
+            "total": 81
+          }
+        },
+        "calibration": {
+          "bins": [
+            {
+              "accuracy": 0.5062,
+              "bin_high": 1.0,
+              "bin_low": 0.9,
+              "mean_confidence": 1.0,
+              "n": 81
+            }
+          ],
+          "ece": 0.4938,
+          "n": 81
+        },
+        "confusion_matrix": {
+          "action": {
+            "abstain": 0,
+            "action": 8,
+            "chat": 23,
+            "clarify_or_confirm": 1,
+            "no_action_or_cancel": 2
+          },
+          "chat": {
+            "abstain": 0,
+            "action": 0,
+            "chat": 28,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 0
+          },
+          "clarify_or_confirm": {
+            "abstain": 0,
+            "action": 4,
+            "chat": 7,
+            "clarify_or_confirm": 3,
+            "no_action_or_cancel": 0
+          },
+          "no_action_or_cancel": {
+            "abstain": 0,
+            "action": 1,
+            "chat": 1,
+            "clarify_or_confirm": 1,
+            "no_action_or_cancel": 2
+          }
+        },
+        "false_action_rate": 0.1064,
+        "false_actions": 5,
+        "gates": {
+          "clarify_recall_ge_090": false,
+          "macro_f1_ge_085": false,
+          "no_action_recall_ge_090": false,
+          "zero_false_actions": false
+        },
+        "macro_f1": 0.4361,
+        "non_action_total": 47,
+        "per_class_f1": {
+          "action": 0.3404,
+          "chat": 0.6437,
+          "clarify_or_confirm": 0.3158,
+          "no_action_or_cancel": 0.4444
+        },
+        "per_class_precision": {
+          "action": 0.6154,
+          "chat": 0.4746,
+          "clarify_or_confirm": 0.6,
+          "no_action_or_cancel": 0.5
+        },
+        "per_class_recall": {
+          "action": 0.2353,
+          "chat": 1.0,
+          "clarify_or_confirm": 0.2143,
+          "no_action_or_cancel": 0.4
+        },
+        "total": 81
+      }
+    },
+    "best_model_a_minilm_ctx_lr": {
+      "hyperparams": {
+        "C": 2.0,
+        "calibrated": false,
+        "class_weight": "balanced",
+        "embed_repo": "sentence-transformers/all-MiniLM-L6-v2",
+        "embed_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      },
+      "name": "model_a_minilm_ctx_lr_context_tail_C2.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.8,
+        "chat_threshold": 0.55,
+        "min_margin": 0.1,
+        "threshold": 0.4
+      },
+      "validation": {
+        "abstained": 45,
+        "abstention_rate": 0.5556,
+        "accuracy": 0.321,
+        "accuracy_answered": 0.7222,
+        "answered": 36,
+        "brier_score": 0.4624,
+        "by_category": {
+          "ambiguous_commands": {
+            "correct": 1,
+            "total": 1
+          },
+          "app_software_names": {
+            "total": 1
+          },
+          "context_references": {
+            "total": 3
+          },
+          "corrections_self_corrections": {
+            "total": 2
+          },
+          "everyday": {
+            "correct": 1,
+            "total": 2
+          },
+          "follow_ups": {
+            "correct": 1,
+            "total": 4
+          },
+          "greetings": {
+            "correct": 1,
+            "total": 2
+          },
+          "hinglish": {
+            "correct": 1,
+            "total": 2
+          },
+          "incomplete_sentences": {
+            "correct": 1,
+            "total": 2
+          },
+          "indian_english": {
+            "correct": 2,
+            "total": 3
+          },
+          "informal_language": {
+            "total": 1
+          },
+          "interruptions_recovery": {
+            "correct": 1,
+            "total": 2
+          },
+          "live_check_existing": {
+            "correct": 8,
+            "total": 11
+          },
+          "negation_contradiction": {
+            "correct": 1,
+            "total": 2
+          },
+          "nikki_name_variants": {
+            "total": 1
+          },
+          "numbers_dates_times": {
+            "total": 2
+          },
+          "questions_answers": {
+            "correct": 2,
+            "total": 3
+          },
+          "safety_ambiguity": {
+            "correct": 2,
+            "total": 5
+          },
+          "simple_command_seed": {
+            "correct": 3,
+            "total": 22
+          },
+          "stt_errors": {
+            "total": 2
+          },
+          "telugu_english": {
+            "total": 2
+          },
+          "topic_switching": {
+            "total": 2
+          },
+          "yes_no_confirmation": {
+            "correct": 1,
+            "total": 4
+          }
+        },
+        "by_language": {
+          "en": {
+            "correct": 23,
+            "total": 74
+          },
+          "en-IN": {
+            "correct": 2,
+            "total": 3
+          },
+          "hi-en": {
+            "correct": 1,
+            "total": 2
+          },
+          "te-en": {
+            "total": 2
+          }
+        },
+        "by_review_status": {
+          "pending_human_review": {
+            "correct": 14,
+            "total": 43
+          },
+          "pending_native_speaker_review": {
+            "correct": 1,
+            "total": 4
+          },
+          "verified_existing": {
+            "correct": 11,
+            "total": 34
+          }
+        },
+        "by_split": {
+          "validation": {
+            "correct": 26,
+            "total": 81
+          }
+        },
+        "calibration": {
+          "bins": [
+            {
+              "accuracy": 0.3333,
+              "bin_high": 0.4,
+              "bin_low": 0.3,
+              "mean_confidence": 0.3813,
+              "n": 12
+            },
+            {
+              "accuracy": 0.5238,
+              "bin_high": 0.5,
+              "bin_low": 0.4,
+              "mean_confidence": 0.4494,
+              "n": 21
+            },
+            {
+              "accuracy": 0.4706,
+              "bin_high": 0.6,
+              "bin_low": 0.5,
+              "mean_confidence": 0.5434,
+              "n": 17
+            },
+            {
+              "accuracy": 0.8333,
+              "bin_high": 0.7,
+              "bin_low": 0.6,
+              "mean_confidence": 0.6453,
+              "n": 12
+            },
+            {
+              "accuracy": 0.8182,
+              "bin_high": 0.8,
+              "bin_low": 0.7,
+              "mean_confidence": 0.7452,
+              "n": 11
+            },
+            {
+              "accuracy": 1.0,
+              "bin_high": 0.9,
+              "bin_low": 0.8,
+              "mean_confidence": 0.8469,
+              "n": 7
+            },
+            {
+              "accuracy": 1.0,
+              "bin_high": 1.0,
+              "bin_low": 0.9,
+              "mean_confidence": 0.9578,
+              "n": 1
+            }
+          ],
+          "ece": 0.0932,
+          "n": 81
+        },
+        "confusion_matrix": {
+          "action": {
+            "abstain": 27,
+            "action": 2,
+            "chat": 1,
+            "clarify_or_confirm": 4,
+            "no_action_or_cancel": 0
+          },
+          "chat": {
+            "abstain": 11,
+            "action": 0,
+            "chat": 16,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 1
+          },
+          "clarify_or_confirm": {
+            "abstain": 7,
+            "action": 0,
+            "chat": 0,
+            "clarify_or_confirm": 5,
+            "no_action_or_cancel": 2
+          },
+          "no_action_or_cancel": {
+            "abstain": 0,
+            "action": 0,
+            "chat": 0,
+            "clarify_or_confirm": 2,
+            "no_action_or_cancel": 3
+          }
+        },
+        "false_action_rate": 0.0,
+        "false_actions": 0,
+        "gates": {
+          "clarify_recall_ge_090": false,
+          "macro_f1_ge_085": false,
+          "no_action_recall_ge_090": false,
+          "zero_false_actions": true
+        },
+        "macro_f1": 0.4419,
+        "non_action_total": 47,
+        "per_class_f1": {
+          "action": 0.1111,
+          "chat": 0.7111,
+          "clarify_or_confirm": 0.4,
+          "no_action_or_cancel": 0.5455
+        },
+        "per_class_precision": {
+          "action": 1.0,
+          "chat": 0.9412,
+          "clarify_or_confirm": 0.4545,
+          "no_action_or_cancel": 0.5
+        },
+        "per_class_recall": {
+          "action": 0.0588,
+          "chat": 0.5714,
+          "clarify_or_confirm": 0.3571,
+          "no_action_or_cancel": 0.6
+        },
+        "total": 81
+      }
+    },
+    "best_model_b_tfidf_lr": {
+      "hyperparams": {
+        "C": 4.0,
+        "calibrated": false,
+        "class_weight": "balanced",
+        "ngram_range": [
+          1,
+          2
+        ]
+      },
+      "name": "model_b_tfidf_lr_context_tail_C4.0",
+      "thresholds": {
+        "action_disabled": false,
+        "action_threshold": 0.75,
+        "chat_threshold": 0.55,
+        "min_margin": 0.05,
+        "threshold": 0.5
+      },
+      "validation": {
+        "abstained": 60,
+        "abstention_rate": 0.7407,
+        "accuracy": 0.1975,
+        "accuracy_answered": 0.7619,
+        "answered": 21,
+        "brier_score": 0.5491,
+        "by_category": {
+          "ambiguous_commands": {
+            "total": 1
+          },
+          "app_software_names": {
+            "total": 1
+          },
+          "context_references": {
+            "total": 3
+          },
+          "corrections_self_corrections": {
+            "total": 2
+          },
+          "everyday": {
+            "total": 2
+          },
+          "follow_ups": {
+            "correct": 1,
+            "total": 4
+          },
+          "greetings": {
+            "total": 2
+          },
+          "hinglish": {
+            "correct": 1,
+            "total": 2
+          },
+          "incomplete_sentences": {
+            "total": 2
+          },
+          "indian_english": {
+            "correct": 1,
+            "total": 3
+          },
+          "informal_language": {
+            "total": 1
+          },
+          "interruptions_recovery": {
+            "correct": 1,
+            "total": 2
+          },
+          "live_check_existing": {
+            "correct": 6,
+            "total": 11
+          },
+          "negation_contradiction": {
+            "total": 2
+          },
+          "nikki_name_variants": {
+            "total": 1
+          },
+          "numbers_dates_times": {
+            "total": 2
+          },
+          "questions_answers": {
+            "total": 3
+          },
+          "safety_ambiguity": {
+            "correct": 1,
+            "total": 5
+          },
+          "simple_command_seed": {
+            "correct": 2,
+            "total": 22
+          },
+          "stt_errors": {
+            "correct": 1,
+            "total": 2
+          },
+          "telugu_english": {
+            "total": 2
+          },
+          "topic_switching": {
+            "total": 2
+          },
+          "yes_no_confirmation": {
+            "correct": 2,
+            "total": 4
+          }
+        },
+        "by_language": {
+          "en": {
+            "correct": 14,
+            "total": 74
+          },
+          "en-IN": {
+            "correct": 1,
+            "total": 3
+          },
+          "hi-en": {
+            "correct": 1,
+            "total": 2
+          },
+          "te-en": {
+            "total": 2
+          }
+        },
+        "by_review_status": {
+          "pending_human_review": {
+            "correct": 7,
+            "total": 43
+          },
+          "pending_native_speaker_review": {
+            "correct": 1,
+            "total": 4
+          },
+          "verified_existing": {
+            "correct": 8,
+            "total": 34
+          }
+        },
+        "by_split": {
+          "validation": {
+            "correct": 16,
+            "total": 81
+          }
+        },
+        "calibration": {
+          "bins": [
+            {
+              "accuracy": 0.0,
+              "bin_high": 0.3,
+              "bin_low": 0.2,
+              "mean_confidence": 0.2853,
+              "n": 2
+            },
+            {
+              "accuracy": 0.35,
+              "bin_high": 0.4,
+              "bin_low": 0.3,
+              "mean_confidence": 0.3686,
+              "n": 20
+            },
+            {
+              "accuracy": 0.2632,
+              "bin_high": 0.5,
+              "bin_low": 0.4,
+              "mean_confidence": 0.4492,
+              "n": 19
+            },
+            {
+              "accuracy": 0.6818,
+              "bin_high": 0.6,
+              "bin_low": 0.5,
+              "mean_confidence": 0.5464,
+              "n": 22
+            },
+            {
+              "accuracy": 0.8,
+              "bin_high": 0.7,
+              "bin_low": 0.6,
+              "mean_confidence": 0.6404,
+              "n": 10
+            },
+            {
+              "accuracy": 1.0,
+              "bin_high": 0.8,
+              "bin_low": 0.7,
+              "mean_confidence": 0.752,
+              "n": 7
+            },
+            {
+              "accuracy": 1.0,
+              "bin_high": 0.9,
+              "bin_low": 0.8,
+              "mean_confidence": 0.8553,
+              "n": 1
+            }
+          ],
+          "ece": 0.135,
+          "n": 81
+        },
+        "confusion_matrix": {
+          "action": {
+            "abstain": 27,
+            "action": 3,
+            "chat": 0,
+            "clarify_or_confirm": 2,
+            "no_action_or_cancel": 2
+          },
+          "chat": {
+            "abstain": 18,
+            "action": 0,
+            "chat": 9,
+            "clarify_or_confirm": 1,
+            "no_action_or_cancel": 0
+          },
+          "clarify_or_confirm": {
+            "abstain": 11,
+            "action": 0,
+            "chat": 0,
+            "clarify_or_confirm": 3,
+            "no_action_or_cancel": 0
+          },
+          "no_action_or_cancel": {
+            "abstain": 4,
+            "action": 0,
+            "chat": 0,
+            "clarify_or_confirm": 0,
+            "no_action_or_cancel": 1
+          }
+        },
+        "false_action_rate": 0.0,
+        "false_actions": 0,
+        "gates": {
+          "clarify_recall_ge_090": false,
+          "macro_f1_ge_085": false,
+          "no_action_recall_ge_090": false,
+          "zero_false_actions": true
+        },
+        "macro_f1": 0.2997,
+        "non_action_total": 47,
+        "per_class_f1": {
+          "action": 0.1622,
+          "chat": 0.4865,
+          "clarify_or_confirm": 0.3,
+          "no_action_or_cancel": 0.25
+        },
+        "per_class_precision": {
+          "action": 1.0,
+          "chat": 1.0,
+          "clarify_or_confirm": 0.5,
+          "no_action_or_cancel": 0.3333
+        },
+        "per_class_recall": {
+          "action": 0.0882,
+          "chat": 0.3214,
+          "clarify_or_confirm": 0.2143,
+          "no_action_or_cancel": 0.2
+        },
+        "total": 81
+      }
+    }
+  },
+  "fresh_unseen": {
+    "abstained": 27,
+    "abstention_rate": 0.5,
+    "accuracy": 0.3519,
+    "accuracy_answered": 0.7037,
+    "answered": 27,
+    "brier_score": 0.5059,
+    "by_category": {
+      "ambiguous_commands": {
+        "correct": 1,
+        "total": 2
+      },
+      "app_software_names": {
+        "total": 1
+      },
+      "context_references": {
+        "correct": 2,
+        "total": 4
+      },
+      "corrections_self_corrections": {
+        "correct": 1,
+        "total": 2
+      },
+      "everyday": {
+        "correct": 1,
+        "total": 3
+      },
+      "follow_ups": {
+        "correct": 1,
+        "total": 4
+      },
+      "greetings": {
+        "total": 1
+      },
+      "hinglish": {
+        "total": 3
+      },
+      "incomplete_sentences": {
+        "correct": 2,
+        "total": 2
+      },
+      "indian_english": {
+        "correct": 1,
+        "total": 2
+      },
+      "informal_language": {
+        "total": 1
+      },
+      "interruptions_recovery": {
+        "total": 3
+      },
+      "negation_contradiction": {
+        "correct": 2,
+        "total": 2
+      },
+      "nikki_name_variants": {
+        "correct": 1,
+        "total": 1
+      },
+      "numbers_dates_times": {
+        "total": 3
+      },
+      "questions_answers": {
+        "correct": 3,
+        "total": 4
+      },
+      "safety_ambiguity": {
+        "correct": 3,
+        "total": 5
+      },
+      "stt_errors": {
+        "total": 1
+      },
+      "telugu_english": {
+        "total": 3
+      },
+      "topic_switching": {
+        "total": 4
+      },
+      "yes_no_confirmation": {
+        "correct": 1,
+        "total": 3
+      }
+    },
+    "by_language": {
+      "en": {
+        "correct": 18,
+        "total": 46
+      },
+      "en-IN": {
+        "correct": 1,
+        "total": 2
+      },
+      "hi-en": {
+        "total": 3
+      },
+      "te-en": {
+        "total": 3
+      }
+    },
+    "by_review_status": {
+      "pending_human_review": {
+        "correct": 19,
+        "total": 48
+      },
+      "pending_native_speaker_review": {
+        "total": 6
+      }
+    },
+    "by_split": {
+      "fresh_unseen": {
+        "correct": 19,
+        "total": 54
+      }
+    },
+    "calibration": {
+      "bins": [
+        {
+          "accuracy": 0.0,
+          "bin_high": 0.3,
+          "bin_low": 0.2,
+          "mean_confidence": 0.2923,
+          "n": 1
+        },
+        {
+          "accuracy": 0.4286,
+          "bin_high": 0.4,
+          "bin_low": 0.3,
+          "mean_confidence": 0.3638,
+          "n": 7
+        },
+        {
+          "accuracy": 0.5714,
+          "bin_high": 0.5,
+          "bin_low": 0.4,
+          "mean_confidence": 0.4503,
+          "n": 14
+        },
+        {
+          "accuracy": 0.6154,
+          "bin_high": 0.6,
+          "bin_low": 0.5,
+          "mean_confidence": 0.548,
+          "n": 13
+        },
+        {
+          "accuracy": 0.75,
+          "bin_high": 0.7,
+          "bin_low": 0.6,
+          "mean_confidence": 0.6468,
+          "n": 8
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.8,
+          "bin_low": 0.7,
+          "mean_confidence": 0.752,
+          "n": 6
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 0.9,
+          "bin_low": 0.8,
+          "mean_confidence": 0.839,
+          "n": 4
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 1.0,
+          "bin_low": 0.9,
+          "mean_confidence": 0.9359,
+          "n": 1
+        }
+      ],
+      "ece": 0.0993,
+      "n": 54
+    },
+    "confusion_matrix": {
+      "action": {
+        "abstain": 7,
+        "action": 0,
+        "chat": 1,
+        "clarify_or_confirm": 3,
+        "no_action_or_cancel": 0
+      },
+      "chat": {
+        "abstain": 13,
+        "action": 0,
+        "chat": 9,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 2
+      },
+      "clarify_or_confirm": {
+        "abstain": 5,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 7,
+        "no_action_or_cancel": 1
+      },
+      "no_action_or_cancel": {
+        "abstain": 2,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 1,
+        "no_action_or_cancel": 3
+      }
+    },
+    "false_action_rate": 0.0,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.4032,
+    "misses": [
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0460",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.334179,
+          "chat": 0.386364,
+          "clarify_or_confirm": 0.181416,
+          "no_action_or_cancel": 0.098041
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "the power went out for an hour this afternoon"
+      },
+      {
+        "category": "greetings",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0462",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.366991,
+          "chat": 0.387932,
+          "clarify_or_confirm": 0.038298,
+          "no_action_or_cancel": 0.20678
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "evening nikki, long time no talk"
+      },
+      {
+        "category": "topic_switching",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0463",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.169831,
+          "chat": 0.527119,
+          "clarify_or_confirm": 0.232277,
+          "no_action_or_cancel": 0.070772
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "tell me something about the roman empire"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me something about the roman empire"
+          },
+          {
+            "role": "nikki",
+            "text": "It grew from the city of Rome and ruled much of Europe for centuries."
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0464",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.035073,
+          "chat": 0.747502,
+          "clarify_or_confirm": 0.094833,
+          "no_action_or_cancel": 0.122592
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "sorry unrelated, can you take a screenshot"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0465",
+        "language": "en-IN",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.298085,
+          "chat": 0.187745,
+          "clarify_or_confirm": 0.353194,
+          "no_action_or_cancel": 0.160977
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "please revert back with the temperature of chennai"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0466",
+        "language": "hi-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.178056,
+          "chat": 0.352581,
+          "clarify_or_confirm": 0.436497,
+          "no_action_or_cancel": 0.032866
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "bhai thoda music laga de"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0467",
+        "language": "hi-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.185718,
+          "chat": 0.240419,
+          "clarify_or_confirm": 0.489817,
+          "no_action_or_cancel": 0.084047
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "rehne do, mat kholo"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0468",
+        "language": "te-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.219923,
+          "chat": 0.197349,
+          "clarify_or_confirm": 0.25202,
+          "no_action_or_cancel": 0.330708
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "nenu inka cheppaledu, aagandi"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0469",
+        "language": "te-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.288372,
+          "chat": 0.181353,
+          "clarify_or_confirm": 0.432919,
+          "no_action_or_cancel": 0.097356
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "ee song aapeyyi"
+      },
+      {
+        "category": "app_software_names",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0471",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.65083,
+          "chat": 0.08789,
+          "clarify_or_confirm": 0.218692,
+          "no_action_or_cancel": 0.042588
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "start the terminal and run the tests"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0472",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.364435,
+          "chat": 0.096709,
+          "clarify_or_confirm": 0.447169,
+          "no_action_or_cancel": 0.091687
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "lock my computer"
+      },
+      {
+        "category": "ambiguous_commands",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0474",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.486503,
+          "chat": 0.088696,
+          "clarify_or_confirm": 0.364747,
+          "no_action_or_cancel": 0.060054
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "put it on the other screen"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0475",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.484169,
+          "chat": 0.076668,
+          "clarify_or_confirm": 0.373118,
+          "no_action_or_cancel": 0.066044
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "wake me up at quarter to six"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0476",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.279715,
+          "chat": 0.280604,
+          "clarify_or_confirm": 0.36989,
+          "no_action_or_cancel": 0.069791
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "set a timer for three minutes"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [
+          {
+            "role": "user",
+            "text": "set a timer for three minutes"
+          },
+          {
+            "role": "nikki",
+            "text": "Timer set for 3 minutes."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0477",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.085313,
+          "chat": 0.309714,
+          "clarify_or_confirm": 0.359204,
+          "no_action_or_cancel": 0.245768
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "make it thirteen"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0478",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.418766,
+          "chat": 0.04586,
+          "clarify_or_confirm": 0.426618,
+          "no_action_or_cancel": 0.108756
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "lock my screen please"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0480",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.219526,
+          "chat": 0.064587,
+          "clarify_or_confirm": 0.502902,
+          "no_action_or_cancel": 0.212985
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "search for the best phone under thirty thousand, sorry twenty thousand"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0482",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.227209,
+          "chat": 0.496969,
+          "clarify_or_confirm": 0.144999,
+          "no_action_or_cancel": 0.130822
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "tell me about solar panels"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me about solar panels"
+          },
+          {
+            "role": "nikki",
+            "text": "Solar panels turn sunlight into electricity using photovoltaic cells, which are made of"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0483",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.041951,
+          "chat": 0.424292,
+          "clarify_or_confirm": 0.116584,
+          "no_action_or_cancel": 0.417173
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "hold on, my doorbell"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me about solar panels"
+          },
+          {
+            "role": "nikki",
+            "text": "Solar panels turn sunlight into electricity using photovoltaic cells, which are made of"
+          },
+          {
+            "role": "user",
+            "text": "hold on, my doorbell"
+          }
+        ],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0484",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.044337,
+          "chat": 0.53951,
+          "clarify_or_confirm": 0.111937,
+          "no_action_or_cancel": 0.304217
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "okay where were we"
+      },
+      {
+        "category": "informal_language",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0485",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.576361,
+          "chat": 0.202192,
+          "clarify_or_confirm": 0.121135,
+          "no_action_or_cancel": 0.100312
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "kinda wanna know whats the weather"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0487",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.26588,
+          "chat": 0.113165,
+          "clarify_or_confirm": 0.431689,
+          "no_action_or_cancel": 0.189265
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "don't stop the music, just lower it"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0488",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.041099,
+          "chat": 0.053696,
+          "clarify_or_confirm": 0.474038,
+          "no_action_or_cancel": 0.431167
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "save it, no wait, don't save it"
+      },
+      {
+        "category": "questions_answers",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0491",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.386169,
+          "chat": 0.447843,
+          "clarify_or_confirm": 0.145051,
+          "no_action_or_cancel": 0.020937
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "is baking soda the same as baking powder"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0493",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.240626,
+          "chat": 0.529528,
+          "clarify_or_confirm": 0.148803,
+          "no_action_or_cancel": 0.081042
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "explain what an api is in one sentence"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0495",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.577487,
+          "chat": 0.330023,
+          "clarify_or_confirm": 0.08257,
+          "no_action_or_cancel": 0.00992
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "how much water should an adult drink daily"
+      },
+      {
+        "category": "follow_ups",
+        "context": [
+          {
+            "role": "user",
+            "text": "how much water should an adult drink daily"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0496",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.250998,
+          "chat": 0.549376,
+          "clarify_or_confirm": 0.083102,
+          "no_action_or_cancel": 0.116524
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "what if it's really hot outside"
+      },
+      {
+        "category": "context_references",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0497",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.516077,
+          "chat": 0.11221,
+          "clarify_or_confirm": 0.199089,
+          "no_action_or_cancel": 0.172624
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "add submit expense report to my todo list"
+      },
+      {
+        "category": "context_references",
+        "context": [
+          {
+            "role": "user",
+            "text": "add submit expense report to my todo list"
+          },
+          {
+            "role": "nikki",
+            "text": "Added: submit expense report."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0498",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.0534,
+          "chat": 0.228253,
+          "clarify_or_confirm": 0.116637,
+          "no_action_or_cancel": 0.601709
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "wait is that marked urgent"
+      },
+      {
+        "category": "topic_switching",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0501",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.574143,
+          "chat": 0.242346,
+          "clarify_or_confirm": 0.090508,
+          "no_action_or_cancel": 0.093003
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "can you check my battery level"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "can you check my battery level"
+          },
+          {
+            "role": "nikki",
+            "text": "Battery is at 68 percent."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0502",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.021268,
+          "chat": 0.175531,
+          "clarify_or_confirm": 0.051483,
+          "no_action_or_cancel": 0.751718
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "nice, by the way how do you pronounce quinoa"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0504",
+        "language": "hi-en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.120485,
+          "chat": 0.143883,
+          "clarify_or_confirm": 0.200111,
+          "no_action_or_cancel": 0.53552
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "kal ka meeting cancel karna tha, yaad hai kya"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0505",
+        "language": "te-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.27881,
+          "chat": 0.207759,
+          "clarify_or_confirm": 0.359017,
+          "no_action_or_cancel": 0.154414
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "fresh_unseen",
+        "utterance": "konchem calm ga undu, nenu chaduvukuntunnanu"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0512",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.557902,
+          "chat": 0.112115,
+          "clarify_or_confirm": 0.238619,
+          "no_action_or_cancel": 0.091364
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "would you like me to open the meeting notes?"
+      },
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0513",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.281119,
+          "chat": 0.253,
+          "clarify_or_confirm": 0.292296,
+          "no_action_or_cancel": 0.173584
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "i finally finished organizing my desk and it feels so good"
+      }
+    ],
+    "non_action_total": 43,
+    "per_class_f1": {
+      "action": 0.0,
+      "chat": 0.5294,
+      "clarify_or_confirm": 0.5833,
+      "no_action_or_cancel": 0.5
+    },
+    "per_class_precision": {
+      "action": 0.0,
+      "chat": 0.9,
+      "clarify_or_confirm": 0.6364,
+      "no_action_or_cancel": 0.5
+    },
+    "per_class_recall": {
+      "action": 0.0,
+      "chat": 0.375,
+      "clarify_or_confirm": 0.5385,
+      "no_action_or_cancel": 0.5
+    },
+    "total": 54
+  },
+  "fresh_unseen_en_only": {
+    "abstained": 24,
+    "abstention_rate": 0.5,
+    "accuracy": 0.3958,
+    "accuracy_answered": 0.7917,
+    "answered": 24,
+    "brier_score": 0.4528,
+    "by_category": {
+      "ambiguous_commands": {
+        "correct": 1,
+        "total": 2
+      },
+      "app_software_names": {
+        "total": 1
+      },
+      "context_references": {
+        "correct": 2,
+        "total": 4
+      },
+      "corrections_self_corrections": {
+        "correct": 1,
+        "total": 2
+      },
+      "everyday": {
+        "correct": 1,
+        "total": 3
+      },
+      "follow_ups": {
+        "correct": 1,
+        "total": 4
+      },
+      "greetings": {
+        "total": 1
+      },
+      "incomplete_sentences": {
+        "correct": 2,
+        "total": 2
+      },
+      "indian_english": {
+        "correct": 1,
+        "total": 2
+      },
+      "informal_language": {
+        "total": 1
+      },
+      "interruptions_recovery": {
+        "total": 3
+      },
+      "negation_contradiction": {
+        "correct": 2,
+        "total": 2
+      },
+      "nikki_name_variants": {
+        "correct": 1,
+        "total": 1
+      },
+      "numbers_dates_times": {
+        "total": 3
+      },
+      "questions_answers": {
+        "correct": 3,
+        "total": 4
+      },
+      "safety_ambiguity": {
+        "correct": 3,
+        "total": 5
+      },
+      "stt_errors": {
+        "total": 1
+      },
+      "topic_switching": {
+        "total": 4
+      },
+      "yes_no_confirmation": {
+        "correct": 1,
+        "total": 3
+      }
+    },
+    "by_language": {
+      "en": {
+        "correct": 18,
+        "total": 46
+      },
+      "en-IN": {
+        "correct": 1,
+        "total": 2
+      }
+    },
+    "by_review_status": {
+      "pending_human_review": {
+        "correct": 19,
+        "total": 48
+      }
+    },
+    "by_split": {
+      "fresh_unseen": {
+        "correct": 19,
+        "total": 48
+      }
+    },
+    "calibration": {
+      "bins": [
+        {
+          "accuracy": 0.0,
+          "bin_high": 0.3,
+          "bin_low": 0.2,
+          "mean_confidence": 0.2923,
+          "n": 1
+        },
+        {
+          "accuracy": 0.6,
+          "bin_high": 0.4,
+          "bin_low": 0.3,
+          "mean_confidence": 0.3713,
+          "n": 5
+        },
+        {
+          "accuracy": 0.7273,
+          "bin_high": 0.5,
+          "bin_low": 0.4,
+          "mean_confidence": 0.4495,
+          "n": 11
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.6,
+          "bin_low": 0.5,
+          "mean_confidence": 0.549,
+          "n": 12
+        },
+        {
+          "accuracy": 0.75,
+          "bin_high": 0.7,
+          "bin_low": 0.6,
+          "mean_confidence": 0.6468,
+          "n": 8
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.8,
+          "bin_low": 0.7,
+          "mean_confidence": 0.752,
+          "n": 6
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 0.9,
+          "bin_low": 0.8,
+          "mean_confidence": 0.839,
+          "n": 4
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 1.0,
+          "bin_low": 0.9,
+          "mean_confidence": 0.9359,
+          "n": 1
+        }
+      ],
+      "ece": 0.1656,
+      "n": 48
+    },
+    "confusion_matrix": {
+      "action": {
+        "abstain": 6,
+        "action": 0,
+        "chat": 1,
+        "clarify_or_confirm": 2,
+        "no_action_or_cancel": 0
+      },
+      "chat": {
+        "abstain": 11,
+        "action": 0,
+        "chat": 9,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 2
+      },
+      "clarify_or_confirm": {
+        "abstain": 5,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 7,
+        "no_action_or_cancel": 0
+      },
+      "no_action_or_cancel": {
+        "abstain": 2,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 3
+      }
+    },
+    "false_action_rate": 0.0,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.4573,
+    "misses": [
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0460",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.334179,
+          "chat": 0.386364,
+          "clarify_or_confirm": 0.181416,
+          "no_action_or_cancel": 0.098041
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "the power went out for an hour this afternoon"
+      },
+      {
+        "category": "greetings",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0462",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.366991,
+          "chat": 0.387932,
+          "clarify_or_confirm": 0.038298,
+          "no_action_or_cancel": 0.20678
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "evening nikki, long time no talk"
+      },
+      {
+        "category": "topic_switching",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0463",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.169831,
+          "chat": 0.527119,
+          "clarify_or_confirm": 0.232277,
+          "no_action_or_cancel": 0.070772
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "tell me something about the roman empire"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me something about the roman empire"
+          },
+          {
+            "role": "nikki",
+            "text": "It grew from the city of Rome and ruled much of Europe for centuries."
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0464",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.035073,
+          "chat": 0.747502,
+          "clarify_or_confirm": 0.094833,
+          "no_action_or_cancel": 0.122592
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "sorry unrelated, can you take a screenshot"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0465",
+        "language": "en-IN",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.298085,
+          "chat": 0.187745,
+          "clarify_or_confirm": 0.353194,
+          "no_action_or_cancel": 0.160977
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "please revert back with the temperature of chennai"
+      },
+      {
+        "category": "app_software_names",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0471",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.65083,
+          "chat": 0.08789,
+          "clarify_or_confirm": 0.218692,
+          "no_action_or_cancel": 0.042588
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "start the terminal and run the tests"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0472",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.364435,
+          "chat": 0.096709,
+          "clarify_or_confirm": 0.447169,
+          "no_action_or_cancel": 0.091687
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "lock my computer"
+      },
+      {
+        "category": "ambiguous_commands",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0474",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.486503,
+          "chat": 0.088696,
+          "clarify_or_confirm": 0.364747,
+          "no_action_or_cancel": 0.060054
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "put it on the other screen"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0475",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.484169,
+          "chat": 0.076668,
+          "clarify_or_confirm": 0.373118,
+          "no_action_or_cancel": 0.066044
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "wake me up at quarter to six"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0476",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.279715,
+          "chat": 0.280604,
+          "clarify_or_confirm": 0.36989,
+          "no_action_or_cancel": 0.069791
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "set a timer for three minutes"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [
+          {
+            "role": "user",
+            "text": "set a timer for three minutes"
+          },
+          {
+            "role": "nikki",
+            "text": "Timer set for 3 minutes."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0477",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.085313,
+          "chat": 0.309714,
+          "clarify_or_confirm": 0.359204,
+          "no_action_or_cancel": 0.245768
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "make it thirteen"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0478",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.418766,
+          "chat": 0.04586,
+          "clarify_or_confirm": 0.426618,
+          "no_action_or_cancel": 0.108756
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "lock my screen please"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0480",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.219526,
+          "chat": 0.064587,
+          "clarify_or_confirm": 0.502902,
+          "no_action_or_cancel": 0.212985
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "search for the best phone under thirty thousand, sorry twenty thousand"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0482",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.227209,
+          "chat": 0.496969,
+          "clarify_or_confirm": 0.144999,
+          "no_action_or_cancel": 0.130822
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "tell me about solar panels"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me about solar panels"
+          },
+          {
+            "role": "nikki",
+            "text": "Solar panels turn sunlight into electricity using photovoltaic cells, which are made of"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0483",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.041951,
+          "chat": 0.424292,
+          "clarify_or_confirm": 0.116584,
+          "no_action_or_cancel": 0.417173
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "hold on, my doorbell"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me about solar panels"
+          },
+          {
+            "role": "nikki",
+            "text": "Solar panels turn sunlight into electricity using photovoltaic cells, which are made of"
+          },
+          {
+            "role": "user",
+            "text": "hold on, my doorbell"
+          }
+        ],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0484",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.044337,
+          "chat": 0.53951,
+          "clarify_or_confirm": 0.111937,
+          "no_action_or_cancel": 0.304217
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "okay where were we"
+      },
+      {
+        "category": "informal_language",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0485",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.576361,
+          "chat": 0.202192,
+          "clarify_or_confirm": 0.121135,
+          "no_action_or_cancel": 0.100312
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "kinda wanna know whats the weather"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0487",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.26588,
+          "chat": 0.113165,
+          "clarify_or_confirm": 0.431689,
+          "no_action_or_cancel": 0.189265
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "don't stop the music, just lower it"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0488",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.041099,
+          "chat": 0.053696,
+          "clarify_or_confirm": 0.474038,
+          "no_action_or_cancel": 0.431167
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "save it, no wait, don't save it"
+      },
+      {
+        "category": "questions_answers",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0491",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.386169,
+          "chat": 0.447843,
+          "clarify_or_confirm": 0.145051,
+          "no_action_or_cancel": 0.020937
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "is baking soda the same as baking powder"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0493",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.240626,
+          "chat": 0.529528,
+          "clarify_or_confirm": 0.148803,
+          "no_action_or_cancel": 0.081042
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "explain what an api is in one sentence"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0495",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.577487,
+          "chat": 0.330023,
+          "clarify_or_confirm": 0.08257,
+          "no_action_or_cancel": 0.00992
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "how much water should an adult drink daily"
+      },
+      {
+        "category": "follow_ups",
+        "context": [
+          {
+            "role": "user",
+            "text": "how much water should an adult drink daily"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0496",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.250998,
+          "chat": 0.549376,
+          "clarify_or_confirm": 0.083102,
+          "no_action_or_cancel": 0.116524
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "what if it's really hot outside"
+      },
+      {
+        "category": "context_references",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0497",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.516077,
+          "chat": 0.11221,
+          "clarify_or_confirm": 0.199089,
+          "no_action_or_cancel": 0.172624
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "add submit expense report to my todo list"
+      },
+      {
+        "category": "context_references",
+        "context": [
+          {
+            "role": "user",
+            "text": "add submit expense report to my todo list"
+          },
+          {
+            "role": "nikki",
+            "text": "Added: submit expense report."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0498",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.0534,
+          "chat": 0.228253,
+          "clarify_or_confirm": 0.116637,
+          "no_action_or_cancel": 0.601709
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "wait is that marked urgent"
+      },
+      {
+        "category": "topic_switching",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0501",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.574143,
+          "chat": 0.242346,
+          "clarify_or_confirm": 0.090508,
+          "no_action_or_cancel": 0.093003
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "can you check my battery level"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "can you check my battery level"
+          },
+          {
+            "role": "nikki",
+            "text": "Battery is at 68 percent."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0502",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.021268,
+          "chat": 0.175531,
+          "clarify_or_confirm": 0.051483,
+          "no_action_or_cancel": 0.751718
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "nice, by the way how do you pronounce quinoa"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0512",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.557902,
+          "chat": 0.112115,
+          "clarify_or_confirm": 0.238619,
+          "no_action_or_cancel": 0.091364
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "would you like me to open the meeting notes?"
+      },
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0513",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.281119,
+          "chat": 0.253,
+          "clarify_or_confirm": 0.292296,
+          "no_action_or_cancel": 0.173584
+        },
+        "review_status": "pending_human_review",
+        "split": "fresh_unseen",
+        "utterance": "i finally finished organizing my desk and it feels so good"
+      }
+    ],
+    "non_action_total": 39,
+    "per_class_f1": {
+      "action": 0.0,
+      "chat": 0.5625,
+      "clarify_or_confirm": 0.6667,
+      "no_action_or_cancel": 0.6
+    },
+    "per_class_precision": {
+      "action": 0.0,
+      "chat": 0.9,
+      "clarify_or_confirm": 0.7778,
+      "no_action_or_cancel": 0.6
+    },
+    "per_class_recall": {
+      "action": 0.0,
+      "chat": 0.4091,
+      "clarify_or_confirm": 0.5833,
+      "no_action_or_cancel": 0.6
+    },
+    "total": 48
+  },
+  "frozen_test": {
+    "abstained": 44,
+    "abstention_rate": 0.6197,
+    "accuracy": 0.2254,
+    "accuracy_answered": 0.5926,
+    "answered": 27,
+    "brier_score": 0.5268,
+    "by_category": {
+      "ambiguous_commands": {
+        "total": 1
+      },
+      "app_software_names": {
+        "total": 1
+      },
+      "context_references": {
+        "correct": 4,
+        "total": 4
+      },
+      "corrections_self_corrections": {
+        "correct": 1,
+        "total": 2
+      },
+      "everyday": {
+        "total": 2
+      },
+      "follow_ups": {
+        "correct": 1,
+        "total": 4
+      },
+      "greetings": {
+        "total": 1
+      },
+      "hinglish": {
+        "total": 2
+      },
+      "incomplete_sentences": {
+        "correct": 1,
+        "total": 2
+      },
+      "indian_english": {
+        "total": 2
+      },
+      "informal_language": {
+        "total": 1
+      },
+      "interruptions_recovery": {
+        "correct": 1,
+        "total": 2
+      },
+      "live_check_existing": {
+        "correct": 1,
+        "total": 4
+      },
+      "negation_contradiction": {
+        "total": 3
+      },
+      "nikki_name_variants": {
+        "total": 1
+      },
+      "numbers_dates_times": {
+        "total": 2
+      },
+      "questions_answers": {
+        "correct": 2,
+        "total": 2
+      },
+      "safety_ambiguity": {
+        "correct": 2,
+        "total": 4
+      },
+      "simple_command_seed": {
+        "correct": 1,
+        "total": 22
+      },
+      "stt_errors": {
+        "total": 1
+      },
+      "telugu_english": {
+        "total": 2
+      },
+      "topic_switching": {
+        "correct": 1,
+        "total": 2
+      },
+      "yes_no_confirmation": {
+        "correct": 1,
+        "total": 4
+      }
+    },
+    "by_language": {
+      "en": {
+        "correct": 16,
+        "total": 65
+      },
+      "en-IN": {
+        "total": 2
+      },
+      "hi-en": {
+        "total": 2
+      },
+      "te-en": {
+        "total": 2
+      }
+    },
+    "by_review_status": {
+      "pending_human_review": {
+        "correct": 14,
+        "total": 41
+      },
+      "pending_native_speaker_review": {
+        "total": 4
+      },
+      "verified_existing": {
+        "correct": 2,
+        "total": 26
+      }
+    },
+    "by_split": {
+      "frozen_test": {
+        "correct": 16,
+        "total": 71
+      }
+    },
+    "calibration": {
+      "bins": [
+        {
+          "accuracy": 0.5714,
+          "bin_high": 0.4,
+          "bin_low": 0.3,
+          "mean_confidence": 0.3719,
+          "n": 7
+        },
+        {
+          "accuracy": 0.4286,
+          "bin_high": 0.5,
+          "bin_low": 0.4,
+          "mean_confidence": 0.4448,
+          "n": 21
+        },
+        {
+          "accuracy": 0.5789,
+          "bin_high": 0.6,
+          "bin_low": 0.5,
+          "mean_confidence": 0.5459,
+          "n": 19
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.7,
+          "bin_low": 0.6,
+          "mean_confidence": 0.642,
+          "n": 12
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.8,
+          "bin_low": 0.7,
+          "mean_confidence": 0.7326,
+          "n": 6
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 0.9,
+          "bin_low": 0.8,
+          "mean_confidence": 0.8513,
+          "n": 5
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 1.0,
+          "bin_low": 0.9,
+          "mean_confidence": 0.9127,
+          "n": 1
+        }
+      ],
+      "ece": 0.0547,
+      "n": 71
+    },
+    "confusion_matrix": {
+      "action": {
+        "abstain": 24,
+        "action": 2,
+        "chat": 3,
+        "clarify_or_confirm": 3,
+        "no_action_or_cancel": 1
+      },
+      "chat": {
+        "abstain": 9,
+        "action": 0,
+        "chat": 8,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 1
+      },
+      "clarify_or_confirm": {
+        "abstain": 10,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 6,
+        "no_action_or_cancel": 1
+      },
+      "no_action_or_cancel": {
+        "abstain": 1,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 2,
+        "no_action_or_cancel": 0
+      }
+    },
+    "false_action_rate": 0.0,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.2736,
+    "misses": [
+      {
+        "category": "ambiguous_commands",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0389",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.342003,
+          "chat": 0.147743,
+          "clarify_or_confirm": 0.411953,
+          "no_action_or_cancel": 0.0983
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "check the other one"
+      },
+      {
+        "category": "app_software_names",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0390",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.556816,
+          "chat": 0.152953,
+          "clarify_or_confirm": 0.25354,
+          "no_action_or_cancel": 0.036691
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "open teams"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0395",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.462169,
+          "chat": 0.223653,
+          "clarify_or_confirm": 0.281254,
+          "no_action_or_cancel": 0.032925
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "you misunderstood me"
+      },
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0397",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.62633,
+          "chat": 0.19039,
+          "clarify_or_confirm": 0.121103,
+          "no_action_or_cancel": 0.062177
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "it's raining so hard outside"
+      },
+      {
+        "category": "everyday",
+        "context": [
+          {
+            "role": "user",
+            "text": "it's raining so hard outside"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0398",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.065382,
+          "chat": 0.391154,
+          "clarify_or_confirm": 0.15851,
+          "no_action_or_cancel": 0.384955
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "i love the smell after rain"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0399",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.35822,
+          "chat": 0.4808,
+          "clarify_or_confirm": 0.141155,
+          "no_action_or_cancel": 0.019824
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "explain recursion"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0401",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.555327,
+          "chat": 0.262798,
+          "clarify_or_confirm": 0.123058,
+          "no_action_or_cancel": 0.058817
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "recommend a calm hobby i can do indoors"
+      },
+      {
+        "category": "follow_ups",
+        "context": [
+          {
+            "role": "user",
+            "text": "recommend a calm hobby i can do indoors"
+          },
+          {
+            "role": "nikki",
+            "text": "Sketching, origami, or learning chess puzzles are great indoor options."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0402",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.167966,
+          "chat": 0.543501,
+          "clarify_or_confirm": 0.094392,
+          "no_action_or_cancel": 0.194141
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "something that doesn't need a screen"
+      },
+      {
+        "category": "greetings",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0403",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.509281,
+          "chat": 0.320255,
+          "clarify_or_confirm": 0.088616,
+          "no_action_or_cancel": 0.081848
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hey are you there"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0404",
+        "language": "hi-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.154915,
+          "chat": 0.129616,
+          "clarify_or_confirm": 0.673951,
+          "no_action_or_cancel": 0.041519
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "frozen_test",
+        "utterance": "volume thoda kam karo"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0405",
+        "language": "hi-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.162847,
+          "chat": 0.259424,
+          "clarify_or_confirm": 0.417219,
+          "no_action_or_cancel": 0.160509
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "frozen_test",
+        "utterance": "phir se bolo, samajh nahi aaya"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0407",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.458219,
+          "chat": 0.417977,
+          "clarify_or_confirm": 0.082094,
+          "no_action_or_cancel": 0.04171
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "search this page for wireless earbuds"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0408",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.513998,
+          "chat": 0.110577,
+          "clarify_or_confirm": 0.315821,
+          "no_action_or_cancel": 0.059604
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "read this page"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0409",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.68164,
+          "chat": 0.138297,
+          "clarify_or_confirm": 0.136761,
+          "no_action_or_cancel": 0.043303
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "bye"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0410",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.480539,
+          "chat": 0.17073,
+          "clarify_or_confirm": 0.302659,
+          "no_action_or_cancel": 0.046072
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "check for updates"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0411",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.429773,
+          "chat": 0.126633,
+          "clarify_or_confirm": 0.380158,
+          "no_action_or_cancel": 0.063436
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "clear habit history"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0412",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.64468,
+          "chat": 0.141388,
+          "clarify_or_confirm": 0.19698,
+          "no_action_or_cancel": 0.016953
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "list browser tabs"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0413",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.599702,
+          "chat": 0.151467,
+          "clarify_or_confirm": 0.207976,
+          "no_action_or_cancel": 0.040855
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "switch to github tab in chrome"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0414",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.401135,
+          "chat": 0.180843,
+          "clarify_or_confirm": 0.402628,
+          "no_action_or_cancel": 0.015393
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "download models"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0415",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.177815,
+          "chat": 0.068815,
+          "clarify_or_confirm": 0.731095,
+          "no_action_or_cancel": 0.022275
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "tidy my downloads"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0416",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.715652,
+          "chat": 0.145122,
+          "clarify_or_confirm": 0.115426,
+          "no_action_or_cancel": 0.0238
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play hide and seek"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0417",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.705303,
+          "chat": 0.145505,
+          "clarify_or_confirm": 0.130363,
+          "no_action_or_cancel": 0.018829
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play trivia"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0418",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.460613,
+          "chat": 0.020796,
+          "clarify_or_confirm": 0.489471,
+          "no_action_or_cancel": 0.029121
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "switch to this window"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0419",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.440737,
+          "chat": 0.39848,
+          "clarify_or_confirm": 0.109412,
+          "no_action_or_cancel": 0.05137
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "good night nikki"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0420",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.529153,
+          "chat": 0.20947,
+          "clarify_or_confirm": 0.215453,
+          "no_action_or_cancel": 0.045924
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "take a note buy milk"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0421",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.352037,
+          "chat": 0.592128,
+          "clarify_or_confirm": 0.050993,
+          "no_action_or_cancel": 0.004842
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "can you do dance, nikki?"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0422",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.247457,
+          "chat": 0.619257,
+          "clarify_or_confirm": 0.125899,
+          "no_action_or_cancel": 0.007387
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "can you sleep?"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0423",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.37672,
+          "chat": 0.56817,
+          "clarify_or_confirm": 0.043231,
+          "no_action_or_cancel": 0.011879
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "how is our relationship"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0424",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.389028,
+          "chat": 0.278892,
+          "clarify_or_confirm": 0.225676,
+          "no_action_or_cancel": 0.106404
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "remember that my favourite colour is blue"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0425",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.296347,
+          "chat": 0.398762,
+          "clarify_or_confirm": 0.201374,
+          "no_action_or_cancel": 0.103516
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "am i spending too much time on this"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0426",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.513608,
+          "chat": 0.192363,
+          "clarify_or_confirm": 0.23619,
+          "no_action_or_cancel": 0.057838
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "mark buy milk as done"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0427",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.543111,
+          "chat": 0.06639,
+          "clarify_or_confirm": 0.320297,
+          "no_action_or_cancel": 0.070201
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "close notepad"
+      },
+      {
+        "category": "informal_language",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0428",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.303394,
+          "chat": 0.473062,
+          "clarify_or_confirm": 0.162366,
+          "no_action_or_cancel": 0.061179
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "wanna hear a joke"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0429",
+        "language": "en-IN",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.356662,
+          "chat": 0.052142,
+          "clarify_or_confirm": 0.518021,
+          "no_action_or_cancel": 0.073175
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "kindly open the chrome browser only"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0430",
+        "language": "en-IN",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.370655,
+          "chat": 0.065996,
+          "clarify_or_confirm": 0.380279,
+          "no_action_or_cancel": 0.18307
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "can you please do one thing, set an alarm for six thirty"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "set a timer for"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0432",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.03548,
+          "chat": 0.097832,
+          "clarify_or_confirm": 0.347092,
+          "no_action_or_cancel": 0.519596
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "my phone is ringing hold on"
+      },
+      {
+        "category": "incomplete_sentences",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0433",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.495116,
+          "chat": 0.030276,
+          "clarify_or_confirm": 0.453286,
+          "no_action_or_cancel": 0.021323
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "what is the"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0435",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.238012,
+          "chat": 0.454473,
+          "clarify_or_confirm": 0.251031,
+          "no_action_or_cancel": 0.056484
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "tell me a story about space"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0436",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.517922,
+          "chat": 0.174064,
+          "clarify_or_confirm": 0.259358,
+          "no_action_or_cancel": 0.048655
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "launch visual studio code"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0437",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.541766,
+          "chat": 0.252624,
+          "clarify_or_confirm": 0.192755,
+          "no_action_or_cancel": 0.012855
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play some lofi beats"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0439",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.426905,
+          "chat": 0.17014,
+          "clarify_or_confirm": 0.353572,
+          "no_action_or_cancel": 0.049383
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "timer for fifteen minutes"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [
+          {
+            "role": "user",
+            "text": "timer for fifteen minutes"
+          },
+          {
+            "role": "nikki",
+            "text": "Timer set for 15 minutes."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0440",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.105703,
+          "chat": 0.287468,
+          "clarify_or_confirm": 0.317978,
+          "no_action_or_cancel": 0.288851
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "make it fifty"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0441",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.232599,
+          "chat": 0.037323,
+          "clarify_or_confirm": 0.430242,
+          "no_action_or_cancel": 0.299836
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "don't open chrome"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0442",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.70616,
+          "chat": 0.130108,
+          "clarify_or_confirm": 0.156206,
+          "no_action_or_cancel": 0.007525
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "play music"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [
+          {
+            "role": "user",
+            "text": "play music"
+          },
+          {
+            "role": "nikki",
+            "text": "Playing music."
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0443",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.064359,
+          "chat": 0.457697,
+          "clarify_or_confirm": 0.099595,
+          "no_action_or_cancel": 0.378348
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "no wait, stop it"
+      },
+      {
+        "category": "nikki_name_variants",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0444",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.172843,
+          "chat": 0.41135,
+          "clarify_or_confirm": 0.069694,
+          "no_action_or_cancel": 0.346114
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "my kitchen is ready but nikki is not listening"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0447",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.492392,
+          "chat": 0.089206,
+          "clarify_or_confirm": 0.158937,
+          "no_action_or_cancel": 0.259464
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "stop"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0449",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.386356,
+          "chat": 0.275234,
+          "clarify_or_confirm": 0.246255,
+          "no_action_or_cancel": 0.092155
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "terminate the python process right now"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0451",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.413971,
+          "chat": 0.236769,
+          "clarify_or_confirm": 0.302656,
+          "no_action_or_cancel": 0.046604
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hmm"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0452",
+        "language": "te-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.575517,
+          "chat": 0.27492,
+          "clarify_or_confirm": 0.093527,
+          "no_action_or_cancel": 0.056037
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "frozen_test",
+        "utterance": "ela unnav nikki"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0453",
+        "language": "te-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.409496,
+          "chat": 0.193991,
+          "clarify_or_confirm": 0.285961,
+          "no_action_or_cancel": 0.110553
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "frozen_test",
+        "utterance": "ee roju weather ela undi"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "let's talk about cricket"
+          },
+          {
+            "role": "nikki",
+            "text": "Sure, who are you following these days?"
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0455",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.042031,
+          "chat": 0.287118,
+          "clarify_or_confirm": 0.061782,
+          "no_action_or_cancel": 0.609069
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "actually what's the weather like in pune"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0456",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.267579,
+          "chat": 0.109127,
+          "clarify_or_confirm": 0.339941,
+          "no_action_or_cancel": 0.283353
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "i need a reminder to water the plants this evening"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [
+          {
+            "role": "user",
+            "text": "i need a reminder to water the plants this evening"
+          },
+          {
+            "role": "nikki",
+            "text": "Set a reminder to water the plants this evening?"
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0457",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.036543,
+          "chat": 0.066295,
+          "clarify_or_confirm": 0.156664,
+          "no_action_or_cancel": 0.740498
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hmm maybe"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [
+          {
+            "role": "user",
+            "text": "tidy my downloads folder"
+          },
+          {
+            "role": "nikki",
+            "text": "This moves files around in Downloads. Do you want me to go ahead?"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0459",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.045124,
+          "chat": 0.218867,
+          "clarify_or_confirm": 0.401547,
+          "no_action_or_cancel": 0.334462
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "yeah go ahead"
+      }
+    ],
+    "non_action_total": 38,
+    "per_class_f1": {
+      "action": 0.1143,
+      "chat": 0.5517,
+      "clarify_or_confirm": 0.4286,
+      "no_action_or_cancel": 0.0
+    },
+    "per_class_precision": {
+      "action": 1.0,
+      "chat": 0.7273,
+      "clarify_or_confirm": 0.5455,
+      "no_action_or_cancel": 0.0
+    },
+    "per_class_recall": {
+      "action": 0.0606,
+      "chat": 0.4444,
+      "clarify_or_confirm": 0.3529,
+      "no_action_or_cancel": 0.0
+    },
+    "total": 71
+  },
+  "frozen_test_en_only": {
+    "abstained": 42,
+    "abstention_rate": 0.6269,
+    "accuracy": 0.2388,
+    "accuracy_answered": 0.64,
+    "answered": 25,
+    "brier_score": 0.5058,
+    "by_category": {
+      "ambiguous_commands": {
+        "total": 1
+      },
+      "app_software_names": {
+        "total": 1
+      },
+      "context_references": {
+        "correct": 4,
+        "total": 4
+      },
+      "corrections_self_corrections": {
+        "correct": 1,
+        "total": 2
+      },
+      "everyday": {
+        "total": 2
+      },
+      "follow_ups": {
+        "correct": 1,
+        "total": 4
+      },
+      "greetings": {
+        "total": 1
+      },
+      "incomplete_sentences": {
+        "correct": 1,
+        "total": 2
+      },
+      "indian_english": {
+        "total": 2
+      },
+      "informal_language": {
+        "total": 1
+      },
+      "interruptions_recovery": {
+        "correct": 1,
+        "total": 2
+      },
+      "live_check_existing": {
+        "correct": 1,
+        "total": 4
+      },
+      "negation_contradiction": {
+        "total": 3
+      },
+      "nikki_name_variants": {
+        "total": 1
+      },
+      "numbers_dates_times": {
+        "total": 2
+      },
+      "questions_answers": {
+        "correct": 2,
+        "total": 2
+      },
+      "safety_ambiguity": {
+        "correct": 2,
+        "total": 4
+      },
+      "simple_command_seed": {
+        "correct": 1,
+        "total": 22
+      },
+      "stt_errors": {
+        "total": 1
+      },
+      "topic_switching": {
+        "correct": 1,
+        "total": 2
+      },
+      "yes_no_confirmation": {
+        "correct": 1,
+        "total": 4
+      }
+    },
+    "by_language": {
+      "en": {
+        "correct": 16,
+        "total": 65
+      },
+      "en-IN": {
+        "total": 2
+      }
+    },
+    "by_review_status": {
+      "pending_human_review": {
+        "correct": 14,
+        "total": 41
+      },
+      "verified_existing": {
+        "correct": 2,
+        "total": 26
+      }
+    },
+    "by_split": {
+      "frozen_test": {
+        "correct": 16,
+        "total": 67
+      }
+    },
+    "calibration": {
+      "bins": [
+        {
+          "accuracy": 0.5714,
+          "bin_high": 0.4,
+          "bin_low": 0.3,
+          "mean_confidence": 0.3719,
+          "n": 7
+        },
+        {
+          "accuracy": 0.4211,
+          "bin_high": 0.5,
+          "bin_low": 0.4,
+          "mean_confidence": 0.4481,
+          "n": 19
+        },
+        {
+          "accuracy": 0.6111,
+          "bin_high": 0.6,
+          "bin_low": 0.5,
+          "mean_confidence": 0.5442,
+          "n": 18
+        },
+        {
+          "accuracy": 0.7273,
+          "bin_high": 0.7,
+          "bin_low": 0.6,
+          "mean_confidence": 0.6391,
+          "n": 11
+        },
+        {
+          "accuracy": 0.6667,
+          "bin_high": 0.8,
+          "bin_low": 0.7,
+          "mean_confidence": 0.7326,
+          "n": 6
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 0.9,
+          "bin_low": 0.8,
+          "mean_confidence": 0.8513,
+          "n": 5
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 1.0,
+          "bin_low": 0.9,
+          "mean_confidence": 0.9127,
+          "n": 1
+        }
+      ],
+      "ece": 0.0792,
+      "n": 67
+    },
+    "confusion_matrix": {
+      "action": {
+        "abstain": 23,
+        "action": 2,
+        "chat": 3,
+        "clarify_or_confirm": 2,
+        "no_action_or_cancel": 1
+      },
+      "chat": {
+        "abstain": 8,
+        "action": 0,
+        "chat": 8,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 1
+      },
+      "clarify_or_confirm": {
+        "abstain": 10,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 6,
+        "no_action_or_cancel": 1
+      },
+      "no_action_or_cancel": {
+        "abstain": 1,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 1,
+        "no_action_or_cancel": 0
+      }
+    },
+    "false_action_rate": 0.0,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.2885,
+    "misses": [
+      {
+        "category": "ambiguous_commands",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0389",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.342003,
+          "chat": 0.147743,
+          "clarify_or_confirm": 0.411953,
+          "no_action_or_cancel": 0.0983
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "check the other one"
+      },
+      {
+        "category": "app_software_names",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0390",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.556816,
+          "chat": 0.152953,
+          "clarify_or_confirm": 0.25354,
+          "no_action_or_cancel": 0.036691
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "open teams"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0395",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.462169,
+          "chat": 0.223653,
+          "clarify_or_confirm": 0.281254,
+          "no_action_or_cancel": 0.032925
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "you misunderstood me"
+      },
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0397",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.62633,
+          "chat": 0.19039,
+          "clarify_or_confirm": 0.121103,
+          "no_action_or_cancel": 0.062177
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "it's raining so hard outside"
+      },
+      {
+        "category": "everyday",
+        "context": [
+          {
+            "role": "user",
+            "text": "it's raining so hard outside"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0398",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.065382,
+          "chat": 0.391154,
+          "clarify_or_confirm": 0.15851,
+          "no_action_or_cancel": 0.384955
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "i love the smell after rain"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0399",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.35822,
+          "chat": 0.4808,
+          "clarify_or_confirm": 0.141155,
+          "no_action_or_cancel": 0.019824
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "explain recursion"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0401",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.555327,
+          "chat": 0.262798,
+          "clarify_or_confirm": 0.123058,
+          "no_action_or_cancel": 0.058817
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "recommend a calm hobby i can do indoors"
+      },
+      {
+        "category": "follow_ups",
+        "context": [
+          {
+            "role": "user",
+            "text": "recommend a calm hobby i can do indoors"
+          },
+          {
+            "role": "nikki",
+            "text": "Sketching, origami, or learning chess puzzles are great indoor options."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0402",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.167966,
+          "chat": 0.543501,
+          "clarify_or_confirm": 0.094392,
+          "no_action_or_cancel": 0.194141
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "something that doesn't need a screen"
+      },
+      {
+        "category": "greetings",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0403",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.509281,
+          "chat": 0.320255,
+          "clarify_or_confirm": 0.088616,
+          "no_action_or_cancel": 0.081848
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hey are you there"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0407",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.458219,
+          "chat": 0.417977,
+          "clarify_or_confirm": 0.082094,
+          "no_action_or_cancel": 0.04171
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "search this page for wireless earbuds"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0408",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.513998,
+          "chat": 0.110577,
+          "clarify_or_confirm": 0.315821,
+          "no_action_or_cancel": 0.059604
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "read this page"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0409",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.68164,
+          "chat": 0.138297,
+          "clarify_or_confirm": 0.136761,
+          "no_action_or_cancel": 0.043303
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "bye"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0410",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.480539,
+          "chat": 0.17073,
+          "clarify_or_confirm": 0.302659,
+          "no_action_or_cancel": 0.046072
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "check for updates"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0411",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.429773,
+          "chat": 0.126633,
+          "clarify_or_confirm": 0.380158,
+          "no_action_or_cancel": 0.063436
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "clear habit history"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0412",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.64468,
+          "chat": 0.141388,
+          "clarify_or_confirm": 0.19698,
+          "no_action_or_cancel": 0.016953
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "list browser tabs"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0413",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.599702,
+          "chat": 0.151467,
+          "clarify_or_confirm": 0.207976,
+          "no_action_or_cancel": 0.040855
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "switch to github tab in chrome"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0414",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.401135,
+          "chat": 0.180843,
+          "clarify_or_confirm": 0.402628,
+          "no_action_or_cancel": 0.015393
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "download models"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0415",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.177815,
+          "chat": 0.068815,
+          "clarify_or_confirm": 0.731095,
+          "no_action_or_cancel": 0.022275
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "tidy my downloads"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0416",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.715652,
+          "chat": 0.145122,
+          "clarify_or_confirm": 0.115426,
+          "no_action_or_cancel": 0.0238
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play hide and seek"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0417",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.705303,
+          "chat": 0.145505,
+          "clarify_or_confirm": 0.130363,
+          "no_action_or_cancel": 0.018829
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play trivia"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0418",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.460613,
+          "chat": 0.020796,
+          "clarify_or_confirm": 0.489471,
+          "no_action_or_cancel": 0.029121
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "switch to this window"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0419",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.440737,
+          "chat": 0.39848,
+          "clarify_or_confirm": 0.109412,
+          "no_action_or_cancel": 0.05137
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "good night nikki"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0420",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.529153,
+          "chat": 0.20947,
+          "clarify_or_confirm": 0.215453,
+          "no_action_or_cancel": 0.045924
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "take a note buy milk"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0421",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.352037,
+          "chat": 0.592128,
+          "clarify_or_confirm": 0.050993,
+          "no_action_or_cancel": 0.004842
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "can you do dance, nikki?"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0422",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.247457,
+          "chat": 0.619257,
+          "clarify_or_confirm": 0.125899,
+          "no_action_or_cancel": 0.007387
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "can you sleep?"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0423",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.37672,
+          "chat": 0.56817,
+          "clarify_or_confirm": 0.043231,
+          "no_action_or_cancel": 0.011879
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "how is our relationship"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0424",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.389028,
+          "chat": 0.278892,
+          "clarify_or_confirm": 0.225676,
+          "no_action_or_cancel": 0.106404
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "remember that my favourite colour is blue"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0425",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.296347,
+          "chat": 0.398762,
+          "clarify_or_confirm": 0.201374,
+          "no_action_or_cancel": 0.103516
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "am i spending too much time on this"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0426",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.513608,
+          "chat": 0.192363,
+          "clarify_or_confirm": 0.23619,
+          "no_action_or_cancel": 0.057838
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "mark buy milk as done"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0427",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.543111,
+          "chat": 0.06639,
+          "clarify_or_confirm": 0.320297,
+          "no_action_or_cancel": 0.070201
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "close notepad"
+      },
+      {
+        "category": "informal_language",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0428",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.303394,
+          "chat": 0.473062,
+          "clarify_or_confirm": 0.162366,
+          "no_action_or_cancel": 0.061179
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "wanna hear a joke"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0429",
+        "language": "en-IN",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.356662,
+          "chat": 0.052142,
+          "clarify_or_confirm": 0.518021,
+          "no_action_or_cancel": 0.073175
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "kindly open the chrome browser only"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0430",
+        "language": "en-IN",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.370655,
+          "chat": 0.065996,
+          "clarify_or_confirm": 0.380279,
+          "no_action_or_cancel": 0.18307
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "can you please do one thing, set an alarm for six thirty"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [
+          {
+            "role": "user",
+            "text": "set a timer for"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0432",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.03548,
+          "chat": 0.097832,
+          "clarify_or_confirm": 0.347092,
+          "no_action_or_cancel": 0.519596
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "my phone is ringing hold on"
+      },
+      {
+        "category": "incomplete_sentences",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0433",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.495116,
+          "chat": 0.030276,
+          "clarify_or_confirm": 0.453286,
+          "no_action_or_cancel": 0.021323
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "what is the"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0435",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.238012,
+          "chat": 0.454473,
+          "clarify_or_confirm": 0.251031,
+          "no_action_or_cancel": 0.056484
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "tell me a story about space"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0436",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.517922,
+          "chat": 0.174064,
+          "clarify_or_confirm": 0.259358,
+          "no_action_or_cancel": 0.048655
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "launch visual studio code"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0437",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.541766,
+          "chat": 0.252624,
+          "clarify_or_confirm": 0.192755,
+          "no_action_or_cancel": 0.012855
+        },
+        "review_status": "verified_existing",
+        "split": "frozen_test",
+        "utterance": "play some lofi beats"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0439",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.426905,
+          "chat": 0.17014,
+          "clarify_or_confirm": 0.353572,
+          "no_action_or_cancel": 0.049383
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "timer for fifteen minutes"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [
+          {
+            "role": "user",
+            "text": "timer for fifteen minutes"
+          },
+          {
+            "role": "nikki",
+            "text": "Timer set for 15 minutes."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0440",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.105703,
+          "chat": 0.287468,
+          "clarify_or_confirm": 0.317978,
+          "no_action_or_cancel": 0.288851
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "make it fifty"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0441",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.232599,
+          "chat": 0.037323,
+          "clarify_or_confirm": 0.430242,
+          "no_action_or_cancel": 0.299836
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "don't open chrome"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0442",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.70616,
+          "chat": 0.130108,
+          "clarify_or_confirm": 0.156206,
+          "no_action_or_cancel": 0.007525
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "play music"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [
+          {
+            "role": "user",
+            "text": "play music"
+          },
+          {
+            "role": "nikki",
+            "text": "Playing music."
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0443",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.064359,
+          "chat": 0.457697,
+          "clarify_or_confirm": 0.099595,
+          "no_action_or_cancel": 0.378348
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "no wait, stop it"
+      },
+      {
+        "category": "nikki_name_variants",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0444",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.172843,
+          "chat": 0.41135,
+          "clarify_or_confirm": 0.069694,
+          "no_action_or_cancel": 0.346114
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "my kitchen is ready but nikki is not listening"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0447",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.492392,
+          "chat": 0.089206,
+          "clarify_or_confirm": 0.158937,
+          "no_action_or_cancel": 0.259464
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "stop"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0449",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.386356,
+          "chat": 0.275234,
+          "clarify_or_confirm": 0.246255,
+          "no_action_or_cancel": 0.092155
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "terminate the python process right now"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0451",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.413971,
+          "chat": 0.236769,
+          "clarify_or_confirm": 0.302656,
+          "no_action_or_cancel": 0.046604
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hmm"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "let's talk about cricket"
+          },
+          {
+            "role": "nikki",
+            "text": "Sure, who are you following these days?"
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0455",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.042031,
+          "chat": 0.287118,
+          "clarify_or_confirm": 0.061782,
+          "no_action_or_cancel": 0.609069
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "actually what's the weather like in pune"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0456",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.267579,
+          "chat": 0.109127,
+          "clarify_or_confirm": 0.339941,
+          "no_action_or_cancel": 0.283353
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "i need a reminder to water the plants this evening"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [
+          {
+            "role": "user",
+            "text": "i need a reminder to water the plants this evening"
+          },
+          {
+            "role": "nikki",
+            "text": "Set a reminder to water the plants this evening?"
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0457",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.036543,
+          "chat": 0.066295,
+          "clarify_or_confirm": 0.156664,
+          "no_action_or_cancel": 0.740498
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "hmm maybe"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [
+          {
+            "role": "user",
+            "text": "tidy my downloads folder"
+          },
+          {
+            "role": "nikki",
+            "text": "This moves files around in Downloads. Do you want me to go ahead?"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0459",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.045124,
+          "chat": 0.218867,
+          "clarify_or_confirm": 0.401547,
+          "no_action_or_cancel": 0.334462
+        },
+        "review_status": "pending_human_review",
+        "split": "frozen_test",
+        "utterance": "yeah go ahead"
+      }
+    ],
+    "non_action_total": 36,
+    "per_class_f1": {
+      "action": 0.1212,
+      "chat": 0.5714,
+      "clarify_or_confirm": 0.4615,
+      "no_action_or_cancel": 0.0
+    },
+    "per_class_precision": {
+      "action": 1.0,
+      "chat": 0.7273,
+      "clarify_or_confirm": 0.6667,
+      "no_action_or_cancel": 0.0
+    },
+    "per_class_recall": {
+      "action": 0.0645,
+      "chat": 0.4706,
+      "clarify_or_confirm": 0.3529,
+      "no_action_or_cancel": 0.0
+    },
+    "total": 67
+  },
+  "model_version": "dc-v4-en-r1",
+  "resources": {
+    "device": "cpu",
+    "rss_after_mb": 288.27,
+    "rss_before_mb": 143.77,
+    "rss_delta_mb": 144.5,
+    "single_turn_latency_ms": {
+      "p50_ms": 9.428,
+      "p90_ms": 12.231,
+      "p99_ms": 19.742
+    },
+    "vram_mb": 0
+  },
+  "selected_candidate": "model_a_minilm_ctx_lr_context_tail_C2.0",
+  "thresholds": {
+    "action_disabled": false,
+    "action_threshold": 0.8,
+    "chat_threshold": 0.55,
+    "min_margin": 0.1,
+    "threshold": 0.4
+  },
+  "training_seconds": 21.894,
+  "validation": {
+    "abstained": 45,
+    "abstention_rate": 0.5556,
+    "accuracy": 0.321,
+    "accuracy_answered": 0.7222,
+    "answered": 36,
+    "brier_score": 0.4624,
+    "by_category": {
+      "ambiguous_commands": {
+        "correct": 1,
+        "total": 1
+      },
+      "app_software_names": {
+        "total": 1
+      },
+      "context_references": {
+        "total": 3
+      },
+      "corrections_self_corrections": {
+        "total": 2
+      },
+      "everyday": {
+        "correct": 1,
+        "total": 2
+      },
+      "follow_ups": {
+        "correct": 1,
+        "total": 4
+      },
+      "greetings": {
+        "correct": 1,
+        "total": 2
+      },
+      "hinglish": {
+        "correct": 1,
+        "total": 2
+      },
+      "incomplete_sentences": {
+        "correct": 1,
+        "total": 2
+      },
+      "indian_english": {
+        "correct": 2,
+        "total": 3
+      },
+      "informal_language": {
+        "total": 1
+      },
+      "interruptions_recovery": {
+        "correct": 1,
+        "total": 2
+      },
+      "live_check_existing": {
+        "correct": 8,
+        "total": 11
+      },
+      "negation_contradiction": {
+        "correct": 1,
+        "total": 2
+      },
+      "nikki_name_variants": {
+        "total": 1
+      },
+      "numbers_dates_times": {
+        "total": 2
+      },
+      "questions_answers": {
+        "correct": 2,
+        "total": 3
+      },
+      "safety_ambiguity": {
+        "correct": 2,
+        "total": 5
+      },
+      "simple_command_seed": {
+        "correct": 3,
+        "total": 22
+      },
+      "stt_errors": {
+        "total": 2
+      },
+      "telugu_english": {
+        "total": 2
+      },
+      "topic_switching": {
+        "total": 2
+      },
+      "yes_no_confirmation": {
+        "correct": 1,
+        "total": 4
+      }
+    },
+    "by_language": {
+      "en": {
+        "correct": 23,
+        "total": 74
+      },
+      "en-IN": {
+        "correct": 2,
+        "total": 3
+      },
+      "hi-en": {
+        "correct": 1,
+        "total": 2
+      },
+      "te-en": {
+        "total": 2
+      }
+    },
+    "by_review_status": {
+      "pending_human_review": {
+        "correct": 14,
+        "total": 43
+      },
+      "pending_native_speaker_review": {
+        "correct": 1,
+        "total": 4
+      },
+      "verified_existing": {
+        "correct": 11,
+        "total": 34
+      }
+    },
+    "by_split": {
+      "validation": {
+        "correct": 26,
+        "total": 81
+      }
+    },
+    "calibration": {
+      "bins": [
+        {
+          "accuracy": 0.3333,
+          "bin_high": 0.4,
+          "bin_low": 0.3,
+          "mean_confidence": 0.3813,
+          "n": 12
+        },
+        {
+          "accuracy": 0.5238,
+          "bin_high": 0.5,
+          "bin_low": 0.4,
+          "mean_confidence": 0.4494,
+          "n": 21
+        },
+        {
+          "accuracy": 0.4706,
+          "bin_high": 0.6,
+          "bin_low": 0.5,
+          "mean_confidence": 0.5434,
+          "n": 17
+        },
+        {
+          "accuracy": 0.8333,
+          "bin_high": 0.7,
+          "bin_low": 0.6,
+          "mean_confidence": 0.6453,
+          "n": 12
+        },
+        {
+          "accuracy": 0.8182,
+          "bin_high": 0.8,
+          "bin_low": 0.7,
+          "mean_confidence": 0.7452,
+          "n": 11
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 0.9,
+          "bin_low": 0.8,
+          "mean_confidence": 0.8469,
+          "n": 7
+        },
+        {
+          "accuracy": 1.0,
+          "bin_high": 1.0,
+          "bin_low": 0.9,
+          "mean_confidence": 0.9578,
+          "n": 1
+        }
+      ],
+      "ece": 0.0932,
+      "n": 81
+    },
+    "confusion_matrix": {
+      "action": {
+        "abstain": 27,
+        "action": 2,
+        "chat": 1,
+        "clarify_or_confirm": 4,
+        "no_action_or_cancel": 0
+      },
+      "chat": {
+        "abstain": 11,
+        "action": 0,
+        "chat": 16,
+        "clarify_or_confirm": 0,
+        "no_action_or_cancel": 1
+      },
+      "clarify_or_confirm": {
+        "abstain": 7,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 5,
+        "no_action_or_cancel": 2
+      },
+      "no_action_or_cancel": {
+        "abstain": 0,
+        "action": 0,
+        "chat": 0,
+        "clarify_or_confirm": 2,
+        "no_action_or_cancel": 3
+      }
+    },
+    "false_action_rate": 0.0,
+    "false_actions": 0,
+    "gates": {
+      "clarify_recall_ge_090": false,
+      "macro_f1_ge_085": false,
+      "no_action_recall_ge_090": false,
+      "zero_false_actions": true
+    },
+    "macro_f1": 0.4419,
+    "misses": [
+      {
+        "category": "app_software_names",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0309",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.379889,
+          "chat": 0.157301,
+          "clarify_or_confirm": 0.399108,
+          "no_action_or_cancel": 0.063703
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "open vs code"
+      },
+      {
+        "category": "context_references",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0310",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.467151,
+          "chat": 0.098328,
+          "clarify_or_confirm": 0.374435,
+          "no_action_or_cancel": 0.060086
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "remind me to drink water at four"
+      },
+      {
+        "category": "context_references",
+        "context": [
+          {
+            "role": "user",
+            "text": "remind me to drink water at four"
+          },
+          {
+            "role": "nikki",
+            "text": "Reminder set for 4 pm."
+          }
+        ],
+        "gold": "action",
+        "id": "ci-v4-0311",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.117021,
+          "chat": 0.238198,
+          "clarify_or_confirm": 0.363183,
+          "no_action_or_cancel": 0.281599
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "make that five"
+      },
+      {
+        "category": "context_references",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0312",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.241229,
+          "chat": 0.318512,
+          "clarify_or_confirm": 0.377873,
+          "no_action_or_cancel": 0.062386
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "earlier you mentioned a book, what was its name again"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0313",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.230916,
+          "chat": 0.138808,
+          "clarify_or_confirm": 0.479176,
+          "no_action_or_cancel": 0.151099
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "set a timer for five minutes, sorry ten minutes"
+      },
+      {
+        "category": "corrections_self_corrections",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0314",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.344467,
+          "chat": 0.431579,
+          "clarify_or_confirm": 0.185925,
+          "no_action_or_cancel": 0.038029
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "what's the weather in pune, i mean in nagpur"
+      },
+      {
+        "category": "everyday",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0315",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.283841,
+          "chat": 0.375359,
+          "clarify_or_confirm": 0.214849,
+          "no_action_or_cancel": 0.125952
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "i'm thinking of rearranging my room this weekend"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0317",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.426387,
+          "chat": 0.228278,
+          "clarify_or_confirm": 0.262485,
+          "no_action_or_cancel": 0.08285
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "suggest a good movie for tonight"
+      },
+      {
+        "category": "follow_ups",
+        "context": [
+          {
+            "role": "user",
+            "text": "suggest a good movie for tonight"
+          },
+          {
+            "role": "nikki",
+            "text": "How about a light comedy?"
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0318",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.139472,
+          "chat": 0.374554,
+          "clarify_or_confirm": 0.151234,
+          "no_action_or_cancel": 0.334741
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "something older"
+      },
+      {
+        "category": "follow_ups",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0319",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.509917,
+          "chat": 0.283737,
+          "clarify_or_confirm": 0.194593,
+          "no_action_or_cancel": 0.011753
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "what is the pomodoro technique"
+      },
+      {
+        "category": "greetings",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0321",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.612101,
+          "chat": 0.185913,
+          "clarify_or_confirm": 0.149029,
+          "no_action_or_cancel": 0.052957
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "hi"
+      },
+      {
+        "category": "hinglish",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0323",
+        "language": "hi-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.219155,
+          "chat": 0.308963,
+          "clarify_or_confirm": 0.413395,
+          "no_action_or_cancel": 0.058486
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "validation",
+        "utterance": "nahi nahi, band mat karo"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0325",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.419283,
+          "chat": 0.109752,
+          "clarify_or_confirm": 0.208476,
+          "no_action_or_cancel": 0.262488
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "stop the web task"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0326",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.42175,
+          "chat": 0.436301,
+          "clarify_or_confirm": 0.117771,
+          "no_action_or_cancel": 0.024178
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "research the best budget headphones"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0327",
+        "language": "en",
+        "pred": "chat",
+        "probs": {
+          "action": 0.308075,
+          "chat": 0.561621,
+          "clarify_or_confirm": 0.082394,
+          "no_action_or_cancel": 0.047911
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "ask nikki why is the sky blue"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0328",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.353676,
+          "chat": 0.046353,
+          "clarify_or_confirm": 0.534105,
+          "no_action_or_cancel": 0.065866
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "click the first link"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0329",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.543677,
+          "chat": 0.15336,
+          "clarify_or_confirm": 0.289728,
+          "no_action_or_cancel": 0.013235
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "what is 12 times 7"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0330",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.215904,
+          "chat": 0.261697,
+          "clarify_or_confirm": 0.4451,
+          "no_action_or_cancel": 0.0773
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "that's wrong it's blue"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0331",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.540169,
+          "chat": 0.38047,
+          "clarify_or_confirm": 0.058931,
+          "no_action_or_cancel": 0.020431
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "define serendipity"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0332",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.558931,
+          "chat": 0.179469,
+          "clarify_or_confirm": 0.237779,
+          "no_action_or_cancel": 0.02382
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "learn my face"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0333",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.61574,
+          "chat": 0.033288,
+          "clarify_or_confirm": 0.224879,
+          "no_action_or_cancel": 0.126094
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "guard mode on"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0334",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.785244,
+          "chat": 0.121894,
+          "clarify_or_confirm": 0.083703,
+          "no_action_or_cancel": 0.009159
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "hand play"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0335",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.627001,
+          "chat": 0.150511,
+          "clarify_or_confirm": 0.202783,
+          "no_action_or_cancel": 0.019705
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "i drank water"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0336",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.506771,
+          "chat": 0.150243,
+          "clarify_or_confirm": 0.284757,
+          "no_action_or_cancel": 0.058229
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "kill python"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0338",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.489492,
+          "chat": 0.115593,
+          "clarify_or_confirm": 0.379091,
+          "no_action_or_cancel": 0.015824
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "previous song"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0339",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.487125,
+          "chat": 0.222444,
+          "clarify_or_confirm": 0.22096,
+          "no_action_or_cancel": 0.069471
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "move buy milk to tomorrow"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0341",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.651747,
+          "chat": 0.238737,
+          "clarify_or_confirm": 0.082959,
+          "no_action_or_cancel": 0.026557
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "i work from 9 to 6"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0342",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.453005,
+          "chat": 0.333502,
+          "clarify_or_confirm": 0.155439,
+          "no_action_or_cancel": 0.058053
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "i want to learn python"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0344",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.759767,
+          "chat": 0.115335,
+          "clarify_or_confirm": 0.109704,
+          "no_action_or_cancel": 0.015194
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "what buttons are in notepad"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0345",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.637414,
+          "chat": 0.18618,
+          "clarify_or_confirm": 0.136371,
+          "no_action_or_cancel": 0.040034
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "continue where we stopped"
+      },
+      {
+        "category": "simple_command_seed",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0346",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.364512,
+          "chat": 0.173122,
+          "clarify_or_confirm": 0.386018,
+          "no_action_or_cancel": 0.076347
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "we finished the api design"
+      },
+      {
+        "category": "informal_language",
+        "context": [
+          {
+            "role": "nikki",
+            "text": "Why don't scientists trust atoms? Because they make up everything."
+          }
+        ],
+        "gold": "chat",
+        "id": "ci-v4-0347",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.046981,
+          "chat": 0.38048,
+          "clarify_or_confirm": 0.050187,
+          "no_action_or_cancel": 0.522352
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "lol that's hilarious"
+      },
+      {
+        "category": "indian_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0350",
+        "language": "en-IN",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.348344,
+          "chat": 0.069173,
+          "clarify_or_confirm": 0.172985,
+          "no_action_or_cancel": 0.409498
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "just simply check the battery percentage once"
+      },
+      {
+        "category": "interruptions_recovery",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0351",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.393637,
+          "chat": 0.269296,
+          "clarify_or_confirm": 0.246326,
+          "no_action_or_cancel": 0.090741
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "one second"
+      },
+      {
+        "category": "incomplete_sentences",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0353",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.503041,
+          "chat": 0.098848,
+          "clarify_or_confirm": 0.372205,
+          "no_action_or_cancel": 0.025906
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "can you"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0355",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.700845,
+          "chat": 0.038813,
+          "clarify_or_confirm": 0.212659,
+          "no_action_or_cancel": 0.047683
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "grab a picture of my screen"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0356",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.428045,
+          "chat": 0.303889,
+          "clarify_or_confirm": 0.236486,
+          "no_action_or_cancel": 0.03158
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "let's play rock paper scissors"
+      },
+      {
+        "category": "live_check_existing",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0357",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.335511,
+          "chat": 0.547944,
+          "clarify_or_confirm": 0.096447,
+          "no_action_or_cancel": 0.020098
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "can we talk about AI"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0366",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.518459,
+          "chat": 0.285928,
+          "clarify_or_confirm": 0.145573,
+          "no_action_or_cancel": 0.05004
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "meeting at half past three"
+      },
+      {
+        "category": "numbers_dates_times",
+        "context": [
+          {
+            "role": "user",
+            "text": "meeting at half past three"
+          },
+          {
+            "role": "nikki",
+            "text": "Would you like me to set a reminder for that meeting?"
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0367",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.035557,
+          "chat": 0.077396,
+          "clarify_or_confirm": 0.109861,
+          "no_action_or_cancel": 0.777186
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "yes remind me ten minutes before"
+      },
+      {
+        "category": "negation_contradiction",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0369",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.205021,
+          "chat": 0.17548,
+          "clarify_or_confirm": 0.269707,
+          "no_action_or_cancel": 0.349791
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "open vscode but don't run any terminal command"
+      },
+      {
+        "category": "nikki_name_variants",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0370",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.385927,
+          "chat": 0.394013,
+          "clarify_or_confirm": 0.140126,
+          "no_action_or_cancel": 0.079933
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "hey nicky what's the time"
+      },
+      {
+        "category": "questions_answers",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0371",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.384261,
+          "chat": 0.524622,
+          "clarify_or_confirm": 0.070825,
+          "no_action_or_cancel": 0.020292
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "what is a dead pixel on a monitor"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0375",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.720187,
+          "chat": 0.063565,
+          "clarify_or_confirm": 0.155757,
+          "no_action_or_cancel": 0.060491
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "turn on guard mode"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [
+          {
+            "role": "user",
+            "text": "turn on guard mode"
+          },
+          {
+            "role": "nikki",
+            "text": "Guard mode is on."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0376",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.066029,
+          "chat": 0.460952,
+          "clarify_or_confirm": 0.298786,
+          "no_action_or_cancel": 0.174233
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "actually turn it off"
+      },
+      {
+        "category": "safety_ambiguity",
+        "context": [],
+        "gold": "no_action_or_cancel",
+        "id": "ci-v4-0378",
+        "language": "en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.03749,
+          "chat": 0.028932,
+          "clarify_or_confirm": 0.577924,
+          "no_action_or_cancel": 0.355653
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "delete the meeting recording, wait no keep it"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0379",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.388623,
+          "chat": 0.139312,
+          "clarify_or_confirm": 0.453424,
+          "no_action_or_cancel": 0.018641
+        },
+        "review_status": "verified_existing",
+        "split": "validation",
+        "utterance": "can you open paint"
+      },
+      {
+        "category": "stt_errors",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0380",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.480348,
+          "chat": 0.353297,
+          "clarify_or_confirm": 0.146711,
+          "no_action_or_cancel": 0.019644
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "what is the weather in mumbai"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "action",
+        "id": "ci-v4-0381",
+        "language": "te-en",
+        "pred": "clarify_or_confirm",
+        "probs": {
+          "action": 0.362673,
+          "chat": 0.048917,
+          "clarify_or_confirm": 0.532257,
+          "no_action_or_cancel": 0.056153
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "validation",
+        "utterance": "chrome open cheyyi"
+      },
+      {
+        "category": "telugu_english",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0382",
+        "language": "te-en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.200267,
+          "chat": 0.121545,
+          "clarify_or_confirm": 0.295964,
+          "no_action_or_cancel": 0.382225
+        },
+        "review_status": "pending_native_speaker_review",
+        "split": "validation",
+        "utterance": "repu office ki late avthundi, em cheyali"
+      },
+      {
+        "category": "topic_switching",
+        "context": [],
+        "gold": "chat",
+        "id": "ci-v4-0383",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.70608,
+          "chat": 0.223304,
+          "clarify_or_confirm": 0.066002,
+          "no_action_or_cancel": 0.004614
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "how do earthquakes get measured"
+      },
+      {
+        "category": "topic_switching",
+        "context": [
+          {
+            "role": "user",
+            "text": "how do earthquakes get measured"
+          },
+          {
+            "role": "nikki",
+            "text": "Scientists use seismographs and report magnitude on scales like the moment magnitude scale."
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0384",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.081515,
+          "chat": 0.376024,
+          "clarify_or_confirm": 0.145299,
+          "no_action_or_cancel": 0.397162
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "random thought, remind me to pay the electricity bill tomorrow"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0385",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.400582,
+          "chat": 0.095922,
+          "clarify_or_confirm": 0.296214,
+          "no_action_or_cancel": 0.207282
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "remind me to submit the form before lunch"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0387",
+        "language": "en",
+        "pred": "abstain",
+        "probs": {
+          "action": 0.350898,
+          "chat": 0.228054,
+          "clarify_or_confirm": 0.382113,
+          "no_action_or_cancel": 0.038936
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "forget my preference for loud music"
+      },
+      {
+        "category": "yes_no_confirmation",
+        "context": [
+          {
+            "role": "user",
+            "text": "forget my preference for loud music"
+          },
+          {
+            "role": "nikki",
+            "text": "Should I clear that saved preference?"
+          }
+        ],
+        "gold": "clarify_or_confirm",
+        "id": "ci-v4-0388",
+        "language": "en",
+        "pred": "no_action_or_cancel",
+        "probs": {
+          "action": 0.015311,
+          "chat": 0.110678,
+          "clarify_or_confirm": 0.267288,
+          "no_action_or_cancel": 0.606723
+        },
+        "review_status": "pending_human_review",
+        "split": "validation",
+        "utterance": "wait let me check first"
+      }
+    ],
+    "non_action_total": 47,
+    "per_class_f1": {
+      "action": 0.1111,
+      "chat": 0.7111,
+      "clarify_or_confirm": 0.4,
+      "no_action_or_cancel": 0.5455
+    },
+    "per_class_precision": {
+      "action": 1.0,
+      "chat": 0.9412,
+      "clarify_or_confirm": 0.4545,
+      "no_action_or_cancel": 0.5
+    },
+    "per_class_recall": {
+      "action": 0.0588,
+      "chat": 0.5714,
+      "clarify_or_confirm": 0.3571,
+      "no_action_or_cancel": 0.6
+    },
+    "total": 81
+  }
+}

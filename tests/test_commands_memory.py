@@ -96,6 +96,9 @@ def test_forget_this_removes_the_last_fact(tmp_path, monkeypatch):
     state = _state(tmp_path)
     state.semantic_memory.remember("likes", "pizza")
     commands.handle("forget this", None, state)
+    assert state.semantic_memory.facts_for("likes") == ["pizza"]
+    assert "Only that one fact is removed" in said.lines[-1]
+    commands.handle("yes", None, state)
     assert state.semantic_memory.facts() == []
     assert said.lines
 
@@ -104,6 +107,7 @@ def test_forget_this_with_nothing_to_forget(tmp_path, monkeypatch):
     said = _patch_common(monkeypatch)
     state = _state(tmp_path)
     commands.handle("forget this", None, state)
+    commands.handle("yes", None, state)
     assert "don't have anything" in said.lines[-1]
 
 
@@ -112,6 +116,9 @@ def test_forget_todays_memories_clears_episodic_entries(tmp_path, monkeypatch):
     state = _state(tmp_path)
     state.episodic_memory.record("game_win", "played a game and won")
     commands.handle("forget today's memories", None, state)
+    assert state.episodic_memory.entries_since(86400)
+    assert "cannot be undone" in said.lines[-1]
+    commands.handle("yes", None, state)
     assert state.episodic_memory.entries_since(86400) == []
     assert said.lines
 
@@ -121,6 +128,8 @@ def test_clear_relationship_history_clears_milestones(tmp_path, monkeypatch):
     state = _state(tmp_path)
     state.relationship_memory.mark("first_game")
     commands.handle("clear relationship history", None, state)
+    assert state.relationship_memory.all_reached()
+    commands.handle("yes", None, state)
     assert state.relationship_memory.all_reached() == {}
     assert said.lines
 
@@ -136,6 +145,8 @@ def test_clear_habit_history_clears_habits(tmp_path, monkeypatch):
     state.memory.analyze()
     assert state.memory.habits()
     commands.handle("clear habit history", None, state)
+    assert state.memory.habits()
+    commands.handle("yes", None, state)
     assert state.memory.habits() == []
     assert said.lines
 

@@ -60,7 +60,7 @@ def turn(state, monkeypatch):
     (the stubbed Google path) and the voice (voiceless tts)."""
     monkeypatch.setattr(stt, "_microphone", lambda: _OpenMic())
     monkeypatch.setattr(stt._recognizer, "listen", lambda source, **_k: sr.AudioData(b"\0\0" * 16_000, 16_000, 2))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "what time is it")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: "what time is it")
     monkeypatch.setattr(tts, "_HAS_OMNIVOICE", False)
     monkeypatch.setattr(tts, "_OMNIVOICE_MISSING", "disabled for tests", raising=False)
     monkeypatch.setattr(tts, "_said_listeners", [lambda text, mood, priority: NikkiState.record_spoken(state, text, mood, priority)])
@@ -108,7 +108,7 @@ def test_a_mocked_turn_is_measured_and_quick(state, turn):
     ("yeah I am just planning to watch Naruto", "Naruto"),
 ])
 def test_everyday_talk_gets_a_real_answer_when_no_model_answers(state, turn, monkeypatch, said, expect):
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: said)
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: said)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
     turn._listen_and_respond(browser=None)
     assert expect in tts.last_said
@@ -154,7 +154,7 @@ def test_what_are_you_doing_is_small_talk_not_who_are_you():
 
 
 def _heard(monkeypatch, text):
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: text)
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: text)
     monkeypatch.setattr(commands.llm, "available", lambda: False)
 
 

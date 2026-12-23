@@ -1,0 +1,26 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/main.py	2026-12-23 17:44:48.537740800 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/main.py	2026-12-23 17:44:48.579822600 +0530
+@@ -357,9 +357,6 @@
+         ui_splash.step("Checking your setup…", 15)
+         _run_bootstrapper_if_needed()
+ 
+-        import threading
+-        threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
+-
+         ui_splash.step("Waking up her brain…", 30)
+         local_brain.start_in_background()
+ 
+@@ -384,9 +381,13 @@
+ 
+             _bubble_mod._wire_bus_to_local_api = _wire_with_skydive_events
+ 
++        from nikki.core import warmup_scheduler
++
++        warmup_scheduler.set_brain_prep_hook(_prepare_brain)
+         try:
+             run()
+         finally:
++            warmup_scheduler.clear_brain_prep_hook()
+             _stop_local_api(api_server)
+             try:
+                 local_brain.stop()

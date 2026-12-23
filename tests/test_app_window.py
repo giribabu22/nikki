@@ -63,6 +63,7 @@ def test_app_window_llm_config(monkeypatch):
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
     _app = _get_app()
     win = NikkiAppWindow()
+    win.tabs.setCurrentIndex(2)
     win._llm_provider_combo.setCurrentIndex(0)
     assert "11434" in win._llm_url_input.text()
     assert "llama" in win._llm_model_input.text().lower()
@@ -105,6 +106,7 @@ def test_app_window_model_hub_signals(monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None)
     _app = _get_app()
     win = NikkiAppWindow()
+    win.tabs.setCurrentIndex(2)
     win._check_all_model_statuses()
     assert win._tts_status_lbl.text() != ""
     assert win._stt_status_lbl.text() != ""
@@ -157,6 +159,7 @@ def test_quick_download_starts_ollama_off_the_ui_thread(monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args[2]))
     app = _get_app()
     win = NikkiAppWindow()
+    win.tabs.setCurrentIndex(2)
     ui_thread = threading.get_ident()
     started_on = []
 
@@ -230,6 +233,7 @@ def test_app_window_mute_sync_and_companion_status(monkeypatch):
     worker_mock.conversation_mode = True
 
     win = NikkiAppWindow(worker=worker_mock)
+    win.tabs.setCurrentIndex(0)
     assert "Curious" in win._companion_mood_lbl.text()
 
     win._mute_chk.setChecked(True)
@@ -252,6 +256,7 @@ def test_app_window_mute_sync_and_companion_status(monkeypatch):
 
     saved = []
     monkeypatch.setattr(settings, "save", lambda k, v: saved.append((k, v)))
+    win.tabs.setCurrentIndex(3)
     win._thinking_sounds_chk.setChecked(not win._thinking_sounds_chk.isChecked())
     assert saved and saved[-1][0] == "NIKKI_THINKING_SOUNDS"
     win.close()

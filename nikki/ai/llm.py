@@ -294,7 +294,15 @@ def _for_small_model(messages: list[dict]) -> list[dict]:
     content = messages[0].get("content", "")
     if not isinstance(content, str) or not content.startswith(_STRUCTURED_SYSTEM_PROMPT):
         return messages
-    return [dict(messages[0], content=_SMALL_SYSTEM_PROMPT + content[len(_STRUCTURED_SYSTEM_PROMPT):]), *messages[1:]]
+    tail = content[len(_STRUCTURED_SYSTEM_PROMPT):]
+    said = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
+    try:
+        from nikki.ai import capabilities
+
+        tail = capabilities.lighten(tail, said if isinstance(said, str) else "")
+    except Exception:
+        pass
+    return [dict(messages[0], content=_SMALL_SYSTEM_PROMPT + tail), *messages[1:]]
 
 
 class LlmReply(NamedTuple):
@@ -1230,6 +1238,58 @@ def _format_context(context: dict) -> str:
 
 _MAX_TRANSPORT_RETRIES = 1
 _RETRY_BACKOFF_S = 0.4
+_LOCAL_CONNECT_TIMEOUT_S = 0.5
+_CLOUD_CONNECT_TIMEOUT_S = 3.0
+_LOCAL_READ_TIMEOUT_CAP_S = 22.0
+_TURN_DEADLINE_S = 25.0
+_turn_state = threading.local()
+
+
+def _turn_deadline_s(endpoints: list[_Endpoint], timeout: float, action: str) -> float:
+    raw = os.getenv("NIKKI_LLM_TURN_DEADLINE_S", "").strip()
+    if raw:
+        try:
+            parsed = float(raw)
+            if parsed > 0:
+                return parsed
+        except ValueError:
+            pass
+    base = max(0.0, float(timeout))
+    has_local = any(ep.local or _is_loopback_url(ep.base_url) for ep in endpoints)
+    if has_local and action in ("tools", "chat", "work"):
+        return max(base, _TURN_DEADLINE_S)
+    return base
+
+
+@contextlib.contextmanager
+def _with_turn_deadline(endpoints: list[_Endpoint], timeout: float, action: str):
+    prev = getattr(_turn_state, "deadline", None)
+    deadline = time.monotonic() + _turn_deadline_s(endpoints, timeout, action)
+    if prev is not None:
+        deadline = min(deadline, prev)
+    _turn_state.deadline = deadline
+    try:
+        yield deadline
+    finally:
+        _turn_state.deadline = prev
+
+
+def _remaining_deadline() -> float | None:
+    deadline = getattr(_turn_state, "deadline", None)
+    if deadline is None:
+        return None
+    return deadline - time.monotonic()
+
+
+def _clamp_timeout(req_timeout: tuple[float, float], remaining: float | None) -> tuple[float, float] | None:
+    connect, read = req_timeout
+    if remaining is None:
+        return (min(connect, read), read)
+    if remaining <= 0:
+        return None
+    clamped_read = min(read, remaining)
+    clamped_connect = min(connect, clamped_read)
+    return (clamped_connect, clamped_read)
 
 
 def chat(
@@ -1330,42 +1390,52 @@ def _complete_message(payload: dict, timeout: float, action: str) -> dict | None
     """POST one chat completion (`payload` plus the endpoint's model) and
     return choices[0].message, or None on any failure. Shared transport
     for chat() and chat_with_tools(). Tries each endpoint in turn (the
-    local brain, then the cloud): one retry on a transport failure, none on
-    an HTTP error status or a malformed body, then on to the next."""
+    local brain, then the cloud) within one shared turn deadline: one retry
+    on a non-timeout transport failure, none on HTTP error status, timeout
+    or malformed body, then on to the next."""
     endpoints = _work_endpoints(action) if action in ("tools", "work", "cloud") else _endpoints()
     empty_fallback: dict | None = None
-    for endpoint in endpoints:
-        sent = payload
-        if _is_smol(endpoint) and "messages" in payload:
-            sent = dict(payload, messages=_for_small_model(payload["messages"]))
-        message = _complete_message_at(endpoint, sent, timeout, action)
-        if message is not None:
-            has_tools = bool(message.get("tool_calls"))
-            content = message.get("content")
-            if not has_tools and (not isinstance(content, str) or not content.strip()):
-                debug_log.log("llm", action=action, status="empty_content", model=endpoint.model)
-                if empty_fallback is None:
-                    empty_fallback = message
-                continue
-            return message
+    with _with_turn_deadline(endpoints, timeout, action):
+        for endpoint in endpoints:
+            remaining = _remaining_deadline()
+            if remaining is not None and remaining <= 0:
+                debug_log.log(
+                    "llm", action=action, status="deadline_exceeded",
+                    backend="local" if endpoint.local else "cloud",
+                )
+                break
+            sent = payload
+            if _is_smol(endpoint) and "messages" in payload:
+                sent = dict(payload, messages=_for_small_model(payload["messages"]))
+            message = _complete_message_at(endpoint, sent, timeout, action)
+            if message is not None:
+                has_tools = bool(message.get("tool_calls"))
+                content = message.get("content")
+                if not has_tools and (not isinstance(content, str) or not content.strip()):
+                    debug_log.log("llm", action=action, status="empty_content", model=endpoint.model)
+                    if empty_fallback is None:
+                        empty_fallback = message
+                    continue
+                return message
     return empty_fallback
 
 
-def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> float:
+def _effective_timeout(endpoint: _Endpoint, timeout: float, action: str) -> tuple[float, float]:
     is_local = endpoint.local or _is_loopback_url(endpoint.base_url)
-    if is_local and action in ("tools", "chat", "work"):
-        return max(timeout, 22.0)
-    return timeout
+    base = max(0.0, float(timeout))
+    connect = _LOCAL_CONNECT_TIMEOUT_S if is_local else _CLOUD_CONNECT_TIMEOUT_S
+    read = max(base, _LOCAL_READ_TIMEOUT_CAP_S) if is_local and action in ("tools", "chat", "work") else base
+    return (min(connect, read), read)
 
 
 def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, action: str) -> dict | None:
     base_url, model, api_key, local = endpoint
     attempt = 0
     started = time.monotonic()
-    req_timeout = _effective_timeout(endpoint, timeout, action)
+    base_timeout = _effective_timeout(endpoint, timeout, action)
 
     def _done(status: str, result: dict | None) -> dict | None:
-        if local and status == "transport_error":
+        if local and status in ("transport_error", "timeout"):
             _mark_local_unhealthy(endpoint)
         debug_log.log(
             "llm", action=action, status=status, attempts=attempt + 1, duration_s=round(time.monotonic() - started, 3),
@@ -1374,6 +1444,9 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
         return result
 
     while True:
+        req_timeout = _clamp_timeout(base_timeout, _remaining_deadline())
+        if req_timeout is None:
+            return _done("deadline_exceeded", None)
         try:
             resp = requests.post(
                 f"{base_url}/chat/completions",
@@ -1392,12 +1465,15 @@ def _complete_message_at(endpoint: _Endpoint, payload: dict, timeout: float, act
         except requests.HTTPError as exc:
             _note_http_error(endpoint, exc, action)
             return _done("http_error", None)
-        except requests.ReadTimeout:
+        except (requests.ReadTimeout, requests.ConnectTimeout):
             return _done("timeout", None)
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
+                remaining = _remaining_deadline()
+                if remaining is not None and remaining <= 0:
+                    return _done("deadline_exceeded", None)
                 attempt += 1
-                time.sleep(_RETRY_BACKOFF_S)
+                time.sleep(_RETRY_BACKOFF_S if remaining is None else min(_RETRY_BACKOFF_S, remaining))
                 continue
             return _done("transport_error", None)
         except (KeyError, IndexError, TypeError, ValueError):
@@ -1500,6 +1576,15 @@ def repeated_openers(history: list[dict], window: int = 4) -> list[str]:
     return sorted({w for w in recent if w not in _PLAIN_OPENERS and recent.count(w) >= 2})
 
 
+def _abilities_note(spoken_text: str) -> str:
+    try:
+        from nikki.ai import capabilities
+
+        return capabilities.chat_note(spoken_text)
+    except Exception:
+        return ""
+
+
 def conversation_messages(
     spoken_text: str,
     context: dict,
@@ -1514,7 +1599,7 @@ def conversation_messages(
         f"{_STRUCTURED_SYSTEM_PROMPT}\n\n"
         f"Context right now: {_format_context(context)}.\n"
         "Complete the full thought; do not truncate the speech field."
-    ) + language.reply_note(spoken_text)
+    ) + language.reply_note(spoken_text) + _abilities_note(spoken_text)
     if _reply_length(spoken_text, context) == "short":
         system += " Keep speech very short: 1-2 brief sentences (under 35 words), no lists."
     else:
@@ -1550,47 +1635,53 @@ def chat_stream(messages: list[dict], *, max_tokens: int = 150, temperature: flo
     json_reply: the messages ask for the {"emotion", "speech"} envelope
     (conversation_messages), so the local brain gets its format reminder."""
     started = time.monotonic()
-    for endpoint in _endpoints():
-        sent = messages
-        if _is_smol(endpoint):
-            sent = _for_small_model(messages)
-        elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
-            sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
-        resp = _open_stream(endpoint, sent, max_tokens, temperature)
-        if resp is None:
-            continue
-        yielded_any = False
-        try:
-            for line in resp.iter_lines():
-                if not line:
-                    continue
-                decoded = line.decode("utf-8").strip()
-                if decoded.startswith("data: "):
-                    data_str = decoded[6:]
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data_str)
-                        content = chunk["choices"][0]["delta"].get("content", "")
-                        if content:
-                            if not yielded_any:
-                                latency.record("llm", time.monotonic() - started)
-                                yielded_any = True
-                            yield content
-                    except (ValueError, KeyError, IndexError):
-                        pass
-        except Exception as exc:
-            debug_log.log(
-                "llm", action="stream", status="stream_error",
-                model=endpoint.model, error=type(exc).__name__, yielded=yielded_any,
-            )
-            if not yielded_any:
+    endpoints = _endpoints()
+    with _with_turn_deadline(endpoints, 20.0, "stream"):
+        for endpoint in endpoints:
+            remaining = _remaining_deadline()
+            if remaining is not None and remaining <= 0:
+                debug_log.log("llm", action="stream", status="deadline_exceeded", model=endpoint.model)
+                break
+            sent = messages
+            if _is_smol(endpoint):
+                sent = _for_small_model(messages)
+            elif json_reply and endpoint.local and messages and messages[-1].get("role") == "user":
+                sent = [*messages[:-1], dict(messages[-1], content=f"{messages[-1]['content']}\n\n{_LOCAL_JSON_REMINDER}")]
+            resp = _open_stream(endpoint, sent, max_tokens, temperature)
+            if resp is None:
                 continue
-            return
-        finally:
-            resp.close()
-        if yielded_any:
-            return
+            yielded_any = False
+            try:
+                for line in resp.iter_lines():
+                    if not line:
+                        continue
+                    decoded = line.decode("utf-8").strip()
+                    if decoded.startswith("data: "):
+                        data_str = decoded[6:]
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data_str)
+                            content = chunk["choices"][0]["delta"].get("content", "")
+                            if content:
+                                if not yielded_any:
+                                    latency.record("llm", time.monotonic() - started)
+                                    yielded_any = True
+                                yield content
+                        except (ValueError, KeyError, IndexError):
+                            pass
+            except Exception as exc:
+                debug_log.log(
+                    "llm", action="stream", status="stream_error",
+                    model=endpoint.model, error=type(exc).__name__, yielded=yielded_any,
+                )
+                if not yielded_any:
+                    continue
+                return
+            finally:
+                resp.close()
+            if yielded_any:
+                return
 
 
 def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, temperature: float):
@@ -1598,7 +1689,7 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
     opened."""
     base_url, model, api_key, local = endpoint
     is_local = local or _is_loopback_url(base_url)
-    stream_timeout = (5.0, 20.0) if is_local else 12
+    base_timeout = _effective_timeout(endpoint, 20.0 if is_local else 12.0, "stream")
     request_kwargs = dict(
         url=f"{base_url}/chat/completions",
         headers={
@@ -1612,13 +1703,16 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             "temperature": temperature,
             "stream": True,
         },
-        timeout=stream_timeout,
         stream=True,
     )
     attempt = 0
     while True:
+        stream_timeout = _clamp_timeout(base_timeout, _remaining_deadline())
+        if stream_timeout is None:
+            debug_log.log("llm", action="stream", status="deadline_exceeded", model=model)
+            return None
         try:
-            resp = requests.post(**request_kwargs)
+            resp = requests.post(**request_kwargs, timeout=stream_timeout)
             resp.raise_for_status()
             return resp
         except requests.HTTPError as exc:
@@ -1626,13 +1720,19 @@ def _open_stream(endpoint: _Endpoint, messages: list[dict], max_tokens: int, tem
             debug_log.log("llm", action="stream", status="http_error", model=model,
                           code=getattr(getattr(exc, "response", None), "status_code", None))
             return None
-        except requests.ReadTimeout:
+        except (requests.ReadTimeout, requests.ConnectTimeout):
             debug_log.log("llm", action="stream", status="timeout", model=model)
+            if local:
+                _mark_local_unhealthy(endpoint)
             return None
         except requests.RequestException:
             if attempt < _MAX_TRANSPORT_RETRIES:
+                remaining = _remaining_deadline()
+                if remaining is not None and remaining <= 0:
+                    debug_log.log("llm", action="stream", status="deadline_exceeded", model=model)
+                    return None
                 attempt += 1
-                time.sleep(_RETRY_BACKOFF_S)
+                time.sleep(_RETRY_BACKOFF_S if remaining is None else min(_RETRY_BACKOFF_S, remaining))
                 continue
             if local:
                 _mark_local_unhealthy(endpoint)

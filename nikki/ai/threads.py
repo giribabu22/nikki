@@ -408,12 +408,16 @@ _NO_THEN_MORE_RE = re.compile(
 )
 
 
+_CORRECTION_RE = re.compile(r"^\s*(?:no+|nope|nah)\b[\s,.!]*(?:no\b[\s,.!]*)?i\s+(?:meant|mean)\b", re.IGNORECASE)
+
+
 def rest_after_no(text: str) -> str:
     found = _NO_THEN_MORE_RE.match(text or "")
     if not found:
         return ""
     rest = found.group("rest").strip(" ,.!?")
-    if len(rest.split()) < 3 or parse_yes_no(rest) is False:
+    corrects = _CORRECTION_RE.match(text or "") is not None
+    if len(rest.split()) < (1 if corrects else 3) or parse_yes_no(rest) is False:
         return ""
     return rest
 

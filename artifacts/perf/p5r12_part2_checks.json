@@ -1,0 +1,201 @@
+{
+  "startup_shutdown": {
+    "warmup_idempotent_ok": true,
+    "warmup_order": [
+      "s1",
+      "s2"
+    ],
+    "warmup_snapshot": {
+      "state": "completed",
+      "cancelled": false,
+      "started": true,
+      "stages": {
+        "s1": {
+          "status": "done",
+          "duration_ms": 0.01,
+          "error": null
+        },
+        "s2": {
+          "status": "done",
+          "duration_ms": 0.0,
+          "error": null
+        },
+        "s3": {
+          "status": "skipped",
+          "duration_ms": 0.0,
+          "error": null
+        }
+      }
+    },
+    "warmup_cancel_ok": true,
+    "warmup_elapsed_ms": 2676.9,
+    "local_brain_cloud_mode_start_returned": false,
+    "hub_build_ms": 1722.1,
+    "hub_lazy_states": {
+      "tab_0_is_lazy": true,
+      "tab_0_built_initial": false,
+      "tab_1_is_lazy": true,
+      "tab_1_built_initial": false,
+      "tab_2_is_lazy": true,
+      "tab_2_built_initial": false,
+      "tab_3_is_lazy": true,
+      "tab_3_built_initial": false
+    },
+    "hub_tab_open_ms": {
+      "tab_0_ms": 104.7,
+      "tab_1_ms": 567.6,
+      "tab_2_ms": 88.2,
+      "tab_3_ms": 83.2
+    },
+    "hub_rss_before_mb": 94.43,
+    "hub_rss_after_win_mb": 133.14,
+    "hub_rss_after_tabs_mb": 163.16,
+    "hub_rss_after_close_mb": 163.17
+  },
+  "execution_profiles": {
+    "actual_host": {
+      "simulated": false,
+      "profile": "high",
+      "ram_gb": 31.7,
+      "free_ram_gb": 8.6,
+      "vram_total_mb": 8188,
+      "vram_free_mb": 7956,
+      "has_gpu": true,
+      "low_memory": false,
+      "max_loaded_models": 1,
+      "router_num_ctx": 8192,
+      "router_keep_alive": "5m"
+    },
+    "simulated_profiles": [
+      {
+        "scenario": "2GB_no_gpu",
+        "simulated": true,
+        "profile": "low",
+        "low_memory": true,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "2m",
+        "tools_keep_alive": "1m",
+        "router_keep_alive": "0",
+        "router_num_ctx": 6144,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": false
+      },
+      {
+        "scenario": "4GB_no_gpu",
+        "simulated": true,
+        "profile": "low",
+        "low_memory": true,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "2m",
+        "tools_keep_alive": "1m",
+        "router_keep_alive": "0",
+        "router_num_ctx": 6144,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": false
+      },
+      {
+        "scenario": "8GB_no_gpu",
+        "simulated": true,
+        "profile": "low",
+        "low_memory": true,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "2m",
+        "tools_keep_alive": "1m",
+        "router_keep_alive": "0",
+        "router_num_ctx": 6144,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": false
+      },
+      {
+        "scenario": "8GB_8GB_gpu",
+        "simulated": true,
+        "profile": "low",
+        "low_memory": true,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "2m",
+        "tools_keep_alive": "1m",
+        "router_keep_alive": "0",
+        "router_num_ctx": 6144,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": false
+      },
+      {
+        "scenario": "10GB_no_gpu",
+        "simulated": true,
+        "profile": "balanced",
+        "low_memory": false,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "5m",
+        "tools_keep_alive": "3m",
+        "router_keep_alive": "3m",
+        "router_num_ctx": 8192,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": true
+      },
+      {
+        "scenario": "16GB_no_gpu",
+        "simulated": true,
+        "profile": "balanced",
+        "low_memory": false,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "5m",
+        "tools_keep_alive": "3m",
+        "router_keep_alive": "3m",
+        "router_num_ctx": 8192,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": true
+      },
+      {
+        "scenario": "16GB_8GB_gpu",
+        "simulated": true,
+        "profile": "balanced",
+        "low_memory": false,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "5m",
+        "tools_keep_alive": "3m",
+        "router_keep_alive": "3m",
+        "router_num_ctx": 8192,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": true
+      },
+      {
+        "scenario": "16GB_low_free_ram",
+        "simulated": true,
+        "profile": "low",
+        "low_memory": true,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "2m",
+        "tools_keep_alive": "1m",
+        "router_keep_alive": "0",
+        "router_num_ctx": 6144,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": false
+      },
+      {
+        "scenario": "32GB_8GB_gpu",
+        "simulated": true,
+        "profile": "high",
+        "low_memory": false,
+        "max_loaded_models": 1,
+        "chat_keep_alive": "15m",
+        "tools_keep_alive": "5m",
+        "router_keep_alive": "5m",
+        "router_num_ctx": 8192,
+        "warm_router_on_startup": false,
+        "allow_cpu_router": true
+      }
+    ]
+  },
+  "ocr_1080p": {
+    "available": true,
+    "image_size": [
+      1920,
+      1080
+    ],
+    "elapsed_ms": 1405.7,
+    "text_len": 626,
+    "lines_matched": 0,
+    "lines_total": 12,
+    "sample": "Nikki Phase 5 OCR validation line 1: status 0K 2026 Nikki Phase 5 OCR validation line 2: status 0K 2026 Nikki Phase 5 OCR validation line 3: status 0K 2026 Nikki Phase 5 OCR validation line 4: status 0K 2026 Nikki Phase 5 OCR validation lin"
+  }
+}

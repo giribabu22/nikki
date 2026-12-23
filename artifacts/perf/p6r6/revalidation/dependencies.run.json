@@ -1,0 +1,11 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pip",
+    "check"
+  ],
+  "returncode": 0,
+  "elapsed_s": 4.34239649772644,
+  "started_epoch": 1798060439.4428232
+}

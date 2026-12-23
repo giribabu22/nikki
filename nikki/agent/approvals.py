@@ -33,6 +33,8 @@ class Outcome(str, Enum):
     EXPIRED = "expired"
     CANCELLED = "cancelled"
     CHANGED = "changed"
+    REVOKED = "revoked"
+    CONSUMED = "consumed"
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class ApprovalRequest:
     site: str
     expires_at: float
     details: Mapping[str, str] = field(default_factory=dict)
+    tier: str = ""
 
 
 def element_fingerprint(element: Optional[Mapping[str, Any]]) -> dict:
@@ -161,10 +164,11 @@ class ApprovalBroker:
         element: Optional[Mapping[str, Any]],
         summary: str,
         action_id: str = "",
+        tier: str = "",
     ) -> ApprovalRequest:
         action_hash = self.action_hash(action, origin, element)
         act_id = action_id or uuid.uuid4().hex
-        approval_id = self.store.create_approval(task_id, act_id, action_hash, summary, self.ttl_s)
+        approval_id = self.store.create_approval(task_id, act_id, action_hash, summary, self.ttl_s, tier=tier)
         site = _site(origin)
         req = ApprovalRequest(
             approval_id=approval_id,
@@ -174,6 +178,7 @@ class ApprovalBroker:
             site=site,
             expires_at=float(self._clock()) + self.ttl_s,
             details=_details(action, site, element),
+            tier=str(tier or ""),
         )
         with self._lock:
             self._events[approval_id] = threading.Event()
@@ -198,6 +203,12 @@ class ApprovalBroker:
                 log.exception("approval listener failed")
 
     def decide(self, approval_id: str, approved: bool, via: str) -> bool:
+        row = self.store.get_approval(approval_id)
+        tier = str((row or {}).get("tier") or "").strip().lower()
+        if approved and tier == "forbidden":
+            return False
+        if approved and tier == "high" and via not in ("voice", "dialog"):
+            return False
         if not self.store.decide_approval(approval_id, bool(approved), via):
             return False
         self._finish(approval_id, Outcome.APPROVED if approved else Outcome.REJECTED)
@@ -206,6 +217,18 @@ class ApprovalBroker:
     def cancel(self, approval_id: str, outcome: Outcome = Outcome.CANCELLED) -> None:
         self.store.void_approval(approval_id, outcome.value)
         self._finish(approval_id, outcome)
+
+    def revoke_all(self, reason: str = "") -> list[str]:
+        voided = self.store.revoke_open_approvals(Outcome.REVOKED.value, reason)
+        for approval_id in voided:
+            self._finish(approval_id, Outcome.REVOKED)
+        return voided
+
+    def complete(self, approval_id: str, ok: bool) -> bool:
+        return self.store.finish_approval(approval_id, "completed" if ok else "failed")
+
+    def state(self, approval_id: str) -> str:
+        return self.store.approval_state(approval_id)
 
     def is_pending(self, approval_id: str) -> bool:
         row = self.store.get_approval(approval_id)
@@ -243,6 +266,8 @@ class ApprovalBroker:
         row = self.store.get_approval(approval_id)
         if row is None:
             return Outcome.CANCELLED
+        if row.get("consumed_at") is not None:
+            return Outcome.CONSUMED
         if row["action_hash"] != self.action_hash(action, origin, fresh_element):
             self.cancel(approval_id, Outcome.CHANGED)
             return Outcome.CHANGED
@@ -250,6 +275,19 @@ class ApprovalBroker:
             with self._lock:
                 self._events.pop(approval_id, None)
             return Outcome.APPROVED
+        return self._unusable(approval_id)
+
+    def _unusable(self, approval_id: str) -> Outcome:
+        row = self.store.get_approval(approval_id)
+        if row is None:
+            return Outcome.CANCELLED
+        if row.get("consumed_at") is not None:
+            return Outcome.CONSUMED
+        decision = row.get("decision")
+        if decision == "rejected":
+            return Outcome.REJECTED
+        if decision in Outcome._value2member_map_ and decision not in ("approved", "pending"):
+            return Outcome(decision)
         return Outcome.EXPIRED
 
     def ask(
@@ -374,3 +412,29 @@ def reset_shared_for_tests(broker: Optional[ApprovalBroker] = None) -> None:
     global _shared
     with _shared_lock:
         _shared = broker
+
+
+def _void_on_revoke(revoked: list[str]) -> None:
+    with _shared_lock:
+        broker = _shared
+    reason = "permission revoked: " + ", ".join(sorted(revoked))
+    try:
+        if broker is not None:
+            broker.revoke_all(reason)
+            return
+        from nikki.agent import store as store_mod
+
+        existing = store_mod._shared
+        if existing is not None:
+            existing.revoke_open_approvals(Outcome.REVOKED.value, reason)
+    except Exception:
+        log.exception("couldn't void approvals after a permission was revoked")
+
+
+def _register_revoke_hook() -> None:
+    from nikki.core import permissions
+
+    permissions.add_revoke_listener(_void_on_revoke)
+
+
+_register_revoke_hook()

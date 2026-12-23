@@ -1,0 +1,194 @@
+[
+  {
+    "scenario": "json_corrupt",
+    "check": "corrupt-permissions-fail-closed",
+    "ok": true,
+    "evidence": "granted=[]"
+  },
+  {
+    "scenario": "json_corrupt",
+    "check": "corrupt-permissions-not-overwritten",
+    "ok": true,
+    "evidence": "set_permission_refused=True (OSError: Permissions file is corrupt or unreadable; refusing to overwrite it.)"
+  },
+  {
+    "scenario": "json_corrupt",
+    "check": "camera-stays-denied",
+    "ok": true,
+    "evidence": ""
+  },
+  {
+    "scenario": "json_corrupt",
+    "check": "corrupt-appearance-loads-defaults",
+    "ok": true,
+    "evidence": "type=Appearance"
+  },
+  {
+    "scenario": "json_corrupt",
+    "check": "corrupt-appearance-preserved-or-quarantined",
+    "ok": true,
+    "evidence": "files=['appearance.json']"
+  },
+  {
+    "scenario": "perm_denied",
+    "check": "grant-save-denied-reports-error",
+    "ok": true,
+    "evidence": "OSError: Access is denied"
+  },
+  {
+    "scenario": "perm_denied",
+    "check": "unpersisted-grant-not-active",
+    "ok": true,
+    "evidence": "camera_access=False"
+  },
+  {
+    "scenario": "perm_denied",
+    "check": "revoke-takes-effect-in-memory-even-if-unsaved",
+    "ok": true,
+    "evidence": "OSError: Access is denied"
+  },
+  {
+    "scenario": "perm_denied",
+    "check": "file-unchanged",
+    "ok": true,
+    "evidence": ""
+  },
+  {
+    "scenario": "disk_full",
+    "check": "strict-save-raises-on-enospc",
+    "ok": true,
+    "evidence": "OSError errno=28"
+  },
+  {
+    "scenario": "disk_full",
+    "check": "original-intact-after-enospc",
+    "ok": true,
+    "evidence": ""
+  },
+  {
+    "scenario": "disk_full",
+    "check": "no-temp-files-left",
+    "ok": true,
+    "evidence": "leftovers=[]"
+  },
+  {
+    "scenario": "disk_full",
+    "check": "best-effort-save-failure-logged",
+    "ok": true,
+    "evidence": "log_tail='2026-12-24 02:20:31,267 WARNING nikki.core.save: failed to save JSON profile_probe.json (OSError)\\n2026-12-24 02:20:31,272 WARNING nikki.core.save: failed to save JSON profile_probe.json (OSError)\\n'"
+  },
+  {
+    "scenario": "net_refused",
+    "check": "lookup-refused-without-permission",
+    "ok": true,
+    "evidence": "reply=\"Weather is unavailable. I don't have permission to do that. You can turn on 'Look things up online' in the Nikki Hub.\" t=2.57s"
+  },
+  {
+    "scenario": "net_down",
+    "check": "lookup-fails-honestly-when-offline",
+    "ok": true,
+    "evidence": "reply=\"Sorry, I couldn't reach the weather service for Paris right now?.\" t=6.81s err=None"
+  },
+  {
+    "scenario": "net_down",
+    "check": "second-lookup-fails-honestly",
+    "ok": true,
+    "evidence": "reply=\"I couldn't fetch today's live rate in Hyderabad, so \u20b98450.0 g is only a placeholder. 30-day low is \u20b98282.15 g. Smart Buy Score is 36 out of 100 (Expensive). Wait \u2013 price is only 1.49% below the monthly peak high. You have 1 active buying alerts. Only the price itself is live; the history behind the trend and score is simulated, so this isn't real buying advice.\" t=8.78s"
+  },
+  {
+    "scenario": "llm_down",
+    "check": "chat-reports-brain-unavailable",
+    "ok": true,
+    "evidence": "reply='My local brain is still initializing, give me a few moments to catch up!' t=5.88s err=None"
+  },
+  {
+    "scenario": "llm_down",
+    "check": "local-commands-still-work-without-llm",
+    "ok": true,
+    "evidence": "reply=\"It's 02:21 AM.\" t=6.87s"
+  },
+  {
+    "scenario": "db_corrupt",
+    "check": "startup-detects-or-survives-corrupt-db",
+    "ok": true,
+    "evidence": "state_constructed=False DatabaseError: file is not a database"
+  },
+  {
+    "scenario": "db_corrupt",
+    "check": "corrupt-db-bytes-preserved",
+    "ok": true,
+    "evidence": "files=['nikki.db']"
+  },
+  {
+    "scenario": "db_corrupt",
+    "check": "corrupt-db-logged",
+    "ok": true,
+    "evidence": "log_tail='2026-12-24 02:21:12,838 WARNING nikki.core.db: SQLite WAL unavailable (DatabaseError), retaining current journal mode\\n2026-12-24 02:21:12,840 ERROR nikki.core.db: Reminder SQLite initialization failed (DatabaseError), fallback disabled\\n'"
+  },
+  {
+    "scenario": "db_unavailable",
+    "check": "startup-with-db-path-unusable",
+    "ok": true,
+    "evidence": "state_constructed=False OperationalError: unable to open database file"
+  },
+  {
+    "scenario": "db_unavailable",
+    "check": "db-unavailable-logged",
+    "ok": true,
+    "evidence": "log_tail='2026-12-24 02:21:14,196 ERROR nikki.core.db: Reminder SQLite initialization failed (OperationalError), fallback disabled\\n'"
+  },
+  {
+    "scenario": "worker_crash",
+    "check": "warmup-failure-isolated",
+    "ok": true,
+    "evidence": "stages={'bad': {'status': 'failed', 'duration_ms': 0.03, 'error': 'RuntimeError'}, 'good': {'status': 'done', 'duration_ms': 0.0, 'error': None}}"
+  },
+  {
+    "scenario": "worker_crash",
+    "check": "reminder-scheduler-survives-tick-crash",
+    "ok": true,
+    "evidence": "ticks=4 state_after=State.RUNNING"
+  },
+  {
+    "scenario": "worker_crash",
+    "check": "tick-crash-logged",
+    "ok": true,
+    "evidence": "log_tail='trator.py\", line 252, in _poll\\n    self._tick(maintenance=start >= maintenance)\\n  File \"C:\\\\Users\\\\durga\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\185630680465\\\\scratchpad\\\\p6r6\\\\fail_harness.py\", line 324, in tick\\n    raise RuntimeError(\"simulated reminder tick failure\")\\nRuntimeError: simulated reminder tick failure\\n'"
+  },
+  {
+    "scenario": "missing_dep",
+    "check": "tts-reports-unavailable",
+    "ok": false,
+    "evidence": "voice_available=True"
+  },
+  {
+    "scenario": "missing_dep",
+    "check": "tts-say-degrades-without-crash",
+    "ok": true,
+    "evidence": "err=None recorded=['Voice check line.'] took=0.31s"
+  },
+  {
+    "scenario": "missing_dep",
+    "check": "stt-listen-degrades-without-crash",
+    "ok": true,
+    "evidence": "heard=None status='no_mic' err=None"
+  },
+  {
+    "scenario": "missing_dep",
+    "check": "typed-chat-works-without-voice-stack",
+    "ok": true,
+    "evidence": "reply=\"It's 02:30 AM.\" err=None"
+  },
+  {
+    "scenario": "sr_missing",
+    "check": "app-imports-without-speech_recognition",
+    "ok": false,
+    "evidence": "err=ModuleNotFoundError: import of speech_recognition halted; None in sys.modules"
+  },
+  {
+    "scenario": "sr_missing",
+    "check": "self-check-classifies-speech_recognition",
+    "ok": true,
+    "evidence": "listed_as_optional=True ok=True"
+  }
+]

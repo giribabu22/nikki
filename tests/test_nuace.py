@@ -410,7 +410,7 @@ def test_full_voice_command_keeps_paint_instruction_together(monkeypatch):
     monkeypatch.setattr(commands.tts, "say", lambda *a, **kw: None)
     monkeypatch.setattr(commands.tts, "perform", lambda *a, **kw: None)
     monkeypatch.setattr(commands.stt, "is_low_confidence", lambda: False)
-    monkeypatch.setattr(commands.request_router, "route", lambda *a, **kw: pytest.fail("Unexpected model routing"))
+    monkeypatch.setattr(commands.request_router, "route_outcome", lambda *a, **kw: pytest.fail("Unexpected model routing"))
     monkeypatch.setattr(control, "start", lambda state, goal, kind: (True, seen.append((goal, kind))))
     state = SimpleNamespace(
         bus=EventBus(),

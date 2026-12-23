@@ -469,17 +469,34 @@ class MenuMixin:
         if reply == QMessageBox.Yes:
             try:
                 path = updater.download_update(info_upd)
-                install_reply = QMessageBox.question(
-                    self,
-                    "Nikki -- Update Ready",
-                    f"Downloaded and verified:\n{path}\n\nClose Nikki and run the installer now?",
-                )
-                if install_reply == QMessageBox.Yes:
-                    single_instance._release()
-                    subprocess.Popen([str(path)])
-                    QApplication.quit()
             except Exception as exc:
                 QMessageBox.warning(self, "Nikki -- Update Failed", f"Could not download update: {exc}")
+                return
+            install_reply = QMessageBox.question(
+                self,
+                "Nikki -- Update Ready",
+                f"Downloaded and verified:\n{path}\n\n"
+                "Nikki will back up your settings and memories, close, and run the installer. Continue?",
+            )
+            if install_reply != QMessageBox.Yes:
+                return
+            def _launch(cmd):
+                single_instance._release()
+                try:
+                    subprocess.Popen(cmd)
+                except BaseException:
+                    single_instance.acquire_or_exit()
+                    raise
+
+            try:
+                updater.start_update(path, info_upd, launch=_launch)
+            except Exception as exc:
+                QMessageBox.warning(
+                    self, "Nikki -- Update Not Started",
+                    f"The installer was not run, so nothing changed: {exc}",
+                )
+                return
+            QApplication.quit()
 
     def _toggle_crash_reports(self) -> None:
         reporter = crash_reporter.get_reporter()

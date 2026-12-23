@@ -97,7 +97,7 @@ def _answer_loudness_in(audio):
 def test_a_prompt_answer_is_heard_in_full(monkeypatch):
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "mars")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: captured.append(audio) or "mars")
     assert stt.listen(phrase_time_limit=6, timeout=5) == "mars"
     assert stt.last_status == "heard"
     assert _answer_loudness_in(captured[0]) == pytest.approx(0.6, abs=0.06)
@@ -110,7 +110,7 @@ def test_listen_reports_silence_when_nobody_speaks(monkeypatch):
 
 
 def test_listen_reports_speech_it_could_not_make_out(monkeypatch):
-    def _unintelligible(audio):
+    def _unintelligible(audio, **kw):
         raise sr.UnknownValueError()
 
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.2))
@@ -120,7 +120,7 @@ def test_listen_reports_speech_it_could_not_make_out(monkeypatch):
 
 
 def test_listen_says_so_on_a_network_error(monkeypatch):
-    def _offline(audio):
+    def _offline(audio, **kw):
         raise sr.RequestError("no route")
 
     said = []
@@ -148,7 +148,7 @@ def test_the_speech_threshold_stays_within_sane_bounds():
 def test_a_near_silent_mic_still_ends_a_phrase_promptly(monkeypatch):
     captured = []
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.5, noise_rms=0.5))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: captured.append(audio) or "yes")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: captured.append(audio) or "yes")
     assert stt.listen(phrase_time_limit=6, timeout=5) == "yes"
     assert len(captured[0].frame_data) / 2 / _RATE < 3.0
 
@@ -238,7 +238,7 @@ def _local(monkeypatch, segments):
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
     monkeypatch.setattr(stt, "_whisper_model", model)
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: pytest.fail("went to Google"))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: pytest.fail("went to Google"))
     return model
 
 
@@ -269,7 +269,7 @@ def test_when_the_local_model_cannot_load_google_is_used(monkeypatch):
     monkeypatch.setattr(stt, "STT_BACKEND", "whisper")
     monkeypatch.setattr(stt, "_whisper_failed", "RuntimeError: no model")
     monkeypatch.setattr(stt, "_microphone", lambda: _FakeMic(answer_at=0.0))
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: "mars")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: "mars")
     assert stt.listen() == "mars"
     assert stt.ready() is True
 

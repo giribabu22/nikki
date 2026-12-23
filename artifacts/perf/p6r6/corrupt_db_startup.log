@@ -1,0 +1,37 @@
+﻿Nikki: running the high profile (32 GB RAM, 7.0 GB free)
+Python-dotenv could not parse statement starting at line 66
+Python-dotenv could not parse statement starting at line 67
+Python-dotenv could not parse statement starting at line 70
+Python-dotenv could not parse statement starting at line 66
+Python-dotenv could not parse statement starting at line 67
+Python-dotenv could not parse statement starting at line 70
+Traceback (most recent call last):
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\main.py", line 399, in main
+    run()
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\ui\bubble.py", line 2078, in run
+    _run_application()
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\ui\bubble.py", line 2107, in _run_application
+    worker = BrowserWorker(bus)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\ui\bubble.py", line 214, in __init__
+    self.state = NikkiState()
+                 ^^^^^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\core\state.py", line 68, in __init__
+    self.reminders = ReminderStore()
+                     ^^^^^^^^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\companion\reminders.py", line 795, in __init__
+    self._db = resolve_store_db(db, use_default_db, require_sqlite_if_enabled=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\core\db.py", line 556, in resolve_store_db
+    return shared()
+           ^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\core\db.py", line 581, in shared
+    _shared = Database()
+              ^^^^^^^^^^
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\core\db.py", line 289, in __init__
+    self._initialize()
+  File "C:\Users\durga\AppData\Local\Temp\nikki-perf-s2dq8fuu\tree\nikki\core\db.py", line 302, in _initialize
+    self.conn.executescript(_BOOT)
+sqlite3.DatabaseError: file is not a database
+
+

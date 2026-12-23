@@ -55,7 +55,7 @@ def test_transcribe_resets_confidence_on_google_empty_and_errors(monkeypatch):
     monkeypatch.setattr(stt, "last_confidence", "low")
     monkeypatch.setattr(stt, "last_avg_logprob", -1.4)
     monkeypatch.setattr(stt, "STT_BACKEND", "google")
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a: "what time is it")
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a, **_kw: "what time is it")
 
     assert stt._transcribe(_audio()) == "what time is it"
     assert stt.last_confidence is None
@@ -73,7 +73,7 @@ def test_transcribe_resets_confidence_on_google_empty_and_errors(monkeypatch):
     # Google UnknownValueError resets confidence/avg_logprob
     monkeypatch.setattr(stt, "last_confidence", "low")
     monkeypatch.setattr(stt, "last_avg_logprob", -1.3)
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a: (_ for _ in ()).throw(sr.UnknownValueError()))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a, **_kw: (_ for _ in ()).throw(sr.UnknownValueError()))
     assert stt._transcribe(_audio()) is None
     assert stt.last_status == "unclear"
     assert stt.last_confidence is None
@@ -83,7 +83,7 @@ def test_transcribe_resets_confidence_on_google_empty_and_errors(monkeypatch):
     monkeypatch.setattr(stt, "last_confidence", "low")
     monkeypatch.setattr(stt, "last_avg_logprob", -1.3)
     monkeypatch.setattr(tts, "say", lambda *a, **k: None)
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a: (_ for _ in ()).throw(sr.RequestError("offline")))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda a, **_kw: (_ for _ in ()).throw(sr.RequestError("offline")))
     assert stt._transcribe(_audio()) is None
     assert stt.last_status == "network"
     assert stt.last_confidence is None

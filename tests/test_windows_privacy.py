@@ -109,6 +109,7 @@ def test_hub_settings_show_windows_privacy_state(monkeypatch):
     worker.state.muted = False
     worker.state.gestures.running = False
     win = NikkiAppWindow(worker=worker)
+    win.tabs.setCurrentIndex(3)
     mic_lbl, mic_btn = win._win_privacy_rows[wp.MICROPHONE]
     cam_lbl, cam_btn = win._win_privacy_rows[wp.CAMERA]
     assert mic_btn.isHidden() and "allows" in mic_lbl.text()

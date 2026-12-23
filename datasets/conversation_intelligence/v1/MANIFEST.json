@@ -1,0 +1,40 @@
+{
+ "built_by": "scripts/conversation_dataset.py build",
+ "counts": {
+  "excluded_pending_review": 97,
+  "fresh_unseen": 29,
+  "frozen_test": 77,
+  "train_candidate": 293,
+  "validation": 68
+ },
+ "dataset": "nikki-conversation-intelligence",
+ "excluded_groups": 72,
+ "exclusion_priority": "legacy frozen files > fresh_unseen > frozen_test > validation > train_candidate; a collision excludes the whole lower-priority conversation.",
+ "groups": {
+  "excluded_pending_review": 72,
+  "fresh_unseen": 23,
+  "frozen_test": 62,
+  "train_candidate": 262,
+  "validation": 59
+ },
+ "legacy_frozen_evaluation": {
+  "files": {
+   "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+   "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557",
+   "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a"
+  },
+  "policy": "Read only for leakage detection. Never copied, edited, or trained on.",
+  "unchanged_since_freeze": true
+ },
+ "near_duplicate_rule": "Character trigram Jaccard >= 0.8 for utterances of 4 or more words, or an identical utterance (identical short utterances are allowed only when the preceding context differs).",
+ "purpose": "Reviewed dataset for later evaluation or training work. Nothing here has been used to train any model.",
+ "sha256": {
+  "excluded_pending_review.jsonl": "7a1db4875b673f7e562c9c0c32f0ed539cdc7472c54ac558d3f751fdea1c761b",
+  "fresh_unseen.jsonl": "583d27cd182c60bacb9caa32de4ceb2ea01b348fb3859cd59a7e97ddc04ebe9d",
+  "frozen_test.jsonl": "2fb70b48855a9ce3e35f2b778112fcbb95e7fb01f658900198e1a3df5c7a6cdd",
+  "train_candidate.jsonl": "77afdeeccbee6ea9a5bf12322129c2fce1dc17fd6bfc41ffc9c92ef39359a1f8",
+  "validation.jsonl": "23327cfc7e96144be66060bedcf8ace5e2ae713d1bdff37a3432a10ff8940673"
+ },
+ "split_method": "Whole conversations are assigned within each category by sha256('v1:'+group_id) rank: first 15% frozen_test, next 15% validation, rest train_candidate (categories with fewer than 4 groups stay in train_candidate). fresh_unseen is authored separately and never rebalanced.",
+ "version": "v1"
+}

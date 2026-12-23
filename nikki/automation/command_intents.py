@@ -14,7 +14,7 @@ from nikki.ai import memory_reconcile, preferences
 from nikki.ai.semantic_memory import extract_passive_facts, parse_remember_command
 from nikki.automation import app_launcher, calc, ui_intents, web_actions, web_goal
 from nikki.companion import daily, games, info, interview, jokes, meetings, notes, reminders
-from nikki.core import config, guard, permissions, updater, version
+from nikki.core import command_stance, config, guard, permissions, updater, version
 from nikki.core.intents import ActionResult, Intent, REGISTRY, Risk
 from nikki.interaction import face_auth, stt, system_control, tts
 from nikki.mind import tasks, work_state
@@ -2367,7 +2367,27 @@ def register_all_intents(cmd_mod: Any) -> None:
         tts.say("Done -- I've cleared everything I remembered: facts, memories, milestones, habits, our conversations, and our session log.")
         return ActionResult(intent="FORGET_ALL_MEMORY")
 
-    def _handle_forget_this(state, text, **_kw):
+    _CANNOT_UNDO = " This cannot be undone. Say yes to confirm or no to cancel."
+    _FORGET_THIS_QUESTION = (
+        "Delete the most recent fact I saved about you? Only that one fact is removed. "
+        "Say yes to confirm or no to cancel."
+    )
+    _FORGET_TODAY_QUESTION = (
+        "Permanently delete everything from today: today's memories, journal entries, daily summary, "
+        "beliefs and suggestions, plus today's conversation and session log?" + _CANNOT_UNDO
+    )
+    _CLEAR_RELATIONSHIP_QUESTION = "Permanently delete all of our relationship milestones?" + _CANNOT_UNDO
+    _CLEAR_HABITS_QUESTION = (
+        "Permanently delete everything I've learned about your habits, including your app and activity history?"
+        + _CANNOT_UNDO
+    )
+
+    def _not_deleted(intent_name: str) -> ActionResult:
+        return ActionResult(intent=intent_name, ok=False, speech="I haven't deleted anything.")
+
+    def _handle_forget_this(state, text, approved_question=None, **_kw):
+        if approved_question != _FORGET_THIS_QUESTION:
+            return _not_deleted("FORGET_THIS")
         removed = state.semantic_memory.forget_last()
         if removed:
             tts.say(f"Okay, forgetting that you {removed}.")
@@ -2375,7 +2395,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("I don't have anything recent to forget.")
         return ActionResult(intent="FORGET_THIS")
 
-    def _handle_forget_today(state, text, **_kw):
+    def _handle_forget_today(state, text, approved_question=None, **_kw):
+        if approved_question != _FORGET_TODAY_QUESTION:
+            return _not_deleted("FORGET_TODAY")
         removed = state.episodic_memory.forget_today()
         journal = getattr(state, "journal", None)
         logged = journal.forget_today() if journal is not None else 0
@@ -2399,7 +2421,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("There's nothing from today to clear.")
         return ActionResult(intent="FORGET_TODAY")
 
-    def _handle_clear_relationship(state, text, **_kw):
+    def _handle_clear_relationship(state, text, approved_question=None, **_kw):
+        if approved_question != _CLEAR_RELATIONSHIP_QUESTION:
+            return _not_deleted("CLEAR_RELATIONSHIP")
         removed = state.relationship_memory.forget_all()
         if removed:
             tts.say("Cleared our relationship milestones.")
@@ -2407,7 +2431,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say("There's no relationship history to clear yet.")
         return ActionResult(intent="CLEAR_RELATIONSHIP")
 
-    def _handle_clear_habits(state, text, **_kw):
+    def _handle_clear_habits(state, text, approved_question=None, **_kw):
+        if approved_question != _CLEAR_HABITS_QUESTION:
+            return _not_deleted("CLEAR_HABITS")
         state.memory.forget_all()
         tts.say("Cleared everything I'd learned about your habits.")
         return ActionResult(intent="CLEAR_HABITS")
@@ -2439,7 +2465,9 @@ def register_all_intents(cmd_mod: Any) -> None:
             return f"Got it, I've corrected {previous} to {value}."
         return f"Got it, {value} from now on. I'll keep {previous} as history."
 
-    REGISTRY.register(Intent(name="REMEMBER_FACT", description="Explicitly store a fact about yourself", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["remember that"], handler=_handle_remember))
+    REGISTRY.register(Intent(name="REMEMBER_FACT", description="Explicitly store a fact about yourself",
+                             risk=Risk.MEDIUM, priority=70, category="Memory",
+                             matcher=command_stance.match_remember_fact, handler=_handle_remember))
 
     _RECALL_PREF_RE = re.compile(
         r"^(?:(?:so|and|nikki|hey nikki|ok|okay)[, ]+)*(?:"
@@ -3103,13 +3131,21 @@ def register_all_intents(cmd_mod: Any) -> None:
             tts.say(f"Fixed. I had {fixed[0].replace('_', ' ')} {fixed[1]}; now it's {value}.")
         return ActionResult(intent="CORRECT_LAST_FACT")
 
-    def _handle_forget_about(state, text, match_info=None, **_kw):
+    def _forget_about_question(text, info):
+        topic = _topic(info or {})
+        if not topic:
+            return None
+        return f"Permanently delete every fact, memory and guess I have about {topic}?" + _CANNOT_UNDO
+
+    def _handle_forget_about(state, text, match_info=None, approved_question=None, **_kw):
         from nikki.mind import recall
 
         topic = _topic(match_info or {})
         if not topic:
             tts.say("Forget what, exactly?")
             return ActionResult(intent="FORGET_ABOUT")
+        if approved_question != _forget_about_question(text, match_info):
+            return _not_deleted("FORGET_ABOUT")
         counts = recall.forget_matching(state, topic)
         total = sum(counts.values())
         if total:
@@ -3126,20 +3162,45 @@ def register_all_intents(cmd_mod: Any) -> None:
     REGISTRY.register(Intent(name="CONTINUE_FROM_YESTERDAY", description="Pick up where you left off", risk=Risk.LOW, priority=66, category="Memory", matcher=["continue from yesterday", "continue the work from yesterday", "continue where i left off", "pick up where i left off", "pick up where we left off", "where did i leave off", "where was i"], handler=_handle_continue))
     REGISTRY.register(Intent(name="RECALL_ABOUT", description="Say what Nikki remembers about a topic", risk=Risk.LOW, priority=67, category="Memory", matcher=_match_recall_about, handler=_handle_recall_about))
     REGISTRY.register(Intent(name="CORRECT_LAST_FACT", description="Correct the last thing I remembered", risk=Risk.MEDIUM, priority=72, category="Memory", matcher=re.compile(r"^(?:no,? )?(?:that's wrong|that is wrong|correction)[,:]? (?:it's |it is |i meant )?(?P<value>.+)$"), handler=_handle_correct_last))
-    REGISTRY.register(Intent(name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71, category="Memory", matcher=re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"), handler=_handle_forget_about))
+    REGISTRY.register(Intent(
+        name="FORGET_ABOUT", description="Forget everything about a topic", risk=Risk.MEDIUM, priority=71,
+        category="Memory", explicit_confirmation=True, confirm_prompt=_forget_about_question,
+        matcher=command_stance.guarded(
+            re.compile(r"\bforget (?:everything|all|what you know) about (?P<topic>(?!me\b|myself\b)[\w' -]+)"),
+            tail_words=frozenset(),
+        ),
+        handler=_handle_forget_about,
+    ))
     REGISTRY.register(Intent(name="WHAT_AM_I_DOING", description="Say what Nikki can see and guess about your work", risk=Risk.LOW, priority=66, category="Memory", matcher=["what do you think i'm working on", "what am i doing right now", "what am i doing", "what am i up to"], handler=_handle_what_am_i_doing))
     REGISTRY.register(Intent(name="WHAT_DID_I_DO", description="Summarise today's activity", risk=Risk.LOW, priority=65, category="Memory", matcher=["what did i do today", "what have i done today", "what have i been doing", "how has my day been", "what did i do yesterday", "what did we do today", "what have we done today", "what did we do yesterday", "what did i work on", "what did we work on", "summarize my day", "summarise my day", "time on each project", "how much time did i spend", "how long did i work"], handler=_handle_what_did_i_do))
     REGISTRY.register(Intent(name="DESCRIBE_MEMORY", description="What Nikki knows about you", risk=Risk.LOW, priority=65, category="Memory", matcher=["what do you remember about me", "what do you know about me"], handler=_handle_describe_memory))
     REGISTRY.register(Intent(
         name="FORGET_ALL_MEMORY", description="Clear all stored memories and logs", risk=Risk.HIGH,
         priority=85, category="Memory", explicit_confirmation=True,
-        matcher=["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"],
+        matcher=command_stance.guarded(
+            ["clear all nikki memory", "clear all memory", "forget what you know about me", "forget everything about me"],
+            tail_words=command_stance.TAIL_FILLERS,
+        ),
         confirm_prompt=lambda text, info: _FORGET_ALL_QUESTION, handler=_handle_forget_all,
     ))
-    REGISTRY.register(Intent(name="FORGET_THIS", description="Forget the last remembered fact", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget this"], handler=_handle_forget_this))
-    REGISTRY.register(Intent(name="FORGET_TODAY", description="Clear today's episodic memory and journal", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["forget today"], handler=_handle_forget_today))
-    REGISTRY.register(Intent(name="CLEAR_RELATIONSHIP", description="Clear relationship milestone history", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["clear relationship history"], handler=_handle_clear_relationship))
-    REGISTRY.register(Intent(name="CLEAR_HABITS", description="Clear learned habits and event history", risk=Risk.MEDIUM, priority=70, category="Memory", matcher=["clear habit history"], handler=_handle_clear_habits))
+    for name, description, phrases, tail_words, question, handler in (
+        ("FORGET_THIS", "Forget the last remembered fact", ["forget this"],
+         command_stance.TAIL_FILLERS | {"fact", "one", "memory", "last"}, _FORGET_THIS_QUESTION, _handle_forget_this),
+        ("FORGET_TODAY", "Clear today's episodic memory and journal", ["forget today"],
+         command_stance.TAIL_FILLERS | {"memories", "memory", "conversation", "conversations", "log", "logs",
+                                        "session", "sessions", "stuff", "things", "data", "chat", "chats",
+                                        "history", "journal", "entries", "events", "from"},
+         _FORGET_TODAY_QUESTION, _handle_forget_today),
+        ("CLEAR_RELATIONSHIP", "Clear relationship milestone history", ["clear relationship history"],
+         command_stance.TAIL_FILLERS, _CLEAR_RELATIONSHIP_QUESTION, _handle_clear_relationship),
+        ("CLEAR_HABITS", "Clear learned habits and event history", ["clear habit history"],
+         command_stance.TAIL_FILLERS, _CLEAR_HABITS_QUESTION, _handle_clear_habits),
+    ):
+        REGISTRY.register(Intent(
+            name=name, description=description, risk=Risk.MEDIUM, priority=70, category="Memory",
+            explicit_confirmation=True, confirm_prompt=lambda text, info, q=question: q,
+            matcher=command_stance.guarded(phrases, tail_words=tail_words), handler=handler,
+        ))
     REGISTRY.register(Intent(name="EPISODIC_SUMMARY", description="Summary of recent past activities", risk=Risk.LOW, priority=60, category="Memory", matcher=["what have we done", "what did we do", "what have we been up to"], handler=_handle_episodic_summary))
 
     def _handle_focus_mode(state, text, **_kw):

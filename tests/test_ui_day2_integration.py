@@ -268,6 +268,7 @@ def test_hub_chat_displays_open_threads_deduplicates_typed_and_surfaces_continui
 
     win = NikkiAppWindow(worker=worker)
     try:
+        win.tabs.setCurrentIndex(0)
         # Continuity banner shows first-chat + yesterday's heavy day
         assert win._continuity_lbl.isVisibleTo(win) or not win._continuity_lbl.isHidden()
         assert "First chat today" in win._continuity_lbl.text()

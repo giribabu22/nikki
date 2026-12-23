@@ -1,0 +1,13 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/ui/ui_hub_shell.py	2026-12-23 17:44:55.724826600 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/ui/ui_hub_shell.py	2026-12-23 17:44:55.773211800 +0530
+@@ -430,6 +430,10 @@
+ 
+     def interview() -> QWidget:
+         bubble = _bubble(win)
++        if bubble is not None and callable(getattr(bubble, "_ensure_interview_dashboard", None)):
++            made = bubble._ensure_interview_dashboard()
++            if isinstance(made, InterviewPage):
++                return made
+         made = getattr(bubble, "_interview_dashboard", None) if bubble is not None else None
+         if isinstance(made, InterviewPage):
+             return made

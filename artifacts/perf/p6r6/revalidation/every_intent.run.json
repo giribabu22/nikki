@@ -1,0 +1,16 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "tests/test_every_intent.py",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-201933a76f1343ceb8ad75acf6700fca",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\every_intent.xml"
+  ],
+  "returncode": 0,
+  "elapsed_s": 24.4257755279541,
+  "started_epoch": 1798060424.2090752
+}

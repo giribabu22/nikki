@@ -1,0 +1,230 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/interaction/tts.py	2026-12-23 17:44:47.821208800 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/interaction/tts.py	2026-12-23 17:44:47.853852700 +0530
+@@ -672,17 +672,79 @@
+     return "omnivoice" if _HAS_OMNIVOICE else "none"
+ 
+ 
+-def _idle_unload_s() -> float:
++_kokoro_lock = threading.Lock()
++_kokoro_load_lock = threading.Lock()
++_kokoro_model: "kokoro_voice.KokoroVoice | None" = None
++_kokoro_active = 0
++_last_kokoro_use = 0.0
++_kokoro_unload_requested = False
++
++
++def kokoro_cpu_threads() -> int:
++    """Bounded intra-op CPU thread count for Kokoro ONNX Runtime sessions.
++
++    Honors NIKKI_TTS_CPU_THREADS when set to a positive integer; otherwise
++    uses a profile-aware cap so speech synthesis stays responsive without
++    saturating the machine.
++    """
++    raw = os.getenv("NIKKI_TTS_CPU_THREADS", "").strip()
++    if raw:
++        try:
++            value = int(raw)
++            if value > 0:
++                return min(value, 16)
++        except ValueError:
++            pass
++    cpus = os.cpu_count() or 2
++    half = max(1, cpus // 2)
++    cap = 2 if resources.execution_profile().name == "low" else 4
++    return min(cap, half)
++
++
++def _build_kokoro_session(path: Path):
++    """Create an ONNX Runtime CPU session for Kokoro with bounded threads."""
++    import onnxruntime as ort
++
++    opts = ort.SessionOptions()
++    opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
++    opts.inter_op_num_threads = 1
++    opts.intra_op_num_threads = kokoro_cpu_threads()
++    return ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
++
++
++def _should_prewarm_kokoro() -> bool:
++    """Skip eager Kokoro warm-up synthesis on low-profile machines unless
++    NIKKI_TTS_BACKEND=kokoro explicitly requests Kokoro."""
++    backend = os.getenv("NIKKI_TTS_BACKEND", "").strip().lower()
++    if backend == "kokoro":
++        return True
++    return resources.execution_profile().name != "low"
++
++
++def idle_unload_s() -> float:
+     """How long the voice model may sit unused before it is dropped from
+-    memory (it reloads on her next line); 0 = never. NIKKI_VOICE_UNLOAD_MINUTES
+-    sets it; by default 5 minutes on a low-memory machine, 20 on a middling
+-    one, and never where there is RAM to spare."""
++    memory (it reloads on her next line); 0 = never. NIKKI_TTS_IDLE_UNLOAD_S
++    (seconds) wins over NIKKI_VOICE_UNLOAD_MINUTES (minutes); by default
++    5 minutes on a low-memory machine, 20 on a middling one, and never where
++    there is RAM to spare."""
++    raw_s = os.getenv("NIKKI_TTS_IDLE_UNLOAD_S", "").strip()
++    if raw_s:
++        try:
++            return max(0.0, float(raw_s))
++        except ValueError:
++            return 0.0
+     raw = os.getenv("NIKKI_VOICE_UNLOAD_MINUTES", "").strip()
+-    try:
+-        minutes = float(raw) if raw else float(resources.pick(low=5, balanced=20, high=0))
+-    except ValueError:
+-        minutes = 0.0
+-    return max(0.0, minutes) * 60.0
++    if raw:
++        try:
++            return max(0.0, float(raw)) * 60.0
++        except ValueError:
++            return 0.0
++    minutes = {"low": 5, "balanced": 20, "high": 0}.get(resources.execution_profile().name, 20)
++    return float(minutes) * 60.0
++
++
++def _idle_unload_s() -> float:
++    return idle_unload_s()
+ 
+ 
+ def _free_voice_memory() -> None:
+@@ -697,19 +759,62 @@
+         pass
+ 
+ 
++def unload_kokoro(idle_s: float | None = None, *, force: bool = False) -> bool:
++    """Drop the cached Kokoro model if idle and not synthesizing.
++
++    Never unloads mid-synthesis. Returns True when a loaded model was
++    released, False otherwise.
++    """
++    global _kokoro_model, _last_kokoro_use, _kokoro_unload_requested
++    with _kokoro_lock:
++        if _kokoro_model is None or _kokoro_active > 0:
++            return False
++        if not force:
++            threshold = idle_unload_s() if idle_s is None else max(0.0, float(idle_s))
++            if idle_s is None and threshold <= 0:
++                return False
++            if (time.monotonic() - _last_kokoro_use) < threshold:
++                return False
++        _kokoro_model = None
++        _last_kokoro_use = 0.0
++        _kokoro_unload_requested = True
++    _free_voice_memory()
++    debug_log.log("tts", action="unload_kokoro", forced=force)
++    return True
++
++
+ def _load_kokoro(progress_cb=None) -> "kokoro_voice.KokoroVoice":
+     """Kokoro, downloading its files first if this is the first run, then
+-    warmed up with a throwaway word: the first real synthesis otherwise
+-    pays ~5 s of one-time setup (espeak, ONNX Runtime's graph)."""
++    warmed up with a throwaway word unless running on a low profile without
++    NIKKI_TTS_BACKEND=kokoro: the first real synthesis otherwise pays ~5 s
++    of one-time setup (espeak, ONNX Runtime's graph)."""
++    global _kokoro_model, _kokoro_active, _last_kokoro_use, _kokoro_unload_requested
+     if not kokoro_voice.files_present():
+         print(f"Nikki: downloading my voice (~{kokoro_voice.download_size_mb()} MB, once)...", flush=True)
+     try:
+-        model = kokoro_voice.load(progress_cb)
+-        model.generate("Hi.")
++        with _kokoro_load_lock:
++            prev_session_fn = kokoro_voice._onnx_session
++            kokoro_voice._onnx_session = _build_kokoro_session
++            try:
++                model = kokoro_voice.load(progress_cb)
++            finally:
++                kokoro_voice._onnx_session = prev_session_fn
++        if _should_prewarm_kokoro():
++            with _kokoro_lock:
++                _kokoro_active += 1
++            try:
++                model.generate("Hi.")
++            finally:
++                with _kokoro_lock:
++                    _kokoro_active = max(0, _kokoro_active - 1)
+     except kokoro_voice.KokoroUnavailable as exc:
+         raise VoiceStackUnavailable(str(exc)) from exc
+     except Exception as exc:
+         raise VoiceStackUnavailable(f"Kokoro failed ({type(exc).__name__}: {exc})") from exc
++    with _kokoro_lock:
++        _kokoro_model = model
++        _last_kokoro_use = time.monotonic()
++        _kokoro_unload_requested = False
+     print("Nikki: using the Kokoro voice", flush=True)
+     return model
+ 
+@@ -824,7 +929,7 @@
+ 
+ 
+ def _worker() -> None:
+-    global _LIGHT_VOICE, _KOKORO_VOICE
++    global _LIGHT_VOICE, _KOKORO_VOICE, _kokoro_active, _last_kokoro_use, _kokoro_unload_requested
+     try:
+         model = _load_model()
+     except VoiceStackUnavailable as exc:
+@@ -877,9 +982,13 @@
+         try:
+             item = _queue.get(timeout=idle_s) if (idle_s > 0 and model is not None) else _queue.get()
+         except queue.Empty:
++            is_kokoro = isinstance(model, kokoro_voice.KokoroVoice)
++            if is_kokoro:
++                unload_kokoro(force=True)
+             model = None
+             prompts.clear()
+-            _free_voice_memory()
++            if not is_kokoro:
++                _free_voice_memory()
+             print("Nikki: voice model unloaded after a quiet spell (it reloads when she next speaks)", flush=True)
+             continue
+         if item is None:
+@@ -895,6 +1004,12 @@
+             finally:
+                 done.set()
+             continue
++        if isinstance(model, kokoro_voice.KokoroVoice):
++            with _kokoro_lock:
++                if _kokoro_model is None or _kokoro_unload_requested:
++                    model = None
++                    prompts.clear()
++                    _kokoro_unload_requested = False
+         if model is None:
+             try:
+                 model = _load_model()
+@@ -908,6 +1023,11 @@
+         voice_name = _voice_name
+         instruct = voice_delivery.instruct_for(mood)
+         handed_off = False
++        is_kokoro = isinstance(model, kokoro_voice.KokoroVoice)
++        if is_kokoro:
++            with _kokoro_lock:
++                _kokoro_active += 1
++                _last_kokoro_use = time.monotonic()
+         try:
+             voice_prompt = _prompt_for(model, voice_name, prompts)
+             try:
+@@ -939,6 +1059,11 @@
+                     )
+                 else:
+                     raise
++            if is_kokoro:
++                with _kokoro_lock:
++                    _kokoro_active = max(0, _kokoro_active - 1)
++                    _last_kokoro_use = time.monotonic()
++                is_kokoro = False
+             if _interrupted.is_set() or _was_stopped_since(done):
+                 debug_log.log("tts", action="playback", status="skipped_interrupted", text_len=len(text))
+                 if getattr(done, "said", None) is None or done.said[1] != "":
+@@ -965,6 +1090,10 @@
+             print(f"Nikki: speech synthesis failed ({type(exc).__name__}) for {text!r}", flush=True)
+             _set_done_outcome(done, OUTCOME_FAILED, f"{type(exc).__name__}: {exc}")
+         finally:
++            if is_kokoro:
++                with _kokoro_lock:
++                    _kokoro_active = max(0, _kokoro_active - 1)
++                    _last_kokoro_use = time.monotonic()
+             if not handed_off:
+                 done.set()
+ 

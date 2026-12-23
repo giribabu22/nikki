@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -264,6 +266,13 @@ REMINDER_MIGRATIONS: tuple[str, ...] = (
 )
 
 
+MIGRATION_SETS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (MEMORY_COMPONENT, MEMORY_MIGRATIONS),
+    (WORKFLOWS_COMPONENT, WORKFLOW_MIGRATIONS),
+    (REMINDERS_COMPONENT, REMINDER_MIGRATIONS),
+)
+
+
 def default_path() -> Path:
     from nikki.core.config import DATA_DIR
 
@@ -291,9 +300,40 @@ class Database:
         except sqlite3.DatabaseError as exc:
             _log.warning("SQLite WAL unavailable (%s), retaining current journal mode", type(exc).__name__)
         self.conn.executescript(_BOOT)
+        self._snapshot_before_migrations()
         ensure_memory_schema(self)
         ensure_workflow_schema(self)
         ensure_reminder_schema(self)
+
+    def _snapshot_before_migrations(self) -> Optional[Path]:
+        """Copy an existing database aside before a newer app migrates it.
+
+        A fresh database (every component at version 0) needs no copy. A
+        schema newer than this app knows is left alone, so an older build
+        after a rollback keeps reading it. Failure to copy is logged and the
+        migration still runs: each step is its own transaction.
+        """
+        if str(self.path) == ":memory:":
+            return None
+        versions = {component: self.version(component) for component, _m in MIGRATION_SETS}
+        pending = [c for c, migrations in MIGRATION_SETS if versions[c] < len(migrations)]
+        newer = [c for c, migrations in MIGRATION_SETS if versions[c] > len(migrations)]
+        if newer:
+            _log.warning("Database schema for %s is newer than this app; leaving it as is", ", ".join(newer))
+        if not pending or not any(versions.values()):
+            return None
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        label = "-".join(f"{c}{versions[c]}" for c, _m in MIGRATION_SETS)
+        dest_dir = self.path.parent / "backups" / "db"
+        dest = dest_dir / f"{self.path.stem}-pre-migrate-{label}-{stamp}{self.path.suffix or '.db'}"
+        try:
+            self.backup_to(dest)
+            _prune_migration_snapshots(dest_dir, self.path.stem)
+            _log.info("Saved %s before migrating %s", dest.name, ", ".join(pending))
+            return dest
+        except (OSError, sqlite3.Error) as exc:
+            _log.error("Pre-migration database copy failed (%s); migrating without it", type(exc).__name__)
+            return None
 
     def close(self) -> None:
         with self.lock:
@@ -351,6 +391,119 @@ class Database:
                         conn.execute(statement)
                     self.set_version(component, target)
             return self.version(component)
+
+    def integrity_check(self, max_errors: int = 10) -> tuple[bool, str]:
+        """Run SQLite integrity check; returns ``(True, 'ok')`` when healthy."""
+        with self.lock:
+            try:
+                rows = self.conn.execute(f"PRAGMA integrity_check({max(1, int(max_errors))})").fetchall()
+            except sqlite3.DatabaseError as exc:
+                return False, type(exc).__name__
+        messages = [str(r[0]) for r in rows] if rows else ["empty"]
+        ok = len(messages) == 1 and messages[0].lower() == "ok"
+        return ok, "; ".join(messages)
+
+    def backup_to(self, dest: Path) -> Path:
+        """Create a consistent online backup of this database atomically."""
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=dest.name + ".", suffix=".bak.tmp", dir=str(dest.parent))
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            with self.lock:
+                dst_conn = sqlite3.connect(str(tmp_path), timeout=10.0)
+                try:
+                    self.conn.backup(dst_conn)
+                finally:
+                    dst_conn.close()
+            os.replace(tmp_path, dest)
+            return dest
+        except BaseException:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+
+MIGRATION_KEEP = 3
+
+
+def _prune_migration_snapshots(dest_dir: Path, stem: str, keep: int = MIGRATION_KEEP) -> None:
+    snaps = sorted(dest_dir.glob(f"{stem}-pre-migrate-*"), key=lambda p: p.stat().st_mtime)
+    for old in snaps[:-keep]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def readonly_uri(path: Path) -> str:
+    """A read-only SQLite URI that survives spaces, '#', '?', '%' and non-ASCII in the path."""
+    return Path(path).resolve().as_uri() + "?mode=ro"
+
+
+def _check_sqlite_file(path: Path) -> tuple[bool, str]:
+    conn = None
+    try:
+        conn = sqlite3.connect(readonly_uri(path), uri=True, timeout=5.0)
+        rows = conn.execute("PRAGMA integrity_check(10)").fetchall()
+    except sqlite3.DatabaseError as exc:
+        return False, type(exc).__name__
+    finally:
+        if conn is not None:
+            conn.close()
+    messages = [str(r[0]) for r in rows] if rows else ["empty"]
+    ok = len(messages) == 1 and messages[0].lower() == "ok"
+    return ok, "; ".join(messages)
+
+
+def restore_database(backup_path: Path, target_path: Path) -> tuple[Path, Optional[Path]]:
+    """Restore a verified SQLite backup onto ``target_path``.
+
+    Refuses to overwrite the target unless the backup passes
+    ``PRAGMA integrity_check``. Any existing target (and its WAL/SHM sidecars)
+    is preserved under a timestamped ``.corrupt.*`` name instead of deleted.
+    """
+    backup_path = Path(backup_path)
+    target_path = Path(target_path)
+    if not backup_path.is_file():
+        raise FileNotFoundError(f"Backup file not found: {backup_path.name}")
+    ok, detail = _check_sqlite_file(backup_path)
+    if not ok:
+        raise ValueError(f"Backup failed integrity check ({detail}); target untouched.")
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=target_path.name + ".", suffix=".restore.tmp", dir=str(target_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    preserved: Optional[Path] = None
+    try:
+        shutil.copy2(backup_path, tmp_path)
+        if target_path.exists():
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            preserved = target_path.with_name(f"{target_path.name}.corrupt.{stamp}")
+            counter = 1
+            while preserved.exists():
+                preserved = target_path.with_name(f"{target_path.name}.corrupt.{stamp}.{counter}")
+                counter += 1
+            os.replace(target_path, preserved)
+            for suffix in ("-wal", "-shm"):
+                sidecar = target_path.with_name(target_path.name + suffix)
+                if sidecar.exists():
+                    try:
+                        os.replace(sidecar, preserved.with_name(preserved.name + suffix))
+                    except OSError:
+                        pass
+        os.replace(tmp_path, target_path)
+        return target_path, preserved
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _statements(script: str) -> list[str]:

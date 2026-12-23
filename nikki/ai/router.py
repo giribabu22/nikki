@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 from typing import Iterable, NamedTuple, Optional
 
-from nikki.ai import local_brain, ollama_manager, smol_brain
+from nikki.ai import local_brain, smol_brain
+from nikki.core import resources
 
 
 class Endpoint(NamedTuple):
@@ -14,24 +16,27 @@ class Endpoint(NamedTuple):
 
 ROLES = ("chat", "tools", "work", "research", "cloud")
 
-_KEEP_ALIVE = {
-    "chat": "30m",
-    "tools": "5m",
-    "work": "5m",
-    "research": "5m",
-}
-
 
 def is_smol(endpoint: Endpoint) -> bool:
     return smol_brain.is_endpoint(endpoint.base_url) and endpoint.model == smol_brain.model_id()
 
 
 def one_model_limit() -> bool:
-    return ollama_manager.low_memory()
+    forced = os.getenv("NIKKI_LOW_MEMORY", "").strip().lower()
+    if forced in ("1", "true", "yes", "on"):
+        return True
+    if forced in ("0", "false", "no", "off"):
+        return False
+    return resources.execution_profile().max_loaded_models == 1
 
 
 def keep_alive_for(role: str) -> str:
-    return _KEEP_ALIVE.get(role, "5m")
+    prof = resources.execution_profile()
+    if role == "chat":
+        return prof.chat_keep_alive
+    if role in ("tools", "work", "research"):
+        return prof.tools_keep_alive
+    return "5m"
 
 
 def cloud_escalation_allowed() -> bool:

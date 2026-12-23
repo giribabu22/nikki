@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -308,7 +309,16 @@ def _send_home_message(win) -> None:
 def _run_action(win, key: str) -> None:
     action = win._home_cards[key].action
     if action == "turn_on":
-        permissions.set_permission("mic_access" if key == "mic" else "camera_access", True)
+        perm_key = "mic_access" if key == "mic" else "camera_access"
+        try:
+            permissions.set_permission(perm_key, True)
+        except OSError as exc:
+            QMessageBox.warning(
+                win,
+                "Couldn't save permission",
+                f"Nikki could not save that permission change ({type(exc).__name__}). Please try again.",
+            )
+            return
         refresh_home(win)
     elif action == "windows":
         windows_privacy.open_settings(windows_privacy.MICROPHONE if key == "mic" else windows_privacy.CAMERA)
@@ -430,6 +440,10 @@ def _add_window_pages(win) -> None:
 
     def interview() -> QWidget:
         bubble = _bubble(win)
+        if bubble is not None and callable(getattr(bubble, "_ensure_interview_dashboard", None)):
+            made = bubble._ensure_interview_dashboard()
+            if isinstance(made, InterviewPage):
+                return made
         made = getattr(bubble, "_interview_dashboard", None) if bubble is not None else None
         if isinstance(made, InterviewPage):
             return made

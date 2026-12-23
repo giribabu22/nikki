@@ -31,8 +31,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
-Source: "..\dist\Nikki_App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".browser_profile-agent,.browser_profile-agent\*,portable.txt,Launch_Nikki.bat,Launch_App_Hub.bat,data,data\*,.browser_profile,.browser_profile\*"
+Source: "..\dist\Nikki_App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".env,.env.local,.env.*.local,.env.*.tmp,.env.bak,\.browser_profile-agent,\.browser_profile-agent\*,\portable.txt,\Launch_Nikki.bat,\Launch_App_Hub.bat,\data,\data\*,\.browser_profile,\.browser_profile\*"
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

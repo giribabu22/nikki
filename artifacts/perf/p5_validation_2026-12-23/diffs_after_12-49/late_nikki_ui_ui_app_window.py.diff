@@ -1,0 +1,748 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/ui/ui_app_window.py	2026-12-23 17:44:53.872431800 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/ui/ui_app_window.py	2026-12-23 17:44:53.918133800 +0530
+@@ -377,6 +377,7 @@
+         self._tab_level_meter = None
+ 
+         self._last_spoken_text = ""
++        self._last_speech_status = "idle"
+         self._pending_typed_echo: list[str] = []
+         self._screen_live = False
+         self._screen_source = ""
+@@ -496,13 +497,14 @@
+         root_layout.addLayout(header)
+ 
+         self.tabs = QTabWidget()
+-        self.tabs.addTab(self._build_assistant_tab(pal), "💬 Chat")
+-        self.tabs.addTab(self._build_devices_tab(pal), "🎛️ Devices")
+-        self.tabs.addTab(self._build_models_tab(pal), "🧠 AI Brain")
+-        self.tabs.addTab(self._scrolled(self._build_settings_tab(pal)), "⚙️ Settings")
++        self.tabs.addTab(ui_hub_shell.LazyPage(lambda: self._build_chat_page(pal), tighten=True), "💬 Chat")
++        self.tabs.addTab(ui_hub_shell.LazyPage(lambda: self._build_devices_page(pal), tighten=True), "🎛️ Devices")
++        self.tabs.addTab(ui_hub_shell.LazyPage(lambda: self._build_models_page(pal), tighten=True), "🧠 AI Brain")
++        self.tabs.addTab(ui_hub_shell.LazyPage(lambda: self._build_settings_page(pal), tighten=True), "⚙️ Settings")
+         self.tabs.addTab(ui_hub_shell.LazyPage(lambda: ui_hub_help.build(self), tighten=True), "Help")
+         root_layout.addWidget(self.tabs)
+         ui_hub_shell.apply_shell(self)
++        self._stashed_settings_menu_widget = self._detach_pending_settings_menu()
+         self._screen_notice = QLabel("Screen: Idle (private)")
+         self._screen_notice.setObjectName("screenVisibilityNotice")
+         self._screen_notice.setTextFormat(Qt.PlainText)
+@@ -545,7 +547,10 @@
+         return scroll
+ 
+     def _refresh_windows_privacy(self) -> None:
+-        for device, (lbl, fix_btn) in self._win_privacy_rows.items():
++        rows = getattr(self, "_win_privacy_rows", None)
++        if not rows:
++            return
++        for device, (lbl, fix_btn) in rows.items():
+             state = windows_privacy.status(device)
+             ok = state in (windows_privacy.ALLOWED, windows_privacy.UNKNOWN)
+             lbl.setText(windows_privacy.explain(device, state))
+@@ -553,14 +558,17 @@
+             fix_btn.setVisible(not ok)
+ 
+     def _refresh_speaker_devices(self) -> None:
++        combo = getattr(self, "_speaker_combo", None)
++        if combo is None:
++            return
+         current = os.getenv("NIKKI_SPEAKER", "").strip()
+-        self._speaker_combo.blockSignals(True)
+-        self._speaker_combo.clear()
+-        self._speaker_combo.addItem("Windows default speaker", "")
++        combo.blockSignals(True)
++        combo.clear()
++        combo.addItem("Windows default speaker", "")
+         for _index, name in tts.list_speakers():
+-            self._speaker_combo.addItem(name, name)
+-        self._speaker_combo.setCurrentIndex(max(self._speaker_combo.findData(current), 0))
+-        self._speaker_combo.blockSignals(False)
++            combo.addItem(name, name)
++        combo.setCurrentIndex(max(combo.findData(current), 0))
++        combo.blockSignals(False)
+ 
+     def _on_speaker_changed(self, _index: int) -> None:
+         name = self._speaker_combo.currentData() or ""
+@@ -573,6 +581,69 @@
+         dlg.exec()
+         self._check_all_model_statuses()
+ 
++    def _detach_pending_settings_menu(self) -> QWidget | None:
++        """If ui_hub_shell._add_menu_pages injected menu rows into the unbuilt
++        Settings LazyPage wrapper, park them in a hidden holder until Settings
++        builds so they end up inside the scrollable Settings body without
++        dangling QAction signal connections."""
++        holder = self.tabs.widget(ui_hub_shell.SETTINGS_INDEX)
++        if not isinstance(holder, ui_hub_shell.LazyPage):
++            return None
++        layout = holder.layout()
++        if layout is None or layout.count() == 0:
++            return None
++        item = layout.takeAt(0)
++        if item is None:
++            return None
++        parked = QWidget(self)
++        parked.setVisible(False)
++        if item.layout() is not None:
++            item.layout().setParent(None)
++            parked.setLayout(item.layout())
++        elif item.widget() is not None:
++            box = QVBoxLayout(parked)
++            box.setContentsMargins(0, 0, 0, 0)
++            box.addWidget(item.widget())
++        else:
++            return None
++        return parked
++
++    def _build_chat_page(self, pal: theme.Palette) -> QWidget:
++        page = self._build_assistant_tab(pal)
++        self._sync_switches()
++        last = getattr(self, "_last_model_statuses", None)
++        if last is not None:
++            self._apply_model_statuses(last)
++        return page
++
++    def _build_devices_page(self, pal: theme.Palette) -> QWidget:
++        page = self._build_devices_tab(pal)
++        self._refresh_mic_devices()
++        self._refresh_speaker_devices()
++        self._sync_switches()
++        return page
++
++    def _build_models_page(self, pal: theme.Palette) -> QWidget:
++        page = self._build_models_tab(pal)
++        self._sync_brain_config()
++        self._sync_stt_widgets()
++        last = getattr(self, "_last_model_statuses", None)
++        if last is not None:
++            self._apply_model_statuses(last)
++        return page
++
++    def _build_settings_page(self, pal: theme.Palette) -> QWidget:
++        tab = self._build_settings_tab(pal)
++        stashed = getattr(self, "_stashed_settings_menu_widget", None)
++        tab_layout = tab.layout() if tab is not None else None
++        if stashed is not None and tab_layout is not None:
++            self._stashed_settings_menu_widget = None
++            stashed.setVisible(True)
++            tab_layout.insertWidget(max(tab_layout.count() - 1, 0), stashed)
++        self._sync_switches()
++        self._refresh_permissions()
++        return self._scrolled(tab)
++
+     def _build_assistant_tab(self, pal: theme.Palette) -> QWidget:
+         from nikki.ui import ui_hub_chat
+ 
+@@ -901,7 +972,7 @@
+         self._send_user_message(prompt)
+ 
+     def _connect_signals(self) -> None:
+-        self.frame_ready.connect(self._cam_preview.update_frame)
++        self.frame_ready.connect(self._on_camera_frame_ready)
+         self.speech_status_changed.connect(self._on_speech_status_changed)
+         self.message_received.connect(self._append_chat_message)
+         self.mic_test_finished.connect(self._on_mic_test_done)
+@@ -990,9 +1061,29 @@
+             "Hide technical vision setup" if visible else "Show technical vision setup"
+         )
+ 
++    def _on_camera_frame_ready(self, frame: object) -> None:
++        preview = getattr(self, "_cam_preview", None)
++        if preview is not None:
++            preview.update_frame(frame)
++
+     def _sync_states_from_companion(self) -> None:
+         self._sync_switches()
++        self._sync_brain_config()
++        voice_chk = getattr(self, "_voice_interrupt_chk", None)
++        if voice_chk is not None:
++            voice_chk.blockSignals(True)
++            voice_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
++            voice_chk.blockSignals(False)
+ 
++        self._refresh_companion_status()
++        self._refresh_companion_continuity()
++        self._refresh_pending_thread()
++        self._check_all_model_statuses()
++
++    def _sync_brain_config(self) -> None:
++        provider_combo = getattr(self, "_llm_provider_combo", None)
++        if provider_combo is None:
++            return
+         current_url = os.getenv("NIKKI_LLM_BASE_URL", "").strip()
+         current_model = os.getenv("NIKKI_LLM_MODEL", "").strip()
+         current_key = keystore.get_secret("NIKKI_LLM_API_KEY") or os.getenv("NIKKI_LLM_API_KEY", "")
+@@ -1011,45 +1102,61 @@
+         else:
+             prov_idx = 0
+ 
+-        self._llm_provider_combo.blockSignals(True)
+-        self._llm_provider_combo.setCurrentIndex(prov_idx)
+-        self._llm_provider_combo.blockSignals(False)
+-        self._ollama_card.setVisible(prov_idx == 0)
+-        self._get_key_btn.setVisible(prov_idx == 2)
++        provider_combo.blockSignals(True)
++        provider_combo.setCurrentIndex(prov_idx)
++        provider_combo.blockSignals(False)
++        ollama_card = getattr(self, "_ollama_card", None)
++        if ollama_card is not None:
++            ollama_card.setVisible(prov_idx == 0)
++        get_key_btn = getattr(self, "_get_key_btn", None)
++        if get_key_btn is not None:
++            get_key_btn.setVisible(prov_idx == 2)
+ 
++        url_input = getattr(self, "_llm_url_input", None)
++        model_input = getattr(self, "_llm_model_input", None)
+         if prov_idx == 2:
+-            self._llm_url_input.setText(current_url or "https://generativelanguage.googleapis.com/v1beta/openai")
+-            self._llm_model_input.setText(current_model or "gemini-2.5-flash")
++            if url_input is not None:
++                url_input.setText(current_url or "https://generativelanguage.googleapis.com/v1beta/openai")
++            if model_input is not None:
++                model_input.setText(current_model or "gemini-2.5-flash")
+         elif prov_idx == 4:
+-            self._llm_url_input.setText(current_url or "http://127.0.0.1:9379/v1")
+-            self._llm_model_input.setText(current_model or "gemma4-e2b")
++            if url_input is not None:
++                url_input.setText(current_url or "http://127.0.0.1:9379/v1")
++            if model_input is not None:
++                model_input.setText(current_model or "gemma4-e2b")
+         elif prov_idx == 1:
+-            self._llm_url_input.setText(current_url or "http://127.0.0.1:1234/v1")
+-            self._llm_model_input.setText(current_model or "local-model")
+-        else:
+-            self._llm_url_input.setText(current_url or "http://127.0.0.1:11434/v1")
+-            self._llm_model_input.setText(current_model or "llama3.2:3b")
+-
+-        if current_key:
+-            self._api_key_input.setText(current_key)
++            if url_input is not None:
++                url_input.setText(current_url or "http://127.0.0.1:1234/v1")
++            if model_input is not None:
++                model_input.setText(current_model or "local-model")
++        else:
++            if url_input is not None:
++                url_input.setText(current_url or "http://127.0.0.1:11434/v1")
++            if model_input is not None:
++                model_input.setText(current_model or "llama3.2:3b")
++
++        api_key_input = getattr(self, "_api_key_input", None)
++        if current_key and api_key_input is not None:
++            api_key_input.setText(current_key)
++
++        backend_combo = getattr(self, "_llm_backend_combo", None)
++        if backend_combo is not None:
++            b_idx = backend_combo.findData(current_backend)
++            backend_combo.setCurrentIndex(b_idx if b_idx >= 0 else 0)
++        resp_combo = getattr(self, "_response_length_combo", None)
++        if resp_combo is not None:
++            cur_len = os.getenv("NIKKI_RESPONSE_LENGTH", "short").strip().lower()
++            r_idx = resp_combo.findData(cur_len)
++            resp_combo.setCurrentIndex(r_idx if r_idx >= 0 else 0)
++
++        embed_chk = getattr(self, "_embed_recall_chk", None)
++        if embed_chk is not None:
++            embed_chk.blockSignals(True)
++            embed_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
++            embed_chk.blockSignals(False)
+ 
+-        b_idx = self._llm_backend_combo.findData(current_backend)
+-        self._llm_backend_combo.setCurrentIndex(b_idx if b_idx >= 0 else 0)
+-        cur_len = os.getenv("NIKKI_RESPONSE_LENGTH", "short").strip().lower()
+-        r_idx = self._response_length_combo.findData(cur_len)
+-        self._response_length_combo.setCurrentIndex(r_idx if r_idx >= 0 else 0)
+-
+-        self._embed_recall_chk.blockSignals(True)
+-        self._embed_recall_chk.setChecked(os.getenv("NIKKI_EMBED_RECALL", "false").strip().lower() == "true")
+-        self._embed_recall_chk.blockSignals(False)
+-        self._voice_interrupt_chk.blockSignals(True)
+-        self._voice_interrupt_chk.setChecked(settings.get_bool("NIKKI_VOICE_INTERRUPT"))
+-        self._voice_interrupt_chk.blockSignals(False)
+-
+-        self._refresh_companion_status()
+-        self._refresh_companion_continuity()
+-        self._refresh_pending_thread()
+-        self._check_all_model_statuses()
++        if hasattr(self, "_advanced_chk") and hasattr(self, "_advanced_widgets") and hasattr(self, "_builtin_brain_widgets"):
++            self._apply_advanced()
+ 
+     def _on_speech_status_changed(self, status: str) -> None:
+         colors = {
+@@ -1066,7 +1173,9 @@
+             self._mic_level_timer.start(50)
+         else:
+             self._mic_level_timer.stop()
+-            self._mic_meter.setValue(0)
++            meter = getattr(self, "_mic_meter", None)
++            if meter is not None:
++                meter.setValue(0)
+         self._refresh_companion_status(status=status)
+ 
+     def _publish_bus(self, event_name: str, **payload) -> None:
+@@ -1260,6 +1369,8 @@
+         self._sync_switches()
+ 
+     def _refresh_companion_status(self, status: str | None = None) -> None:
++        if isinstance(status, str) and status:
++            self._last_speech_status = status
+         lbl = getattr(self, "_companion_mood_lbl", None)
+         if lbl is None:
+             return
+@@ -1269,8 +1380,6 @@
+         mood = raw_mood if isinstance(raw_mood, str) and raw_mood else "content"
+         raw_muted = getattr(state, "muted", False) if state is not None else False
+         muted = raw_muted is True
+-        if isinstance(status, str) and status:
+-            self._last_speech_status = status
+         raw_status = getattr(self, "_last_speech_status", "idle")
+         status_label = "Muted" if muted else {
+             "idle": "Ready",
+@@ -1430,7 +1539,9 @@
+     def _append_chat_message(self, role: str, text: str) -> None:
+         if role != "user":
+             self._last_spoken_text = text
+-        self._chat_history.add(role, str(text or ""))
++        history = getattr(self, "_chat_history", None)
++        if history is not None:
++            history.add(role, str(text or ""))
+         self._refresh_companion_continuity()
+ 
+     def _toggle_avatar_visibility(self) -> None:
+@@ -1439,14 +1550,17 @@
+         is_visible = self._bubble.isVisible()
+         new_visible = not is_visible
+         self._bubble.set_avatar_visible(new_visible)
++        info_lbl = getattr(self, "_avatar_info_lbl", None)
+         if new_visible:
+             self._avatar_toggle_btn.setText("Hide Nikki")
+-            self._avatar_info_lbl.setText("Nikki is on your desktop")
+-            self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #10b981;")
++            if info_lbl is not None:
++                info_lbl.setText("Nikki is on your desktop")
++                info_lbl.setStyleSheet("font-weight: 700; color: #10b981;")
+         else:
+             self._avatar_toggle_btn.setText("Show Nikki")
+-            self._avatar_info_lbl.setText("Nikki is hidden (only this window)")
+-            self._avatar_info_lbl.setStyleSheet("font-weight: 700; color: #f59e0b;")
++            if info_lbl is not None:
++                info_lbl.setText("Nikki is hidden (only this window)")
++                info_lbl.setStyleSheet("font-weight: 700; color: #f59e0b;")
+ 
+     def _trigger_voice_talk(self) -> None:
+         if self._worker is not None:
+@@ -1613,15 +1727,18 @@
+         self._sync_switches()
+ 
+     def _refresh_mic_devices(self) -> None:
++        combo = getattr(self, "_mic_combo", None)
++        if combo is None:
++            return
+         current = os.getenv("NIKKI_MIC", "").strip()
+-        self._mic_combo.blockSignals(True)
+-        self._mic_combo.clear()
+-        self._mic_combo.addItem("Windows default microphone", -1)
++        combo.blockSignals(True)
++        combo.clear()
++        combo.addItem("Windows default microphone", -1)
+         for idx, name in stt.list_microphones():
+-            self._mic_combo.addItem(name, idx)
+-        match = self._mic_combo.findText(current) if current else 0
+-        self._mic_combo.setCurrentIndex(max(match, 0))
+-        self._mic_combo.blockSignals(False)
++            combo.addItem(name, idx)
++        match = combo.findText(current) if current else 0
++        combo.setCurrentIndex(max(match, 0))
++        combo.blockSignals(False)
+ 
+     def _on_mic_device_changed(self, index: int) -> None:
+         dev_idx = self._mic_combo.currentData()
+@@ -1647,7 +1764,9 @@
+         if hasattr(self, "_tab_level_meter") and self._tab_level_meter is not None:
+             self._tab_level_meter.stop()
+         self._mic_level_timer.stop()
+-        self._mic_meter.setValue(0)
++        meter = getattr(self, "_mic_meter", None)
++        if meter is not None:
++            meter.setValue(0)
+ 
+     def _on_tab_changed(self, index: int) -> None:
+         if index == 3:
+@@ -1656,7 +1775,8 @@
+             self._start_mic_monitoring()
+             self._scan_cameras_once()
+         else:
+-            if not hasattr(self, "_test_mic_btn") or self._test_mic_btn.isEnabled():
++            test_btn = getattr(self, "_test_mic_btn", None)
++            if test_btn is None or test_btn.isEnabled():
+                 self._stop_mic_monitoring()
+         if index == 2:
+             self._check_all_model_statuses()
+@@ -1669,12 +1789,15 @@
+         self._sync_stt_widgets()
+ 
+     def _poll_mic_level(self) -> None:
++        meter = getattr(self, "_mic_meter", None)
++        if meter is None:
++            return
+         level = 0.0
+         if hasattr(self, "_tab_level_meter") and self._tab_level_meter is not None and self._tab_level_meter.is_running:
+             level = self._tab_level_meter.level
+         elif self._worker and hasattr(self._worker, "level_meter") and self._worker.level_meter is not None:
+             level = getattr(self._worker.level_meter, "level", 0.0)
+-        self._mic_meter.setValue(min(int(level * 100), 100))
++        meter.setValue(min(int(level * 100), 100))
+ 
+     def _on_test_microphone(self) -> None:
+         self._test_mic_btn.setEnabled(False)
+@@ -1717,13 +1840,16 @@
+             self._stop_mic_monitoring()
+ 
+     def _refresh_camera_devices(self) -> None:
++        combo = getattr(self, "_cam_combo", None)
++        if combo is None:
++            return
+         if os.environ.get("PYTEST_CURRENT_TEST"):
+             self._fill_camera_devices(camera.list_available_cameras())
+             return
+-        self._cam_combo.blockSignals(True)
+-        self._cam_combo.clear()
+-        self._cam_combo.addItem("Looking for cameras…", None)
+-        self._cam_combo.blockSignals(False)
++        combo.blockSignals(True)
++        combo.clear()
++        combo.addItem("Looking for cameras…", None)
++        combo.blockSignals(False)
+ 
+         def run() -> None:
+             try:
+@@ -1735,16 +1861,19 @@
+         threading.Thread(target=run, name="hub-cameras", daemon=True).start()
+ 
+     def _fill_camera_devices(self, cams: list) -> None:
+-        self._cam_combo.blockSignals(True)
+-        self._cam_combo.clear()
++        combo = getattr(self, "_cam_combo", None)
++        if combo is None:
++            return
++        combo.blockSignals(True)
++        combo.clear()
+         if not cams:
+-            self._cam_combo.addItem("No camera found", 0)
++            combo.addItem("No camera found", 0)
+         else:
+             for c in cams:
+-                self._cam_combo.addItem(f"{c['name']} [{c['backend']}]", c["index"])
+-        saved = self._cam_combo.findData(settings.get_int("NIKKI_CAMERA_INDEX") or 0)
+-        self._cam_combo.setCurrentIndex(max(saved, 0))
+-        self._cam_combo.blockSignals(False)
++                combo.addItem(f"{c['name']} [{c['backend']}]", c["index"])
++        saved = combo.findData(settings.get_int("NIKKI_CAMERA_INDEX") or 0)
++        combo.setCurrentIndex(max(saved, 0))
++        combo.blockSignals(False)
+ 
+     def _on_camera_device_changed(self, index: int) -> None:
+         idx = self._cam_combo.currentData()
+@@ -1805,10 +1934,14 @@
+                 pass
+             self._cam_capture = None
+         self._cam_preview_running = False
+-        from nikki.ui.ui_hub_devices import set_preview_running
+-
+-        set_preview_running(self._cam_preview_btn, False)
+-        self._cam_preview.reset_view("Camera preview is off.")
++        btn = getattr(self, "_cam_preview_btn", None)
++        if btn is not None:
++            from nikki.ui.ui_hub_devices import set_preview_running
++
++            set_preview_running(btn, False)
++        preview = getattr(self, "_cam_preview", None)
++        if preview is not None:
++            preview.reset_view("Camera preview is off.")
+ 
+     def _fetch_camera_frame(self) -> None:
+         if self._cam_capture is None or not self._cam_capture.isOpened():
+@@ -1895,14 +2028,18 @@
+             self._start_ollama_btn.setText("Try again")
+ 
+     def _on_quick_download_model(self, model_tag: str) -> None:
+-        self._btn_dl_smol.setEnabled(False)
+-        self._btn_dl_llama.setEnabled(False)
+-        self._btn_dl_qwen.setEnabled(False)
+-        self._btn_dl_deepseek.setEnabled(False)
+-        self._ollama_dl_progress.setVisible(True)
+-        self._ollama_dl_progress.setValue(5)
+-        self._ollama_dl_status_lbl.setVisible(True)
+-        self._ollama_dl_status_lbl.setText(f"Connecting to Ollama to download '{model_tag}'...")
++        for attr in ("_btn_dl_smol", "_btn_dl_llama", "_btn_dl_qwen", "_btn_dl_deepseek"):
++            btn = getattr(self, attr, None)
++            if btn is not None:
++                btn.setEnabled(False)
++        progress = getattr(self, "_ollama_dl_progress", None)
++        if progress is not None:
++            progress.setVisible(True)
++            progress.setValue(5)
++        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
++        if status_lbl is not None:
++            status_lbl.setVisible(True)
++            status_lbl.setText(f"Connecting to Ollama to download '{model_tag}'...")
+ 
+         def _do_pull():
+             def _cb(pct, status_text):
+@@ -1919,21 +2056,31 @@
+         threading.Thread(target=_do_pull, daemon=True).start()
+ 
+     def _on_ollama_pull_progress(self, pct: int, status_text: str) -> None:
+-        self._ollama_dl_progress.setValue(pct)
+-        self._ollama_dl_status_lbl.setText(status_text)
++        progress = getattr(self, "_ollama_dl_progress", None)
++        if progress is not None:
++            progress.setValue(pct)
++        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
++        if status_lbl is not None:
++            status_lbl.setText(status_text)
+ 
+     def _on_ollama_pull_finished(self, ok: bool, msg: str) -> None:
+-        self._btn_dl_smol.setEnabled(True)
+-        self._btn_dl_llama.setEnabled(True)
+-        self._btn_dl_qwen.setEnabled(True)
+-        self._btn_dl_deepseek.setEnabled(True)
+-        self._ollama_dl_progress.setVisible(False)
+-        self._ollama_dl_status_lbl.setVisible(False)
++        for attr in ("_btn_dl_smol", "_btn_dl_llama", "_btn_dl_qwen", "_btn_dl_deepseek"):
++            btn = getattr(self, attr, None)
++            if btn is not None:
++                btn.setEnabled(True)
++        progress = getattr(self, "_ollama_dl_progress", None)
++        if progress is not None:
++            progress.setVisible(False)
++        status_lbl = getattr(self, "_ollama_dl_status_lbl", None)
++        if status_lbl is not None:
++            status_lbl.setVisible(False)
+ 
+         if ok:
+             tag = msg.split(": ", 1)[0].strip()
+-            self._llm_model_input.setText(tag)
+-            self._on_save_llm_config()
++            model_input = getattr(self, "_llm_model_input", None)
++            if model_input is not None:
++                model_input.setText(tag)
++                self._on_save_llm_config()
+             QMessageBox.information(
+                 self,
+                 "Model Ready",
+@@ -1988,82 +2135,108 @@
+         return found
+ 
+     def _apply_model_statuses(self, found: dict) -> None:
++        self._last_model_statuses = dict(found)
+         voice = found.get("voice")
+         label_map = {"kokoro": "natural voice", "omnivoice": "studio voice", "light": "basic Windows voice"}
+-        if voice is None:
+-            self._tts_status_lbl.setText("Not downloaded / Offline fallback")
+-        elif voice[0] and voice[1] in label_map:
+-            self._tts_status_lbl.setText(f"✓ Voice ready ({label_map[voice[1]]})")
+-            self._tts_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+-        else:
+-            self._tts_status_lbl.setText("Voice weights not downloaded (Windows fallback active)")
+-            self._tts_status_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
++        tts_lbl = getattr(self, "_tts_status_lbl", None)
++        if tts_lbl is not None:
++            if voice is None:
++                tts_lbl.setText("Not downloaded / Offline fallback")
++            elif voice[0] and voice[1] in label_map:
++                tts_lbl.setText(f"✓ Voice ready ({label_map[voice[1]]})")
++                tts_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
++            else:
++                tts_lbl.setText("Voice weights not downloaded (Windows fallback active)")
++                tts_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+ 
+         embed = found.get("embed")
+-        if embed is None:
+-            self._embed_status_lbl.setText("Offline hashed recall active")
+-        elif embed:
+-            self._embed_status_lbl.setText("✓ Memory ready")
+-            self._embed_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+-            self._embed_download_btn.setText("✓ Installed")
+-        else:
+-            self._embed_status_lbl.setText("Not downloaded yet (optional, ~87 MB)")
+-            self._embed_status_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+-            self._embed_download_btn.setText("📥 Download memory model (~87 MB)")
++        embed_lbl = getattr(self, "_embed_status_lbl", None)
++        embed_btn = getattr(self, "_embed_download_btn", None)
++        if embed_lbl is not None:
++            if embed is None:
++                embed_lbl.setText("Offline hashed recall active")
++            elif embed:
++                embed_lbl.setText("✓ Memory ready")
++                embed_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
++                if embed_btn is not None:
++                    embed_btn.setText("✓ Installed")
++            else:
++                embed_lbl.setText("Not downloaded yet (optional, ~87 MB)")
++                embed_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
++                if embed_btn is not None:
++                    embed_btn.setText("📥 Download memory model (~87 MB)")
+ 
+         stt_ready = found.get("stt")
+-        if stt_ready is None:
+-            self._stt_status_lbl.setText("Offline")
+-        elif stt_ready:
+-            self._stt_status_lbl.setText("✓ Speech recognition ready")
+-            self._stt_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+-        else:
+-            self._stt_status_lbl.setText("Model downloading or uninitialized")
+-            self._stt_status_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
++        stt_lbl = getattr(self, "_stt_status_lbl", None)
++        if stt_lbl is not None:
++            if stt_ready is None:
++                stt_lbl.setText("Offline")
++            elif stt_ready:
++                stt_lbl.setText("✓ Speech recognition ready")
++                stt_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
++            else:
++                stt_lbl.setText("Model downloading or uninitialized")
++                stt_lbl.setStyleSheet("color: #f59e0b; font-weight: 600;")
+ 
+-        if found.get("local_brain"):
+-            self._local_brain_status_lbl.setText("✓ Built-in brain is running")
+-            self._local_brain_status_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
+-            self._toggle_local_brain_btn.setText("Stop built-in brain")
+-        else:
+-            self._local_brain_status_lbl.setText("Built-in brain: off")
+-            self._local_brain_status_lbl.setStyleSheet("color: #64748b;")
+-            self._toggle_local_brain_btn.setText("Start built-in brain")
++        local_lbl = getattr(self, "_local_brain_status_lbl", None)
++        local_btn = getattr(self, "_toggle_local_brain_btn", None)
++        if local_lbl is not None:
++            if found.get("local_brain"):
++                local_lbl.setText("✓ Built-in brain is running")
++                local_lbl.setStyleSheet("color: #10b981; font-weight: 600;")
++                if local_btn is not None:
++                    local_btn.setText("Stop built-in brain")
++            else:
++                local_lbl.setText("Built-in brain: off")
++                local_lbl.setStyleSheet("color: #64748b;")
++                if local_btn is not None:
++                    local_btn.setText("Start built-in brain")
+ 
+         cur_url = os.getenv("NIKKI_LLM_BASE_URL", "")
+         cur_model = os.getenv("NIKKI_LLM_MODEL", "")
++        brain_lbl = getattr(self, "_brain_status_lbl", None)
++        overview_lbl = getattr(self, "_hub_overview_lbl", None)
++        header_pill = getattr(self, "_header_brain_pill", None)
+ 
+         if found.get("ollama") and ("11434" in cur_url or not cur_url):
+-            self._brain_status_lbl.setText(f"AI brain: Local Ollama ({cur_model or 'Connected'})")
+-            self._brain_status_lbl.setStyleSheet("color: #10b981;")
+-            self._hub_overview_lbl.setText(f"Connected to Ollama on this PC ({cur_model or 'llama3.2'}). Fully private.")
+-            self._hub_overview_lbl.setStyleSheet("color: #10b981;")
+-            if hasattr(self, "_header_brain_pill"):
+-                self._header_brain_pill.setText(f"Local: {cur_model or 'llama3.2'}")
++            if brain_lbl is not None:
++                brain_lbl.setText(f"AI brain: Local Ollama ({cur_model or 'Connected'})")
++                brain_lbl.setStyleSheet("color: #10b981;")
++            if overview_lbl is not None:
++                overview_lbl.setText(f"Connected to Ollama on this PC ({cur_model or 'llama3.2'}). Fully private.")
++                overview_lbl.setStyleSheet("color: #10b981;")
++            if header_pill is not None:
++                header_pill.setText(f"Local: {cur_model or 'llama3.2'}")
+                 self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+         elif found.get("local_brain"):
+-            self._brain_status_lbl.setText("AI brain: built-in brain")
+-            self._brain_status_lbl.setStyleSheet("color: #10b981;")
+-            self._hub_overview_lbl.setText("Using the built-in brain on this PC. Fully private.")
+-            self._hub_overview_lbl.setStyleSheet("color: #10b981;")
+-            if hasattr(self, "_header_brain_pill"):
+-                self._header_brain_pill.setText("Built-in brain")
++            if brain_lbl is not None:
++                brain_lbl.setText("AI brain: built-in brain")
++                brain_lbl.setStyleSheet("color: #10b981;")
++            if overview_lbl is not None:
++                overview_lbl.setText("Using the built-in brain on this PC. Fully private.")
++                overview_lbl.setStyleSheet("color: #10b981;")
++            if header_pill is not None:
++                header_pill.setText("Built-in brain")
+                 self._style_brain_pill("QPushButton { background: #064e3b; color: #6ee7b7; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #10b981; }")
+         elif found.get("llm"):
+-            self._brain_status_lbl.setText("AI brain: cloud API")
+-            self._brain_status_lbl.setStyleSheet("color: #38bdf8;")
+-            self._hub_overview_lbl.setText("Using a cloud AI with your API key.")
+-            self._hub_overview_lbl.setStyleSheet("color: #38bdf8;")
+-            if hasattr(self, "_header_brain_pill"):
+-                self._header_brain_pill.setText("Cloud API")
++            if brain_lbl is not None:
++                brain_lbl.setText("AI brain: cloud API")
++                brain_lbl.setStyleSheet("color: #38bdf8;")
++            if overview_lbl is not None:
++                overview_lbl.setText("Using a cloud AI with your API key.")
++                overview_lbl.setStyleSheet("color: #38bdf8;")
++            if header_pill is not None:
++                header_pill.setText("Cloud API")
+                 self._style_brain_pill("QPushButton { background: #0c4a6e; color: #7dd3fc; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #0284c7; }")
+         else:
+-            self._brain_status_lbl.setText("AI brain: off. Set one up on the AI Brain page.")
+-            self._brain_status_lbl.setStyleSheet("color: #f59e0b;")
+-            self._hub_overview_lbl.setText("No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
+-            self._hub_overview_lbl.setStyleSheet("color: #f59e0b;")
+-            if hasattr(self, "_header_brain_pill"):
+-                self._header_brain_pill.setText("Basic mode")
++            if brain_lbl is not None:
++                brain_lbl.setText("AI brain: off. Set one up on the AI Brain page.")
++                brain_lbl.setStyleSheet("color: #f59e0b;")
++            if overview_lbl is not None:
++                overview_lbl.setText("No AI brain connected: basic mode. Commands work, free chat doesn't. Start Ollama or add an API key below.")
++                overview_lbl.setStyleSheet("color: #f59e0b;")
++            if header_pill is not None:
++                header_pill.setText("Basic mode")
+                 self._style_brain_pill("QPushButton { background: #451a03; color: #fcd34d; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 12px; border: 1px solid #f59e0b; }")
+ 
+     def _style_brain_pill(self, css: str) -> None:
+@@ -2450,20 +2623,26 @@
+             self._refresh_permissions()
+ 
+     def _refresh_permissions(self) -> None:
++        chks = getattr(self, "_perm_chks", None)
++        if not chks:
++            return
+         current = permissions.get_all_permissions()
+-        for key, chk in self._perm_chks.items():
++        for key, chk in chks.items():
+             with QSignalBlocker(chk):
+                 chk.setChecked(current.get(key, False))
+         self._refresh_lookup_status()
+ 
+     def _refresh_lookup_status(self) -> None:
++        row = getattr(self, "_lookup_row", None)
++        if row is None:
++            return
+         if not permissions.lookup_allowed():
+             status = "Off. Weather is unavailable until you turn on online lookups."
+         elif not config.home_location().strip():
+             status = "On. For automatic weather, save Your city above. You can also ask for a specific city."
+         else:
+             status = "On. Weather can use your saved city."
+-        self._lookup_row.sub.setText(status + " " + permissions.PERMISSION_METADATA["network_lookup"]["description"])
++        row.sub.setText(status + " " + permissions.PERMISSION_METADATA["network_lookup"]["description"])
+ 
+     def _refresh_device_lists(self) -> None:
+         self._refresh_mic_devices()
+@@ -2473,7 +2652,7 @@
+             self._scan_cameras_once()
+ 
+     def _scan_cameras_once(self) -> None:
+-        if getattr(self, "_camera_scan_pending", False):
++        if getattr(self, "_camera_scan_pending", False) and getattr(self, "_cam_combo", None) is not None:
+             self._camera_scan_pending = False
+             self._refresh_camera_devices()
+ 
+@@ -2495,7 +2674,9 @@
+                 NikkiAppWindow._instance = None
+             event.accept()
+             return
+-        if self._tray_close_chk.isChecked():
++        tray_chk = getattr(self, "_tray_close_chk", None)
++        close_to_tray = tray_chk.isChecked() if tray_chk is not None else settings.get_bool("NIKKI_CLOSE_TO_TRAY")
++        if close_to_tray:
+             event.ignore()
+             self.hide()
+         else:

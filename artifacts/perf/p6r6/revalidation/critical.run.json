@@ -1,0 +1,24 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "tests/test_p6r2_security_hardening.py",
+    "tests/test_p6r3_reliability_recovery.py",
+    "tests/test_p6r4_lazy_api_guard.py",
+    "tests/test_planner_shortlist.py",
+    "tests/test_router_shortlist.py",
+    "tests/test_reminder_durability.py",
+    "tests/test_memory_sqlite_migration.py",
+    "tests/test_voice_lifecycle_r7.py",
+    "tests/test_p4r6_approval_lifecycle.py",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-f1ae227a120d4a2eaa92949e1576e708",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\critical.xml"
+  ],
+  "returncode": 0,
+  "elapsed_s": 14.122801542282104,
+  "started_epoch": 1798060613.7597334
+}

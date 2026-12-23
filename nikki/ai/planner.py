@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -904,6 +905,186 @@ def _select_static_tools(user_query: str) -> list[dict]:
     return [t for t in pool if t["function"]["name"] in wanted]
 
 
+_SHORTLIST_DEFAULT_LIMIT = 16
+_SHORTLIST_MIN_LIMIT = 6
+_SHORTLIST_CATCH_ALLS = frozenset({"run_task", "run_web_task", "use_skill"})
+_SHORTLIST_HELPERS = frozenset({"ask_user", "propose_later"})
+_SHORTLIST_RARE_WORD_TOOLS = 2
+_SHORTLIST_CORE_TOOLS = _SHORTLIST_HELPERS | _SHORTLIST_CATCH_ALLS
+_SHORTLIST_DISABLE_VALUES = frozenset({"0", "false", "no", "off"})
+_SHORTLIST_WORD_RE = re.compile(r"[a-z0-9]+")
+_SHORTLIST_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "do",
+    "does", "for", "from", "get", "go", "have", "hey", "how", "i", "in", "is",
+    "it", "let", "me", "my", "nikki", "of", "on", "or", "please", "she", "should",
+    "show", "some", "tell", "that", "the", "this", "to", "up", "us", "want",
+    "what", "whats", "where", "which", "who", "will", "with", "would", "you", "your",
+})
+
+
+def _shortlist_enabled() -> bool:
+    raw = os.environ.get("NIKKI_PLANNER_SHORTLIST", "true").strip().lower()
+    return raw not in _SHORTLIST_DISABLE_VALUES
+
+
+def _shortlist_limit(limit: int | None) -> int:
+    if limit is not None:
+        return max(_SHORTLIST_MIN_LIMIT, int(limit))
+    raw = os.environ.get("NIKKI_PLANNER_SHORTLIST_LIMIT", "").strip()
+    if raw:
+        try:
+            return max(_SHORTLIST_MIN_LIMIT, int(raw))
+        except ValueError:
+            pass
+    return _SHORTLIST_DEFAULT_LIMIT
+
+
+def _shortlist_stem(token: str) -> str:
+    if len(token) > 3 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def _shortlist_tokens(text: str) -> set[str]:
+    out: set[str] = set()
+    for word in _SHORTLIST_WORD_RE.findall((text or "").lower()):
+        out.add(word)
+        out.add(_shortlist_stem(word))
+    return out
+
+
+def _shortlist_query_tokens(user_query: str) -> list[tuple[str, str]]:
+    normalized = (user_query or "").lower().replace("to-do", "todo")
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for word in _SHORTLIST_WORD_RE.findall(normalized):
+        if len(word) < 2 or word in _SHORTLIST_STOPWORDS:
+            continue
+        stemmed = _shortlist_stem(word)
+        if stemmed in _SHORTLIST_STOPWORDS or stemmed in seen:
+            continue
+        seen.add(stemmed)
+        out.append((word, stemmed))
+    return out
+
+
+def _shortlist_score_tool(query_tokens: list[tuple[str, str]], tool: dict) -> int:
+    fn = tool.get("function") or {}
+    name = str(fn.get("name") or "")
+    desc = str(fn.get("description") or "")
+    params = (fn.get("parameters") or {}).get("properties") or {}
+    name_tokens = _shortlist_tokens(name.replace("_", " "))
+    desc_tokens = _shortlist_tokens(desc)
+    param_tokens: set[str] = set()
+    if isinstance(params, dict):
+        for key, spec in params.items():
+            param_tokens.update(_shortlist_tokens(str(key).replace("_", " ")))
+            if isinstance(spec, dict):
+                for val in spec.get("enum") or ():
+                    param_tokens.update(_shortlist_tokens(str(val).replace("_", " ")))
+    score = 0
+    for word, stemmed in query_tokens:
+        if word in name_tokens or stemmed in name_tokens:
+            score += 6
+        elif len(stemmed) >= 5 and any(
+            stemmed in nt or (len(nt) >= 5 and nt in stemmed) for nt in name_tokens
+        ):
+            score += 4
+        elif word in param_tokens or stemmed in param_tokens:
+            score += 3
+        elif word in desc_tokens or stemmed in desc_tokens:
+            score += 2
+        elif len(stemmed) >= 5 and any(stemmed in dt for dt in desc_tokens):
+            score += 1
+    return score
+
+
+def _shortlist_names_tool(query_tokens: list[tuple[str, str]], tool: dict) -> bool:
+    fn = tool.get("function") or {}
+    name_tokens = _shortlist_tokens(str(fn.get("name") or "").replace("_", " "))
+    params = (fn.get("parameters") or {}).get("properties") or {}
+    param_tokens: set[str] = set()
+    if isinstance(params, dict):
+        for key, spec in params.items():
+            param_tokens.update(_shortlist_tokens(str(key).replace("_", " ")))
+            if isinstance(spec, dict):
+                for val in spec.get("enum") or ():
+                    param_tokens.update(_shortlist_tokens(str(val).replace("_", " ")))
+    for word, stemmed in query_tokens:
+        if word in name_tokens or stemmed in name_tokens or word in param_tokens or stemmed in param_tokens:
+            return True
+        if len(stemmed) >= 5 and any(stemmed in nt or (len(nt) >= 5 and nt in stemmed) for nt in name_tokens):
+            return True
+    return False
+
+
+def _shortlist_every_clause_named(user_query: str, tools: list[dict]) -> bool:
+    from nikki.ai.request_router import request_clauses
+
+    catch_alls = [t for t in tools if str((t.get("function") or {}).get("name") or "") in _SHORTLIST_CATCH_ALLS]
+    seen: dict[str, int] = {}
+    for t in tools:
+        for tok in _shortlist_tokens(str((t.get("function") or {}).get("description") or "")):
+            seen[tok] = seen.get(tok, 0) + 1
+    rare = {tok for tok, count in seen.items() if count <= _SHORTLIST_RARE_WORD_TOOLS and len(tok) >= 3}
+    for clause in request_clauses(user_query.lower().replace("to-do", "todo")):
+        tokens = _shortlist_query_tokens(clause)
+        if not tokens:
+            continue
+        if any(word in rare or stemmed in rare for word, stemmed in tokens):
+            continue
+        if any(_shortlist_names_tool(tokens, t) for t in tools):
+            continue
+        if any(_shortlist_score_tool(tokens, t) > 0 for t in catch_alls):
+            continue
+        return False
+    return True
+
+
+def _shortlist_tools(user_query: str, tools: list[dict], *, limit: int | None = None) -> list[dict]:
+    """Deterministically narrow permitted planner tools for a turn, keeping
+    byte-stable original order. Narrows only when every ask in the message
+    names a tool (by its name or parameter words); otherwise the full list,
+    since words in descriptions alone miss paraphrases. A narrowed list is
+    filled up to the limit in the tools' own order, so a scorer miss cannot
+    take away the everyday actions listed first."""
+    if not _shortlist_enabled():
+        return tools
+    cap = _shortlist_limit(limit)
+    if not (user_query or "").strip() or len(tools) <= cap:
+        return tools
+    query_tokens = _shortlist_query_tokens(user_query)
+    if not query_tokens:
+        return tools
+    scored = [
+        (idx, str((t.get("function") or {}).get("name") or ""), _shortlist_score_tool(query_tokens, t))
+        for idx, t in enumerate(tools)
+    ]
+    if not any(sc > 0 and name not in _SHORTLIST_HELPERS for _, name, sc in scored):
+        return tools
+    if not _shortlist_every_clause_named(user_query, tools):
+        return tools
+    chosen: set[int] = set()
+    for idx, name, _ in scored:
+        if name in _SHORTLIST_CORE_TOOLS and len(chosen) < cap:
+            chosen.add(idx)
+    ranked = sorted(
+        ((idx, sc) for idx, _, sc in scored if idx not in chosen and sc > 0),
+        key=lambda item: (-item[1], item[0]),
+    )
+    for idx, _ in ranked:
+        if len(chosen) >= cap:
+            break
+        chosen.add(idx)
+    for idx in range(len(tools)):
+        if len(chosen) >= cap:
+            break
+        chosen.add(idx)
+    return [tools[idx] for idx in sorted(chosen)]
+
+
 def tool_definitions(user_query: str = "") -> list[dict]:
     """The tools offered to the model this turn, dynamically incorporating MCP automation tools."""
     tools = _select_static_tools(user_query)
@@ -927,7 +1108,8 @@ def tool_definitions(user_query: str = "") -> list[dict]:
                     seen.add(name)
     except Exception:
         pass
-    return _permitted(tools)
+    permitted = _permitted(tools)
+    return _shortlist_tools(user_query, permitted)
 
 
 def _permitted(tools: list[dict]) -> list[dict]:

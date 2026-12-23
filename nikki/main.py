@@ -107,6 +107,14 @@ def _dispatch_headless_subprocess() -> int | None:
             print(f"Nikki: bootstrap failed ({exc})", file=sys.stderr)
             return 1
 
+    if "--self-check" in sys.argv:
+        from nikki.core import install_check
+        return install_check.cli(sys.argv)
+
+    if "--rollback-update" in sys.argv:
+        from nikki.core import updater
+        return updater.cli(sys.argv)
+
     if "--local-brain-server" in sys.argv or ("-m" in sys.argv and "nikki.ai.local_llm_server" in sys.argv):
         from nikki.ai import local_llm_server
         args = [a for a in sys.argv[1:] if a not in ("--local-brain-server", "-u", "-m", "nikki.ai.local_llm_server")]
@@ -301,6 +309,8 @@ def wire_bus_to_local_api(bus: Any, server: Any) -> bool:
 
 def _start_local_api(bus: Any = None):
     """Start the loopback HTTP/WebSocket control API if enabled, failing gracefully."""
+    if os.environ.get("NIKKI_LOCAL_API", "true").strip().lower() in ("0", "false", "no", "off"):
+        return None
     try:
         from nikki.api.app import start_local_api
 
@@ -349,6 +359,7 @@ def main() -> None:
         from nikki.ai import local_brain
 
         app_log.setup()
+        _settle_pending_update()
         crash_reporter.get_reporter().install()
         keystore.migrate_env_key()
         keystore.migrate_env_key(name=keystore.PASSPHRASE_KEY)
@@ -357,11 +368,8 @@ def main() -> None:
         ui_splash.step("Checking your setup…", 15)
         _run_bootstrapper_if_needed()
 
-        import threading
-        threading.Thread(target=_prepare_brain, name="nikki-brain-setup", daemon=True).start()
-
         ui_splash.step("Waking up her brain…", 30)
-        local_brain.start()
+        local_brain.start_in_background()
 
         try:
             ui_splash.step("Checking your PC…", 45)
@@ -384,9 +392,13 @@ def main() -> None:
 
             _bubble_mod._wire_bus_to_local_api = _wire_with_skydive_events
 
+        from nikki.core import warmup_scheduler
+
+        warmup_scheduler.set_brain_prep_hook(_prepare_brain)
         try:
             run()
         finally:
+            warmup_scheduler.clear_brain_prep_hook()
             _stop_local_api(api_server)
             try:
                 local_brain.stop()
@@ -398,6 +410,41 @@ def main() -> None:
         _report_startup_crash(exc)
         sys.exit(1)
     os._exit(0)
+
+
+def _settle_pending_update() -> dict | None:
+    """Tell the user how an update started by the last run ended. Imports the
+    updater only when its marker exists, so normal starts pay nothing."""
+    from nikki.core import config
+
+    if not (config.DATA_DIR / "update_pending.json").is_file():
+        return None
+    from nikki.core import app_log
+    try:
+        from nikki.core import updater
+
+        result = updater.reconcile_pending_update()
+    except Exception as exc:
+        app_log.get("updater").error("Could not settle the pending update (%s)", type(exc).__name__)
+        return None
+    if not result:
+        return None
+    status = result.get("status")
+    app_log.get("updater").info("Update %s -> %s: %s", result.get("from_version"), result.get("to_version"), status)
+    try:
+        from nikki.ui import ui_toast
+
+        if status == "applied":
+            ui_toast.post(f"Nikki {result.get('to_version')} is installed",
+                          "Your settings and memories came across. A copy from before the update is kept.",
+                          "info", "green", 8000)
+        elif status == "not_applied":
+            ui_toast.post("The update didn't finish",
+                          f"Nikki {result.get('from_version')} is still installed and your data is unchanged.",
+                          "info", "orange", 10000)
+    except Exception:
+        pass
+    return result
 
 
 def _prepare_brain() -> None:

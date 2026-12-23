@@ -1,0 +1,166 @@
+diff --git a/tests/test_perception_capture_ocr.py b/tests/test_perception_capture_ocr.py
+index b9ad5229..be880b04 100644
+--- a/tests/test_perception_capture_ocr.py
++++ b/tests/test_perception_capture_ocr.py
+@@ -1,6 +1,7 @@
+ """Tests for nikki/perception/capture.py and nikki/perception/ocr.py (Phase 3)."""
+ from __future__ import annotations
+ 
++import base64
+ import io
+ import json
+ import subprocess
+@@ -200,3 +201,153 @@ def test_ocr_powershell_fallback_parses_json_boxes_and_plain_text(monkeypatch):
+     res_plain = ocr.ocr_with_boxes(img)
+     assert res_plain.text == "Plain OCR output"
+     assert res_plain.boxes == []
++
++
++def test_ocr_powershell_sends_base64_via_stdin_and_short_command(monkeypatch):
++    monkeypatch.setattr(ocr, "_recognize_in_process", lambda img: None)
++
++    captured: dict = {}
++
++    def fake_run(cmd, **kwargs):
++        captured["cmd"] = cmd
++        captured["kwargs"] = kwargs
++        return SimpleNamespace(
++            returncode=0,
++            stdout=json.dumps({"text": "Hello", "boxes": [{"text": "Hello", "x": 1, "y": 2, "w": 20, "h": 10}]}),
++            stderr="",
++        )
++
++    monkeypatch.setattr(subprocess, "run", fake_run)
++    img = Image.new("RGB", (120, 40), "white")
++    res = ocr.ocr_with_boxes(img)
++
++    cmd = captured["cmd"]
++    kwargs = captured["kwargs"]
++    assert cmd[0] == "powershell"
++    assert "-NoProfile" in cmd
++    assert "-NonInteractive" in cmd
++    assert "-Command" in cmd
++
++    script = cmd[-1]
++    assert len(script) < 4096
++    assert "[Console]::In.ReadToEnd()" in script
++
++    b64_in = kwargs["input"]
++    assert isinstance(b64_in, str) and len(b64_in) > 0
++    assert b64_in not in script
++    assert b64_in[:40] not in script
++    decoded = base64.b64decode(b64_in)
++    with Image.open(io.BytesIO(decoded)) as sent_img:
++        assert sent_img.format == "PNG"
++        assert sent_img.size == (120, 40)
++
++    assert kwargs["capture_output"] is True
++    assert kwargs["text"] is True
++    assert kwargs["encoding"] == "utf-8"
++    assert kwargs["errors"] == "replace"
++    assert kwargs["timeout"] == ocr._OCR_TIMEOUT_S
++
++    assert res.text == "Hello"
++    assert res.boxes == [ocr.OcrBox("Hello", 1, 2, 20, 10)]
++
++
++def test_ocr_powershell_nonzero_returncode_returns_empty_and_logs(monkeypatch):
++    monkeypatch.setattr(ocr, "_recognize_in_process", lambda img: None)
++    logged: list[tuple[str, dict]] = []
++    monkeypatch.setattr(ocr.debug_log, "log", lambda category, **fields: logged.append((category, fields)))
++    monkeypatch.setattr(
++        subprocess,
++        "run",
++        lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="partial", stderr="boom"),
++    )
++
++    img = Image.new("RGB", (80, 40), "white")
++    assert ocr._recognize_powershell(img) is None
++    assert ocr.ocr_image(img) == ""
++    assert ocr.ocr_with_boxes(img) == ocr.OcrResult()
++    assert logged
++    assert all(cat == "vision" and fields.get("action") == "local_ocr_failed" and fields.get("returncode") == 1 for cat, fields in logged)
++
++
++def test_ocr_powershell_empty_whitespace_and_timeout_return_empty(monkeypatch):
++    monkeypatch.setattr(ocr, "_recognize_in_process", lambda img: None)
++    assert "IsNullOrWhiteSpace" in ocr._PS_OCR_SCRIPT
++    assert "exit 0" in ocr._PS_OCR_SCRIPT
++
++    seen_inputs: list[str] = []
++
++    def fake_empty_stdout(cmd, **kwargs):
++        seen_inputs.append(kwargs.get("input", ""))
++        return SimpleNamespace(returncode=0, stdout="", stderr="")
++
++    monkeypatch.setattr(subprocess, "run", fake_empty_stdout)
++    img = Image.new("RGB", (80, 40), "white")
++
++    # Empty and whitespace-only stdin payloads
++    monkeypatch.setattr(base64, "b64encode", lambda _data: b"")
++    assert ocr.ocr_image(img) == ""
++    assert ocr.ocr_with_boxes(img) == ocr.OcrResult()
++
++    monkeypatch.setattr(base64, "b64encode", lambda _data: b"   \r\n\t  ")
++    assert ocr.ocr_image(img) == ""
++    assert seen_inputs[-1] == "   \r\n\t  "
++
++    # Whitespace-only stdout
++    monkeypatch.setattr(
++        subprocess,
++        "run",
++        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="  \r\n\t ", stderr=""),
++    )
++    assert ocr.ocr_image(img) == ""
++    assert ocr.ocr_with_boxes(img) == ocr.OcrResult()
++
++    # Timeout exception
++    logged: list[tuple[str, dict]] = []
++    monkeypatch.setattr(ocr.debug_log, "log", lambda category, **fields: logged.append((category, fields)))
++
++    def fake_timeout(cmd, **kwargs):
++        raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs["timeout"])
++
++    monkeypatch.setattr(subprocess, "run", fake_timeout)
++    assert ocr._recognize_powershell(img) is None
++    assert ocr.ocr_image(img) == ""
++    assert any(cat == "vision" and fields.get("action") == "local_ocr_failed" and fields.get("error") == "TimeoutExpired" for cat, fields in logged)
++
++
++def test_ocr_powershell_large_1920x1080_uses_stdin_without_cmd_overflow(monkeypatch):
++    monkeypatch.setattr(ocr, "_recognize_in_process", lambda img: None)
++
++    rng = np.random.default_rng(42)
++    arr = rng.integers(0, 256, size=(1080, 1920, 3), dtype=np.uint8)
++    big = Image.fromarray(arr, mode="RGB")
++
++    captured: list[tuple[list[str], dict]] = []
++
++    def fake_run(cmd, **kwargs):
++        captured.append((cmd, kwargs))
++        return SimpleNamespace(
++            returncode=0,
++            stdout=json.dumps({"text": "OK", "boxes": [{"text": "OK", "x": 100, "y": 50, "w": 40, "h": 20}]}),
++            stderr="",
++        )
++
++    monkeypatch.setattr(subprocess, "run", fake_run)
++
++    # Full pipeline thumbnails 1920x1080 -> 1600x900 and scales boxes back (1.2x)
++    res = ocr.ocr_with_boxes(big)
++    cmd, kwargs = captured[-1]
++    assert len(" ".join(cmd)) < 8192
++    assert len(cmd[-1]) < 4096
++    assert len(kwargs["input"]) > 100_000
++    assert kwargs["input"][:40] not in cmd[-1]
++    with Image.open(io.BytesIO(base64.b64decode(kwargs["input"]))) as sent:
++        assert sent.size == (1600, 900)
++    assert res.text == "OK"
++    assert res.boxes == [ocr.OcrBox("OK", 120, 60, 48, 24)]
++
++    # Direct _recognize_powershell call preserves full 1920x1080 PNG (>300 KB b64) on stdin
++    direct_res = ocr._recognize_powershell(big)
++    cmd_direct, kwargs_direct = captured[-1]
++    assert len(" ".join(cmd_direct)) < 8192
++    assert len(kwargs_direct["input"]) > 300_000
++    assert direct_res is not None and direct_res.text == "OK"

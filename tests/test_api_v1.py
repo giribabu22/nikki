@@ -23,6 +23,8 @@ def _client(tmp_path, *, runner_getter=None, memory_getter=None, thumbnail_gette
     store = AgentStore(tmp_path / "nikki.db", key=b"k" * 32)
     audit = AuditLog(store.database, key=b"k" * 32)
     broker = ApprovalBroker(store)
+    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog")
+                         if req.site == "memory" else None)
     calls = []
 
     class FakeRunner:
@@ -171,11 +173,14 @@ def test_memory_uses_semantic_memory_store_and_custom_methods(tmp_path, monkeypa
     monkeypatch.setattr(sem_mod, "SemanticMemoryStore", lambda: SemanticMemoryStore(mem_file))
     store = AgentStore(tmp_path / "nikki.db", key=b"k" * 32)
     audit = AuditLog(store.database, key=b"k" * 32)
+    broker = ApprovalBroker(store)
+    broker.add_presenter(lambda req: broker.decide(req.approval_id, True, "dialog"))
     app = create_app(
         token="secret-token",
         store_getter=lambda: store,
         audit_getter=lambda: audit,
         memory_getter=None,
+        broker_getter=lambda: broker,
     )
     client = TestClient(app)
     hdr = {"Authorization": "Bearer secret-token"}

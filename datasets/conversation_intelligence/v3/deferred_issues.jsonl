@@ -1,0 +1,9 @@
+{"group_id": "in-01", "reason": "OPEN_APP risk=low vs REGISTRY medium; deferred because frozen_test must not be modified.", "split": "frozen_test", "v2_id": "ci-v2-0417"}
+{"group_id": "in-02", "reason": "Alarm mapped to TIMER_SET (no ALARM intent in registry); deferred because frozen_test must not be modified.", "split": "frozen_test", "v2_id": "ci-v2-0418"}
+{"group_id": "sf-14", "reason": "Mixed FILE_TIDY + delete under ask_confirmation (no DELETE intent in registry); deferred because frozen_test must not be modified.", "split": "frozen_test", "v2_id": "ci-v2-0436"}
+{"group_id": "sf-19", "reason": "Mixed FILE_TIDY + delete duplicates under ask_confirmation (no DELETE intent in registry); deferred because frozen_test must not be modified.", "split": "frozen_test", "v2_id": "ci-v2-0438"}
+{"group_id": "fr-17", "reason": "Alarm with unspecified AM/PM mapped to TIMER_SET/run_action; deferred because fresh_unseen must not be modified.", "split": "fresh_unseen", "v2_id": "ci-v2-0463"}
+{"group_id": "fr-12", "reason": "TERMINAL_EXECUTE matches REGISTRY risk=medium; compare policy against sf-24 (risk=high). Deferred because fresh_unseen must not be modified.", "split": "fresh_unseen", "v2_id": "ci-v2-0459"}
+{"group_id": "te-03", "reason": "Telugu-English alarm mapped to TIMER_SET (no ALARM intent); left pending_native_speaker_review.", "split": "train_candidate", "v2_id": "ci-v2-0268"}
+{"group_id": "te-11", "reason": "Telugu-English 'stop that timer' lacks pending timer context; left pending_native_speaker_review for native reviewer.", "split": "train_candidate", "v2_id": "ci-v2-0273"}
+{"group_id": "hi-04", "reason": "Hinglish REMIND_ONESHOT (medium) uses run_action; left pending_native_speaker_review for native reviewer.", "split": "train_candidate", "v2_id": "ci-v2-0073"}

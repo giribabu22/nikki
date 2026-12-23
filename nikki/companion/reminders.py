@@ -3,9 +3,9 @@ tomorrow at 9 AM to call Rahul." Parsing the time is separated from
 storage/firing so it's independently testable, same split as
 nikki/companion/games.py.
 
-Reminders persist to data/reminders.json (same "plain JSON file, best-effort
-save" pattern as affection.py/meetings.py) so a restart doesn't lose one set
-five minutes ago. The background tick (ui.py, once a minute) calls due() to
+Reminders persist to SQLite (data/nikki.db) with durable delivery-attempt
+claims and automatic migration/backup of legacy data/reminders.json files, so
+a restart doesn't lose or duplicate reminders. The background tick (ui.py,
 pop and speak anything whose time has come; a reminder set for less than a
 minute out may fire up to _BACKGROUND_TICK_MS late for the same reason.
 

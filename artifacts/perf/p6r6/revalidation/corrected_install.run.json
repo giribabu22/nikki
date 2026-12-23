@@ -1,0 +1,20 @@
+{
+  "command": [
+    "C:\\Users\\durga\\Desktop\\my-world\\nikki\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "tests/test_p6r6_production_validation.py",
+    "tests/test_p6r5_install_update_safety.py",
+    "tests/test_p6r5_update_recovery.py",
+    "tests/test_packaging_updates_crash.py",
+    "tests/test_slim_build_guard.py",
+    "--tb=short",
+    "-p",
+    "no:cacheprovider",
+    "--basetemp=C:\\Users\\durga\\Desktop\\my-world\\nikki\\.codex-tmp\\p6r6-review-d6032b63098442ccb8b33f16caf743c5",
+    "--junitxml=C:\\Users\\durga\\Desktop\\my-world\\nikki\\artifacts\\perf\\p6r6\\revalidation\\corrected_install.xml"
+  ],
+  "returncode": 0,
+  "elapsed_s": 8.593565702438354,
+  "started_epoch": 1798060532.5312307
+}

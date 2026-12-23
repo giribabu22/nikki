@@ -1,0 +1,278 @@
+{
+  "schema": "nikki-perf-baseline/1",
+  "mode": "imports",
+  "label": "after-r4-audio",
+  "created": "2026-12-23T07:41:56+00:00",
+  "git": {
+    "commit": "689e0881",
+    "tracked_changes": 53,
+    "source": "working tree"
+  },
+  "system": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.15",
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "cpu_physical": 14,
+    "cpu_logical": 20,
+    "ram_total_gb": 31.7,
+    "ram_available_gb": 4.3,
+    "power_plan": "Balanced",
+    "battery": {
+      "percent": 0,
+      "plugged": true
+    }
+  },
+  "gpu": {
+    "available": true,
+    "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "memory_total": 8188.0,
+    "memory_used": 6404.0,
+    "memory_free": 1553.0,
+    "pstate": "P8",
+    "clocks_sm": 210.0,
+    "clocks_max_sm": 3105.0,
+    "power_draw": 1.62,
+    "utilization_gpu": 0.0,
+    "temperature_gpu": 49.0,
+    "reasons_mask": 1,
+    "throttle": []
+  },
+  "gpu_performance": {
+    "active_reasons": [
+      "Idle"
+    ]
+  },
+  "ollama": {
+    "running": false,
+    "models": []
+  },
+  "stale_trees_swept": [],
+  "runs": [
+    {
+      "config_s": 0.038,
+      "qt_s": 0.079,
+      "local_brain_s": 0.286,
+      "bubble_s": 0.949,
+      "total_s": 1.352,
+      "rss_mb": 106.402,
+      "modules": 832,
+      "loaded": []
+    },
+    {
+      "config_s": 0.039,
+      "qt_s": 0.082,
+      "local_brain_s": 0.275,
+      "bubble_s": 0.908,
+      "total_s": 1.304,
+      "rss_mb": 106.691,
+      "modules": 832,
+      "loaded": []
+    },
+    {
+      "config_s": 0.037,
+      "qt_s": 0.078,
+      "local_brain_s": 0.274,
+      "bubble_s": 0.942,
+      "total_s": 1.33,
+      "rss_mb": 106.18,
+      "modules": 832,
+      "loaded": []
+    }
+  ],
+  "metrics": {
+    "imports.config_s.median": 0.038,
+    "imports.config_s.min": 0.037,
+    "imports.qt_s.median": 0.079,
+    "imports.qt_s.min": 0.078,
+    "imports.local_brain_s.median": 0.275,
+    "imports.local_brain_s.min": 0.274,
+    "imports.bubble_s.median": 0.942,
+    "imports.bubble_s.min": 0.908,
+    "imports.total_s.median": 1.33,
+    "imports.total_s.min": 1.304,
+    "imports.rss_mb.median": 106.402,
+    "imports.rss_mb.min": 106.18,
+    "imports.modules.median": 832,
+    "imports.modules.min": 832,
+    "imports.loaded.mcp": 0,
+    "imports.loaded.nikki.core.mcp.client": 0,
+    "imports.loaded.nikki.core.mcp.connection_manager": 0,
+    "imports.loaded.sounddevice": 0,
+    "imports.loaded.onnxruntime": 0,
+    "imports.loaded.faster_whisper": 0,
+    "imports.loaded.kokoro_onnx": 0,
+    "imports.loaded.cv2": 0,
+    "imports.loaded.playwright": 0,
+    "imports.loaded.fastapi": 0,
+    "imports.loaded.uvicorn": 0,
+    "imports.loaded.torch": 0,
+    "imports.loaded.mediapipe": 0,
+    "importtime.total_self_s": 1.638,
+    "importtime.nikki.ui.bubble_s": 1.042,
+    "importtime.nikki.automation.commands_s": 0.389,
+    "importtime.nikki.agent.gateway_s": 0.024,
+    "importtime.nikki.core.mcp.server_config_s": 0.003,
+    "importtime.nikki.core.mcp_s": 0.001,
+    "importtime.mcp_s": 0.0,
+    "importtime.mcp_types_s": 0.0,
+    "importtime.sounddevice_s": 0.0,
+    "importtime.requests_s": 0.331,
+    "importtime.nikki.interaction.tts_s": 0.313,
+    "importtime.numpy_s": 0.245
+  },
+  "importtime_top": [
+    {
+      "module": "nikki.ui.bubble",
+      "self_s": 0.032,
+      "cumulative_s": 1.042,
+      "depth": 0
+    },
+    {
+      "module": "nikki.automation.commands",
+      "self_s": 0.014,
+      "cumulative_s": 0.389,
+      "depth": 1
+    },
+    {
+      "module": "nikki.ai.local_brain",
+      "self_s": 0.007,
+      "cumulative_s": 0.362,
+      "depth": 0
+    },
+    {
+      "module": "nikki.automation.web_actions",
+      "self_s": 0.003,
+      "cumulative_s": 0.336,
+      "depth": 1
+    },
+    {
+      "module": "requests",
+      "self_s": 0.004,
+      "cumulative_s": 0.331,
+      "depth": 1
+    },
+    {
+      "module": "nikki.interaction.tts",
+      "self_s": 0.014,
+      "cumulative_s": 0.313,
+      "depth": 2
+    },
+    {
+      "module": "numpy",
+      "self_s": 0.007,
+      "cumulative_s": 0.245,
+      "depth": 3
+    },
+    {
+      "module": "urllib3",
+      "self_s": 0.007,
+      "cumulative_s": 0.189,
+      "depth": 2
+    },
+    {
+      "module": "nikki.companion.daily",
+      "self_s": 0.002,
+      "cumulative_s": 0.112,
+      "depth": 2
+    },
+    {
+      "module": "numpy.__config__",
+      "self_s": 0.001,
+      "cumulative_s": 0.105,
+      "depth": 4
+    },
+    {
+      "module": "numpy.core",
+      "self_s": 0.007,
+      "cumulative_s": 0.104,
+      "depth": 6
+    },
+    {
+      "module": "nikki.companion.info",
+      "self_s": 0.003,
+      "cumulative_s": 0.089,
+      "depth": 3
+    },
+    {
+      "module": "urllib3.connectionpool",
+      "self_s": 0.003,
+      "cumulative_s": 0.087,
+      "depth": 3
+    },
+    {
+      "module": "nikki.core.config",
+      "self_s": 0.007,
+      "cumulative_s": 0.081,
+      "depth": 0
+    },
+    {
+      "module": "urllib3._request_methods",
+      "self_s": 0.002,
+      "cumulative_s": 0.077,
+      "depth": 4
+    },
+    {
+      "module": "PySide6.QtWidgets",
+      "self_s": 0.009,
+      "cumulative_s": 0.077,
+      "depth": 0
+    },
+    {
+      "module": "nikki.perception.gestures",
+      "self_s": 0.006,
+      "cumulative_s": 0.072,
+      "depth": 1
+    },
+    {
+      "module": "numpy.lib",
+      "self_s": 0.007,
+      "cumulative_s": 0.07,
+      "depth": 4
+    },
+    {
+      "module": "nikki.agent.intents",
+      "self_s": 0.009,
+      "cumulative_s": 0.061,
+      "depth": 2
+    },
+    {
+      "module": "urllib3.response",
+      "self_s": 0.003,
+      "cumulative_s": 0.059,
+      "depth": 5
+    },
+    {
+      "module": "bs4",
+      "self_s": 0.002,
+      "cumulative_s": 0.058,
+      "depth": 4
+    },
+    {
+      "module": "PySide6",
+      "self_s": 0.002,
+      "cumulative_s": 0.057,
+      "depth": 1
+    },
+    {
+      "module": "nikki.perception.proactive_vision",
+      "self_s": 0.001,
+      "cumulative_s": 0.056,
+      "depth": 1
+    },
+    {
+      "module": "bs4.builder",
+      "self_s": 0.002,
+      "cumulative_s": 0.056,
+      "depth": 5
+    },
+    {
+      "module": "requests.exceptions",
+      "self_s": 0.002,
+      "cumulative_s": 0.056,
+      "depth": 2
+    }
+  ],
+  "warmup_runs": 1,
+  "scratch": "removed",
+  "provisional": false
+}

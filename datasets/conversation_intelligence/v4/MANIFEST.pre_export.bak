@@ -1,0 +1,39 @@
+{
+ "built_by": "scripts/conversation_dataset_v4.py build",
+ "counts": {
+  "excluded_pending_review": 91,
+  "fresh_unseen": 54,
+  "frozen_test": 71,
+  "train_candidate": 307,
+  "validation": 81
+ },
+ "dataset": "nikki-conversation-intelligence",
+ "derived_from": "v3",
+ "extra_counts": {
+  "added_no_action_or_cancel": 12,
+  "review_queue": 348,
+  "train_approved": 105
+ },
+ "legacy_frozen_evaluation": {
+  "files": {
+   "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+   "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557",
+   "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a"
+  },
+  "unchanged_since_freeze": true
+ },
+ "purpose": "Adds 12 pending no_action_or_cancel train_candidate rows so the >=20/class gate is reachable after human review. Nothing trained or human-approved.",
+ "review_policy": "0 synthetic rows marked human_approved. All 32 hi-en/te-en rows remain pending_native_speaker_review.",
+ "sha256": {
+  "deferred_issues.jsonl": "f863648aa09155e955cb493582b4a110bed3f713ccdfe5b42177283f37ead142",
+  "excluded_pending_review.jsonl": "8b715df2f6dc745e11d0746b1134eb66e8437a71fd7c3ad4d45306fe6f075f88",
+  "fresh_unseen.jsonl": "dad819849e5be1e6097688989d67b9e96ebb54adcc725363cf35b8a60a1a502d",
+  "frozen_test.jsonl": "c5ff6c5279368c05a16380626647ef352f7c49fefdbf89695db4a9a1ead50d23",
+  "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+  "review_queue.jsonl": "507af001fd3653964268f04608e786eb6662aa355f89cc880d80dcd872ff9c77",
+  "train_approved.jsonl": "87bf5ebf091e98d594fcbb157efdd7e56a2eedce9c52bf5cb93b5df4ecdb98c6",
+  "train_candidate.jsonl": "11ff64303ac9193b9b8096f31e216a7c7bcabb534fbf17b32fa12e5a38078d91",
+  "validation.jsonl": "0209024d55dbb2d1177c2bd256f8b802d17f65e60a3c56c69f5e25177afec59e"
+ },
+ "version": "v4"
+}

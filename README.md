@@ -1454,14 +1454,16 @@ The test setup stubs them, so they're fast and deterministic.
   so these two can silently start returning nothing. They're small,
   isolated functions in [nikki/companion/info.py](nikki/companion/info.py) if you want to swap
   in a proper API later.
-- Speech recognition runs on your PC (`faster-whisper` on the CPU; `base.en`
-  by default, `tiny.en` on a low-memory PC, a one-time download of 75-150 MB
-  on first start -- Nikki says "still loading my ears" if you tap before it's
-  done). `NIKKI_STT_DEVICE=cuda` uses an NVIDIA GPU instead (needs torch),
-  where `small.en` is the default. `NIKKI_STT_BACKEND=google`
-  switches back to `SpeechRecognition`'s free Google Web Speech API, which
-  needs network access and has informal rate limits; Nikki also falls back to
-  it if the local model can't be loaded.
+- Speech recognition uses `SpeechRecognition`'s free Google Web Speech API by
+  default, which needs network access and has informal rate limits. Google
+  also gives alternative readings and a confidence: when it is unsure, Nikki
+  prefers the reading that fits the conversation topic or a name she knows,
+  and asks you to repeat instead of acting on a shaky transcript. Someone who
+  also listens for Hindi or Telugu is heard as Indian English (`en-IN`);
+  `NIKKI_STT_GOOGLE_LOCALE` overrides it. `NIKKI_STT_BACKEND=whisper` runs
+  `faster-whisper` on your PC instead (`base.en` on the CPU, `tiny.en` on a
+  low-memory PC, a one-time 75-150 MB download; `NIKKI_STT_DEVICE=cuda` uses
+  an NVIDIA GPU) so nothing you say leaves the machine.
 
 ## License and credits
 

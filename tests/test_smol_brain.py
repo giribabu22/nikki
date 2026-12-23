@@ -294,14 +294,20 @@ def test_the_default_brain_is_the_q8_build_with_a_4k_window(monkeypatch):
 
 
 def test_low_memory_follows_ram_and_the_override(monkeypatch):
+    from nikki.core import resources
+
     monkeypatch.delenv("NIKKI_LOW_MEMORY", raising=False)
-    monkeypatch.setattr(om, "total_ram_bytes", lambda: 8 * GB)
+    monkeypatch.delenv("NIKKI_PERFORMANCE_PROFILE", raising=False)
+    monkeypatch.setattr(resources, "total_ram_gb", lambda: 8.0)
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 4.0)
     assert om.low_memory()
-    monkeypatch.setattr(om, "total_ram_bytes", lambda: 32 * GB)
+    monkeypatch.setattr(resources, "total_ram_gb", lambda: 32.0)
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 16.0)
     assert not om.low_memory()
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
     assert om.low_memory()
-    monkeypatch.setattr(om, "total_ram_bytes", lambda: 8 * GB)
+    monkeypatch.setattr(resources, "total_ram_gb", lambda: 8.0)
+    monkeypatch.setattr(resources, "available_ram_gb", lambda: 4.0)
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "off")
     assert not om.low_memory()
 
@@ -325,7 +331,7 @@ def test_nikkis_own_model_copies_are_never_picked_for_tools():
 def test_the_ollama_nikki_starts_keeps_one_request_and_on_8_gb_one_model(monkeypatch):
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "false")
     env = om.server_env({})
-    assert env == {"OLLAMA_NUM_PARALLEL": "1"}
+    assert env == {"OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}
     monkeypatch.setenv("NIKKI_LOW_MEMORY", "true")
     env = om.server_env({"OLLAMA_NUM_PARALLEL": "2"})
     assert env == {"OLLAMA_NUM_PARALLEL": "2", "OLLAMA_MAX_LOADED_MODELS": "1"}

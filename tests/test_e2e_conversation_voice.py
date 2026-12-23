@@ -95,7 +95,7 @@ def world(monkeypatch, tmp_path):
         return sr.AudioData(b"\0\0" * 1600, 16_000, 2)
 
     monkeypatch.setattr(stt._recognizer, "listen", hear)
-    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio: phrases.pop(0))
+    monkeypatch.setattr(stt._recognizer, "recognize_google", lambda audio, **_kw: phrases.pop(0))
     monkeypatch.setattr(stt.audio_duck, "ducked", lambda: _Mic())
 
     calls = []

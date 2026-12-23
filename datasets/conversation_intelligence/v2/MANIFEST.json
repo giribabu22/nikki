@@ -1,0 +1,50 @@
+{
+ "built_by": "scripts/conversation_dataset.py build",
+ "counts": {
+  "excluded_pending_review": 91,
+  "fresh_unseen": 54,
+  "frozen_test": 71,
+  "train_candidate": 295,
+  "validation": 81
+ },
+ "dataset": "nikki-conversation-intelligence",
+ "excluded_groups": 65,
+ "exclusion_priority": "legacy frozen files > fresh_unseen > frozen_test > validation > train_candidate; a collision excludes the whole lower-priority conversation. Within-split duplicate turns keep the first occurrence and quarantine later duplicates.",
+ "extra_counts": {
+  "intent_seed_catalog": 262,
+  "review_queue": 336,
+  "train_approved": 105
+ },
+ "groups": {
+  "excluded_pending_review": 65,
+  "fresh_unseen": 41,
+  "frozen_test": 59,
+  "train_candidate": 241,
+  "validation": 62
+ },
+ "legacy_frozen_evaluation": {
+  "files": {
+   "tests/fixtures/ai_routing_cases.jsonl": "9c29ae7316ce1084c0488c04f47a47c8b5ad87cc858052a0ca2f9686d3069489",
+   "tests/fixtures/conversation_benchmark/unseen_v1.jsonl": "500d204f1143b9c972bddc87f5b87ad8e81eead4bca35a8375d338542cea8557",
+   "tests/fixtures/routing_cases.jsonl": "d9eb8aa19bc8340e64b046cd0283407c1b31041333b988feaf500c864224cb2a"
+  },
+  "policy": "Read only for leakage detection. Never copied, edited, or trained on.",
+  "unchanged_since_freeze": true
+ },
+ "near_duplicate_rule": "Character trigram Jaccard >= 0.8 for utterances of 4 or more words, or an identical utterance (identical short utterances are allowed only when the preceding context differs).",
+ "purpose": "Reviewed dataset for later evaluation or training work. Nothing here has been used to train any model.",
+ "review_policy": "All synthetic rows default to pending_human_review; all hi-en and te-en rows require pending_native_speaker_review. train_approved.jsonl includes only verified_existing and human_approved rows.",
+ "sha256": {
+  "excluded_pending_review.jsonl": "307422fc3a721e39d3e70bd82cbd5895279236fde9d314691e60d1dd2d35cd87",
+  "fresh_unseen.jsonl": "5946ca2143c6e26e30ba29935afa715a64f41a3964436f5b1c3d0495fe01de27",
+  "frozen_test.jsonl": "3fd6ae3cf795371b1fec1a051b5dc3ec19811f5a2e7fcddd2a3db875fecb44c4",
+  "intent_seed_catalog.jsonl": "d24379303a82bbc7a6cee064ee46dd7a9bfb5f19fc5d4dfa86d6ad40db1525f8",
+  "review_queue.jsonl": "2dfcf17771a5248f408db94141b0667611a79038386c6191ab904dc2b1c09c75",
+  "train_approved.jsonl": "7fde5fd64f766851cf4beb43257b05ef14f7d30992d93d11c458d1ac369c9041",
+  "train_candidate.jsonl": "fa13f5d826734a4d13800ddebf7039e80092c3e579705ae5687c3203b234d263",
+  "validation.jsonl": "5bf232375604b9aad794cb9d091b41cabb1b078f24cc6952292a6ab8eda41b2e"
+ },
+ "simple_command_cap": "Max 2 intents per prefix (core intents prioritized); dropped ['GREETING_HELLO']. Full non-dropped list kept in intent_seed_catalog.jsonl.",
+ "split_method": "Whole conversations are assigned within each category by sha256('v2:'+group_id) rank: first 15% frozen_test, next 15% validation, rest train_candidate (categories with fewer than 4 groups stay in train_candidate). fresh_unseen is authored separately and never rebalanced.",
+ "version": "v2"
+}

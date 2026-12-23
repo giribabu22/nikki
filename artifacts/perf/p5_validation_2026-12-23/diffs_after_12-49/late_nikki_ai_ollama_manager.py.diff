@@ -1,0 +1,56 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/ai/ollama_manager.py	2026-12-23 17:44:39.341800000 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/ai/ollama_manager.py	2026-12-23 17:44:39.374993000 +0530
+@@ -512,7 +512,6 @@
+ 
+ _EMBED_HINTS = ("embed", "bge-", "minilm", "nomic")
+ _FAST_MODEL_MAX_BYTES = int(5.5 * 1024**3)
+-_LOW_MEMORY_BELOW_BYTES = 12 * 1024**3
+ _LOW_MEMORY_MODEL_SHARE = 0.3
+ 
+ 
+@@ -531,8 +530,7 @@
+         return True
+     if forced in ("0", "false", "no", "off"):
+         return False
+-    total = total_ram_bytes()
+-    return 0 < total < _LOW_MEMORY_BELOW_BYTES
++    return resources.execution_profile().low_memory
+ 
+ 
+ def tools_model_ceiling() -> int:
+@@ -545,11 +543,33 @@
+ def server_env(base: dict | None = None) -> dict:
+     env = child_env(nikki_settings=False, environ=base)
+     env.setdefault("OLLAMA_NUM_PARALLEL", "1")
+-    if low_memory():
+-        env.setdefault("OLLAMA_MAX_LOADED_MODELS", "1")
++    max_loaded = 1 if low_memory() else resources.execution_profile().max_loaded_models
++    env.setdefault("OLLAMA_MAX_LOADED_MODELS", str(max_loaded))
+     return env
+ 
+ 
++def unload_model(
++    name: str,
++    *,
++    base_url: str = DEFAULT_OLLAMA_API_URL,
++    timeout: float = 3.0,
++) -> bool:
++    """Ask Ollama to unload `name` immediately (keep_alive=0). Never raises."""
++    model = (name or "").strip()
++    if not model:
++        return False
++    clean = base_url.replace("/v1", "").rstrip("/")
++    try:
++        r = requests.post(
++            f"{clean}/api/generate",
++            json={"model": model, "keep_alive": 0},
++            timeout=timeout,
++        )
++        return 200 <= r.status_code < 300
++    except Exception:
++        return False
++
++
+ def is_ollama_url(url: str) -> bool:
+     """True for an Ollama server on this machine (loopback, port 11434)."""
+     parts = urlsplit(url.strip())

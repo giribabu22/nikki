@@ -1,0 +1,202 @@
+diff --git a/tests/test_llm.py b/tests/test_llm.py
+index d79098c8..1557a350 100644
+--- a/tests/test_llm.py
++++ b/tests/test_llm.py
+@@ -7,6 +7,7 @@ unmatched fallback does (and only then).
+ """
+ from types import SimpleNamespace
+ 
++import pytest
+ import requests
+ 
+ from nikki.ai import llm
+@@ -806,3 +807,189 @@ def test_conversation_messages_folds_rolling_summary_into_system_prompt():
+     assert "Earlier conversation summary: discussed auth bug" in msgs[0]["content"]
+     assert len([m for m in msgs if m["role"] == "system"]) == 1
+     assert msgs[1:] == [{"role": "user", "content": "what next?"}]
++
++
++def test_effective_timeout_returns_connect_read_tuples_and_clamps():
++    local_ep = llm._Endpoint("http://127.0.0.1:11434/v1", "m-local", "local", True)
++    loopback_ep = llm._Endpoint("http://localhost:11434/v1", "m-loop", "sk-x", False)
++    cloud_ep = llm._Endpoint("https://cloud.example/v1", "m-cloud", "sk-test", False)
++
++    for action in ("chat", "tools", "work"):
++        assert llm._effective_timeout(local_ep, 15.0, action) == (0.5, 22.0)
++        assert llm._effective_timeout(local_ep, 30.0, action) == (0.5, 30.0)
++    assert llm._effective_timeout(loopback_ep, 15.0, "chat") == (0.5, 22.0)
++    assert llm._effective_timeout(local_ep, 20.0, "stream") == (0.5, 20.0)
++    assert llm._effective_timeout(local_ep, 0.2, "stream") == (0.2, 0.2)
++
++    assert llm._effective_timeout(cloud_ep, 15.0, "chat") == (3.0, 15.0)
++    assert llm._effective_timeout(cloud_ep, 12.0, "stream") == (3.0, 12.0)
++    assert llm._effective_timeout(cloud_ep, 0.25, "chat") == (0.25, 0.25)
++
++    assert llm._clamp_timeout((0.5, 22.0), None) == (0.5, 22.0)
++    assert llm._clamp_timeout((3.0, 15.0), 10.0) == (3.0, 10.0)
++    assert llm._clamp_timeout((0.5, 22.0), 0.1) == (0.1, 0.1)
++    assert llm._clamp_timeout((3.0, 15.0), 0.0) is None
++    assert llm._clamp_timeout((3.0, 15.0), -0.5) is None
++
++
++def test_turn_deadline_s_defaults_and_env_override(monkeypatch):
++    monkeypatch.delenv("NIKKI_LLM_TURN_DEADLINE_S", raising=False)
++    local_ep = llm._Endpoint("http://127.0.0.1:11434/v1", "m-local", "local", True)
++    cloud_ep = llm._Endpoint("https://cloud.example/v1", "m-cloud", "sk-test", False)
++
++    assert llm._turn_deadline_s([local_ep, cloud_ep], 15.0, "chat") == 25.0
++    assert llm._turn_deadline_s([local_ep, cloud_ep], 30.0, "tools") == 30.0
++    assert llm._turn_deadline_s([cloud_ep], 15.0, "chat") == 15.0
++    assert llm._turn_deadline_s([local_ep, cloud_ep], 20.0, "stream") == 20.0
++
++    monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", "4.5")
++    assert llm._turn_deadline_s([local_ep, cloud_ep], 15.0, "chat") == 4.5
++    assert llm._turn_deadline_s([cloud_ep], 20.0, "stream") == 4.5
++
++    for invalid in ("0", "-2", "not-a-number"):
++        monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", invalid)
++        assert llm._turn_deadline_s([local_ep, cloud_ep], 15.0, "chat") == 25.0
++
++
++def test_complete_message_stops_calling_remaining_endpoints_after_deadline(monkeypatch):
++    _clear_env(monkeypatch)
++    monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", "0.25")
++    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
++    ep2 = llm._Endpoint("http://127.0.0.1:11435/v1", "m2", "local", True)
++    ep3 = llm._Endpoint("https://cloud.example/v1", "m3", "sk-test", False)
++    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2, ep3])
++    monkeypatch.setattr(llm, "_mark_local_unhealthy", lambda _ep: None)
++
++    clock = {"now": 100.0}
++    monkeypatch.setattr(llm.time, "monotonic", lambda: clock["now"])
++    logs = []
++    monkeypatch.setattr(llm.debug_log, "log", lambda *a, **kw: logs.append((a, kw)))
++    calls = []
++
++    def stalled_post(*_a, json=None, timeout=None, **_kw):
++        calls.append(((json or {}).get("model"), timeout))
++        clock["now"] += 0.3
++        raise requests.ReadTimeout("stalled")
++
++    monkeypatch.setattr(requests, "post", stalled_post)
++    assert llm.chat([{"role": "user", "content": "hi"}]) is None
++    assert calls == [("m1", (0.25, 0.25))]
++    assert any(kw.get("status") == "deadline_exceeded" for _a, kw in logs)
++
++
++def test_connect_timeout_fails_over_immediately_and_marks_local_unhealthy(monkeypatch):
++    _clear_env(monkeypatch)
++    monkeypatch.delenv("NIKKI_LLM_TURN_DEADLINE_S", raising=False)
++    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
++    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
++    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
++    monkeypatch.setattr(llm.time, "sleep", lambda *_a: None)
++    marked = []
++    monkeypatch.setattr(llm, "_mark_local_unhealthy", lambda ep: marked.append(ep))
++    calls = []
++
++    def connect_timeout_then_ok(*_a, json=None, timeout=None, **_kw):
++        model = (json or {}).get("model")
++        calls.append((model, timeout))
++        if model == "m1":
++            raise requests.ConnectTimeout("refused")
++        return _FakeResponse({"choices": [{"message": {"content": "cloud ok"}}]})
++
++    monkeypatch.setattr(requests, "post", connect_timeout_then_ok)
++    assert llm.chat([{"role": "user", "content": "hi"}]) == "cloud ok"
++    assert calls == [("m1", (0.5, 22.0)), ("m2", (3.0, 15.0))]
++    assert marked == [ep1]
++
++
++def test_chat_stream_timeout_tuple_connect_timeout_and_shared_deadline(monkeypatch):
++    monkeypatch.delenv("NIKKI_LLM_TURN_DEADLINE_S", raising=False)
++    monkeypatch.setattr(llm.time, "monotonic", lambda: 100.0)
++    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
++    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
++    ep3 = llm._Endpoint("https://cloud2.example/v1", "m3", "sk-test", False)
++    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
++    marked = []
++    monkeypatch.setattr(llm, "_mark_local_unhealthy", lambda ep: marked.append(ep))
++    seen = []
++
++    class _WorkingStream:
++        def raise_for_status(self):
++            return None
++
++        def iter_lines(self):
++            yield b'data: {"choices": [{"delta": {"content": "stream ok"}}]}'
++            yield b"data: [DONE]"
++
++        def close(self):
++            pass
++
++    def post_stream(*_a, json=None, timeout=None, **_kw):
++        model = (json or {}).get("model")
++        seen.append((model, timeout))
++        if model == "m1":
++            raise requests.ConnectTimeout("local connect stalled")
++        return _WorkingStream()
++
++    monkeypatch.setattr(requests, "post", post_stream)
++    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["stream ok"]
++    assert seen == [("m1", (0.5, 20.0)), ("m2", (3.0, 12.0))]
++    assert marked == [ep1]
++
++    # Shared turn deadline stops calling ep2/ep3 once expired
++    monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", "0.25")
++    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2, ep3])
++    clock = {"now": 50.0}
++    monkeypatch.setattr(llm.time, "monotonic", lambda: clock["now"])
++    logs = []
++    monkeypatch.setattr(llm.debug_log, "log", lambda *a, **kw: logs.append((a, kw)))
++    deadline_calls = []
++
++    def stalled_stream(*_a, json=None, timeout=None, **_kw):
++        deadline_calls.append(((json or {}).get("model"), timeout))
++        clock["now"] += 0.3
++        raise requests.ConnectTimeout("stalled stream")
++
++    monkeypatch.setattr(requests, "post", stalled_stream)
++    assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == []
++    assert deadline_calls == [("m1", (0.25, 0.25))]
++    assert any(kw.get("status") == "deadline_exceeded" for _a, kw in logs)
++
++
++def test_retry_backoff_sleep_capped_by_remaining_deadline(monkeypatch):
++    _clear_env(monkeypatch)
++    monkeypatch.setenv("NIKKI_LLM_TURN_DEADLINE_S", "0.15")
++    ep1 = llm._Endpoint("http://127.0.0.1:11434/v1", "m1", "local", True)
++    ep2 = llm._Endpoint("https://cloud.example/v1", "m2", "sk-test", False)
++    monkeypatch.setattr(llm, "_endpoints", lambda: [ep1, ep2])
++    monkeypatch.setattr(llm, "_mark_local_unhealthy", lambda _ep: None)
++
++    for call in (
++        lambda: llm.chat([{"role": "user", "content": "hi"}]),
++        lambda: list(llm.chat_stream([{"role": "user", "content": "hi"}])),
++    ):
++        clock = {"now": 100.0}
++        sleeps = []
++        calls = []
++        logs = []
++        monkeypatch.setattr(llm.time, "monotonic", lambda: clock["now"])
++        monkeypatch.setattr(llm.debug_log, "log", lambda *a, **kw: logs.append((a, kw)))
++
++        def fake_sleep(secs):
++            sleeps.append(secs)
++            clock["now"] += secs
++
++        def conn_err(*_a, json=None, **_kw):
++            calls.append((json or {}).get("model"))
++            clock["now"] += 0.03
++            raise requests.ConnectionError("reset")
++
++        monkeypatch.setattr(llm.time, "sleep", fake_sleep)
++        monkeypatch.setattr(requests, "post", conn_err)
++
++        result = call()
++        assert result is None or result == []
++        assert len(sleeps) == 1
++        assert sleeps[0] == pytest.approx(0.12, abs=1e-6)
++        assert sleeps[0] < llm._RETRY_BACKOFF_S
++        assert calls == ["m1"]
++        assert any(kw.get("status") == "deadline_exceeded" for _a, kw in logs)

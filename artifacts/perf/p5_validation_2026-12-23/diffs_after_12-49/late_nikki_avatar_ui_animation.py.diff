@@ -1,0 +1,26 @@
+--- /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/snap/nikki/avatar/ui_animation.py	2026-12-23 17:44:44.665818100 +0530
++++ /c/Users/durga/AppData/Local/Temp/claude/s/858937751965/scratchpad/cur/nikki/avatar/ui_animation.py	2026-12-23 17:44:44.711916700 +0530
+@@ -126,11 +126,12 @@
+         painter.setRenderHint(QPainter.Antialiasing)
+         painter.setRenderHint(QPainter.SmoothPixmapTransform)
+ 
++        avatar_3d_ready = self._avatar_3d is not None and getattr(self._avatar_3d, "scene_ready", True)
+         self._paint_hand_play_marker(painter)
+-        if self._avatar_3d is not None and self._drag_offset is None and not self._falling:
++        if avatar_3d_ready and self._drag_offset is None and not self._falling:
+             self._paint_ground_shadow(painter)
+ 
+-        if self._avatar_3d is not None:
++        if avatar_3d_ready:
+             if self.status in ("listening", "thinking", "speaking") or getattr(self, "_voice_live", False):
+                 self._paint_active(painter)
+             if self.status == "listening":
+@@ -574,7 +575,7 @@
+             int(self.width() / 2 - glow_r), int(self.height() / 2 - glow_r),
+             int(glow_r * 2), int(glow_r * 2),
+         )
+-        if self._avatar_3d is not None:
++        if self._avatar_3d is not None and getattr(self._avatar_3d, "scene_ready", True):
+             pass
+         elif self._use_sprites and self._action_frames:
+             if listening:

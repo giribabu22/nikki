@@ -80,7 +80,7 @@ PROJECT_ROOT = bundle_root()
 WRITABLE_ROOT = writable_root()
 _IN_PYTEST = not is_frozen() and ("pytest" in sys.modules or bool(os.getenv("PYTEST_CURRENT_TEST")))
 if not _IN_PYTEST:
-    load_dotenv(WRITABLE_ROOT / ".env" if is_frozen() else None)
+    load_dotenv(WRITABLE_ROOT / ".env" if is_frozen() else None, encoding="utf-8-sig")
 
 DATA_DIR = Path(os.getenv("NIKKI_DATA_DIR") or WRITABLE_ROOT / "data")
 HISTORY_DIR = DATA_DIR / "history"
@@ -114,7 +114,7 @@ CAMERA_INDEX = int(os.getenv("NIKKI_CAMERA_INDEX", "0"))
 
 MIC_DEVICE = os.getenv("NIKKI_MIC", "").strip()
 
-STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "whisper").strip().lower() or "whisper"
+STT_BACKEND = os.getenv("NIKKI_STT_BACKEND", "google").strip().lower() or "google"
 STT_DEVICE = os.getenv("NIKKI_STT_DEVICE", "").strip().lower() or "cpu"
 STT_LANGUAGE = os.getenv("NIKKI_STT_LANGUAGE", "").strip().lower() or "en"
 

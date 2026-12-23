@@ -1,0 +1,12 @@
+diff --git a/tests/test_day7_cross_cutting.py b/tests/test_day7_cross_cutting.py
+index a5ed8937..fec467f8 100644
+--- a/tests/test_day7_cross_cutting.py
++++ b/tests/test_day7_cross_cutting.py
+@@ -131,6 +131,7 @@ def test_hub_behavior_preset_new_switches_and_profile_sync(tmp_path, monkeypatch
+     worker.conversation_mode = True
+ 
+     win = NikkiAppWindow(worker=worker)
++    win.tabs.setCurrentIndex(3)
+ 
+     # New Hub settings switches persist live
+     win._app_awareness_chk.setChecked(True)

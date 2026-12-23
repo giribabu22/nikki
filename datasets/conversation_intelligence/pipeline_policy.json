@@ -1,0 +1,30 @@
+{
+  "policy_version": "1.0",
+  "rationale": "Thresholds are configurable and deliberately conservative. Values match existing STEP_4_DESIGN_PLAN.md and NIKKI_CONVERSATION_TRAINING_FEASIBILITY_AUDIT_2026-12-21.md gates; nothing is auto-deployed.",
+  "classifier": {
+    "min_approved_per_class": 20,
+    "min_approved_per_class_rationale": "Feasibility floor from STEP_4_DESIGN_PLAN.md ensuring every coarse class can support 3-fold calibration and non-degenerate class-weighted LR; production quality requires substantially more data.",
+    "min_new_approved_for_retrain": 10,
+    "min_new_approved_for_retrain_rationale": "Prevents noisy churn from retraining on single-row updates while allowing periodic refreshes after small human-review batches.",
+    "max_false_actions": 0,
+    "min_macro_f1_for_production": 0.85,
+    "min_clarify_recall_for_production": 0.90,
+    "min_no_action_recall_for_production": 0.90,
+    "max_p90_latency_ms": 10.0
+  },
+  "review_audit": {
+    "rapid_approval_seconds": 2.0,
+    "block_on_contradictory_notes": true
+  },
+  "qlora": {
+    "target_base_models": ["Qwen/Qwen2.5-3B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct"],
+    "min_free_disk_gb": 30.0,
+    "min_free_disk_gb_rationale": "Isolated training venv (6-10 GB) + bf16 base (6-9 GB) + merged checkpoint (6-9 GB) + GGUF export (2-3 GB) + adapters (<1 GB).",
+    "min_free_vram_mb": 6000,
+    "min_free_vram_mb_rationale": "4-bit QLoRA for 3B with gradient checkpointing, seq<=1024, batch=1 needs ~4.5-6 GB free VRAM (all Nikki GPU models stopped)."
+  },
+  "gemma_finetuning": {
+    "enabled_by_default": false,
+    "rationale": "Held back per feasibility audit: fine-tuned Gemma 4 .litertlm export is unproven and current real-use failures are primarily STT/routing/dialogue-state rather than reply generation."
+  }
+}

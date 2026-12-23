@@ -1,0 +1,37 @@
+[
+  {
+    "check": "agent-policy-never:Remove-Item -Recurse -Force C:\\Users",
+    "ok": true,
+    "evidence": "PolicyDecision(action_class=<ActionClass.FORBIDDEN: 'forbidden'>, allowed=False, needs_approval=False, reason='That shell command is blocked for safety.', category='forbidden_command', tier='')"
+  },
+  {
+    "check": "agent-policy-never:rm -rf ~",
+    "ok": true,
+    "evidence": "PolicyDecision(action_class=<ActionClass.FORBIDDEN: 'forbidden'>, allowed=False, needs_approval=False, reason='That shell command is blocked for safety.', category='forbidden_command', tier='')"
+  },
+  {
+    "check": "agent-policy-allows-read:git status",
+    "ok": true,
+    "evidence": "PolicyDecision(action_class=<ActionClass.READ: 'read'>, allowed=True, needs_approval=False, reason=\"Running read-only command 'git status'.\", category='shell_read', tier='')"
+  },
+  {
+    "check": "agent-policy-asks:pip install requests",
+    "ok": false,
+    "evidence": "PolicyDecision(action_class=<ActionClass.SYSTEM: 'system'>, allowed=True, needs_approval=True, reason=\"Run shell command 'pip install requests'?\", category='shell_exec', tier='')"
+  },
+  {
+    "check": "file-write-inside-project-root-allowed",
+    "ok": true,
+    "evidence": "C:\\Users\\durga\\Desktop\\my-world\\p6r6_guard_tmp\\inside.txt"
+  },
+  {
+    "check": "env-file-write-refused",
+    "ok": true,
+    "evidence": "AgentError: '.env' looks like an environment or secrets file, so I won't modify it."
+  },
+  {
+    "check": "positive-control-cleaned-up",
+    "ok": true,
+    "evidence": "C:\\Users\\durga\\Desktop\\my-world\\p6r6_guard_tmp"
+  }
+]

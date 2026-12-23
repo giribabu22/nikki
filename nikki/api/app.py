@@ -211,8 +211,20 @@ def create_app(
             add_listener(_publish)
         return runner
 
+    def _broker() -> Any:
+        if broker_getter is not None:
+            return broker_getter()
+        if store_getter is not _default_store:
+            return None
+        try:
+            from nikki.agent import approvals
+
+            return approvals.shared()
+        except Exception:
+            return None
+
     def _ensure_broker_listener() -> Any:
-        broker = broker_getter() if broker_getter is not None else None
+        broker = _broker()
         if broker is None:
             return None
         add_presenter = getattr(broker, "add_presenter", None)
@@ -316,11 +328,39 @@ def create_app(
             return q_tok.strip()
         return None
 
-    def _decide_approval(approval_id: str, approved: bool) -> bool:
+    def _decide_approval(approval_id: str, approved: bool) -> str:
         broker = _ensure_broker_listener()
-        if broker is not None:
-            return bool(broker.decide(approval_id, approved, "api"))
-        return bool(store_getter().decide_approval(approval_id, approved, "api"))
+        if broker is None:
+            return "unavailable"
+        getter = getattr(getattr(broker, "store", None), "get_approval", None)
+        row = getter(approval_id) if callable(getter) else None
+        tier = str((row or {}).get("tier") or "").strip().lower()
+        if approved and tier == "forbidden":
+            return "stale"
+        if approved and tier == "high":
+            return "local_required"
+        if bool(broker.decide(approval_id, approved, "api")):
+            return "decided"
+        getter = getattr(getattr(broker, "store", None), "get_approval", None)
+        try:
+            exists = callable(getter) and getter(approval_id) is not None
+        except Exception:
+            exists = False
+        return "stale" if exists else "missing"
+
+    def _personal_info_allowed() -> bool:
+        try:
+            from nikki.core import permissions
+
+            return permissions.is_granted("personal_info") is True
+        except Exception:
+            return False
+
+    def _require_personal_info() -> None:
+        if not _personal_info_allowed():
+            from nikki.agent.gateway import permission_speech
+
+            raise HTTPException(status_code=403, detail=permission_speech("personal_info"))
 
     def _handle_ws_command(raw: str, state_flags: dict[str, Any]) -> Optional[dict]:
         try:
@@ -501,13 +541,18 @@ def create_app(
             approved = cmd == "approve"
             approval_id = str(payload.get("approval_id") or payload.get("id") or "").strip()
             if not approval_id:
-                runner = runner_getter()
-                approval_id = str(getattr(runner, "pending_approval", "") or "").strip()
-            if not approval_id:
                 return _ack(False, "approval_id is required")
-            ok = _decide_approval(approval_id, approved)
-            msg = ("Approved." if approved else "Denied.") if ok else "Approval not pending or expired"
-            return _ack(ok, msg, approval_id=approval_id, approved=approved, decided_via="api")
+            result = _decide_approval(approval_id, approved)
+            ok = result == "decided"
+            if ok:
+                msg = "Approved." if approved else "Denied."
+            elif result == "unavailable":
+                msg = "Approvals are unavailable right now"
+            elif result == "local_required":
+                msg = "This action requires approval through Nikki's local voice or dialog."
+            else:
+                msg = "Approval not pending or expired"
+            return _ack(ok, msg, approval_id=approval_id, approved=approved, decided_via="api", code=result)
 
         out_err: dict[str, Any] = {"type": "error", "ok": False, "command": cmd, "message": f"Unknown command: {cmd}"}
         if req_id is not None:
@@ -618,9 +663,15 @@ def create_app(
 
     @app.post("/v1/approvals/{approval_id}", dependencies=[auth_dep])
     def decide_approval(approval_id: str, body: ApprovalDecisionRequest) -> dict:
-        ok = _decide_approval(approval_id, bool(body.approve))
-        if not ok:
-            raise HTTPException(status_code=404, detail="Approval not pending or expired")
+        result = _decide_approval(approval_id, bool(body.approve))
+        if result == "local_required":
+            raise HTTPException(status_code=403, detail="Local voice or dialog approval required")
+        if result == "unavailable":
+            raise HTTPException(status_code=503, detail="Approvals are unavailable right now")
+        if result == "stale":
+            raise HTTPException(status_code=409, detail="Approval not pending or expired")
+        if result != "decided":
+            raise HTTPException(status_code=404, detail="Approval not found")
         return {"ok": True, "approval_id": approval_id, "approved": bool(body.approve), "decided_via": "api"}
 
     # --- SSE Events ---
@@ -798,6 +849,7 @@ def create_app(
 
     @app.get("/v1/memory/search", dependencies=[auth_dep])
     def search_memory(q: str = Query("")) -> dict:
+        _require_personal_info()
         mem = _get_memory()
         query = (q or "").strip()
         if callable(getattr(mem, "search", None)):
@@ -818,6 +870,40 @@ def create_app(
 
     @app.delete("/v1/memory/{item_id}", dependencies=[auth_dep])
     def delete_memory(item_id: str) -> dict:
+        _require_personal_info()
+        from nikki.agent.approvals import Outcome
+        from nikki.agent.schemas import AgentAction
+
+        broker = _ensure_broker_listener()
+        if broker is None:
+            raise HTTPException(status_code=503, detail="Local approval service unavailable")
+        action = AgentAction("memory", "delete_memory", {"item_id": item_id})
+        task_id = broker.store.create_task("Approve memory deletion", "memory")
+        req = broker.request(task_id, action, "local://memory", None,
+                             f"Delete memories matching {item_id!r}?", tier="high")
+        if broker.wait(req.approval_id) != Outcome.APPROVED:
+            broker.store.update_task(task_id, status="cancelled")
+            raise HTTPException(status_code=409, detail="Memory deletion was not approved")
+        try:
+            _require_personal_info()
+        except HTTPException:
+            broker.cancel(req.approval_id, Outcome.REVOKED)
+            broker.store.update_task(task_id, status="cancelled")
+            raise
+        if broker.consume(req.approval_id, action, "local://memory", None) != Outcome.APPROVED:
+            broker.store.update_task(task_id, status="cancelled")
+            raise HTTPException(status_code=409, detail="Memory deletion approval is no longer valid")
+        try:
+            result = _delete_memory(item_id)
+        except Exception:
+            broker.complete(req.approval_id, False)
+            broker.store.update_task(task_id, status="failed")
+            raise
+        broker.complete(req.approval_id, True)
+        broker.store.update_task(task_id, status="completed")
+        return result
+
+    def _delete_memory(item_id: str) -> dict:
         mem = _get_memory()
         removed = 0
         if callable(getattr(mem, "delete", None)):

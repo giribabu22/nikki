@@ -510,6 +510,8 @@ def test_forget_today_and_mark_chatted_today_hooks(env, monkeypatch):
     env.state.episodic_memory = SimpleNamespace(forget_today=lambda: 0)
     env.state.journal = SimpleNamespace(forget_today=lambda: 0)
     REGISTRY.dispatch(env.state, "forget today")
+    assert history_cleared == []
+    commands.handle("yes", None, env.state)
     assert history_cleared == [1]
 
     events = []

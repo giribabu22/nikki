@@ -30,10 +30,10 @@ def _default_recent() -> list[dict]:
     return rr.recent()
 
 
-def _default_warm() -> None:
+def _default_warm():
     from nikki.ai import request_router as rr
 
-    rr.warm()
+    return rr.warm(force=True)
 
 
 def _default_save_env(key: str, value: str) -> None:
@@ -69,8 +69,21 @@ def decision_line(entry: dict) -> str:
     return f"“{entry.get('text', '')}” → {what} · {outcome} · {entry.get('ms', 0)} ms"
 
 
+WARM_WAIT_S = 150.0
+
+
+def warm_line(ok: Optional[bool], model: str, reason: str) -> str:
+    name = model or "The model"
+    if ok:
+        return f"{name} is loaded and decides in about a second."
+    if ok is None:
+        return f"{name} is still loading; keywords decide until it is ready."
+    return f"Couldn't load {model or 'the model'}: {reason or 'unknown error'}. Keywords decide meanwhile."
+
+
 class _Bridge(QObject):
     loaded = Signal(dict, list)
+    warmed = Signal(object, str, str)
 
 
 class DecideSection(QWidget):
@@ -78,7 +91,7 @@ class DecideSection(QWidget):
         self,
         status: Callable[[], dict] = _default_status,
         recent: Callable[[], list[dict]] = _default_recent,
-        warm: Callable[[], None] = _default_warm,
+        warm: Callable[[], object] = _default_warm,
         save_env: Callable[[str, str], None] = _default_save_env,
         feedback: Callable[[dict], None] = _default_feedback,
         background: bool = True,
@@ -93,6 +106,8 @@ class DecideSection(QWidget):
         self._entries: list[dict] = []
         self._bridge = _Bridge()
         self._bridge.loaded.connect(self.show_info)
+        self._bridge.warmed.connect(self.show_warm_result)
+        self._warming = False
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
@@ -163,9 +178,10 @@ class DecideSection(QWidget):
         try:
             self.switch.setChecked(bool(info.get("on")))
             self.checks.setChecked(bool(info.get("checks", True)))
-            self.model_row.sub.setText(status_line(info))
             self.warm_btn.setVisible(bool(info.get("on") and info.get("model") and not info.get("loaded")))
-            self.warm_btn.setEnabled(True)
+            if not self._warming:
+                self.model_row.sub.setText(status_line(info))
+                self.warm_btn.setEnabled(True)
             if entries != self._entries:
                 self._entries = list(entries)
                 self.list.clear()
@@ -189,9 +205,42 @@ class DecideSection(QWidget):
         self._save_env("NIKKI_ACTION_CHECKS", "true" if on else "false")
 
     def _load_model(self) -> None:
+        if self._warming:
+            return
+        self._warming = True
         self.warm_btn.setEnabled(False)
         self.model_row.sub.setText("Loading the model…")
-        self._warm()
+        if self._background:
+            threading.Thread(target=self._warm_and_report, name="hub-routing-warm", daemon=True).start()
+        else:
+            self._warm_and_report()
+
+    def _warm_and_report(self) -> None:
+        try:
+            job = self._warm()
+        except Exception as exc:
+            self._report_warm(False, "", type(exc).__name__)
+            return
+        if job is None or not hasattr(job, "wait"):
+            self._report_warm(False, "", "loading could not start")
+            return
+        finished = job.wait(WARM_WAIT_S)
+        ok = getattr(job, "ok", None) if finished else None
+        self._report_warm(ok, str(getattr(job, "model", "") or ""), str(getattr(job, "reason", "") or ""))
+
+    def _report_warm(self, ok: Optional[bool], model: str, reason: str) -> None:
+        try:
+            self._bridge.warmed.emit(ok, model, reason)
+        except RuntimeError:
+            pass
+
+    def show_warm_result(self, ok: object, model: str, reason: str) -> None:
+        self._warming = False
+        self.model_row.sub.setText(warm_line(ok if ok is None else bool(ok), model, reason))
+        self.warm_btn.setEnabled(not ok)
+        if ok:
+            self.warm_btn.hide()
+            self.refresh()
 
     def _mark_wrong(self) -> None:
         row = self.list.currentRow()

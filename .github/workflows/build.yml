@@ -208,7 +208,11 @@ jobs:
 
   release:
     needs: [build-ubuntu, build-macos, build-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v')
+      && needs.build-ubuntu.result == 'success'
+      && needs.build-windows.result == 'success'
+      && needs.build-macos.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write

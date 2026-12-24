@@ -8,7 +8,7 @@
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/giribabu22/nikki)
 [![CI](https://github.com/giribabu22/nikki/actions/workflows/ci.yml/badge.svg)](https://github.com/giribabu22/nikki/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases/tag/v4.1.1)
+[![GitHub Release](https://img.shields.io/github/v/release/giribabu22/nikki?include_prereleases&label=Release)](https://github.com/giribabu22/nikki/releases/tag/v4.2.0)
 
 ![Nikki 3D Showcase](docs/media/nikki_showcase.png)
 
@@ -40,14 +40,14 @@ MIT licensed (see [LICENSE](LICENSE)). Bundled 3D models keep their own terms ([
 
 ## Install / Try It
 
-### Option 1: Prebuilt Release (`v4.1.1` — Windows, Ubuntu/Linux & macOS)
-Download the latest **`v4.1.1`** build from [**GitHub Releases (`v4.1.1`)**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) — no Python installation required (voice models download automatically or via **Right-click → Download Voice Models...**):
+### Option 1: Prebuilt Release (`v4.2.0` — Windows, Ubuntu/Linux & macOS)
+Download the latest **`v4.2.0`** build from [**GitHub Releases (`v4.2.0`)**](https://github.com/giribabu22/nikki/releases/tag/v4.2.0) — no Python installation required (voice models download automatically or via **Right-click → Download Voice Models...**):
 
-| Platform | Formats (`v4.1.1`) | Download |
+| Platform | Formats (`v4.2.0`) | Download |
 | :--- | :--- | :--- |
-| **Windows 10/11** | Installer `.exe` (`Nikki_Slim_Setup_v4.1.1.exe`) & Portable `.zip` (`Nikki_v4.1.1_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
-| **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_4.1.1_*.deb`) & `.tar.gz` (`Nikki_v4.1.1_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
-| **macOS** (Apple silicon `arm64` only; Intel Macs are not supported) | Disk Image `.dmg` (`Nikki_v4.1.1_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.1.1) |
+| **Windows 10/11** | Installer `.exe` (`Nikki_Slim_Setup_v4.2.0.exe`) & Portable `.zip` (`Nikki_v4.2.0_Slim_Portable_windows_*.zip`) | [**Download for Windows**](https://github.com/giribabu22/nikki/releases/tag/v4.2.0) |
+| **Ubuntu / Linux** (22.04 or newer, x86_64) | Debian `.deb` (`nikki-slim_4.2.0_*.deb`) & `.tar.gz` (`Nikki_v4.2.0_Slim_linux_*.tar.gz`) | [**Download for Linux**](https://github.com/giribabu22/nikki/releases/tag/v4.2.0) |
+| **macOS** (Apple silicon `arm64` only; Intel Macs are not supported) | Disk Image `.dmg` (`Nikki_v4.2.0_Slim_macOS_*.dmg`) & Portable `.zip` | [**Download for macOS**](https://github.com/giribabu22/nikki/releases/tag/v4.2.0) |
 
 On a Mac or Linux PC, read **[Nikki on macOS and Linux](docs/MAC_AND_LINUX.md)** first: which file to pick, the one-time "Open Anyway" step on macOS, and what still works only on Windows.
 

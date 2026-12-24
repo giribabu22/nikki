@@ -204,7 +204,7 @@ def validate_inno_script(text: str, name: str = "installer.iss") -> list[str]:
 
 def validate_packaging_files(root: Path = ROOT) -> list[str]:
     """Validate spec, MSIX manifest XML, asset/license exclusions, and required bundled files."""
-    errors: list[str] = []
+    errors: list[str] = version_errors(root)
     spec = root / "packaging" / "nikki.spec"
     slim_spec = root / "packaging" / "nikki_slim.spec"
     manifest = root / "packaging" / "Package.appxmanifest"
@@ -436,12 +436,37 @@ def build_pyinstaller(root: Path = ROOT, slim: bool = False, portable: bool = Fa
     return rc
 
 
-def _get_version_str() -> str:
-    try:
-        from nikki.core.version import APP_VERSION
-        return str(APP_VERSION)
-    except Exception:
-        return "4.1.1"
+_VERSION_FILES = (
+    ("pyproject.toml", r'^version\s*=\s*"([^"]+)"', ""),
+    ("packaging/installer.iss", r'^#define MyAppVersion "([^"]+)"', ""),
+    ("packaging/installer_slim.iss", r'^#define MyAppVersion "([^"]+)"', ""),
+    ("packaging/Package.appxmanifest", r'\bVersion="([0-9.]+)"', ".0"),
+)
+
+
+def _get_version_str(root: Path = ROOT) -> str:
+    text = (root / "nikki" / "core" / "version.py").read_text(encoding="utf-8")
+    m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if not m:
+        raise RuntimeError("APP_VERSION not found in nikki/core/version.py")
+    return m.group(1)
+
+
+def version_errors(root: Path = ROOT, env: dict | None = None) -> list[str]:
+    env = os.environ if env is None else env
+    version = _get_version_str(root)
+    errors = []
+    for rel, pattern, suffix in _VERSION_FILES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        m = re.search(pattern, path.read_text(encoding="utf-8"), re.MULTILINE)
+        if m and m.group(1) != version + suffix:
+            errors.append(f"{rel} says {m.group(1)}, nikki/core/version.py says {version}")
+    tag = env.get("GITHUB_REF_NAME", "") if env.get("GITHUB_REF_TYPE") == "tag" else ""
+    if tag.startswith("v") and tag != f"v{version}":
+        errors.append(f"tag {tag} does not match nikki/core/version.py ({version})")
+    return errors
 
 
 def _platform_tag() -> str:
